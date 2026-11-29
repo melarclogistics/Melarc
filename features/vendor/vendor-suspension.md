@@ -432,6 +432,8 @@ And clearing a hold already CLEARED is refused with STATE_CONFLICT.
 
 ### `RETURN_TO_VENDOR` is confirmed policy with no contract path, and the blocker is a signature
 
+> **Corrected 29 November 2026 (`SLICE-008` task S8.1).** What follows was written before §9 was re-signed and is kept as the history of the reasoning; **two of its statements no longer hold.** (1) [state-machines.md](../../contracts/state-machines.md) §9 **now has** the transitions from `AWAITING_RECIPIENT_CONFIRMATION`, `READY_FOR_DISPATCH`, `ASSIGNED`, `OUT_FOR_DELIVERY`, `ATTEMPT_FAILED` and `READY_FOR_REATTEMPT` to `RETURN_TO_VENDOR_IN_PROGRESS` (re-signed, `MSC-DEC-400`), guarded by a `VendorSuspensionHold` in `HELD` dispositioned return-to-vendor; the signature is no longer the blocker. (2) `AC-VSUSP-12` does not assert the absence of the outcome (it is the reactivation criterion); **`AC-VSUSP-17` is the criterion of the return**, and it needs the `ReturnRecord` of `SLICE-006`. **What still stands:** the contract's request enum (`HeldParcelDisposition`) omits `RETURN_TO_VENDOR` and its description repeats the superseded reason; whether the outcome is built with `SLICE-008` or owed to `SLICE-006` is the Product Owner's (D-08-02 of [the SLICE-008 plan](../../delivery/planning/SLICE-008-IMPLEMENTATION-PLAN.md#9-owner-decisions)).
+
 **§29.6 confirms it**: *"hub Senior Ops decides continued hold or return-to-vendor (reusing the
 Section 28.4 OTP-based closure)"*, §29.6, `MSC-DEC-142`. §29.6, `MSC-DEC-171` goes further and fixes its fee.
 It is not deferred, not optional, and not open — it is **approved product policy this pass

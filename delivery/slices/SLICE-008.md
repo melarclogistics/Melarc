@@ -43,7 +43,7 @@ Apply [definition-of-ready.md](../../standards/definition-of-ready.md) to the bo
 | Area | Finding |
 |---|---|
 | Scope and criteria | Present: 44 criteria in three features, each with its governing section. |
-| Contract | The operations, permissions, audit events and settings exist. **Three state machines are in the deferred set** (`VendorOrganization`, `VendorAccountAllowance`, `VendorSuspensionHold`, [state-machines.md](../../contracts/state-machines.md) §14, `OQ-132`), and §1.1 of that document bars `READY` against a deferred machine: the tables are drafted in the plan's task S8.2 and **signed by the Product Owner**. |
+| Contract | The operations, permissions, audit events and settings exist. **Three state machines are in the deferred set** (`VendorOrganization`, `VendorAccountAllowance`, `VendorSuspensionHold`, [state-machines.md](../../contracts/state-machines.md) §14, `OQ-132`), and §1.1 of that document says a state set without its transition table is incomplete for implementing transitions: **the tables are written by the plan's task S8.2 and are then the current specification**, which the Product Owner reviews (historical signature bookkeeping is not part of development, §1.1). |
 | Code | `vendor_organization`, `vendor_account`, `vendor_credential` and `registered_device` exist (migration `0034`), with `vendor_pickup_location` and `vendor_financial_standing` (`0045`); **no table exists** for the allowance, the suspension hold or the security hold. Only the seeded bundles' `vendor.organization.approve` and `vendor.pickup_location.manage` are granted: **the other keys are in no bundle**. |
 | Ops Portal | There is **no page inventory** for vendor administration (`OQ-030`): [the Ops surface document](../../surfaces/ops-portal.md) lists the vendor accounts of `SLICE-000` only. The plan drafts it in S8.3 for the Product Owner's approval. |
 | Dependencies | `SLICE-000` (built). `SLICE-001`'s booking reads the vendor's standing and its saved locations; whether it reads the derived eligibility is checked in S8.1. |
@@ -55,7 +55,7 @@ Specification scope is retained; implementation and verification remain to be pe
 
 ## 5. What would make it `READY`
 
-The Product Owner's answers to D-08-01 and D-08-02, and the signatures of the three tables of S8.2 and the inventory of S8.3. The first two change what is built; the last two are drafted by the plan's first stage and cost the owner a review, not a design.
+The Product Owner's answers to D-08-01 and D-08-02, and a review of the three tables of S8.2 and of the inventory of S8.3. The first two change what is built; the last two are written by the plan's first stage and cost the owner a review, not a design.
 
 ## 6. Demonstration script
 
@@ -98,7 +98,7 @@ The Product Owner's answers to D-08-01 and D-08-02, and the signatures of the th
 Per [engineering-standards.md](../../standards/engineering-standards.md) §3. Three carry unusual weight:
 
 - **The separation of the three acts** (create, approve, enable the allowance) and of the four conditions (suspension, `OVERDUE`, allowance, security hold): a test per pair that one never moves the other, and the derived eligibility **discloses none of the four**.
-- **Invalid transitions**, not only valid ones, for each of the three machines once signed.
+- **Invalid transitions**, not only valid ones, for each of the three machines once its table is written.
 - **Negative access at the five §37.6 surfaces**: a vendor never reads a hold, a security hold or another vendor's record; the hold reads are the all-hub `vendor.read` and no ordinary hub staff's.
 
 ## 8. Related

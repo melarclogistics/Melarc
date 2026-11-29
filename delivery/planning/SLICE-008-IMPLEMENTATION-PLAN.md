@@ -4,6 +4,22 @@
 > **Owns:** the order of work, the tasks and the owner's open decisions for [SLICE-008](../slices/SLICE-008.md).
 > **Reads with:** [the slice](../slices/SLICE-008.md), the three features it builds ([onboarding and allowance](../../features/vendor/vendor-onboarding-and-allowance.md), [suspension](../../features/vendor/vendor-suspension.md), [pickup locations](../../features/vendor/vendor-pickup-locations.md)), and [the SLICE-001 plan](SLICE-001-IMPLEMENTATION-PLAN.md), whose method this plan keeps.
 
+## 0. For the reviewer
+
+**Read, in this order:** the slice's [§4 verdict](../slices/SLICE-008.md#4-verdict) and [§6 demonstration script](../slices/SLICE-008.md#6-demonstration-script), then this plan's [§7 findings](#7-findings-of-the-reading-for-s81-to-settle) and [§9 decisions](#9-owner-decisions). Everything else is the method and the tasks.
+
+**What is decided by this draft, and what is not.** The scope (three features, 44 criteria, 17 operations), the stages and the tasks are proposals; the criteria, the contract and the permission catalogue are the existing specification, and the plan changes none of them. Nothing is built.
+
+**The three decisions that change what is built** (the rest are approvals of a drafted artifact or of a recommendation):
+
+| | If you do not answer, the plan assumes | Because |
+|---|---|---|
+| **D-08-01** what a suspension holds | Orders only, the later states proved on arranged orders; a continued pickup of a suspended vendor is refused at its next step | The hold is per order in the domain model, and after `SLICE-001` an order is at most awaiting recipient confirmation |
+| **D-08-02** the return disposition | `CONTINUE_HOLD` and escalation are built; the return is owed to `SLICE-006` and `AC-VSUSP-17` is named as owed | The return needs the `ReturnRecord`, which is `SLICE-006`'s |
+| **D-08-10** what an enabled allowance changes | Nothing, until the slice that builds the credit reservation and the exposure | `SLICE-001` reads no allowance flag: every vendor prepays today |
+
+**What this plan did to the documents already (task S8.1, 29 November 2026):** it corrected the suspension feature's stale statement that the return disposition cannot be expressed, and the wording of `decideHeldParcelDisposition` in the contract (the disposition is scoped by the order's accountable hub, not by where the parcel is: a text change only, no schema, key or behaviour changed, the client regenerated and the contract check passing).
+
 ## 1. How to use this plan
 
 Work on **one task at a time**, in the order of [§4](#4-stages-gates-and-the-order-of-work). Hand a coding agent one block of [§5](#5-the-tasks), never the slice:
@@ -26,7 +42,7 @@ Avoid *Implement SLICE-008* and *Build vendor administration*. A coding agent ex
 
 | Fact | Value |
 |---|---|
-| Written on | 29 November 2026, on `feat/slice-001-stage-7` at its head `6df086e` (the branch of PR #65, draft), **before** `SLICE-001` is accepted: the Product Owner's walk and the signature of its Gate 10 are not done |
+| Written on | 29 November 2026, on `feat/slice-008-vendor-administration`, cut from the head of the branch of PR #65 (`feat/slice-001-stage-7`, draft, at `92def02`), **before** `SLICE-001` is accepted: the Product Owner's walk and the signature of its Gate 10 are not done |
 | Contract | [openapi.yaml](../../contracts/openapi.yaml) already declares all 17 operations of this slice; **none is built** (`apps/api/src/tools/contract/implemented-scope.ts` lists what exists). The plan changes the contract only where a task says so, deliberately, with the owner's approval |
 | Criteria | 44: `AC-VENDOR-01` to `-14`, `AC-VSUSP-01` to `-19`, `AC-VLOC-01` to `-11`. **`AC-VSUSP-17` is owed to `SLICE-006`** unless the owner decides otherwise (D-08-02) |
 | Starting state | Migrations to `0135`. `vendor_organization`, `vendor_account`, `vendor_credential` and `registered_device` exist (`0034`); `vendor_pickup_location` and `vendor_financial_standing` (`0045`). **No table exists for the allowance, a suspension hold or a security hold** |
@@ -122,10 +138,10 @@ No product code. The documents, the contract and the grants are brought into lin
 | **Operations**| none |
 | **Criteria**| none |
 
-**Builds on.** [state-machines.md](../../contracts/state-machines.md) §14 (the state sets and the decided transitions of `MSC-DEC-397`), the three features, §36.13's signature rule.
-**Newly builds.** The tables of `VendorOrganization` (`CREATED_BY_OPS → PENDING_SENIOR_OPS_REVIEW` in the one act of creation; `→ ACTIVE`, `→ REJECTED`; `ACTIVE → SUSPENDED`; `SUSPENDED → ACTIVE`; `SUSPENDED → TERMINATED`; every other pair refused with its code), `VendorAccountAllowance` (two states, Platform Admin, a reason both ways, idempotent calls refused as `STATE_CONFLICT`) and `VendorSuspensionHold` (`HELD → RESUMED` by reactivation only and for every row at once; `HELD → AUTHORIZED_EXCEPTION_DISPOSITION` by escalation only; `HELD → HELD` by `CONTINUE_HOLD`; a held item's return as D-08-02 decides), each with actor, guard, effects and failure code, **marked *proposed* until the owner signs**. The record that makes the lift symmetric (who suspended, at which tier) is proposed here as one row for each suspension, since the domain model has no field for it.
+**Builds on.** [state-machines.md](../../contracts/state-machines.md) §14 (the state sets and the decided transitions of `MSC-DEC-397`), the three features, and §1.1 of that document, which makes **the written tables the current specification** (a table is written, not signed: historical signature bookkeeping is not part of development).
+**Newly builds.** The tables of `VendorOrganization` (`CREATED_BY_OPS → PENDING_SENIOR_OPS_REVIEW` in the one act of creation; `→ ACTIVE`, `→ REJECTED`; `ACTIVE → SUSPENDED`; `SUSPENDED → ACTIVE`; `SUSPENDED → TERMINATED`; every other pair refused with its code), `VendorAccountAllowance` (two states, Platform Admin, a reason both ways, idempotent calls refused as `STATE_CONFLICT`) and `VendorSuspensionHold` (`HELD → RESUMED` by reactivation only and for every row at once; `HELD → AUTHORIZED_EXCEPTION_DISPOSITION` by escalation only; `HELD → HELD` by `CONTINUE_HOLD`; a held item's return as D-08-02 decides), each with actor, guard, effects and failure code, **the current specification once written, and reviewed by the owner (D-08-03)**. The record that makes the lift symmetric (who suspended, at which tier) is proposed here as one row for each suspension, since the domain model has no field for it.
 **Files.** `contracts/state-machines.md`, `contracts/domain-model.md` (the suspension record, if D-08-03 approves it), this plan's §7.
-**Does not.** Sign a table; start any task of Stages 1 to 4 that drives a machine whose table is unsigned (a build against a deferred machine is barred by §1.1 of that document).
+**Does not.** Start a task of Stages 1 to 4 that drives a machine before its table is written (§1.1: a state set without its table is incomplete for implementing transitions); invent a transition that `MSC-DEC-397` and the features do not state.
 **Stop if.** A transition the features imply is not in `MSC-DEC-397`.
 
 #### S8.3 — The Ops Portal page inventory (`OQ-030`)
@@ -157,7 +173,7 @@ No product code. The documents, the contract and the grants are brought into lin
 **Does not.** Grant a key the catalogue does not name to a bundle; give a Platform Admin a scope its grant lacks (Platform Admin status alone is no bypass).
 **Stop if.** A key's holders in the catalogue and in the features disagree.
 
-**Gate 0.** The documents and the contract agree; the tables and the inventory are drafted; D-08-01 to D-08-05 are answered; the owner has signed the three tables.
+**Gate 0.** The documents and the contract agree; the tables and the inventory are drafted; D-08-01 to D-08-05 are answered; the owner has reviewed the three tables.
 
 ### Stage 1 — Onboarding
 
@@ -180,7 +196,7 @@ No product code. The documents, the contract and the grants are brought into lin
 
 | | |
 |---|---|
-| **Needs**| S8.2 signed (the creation row), S8.4, S8.5 |
+| **Needs**| S8.2 (the creation row), S8.4, S8.5 |
 | **Run**| B, D |
 | **Operations**| `createVendorOrganization` |
 | **Criteria**| `AC-VENDOR-01`, `-02` |
@@ -292,7 +308,7 @@ No product code. The documents, the contract and the grants are brought into lin
 
 | | |
 |---|---|
-| **Needs**| S8.2 signed; D-08-01 |
+| **Needs**| S8.2; D-08-01 |
 | **Run**| B, D |
 | **Criteria**| none (the tables) |
 
@@ -429,7 +445,7 @@ The stop conditions and the handoff format of [the runbook](BOOTSTRAP_B0_RUNBOOK
 |---|---|---|
 | **D-08-01** | **What a suspension holds at this place in the sequence.** The domain model holds *an order* (`order_id` is non-null), but after `SLICE-001` an order is at most awaiting recipient confirmation, and a suspended vendor also has pickup requests, a manifest stop and an intake in flight that are not orders. Hold orders only, or also hold (or refuse to continue) those earlier items? | **Hold the orders that exist and prove the later states on arranged orders (fixture verified).** For the earlier items, the **suspension blocks new work and a continued pickup is refused at its next step** (a check on the vendor's status), which needs no new record. Decide before S8.13 |
 | **D-08-02** | **The return-to-vendor disposition.** Build it now (it needs a `ReturnRecord`, which is `SLICE-006`'s), or build `CONTINUE_HOLD` and escalation now and name `AC-VSUSP-17` as owed to `SLICE-006`? | **The second.** The contract's request enum omits the outcome today; the feature says so |
-| **D-08-03** | **Sign the three transition tables** (`OQ-132`) and approve the record of who suspended | Drafted in S8.2 |
+| **D-08-03** | **Review the three transition tables** (`OQ-132`) and approve the record of who suspended. **Not a gate**: §1.1 of the state machines makes the written tables the current specification, and a correction you ask for is made | Written in S8.2 |
 | **D-08-04** | **Approve the Ops page inventory**, and whether a new read for the approval queue is added to the contract | Drafted in S8.3; extend the vendors entry |
 | **D-08-05** | **Which bundles hold which keys.** The catalogue says; the seeded bundles hold two | As the catalogue names them (S8.4) |
 | **D-08-06** | **Duplicates.** Two organisations of one legal name and hub can be created; the feature leaves detection downstream | Allow, as written; record it. A non-blocking warning at creation would be a product change |

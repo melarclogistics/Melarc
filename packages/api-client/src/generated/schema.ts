@@ -3,7 +3,7 @@
  *
  * Wire types for the Melarc API, generated from contracts/openapi.yaml:
  *   Melarc Platform API 5.124.0
- *   SHA-256 d10e1b5c0ceedd6a80a3c12e18d244725ed1335f20cee55da31f42f31ab0ca60 (of the contract, line endings normalized to LF)
+ *   SHA-256 a98687d9718f3f78b98db628b30383fe0cc54295d8e474bf91e54aff61d521cb (of the contract, line endings normalized to LF)
  * Generator: openapi-typescript 7.13.0
  * Regenerate with: pnpm run api-client:generate
  */
@@ -8541,17 +8541,18 @@ export interface paths {
         put?: never;
         /**
          * Decide what happens to one held item
-         * @description `vendor.held_parcel.decide` - hub Senior Ops or Platform Admin, **at the hub where the item
-         *     physically is** (29.6, MSC-DEC-142). Reason mandatory, audit mandatory (35.12.9).
+         * @description `vendor.held_parcel.decide` - hub Senior Ops or Platform Admin, **at the hub that answers
+         *     for the order** (the hold's `responsible_hub_id`: authority, never where the parcel
+         *     physically is - 29.6, MSC-DEC-142, domain-model.md 6.17, AC-VSUSP-09). Reason mandatory,
+         *     audit mandatory (35.12.9).
          *
-         *     **RETURN_TO_VENDOR is absent from the enum, and that absence is the honest state of the
-         *     contract rather than an omission.** 29.6 confirms it as a disposition and 29.6, MSC-DEC-171 fixes
-         *     its fee, so it is approved policy - but `RETURNED_TO_VENDOR` is a terminal fulfilment
-         *     outcome (16.1), and the **SIGNED** fulfilment machine at state-machines.md 9 has exactly
-         *     one entry into RETURN_TO_VENDOR_IN_PROGRESS: from AT_HUB_AFTER_FAILURE. A suspended
-         *     vendor's parcels sit in every non-terminal state, so for most held parcels there is no
-         *     signed transition. Making the value unrepresentable keeps the gap a contract fact a check
-         *     can see, instead of a runtime failure. See vendor-suspension.md 14.
+         *     **RETURN_TO_VENDOR is absent from the enum until it is built, and that absence is the honest
+         *     state of the contract rather than an omission.** 29.6 confirms it as a disposition and 29.6,
+         *     MSC-DEC-171 fixes its fee, so it is approved policy. The signed fulfilment machine at
+         *     state-machines.md 9 now has the transitions from every non-terminal state into
+         *     RETURN_TO_VENDOR_IN_PROGRESS (MSC-DEC-400); what the outcome still needs is the ReturnRecord it
+         *     commits, which is SLICE-006's. The value is added to the enum with the operation that builds
+         *     it (SLICE-008 plan, D-08-02). See vendor-suspension.md 14.
          *
          *     **CONTINUE_HOLD has no expiry**, because 29.6 states that "no fixed maximum hold duration
          *     applies" - an indefinite hold is a legitimate steady state, not a gap.
