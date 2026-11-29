@@ -245,11 +245,11 @@ No product code. The documents, the contract and the grants are brought into lin
 | **Operations**| `getVendorOperationalEligibility` |
 | **Criteria**| `AC-VENDOR-11`, `-12` |
 
-**Builds on.** The allowance row, the organisation's status, `vendor_financial_standing`, and (Stage 4) the security hold.
-**Newly builds.** The derived projection that says *may this vendor book today* and *does the vendor-paid portion need prepayment*, **lossy on purpose**: no field, code or message says which of the four conditions holds, and none says a security hold exists. Whatever read of the flag `SLICE-001`'s itemization and booking use today (fixture columns or a stand-in) is **moved to the allowance row** in this task, in the same change, with the tests of `SLICE-001` that read it kept green; `AC-VENDOR-11` is the existing machine reading the new flag (a vendor portion above zero with the allowance disabled resolves `PAYMENT_REQUIRED`), proved on the real route.
+**Builds on.** The allowance row, the organisation's status, `vendor_financial_standing`, and (Stage 4) the security hold. **What exists today (read on 29 November 2026): `SLICE-001` reads no allowance flag.** Its commercial gate (`itemization.service.ts`, `order-confirmation.ts`) resolves an order to `NO_VENDOR_CHARGE` or `PAYMENT_REQUIRED` from the vendor's portion alone, **for every vendor, as if every allowance were disabled**; the `CREDIT_RESERVED` branch of [state-machines.md](../../contracts/state-machines.md) §8 (allowance enabled, not `OVERDUE`, exposure within the global limit) has no builder in this repository.
+**Newly builds.** The derived projection that says *may this vendor book today* and *does the vendor-paid portion need prepayment*, **lossy on purpose**: no field, code or message says which of the four conditions holds, and none says a security hold exists. `AC-VENDOR-11` (a vendor portion above zero with the allowance **disabled** resolves `PAYMENT_REQUIRED` and the order cannot reach `READY_FOR_DISPATCH` until it is settled) is **already true of the code and is proved here on the real route against a vendor with the allowance row `DISABLED_PREPAYMENT_ONLY`**. **The enabled side is not built by this task and is not built by this slice's features**: enabling the allowance moves the flag, and what an enabled allowance changes (`CREDIT_RESERVED`, the exposure against the GH₵200 limit, the statement it creates) belongs to the credit and statement machinery. Until it exists, an enabled allowance **changes no order**; D-08-10 asks the owner whether that is acceptable or where it is built.
 **Files.** the vendor module, the pricing and pickup readers of the flag (named by S8.1), tests.
-**Does not.** Restate the commercial machine; expose the projection's inputs; treat `OVERDUE` as suspension or as the flag.
-**Stop if.** The move of the read changes a price or a state `SLICE-001`'s tests pin.
+**Does not.** Restate the commercial machine; build `CREDIT_RESERVED` or the exposure; expose the projection's inputs; treat `OVERDUE` as suspension or as the flag.
+**Stop if.** A reader of the vendor's standing is found that the plan did not name, or the proof of `AC-VENDOR-11` needs a change to a price or a state `SLICE-001`'s tests pin.
 
 **Gate 2.** Platform Admin enables and disables with reasons; Senior Ops cannot; the eligibility reads as the four-condition table says and discloses none of them; disabling touches no confirmed order.
 
@@ -413,6 +413,9 @@ No product code. The documents, the contract and the grants are brought into lin
 3. The domain model has no record of **who suspended** and at which tier, yet the lift is symmetric (`vendor.suspension.lift`); S8.2 proposes one.
 4. The Ops surface has no vendor-organisation inventory and `listVendorAccounts` may not serve an approval queue (S8.1 item 2).
 5. Duplicate detection is downstream ([§18.2](../../PROJECT_MASTER_SPECIFICATION.md)); two organisations of one legal name can be created (D-08-06).
+6. **The contract and the domain model disagree about the scope of a disposition.** `decideHeldParcelDisposition`'s description says *at the hub where the item physically is*; the domain model §6.17, the feature (`AC-VSUSP-09`) and the permission catalogue say the order's **accountable** hub, *authority, not custody*. The plan follows the domain model and the criterion (the stricter and the later), and S8.1 corrects the operation's text, which is a contract text change the owner confirms.
+7. **The operation's text also says `RETURN_TO_VENDOR` is absent because §9 has no transition**; §9 now has them. If D-08-02 builds the return, the enum gains the value and the text changes with it.
+8. **`SLICE-001` reads no allowance flag** (§5, S8.10): `AC-VENDOR-11` is already true and the enabled branch has no builder (D-08-10).
 
 ## 8. Stop conditions and the task handoff
 
@@ -433,3 +436,4 @@ The stop conditions and the handoff format of [the runbook](BOOTSTRAP_B0_RUNBOOK
 | **D-08-07** | **The words a suspended, rejected or terminated vendor sees at sign-in** | The one wording the vendor's sign-in already uses for every refusal, so that nothing is disclosed; the owner approves any other |
 | **D-08-08** | **When it starts.** `SLICE-001`'s walk and the signature of its Gate 10 are not done; `SLICE-008` builds on its committed code | Start Stage 0 now (documents only); start Stage 1 once the branch of PR #65 is merged or the owner says to branch from it |
 | **D-08-09** | **Blocking a sender** (`vendor.sender_block.create`, `AdHocSenderBlock`): the key and the entity exist and no operation does | Not in this slice; name the slice that builds the operation |
+| **D-08-10** | **What an enabled allowance changes before the credit machinery exists.** After this slice the flag can be moved, and no order reads it: every vendor still pays before dispatch, as in `SLICE-001`. Accept that until the slice that builds `CREDIT_RESERVED` and the exposure against the GH₵200 limit, or build the reservation here? | **Accept**, and name the slice that builds it; the flag, its audit and its separation from approval are what this slice owes |
