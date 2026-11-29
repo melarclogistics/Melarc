@@ -2,8 +2,8 @@
  * GENERATED FILE - DO NOT EDIT.
  *
  * Wire types for the Melarc API, generated from contracts/openapi.yaml:
- *   Melarc Platform API 5.121.0
- *   SHA-256 38948348fb4b3c8f2900c96d3202328140805eff53e50c9d1fbb125888bdd938 (of the contract, line endings normalized to LF)
+ *   Melarc Platform API 5.124.0
+ *   SHA-256 d10e1b5c0ceedd6a80a3c12e18d244725ed1335f20cee55da31f42f31ab0ca60 (of the contract, line endings normalized to LF)
  * Generator: openapi-typescript 7.13.0
  * Regenerate with: pnpm run api-client:generate
  */
@@ -2097,6 +2097,18 @@ export interface paths {
          *     `needs_order` (and `awaiting_arrival` if it is not here yet) and in the close's outstanding count; the mark is
          *     cleared by the server when the parcel's order is made. Both members are optional in the schema so that an answer
          *     of an earlier version stays valid; the application always states them.
+         *
+         *     **5.122.0 (Run H, the external review of Stage 7, item 3). The worklist is asked for what a screen needs; no screen
+         *     pages through it to find one row.** Five optional filters are applied **before the page and its position**, so
+         *     that a page holds what was asked for however many parcels the intake has (there is no cap of a hundred or a
+         *     thousand): `parcel_id` (the row of that parcel alone, an indexed lookup; an intake counted blind has no parcel,
+         *     and a parcel of no intake of the hub is no row), `after_ordinal` (the parcels after a place), `not_waiting`
+         *     (leaves out the parcels the officer is waiting on the vendor's details for), `without_order` (leaves out the
+         *     rows that have an order) and `newest_first` (the rows in the other order, so that `page_size=5` is the latest
+         *     five orders of a vendor counted blind; the position a page gives then continues towards the older rows). They
+         *     combine as "and" with each other and with `view`. The rows, the counts and the authority are the same as
+         *     before: a filter narrows the page and never the `progress`, which is of the whole intake. A `parcel_id` that is
+         *     not a UUID, an `after_ordinal` below nothing and a flag that is not `true` or `false` are `VALIDATION_FAILED`.
          */
         get: operations["listIntakeOrders"];
         put?: never;
@@ -2297,6 +2309,13 @@ export interface paths {
          *     is one that does not exist** (as the vendor's summary of the closed intake leaves it out), and the staff's shows
          *     `commercial_state: REVERSED` and the reversal. `price_status` says what the price is: `EARLY_QUOTE` (calculated
          *     when the order was made, and kept as calculated until the order is amended or confirmed) or `FROZEN`.
+         *
+         *     **5.122.0 (Run H, the external review of Stage 7, item 6). The order reads the same whatever the length of its
+         *     history.** A staff read carries **the first page of the history** in `amendments` (at most a hundred records, in
+         *     the order they were made, as before: an order with a hundred or fewer is answered exactly as it was),
+         *     `amendments_total` (how many records the history has in all) and `amendments_next_page_token` (the position
+         *     after the last record shown, `null` when every record is shown). The rest is `listOrderAmendments`. A vendor's
+         *     read has none of the three, as before.
          */
         get: operations["getOrder"];
         put?: never;
@@ -2358,6 +2377,68 @@ export interface paths {
          *     amendment succeeds.
          */
         patch: operations["amendOrder"];
+        trace?: never;
+    };
+    "/orders/{id}/amendments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The history of one order, a page at a time
+         * @description **5.122.0 (Run H, the external review of Stage 7, item 6).** `pricing.read`, **hub-scoped**, for staff of the
+         *     Ops Portal alone: **every record of an order's history, however many there are**, a page at a time, **oldest
+         *     first**, by a position that is stable (the moment the database wrote the record and its identifier, so that a
+         *     record made between two reads is never between two pages, repeated or skipped). `getOrder` carries the first
+         *     page beside the order and the token for the rest. A record says who, when, why and **what changed by name and
+         *     never by value** (as in `getOrder`). A vendor is refused (`PERMISSION_DENIED`: the history is the hub's, and
+         *     `getOrder` leaves it out of a vendor's read), and an order of another hub is one that does not exist
+         *     (`NOT_FOUND`), as for `getOrder`. A `page_size` out of range and a `page_token` that is not one are
+         *     `VALIDATION_FAILED`.
+         */
+        get: operations["listOrderAmendments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orders/{id}/terms-adjustments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The approved changes of where an order goes, a page at a time
+         * @description **5.124.0 (Run K).** `pricing.read`, **hub-scoped** for staff and scoped to the vendor whose order it is:
+         *     **every approved change of where the order goes, however many there are**, a page at a time, **newest
+         *     first**, by a position that is stable (the sequence of the change in its order, which no change shares and
+         *     none moves, so that a change approved between two reads is never between two pages, repeated or skipped).
+         *     `getOrder` carries the order's current address and price at once, the latest twenty-five changes and, in
+         *     `terms_in_force.adjustments_next_page_token`, the position of the rest, which this read continues from. The
+         *     page size limits one answer and nothing else: an order has no limit of changes. An order of another hub, or
+         *     of another vendor, is one that does not exist (`NOT_FOUND`). A `page_size` out of range and a `page_token`
+         *     that is not one are `VALIDATION_FAILED`.
+         */
+        get: operations["listOrderTermsAdjustments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/orders/{id}/amendment-preview": {
@@ -2579,12 +2660,149 @@ export interface paths {
          * Senior Ops decides a payer correction
          * @description `pricing.correction.approve` - checker side, Senior Ops and Platform Admin. The approver may not be
          *     the requester (`SELF_APPROVAL_FORBIDDEN`) unless a Platform Admin (permissions.md section 6).
-         *     `APPROVE` re-evaluates the commercial gate from the new allocation, testing the zero branch first:
+         *     **5.124.0 (Run K): each payer whose own portion the approval changes is told their own new amount, in the same
+         *     transaction; a required notice that cannot be recorded refuses the decision (`NOTIFICATION_FAILED`) and
+         *     nothing changes.** `APPROVE` re-evaluates the commercial gate from the new allocation, testing the zero branch first:
          *     the order moves to `NO_VENDOR_CHARGE`, `CREDIT_RESERVED` or `PAYMENT_REQUIRED`, and an existing
          *     reservation is adjusted without double-counting. `REJECT` changes nothing. A correction not
          *     `REQUESTED` is `STATE_CONFLICT`.
          */
         post: operations["approvePayerCorrection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orders/{id}/terms-change": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ops asks to send a confirmed order to another address, when that moves its route or its price
+         * @description **5.123.0 (S1.39g; the Product Owner's brief of 27 November 2026).** `hub.intake.itemize` for a change of
+         *     the exact zone **within the same service area and commercial mode** (the price stays: `kind` is
+         *     `ROUTE_ONLY`, decided by `pricing.correction.approve`), and `pricing.reprice.request` as well when the
+         *     address would cross a service area or change the commercial mode (`kind` is `REPRICE`, controlled
+         *     repricing, `MSC-DEC-207`, decided by `pricing.reprice.approve`): **the server classifies, never the
+         *     client**, and a caller who lacks the key of the kind it came to is `PERMISSION_DENIED` with nothing written.
+         *     The caller sends only the new address (`location`) and a reason in words (`REASON_REQUIRED`) on the
+         *     order's `ETag` (`If-Match`; `STATE_CONFLICT`, rule `stale`).
+         *
+         *     **The frozen price, its components and its snapshots are never rewritten.** The request proposes the
+         *     route, the price and the portions of the payers the rules give for the address (the answer says them in
+         *     actual amounts, with the debit or credit against the price in force, `proposed.price_delta`), and a
+         *     checker decides it; an approved change is a linked debit or credit beside the frozen price, and the
+         *     terms in force (`Order.terms_in_force`) come from one calculation that every authorized read and the
+         *     commercial gate use. An order has **one open correction at a time**, a payer correction included
+         *     (`STATE_CONFLICT`, rule `correction_open`); an order that is paid for, reserved, dispatched, reversed or
+         *     not delivered to the door is refused (`order_not_correctable`, `order_dispatched`, `lane_not_supported`);
+         *     an address the server cannot place in a zone of the hub is `VALIDATION_FAILED` on `/location/address`
+         *     (rule `zone_unresolved`), and one that leaves the order where it goes is a correction of the recipient
+         *     (`STATE_CONFLICT`, rule `no_route_change`: use `correctOrderRecipient`). A closed intake stays closed.
+         */
+        post: operations["requestOrderTermsChange"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/order-terms-changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The changes of where a confirmed order goes, of the hubs of the grant
+         * @description **5.123.0 (S1.39g).** `pricing.correction.create` (every bundle that holds `pricing.correction.approve`
+         *     holds it too), **hub-scoped**, for staff of the Ops Portal alone: the checker's queue of the requests of
+         *     **both kinds** and every order's history. A change of the kind `REPRICE` is shown only to a session that
+         *     also holds `pricing.reprice.request` or `pricing.reprice.approve`; a `ROUTE_ONLY` change to every holder of
+         *     this key. `state` is `REQUESTED` (the default: the queue, oldest first), `APPROVED`, `REJECTED` or `all`;
+         *     `kind` narrows to one kind; `order_id` asks for the changes of one order; `hub_id` narrows and never
+         *     widens, and a hub outside the caller's grant matches nothing. Each item is the `OrderTermsChange` the
+         *     detail read answers.
+         */
+        get: operations["listOrderTermsChanges"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/order-terms-changes/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Read one change of the terms of an order, with its ETag and the terms to review
+         * @description **5.123.0.** The read that returns the change's `ETag`, which `decideOrderTermsChange` takes as `If-Match`,
+         *     and `reviewed_terms`, the digest of the terms a checker decides on, which an approval must name. It shows
+         *     what is decided: the terms in force and the terms proposed, in actual amounts (the route, the price, the
+         *     debit or credit, the portions of the payers and the commercial state each would give), who asked and why,
+         *     whether a notice to an affected party goes with an approval (`notice_required`), and, once decided, who
+         *     decided and what was written. A `REPRICE` change is `PERMISSION_DENIED` for a session that holds neither
+         *     reprice key.
+         */
+        get: operations["getOrderTermsChange"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/order-terms-changes/{id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Senior Ops decides a change of the terms of an order
+         * @description **5.123.0 (S1.39g).** `pricing.correction.approve` for a `ROUTE_ONLY` change, and `pricing.reprice.approve`
+         *     as well for a `REPRICE` change (`PERMISSION_DENIED` for a caller who lacks the key of the kind), within the
+         *     caller's hub grant. The approver may not be the requester (`SELF_APPROVAL_FORBIDDEN`) unless the grant
+         *     exercised is a Platform Admin's (permissions.md section 6): the decision is then audited as that
+         *     exception. **`APPROVE` names the terms the checker reviewed** (`reviewed_terms` of the read): the approval is
+         *     bound to the request, the version of the order, the route, the payer and the price, and a change that moved
+         *     since is `STATE_CONFLICT` (rules `terms_not_reviewed`, `terms_changed`, `stale`); the order is never
+         *     rewritten, its terms in force move by a linked debit or credit, and for a repricing the commercial gate runs
+         *     again from the portions the arrangement in force gives the new price (zero first). **A price that changes
+         *     writes the notices to the affected parties in the same transaction** (the sender's, and the recipient's when the
+         *     recipient's own portion changes; their wording is held until approved), so that a decision never exists without
+         *     its notices; whether each was sent, delivered, held or failed is told on the change (`notices`) and never
+         *     undoes the decision. **5.124.0:** an approval that changes the recipient's portion is no longer refused
+         *     (`NOTIFICATION_FAILED`, rule `recipient_notice_unavailable`, is withdrawn).
+         *     `REJECT` changes nothing but the record. A change that is not `REQUESTED` is `STATE_CONFLICT`.
+         */
+        post: operations["decideOrderTermsChange"];
         delete?: never;
         options?: never;
         head?: never;
@@ -10483,6 +10701,7 @@ export interface components {
             /** @enum {string} */
             size_class?: "SMALL" | "MEDIUM" | "LARGE";
             locked_price?: components["schemas"]["Money"];
+            price_in_force?: components["schemas"]["Money"];
             payer_allocation?: components["schemas"]["PayerAllocation"];
             commercial_state: string;
         };
@@ -10498,6 +10717,8 @@ export interface components {
         };
         /** @description The maker-checker record of a payer correction after the price froze (23.5, 35.6.7). The locked price is never rewritten; approval re-evaluates the commercial gate from the new allocation. 5.114.0 adds what a checker decides on and the history it leaves: the order's code and unchanged `total`, **the proposal in actual amounts** (`proposed_allocation`), the state it would reach, the names of the officers, and the `resulting_allocation` an approval wrote. */
         PayerCorrection: {
+            /** @description What became of the notice an approval wrote to the recipient whose own portion it moved (5.124.0, Run K): waiting, sent, delivered, held or failed. Empty for a correction not yet approved, for a rejection and where the recipient's portion did not change. It is read beside the correction and is no part of the `ETag`. */
+            notices: components["schemas"]["OrderTermsNotice"][];
             /** Format: uuid */
             id: string;
             /** Format: uuid */
@@ -10535,6 +10756,141 @@ export interface components {
         PayerCorrectionPage: {
             items: components["schemas"]["PayerCorrection"][];
             next_page_token: string | null;
+        };
+        OrderTermsChangeRequest: {
+            /** @description The address the order is to go to. It replaces the address and the place the order holds; the server places it in a zone of the hub. */
+            location: {
+                address: string;
+                landmark?: string;
+            };
+            /** @description A substantive reason; blank is REASON_REQUIRED. */
+            note: string;
+        };
+        OrderTermsChangeDecision: {
+            /** @enum {string} */
+            decision: "APPROVE" | "REJECT";
+            /** @description The `reviewed_terms` of the read, required to `APPROVE` (VALIDATION_FAILED without it) and never needed to `REJECT`. The approval is of exactly these terms. */
+            reviewed_terms?: string;
+            note?: string;
+        };
+        /** @description A route, its price, the portions of the payers and the commercial state they give, in actual amounts. */
+        OrderTermsView: {
+            destination_zone_snapshot: components["schemas"]["DestinationZoneSnapshot"];
+            location: {
+                address: string;
+                landmark?: string;
+            };
+            price: components["schemas"]["Money"];
+            payer_allocation: components["schemas"]["PayerAllocation"];
+            /** @enum {string} */
+            commercial_state: "NO_VENDOR_CHARGE" | "PAYMENT_REQUIRED";
+        };
+        /** @description The maker-checker record of a change of where a confirmed order goes and of what it costs (S1.39g, 5.123.0; state-machines.md section 8, reprice). The frozen price, its components and its snapshots are never rewritten: an approved change is a linked debit or credit beside them, and the terms in force come from one calculation (`Order.terms_in_force`). */
+        OrderTermsChange: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            order_id: string;
+            order_code: string;
+            /**
+             * @description Classified by the server and held by the database. `ROUTE_ONLY` keeps the service area, the commercial mode and the price; `REPRICE` crosses a service area or changes the commercial mode (MSC-DEC-207).
+             * @enum {string}
+             */
+            kind: "ROUTE_ONLY" | "REPRICE";
+            /** @enum {string} */
+            state: "REQUESTED" | "APPROVED" | "REJECTED";
+            /** Format: uuid */
+            requested_by: string;
+            requested_by_name?: string | null;
+            /** Format: uuid */
+            approved_by?: string | null;
+            approved_by_name?: string | null;
+            previous: components["schemas"]["OrderTermsView"];
+            proposed: components["schemas"]["OrderTermsView"] & {
+                /** @description The debit (positive) or the credit (negative) against the price in force; zero for a route that keeps the price. */
+                price_delta: components["schemas"]["Money"];
+            };
+            /** @description The digest of what a checker decides on (the order's version, the kind, the address, the terms in force and the terms proposed, the arrangement in force), computed by the database. An approval names it. */
+            reviewed_terms: string;
+            /** @description Whether an approval writes a notice to an affected party (the price changes). A route that keeps the price raises no financial notice. */
+            notice_required: boolean;
+            /** @description What became of the notices an approval wrote (5.124.0): the sender's, and the recipient's when the recipient's own portion changed. Empty for a change not yet approved, for a route that keeps the price and for a change with nothing to say. It is read beside the change and is no part of the `ETag`. */
+            notices: components["schemas"]["OrderTermsNotice"][];
+            /** @description What an approval wrote to the order, in actual amounts; null until approved and for a rejection. */
+            resulting_allocation?: components["schemas"]["PayerAllocation"] | null;
+            resulting_commercial_state?: string | null;
+            /** @description The place of an approved change among the approved changes of its order (from 1) */
+            sequence?: number | null;
+            note: string;
+            decision_note?: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            decided_at?: string | null;
+        };
+        /** @description One approved change of where an order goes, with the debit or credit it added beside the locked price (5.124.0). */
+        OrderTermsAdjustment: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "ROUTE_ONLY" | "REPRICE";
+            /** @description The place of the change among the approved changes of its order (from 1). */
+            sequence: number;
+            price_delta: components["schemas"]["Money"];
+            /** Format: date-time */
+            decided_at: string;
+        };
+        /** @description What became of one notice of an approved change (5.124.0, Run K). */
+        OrderTermsNotice: {
+            /**
+             * @description Who the notice is for. `SENDER` is the registered vendor (its feed) or the walk-in sender (a text); `RECIPIENT` is the person the parcel is for.
+             * @enum {string}
+             */
+            audience: "SENDER" | "RECIPIENT";
+            /**
+             * @description Over what the notice goes; null while the notice has not yet been made into a message.
+             * @enum {string|null}
+             */
+            channel: "SMS" | "FEED" | null;
+            /**
+             * @description `WAITING` has not gone yet (queued, being sent or waiting for another attempt); `SENT` was accepted by the provider and waits for the network's word; `DELIVERED` reached the person (a feed entry is delivered when it is written); `HELD` was never sent, for the reason named (the words are not approved yet, no number, a limit, the controlled window); `FAILED` could not be sent or ran out of time.
+             * @enum {string}
+             */
+            outcome: "WAITING" | "SENT" | "DELIVERED" | "HELD" | "FAILED";
+            /**
+             * @description Why a `HELD` notice was not sent; null otherwise. No number, text or code is ever part of it.
+             * @enum {string|null}
+             */
+            held_reason: "KILL_SWITCH" | "NUMBER_LIMIT" | "DAY_LIMIT" | "WINDOW_LIMIT" | "DESTINATION_NOT_ALLOWED" | "DESTINATION_REFUSED" | "NO_DESTINATION" | "OVERTAKEN" | "WORDING_NOT_APPROVED" | null;
+        };
+        OrderTermsChangePage: {
+            items: components["schemas"]["OrderTermsChange"][];
+            next_page_token: string | null;
+        };
+        /** @description **The terms in force of a frozen order (5.123.0, S1.39g)**: where it goes, to what address and what it costs now. One calculation of the database gives them to every authorized read and to the commercial gate; the locked price, its components and the snapshots of the order stay as they were and are the history. */
+        TermsInForce: {
+            /** @description 5.124.0. Where the changes older than `adjustments` continue, for `listOrderTermsAdjustments`; null when `adjustments` holds them all. */
+            adjustments_next_page_token: string | null;
+            destination_zone_snapshot: components["schemas"]["DestinationZoneSnapshot"];
+            /** @description The address the order goes to now (the recipient's own until a change of where it goes was approved). Staff only, because a vendor reads an order without the recipient. */
+            location?: {
+                address: string;
+                landmark?: string;
+            };
+            price: components["schemas"]["Money"];
+            /** @description How many changes of the terms were approved. */
+            changes: number;
+            /** @description The approved debits and credits beside the locked price, in the order they were approved. **5.124.0: the last twenty-five at most** (an order moved again and again no longer makes an answer that grows with its history); `changes` counts them all, and the earlier ones are read a page at a time from `listOrderTermsAdjustments`, from `adjustments_next_page_token`. */
+            adjustments: {
+                /** Format: uuid */
+                id: string;
+                /** @enum {string} */
+                kind: "ROUTE_ONLY" | "REPRICE";
+                sequence: number;
+                price_delta: components["schemas"]["Money"];
+                /** Format: date-time */
+                decided_at: string;
+            }[];
         };
         /** @description The counts of the whole intake, never of a page (5.114.0). */
         IntakeProgress: {
@@ -11904,6 +12260,22 @@ export interface components {
             alias?: string;
             authorization_note?: string;
         };
+        /** @description One record of an order history (5.122.0 names it; the members are those of 5.115.0 and 5.119.0): who, when, why and what changed, by name and never by value. */
+        OrderAmendment: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            amended_by: string;
+            /** Format: date-time */
+            amended_at: string;
+            note: string;
+            changed: string[];
+            /**
+             * @description What the record is of (5.119.0, D-S7-1): an amendment before the price froze, or the correction of the recipient of a confirmed order (`correctOrderRecipient`).
+             * @enum {string}
+             */
+            kind: "AMENDMENT" | "RECIPIENT_CORRECTION";
+        };
         /**
          * @description Two orthogonal state fields, not one (domain-model §5.9). An order may be commercially
          *     `PREPAID` while physically `AT_HUB_AFTER_FAILURE`; its commercial standing does not move
@@ -11923,10 +12295,10 @@ export interface components {
              */
             intake_parcel_id?: string | null;
             /**
-             * @description The state of the parcel the order is made for (5.110.0). **`EXPECTED` is an order that waits for its parcel** ("awaiting arrival"): calculated and not frozen. `MISSING` is an order shown as missing, never priced, frozen or dispatched.
+             * @description The state of the parcel the order is made for (5.110.0). **`EXPECTED` is an order that waits for its parcel** ("awaiting arrival"): calculated and not frozen. `MISSING` is an order shown as missing, never priced, frozen or dispatched. **5.124.0 (Run K, OB-S1-176): a vendor is told `MISSING` only once the missing parcels of the intake were written off by a senior officer's decision; while the hub has marked the parcel missing and nothing is decided, the vendor is told `UNDER_REVIEW`** (the parcel is being looked into: nothing is said of a charge either way, and the vendor is not told it did not arrive). The staff are told the real state (`MISSING`) and never `UNDER_REVIEW`.
              * @enum {string|null}
              */
-            intake_parcel_state?: "EXPECTED" | "ARRIVED" | "MISSING" | "VOID" | null;
+            intake_parcel_state?: "EXPECTED" | "ARRIVED" | "MISSING" | "VOID" | "UNDER_REVIEW" | null;
             /**
              * Format: uuid
              * @description **5.120.0 (Run G1, D-S7-14, AC-SLICE-001-90). Staff only.** The picture of the parcel the order is made for: the rider's door photo of a door parcel, the officer's photo of an extra (the identifier of an evidence record), so that the order's page and the change page show the parcel beside the order and open it whole, through `createEvidenceRetrievalAuthorization` as the form does. Null for an order of a vendor counted without photos (it has no parcel). **A vendor's view of its own order never carries it** (the vendor's view is an allowlist). Optional in the schema so that an answer of an earlier version stays valid; the application always states it.
@@ -12018,21 +12390,11 @@ export interface components {
              */
             carrier_waybill_evidence_id?: string | null;
             /** @description Staff only (5.115.0), on `getOrder`. How the order was corrected: who, when, why and what changed, by name and never by value (values hold a person's details). **`changed` names the members of the order** for an amendment before the price froze (`recipient`, `size_class`, ...) **and the parts of the recipient** for the correction of a confirmed order's recipient (`kind` `RECIPIENT_CORRECTION`, 5.121.0: `recipient.address`, `recipient.name` and `recipient.phone`, each when it was corrected, sorted: the names of the enhanced event `order.amendment.recorded`), so that a screen says that it was the name, the phone or the address that was corrected and not that "the recipient" changed. */
-            amendments?: {
-                /** Format: uuid */
-                id: string;
-                /** Format: uuid */
-                amended_by: string;
-                /** Format: date-time */
-                amended_at: string;
-                note: string;
-                changed: string[];
-                /**
-                 * @description What the record is of (5.119.0, D-S7-1): an amendment before the price froze, or the correction of the recipient of a confirmed order (`correctOrderRecipient`).
-                 * @enum {string}
-                 */
-                kind: "AMENDMENT" | "RECIPIENT_CORRECTION";
-            }[];
+            amendments?: components["schemas"]["OrderAmendment"][];
+            /** @description Staff only (5.122.0), on `getOrder`. The position after the last record of `amendments`, for `listOrderAmendments`; null when `amendments` holds every record. */
+            amendments_next_page_token?: string | null;
+            /** @description Staff only (5.122.0), on `getOrder`. How many records the history has in all. */
+            amendments_total?: number;
             /** @description Staff only (5.115.0), on `getOrder`. Present when the order's arrival was reversed (`commercial_state` `REVERSED`): who, when and why. The locked price and portions are kept. */
             reversal?: {
                 /** Format: uuid */
@@ -12044,6 +12406,8 @@ export interface components {
                 note: string;
             } | null;
             payer_allocation?: components["schemas"]["PayerAllocation"];
+            /** @description 5.123.0 (S1.39g). Where the order goes, to what address and what it costs now: the one calculation that every authorized read and the commercial gate use. Present from the freeze, for a reader whose own `pricing.read` reaches the hub. `locked_price`, `price_components_snapshot`, `destination_zone_snapshot` and `recipient` are the frozen history and are never rewritten. */
+            terms_in_force?: components["schemas"]["TermsInForce"];
         };
         /**
          * @description No rider and no sequence at creation. Both are separate, separately permissioned steps
@@ -17200,6 +17564,14 @@ export interface operations {
                  *     `senior_needed`. A value that is not a view is `VALIDATION_FAILED`.
                  */
                 view?: "needs_senior";
+                /**
+                 * @description **5.122.0 (Run H, the external review of Stage 7, item 4).** Narrows to the vendors checked in against their photos
+                 *     (`PHOTO_CHECK_IN`) or counted without them (`BLIND_COUNT`). **It is applied with `state` and `view` before the order, the
+                 *     page size and the position**, so that the first page of `state=AWAITING_COUNT&receiving_mode=PHOTO_CHECK_IN` holds
+                 *     the vendors whose check-in is open however many vendors waiting for a blind count come before them in the order of
+                 *     the list; a screen never filters a page it has read. A value that is not a mode is `VALIDATION_FAILED`.
+                 */
+                receiving_mode?: "PHOTO_CHECK_IN" | "BLIND_COUNT";
                 page_size?: components["parameters"]["PageSize"];
                 page_token?: components["parameters"]["PageToken"];
             };
@@ -17833,6 +18205,11 @@ export interface operations {
                 view?: "all" | "needs_order" | "awaiting_arrival" | "prepared" | "itemized" | "payment_required" | "missing" | "waiting_for_vendor";
                 page_size?: components["parameters"]["PageSize"];
                 page_token?: components["parameters"]["PageToken"];
+                parcel_id?: string;
+                after_ordinal?: number;
+                not_waiting?: boolean;
+                without_order?: boolean;
+                newest_first?: boolean;
             };
             header?: never;
             path: {
@@ -18080,6 +18457,74 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["RuleViolation"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    listOrderAmendments: {
+        parameters: {
+            query?: {
+                page_size?: components["parameters"]["PageSize"];
+                page_token?: components["parameters"]["PageToken"];
+            };
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the history */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["OrderAmendment"][];
+                        next_page_token: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    listOrderTermsAdjustments: {
+        parameters: {
+            query?: {
+                page_size?: components["parameters"]["PageSize"];
+                page_token?: components["parameters"]["PageToken"];
+            };
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the approved changes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["OrderTermsAdjustment"][];
+                        next_page_token: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -18452,6 +18897,210 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PayerCorrection"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["RuleViolation"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    requestOrderTermsChange: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Client-generated. **Required for every operation whose contract declares this parameter**;
+                 *     **all rider mutation commands declare it** unless an operation states otherwise. Same key
+                 *     and same payload replays the original result; same key with a different payload returns
+                 *     409 `IDEMPOTENCY_KEY_CONFLICT`.
+                 *
+                 *     **Rider commands carry it for connection resilience, not because the command is
+                 *     offline-capable** (see rule 4). Ops commands carry it where a repeated submission would
+                 *     otherwise repeat a side effect - `reassignPickupRequestHub`, `cancelPickupRequest`,
+                 *     `escalatePickupRequest`, `extendPickupAttempts`, `submitBlindCount`, `closeHubIntake`
+                 *     and `setManifestStopOrder` are the current examples (the last two added for their new
+                 *     audit events under CRIT-05/CRIT-09, not a repeatable business effect) - and it is why
+                 *     this description no longer says *rider* alone: **a parameter description narrower than
+                 *     the parameter's declared use is a contract disagreeing with itself.**
+                 *
+                 *     **Not every Ops mutation carries it, and the omission is deliberate where a guarded
+                 *     state transition creates no second record and repeats no charge** -
+                 *     `confirmPickupRequest` is the current example: `If-Match` alone already makes a stale
+                 *     retry fail cleanly, and confirmation reserves no credit and moves no money (§5.2.1).
+                 *
+                 *     **The key is scoped to the calling principal and the operation**, so a
+                 *     key chosen by one caller can never match another's. Clients need no coordination and
+                 *     may reuse any value they like across operations.
+                 *
+                 *     **R0 scoped it globally, and the consequence was not a collision.** Two vendors
+                 *     choosing `retry-1` on the same operation is expected behaviour for two independent
+                 *     clients; the second did not get an error, it got a **replay of the first vendor's
+                 *     stored result** - one caller receiving another's response body, through the mechanism
+                 *     that exists to make retries safe.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description ETag from the last read. A mismatch returns 409 `STATE_CONFLICT`. Version-based rather
+                 *     than state-based, so a concurrent change that does not alter state is still caught.
+                 */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrderTermsChangeRequest"];
+            };
+        };
+        responses: {
+            /** @description Requested */
+            201: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderTermsChange"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["RuleViolation"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    listOrderTermsChanges: {
+        parameters: {
+            query?: {
+                state?: "REQUESTED" | "APPROVED" | "REJECTED" | "all";
+                kind?: "ROUTE_ONLY" | "REPRICE";
+                order_id?: string;
+                /** @description Only the items of this hub: the hub the record answered to when the act was done (task C3, `AC-HUBF-01`). It is a filter that can narrow what the caller may see and never widens it: authorization-checked, never trusted, and a hub outside the caller's grant, or that names no hub, matches nothing (an empty page, never `HUB_SCOPE_VIOLATION`). Combined with the other filters as "and". */
+                hub_id?: components["parameters"]["WorkListHubId"];
+                page_size?: components["parameters"]["PageSize"];
+                page_token?: components["parameters"]["PageToken"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Changes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderTermsChangePage"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    getOrderTermsChange: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderTermsChange"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    decideOrderTermsChange: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Client-generated. **Required for every operation whose contract declares this parameter**;
+                 *     **all rider mutation commands declare it** unless an operation states otherwise. Same key
+                 *     and same payload replays the original result; same key with a different payload returns
+                 *     409 `IDEMPOTENCY_KEY_CONFLICT`.
+                 *
+                 *     **Rider commands carry it for connection resilience, not because the command is
+                 *     offline-capable** (see rule 4). Ops commands carry it where a repeated submission would
+                 *     otherwise repeat a side effect - `reassignPickupRequestHub`, `cancelPickupRequest`,
+                 *     `escalatePickupRequest`, `extendPickupAttempts`, `submitBlindCount`, `closeHubIntake`
+                 *     and `setManifestStopOrder` are the current examples (the last two added for their new
+                 *     audit events under CRIT-05/CRIT-09, not a repeatable business effect) - and it is why
+                 *     this description no longer says *rider* alone: **a parameter description narrower than
+                 *     the parameter's declared use is a contract disagreeing with itself.**
+                 *
+                 *     **Not every Ops mutation carries it, and the omission is deliberate where a guarded
+                 *     state transition creates no second record and repeats no charge** -
+                 *     `confirmPickupRequest` is the current example: `If-Match` alone already makes a stale
+                 *     retry fail cleanly, and confirmation reserves no credit and moves no money (§5.2.1).
+                 *
+                 *     **The key is scoped to the calling principal and the operation**, so a
+                 *     key chosen by one caller can never match another's. Clients need no coordination and
+                 *     may reuse any value they like across operations.
+                 *
+                 *     **R0 scoped it globally, and the consequence was not a collision.** Two vendors
+                 *     choosing `retry-1` on the same operation is expected behaviour for two independent
+                 *     clients; the second did not get an error, it got a **replay of the first vendor's
+                 *     stored result** - one caller receiving another's response body, through the mechanism
+                 *     that exists to make retries safe.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description ETag from the last read. A mismatch returns 409 `STATE_CONFLICT`. Version-based rather
+                 *     than state-based, so a concurrent change that does not alter state is still caught.
+                 */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrderTermsChangeDecision"];
+            };
+        };
+        responses: {
+            /** @description Decided */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderTermsChange"];
                 };
             };
             400: components["responses"]["ValidationFailed"];

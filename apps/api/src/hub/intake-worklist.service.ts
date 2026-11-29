@@ -24,6 +24,16 @@ export interface WorklistFilter {
   readonly view?: string;
   readonly pageSize?: number;
   readonly pageToken?: string;
+  /** The row of one parcel (Run H, item 3): an index lookup, never a walk of the list. */
+  readonly parcelId?: string;
+  /** The parcels after a place. */
+  readonly afterOrdinal?: number;
+  /** Leaves out the parcels the officer is waiting on the vendor's details for. */
+  readonly notWaiting?: boolean;
+  /** Leaves out the rows that have an order. */
+  readonly withoutOrder?: boolean;
+  /** The other way round: the newest row first, and a position that is a place the rows before it. */
+  readonly newestFirst?: boolean;
 }
 
 export const WORKLIST_VIEWS = [
@@ -284,6 +294,19 @@ export class IntakeWorklist {
     }
     const view = filter.view ?? 'all';
     if (!(WORKLIST_VIEWS as readonly string[]).includes(view)) throw invalid('view', 'enum');
+    if (filter.parcelId !== undefined && !isUuid(filter.parcelId))
+      throw invalid('parcel_id', 'format');
+    if (
+      filter.afterOrdinal !== undefined &&
+      (!Number.isSafeInteger(filter.afterOrdinal) || filter.afterOrdinal < 0)
+    ) {
+      throw invalid('after_ordinal', 'range');
+    }
+    const parcel = filter.parcelId?.toLowerCase() ?? null;
+    const afterOrdinal = filter.afterOrdinal ?? null;
+    const notWaiting = filter.notWaiting ?? false;
+    const withoutOrder = filter.withoutOrder ?? false;
+    const newestFirst = filter.newestFirst ?? false;
     const after =
       filter.pageToken === undefined ? undefined : decodeWorklistToken(filter.pageToken);
     if (filter.pageToken !== undefined && after === undefined)
@@ -320,7 +343,7 @@ export class IntakeWorklist {
         const afterId = after?.id ?? null;
         const read = (
           await tx.execute(sql`
-            select w.* from melarc.intake_worklist(${intakeId}::uuid, ${view}::text, ${afterN}::bigint, ${afterId}::uuid, ${size + 1}::integer) as w`)
+            select w.* from melarc.intake_worklist(${intakeId}::uuid, ${view}::text, ${afterN}::bigint, ${afterId}::uuid, ${size + 1}::integer, ${parcel}::uuid, ${afterOrdinal}::integer, ${notWaiting}::boolean, ${withoutOrder}::boolean, ${newestFirst}::boolean) as w`)
         ).rows as unknown as WorklistRow[];
         const page = read.slice(0, size);
         const last = page.at(-1);

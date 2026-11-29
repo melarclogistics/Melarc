@@ -30,6 +30,8 @@ export interface HubIntakeFilter {
   readonly state?: string;
   /** `needs_senior` (D-S7-7, narrowed by D-S7-11): the vendors sent back to review by an arrival a senior took back. The only view there is; any other text is `VALIDATION_FAILED`. */
   readonly view?: string;
+  /** `PHOTO_CHECK_IN` or `BLIND_COUNT` (Run H, item 4): the vendors checked in against their photos, or counted without them. Applied before the order, the size and the position, so that a page is of what was asked for. */
+  readonly receivingMode?: string;
   readonly pageSize?: number;
   readonly pageToken?: string;
 }
@@ -151,6 +153,14 @@ export class HubIntakes {
       throw invalid('state', 'enum');
     }
     if (filter.view !== undefined && filter.view !== 'needs_senior') throw invalid('view', 'enum');
+    if (
+      filter.receivingMode !== undefined &&
+      filter.receivingMode !== 'PHOTO_CHECK_IN' &&
+      filter.receivingMode !== 'BLIND_COUNT'
+    ) {
+      throw invalid('receiving_mode', 'enum');
+    }
+    const mode = filter.receivingMode ?? null;
     const state = filter.state ?? null;
     const view = filter.view ?? null;
     const afterMoment = after?.createdAt ?? null;
@@ -164,6 +174,7 @@ export class HubIntakes {
           select ${RECEIVING_INTAKE_COLUMNS}, handed_over_at::text as position_text
             from pickup_intake
            where (${state}::text is null or state = ${state}::text)
+             and (${mode}::text is null or receiving_mode = ${mode}::text)
              and (${view}::text is null or (state = 'RECONCILIATION_REQUIRED' and melarc.intake_senior_needed(id) is not null))
              and (${afterMoment}::timestamptz is null or (handed_over_at, id) > (${afterMoment}::timestamptz, ${afterId}::uuid))
            order by handed_over_at, id

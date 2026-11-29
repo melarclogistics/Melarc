@@ -35,7 +35,10 @@
 #   5.119.0 J    Run F (SLICE-001, Stage 7: the fifth external review, of the order screens, 23 November 2026, and the Product Owner's decisions D-S7-1 to D-S7-10 of the same day). **One version for the run.** *Part 1, item 1:* `itemizeOrder`'s `201` carries `Intake-ETag`, the vendor's version after the order (the first order of a cleared vendor moves it from ready to being worked, so the token the screen read is stale for the next order; a retry under the same key answers the vendor's version as it is then); the lock of a check-in is not part of that version (migrations `0093` and `0103`, held now by a test), so the page that renews it every minute makes no early order stale. *Item 3:* the sentence of 5.116.0 (every count is the number of rows of its view) is corrected for an intake counted blind: `needs_order` there is the orders still to be made, a number, and its view opens no rows (there is no parcel to list). *Item 4:* `destination_zone_snapshot` of `Order` and `OrderPreview` is declared (`DestinationZoneSnapshot`: the scope, and for a zone its identifier, code, name and `service_area` as a code, the alias that placed the parcel, the officer's note) instead of a free object that the screens read members from. *D-S7-10 and D-S7-4:* the vendor's summary of a closed intake carries `payer_allocation` where it shows the price, `getOrder` says that a vendor sees the portions of its own orders and is told the state of its own order's parcel (`MISSING` for a parcel that was written off: no price, nothing to pay; migration `0122`). *D-S7-5:* `listDestinationZones` (`GET /hub-intakes/{id}/destination-zones`, `hub.intake.itemize`, hub-scoped) lists the hub's own zones as `{ zone_id, name }` for the form's choice of a zone for an address no zone matches. *D-S7-6 and D-S7-7:* the items of `listHubIntakes` for a vendor in a state where orders are made carry `orders_made`, `parcels_needing_order` and, when a senior officer is needed, `senior_needed`; the read gains `view=needs_senior` (migration `0123`). *D-S7-1:* `correctOrderRecipient` (`POST /orders/{id}/recipient-correction`, `hub.intake.itemize`) corrects the recipient's name, phone and, when the zone and the price come out as they are, address of a confirmed order with a reason, kept as an amendment record of the kind `RECIPIENT_CORRECTION` (migration `0124`); the change of an address that moves the zone or the price, decided by a checker, is not built (S1.39g)
 #   5.120.0 K    Run G1 (SLICE-001, Stage 7: the review of Run F and the Product Owner's decisions D-S7-11 to D-S7-16 of 24 November 2026, part 1). **One version for the run.** *Part 1, item 1 (D-S7-11):* a senior officer is for what the business or money decides, so `view=needs_senior` and `senior_needed` of `listHubIntakes` name one reason only, `ARRIVAL_TAKEN_BACK` (a vendor sent back to review by an arrival a senior took back); a vendor whose parcels still need an order is the officer's (the officer calls the vendor and makes the order) and is never listed there, and `CLOSE_EXCEPTION` is no longer a value of `senior_needed` (migration `0125`); the close with an exception stays a senior's act on the close page. *Part 1, item 2 (D-S7-12):* `setParcelWaitingForVendor` (`PUT /intake-parcels/{parcel_id}/waiting-for-vendor`, `hub.intake.itemize`, hub-scoped, `If-Match` the vendor's token, no `Idempotency-Key`) marks a parcel as waiting for the vendor's details, or takes the mark off, with an optional note of one short line; the server holds the mark and clears it when the parcel's order is made; the parcel of a `listIntakeOrders` row says `waiting_for_vendor`, the view of that name opens those parcels and `progress.waiting_for_vendor` counts them (migration `0126`). *Part 1, item 3 (D-S7-14, AC-SLICE-001-90):* the staff view of `Order` (the answers of `itemizeOrder`, `amendOrder` and `correctOrderRecipient` and `getOrder`) carries `intake_parcel_photo_evidence_id`, the rider's door photo of a door parcel or the officer's photo of an extra (null for a vendor counted without photos; never in a vendor's view), so that the order's page and the change page show the parcel and open it through the retrieval authorization. *Part 1, item 4:* `vendor_name` (the vendor by name, from the stop's dispatch snapshot as receiving names a vendor with photos) is said by every read of an intake counted without photos (`HubIntakeBase`: `getHubIntake`, `listHubIntakes`; no part of the intake's `ETag`) and by the rows of `listClosedIntakeExceptions`, so that no order screen calls a vendor by its `ACC-IN-…` code alone. *Part 1, item 5 (privacy of notes):* the `note` or reason of every act that takes one (the audit's screening, which every act asks first: `amendOrder`, `correctOrderRecipient`, `requestPayerCorrection`, the exception of `closeHubIntake`, `reverseOrderArrival`, `setParcelWaitingForVendor` among them) refuses a telephone number in any form a person in Ghana writes one (`0244123456`, `024 412 3456`, `024-412-3456`, `233244123456`, `+233…`, `00233…`) with `VALIDATION_FAILED` on the note and the rule `phone_number` (the rule was `format` for an international number); the audit writer refuses the same as its last guard. No schema changes. *Part 1, item 6:* the correction of a recipient is bound to its record and holds the place in the database for every writer (migration `0127`); no operation or schema changes. *Item 7:* `Intake-ETag` is among the headers a page of a configured origin may read (CORS); the zone snapshot's `alias` is the address text that placed the parcel *as it was when the order was confirmed* and does not follow a correction; the `pricing.read` and `pickup.read` rows of `permissions.md` say what Run F added.
 #   5.121.0 L    Run G2 (SLICE-001, Stage 7: the rest of the review of Run F and the Product Owner's decisions of 24 November 2026, part 2). **One version for the run.** *Part 1, item 3:* the history of an order says what a correction changed in words: `amendments[].changed` of `getOrder` names, for the record of a correction of a confirmed order's recipient (`kind` `RECIPIENT_CORRECTION`), the parts of the recipient that were corrected, `recipient.name`, `recipient.phone` and `recipient.address` (the names the enhanced event `order.amendment.recorded` already used), and not the one member `recipient`; the members of an amendment before the price froze (`recipient`, `size_class`, ...) are as they were; never a value, which holds a person's details. No operation, schema or code changes. **The checker's request for an address in another zone (S1.39g, D-S7-13) is not in this version: it is stopped on the freeze's immutability and on the controlled repricing the specification writes (`domain-model.md` 714 and 715, `state-machines.md` 300 and 301), and waits for the Product Owner's answers (the plan's S1.39g).**
-# Owns:    the authoritative FE–BE contract for the pickup → hub receiving → itemization thread
+#   5.122.0 H    Run H (SLICE-001, Stage 7: the external review of Stage 7, 27 November 2026): the filters of `listIntakeOrders`, `receiving_mode` of `listHubIntakes`, the history of an order paged (`getOrder` carries its first page, `amendments_total`, `amendments_next_page_token`) and the new read `listOrderAmendments` (plan S1.40d)
+#   5.123.0 I    Run I (SLICE-001, Stage 7: S1.39g, the checker's request for an address that moves the route or the price, the Product Owner's brief of 27 November 2026): `requestOrderTermsChange` (`POST /orders/{id}/terms-change`, `hub.intake.itemize`, and `pricing.reprice.request` for a repricing), `listOrderTermsChanges`, `getOrderTermsChange` (`pricing.correction.create`) and `decideOrderTermsChange` (`pricing.correction.approve`, and `pricing.reprice.approve` for a repricing); `Order` gains `terms_in_force` and the summary's order `price_in_force`: the frozen price is never rewritten, an approved change is a linked debit or credit and the terms in force come from one calculation (migrations `0129`, `0130`)
+#   5.124.0 M    Run K (SLICE-001, Stage 7: the recipient's notice, the Product Owner's approval of 28 November 2026 of the review of 27 November 2026, OB-S1-172): `decideOrderTermsChange` no longer refuses an approval that changes what the recipient pays (`NOTIFICATION_FAILED`, rule `recipient_notice_unavailable` is withdrawn from it); the approval writes the recipient's notice beside the sender's in its own transaction, `approvePayerCorrection` writes the same notice when it moves the recipient's portion, and `OrderTermsChange` and `PayerCorrection` gain `notices`, `terms_in_force.adjustments` is the last twenty-five approved changes at most (`changes` counts them all; the rest is read from the new `listOrderTermsAdjustments`, newest first, from `adjustments_next_page_token`), and a vendor who reads the order of a parcel the hub has marked missing is told `UNDER_REVIEW` until the missing parcels are written off (`intake_parcel_state`, OB-S1-176, migration `0132`) (`OrderTermsNotice`: who was told, over what, and what became of it: waiting, sent, delivered, held or failed), so the change says what became of each notice (migration `0131`)
+# Owns:   the authoritative FE–BE contract for the pickup → hub receiving → itemization thread
 # Governed by: PROJECT_MASTER_SPECIFICATION.md §39.1, §42; contracts/* for every referenced code
 #
 # The contract is extended one slice at a time. A slice's operations are added when that
@@ -45,7 +48,7 @@ openapi: 3.1.0
 
 info:
   title: Melarc Platform API
-  version: 5.121.0
+  version: 5.124.0
   summary: Pickup request through hub itemization.
   description: |
     Authoritative FE–BE contract per §39.1. Neither frontend nor backend may independently
@@ -2517,6 +2520,18 @@ paths:
             phone, an address that makes no sense) is the officer's, who calls or messages the vendor and makes the order. The close of a vendor with
             parcels left stays a senior's act on its close page (`closeHubIntake`, the exception). Each item says why in
             `senior_needed`. A value that is not a view is `VALIDATION_FAILED`.
+        - name: receiving_mode
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [PHOTO_CHECK_IN, BLIND_COUNT]
+          description: |
+            **5.122.0 (Run H, the external review of Stage 7, item 4).** Narrows to the vendors checked in against their photos
+            (`PHOTO_CHECK_IN`) or counted without them (`BLIND_COUNT`). **It is applied with `state` and `view` before the order, the
+            page size and the position**, so that the first page of `state=AWAITING_COUNT&receiving_mode=PHOTO_CHECK_IN` holds
+            the vendors whose check-in is open however many vendors waiting for a blind count come before them in the order of
+            the list; a screen never filters a page it has read. A value that is not a mode is `VALIDATION_FAILED`.
         - $ref: '#/components/parameters/PageSize'
         - $ref: '#/components/parameters/PageToken'
       responses:
@@ -3415,6 +3430,18 @@ paths:
         `needs_order` (and `awaiting_arrival` if it is not here yet) and in the close's outstanding count; the mark is
         cleared by the server when the parcel's order is made. Both members are optional in the schema so that an answer
         of an earlier version stays valid; the application always states them.
+
+        **5.122.0 (Run H, the external review of Stage 7, item 3). The worklist is asked for what a screen needs; no screen
+        pages through it to find one row.** Five optional filters are applied **before the page and its position**, so
+        that a page holds what was asked for however many parcels the intake has (there is no cap of a hundred or a
+        thousand): `parcel_id` (the row of that parcel alone, an indexed lookup; an intake counted blind has no parcel,
+        and a parcel of no intake of the hub is no row), `after_ordinal` (the parcels after a place), `not_waiting`
+        (leaves out the parcels the officer is waiting on the vendor's details for), `without_order` (leaves out the
+        rows that have an order) and `newest_first` (the rows in the other order, so that `page_size=5` is the latest
+        five orders of a vendor counted blind; the position a page gives then continues towards the older rows). They
+        combine as "and" with each other and with `view`. The rows, the counts and the authority are the same as
+        before: a filter narrows the page and never the `progress`, which is of the whole intake. A `parcel_id` that is
+        not a UUID, an `after_ordinal` below nothing and a flag that is not `true` or `false` are `VALIDATION_FAILED`.
       parameters:
         - name: view
           in: query
@@ -3425,6 +3452,26 @@ paths:
             default: all
         - $ref: '#/components/parameters/PageSize'
         - $ref: '#/components/parameters/PageToken'
+        - name: parcel_id
+          in: query
+          required: false
+          schema: { type: string, format: uuid }
+        - name: after_ordinal
+          in: query
+          required: false
+          schema: { type: integer, minimum: 0 }
+        - name: not_waiting
+          in: query
+          required: false
+          schema: { type: boolean, default: false }
+        - name: without_order
+          in: query
+          required: false
+          schema: { type: boolean, default: false }
+        - name: newest_first
+          in: query
+          required: false
+          schema: { type: boolean, default: false }
       responses:
         '200':
           description: The worklist
@@ -3712,6 +3759,13 @@ paths:
         is one that does not exist** (as the vendor's summary of the closed intake leaves it out), and the staff's shows
         `commercial_state: REVERSED` and the reversal. `price_status` says what the price is: `EARLY_QUOTE` (calculated
         when the order was made, and kept as calculated until the order is amended or confirmed) or `FROZEN`.
+
+        **5.122.0 (Run H, the external review of Stage 7, item 6). The order reads the same whatever the length of its
+        history.** A staff read carries **the first page of the history** in `amendments` (at most a hundred records, in
+        the order they were made, as before: an order with a hundred or fewer is answered exactly as it was),
+        `amendments_total` (how many records the history has in all) and `amendments_next_page_token` (the position
+        after the last record shown, `null` when every record is shown). The rest is `listOrderAmendments`. A vendor's
+        read has none of the three, as before.
       responses:
         '200':
           description: OK
@@ -3825,6 +3879,93 @@ paths:
         '422': { $ref: '#/components/responses/RuleViolation' }
         '429': { $ref: '#/components/responses/RateLimited' }
 
+
+  /orders/{id}/amendments:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      operationId: listOrderAmendments
+      # SAFE READ. No CSRF: a read changes nothing. Ops Portal staff only. 5.122.0.
+      security:
+        - browserSession: []
+      x-permission: pricing.read
+      x-error-codes:
+        [HUB_SCOPE_VIOLATION, NOT_FOUND, PERMISSION_DENIED, RATE_LIMITED, SESSION_INVALID, VALIDATION_FAILED]
+      tags: [orders]
+      summary: The history of one order, a page at a time
+      description: |
+        **5.122.0 (Run H, the external review of Stage 7, item 6).** `pricing.read`, **hub-scoped**, for staff of the
+        Ops Portal alone: **every record of an order's history, however many there are**, a page at a time, **oldest
+        first**, by a position that is stable (the moment the database wrote the record and its identifier, so that a
+        record made between two reads is never between two pages, repeated or skipped). `getOrder` carries the first
+        page beside the order and the token for the rest. A record says who, when, why and **what changed by name and
+        never by value** (as in `getOrder`). A vendor is refused (`PERMISSION_DENIED`: the history is the hub's, and
+        `getOrder` leaves it out of a vendor's read), and an order of another hub is one that does not exist
+        (`NOT_FOUND`), as for `getOrder`. A `page_size` out of range and a `page_token` that is not one are
+        `VALIDATION_FAILED`.
+      parameters:
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageToken'
+      responses:
+        '200':
+          description: A page of the history
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_page_token]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/OrderAmendment' }
+                  next_page_token: { type: [string, 'null'] }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /orders/{id}/terms-adjustments:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      operationId: listOrderTermsAdjustments
+      # SAFE READ. No CSRF: a read changes nothing. 5.124.0.
+      security:
+        - browserSession: []
+      x-permission: pricing.read
+      x-error-codes:
+        [HUB_SCOPE_VIOLATION, NOT_FOUND, PERMISSION_DENIED, RATE_LIMITED, SESSION_INVALID, VALIDATION_FAILED]
+      tags: [orders]
+      summary: The approved changes of where an order goes, a page at a time
+      description: |
+        **5.124.0 (Run K).** `pricing.read`, **hub-scoped** for staff and scoped to the vendor whose order it is:
+        **every approved change of where the order goes, however many there are**, a page at a time, **newest
+        first**, by a position that is stable (the sequence of the change in its order, which no change shares and
+        none moves, so that a change approved between two reads is never between two pages, repeated or skipped).
+        `getOrder` carries the order's current address and price at once, the latest twenty-five changes and, in
+        `terms_in_force.adjustments_next_page_token`, the position of the rest, which this read continues from. The
+        page size limits one answer and nothing else: an order has no limit of changes. An order of another hub, or
+        of another vendor, is one that does not exist (`NOT_FOUND`). A `page_size` out of range and a `page_token`
+        that is not one are `VALIDATION_FAILED`.
+      parameters:
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageToken'
+      responses:
+        '200':
+          description: A page of the approved changes
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_page_token]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/OrderTermsAdjustment' }
+                  next_page_token: { type: [string, 'null'] }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
   /orders/{id}/amendment-preview:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     post:
@@ -4149,6 +4290,7 @@ paths:
           CSRF_VALIDATION_FAILED,
           HUB_SCOPE_VIOLATION,
           IDEMPOTENCY_KEY_CONFLICT,
+          NOTIFICATION_FAILED,
           NOT_FOUND,
           PERMISSION_DENIED,
           RATE_LIMITED,
@@ -4162,7 +4304,9 @@ paths:
       description: |
         `pricing.correction.approve` - checker side, Senior Ops and Platform Admin. The approver may not be
         the requester (`SELF_APPROVAL_FORBIDDEN`) unless a Platform Admin (permissions.md section 6).
-        `APPROVE` re-evaluates the commercial gate from the new allocation, testing the zero branch first:
+        **5.124.0 (Run K): each payer whose own portion the approval changes is told their own new amount, in the same
+        transaction; a required notice that cannot be recorded refuses the decision (`NOTIFICATION_FAILED`) and
+        nothing changes.** `APPROVE` re-evaluates the commercial gate from the new allocation, testing the zero branch first:
         the order moves to `NO_VENDOR_CHARGE`, `CREDIT_RESERVED` or `PAYMENT_REQUIRED`, and an existing
         reservation is adjusted without double-counting. `REJECT` changes nothing. A correction not
         `REQUESTED` is `STATE_CONFLICT`.
@@ -4182,6 +4326,211 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/PayerCorrection' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/RuleViolation' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /orders/{id}/terms-change:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      operationId: requestOrderTermsChange
+      x-permission: hub.intake.itemize
+      x-error-codes:
+        [
+          CSRF_VALIDATION_FAILED,
+          HUB_SCOPE_VIOLATION,
+          IDEMPOTENCY_KEY_CONFLICT,
+          NOT_FOUND,
+          PERMISSION_DENIED,
+          RATE_LIMITED,
+          REASON_REQUIRED,
+          SESSION_INVALID,
+          STATE_CONFLICT,
+          VALIDATION_FAILED,
+        ]
+      tags: [orders]
+      summary: Ops asks to send a confirmed order to another address, when that moves its route or its price
+      description: |
+        **5.123.0 (S1.39g; the Product Owner's brief of 27 November 2026).** `hub.intake.itemize` for a change of
+        the exact zone **within the same service area and commercial mode** (the price stays: `kind` is
+        `ROUTE_ONLY`, decided by `pricing.correction.approve`), and `pricing.reprice.request` as well when the
+        address would cross a service area or change the commercial mode (`kind` is `REPRICE`, controlled
+        repricing, `MSC-DEC-207`, decided by `pricing.reprice.approve`): **the server classifies, never the
+        client**, and a caller who lacks the key of the kind it came to is `PERMISSION_DENIED` with nothing written.
+        The caller sends only the new address (`location`) and a reason in words (`REASON_REQUIRED`) on the
+        order's `ETag` (`If-Match`; `STATE_CONFLICT`, rule `stale`).
+
+        **The frozen price, its components and its snapshots are never rewritten.** The request proposes the
+        route, the price and the portions of the payers the rules give for the address (the answer says them in
+        actual amounts, with the debit or credit against the price in force, `proposed.price_delta`), and a
+        checker decides it; an approved change is a linked debit or credit beside the frozen price, and the
+        terms in force (`Order.terms_in_force`) come from one calculation that every authorized read and the
+        commercial gate use. An order has **one open correction at a time**, a payer correction included
+        (`STATE_CONFLICT`, rule `correction_open`); an order that is paid for, reserved, dispatched, reversed or
+        not delivered to the door is refused (`order_not_correctable`, `order_dispatched`, `lane_not_supported`);
+        an address the server cannot place in a zone of the hub is `VALIDATION_FAILED` on `/location/address`
+        (rule `zone_unresolved`), and one that leaves the order where it goes is a correction of the recipient
+        (`STATE_CONFLICT`, rule `no_route_change`: use `correctOrderRecipient`). A closed intake stays closed.
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+        - { $ref: '#/components/parameters/IfMatch' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OrderTermsChangeRequest' }
+      responses:
+        '201':
+          description: Requested
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrderTermsChange' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/RuleViolation' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /order-terms-changes:
+    get:
+      operationId: listOrderTermsChanges
+      # SAFE READ. No CSRF: a read changes nothing. Ops Portal staff only. 5.123.0.
+      security:
+        - browserSession: []
+      x-permission: pricing.correction.create
+      x-error-codes: [PERMISSION_DENIED, RATE_LIMITED, SESSION_INVALID, VALIDATION_FAILED]
+      tags: [orders]
+      summary: The changes of where a confirmed order goes, of the hubs of the grant
+      description: |
+        **5.123.0 (S1.39g).** `pricing.correction.create` (every bundle that holds `pricing.correction.approve`
+        holds it too), **hub-scoped**, for staff of the Ops Portal alone: the checker's queue of the requests of
+        **both kinds** and every order's history. A change of the kind `REPRICE` is shown only to a session that
+        also holds `pricing.reprice.request` or `pricing.reprice.approve`; a `ROUTE_ONLY` change to every holder of
+        this key. `state` is `REQUESTED` (the default: the queue, oldest first), `APPROVED`, `REJECTED` or `all`;
+        `kind` narrows to one kind; `order_id` asks for the changes of one order; `hub_id` narrows and never
+        widens, and a hub outside the caller's grant matches nothing. Each item is the `OrderTermsChange` the
+        detail read answers.
+      parameters:
+        - name: state
+          in: query
+          required: false
+          schema: { type: string, enum: [REQUESTED, APPROVED, REJECTED, all], default: REQUESTED }
+        - name: kind
+          in: query
+          required: false
+          schema: { type: string, enum: [ROUTE_ONLY, REPRICE] }
+        - name: order_id
+          in: query
+          required: false
+          schema: { type: string, format: uuid }
+        - $ref: '#/components/parameters/WorkListHubId'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageToken'
+      responses:
+        '200':
+          description: Changes
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrderTermsChangePage' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /order-terms-changes/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      operationId: getOrderTermsChange
+      # SAFE READ. No CSRF: a read changes nothing. Ops Portal staff only. 5.123.0.
+      security:
+        - browserSession: []
+      x-permission: pricing.correction.create
+      x-error-codes:
+        [HUB_SCOPE_VIOLATION, NOT_FOUND, PERMISSION_DENIED, RATE_LIMITED, SESSION_INVALID]
+      tags: [orders]
+      summary: Read one change of the terms of an order, with its ETag and the terms to review
+      description: |
+        **5.123.0.** The read that returns the change's `ETag`, which `decideOrderTermsChange` takes as `If-Match`,
+        and `reviewed_terms`, the digest of the terms a checker decides on, which an approval must name. It shows
+        what is decided: the terms in force and the terms proposed, in actual amounts (the route, the price, the
+        debit or credit, the portions of the payers and the commercial state each would give), who asked and why,
+        whether a notice to an affected party goes with an approval (`notice_required`), and, once decided, who
+        decided and what was written. A `REPRICE` change is `PERMISSION_DENIED` for a session that holds neither
+        reprice key.
+      responses:
+        '200':
+          description: OK
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrderTermsChange' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /order-terms-changes/{id}/decision:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      operationId: decideOrderTermsChange
+      x-permission: pricing.correction.approve
+      x-error-codes:
+        [
+          CSRF_VALIDATION_FAILED,
+          HUB_SCOPE_VIOLATION,
+          IDEMPOTENCY_KEY_CONFLICT,
+          NOTIFICATION_FAILED,
+          NOT_FOUND,
+          PERMISSION_DENIED,
+          RATE_LIMITED,
+          SELF_APPROVAL_FORBIDDEN,
+          SESSION_INVALID,
+          STATE_CONFLICT,
+          VALIDATION_FAILED,
+        ]
+      tags: [orders]
+      summary: Senior Ops decides a change of the terms of an order
+      description: |
+        **5.123.0 (S1.39g).** `pricing.correction.approve` for a `ROUTE_ONLY` change, and `pricing.reprice.approve`
+        as well for a `REPRICE` change (`PERMISSION_DENIED` for a caller who lacks the key of the kind), within the
+        caller's hub grant. The approver may not be the requester (`SELF_APPROVAL_FORBIDDEN`) unless the grant
+        exercised is a Platform Admin's (permissions.md section 6): the decision is then audited as that
+        exception. **`APPROVE` names the terms the checker reviewed** (`reviewed_terms` of the read): the approval is
+        bound to the request, the version of the order, the route, the payer and the price, and a change that moved
+        since is `STATE_CONFLICT` (rules `terms_not_reviewed`, `terms_changed`, `stale`); the order is never
+        rewritten, its terms in force move by a linked debit or credit, and for a repricing the commercial gate runs
+        again from the portions the arrangement in force gives the new price (zero first). **A price that changes
+        writes the notices to the affected parties in the same transaction** (the sender's, and the recipient's when the
+        recipient's own portion changes; their wording is held until approved), so that a decision never exists without
+        its notices; whether each was sent, delivered, held or failed is told on the change (`notices`) and never
+        undoes the decision. **5.124.0:** an approval that changes the recipient's portion is no longer refused
+        (`NOTIFICATION_FAILED`, rule `recipient_notice_unavailable`, is withdrawn).
+        `REJECT` changes nothing but the record. A change that is not `REQUESTED` is `STATE_CONFLICT`.
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+        - { $ref: '#/components/parameters/IfMatch' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OrderTermsChangeDecision' }
+      responses:
+        '200':
+          description: Decided
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrderTermsChange' }
         '400': { $ref: '#/components/responses/ValidationFailed' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -16292,6 +16641,8 @@ components:
         service_area: { type: string }
         size_class: { type: string, enum: [SMALL, MEDIUM, LARGE] }
         locked_price: { $ref: '#/components/schemas/Money' }
+        # 5.123.0, S1.39g: what the order costs now (the locked price and the approved debits and credits). Present where `locked_price` is.
+        price_in_force: { $ref: '#/components/schemas/Money' }
         # 5.119.0, D-S7-10: who pays what of the locked price, the vendor's portion and the recipient's. Present where `locked_price` is, left out where it is not.
         payer_allocation: { $ref: '#/components/schemas/PayerAllocation' }
         commercial_state: { type: string }
@@ -16314,8 +16665,14 @@ components:
 
     PayerCorrection:
       type: object
-      required: [id, order_id, state, requested_by, previous_allocation, proposed]
+      required: [id, order_id, state, requested_by, previous_allocation, proposed, notices]
       properties:
+        notices:
+          type: array
+          items: { $ref: '#/components/schemas/OrderTermsNotice' }
+          description: >-
+            What became of the notice an approval wrote to the recipient whose own portion it moved (5.124.0, Run K): waiting, sent, delivered, held or failed. Empty for a correction not yet approved, for a rejection and where
+            the recipient's portion did not change. It is read beside the correction and is no part of the `ETag`.
         id: { type: string, format: uuid }
         order_id: { type: string, format: uuid }
         state: { type: string, enum: [REQUESTED, APPROVED, REJECTED] }
@@ -16360,6 +16717,191 @@ components:
           type: array
           items: { $ref: '#/components/schemas/PayerCorrection' }
         next_page_token: { type: [string, 'null'] }
+
+    OrderTermsChangeRequest:
+      type: object
+      required: [location, note]
+      additionalProperties: false
+      properties:
+        location:
+          type: object
+          required: [address]
+          additionalProperties: false
+          description: The address the order is to go to. It replaces the address and the place the order holds; the server places it in a zone of the hub.
+          properties:
+            address: { type: string, minLength: 1 }
+            landmark: { type: string }
+        note: { type: string, minLength: 1, description: A substantive reason; blank is REASON_REQUIRED. }
+
+    OrderTermsChangeDecision:
+      type: object
+      required: [decision]
+      additionalProperties: false
+      properties:
+        decision: { type: string, enum: [APPROVE, REJECT] }
+        reviewed_terms:
+          type: string
+          description: >-
+            The `reviewed_terms` of the read, required to `APPROVE` (VALIDATION_FAILED without it) and never needed to `REJECT`. The approval is of exactly these terms.
+        note: { type: string }
+
+    OrderTermsView:
+      type: object
+      required: [destination_zone_snapshot, location, price, payer_allocation, commercial_state]
+      properties:
+        destination_zone_snapshot: { $ref: '#/components/schemas/DestinationZoneSnapshot' }
+        location:
+          type: object
+          required: [address]
+          properties:
+            address: { type: string }
+            landmark: { type: string }
+        price: { $ref: '#/components/schemas/Money' }
+        payer_allocation: { $ref: '#/components/schemas/PayerAllocation' }
+        commercial_state: { type: string, enum: [NO_VENDOR_CHARGE, PAYMENT_REQUIRED] }
+      description: A route, its price, the portions of the payers and the commercial state they give, in actual amounts.
+
+    OrderTermsChange:
+      type: object
+      required: [id, order_id, order_code, kind, state, requested_by, previous, proposed, reviewed_terms, notice_required, notices, note, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        order_id: { type: string, format: uuid }
+        order_code: { type: string }
+        kind:
+          type: string
+          enum: [ROUTE_ONLY, REPRICE]
+          description: Classified by the server and held by the database. `ROUTE_ONLY` keeps the service area, the commercial mode and the price; `REPRICE` crosses a service area or changes the commercial mode (MSC-DEC-207).
+        state: { type: string, enum: [REQUESTED, APPROVED, REJECTED] }
+        requested_by: { type: string, format: uuid }
+        requested_by_name: { type: [string, 'null'] }
+        approved_by: { type: [string, 'null'], format: uuid }
+        approved_by_name: { type: [string, 'null'] }
+        previous: { $ref: '#/components/schemas/OrderTermsView' }
+        proposed:
+          allOf:
+            - { $ref: '#/components/schemas/OrderTermsView' }
+            - type: object
+              required: [price_delta]
+              properties:
+                price_delta:
+                  $ref: '#/components/schemas/Money'
+                  description: The debit (positive) or the credit (negative) against the price in force; zero for a route that keeps the price.
+        reviewed_terms:
+          type: string
+          description: The digest of what a checker decides on (the order's version, the kind, the address, the terms in force and the terms proposed, the arrangement in force), computed by the database. An approval names it.
+        notice_required:
+          type: boolean
+          description: Whether an approval writes a notice to an affected party (the price changes). A route that keeps the price raises no financial notice.
+        notices:
+          type: array
+          items: { $ref: '#/components/schemas/OrderTermsNotice' }
+          description: >-
+            What became of the notices an approval wrote (5.124.0): the sender's, and the recipient's when the recipient's own portion changed. Empty for a change not yet approved, for a route that keeps the price and for a
+            change with nothing to say. It is read beside the change and is no part of the `ETag`.
+        resulting_allocation:
+          oneOf:
+            - { $ref: '#/components/schemas/PayerAllocation' }
+            - { type: 'null' }
+          description: What an approval wrote to the order, in actual amounts; null until approved and for a rejection.
+        resulting_commercial_state: { type: [string, 'null'] }
+        sequence: { type: [integer, 'null'], description: The place of an approved change among the approved changes of its order (from 1) }
+        note: { type: string }
+        decision_note: { type: [string, 'null'] }
+        created_at: { type: string, format: date-time }
+        decided_at: { type: [string, 'null'], format: date-time }
+      description: >-
+        The maker-checker record of a change of where a confirmed order goes and of what it costs (S1.39g, 5.123.0;
+        state-machines.md section 8, reprice). The frozen price, its components and its snapshots are never rewritten:
+        an approved change is a linked debit or credit beside them, and the terms in force come from one calculation
+        (`Order.terms_in_force`).
+
+    OrderTermsAdjustment:
+      type: object
+      required: [id, kind, sequence, price_delta, decided_at]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string, enum: [ROUTE_ONLY, REPRICE] }
+        sequence: { type: integer, description: The place of the change among the approved changes of its order (from 1). }
+        price_delta: { $ref: '#/components/schemas/Money' }
+        decided_at: { type: string, format: date-time }
+      description: One approved change of where an order goes, with the debit or credit it added beside the locked price (5.124.0).
+
+    OrderTermsNotice:
+      type: object
+      required: [audience, channel, outcome, held_reason]
+      properties:
+        audience:
+          type: string
+          enum: [SENDER, RECIPIENT]
+          description: Who the notice is for. `SENDER` is the registered vendor (its feed) or the walk-in sender (a text); `RECIPIENT` is the person the parcel is for.
+        channel:
+          type: [string, 'null']
+          enum: [SMS, FEED, null]
+          description: Over what the notice goes; null while the notice has not yet been made into a message.
+        outcome:
+          type: string
+          enum: [WAITING, SENT, DELIVERED, HELD, FAILED]
+          description: >-
+            `WAITING` has not gone yet (queued, being sent or waiting for another attempt); `SENT` was accepted by the provider and waits for the network's word; `DELIVERED` reached the person (a feed entry is
+            delivered when it is written); `HELD` was never sent, for the reason named (the words are not approved yet, no number, a limit, the controlled window); `FAILED` could not be sent or ran out of time.
+        held_reason:
+          type: [string, 'null']
+          enum: [KILL_SWITCH, NUMBER_LIMIT, DAY_LIMIT, WINDOW_LIMIT, DESTINATION_NOT_ALLOWED, DESTINATION_REFUSED, NO_DESTINATION, OVERTAKEN, WORDING_NOT_APPROVED, null]
+          description: Why a `HELD` notice was not sent; null otherwise. No number, text or code is ever part of it.
+      description: What became of one notice of an approved change (5.124.0, Run K).
+
+    OrderTermsChangePage:
+      type: object
+      required: [items, next_page_token]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/OrderTermsChange' }
+        next_page_token: { type: [string, 'null'] }
+
+    TermsInForce:
+      type: object
+      required: [destination_zone_snapshot, price, changes, adjustments, adjustments_next_page_token]
+      properties:
+        adjustments_next_page_token:
+          type: [string, 'null']
+          description: >-
+            5.124.0. Where the changes older than `adjustments` continue, for `listOrderTermsAdjustments`; null when
+            `adjustments` holds them all.
+        destination_zone_snapshot: { $ref: '#/components/schemas/DestinationZoneSnapshot' }
+        location:
+          type: object
+          required: [address]
+          description: >-
+            The address the order goes to now (the recipient's own until a change of where it goes was approved).
+            Staff only, because a vendor reads an order without the recipient.
+          properties:
+            address: { type: string }
+            landmark: { type: string }
+        price: { $ref: '#/components/schemas/Money' }
+        changes: { type: integer, minimum: 0, description: How many changes of the terms were approved. }
+        adjustments:
+          type: array
+          maxItems: 25
+          description: >-
+            The approved debits and credits beside the locked price, in the order they were approved. **5.124.0: the
+            last twenty-five at most** (an order moved again and again no longer makes an answer that grows with its
+            history); `changes` counts them all, and the earlier ones are read a page at a time from
+            `listOrderTermsAdjustments`, from `adjustments_next_page_token`.
+          items:
+            type: object
+            required: [id, kind, sequence, price_delta, decided_at]
+            properties:
+              id: { type: string, format: uuid }
+              kind: { type: string, enum: [ROUTE_ONLY, REPRICE] }
+              sequence: { type: integer }
+              price_delta: { $ref: '#/components/schemas/Money' }
+              decided_at: { type: string, format: date-time }
+      description: >-
+        **The terms in force of a frozen order (5.123.0, S1.39g)**: where it goes, to what address and what it costs
+        now. One calculation of the database gives them to every authorized read and to the commercial gate; the
+        locked price, its components and the snapshots of the order stay as they were and are the history.
 
     IntakeProgress:
       type: object
@@ -18264,6 +18806,20 @@ components:
         alias: { type: string }
         authorization_note: { type: string }
 
+    OrderAmendment:
+      type: object
+      description: "One record of an order history (5.122.0 names it; the members are those of 5.115.0 and 5.119.0): who, when, why and what changed, by name and never by value."
+      required: [id, amended_by, amended_at, note, changed, kind]
+      properties:
+        id: { type: string, format: uuid }
+        amended_by: { type: string, format: uuid }
+        amended_at: { type: string, format: date-time }
+        note: { type: string }
+        changed: { type: array, items: { type: string } }
+        kind:
+          type: string
+          enum: [AMENDMENT, RECIPIENT_CORRECTION]
+          description: 'What the record is of (5.119.0, D-S7-1): an amendment before the price froze, or the correction of the recipient of a confirmed order (`correctOrderRecipient`).'
     Order:
       type: object
       required: [id, code, commercial_state, fulfilment_state, size_class, lane]
@@ -18281,11 +18837,15 @@ components:
             parcel's photo, and the evidence stays the stop's (or the intake's, for an extra).
         intake_parcel_state:
           type: [string, 'null']
-          enum: [EXPECTED, ARRIVED, MISSING, VOID, null]
+          enum: [EXPECTED, ARRIVED, MISSING, VOID, UNDER_REVIEW, null]
           description: >-
             The state of the parcel the order is made for (5.110.0). **`EXPECTED` is an order that waits for its
             parcel** ("awaiting arrival"): calculated and not frozen. `MISSING` is an order shown as missing,
-            never priced, frozen or dispatched.
+            never priced, frozen or dispatched. **5.124.0 (Run K, OB-S1-176): a vendor is told `MISSING` only once
+            the missing parcels of the intake were written off by a senior officer's decision; while the hub has
+            marked the parcel missing and nothing is decided, the vendor is told `UNDER_REVIEW`** (the parcel is
+            being looked into: nothing is said of a charge either way, and the vendor is not told it did not
+            arrive). The staff are told the real state (`MISSING`) and never `UNDER_REVIEW`.
         intake_parcel_photo_evidence_id:
           type: [string, 'null']
           format: uuid
@@ -18409,19 +18969,14 @@ components:
             `recipient.address`, `recipient.name` and `recipient.phone`, each when it was corrected, sorted: the names
             of the enhanced event `order.amendment.recorded`), so that a screen says that it was the name, the phone or
             the address that was corrected and not that "the recipient" changed.
-          items:
-            type: object
-            required: [id, amended_by, amended_at, note, changed, kind]
-            properties:
-              id: { type: string, format: uuid }
-              amended_by: { type: string, format: uuid }
-              amended_at: { type: string, format: date-time }
-              note: { type: string }
-              changed: { type: array, items: { type: string } }
-              kind:
-                type: string
-                enum: [AMENDMENT, RECIPIENT_CORRECTION]
-                description: 'What the record is of (5.119.0, D-S7-1): an amendment before the price froze, or the correction of the recipient of a confirmed order (`correctOrderRecipient`).'
+          items: { $ref: '#/components/schemas/OrderAmendment' }
+        amendments_next_page_token:
+          type: [string, 'null']
+          description: 'Staff only (5.122.0), on `getOrder`. The position after the last record of `amendments`, for `listOrderAmendments`; null when `amendments` holds every record.'
+        amendments_total:
+          type: integer
+          minimum: 0
+          description: 'Staff only (5.122.0), on `getOrder`. How many records the history has in all.'
         reversal:
           description: >-
             Staff only (5.115.0), on `getOrder`. Present when the order's arrival was reversed (`commercial_state`
@@ -18437,6 +18992,11 @@ components:
             - { type: 'null' }
         payer_allocation:
           $ref: '#/components/schemas/PayerAllocation'
+        terms_in_force:
+          $ref: '#/components/schemas/TermsInForce'
+          description: >-
+            5.123.0 (S1.39g). Where the order goes, to what address and what it costs now: the one calculation that every authorized read and the commercial gate use. Present from the freeze, for a
+            reader whose own `pricing.read` reaches the hub. `locked_price`, `price_components_snapshot`, `destination_zone_snapshot` and `recipient` are the frozen history and are never rewritten.
       description: |
         Two orthogonal state fields, not one (domain-model §5.9). An order may be commercially
         `PREPAID` while physically `AT_HUB_AFTER_FAILURE`; its commercial standing does not move

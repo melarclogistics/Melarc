@@ -748,6 +748,16 @@ describe('the functions, as the catalogue and the posture check see them', () =>
       'melarc.request_payer_correction',
       'melarc.decide_payer_correction',
       'melarc.amend_request_payer',
+      // S1.39g (migrations 0129 to 0135): who pays an order now, the price and the terms in force (the vendor reads the public result through them and never the record), the older changes of an order, the terms a change proposes, the request and the decision of a change of where an order goes, the names of a change and the notices it wrote.
+      'melarc.order_payer_arrangement',
+      'melarc.order_price_in_force',
+      'melarc.order_terms_in_force',
+      'melarc.order_terms_adjustments',
+      'melarc.order_terms_proposed',
+      'melarc.request_order_terms_change',
+      'melarc.decide_order_terms_change',
+      'melarc.terms_change_names',
+      'melarc.order_change_notices',
       // Stage 7 (migrations 0114 and 0115): the worklist, the counts and the assessment of a close (no money in any of them), the names a correction shows, the amendment and the
       // reversal of an arrival, and the preview of a price.
       'melarc.intake_worklist',
@@ -777,6 +787,8 @@ describe('the functions, as the catalogue and the posture check see them', () =>
     expect(APPROVED_DEFINER_EXECUTE[WORKER_NOTIFICATION_ROLE]).toEqual([
       'melarc.handshake_mark_delivered',
       'melarc.notification_handshake_number',
+      // Run K (migrations 0131, 0134): the party's own notice and whether it is still true, asked at every attempt.
+      'melarc.notification_party_notice',
     ]);
     // And the failure backstop's (S1.28, migration 0084): the one operation that escalates the failures left undecided beyond their hub's threshold, executable by its
     // capability role alone and, through it, by the worker login that inherits it.
@@ -787,6 +799,7 @@ describe('the functions, as the catalogue and the posture check see them', () =>
     expect(APPROVED_DEFINER_EXECUTE[WORKER_RUNTIME_ROLE]).toEqual([
       'melarc.handshake_mark_delivered',
       'melarc.notification_handshake_number',
+      'melarc.notification_party_notice',
       'melarc.failure_backstop_escalate',
     ]);
     expect(Object.keys(APPROVED_DEFINER_EXECUTE).toSorted()).toEqual(

@@ -7,6 +7,7 @@ import {
   BUNDLE_IDS,
   GRANTS,
   NOTIFICATION_READ_GRANTS,
+  REPRICE_GRANTS,
   SLICE_000_GRANTS,
   SLICE_001_GRANTS,
   type GrantSeed,
@@ -52,6 +53,7 @@ const MIGRATION = '0043_slice_001_grants.sql';
 const NOTIFICATION_MIGRATION = '0057_notification_read_grant.sql';
 const PLATFORM_ADMIN_MIGRATION = '0075_platform_admin_every_hub.sql';
 const DEVICE_REPLACEMENT_MIGRATION = '0077_platform_admin_device_replacement.sql';
+const REPRICE_MIGRATION = '0130_reprice_grants.sql';
 
 /** The grants as the first two migrations leave them: what the owner's database held before the decision of 5 November 2026. */
 const HISTORY: readonly GrantSeed[] = [
@@ -69,19 +71,30 @@ const applyPlatformAdminFile = (client: pg.Client): Promise<void> =>
   applyMigration(client, PLATFORM_ADMIN_MIGRATION);
 const applyDeviceReplacementFile = (client: pg.Client): Promise<void> =>
   applyMigration(client, DEVICE_REPLACEMENT_MIGRATION);
+const applyRepriceFile = (client: pg.Client): Promise<void> =>
+  applyMigration(client, REPRICE_MIGRATION);
 /** Every migration that carries grants, in the order the migrator runs them. */
 const applyBoth = async (client: pg.Client): Promise<void> => {
   await applyMigrationFile(client);
   await applyNotificationFile(client);
   await applyPlatformAdminFile(client);
   await applyDeviceReplacementFile(client);
+  await applyRepriceFile(client);
 };
 
 /**
  * What a new seed wrote on 5 November 2026, after migration 0075: the Platform Admin's operational grants at all hubs but `staff.device.reregister`,
  * which the decision of 6 November 2026 (migration 0077) then widened. `GRANTS` is the content since.
  */
-const AFTER_0075: readonly GrantSeed[] = GRANTS.map((grant) =>
+/** What a new seed wrote before controlled repricing (S1.39g, migration 0130) was granted: `GRANTS` without the two keys of `REPRICE_GRANTS`. */
+const GRANTS_BEFORE_REPRICE: readonly GrantSeed[] = GRANTS.filter(
+  (grant) =>
+    !REPRICE_GRANTS.some(
+      (added) => added.bundleId === grant.bundleId && added.permissionKey === grant.permissionKey,
+    ),
+);
+
+const AFTER_0075: readonly GrantSeed[] = GRANTS_BEFORE_REPRICE.map((grant) =>
   grant.bundleId === BUNDLE_IDS.platformAdmin && grant.permissionKey === 'staff.device.reregister'
     ? { ...grant, hubScope: 'own' as const }
     : grant,
@@ -657,7 +670,7 @@ describe('a database seeded before SLICE-001 (the owner’s)', () => {
     // migrated that holds other grants than a new seed writes.
     it('holds exactly the grants a new seed writes: the one grant widened, for the Platform Admin alone, and nothing else changed', async () => {
       const held = await grantsHeld(w.observer);
-      expect(held).toEqual(GRANTS.map(labelOf).toSorted());
+      expect(held).toEqual(GRANTS_BEFORE_REPRICE.map(labelOf).toSorted());
       const label = (bundle: string): string | undefined =>
         held.find((each) => each.startsWith(`${bundle}|staff.device.reregister|`));
       expect(label(BUNDLE_IDS.platformAdmin)).toBe(
@@ -781,6 +794,74 @@ describe('a database seeded before SLICE-001 (the owner’s)', () => {
       expect(await bundles(w.observer)).toEqual(bundlesBefore);
       expect(await grantsHeld(w.observer)).toEqual(grantsBefore);
       expect(await wideningsOf(w.observer, BUNDLE_IDS.platformAdmin, LABEL_0077)).toHaveLength(1);
+    });
+  });
+
+  describe('once migration 0130 is applied (controlled repricing, S1.39g)', () => {
+    let revisionsBefore: { id: string; revision: number; reduction_floor: number }[];
+    let liveBefore: string[];
+    beforeAll(async () => {
+      revisionsBefore = await bundles(w.observer);
+      liveBefore = (
+        await w.observer.rows<{ id: string }>(
+          `select id from session where terminated_at is null order by id`,
+        )
+      ).map((row) => row.id);
+      await applyRepriceFile(w.migration);
+    });
+
+    // Break caught: a key left out of a bundle that holds it, given to one that does not (Finance, the Rider, the Vendor, Ops Staff for the approval), or a scope or a tier
+    // that differs from the seed's, which the two ways to a database would then hand to different people.
+    it('holds exactly the grants a new seed writes: the request for Ops Staff, Senior Ops and Platform Admin, the approval for Senior Ops and Platform Admin, and no one else', async () => {
+      const held = await grantsHeld(w.observer);
+      expect(held).toEqual(GRANTS.map(labelOf).toSorted());
+      expect(held.filter((label) => label.split('|')[1]?.startsWith('pricing.reprice.'))).toEqual(
+        [
+          `${BUNDLE_IDS.opsStaff}|pricing.reprice.request|own|any|A`,
+          `${BUNDLE_IDS.seniorOps}|pricing.reprice.approve|own|any|S`,
+          `${BUNDLE_IDS.seniorOps}|pricing.reprice.request|own|any|S`,
+          `${BUNDLE_IDS.platformAdmin}|pricing.reprice.approve|all|any|P`,
+          `${BUNDLE_IDS.platformAdmin}|pricing.reprice.request|all|any|P`,
+        ].toSorted(),
+      );
+    });
+
+    // Break caught: a bundle that gained a grant without a new revision, a bundle raised that did not change, or a floor that rose (every session of the bundle would be ended).
+    it('raises the three bundles that gained a key by one revision, leaves the others as they were, and moves no floor', async () => {
+      const gained = new Set<string>([
+        BUNDLE_IDS.opsStaff,
+        BUNDLE_IDS.seniorOps,
+        BUNDLE_IDS.platformAdmin,
+      ]);
+      expect(await bundles(w.observer)).toEqual(
+        revisionsBefore.map((row) => ({
+          ...row,
+          revision: gained.has(row.id) ? row.revision + 1 : row.revision,
+        })),
+      );
+    });
+
+    // Break caught: an addition ending a session of someone who lost nothing.
+    it('ends no session', async () => {
+      expect(
+        (
+          await w.observer.rows<{ id: string }>(
+            `select id from session where terminated_at is null order by id`,
+          )
+        ).map((row) => row.id),
+      ).toEqual(liveBefore);
+      expect(
+        await w.observer.count('audit_event', { event_code: 'auth.session.authority_revoked' }),
+      ).toBe(0);
+    });
+
+    // Break caught: a migration that cannot run twice, or that raises the revision again for a change it already made.
+    it('may run again: the second run changes nothing', async () => {
+      const bundlesBefore = await bundles(w.observer);
+      const grantsBefore = await grantsHeld(w.observer);
+      await applyRepriceFile(w.migration);
+      expect(await bundles(w.observer)).toEqual(bundlesBefore);
+      expect(await grantsHeld(w.observer)).toEqual(grantsBefore);
     });
   });
 });

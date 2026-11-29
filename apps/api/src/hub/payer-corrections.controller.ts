@@ -222,6 +222,7 @@ export class PayerCorrectionsController {
     ErrorCode.PermissionDenied,
     ErrorCode.SelfApprovalForbidden,
     ErrorCode.SessionInvalid,
+    ErrorCode.NotificationFailed,
     ErrorCode.StateConflict,
     ErrorCode.ValidationFailed,
   )
@@ -229,6 +230,8 @@ export class PayerCorrectionsController {
     surfaces: ['OPS_PORTAL'],
     activity: 'qualifying',
     record: { entity: 'payer_correction', param: 'id' },
+    // The approval of a correction that moves the recipient's portion writes the envelope of the recipient's notice (`order.payer.recipient_changed`, migration 0131), so the route carries the sub-ceiling of the operations that can cause an outbound text.
+    providerInitiating: true,
   })
   async decide(
     @Authorized() authorized: AuthorizedRequest,

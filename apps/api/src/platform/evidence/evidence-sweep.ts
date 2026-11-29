@@ -3,6 +3,7 @@ import type { Logger } from 'pino';
 
 import { randomUUIDv7 } from '../auth/crypto/uuid-v7.js';
 import type { Clock } from '../auth/ports/clock.port.js';
+import type { Metrics } from '../auth/ports/metrics.port.js';
 import type { DatabaseService } from '../database/database.service.js';
 import type { SecurityContext } from '../database/transaction-context.js';
 import { DELIVERY_WORKER_PRINCIPAL_ID } from '../delivery/delivery-parameters.js';
@@ -102,6 +103,8 @@ export function expireAbandonedEvidenceStatement(batchSize: number): SQL {
 export interface EvidenceSweepTaskOptions {
   readonly sweep: { runOnce(): Promise<EvidenceSweepReport> };
   readonly logger: Logger;
+  /** Counts each capture the sweep expired (`evidence_uploads_expired_total`); a worker with no registry counts nothing. */
+  readonly metrics?: Pick<Metrics, 'increment'>;
   /** How long the worker waits between runs: `EVIDENCE_SWEEP_INTERVAL_MS` by default. */
   readonly intervalMs?: number;
   /** The longest one run may take: `EVIDENCE_SWEEP_RUN_BUDGET_MS` by default. */
@@ -126,6 +129,9 @@ export function evidenceSweepTask(options: EvidenceSweepTaskOptions): PeriodicTa
         const report = await options.sweep.runOnce();
         expired += report.expired;
         if (!report.more) break;
+      }
+      for (let counted = 0; counted < expired; counted += 1) {
+        options.metrics?.increment('evidence_uploads_expired_total');
       }
       if (expired > 0) {
         options.logger.info(

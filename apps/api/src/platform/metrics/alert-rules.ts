@@ -30,12 +30,13 @@ export interface AlertRule {
     | 'Provider down'
     | 'Attestation trust data aging'
     | 'Failure backstop'
-    | 'Evidence scanner';
+    | 'Evidence scanner'
+    | 'Pickup and hub';
   readonly severity: Severity;
   /** What firing means, for the person who is paged. Never a value of a series. */
   readonly summary: string;
   /** The runbook section of OBSERVABILITY_AND_RECOVERY.md section 4 the response is. */
-  readonly runbook: '§4.1' | '§4.3' | '§4.3a' | '§4.3b';
+  readonly runbook: '§4.1' | '§4.3' | '§4.3a' | '§4.3b' | '§4.3c' | '§4.3d';
   fires(history: readonly Scrape[]): boolean;
 }
 
@@ -401,6 +402,74 @@ export const ALERT_RULES: readonly AlertRule[] = Object.freeze([
           increase(scrapes, runs('CHECKED'), 30 * MINUTE) === 0
         );
       }),
+  },
+  {
+    id: 'failure_backstop_job_late',
+    alert: 'Failure backstop',
+    // "Scheduled jobs" of OBSERVABILITY_AND_RECOVERY.md section 3.2: a critical scheduled job more than 15 minutes late with no documented reason is SEV-2. The backstop is critical (a failed pickup left undecided is
+    // never escalated) and runs at the worker's start and every 15 minutes (`PICKUP_BACKSTOP_INTERVAL_MINUTES`), so a worker that is alive (it serves its gauge) and has completed no run of either outcome for 30
+    // minutes, the interval and the 15 minutes of lateness, has a job that is late. `failure_backstop_not_checking` is the narrower case, a lane that fails while it looks.
+    severity: 'SEV-2',
+    summary:
+      'The failure backstop, a critical scheduled job, has completed no run for 30 minutes (it runs every 15): pickup failures left undecided are not being checked.',
+    runbook: '§4.3',
+    fires: (history) =>
+      anyInstance(history, (scrapes) => {
+        const last = scrapes.at(-1);
+        const first = scrapes[0];
+        if (last === undefined || first === undefined || !hasAge(last)) return false;
+        if (first.at > last.at - 30 * MINUTE) return false;
+        const runs = (scrape: Scrape) => total(scrape, 'pickup_backstop_runs_total');
+        return increase(scrapes, runs, 30 * MINUTE) === 0;
+      }),
+  },
+  {
+    id: 'hub_handover_refused',
+    alert: 'Pickup and hub',
+    severity: 'SEV-3',
+    summary:
+      "A rider's hub handover was refused in the last 15 minutes: the custody of a run may not have reached the hub.",
+    runbook: '§4.3c',
+    fires: (history) =>
+      anyInstance(
+        history,
+        (scrapes) =>
+          increase(scrapes, (scrape) => total(scrape, 'hub_handover_refusals_total'), 15 * MINUTE) >
+          0,
+      ),
+  },
+  {
+    id: 'evidence_uploads_refused',
+    alert: 'Pickup and hub',
+    severity: 'SEV-3',
+    summary:
+      'Three or more stored evidence objects were refused in 15 minutes (not the declared size, checksum, type or kind of file): a handset or the store is sending what was not declared.',
+    runbook: '§4.3d',
+    fires: (history) =>
+      anyInstance(
+        history,
+        (scrapes) =>
+          increase(
+            scrapes,
+            (scrape) => total(scrape, 'evidence_uploads_refused_total'),
+            15 * MINUTE,
+          ) >= 3,
+      ),
+  },
+  {
+    id: 'evidence_uploads_expired',
+    alert: 'Pickup and hub',
+    severity: 'SEV-3',
+    summary:
+      "Ten or more evidence captures were abandoned and expired in an hour: riders' uploads are not completing.",
+    runbook: '§4.3d',
+    fires: (history) =>
+      anyInstance(
+        history,
+        (scrapes) =>
+          increase(scrapes, (scrape) => total(scrape, 'evidence_uploads_expired_total'), HOUR) >=
+          10,
+      ),
   },
   {
     id: 'evidence_scanner_not_configured',

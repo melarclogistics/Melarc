@@ -140,6 +140,13 @@ export const RECORD_ENTITIES: RecordEntities = Object.freeze({
     table: 'payer_correction',
     hubScoped: true,
   },
+  // A change of the terms of a confirmed order (S1.39g, `decideOrderTermsChange`): hub-scoped by its responsible hub for staff under the keys of the makers and of the checkers of its two kinds, with the probe policy beside
+  // its read policy (migration 0129). A staff member's miss on another hub's change is HUB_SCOPE_VIOLATION and an id that matches nothing is NOT_FOUND.
+  order_terms_change: {
+    schema: 'public',
+    table: 'order_terms_change',
+    hubScoped: true,
+  },
   // A vendor organisation (S1.14, `listVendorPickupLocations`): hub-scoped by its responsible hub, with the probe policy beside its read
   // policy (migration 0049). A vendor sees its own and another's is answered as an id that matches nothing.
   vendor_organization: {

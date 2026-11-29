@@ -77,22 +77,30 @@ export function contentTypeOf(declared: string): string {
 
 const refused = (rule: RefusalRule): Judgement => ({ accepted: false, rule });
 
+/** The rules that count as a refused upload (`evidence_uploads_refused_total`): a flagged file is counted by its scan. */
+type CountedRule = Exclude<RefusalRule, 'malicious_content'>;
+
 export async function judgeStoredObject(
   ports: JudgementPorts,
   declared: DeclaredObject,
 ): Promise<Judgement> {
   const { store, scanner, metrics } = ports;
+  /** A refusal of the stored object, counted by the rule that refused it, and returned. */
+  const refuse = (rule: CountedRule): Judgement => {
+    metrics.increment('evidence_uploads_refused_total', { rule });
+    return refused(rule);
+  };
 
   // 1. What the store says of the object, compared with what was declared.
   const facts = await store.inspect(declared.storageRef, SIGNATURE_BYTES);
-  if (facts === undefined) return refused('missing');
-  if (facts.byteSize !== declared.byteSize) return refused('byte_size');
-  if (facts.checksumSha256 !== declared.checksumSha256) return refused('checksum');
+  if (facts === undefined) return refuse('missing');
+  if (facts.byteSize !== declared.byteSize) return refuse('byte_size');
+  if (facts.checksumSha256 !== declared.checksumSha256) return refuse('checksum');
   if (
     facts.contentType !== undefined &&
     contentTypeOf(facts.contentType) !== declared.contentType
   ) {
-    return refused('content_type');
+    return refuse('content_type');
   }
 
   // 2. The bytes themselves, to the scanner, with their size and hash counted on the way. Only a clean verdict goes on; the scanner that cannot answer is raised. **The scanner is asked first**:
@@ -122,8 +130,8 @@ export async function judgeStoredObject(
   try {
     verdict = await scanner.scan(source);
   } catch (error) {
-    if (error instanceof MissingObjectError) return refused('missing');
-    if (error instanceof StreamMismatchError) return refused(error.rule);
+    if (error instanceof MissingObjectError) return refuse('missing');
+    if (error instanceof StreamMismatchError) return refuse(error.rule);
     if (error instanceof ContentScannerError) {
       metrics.increment('evidence_scans_total', {
         outcome: error.code === 'SCANNER_NOT_CONFIGURED' ? 'NOT_CONFIGURED' : 'UNAVAILABLE',
@@ -172,7 +180,7 @@ export async function judgeStoredObject(
   // 3. The bytes decide the type (GBT-N14): a declared image/jpeg whose bytes are not a JPEG is refused on the signature.
   const kind = signatureOf(facts.head);
   if (kind === undefined || CONTENT_TYPE_SIGNATURE[declared.contentType] !== kind) {
-    return refused('signature');
+    return refuse('signature');
   }
   return { accepted: true, signature: kind, verdict };
 }

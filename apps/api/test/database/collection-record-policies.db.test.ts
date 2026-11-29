@@ -344,6 +344,7 @@ describe('who may write a collection record, and what it must be', () => {
   // Break caught (D-D5): a count above the booking that the guard of the table cannot hold to the catalogue it belongs to (`PICKUP_OVER_COUNT`): kept with no reason, with the short count's reason,
   // with a reason that is not as the catalogue holds it (its label), with a reason that asks for a note and has none, or kept as something that is not a reason; and the short count
   // taking the over count's reason. Each is refused for the reason the application answers as itself (`REASON_REQUIRED`, `REASON_NOT_ACTIVE`), so no unrelated refusal can stand in.
+  // AC-SLICE-001-102: a count above the booking carries a reason of the over-count catalogue (REASON_REQUIRED, REASON_NOT_ACTIVE).
   it.each([
     ['an over count with no reason', { collected: 5, reason: null }, 'REASON_REQUIRED'],
     [

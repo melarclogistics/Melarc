@@ -1204,7 +1204,7 @@ describe('waiveCancellationCharge: only Senior Ops relieves an applied charge, i
     ['NOT_APPLIED', false, REASONS.customer],
     ['EXEMPT', true, REASONS.melarc],
   ])(
-    'is refused as NO_CHARGE_APPLIED where the outcome is %s, and no waiver event is written (AC-63)',
+    'is refused as NO_CHARGE_APPLIED where the outcome is %s, and no waiver event is written (AC-SLICE-001-63)',
     async (outcome, apply, reason) => {
       const id = await assigned();
       await cancelNow(ops, id, {

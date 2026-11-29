@@ -385,6 +385,94 @@ export const ORDER_PREVIEW_SCHEMA = described({
 });
 
 /** The order as `itemizeOrder` answers it. An order that waits for its parcel has no state in the commercial machine, no locked price and no portions yet. */
+const AMENDMENT_KINDS: string[] = ['AMENDMENT', 'RECIPIENT_CORRECTION'];
+
+/** One record of an order's history: who, when, why and what changed by name, never by value. */
+const AMENDMENT = {
+  type: 'object',
+  required: ['id', 'amended_by', 'amended_at', 'note', 'changed', 'kind'],
+  properties: {
+    id: UUID,
+    amended_by: UUID,
+    amended_at: { type: 'string', format: 'date-time' },
+    note: { type: 'string' },
+    changed: { type: 'array', items: { type: 'string' } },
+    kind: { type: 'string', enum: AMENDMENT_KINDS },
+  },
+} as const;
+
+/** One approved change of where an order goes (`OrderTermsAdjustment`, 5.124.0): the debit or credit it added beside the locked price. */
+export const ORDER_TERMS_ADJUSTMENT_SCHEMA = {
+  type: 'object',
+  required: ['id', 'kind', 'sequence', 'price_delta', 'decided_at'],
+  properties: {
+    id: UUID,
+    kind: { type: 'string', enum: ['ROUTE_ONLY', 'REPRICE'] },
+    sequence: { type: 'integer' },
+    price_delta: MONEY,
+    decided_at: { type: 'string', format: 'date-time' },
+  },
+} as const;
+
+/** A page of the approved changes of an order's terms (`listOrderTermsAdjustments`, 5.124.0): newest first, by a stable position. */
+export const ORDER_TERMS_ADJUSTMENT_PAGE_SCHEMA = described({
+  type: 'object',
+  required: ['items', 'next_page_token'],
+  properties: {
+    items: { type: 'array', items: ORDER_TERMS_ADJUSTMENT_SCHEMA },
+    next_page_token: { type: ['string', 'null'] },
+  },
+});
+
+/** A page of the history of an order (`listOrderAmendments`). */
+export const AMENDMENT_PAGE_SCHEMA = described({
+  type: 'object',
+  required: ['items', 'next_page_token'],
+  properties: {
+    items: { type: 'array', items: AMENDMENT },
+    next_page_token: { type: ['string', 'null'] },
+  },
+});
+
+/** The terms in force of a frozen order (`TermsInForce`, 5.123.0, S1.39g): where it goes, to what address and what it costs now. */
+const TERMS_LOCATION = {
+  type: 'object',
+  required: ['address'],
+  properties: { address: { type: 'string' }, landmark: { type: 'string' } },
+} as const;
+const TERMS_IN_FORCE = {
+  type: 'object',
+  required: [
+    'destination_zone_snapshot',
+    'price',
+    'changes',
+    'adjustments',
+    'adjustments_next_page_token',
+  ],
+  properties: {
+    destination_zone_snapshot: DESTINATION_ZONE_SNAPSHOT,
+    location: TERMS_LOCATION,
+    price: MONEY,
+    changes: { type: 'integer', minimum: 0 },
+    adjustments_next_page_token: { type: ['string', 'null'] },
+    adjustments: {
+      type: 'array',
+      maxItems: 25,
+      items: {
+        type: 'object',
+        required: ['id', 'kind', 'sequence', 'price_delta', 'decided_at'],
+        properties: {
+          id: UUID,
+          kind: { type: 'string', enum: ['ROUTE_ONLY', 'REPRICE'] },
+          sequence: { type: 'integer' },
+          price_delta: MONEY,
+          decided_at: { type: 'string', format: 'date-time' },
+        },
+      },
+    },
+  },
+} as const;
+
 export const ORDER_SCHEMA = described({
   type: 'object',
   required: ['id', 'code', 'commercial_state', 'fulfilment_state', 'size_class', 'lane'],
@@ -396,7 +484,7 @@ export const ORDER_SCHEMA = described({
     intake_parcel_id: NULLABLE_UUID,
     intake_parcel_state: {
       type: ['string', 'null'],
-      enum: ['EXPECTED', 'ARRIVED', 'MISSING', 'VOID', null],
+      enum: ['EXPECTED', 'ARRIVED', 'MISSING', 'VOID', 'UNDER_REVIEW', null],
     },
     // The picture of the parcel the order is made for (5.120.0, D-S7-14): staff only, null for a vendor counted without photos. Optional in the contract so that an answer of an earlier version stays valid.
     intake_parcel_photo_evidence_id: NULLABLE_UUID,
@@ -464,21 +552,9 @@ export const ORDER_SCHEMA = described({
     payer_override: orNull(PAYER_OVERRIDE),
     high_value_evidence_ids: { type: 'array', items: UUID },
     carrier_waybill_evidence_id: NULLABLE_UUID,
-    amendments: {
-      type: 'array',
-      items: {
-        type: 'object',
-        required: ['id', 'amended_by', 'amended_at', 'note', 'changed', 'kind'],
-        properties: {
-          id: UUID,
-          amended_by: UUID,
-          amended_at: { type: 'string', format: 'date-time' },
-          note: { type: 'string' },
-          changed: { type: 'array', items: { type: 'string' } },
-          kind: { type: 'string', enum: ['AMENDMENT', 'RECIPIENT_CORRECTION'] },
-        },
-      },
-    },
+    amendments: { type: 'array', items: AMENDMENT },
+    amendments_next_page_token: { type: ['string', 'null'] },
+    amendments_total: { type: 'integer', minimum: 0 },
     reversal: {
       oneOf: [
         {
@@ -495,6 +571,7 @@ export const ORDER_SCHEMA = described({
       ],
     },
     payer_allocation: PAYER_ALLOCATION_SHOWN,
+    terms_in_force: TERMS_IN_FORCE,
   },
 });
 
@@ -538,6 +615,7 @@ export const INTAKE_SUMMARY_SCHEMA = described({
           service_area: { type: 'string' },
           size_class: SIZE_CLASS,
           locked_price: MONEY,
+          price_in_force: MONEY,
           payer_allocation: PAYER_ALLOCATION_SHOWN,
           commercial_state: { type: 'string' },
         },
@@ -589,10 +667,44 @@ const PAYER_ALLOCATION = {
   },
 } as const;
 
+/** What became of one notice of an approved change (`OrderTermsNotice`, 5.124.0, Run K): who, over what, the outcome and, for a held one, why. Never a number, a text or a code. */
+export const ORDER_TERMS_NOTICE_SCHEMA = {
+  type: 'object',
+  required: ['audience', 'channel', 'outcome', 'held_reason'],
+  properties: {
+    audience: { type: 'string', enum: ['SENDER', 'RECIPIENT'] },
+    channel: { type: ['string', 'null'], enum: ['SMS', 'FEED', null] },
+    outcome: { type: 'string', enum: ['WAITING', 'SENT', 'DELIVERED', 'HELD', 'FAILED'] },
+    held_reason: {
+      type: ['string', 'null'],
+      enum: [
+        'KILL_SWITCH',
+        'NUMBER_LIMIT',
+        'DAY_LIMIT',
+        'WINDOW_LIMIT',
+        'DESTINATION_NOT_ALLOWED',
+        'DESTINATION_REFUSED',
+        'NO_DESTINATION',
+        'OVERTAKEN',
+        'WORDING_NOT_APPROVED',
+        null,
+      ],
+    },
+  },
+} as const;
+
 /** The maker-checker record of a payer correction (`PayerCorrection`), with what a checker needs to decide it (the order's code and unchanged total, the proposal in actual amounts) and the history it leaves. */
 export const PAYER_CORRECTION_SCHEMA = described({
   type: 'object',
-  required: ['id', 'order_id', 'state', 'requested_by', 'previous_allocation', 'proposed'],
+  required: [
+    'id',
+    'order_id',
+    'state',
+    'requested_by',
+    'previous_allocation',
+    'proposed',
+    'notices',
+  ],
   properties: {
     id: UUID,
     order_id: UUID,
@@ -601,6 +713,7 @@ export const PAYER_CORRECTION_SCHEMA = described({
     approved_by: NULLABLE_UUID,
     previous_allocation: PAYER_ALLOCATION,
     proposed: PAYER_PROPOSAL,
+    notices: { type: 'array', items: ORDER_TERMS_NOTICE_SCHEMA },
     resulting_allocation: { oneOf: [PAYER_ALLOCATION, { type: 'null' }] },
     resulting_commercial_state: { type: ['string', 'null'] },
     note: { type: 'string' },
@@ -622,6 +735,110 @@ export const PAYER_CORRECTION_PAGE_SCHEMA = described({
   required: ['items', 'next_page_token'],
   properties: {
     items: { type: 'array', items: PAYER_CORRECTION_SCHEMA },
+    next_page_token: { type: ['string', 'null'] },
+  },
+});
+
+/** The body of `requestOrderTermsChange` (S1.39g): the address and a reason in words (a blank one is `REASON_REQUIRED`, told by the service before the shape). */
+export const ORDER_TERMS_CHANGE_REQUEST_BODY = described({
+  type: 'object',
+  required: ['location', 'note'],
+  additionalProperties: false,
+  properties: {
+    location: {
+      type: 'object',
+      required: ['address'],
+      additionalProperties: false,
+      properties: { address: { type: 'string', minLength: 1 }, landmark: { type: 'string' } },
+    },
+    note: { type: 'string', minLength: 1 },
+  },
+});
+
+/** The body of `decideOrderTermsChange` (S1.39g): the terms an approval names are the ones the checker reviewed. */
+export const ORDER_TERMS_CHANGE_DECISION_BODY = described({
+  type: 'object',
+  required: ['decision'],
+  additionalProperties: false,
+  properties: {
+    decision: { type: 'string', enum: ['APPROVE', 'REJECT'] },
+    reviewed_terms: { type: 'string' },
+    note: { type: 'string' },
+  },
+});
+
+const TERMS_VIEW = {
+  type: 'object',
+  required: [
+    'destination_zone_snapshot',
+    'location',
+    'price',
+    'payer_allocation',
+    'commercial_state',
+  ],
+  properties: {
+    destination_zone_snapshot: DESTINATION_ZONE_SNAPSHOT,
+    location: TERMS_LOCATION,
+    price: MONEY,
+    payer_allocation: PAYER_ALLOCATION,
+    commercial_state: { type: 'string', enum: ['NO_VENDOR_CHARGE', 'PAYMENT_REQUIRED'] },
+  },
+} as const;
+
+/** The maker-checker record of a change of the terms of a confirmed order (`OrderTermsChange`, 5.123.0; `notices`, 5.124.0). */
+export const ORDER_TERMS_CHANGE_SCHEMA = described({
+  type: 'object',
+  required: [
+    'id',
+    'order_id',
+    'order_code',
+    'kind',
+    'state',
+    'requested_by',
+    'previous',
+    'proposed',
+    'reviewed_terms',
+    'notice_required',
+    'notices',
+    'note',
+    'created_at',
+  ],
+  properties: {
+    id: UUID,
+    order_id: UUID,
+    order_code: { type: 'string' },
+    kind: { type: 'string', enum: ['ROUTE_ONLY', 'REPRICE'] },
+    state: { type: 'string', enum: ['REQUESTED', 'APPROVED', 'REJECTED'] },
+    requested_by: UUID,
+    requested_by_name: { type: ['string', 'null'] },
+    approved_by: NULLABLE_UUID,
+    approved_by_name: { type: ['string', 'null'] },
+    previous: TERMS_VIEW,
+    proposed: {
+      allOf: [
+        TERMS_VIEW,
+        { type: 'object', required: ['price_delta'], properties: { price_delta: MONEY } },
+      ],
+    },
+    reviewed_terms: { type: 'string' },
+    notice_required: { type: 'boolean' },
+    notices: { type: 'array', items: ORDER_TERMS_NOTICE_SCHEMA },
+    resulting_allocation: { oneOf: [PAYER_ALLOCATION, { type: 'null' }] },
+    resulting_commercial_state: { type: ['string', 'null'] },
+    sequence: { type: ['integer', 'null'] },
+    note: { type: 'string' },
+    decision_note: { type: ['string', 'null'] },
+    created_at: { type: 'string', format: 'date-time' },
+    decided_at: { type: ['string', 'null'], format: 'date-time' },
+  },
+});
+
+/** A page of changes (`listOrderTermsChanges`). */
+export const ORDER_TERMS_CHANGE_PAGE_SCHEMA = described({
+  type: 'object',
+  required: ['items', 'next_page_token'],
+  properties: {
+    items: { type: 'array', items: ORDER_TERMS_CHANGE_SCHEMA },
     next_page_token: { type: ['string', 'null'] },
   },
 });

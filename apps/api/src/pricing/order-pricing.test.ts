@@ -113,7 +113,7 @@ const refusalOf = (work: () => unknown): string => {
 };
 
 describe('a doorstep order', () => {
-  // Break caught: a size surcharge on a doorstep order, an origin-dependent fee, or the zone not recorded with how it was resolved (AC-49, AC-50).
+  // Break caught: a size surcharge on a doorstep order, an origin-dependent fee, or the zone not recorded with how it was resolved (AC-SLICE-001-49, AC-SLICE-001-50).
   it('is priced at the flat fee of the zone the server resolved, whatever its size, and keeps the alias that decided it', () => {
     for (const sizeClass of ['SMALL', 'MEDIUM', 'LARGE'] as const) {
       const order = priceOrder(configWith(), facts({ sizeClass }));
@@ -235,7 +235,7 @@ describe('a third-party order', () => {
       ...overrides,
     });
 
-  // Break caught: the margin or the size surcharge dropped, or the carrier's cost treated as a price (AC-49, AC-59); and an order outside the service area given a hub zone.
+  // Break caught: the margin or the size surcharge dropped, or the carrier's cost treated as a price (AC-SLICE-001-49, AC-SLICE-001-59); and an order outside the service area given a hub zone.
   it.each([
     ['SMALL', 5000 + 3000 + 0],
     ['MEDIUM', 5000 + 3000 + 2000],
@@ -258,6 +258,7 @@ describe('a third-party order', () => {
     },
   );
 
+  // AC-SLICE-001-49: a LARGE parcel sent as STATION_DROP is the station drop fee with no surcharge added.
   it('is the flat Station Drop fee, whatever the size, with no carrier cost', () => {
     const order = priceOrder(
       configWith(),

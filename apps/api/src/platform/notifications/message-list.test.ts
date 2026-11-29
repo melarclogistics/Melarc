@@ -82,6 +82,18 @@ const COVERAGE: Readonly<Record<string, readonly string[] | 'a later slice'>> = 
   'Failure escalation': ['PICKUP_FAILURE_ESCALATED_OPS_FEED'],
   'Hub handover submitted': ['HUB_HANDOVER_SUBMITTED_OPS_FEED'],
   'Intake completed': ['INTAKE_COMPLETED_SENDER', 'INTAKE_COMPLETED_VENDOR_FEED'],
+  // Added to §31.2 on 27 November 2026 (S1.39g): the notice of a repricing, whose wording is held until the Product Owner approves it.
+  'Repricing (S1.39g, `MSC-DEC-207`)': [
+    'ORDER_REPRICED_SENDER',
+    'ORDER_REPRICED_RECIPIENT',
+    'ORDER_REPRICED_VENDOR_FEED',
+  ],
+  // Added to §31.2 on 28 November 2026 (Run K): the recipient is told when an approved payer correction moves what the recipient pays.
+  'Payer correction (S1.39, Run K)': [
+    'ORDER_PAYER_CHANGED_SENDER',
+    'ORDER_PAYER_CHANGED_VENDOR_FEED',
+    'ORDER_PAYER_CHANGED_RECIPIENT',
+  ],
   'Recipient heads-up': ['RECIPIENT_HEADS_UP'],
   'Delivery run dispatched': ['DELIVERY_RUN_DISPATCHED_RIDER'],
   // The delivery journey is not SLICE-001's: its messages are designed with the slices that build the journey.
@@ -399,6 +411,43 @@ describe('the wording', () => {
         on: '2026-11-22',
         digest: '930ab9ac820171dd78ffea2906ed0c402c91e4fbc9b09d953ac231a608699cd6',
         wording: 'Our hub has finished checking in pickup {code}.',
+      },
+      // The notices to the payers of a price that changed (Run K): approved on 28 November 2026 by the Product Owner, for exactly these words (OB-S1-173).
+      'ORDER_REPRICED_SENDER@1': {
+        on: '2026-11-28',
+        digest: '3b6a067cf304f14fef5b5a1fa625e6184b74ad0a72b302ff6899e9473e4ed647',
+        wording:
+          'Melarc: what you pay for delivery of order {order} (pickup {code}) is now {amount}. Please contact us if you have a question.',
+      },
+      'ORDER_REPRICED_VENDOR_FEED@1': {
+        on: '2026-11-28',
+        digest: 'ff766897d5923bb537819d1cc287d812dcb94abb88a39e9713e75086085b73e4',
+        wording:
+          'The price of a parcel of your pickup {code} has changed because its delivery address moved to another service area.',
+      },
+      'ORDER_REPRICED_RECIPIENT@1': {
+        on: '2026-11-28',
+        digest: '64e8baeaa2e8ed8a3bda560aa0ace78b9619cd7f64c9705d4b86ee6617ffaf3c',
+        wording:
+          'Melarc: the delivery charge for order {order} (pickup {code}) is now {amount}. Please contact us if you have a question.',
+      },
+      'ORDER_PAYER_CHANGED_SENDER@1': {
+        on: '2026-11-28',
+        digest: '764b6ad4ec4c45d1c4b37880c3d4eb232ec200e75a96afd197c94d4ad8b98f87',
+        wording:
+          'Melarc: what you pay for delivery of order {order} (pickup {code}) is now {amount}. Please contact us if you have a question.',
+      },
+      'ORDER_PAYER_CHANGED_VENDOR_FEED@1': {
+        on: '2026-11-28',
+        digest: '4d5ff5cf25f517659dd2cc5e3db409acccd9632c6d9bf4268de4955f637db009',
+        wording:
+          'What you pay for a parcel of your pickup {code} has changed. Open the order to see the amount.',
+      },
+      'ORDER_PAYER_CHANGED_RECIPIENT@1': {
+        on: '2026-11-28',
+        digest: '2541e089ccc82bb5047acb5ef951b1f140875edde7a6a721ad83e8f4cc57439d',
+        wording:
+          'Melarc: what you pay for delivery of order {order} (pickup {code}) is now {amount}. Please contact us if you have a question.',
       },
     };
     const approved = TEMPLATES.filter(isApproved);

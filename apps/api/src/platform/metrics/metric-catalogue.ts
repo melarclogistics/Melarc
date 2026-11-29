@@ -298,6 +298,51 @@ export const METRIC_DEFINITIONS = Object.freeze({
     labels: { outcome: ['REMOVED', 'FAILED'] },
     description: 'Removals of flagged evidence objects from the store, by outcome.',
   }),
+  /**
+   * How each collection handshake of a stop was closed (S1.53; F-31): `PORTAL_ACCEPTED` (the vendor entered the rider's code in the portal), `SMS_FALLBACK_REQUESTED` (the rider asked for the code to go to the
+   * registered number: a technical failure at the door) and `OPS_OVERRIDE` (an officer closed it). The **SMS-fallback ratio** is plotted from these (OBSERVABILITY_AND_RECOVERY.md §2.2): the requests of the fallback over
+   * every closing, so a portal that is failing at the door shows as a rising share before anyone calls. Closed outcomes, no identifier.
+   */
+  pickup_handshake_outcomes_total: define({
+    kind: 'counter',
+    labels: { outcome: ['PORTAL_ACCEPTED', 'SMS_FALLBACK_REQUESTED', 'OPS_OVERRIDE'] },
+    description: 'Closings of the collection handshake, by how it was closed.',
+  }),
+  /**
+   * The hub handover a rider submitted that the platform refused (S1.53; F-31), by the class of the refusal: the rider's custody of the run is the point of the act, so a refusal is told to the office at once.
+   * `OTHER` is every refusal that is not one of the five named (a conflict of keys, an unavailable service). Closed classes, no identifier.
+   */
+  hub_handover_refusals_total: define({
+    kind: 'counter',
+    labels: {
+      reason: [
+        'VALIDATION_FAILED',
+        'STATE_CONFLICT',
+        'NOT_ASSIGNED_RIDER',
+        'MANIFEST_NOT_STARTED',
+        'PERMISSION_DENIED',
+        'OTHER',
+      ],
+    },
+    description: 'Hub handovers refused, by the class of the refusal.',
+  }),
+  /**
+   * An evidence upload whose stored object was refused by the platform's own judgement (S1.53; F-31): the object is not there, its size or checksum or type is not the declared one, or its bytes are not the
+   * kind of file declared (a flagged file is `evidence_scans_total`'s `FLAGGED`). The rule is the closed one of the judgement. Served by the API's metrics endpoint. No identifier.
+   */
+  evidence_uploads_refused_total: define({
+    kind: 'counter',
+    labels: { rule: ['missing', 'byte_size', 'checksum', 'content_type', 'signature'] },
+    description: 'Stored evidence objects refused by the platform, by the rule that refused them.',
+  }),
+  /**
+   * An evidence capture nobody completed, marked `EXPIRED` by the sweep when its upload window passed (S1.53; F-31). One for each record. Served by the worker's metrics endpoint. No identifier.
+   */
+  evidence_uploads_expired_total: define({
+    kind: 'counter',
+    labels: {},
+    description: 'Abandoned evidence captures marked expired by the sweep.',
+  }),
 }) satisfies Readonly<Record<string, MetricDefinition>>;
 
 export type MetricName = keyof typeof METRIC_DEFINITIONS;

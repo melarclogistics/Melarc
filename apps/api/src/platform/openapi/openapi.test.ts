@@ -221,12 +221,19 @@ describe('the generated description of the real application', () => {
       ['/hub-intakes/{id}/orders/preview', ['post'], ['previewOrder']],
       // S1.38: the read of an order (and its amendment, Stage 7) and the vendor's summary of a closed intake.
       ['/orders/{id}', ['get', 'patch'], ['getOrder', 'amendOrder']],
+      ['/orders/{id}/amendments', ['get'], ['listOrderAmendments']],
+      ['/orders/{id}/terms-adjustments', ['get'], ['listOrderTermsAdjustments']],
       ['/hub-intakes/{id}/summary', ['get'], ['getIntakeSummary']],
       // S1.39: the payer correction after the price froze, and the reads a checker opens it with (Stage 7).
       ['/payer-corrections', ['get'], ['listPayerCorrections']],
       ['/payer-corrections/{id}', ['get'], ['getPayerCorrection']],
       ['/orders/{id}/payer-correction', ['post'], ['requestPayerCorrection']],
       ['/payer-corrections/{id}/decision', ['post'], ['approvePayerCorrection']],
+      // S1.39g: the change of where a confirmed order goes.
+      ['/orders/{id}/terms-change', ['post'], ['requestOrderTermsChange']],
+      ['/order-terms-changes', ['get'], ['listOrderTermsChanges']],
+      ['/order-terms-changes/{id}', ['get'], ['getOrderTermsChange']],
+      ['/order-terms-changes/{id}/decision', ['post'], ['decideOrderTermsChange']],
       ['/hub-intakes/{id}/destination-zones', ['get'], ['listDestinationZones']],
       // Stage 7: what a close would find, and the reversal of a mistaken arrival.
       ['/hub-intake-exceptions', ['get'], ['listClosedIntakeExceptions']],

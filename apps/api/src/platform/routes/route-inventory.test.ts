@@ -68,7 +68,11 @@ describe('the real application', () => {
       { method: 'GET', path: '/api/v1/ops/staff/:id/trusted-browsers' },
       { method: 'GET', path: '/api/v1/ops/vendors' },
       { method: 'GET', path: '/api/v1/ops/vendors/:id' },
+      { method: 'GET', path: '/api/v1/order-terms-changes' },
+      { method: 'GET', path: '/api/v1/order-terms-changes/:id' },
       { method: 'GET', path: '/api/v1/orders/:id' },
+      { method: 'GET', path: '/api/v1/orders/:id/amendments' },
+      { method: 'GET', path: '/api/v1/orders/:id/terms-adjustments' },
       { method: 'GET', path: '/api/v1/payer-corrections' },
       { method: 'GET', path: '/api/v1/payer-corrections/:id' },
       { method: 'GET', path: '/api/v1/pickup-failures' },
@@ -129,10 +133,12 @@ describe('the real application', () => {
       { method: 'POST', path: '/api/v1/ops/staff/:id/trusted-browsers/revoke' },
       { method: 'POST', path: '/api/v1/ops/vendors/:id/credential/recover' },
       { method: 'POST', path: '/api/v1/ops/vendors/:id/credential/setup/reissue' },
+      { method: 'POST', path: '/api/v1/order-terms-changes/:id/decision' },
       { method: 'POST', path: '/api/v1/orders/:id/amendment-preview' },
       { method: 'POST', path: '/api/v1/orders/:id/arrival-reversal' },
       { method: 'POST', path: '/api/v1/orders/:id/payer-correction' },
       { method: 'POST', path: '/api/v1/orders/:id/recipient-correction' },
+      { method: 'POST', path: '/api/v1/orders/:id/terms-change' },
       { method: 'POST', path: '/api/v1/payer-corrections/:id/decision' },
       { method: 'POST', path: '/api/v1/pickup-manifests' },
       { method: 'POST', path: '/api/v1/pickup-manifests/:id/assign-rider' },
@@ -444,6 +450,26 @@ describe('the real application', () => {
       },
       {
         method: 'GET',
+        path: '/api/v1/order-terms-changes',
+        access: 'permission',
+        permission: 'pricing.correction.create',
+        authenticated: { surfaces: ['OPS_PORTAL'], activity: 'qualifying' },
+        credentialModes: new Set(['COOKIE']),
+      },
+      {
+        method: 'GET',
+        path: '/api/v1/order-terms-changes/:id',
+        access: 'permission',
+        permission: 'pricing.correction.create',
+        authenticated: {
+          surfaces: ['OPS_PORTAL'],
+          activity: 'qualifying',
+          record: { entity: 'order_terms_change', param: 'id' },
+        },
+        credentialModes: new Set(['COOKIE']),
+      },
+      {
+        method: 'GET',
         path: '/api/v1/orders/:id',
         access: 'permission',
         permission: 'pricing.read',
@@ -456,6 +482,32 @@ describe('the real application', () => {
       },
       {
         method: 'GET',
+        path: '/api/v1/orders/:id/amendments',
+        access: 'permission',
+        permission: 'pricing.read',
+        authenticated: {
+          surfaces: ['OPS_PORTAL'],
+          activity: 'background',
+          record: { entity: 'order', param: 'id' },
+        },
+        credentialModes: new Set(['COOKIE']),
+      },
+      // Run K: the approved changes of where an order goes, a page at a time: the order's own read, for the staff of its hub and for the vendor whose order it is.
+      {
+        method: 'GET',
+        path: '/api/v1/orders/:id/terms-adjustments',
+        access: 'permission',
+        permission: 'pricing.read',
+        authenticated: {
+          surfaces: ['OPS_PORTAL', 'VENDOR_PWA'],
+          activity: 'background',
+          record: { entity: 'order', param: 'id' },
+        },
+        credentialModes: new Set(['COOKIE']),
+      },
+      // S1.39g: the change of where a confirmed order goes (the checker's queue and the detail, and the two acts).
+      {
+        method: 'GET',
         path: '/api/v1/payer-corrections',
         access: 'permission',
         permission: 'pricing.correction.create',
@@ -465,6 +517,7 @@ describe('the real application', () => {
         },
         credentialModes: new Set(['COOKIE']),
       },
+      // Run H, item 6: the history of an order, a page at a time.
       {
         method: 'GET',
         path: '/api/v1/payer-corrections/:id',
@@ -1088,6 +1141,19 @@ describe('the real application', () => {
         },
         credentialModes: new Set(['COOKIE', 'BEARER']),
       },
+      {
+        method: 'POST',
+        path: '/api/v1/order-terms-changes/:id/decision',
+        access: 'permission',
+        permission: 'pricing.correction.approve',
+        authenticated: {
+          surfaces: ['OPS_PORTAL'],
+          activity: 'qualifying',
+          record: { entity: 'order_terms_change', param: 'id' },
+          providerInitiating: true,
+        },
+        credentialModes: new Set(['COOKIE', 'BEARER']),
+      },
       // Stage 7 (the review of 20 November 2026, finding 3): what an amendment would give, calculated and written nowhere, under the key that itemizes.
       {
         method: 'POST',
@@ -1141,6 +1207,18 @@ describe('the real application', () => {
       },
       {
         method: 'POST',
+        path: '/api/v1/orders/:id/terms-change',
+        access: 'permission',
+        permission: 'hub.intake.itemize',
+        authenticated: {
+          surfaces: ['OPS_PORTAL'],
+          activity: 'qualifying',
+          record: { entity: 'order', param: 'id' },
+        },
+        credentialModes: new Set(['COOKIE', 'BEARER']),
+      },
+      {
+        method: 'POST',
         path: '/api/v1/payer-corrections/:id/decision',
         access: 'permission',
         permission: 'pricing.correction.approve',
@@ -1148,6 +1226,7 @@ describe('the real application', () => {
           surfaces: ['OPS_PORTAL'],
           activity: 'qualifying',
           record: { entity: 'payer_correction', param: 'id' },
+          providerInitiating: true,
         },
         credentialModes: new Set(['COOKIE', 'BEARER']),
       },

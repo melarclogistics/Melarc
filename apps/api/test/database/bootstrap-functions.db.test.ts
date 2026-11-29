@@ -322,6 +322,16 @@ describe('who can reach the bootstrap, and by what', () => {
       'melarc.request_payer_correction',
       'melarc.decide_payer_correction',
       'melarc.amend_request_payer',
+      // S1.39g (migrations 0129 to 0135): who pays an order now, the price and the terms in force (the vendor reads the public result through them and never the record), the older changes of an order, the terms a change proposes, the request and the decision of a change of where an order goes, the names of a change and the notices it wrote.
+      'melarc.order_payer_arrangement',
+      'melarc.order_price_in_force',
+      'melarc.order_terms_in_force',
+      'melarc.order_terms_adjustments',
+      'melarc.order_terms_proposed',
+      'melarc.request_order_terms_change',
+      'melarc.decide_order_terms_change',
+      'melarc.terms_change_names',
+      'melarc.order_change_notices',
       // S1.39b and S1.39c (migrations 0114 to 0118): the parcel worklist, the counts of the whole intake and what a close would find, the names of a correction, the change and the reversal of an order, the payer preview, the lock on the request's payer, the judgement of cited evidence and the queue of the closes that left work.
       'melarc.intake_worklist',
       'melarc.intake_progress',

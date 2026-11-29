@@ -2,6 +2,7 @@ import type { FactoryProvider } from '@nestjs/common';
 
 import { AUDIT_WRITER, type AuditWriter } from '../platform/auth/ports/audit-writer.port.js';
 import { CLOCK, type Clock } from '../platform/auth/ports/clock.port.js';
+import { METRICS, type Metrics } from '../platform/auth/ports/metrics.port.js';
 import {
   IDEMPOTENCY_STORE,
   type IdempotencyStore,
@@ -216,6 +217,7 @@ export const pickupManifestsProviders: readonly FactoryProvider[] = [
       idempotency: IdempotencyStore | undefined,
       clock: Clock | undefined,
       config: AppConfig,
+      metrics: Metrics | undefined,
     ): Handshakes | undefined =>
       runner === undefined ||
       audit === undefined ||
@@ -229,6 +231,7 @@ export const pickupManifestsProviders: readonly FactoryProvider[] = [
             idempotency,
             clock,
             codes: new HandshakeCodes(config.keys),
+            ...(metrics === undefined ? {} : { metrics }),
           }),
     inject: [
       optional(OPERATION_RUNNER),
@@ -236,6 +239,7 @@ export const pickupManifestsProviders: readonly FactoryProvider[] = [
       optional(IDEMPOTENCY_STORE),
       optional(CLOCK),
       APP_CONFIG,
+      optional(METRICS),
     ],
   },
   {

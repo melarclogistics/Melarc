@@ -370,6 +370,7 @@ export function createDeliveryWorkerRuntime(
       evidenceSweepTask({
         sweep: new EvidenceSweep({ database, clock }),
         logger,
+        metrics,
         ...(options.evidenceSweepIntervalMs === undefined
           ? {}
           : { intervalMs: options.evidenceSweepIntervalMs }),

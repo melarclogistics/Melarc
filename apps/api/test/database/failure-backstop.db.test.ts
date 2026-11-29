@@ -8,6 +8,13 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { createDeliveryWorkerRuntime } from '../../src/delivery-worker-runtime.js';
 import { SystemClock } from '../../src/platform/auth/clock/system.clock.adapter.js';
+import {
+  firingAlerts,
+  parseExposition,
+  type Scrape,
+} from '../../src/platform/metrics/alert-rules.js';
+import { BoundedMetrics } from '../../src/platform/metrics/bounded.metrics.adapter.js';
+import { renderExposition } from '../../src/platform/metrics/exposition.js';
 import { serverErrorIn } from '../../src/platform/database/database-failures.js';
 import {
   API_RUNTIME_ROLE,
@@ -954,5 +961,45 @@ describe('the lane in the worker’s runtime (D-A1)', () => {
 
     await expect(task.run(new AbortController().signal)).rejects.toThrow('the database was away');
     expect(counted).toEqual(['pickup_backstop_runs_total:FAILED']);
+  });
+});
+
+// S1.53 (F-31): the alert for a backstop that is late is rehearsed on real readings. The task is the one the worker runs, on the database of this file; each reading is the exposition its registry writes, stamped
+// with the moment the endpoint would have been scraped (a rehearsal does not wait a quarter of an hour). The worker's gauge is on every reading, as the worker's own endpoint serves it while it is alive.
+describe('the alert for a backstop that is late, on real readings (S1.53)', () => {
+  // Break caught: a backstop that stopped running with nobody told, or one paged for the ordinary quarter of an hour between its runs.
+  it('stays quiet while the task runs at every interval and fires at SEV-2 once the worker is alive and the task has completed no run for 30 minutes', async () => {
+    const registry = new BoundedMetrics({ policy: 'throw', clock });
+    const task = failureBackstopTask({
+      backstop,
+      logger: work.logs.logger,
+      metrics: registry,
+      intervalMs: 15 * 60_000,
+    });
+    const reading = (minutes: number): Scrape => ({
+      at: minutes * 60_000,
+      instance: 'worker-1',
+      samples: parseExposition(
+        `${renderExposition(registry.snapshot(), [])}\ncredential_delivery_oldest_due_age_seconds 0\n`,
+      ),
+    });
+    const ids = (history: readonly Scrape[]): string[] =>
+      firingAlerts(history)
+        .map((rule) => rule.id)
+        .toSorted();
+
+    const history: Scrape[] = [];
+    for (const minutes of [0, 15, 30, 45]) {
+      await task.run(new AbortController().signal);
+      history.push(reading(minutes));
+    }
+    expect(ids(history)).toEqual([]);
+    // The task stops (nothing runs it now) while the worker goes on being scraped: the readings repeat, and the history reaches back more than 30 minutes past the last run.
+    const late = [...history, reading(60), reading(75)];
+    expect(ids(late)).toEqual(['failure_backstop_job_late']);
+    expect(firingAlerts(late)[0]?.severity).toBe('SEV-2');
+    // It runs again: the alert ends with the next completed check.
+    await task.run(new AbortController().signal);
+    expect(ids([...late, reading(90)])).toEqual([]);
   });
 });

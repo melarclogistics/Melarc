@@ -234,3 +234,46 @@ describe('the verdict', () => {
     });
   });
 });
+
+describe('a stored object the platform refuses is counted by the rule that refused it (S1.53, F-31)', () => {
+  // Break caught: a refused upload that no counter sees, so that a handset or a store sending what was not declared is noticed only when an officer does.
+  it('counts a missing object, one of another size and one of another checksum, each under its own rule, and a clean one under none', async () => {
+    const scanner: ContentScanner = {
+      scan: async (object) => {
+        await drain(object);
+        return CLEAN;
+      },
+    };
+    const counted: { name: string; labels: Record<string, string> | undefined }[] = [];
+    const counting = {
+      increment: (name: string, labels?: Record<string, string>) => {
+        counted.push({ name, labels });
+      },
+      observe: () => undefined,
+    };
+    const facts =
+      (over: Partial<StoredObjectFacts>) => (): Promise<StoredObjectFacts | undefined> =>
+        Promise.resolve({
+          byteSize: JPEG.length,
+          checksumSha256: DECLARED.checksumSha256,
+          contentType: 'image/jpeg',
+          head: JPEG,
+          ...over,
+        });
+    const rulesFor = async (inspect: FakeStore['inspect']): Promise<(string | undefined)[]> => {
+      counted.length = 0;
+      await judgeStoredObject(
+        { store: { ...fakeStore(), inspect }, scanner, metrics: counting },
+        DECLARED,
+      );
+      return counted
+        .filter((each) => each.name === 'evidence_uploads_refused_total')
+        .map((each) => each.labels?.rule);
+    };
+    expect(await rulesFor(() => Promise.resolve(undefined))).toEqual(['missing']);
+    expect(await rulesFor(facts({ byteSize: JPEG.length + 1 }))).toEqual(['byte_size']);
+    expect(await rulesFor(facts({ checksumSha256: '0'.repeat(64) }))).toEqual(['checksum']);
+    expect(await rulesFor(facts({ contentType: 'image/png' }))).toEqual(['content_type']);
+    expect(await rulesFor(facts({}))).toEqual([]);
+  });
+});

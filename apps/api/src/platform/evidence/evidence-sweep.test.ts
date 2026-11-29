@@ -219,3 +219,24 @@ describe('expireAbandonedEvidenceStatement', () => {
     expect(text.match(/\bset\b/g)).toHaveLength(1);
   });
 });
+
+describe('the sweep counts each capture it expired (S1.53, F-31)', () => {
+  // Break caught: abandoned captures that nobody counts, so that riders whose uploads do not complete are noticed only by the count that waits for the photos.
+  it('increments evidence_uploads_expired_total once for each capture of every round, and not when nothing expired', async () => {
+    const counted: string[] = [];
+    const reports = [
+      { expired: 2, more: true },
+      { expired: 3, more: false },
+    ];
+    const task = evidenceSweepTask({
+      sweep: { runOnce: () => Promise.resolve(reports.shift() ?? { expired: 0, more: false }) },
+      logger: logger().logger,
+      metrics: { increment: (name) => void counted.push(name) },
+    });
+    await task.run(running());
+    expect(counted).toEqual(Array.from({ length: 5 }, () => 'evidence_uploads_expired_total'));
+    counted.length = 0;
+    await task.run(running());
+    expect(counted).toEqual([]);
+  });
+});

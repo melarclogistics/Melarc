@@ -31,6 +31,7 @@ import {
   FIXED_POLICIES,
   GRANTS,
   NOTIFICATION_READ_GRANTS,
+  REPRICE_GRANTS,
   SLICE_000_GRANTS,
   SLICE_001_GRANTS,
 } from './bundles.js';
@@ -153,7 +154,7 @@ describe('the bundles', () => {
     // price correction, custody handover and saved-location operations. Left out on purpose, each because its operation waits for
     // another slice or for a decision: `pickup.request.reassign_hub` (SLICE-014), `pickup.request.override_window` and
     // `hub.parcel.assess_handling` (their own slices, D-09), `hub.intake.reopen` (deferred, D-07), `hub.setting.*` and
-    // `pricing.structure.*` (no hub administration, D-02), `pricing.reprice.*` (controlled repricing is not built, ruling R14) and the
+    // `pricing.structure.*` (no hub administration, D-02), the
     // `fleet.custody` keys of a delivery run's return (`return`, `receive`, `variance_resolve`).
     const SLICE_001_KEYS = [
       'fleet.custody.accept',
@@ -192,7 +193,14 @@ describe('the bundles', () => {
     ];
     // S1.12e: the key of the Ops message log, granted by its own migration (0057) and its own list (NOTIFICATION_READ_GRANTS).
     const SLICE_001_NOTIFICATION_KEYS = ['notification.read'];
-    const SLICE_KEYS = [...SLICE_000_KEYS, ...SLICE_001_KEYS, ...SLICE_001_NOTIFICATION_KEYS];
+    // S1.39g: the two keys of controlled repricing, granted by their own migration (0130) and their own list (REPRICE_GRANTS).
+    const SLICE_001_REPRICE_KEYS = ['pricing.reprice.approve', 'pricing.reprice.request'];
+    const SLICE_KEYS = [
+      ...SLICE_000_KEYS,
+      ...SLICE_001_KEYS,
+      ...SLICE_001_NOTIFICATION_KEYS,
+      ...SLICE_001_REPRICE_KEYS,
+    ];
 
     it('name only keys of the catalogue, once per bundle', () => {
       const keys = new Set(PERMISSION_KEYS);
@@ -336,7 +344,12 @@ describe('the bundles', () => {
       }
       // What it was before the decision, by the constants that stay as they were written (the migrations carry them): the same keys in the
       // same order for the Platform Admin, and every other bundle exactly as it was.
-      const before = [...SLICE_000_GRANTS, ...SLICE_001_GRANTS, ...NOTIFICATION_READ_GRANTS];
+      const before = [
+        ...SLICE_000_GRANTS,
+        ...SLICE_001_GRANTS,
+        ...NOTIFICATION_READ_GRANTS,
+        ...REPRICE_GRANTS,
+      ];
       expect(GRANTS.map((grant) => `${grant.bundleId}|${grant.permissionKey}`)).toEqual(
         before.map((grant) => `${grant.bundleId}|${grant.permissionKey}`),
       );

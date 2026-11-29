@@ -1218,7 +1218,13 @@ export class HubItemization {
         }
         if (patch.location !== undefined) {
           await this.#requireConfigurationCurrent(tx, hubId, config);
-          this.#requireSameZone(config, row, patch.location);
+          // The address the order was made with is the history once a change of address was approved: the address in force is read and changed by that act, never here.
+          const moved =
+            (
+              (await tx.execute(sql`select terms_changes from "order" where id = ${orderId}::uuid`))
+                .rows[0] as { terms_changes?: number } | undefined
+            )?.terms_changes ?? 0;
+          this.#requireSameZone(config, row, patch.location, moved);
         }
         await noteHubCrossing(audit, handle, authorized, {
           id: row.pickup_intake_id,
@@ -1311,6 +1317,8 @@ export class HubItemization {
     config: HubConfiguration,
     row: OrderRow,
     location: { readonly address: string; readonly landmark?: string },
+    /** How many approved changes of address the order has (`order.terms_changes`). */
+    moved: number,
   ): void {
     const snapshot = row.destination_zone_snapshot as { zone_id?: string };
     const stored = (row.recipient as unknown as { location: StoredLocation }).location;
@@ -1320,6 +1328,13 @@ export class HubItemization {
       (stored.landmark ?? '') === (location.landmark ?? '')
     ) {
       return;
+    }
+    // The order goes where its last approved change says, and what this act would write is the address it was made with: it would be judged against the wrong zone and change nothing that is in force.
+    if (moved > 0) {
+      throw conflict(
+        'address_moved',
+        'This order was sent to another address: a different address is asked for as a change of address',
+      );
     }
     // An order that holds a place (a map link, coordinates) goes where that place says, and a new text does not move it: that is a change of where it goes, which a checker decides.
     const holdsAPlace =

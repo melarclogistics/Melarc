@@ -232,6 +232,18 @@ export const APPROVED_DEFINER_EXECUTE: Readonly<Record<string, readonly string[]
     'melarc.request_payer_correction',
     'melarc.decide_payer_correction',
     'melarc.amend_request_payer',
+    // The terms in force of a confirmed order and the change of them (migration `0129`, S1.39g): the arrangement, the price and the terms in force that every authorized read and the commercial gate call (run as the owner since migration `0133`, under the policies of the tables they read; for a vendor they tell the public route and never the address, and the page of adjustments tells nothing but the public members), the
+    // terms the rules give for a route and a price, and the request and the decision of a change (staff under the key of its kind, the order locked first, the guards of the table and of the order holding every rule).
+    'melarc.order_payer_arrangement',
+    'melarc.order_price_in_force',
+    'melarc.order_terms_in_force',
+    'melarc.order_terms_adjustments',
+    'melarc.order_terms_proposed',
+    'melarc.request_order_terms_change',
+    'melarc.decide_order_terms_change',
+    'melarc.terms_change_names',
+    // What became of the notices of a change (migration `0131`, Run K): for staff under the keys of the corrections, the state of each message an approval made, never a destination or a text (read-only).
+    'melarc.order_change_notices',
     // The reads of Stage 7's worklist (migration `0114`): the parcels and orders of an intake with no price (`melarc.intake_worklist`) and the counts of the whole intake (`melarc.intake_progress`), for staff
     // under `hub.read`; what a close would find (`melarc.intake_closure_assessment`, staff under the keys of the close); the names of the officers on the corrections a reader may see
     // (`melarc.correction_names`, staff under the keys of the correction, for the one statement that reads the names under the capability of `0106`).
@@ -270,6 +282,8 @@ export const APPROVED_DEFINER_EXECUTE: Readonly<Record<string, readonly string[]
   [WORKER_NOTIFICATION_ROLE]: [
     'melarc.handshake_mark_delivered',
     'melarc.notification_handshake_number',
+    // The number a recipient's notice of a changed price is texted to, for the order the envelope names (migration 0131, Run K).
+    'melarc.notification_party_notice',
   ],
   // The failure backstop lane's grant set holds the one operation that escalates the failures left undecided beyond their hub's threshold (migration 0084, S1.28; D-A1): it
   // answers the pickup_backstop capability alone, reads the failed stops and the hub's threshold, sets the moment of the escalation and writes its event, in one change. The
@@ -278,6 +292,7 @@ export const APPROVED_DEFINER_EXECUTE: Readonly<Record<string, readonly string[]
   [WORKER_RUNTIME_ROLE]: [
     'melarc.handshake_mark_delivered',
     'melarc.notification_handshake_number',
+    'melarc.notification_party_notice',
     'melarc.failure_backstop_escalate',
   ],
 };

@@ -2,6 +2,7 @@ import type { FactoryProvider } from '@nestjs/common';
 
 import { AUDIT_WRITER, type AuditWriter } from '../platform/auth/ports/audit-writer.port.js';
 import { CLOCK, type Clock } from '../platform/auth/ports/clock.port.js';
+import { METRICS, type Metrics } from '../platform/auth/ports/metrics.port.js';
 import {
   IDEMPOTENCY_STORE,
   type IdempotencyStore,
@@ -21,6 +22,7 @@ import { HubItemization } from './itemization.service.js';
 import { IntakeWorklist } from './intake-worklist.service.js';
 import { HubOrderReads } from './order-reads.service.js';
 import { OrderReversals } from './order-reversals.service.js';
+import { OrderTermsChanges } from './order-terms-changes.service.js';
 import { ParcelVendorWaits } from './parcel-vendor-wait.service.js';
 import { PayerCorrections } from './payer-corrections.service.js';
 import { ReceivingReads } from './receiving-reads.service.js';
@@ -47,6 +49,8 @@ export const HUB_CHECK_INS = Symbol('HUB_CHECK_INS');
 export const HUB_ITEMIZATION = Symbol('HUB_ITEMIZATION');
 export const HUB_ORDER_READS = Symbol('HUB_ORDER_READS');
 export const HUB_PAYER_CORRECTIONS = Symbol('HUB_PAYER_CORRECTIONS');
+/** The injection token of the change of where a confirmed order goes and of what it costs (S1.39g), which its controller asks for. */
+export const HUB_ORDER_TERMS_CHANGES = Symbol('HUB_ORDER_TERMS_CHANGES');
 /** The injection token of the parcel worklist and the closure assessment (Stage 7), which its controller asks for. */
 export const HUB_INTAKE_WORKLIST = Symbol('HUB_INTAKE_WORKLIST');
 /** The injection token of the reversal of an arrival (Stage 7), which its controller asks for. */
@@ -72,6 +76,7 @@ export const hubProviders: readonly FactoryProvider[] = [
       clock: Clock | undefined,
       runs: RunAccess | undefined,
       custody: RunCustody,
+      metrics: Metrics | undefined,
     ): HubHandovers | undefined =>
       runner === undefined ||
       audit === undefined ||
@@ -79,7 +84,15 @@ export const hubProviders: readonly FactoryProvider[] = [
       clock === undefined ||
       runs === undefined
         ? undefined
-        : new HubHandovers({ runner, audit, idempotency, clock, runs, custody }),
+        : new HubHandovers({
+            runner,
+            audit,
+            idempotency,
+            clock,
+            runs,
+            custody,
+            ...(metrics === undefined ? {} : { metrics }),
+          }),
     inject: [
       optional(OPERATION_RUNNER),
       optional(AUDIT_WRITER),
@@ -87,6 +100,7 @@ export const hubProviders: readonly FactoryProvider[] = [
       optional(CLOCK),
       optional(RUN_ACCESS),
       RUN_CUSTODY,
+      optional(METRICS),
     ],
   },
   {
@@ -216,6 +230,38 @@ export const hubProviders: readonly FactoryProvider[] = [
       optional(AUDIT_WRITER),
       optional(IDEMPOTENCY_STORE),
       optional(CLOCK),
+    ],
+  },
+  {
+    // The change of the terms of a confirmed order needs the runner, the audit, the idempotency store, the clock (for the identifier) and the database (for the configuration read under the `configuration`
+    // capability, as the itemization's is); any one missing and the operations fail closed (`503`).
+    provide: HUB_ORDER_TERMS_CHANGES,
+    useFactory: (
+      runner: OperationRunner | undefined,
+      audit: AuditWriter | undefined,
+      idempotency: IdempotencyStore | undefined,
+      clock: Clock | undefined,
+      database: DatabaseService | undefined,
+    ): OrderTermsChanges | undefined =>
+      runner === undefined ||
+      audit === undefined ||
+      idempotency === undefined ||
+      clock === undefined ||
+      database === undefined
+        ? undefined
+        : new OrderTermsChanges({
+            runner,
+            audit,
+            idempotency,
+            clock,
+            configuration: new ConfigurationReader(database),
+          }),
+    inject: [
+      optional(OPERATION_RUNNER),
+      optional(AUDIT_WRITER),
+      optional(IDEMPOTENCY_STORE),
+      optional(CLOCK),
+      optional(DatabaseService),
     ],
   },
   {

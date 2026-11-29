@@ -313,3 +313,55 @@ export function priceOrder(config: HubConfiguration, facts: OrderFacts): PricedO
     ),
   };
 }
+
+/**
+ * Where a confirmed order of a doorstep delivery goes when its address changes (S1.39g; `requestOrderTermsChange`): **pure**, it resolves the new address in a zone of the hub as `itemizeOrder` does for an
+ * order that is made (the server's resolution only: an authorized selection is for an address the server cannot place, which is a refusal here), and says the zone as an order keeps it. The price is not
+ * part of it: a route that stays in its service area keeps the price in force, and one that leaves it is priced by `priceForRoute`.
+ */
+export type RouteResolution =
+  | {
+      readonly kind: 'RESOLVED';
+      readonly zone: ServiceZoneRecord;
+      readonly snapshot: DestinationSnapshot;
+    }
+  | { readonly kind: 'AMBIGUOUS'; readonly zones: readonly ServiceZoneRecord[] }
+  | { readonly kind: 'NONE' };
+
+export function routeOf(config: HubConfiguration, location: LocationText): RouteResolution {
+  const resolved = resolveZone(config, location);
+  if (resolved.kind === 'RESOLVED') {
+    return {
+      kind: 'RESOLVED',
+      zone: resolved.zone,
+      snapshot: zoneSnapshotOf(resolved.zone, {
+        ...(resolved.alias === undefined ? {} : { alias: resolved.alias }),
+      }),
+    };
+  }
+  return resolved;
+}
+
+/**
+ * What the order costs to go to a service area, at the rates in force now: the fee of the area on the date the order is committed to (the fee of a corridor depends on it), the size the officer judged and the
+ * surcharge of the declared value. The same calculation, with the same refusals, as the order's own (`priceOf`), **with the destination changed and nothing else**.
+ */
+export function priceForRoute(
+  config: HubConfiguration,
+  facts: {
+    readonly serviceArea: string;
+    readonly committedDate: string;
+    readonly sizeClass: SizeClass;
+    readonly declaredValueMinor: number | undefined;
+  },
+): { readonly price: Price; readonly snapshot: PriceSnapshot } {
+  const price = priceOf(config, {
+    destination: { kind: 'IN_AREA_DOORSTEP', serviceArea: facts.serviceArea },
+    deliveryDate: facts.committedDate,
+    sizeClass: facts.sizeClass,
+    ...(facts.declaredValueMinor === undefined
+      ? {}
+      : { declaredValueMinor: facts.declaredValueMinor }),
+  });
+  return { price, snapshot: snapshotOf(config.hubId, price) };
+}

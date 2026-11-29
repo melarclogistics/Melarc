@@ -595,3 +595,108 @@ describe('the alert rules of the failure backstop (S1.28, D-A1)', () => {
     ).toEqual([]);
   });
 });
+
+describe('the alert rules of the pickup and hub failure modes (S1.53; F-31)', () => {
+  const runs = (outcome: string) => `pickup_backstop_runs_total{outcome="${outcome}"}`;
+  const alive = { credential_delivery_oldest_due_age_seconds: 0 };
+  /** A worker whose backstop runs every 15 minutes, as it does. */
+  const worker = (minutes: number, counts: Record<string, number> = {}) =>
+    scrape(minutes, {
+      ...alive,
+      [runs('CHECKED')]: Math.floor(minutes / 15) + 1,
+      ...counts,
+    });
+  /** A worker that is alive and whose backstop has completed no run. */
+  const stalled = (minutes: number) => scrape(minutes, alive);
+  const every = (minutes: number, step: number, make: (minute: number) => Scrape) =>
+    Array.from({ length: minutes / step + 1 }, (_, index) => make(index * step));
+
+  // Break caught: a backstop that stopped running with nobody told (a stalled job is not a failing one: the older rule needs a failed run), or one that is paged for the ordinary quarter of an hour between runs.
+  it('says the backstop is late when a live worker has completed no run in 30 minutes, and not when it runs every 15', () => {
+    expect(firing(every(30, 5, stalled))).toEqual(['failure_backstop_job_late']);
+    // Runs of either outcome count as the job being on time: the failing lane has its own, narrower alert.
+    expect(firing(every(30, 5, worker))).toEqual([]);
+    expect(
+      firing(
+        every(45, 5, (minute) =>
+          scrape(minute, { ...alive, [runs('FAILED')]: Math.floor(minute / 15) + 1 }),
+        ),
+      ),
+    ).toEqual(['failure_backstop_not_checking']);
+    // A history that does not reach back 30 minutes judges nothing, and an instance that does not serve the worker's gauge (an API) is not a worker.
+    expect(firing(every(25, 5, stalled))).toEqual([]);
+    expect(firing(Array.from({ length: 8 }, (_, index) => scrape(index * 5, {}, 'api-1')))).toEqual(
+      [],
+    );
+    // It is SEV-2, as the document's row of scheduled jobs says.
+    expect(ALERT_RULES.find((rule) => rule.id === 'failure_backstop_job_late')?.severity).toBe(
+      'SEV-2',
+    );
+  });
+
+  // Break caught: a refused handover counted nowhere, or one raised again for a refusal long past.
+  it('says a handover was refused when one was in the last quarter of an hour, and not for one before it', () => {
+    const refusals = 'hub_handover_refusals_total{reason="STATE_CONFLICT"}';
+    expect(firing([worker(0, { [refusals]: 0 }), worker(10, { [refusals]: 1 })])).toEqual([
+      'hub_handover_refused',
+    ]);
+    expect(
+      firing([
+        worker(0, { [refusals]: 1 }),
+        worker(20, { [refusals]: 1 }),
+        worker(40, { [refusals]: 1 }),
+      ]),
+    ).toEqual([]);
+  });
+
+  // Break caught: a handset that sends what it did not declare, noticed only when the officers do; or paged for a single bad upload.
+  it('says uploads are refused at three in 15 minutes and not at two, and that captures expire at ten in an hour and not at nine', () => {
+    const refused = 'evidence_uploads_refused_total{rule="checksum"}';
+    expect(firing([worker(0, { [refused]: 0 }), worker(10, { [refused]: 3 })])).toEqual([
+      'evidence_uploads_refused',
+    ]);
+    expect(firing([worker(0, { [refused]: 0 }), worker(10, { [refused]: 2 })])).toEqual([]);
+    const expired = 'evidence_uploads_expired_total';
+    expect(firing([worker(0, { [expired]: 0 }), worker(50, { [expired]: 10 })])).toEqual([
+      'evidence_uploads_expired',
+    ]);
+    expect(firing([worker(0, { [expired]: 0 }), worker(50, { [expired]: 9 })])).toEqual([]);
+  });
+
+  // Break caught: a threshold changed in the rules and not in the document that owns it, or the other way round; and a runbook the rules point to that the document does not have.
+  it('states in OBSERVABILITY_AND_RECOVERY.md every threshold the rules judge and has the runbook each points to', () => {
+    const document = readFileSync(
+      resolve(import.meta.dirname, '../../../../../architecture/OBSERVABILITY_AND_RECOVERY.md'),
+      'utf8',
+    );
+    const row = (domain: string): string =>
+      document.split('\n').find((line) => line.startsWith(`| **${domain}**|`)) ?? '';
+    expect(row('Pickup and hub')).toContain(
+      'a rider\u2019s hub handover **refused** in the last 15 minutes',
+    );
+    expect(row('Pickup and hub')).toContain(
+      '**three or more** stored evidence objects refused in 15 minutes',
+    );
+    expect(row('Pickup and hub')).toContain(
+      '**ten or more** abandoned evidence captures expired in an hour',
+    );
+    expect(row('Scheduled jobs')).toContain('a critical scheduled job **>15 minutes late**');
+    expect(document).toContain('The failure backstop is a critical scheduled job');
+    expect(document).toContain('### 4.3c A hub handover was refused or an intake is stuck');
+    expect(document).toContain('### 4.3d Evidence uploads are refused or abandoned');
+    expect(document).toContain('pickup_handshake_outcomes_total');
+    for (const rule of ALERT_RULES) {
+      const heading = rule.runbook.replace('§', '### ');
+      expect(document, rule.id).toContain(heading);
+    }
+  });
+
+  // The handshake's ratio is plotted from the counters; this holds that the closings it is made of are the ones the document names.
+  it('has the three closings of a handshake that the ratio of the document is made of', () => {
+    expect(METRIC_DEFINITIONS.pickup_handshake_outcomes_total.labels.outcome).toEqual([
+      'PORTAL_ACCEPTED',
+      'SMS_FALLBACK_REQUESTED',
+      'OPS_OVERRIDE',
+    ]);
+  });
+});

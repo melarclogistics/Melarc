@@ -1097,6 +1097,7 @@ describe('melarc.over_count_envelope: the one operation that writes the envelope
   });
 
   // Break caught: the envelope of a count that matches or is short (nothing was counted over), of a count made earlier, or a second in the transaction.
+  // AC-SLICE-001-102: the office is told of a count above the booking by one Ops feed entry, written with the count.
   it('refuses a stop with no count, a count that matches, a short count, a count of an earlier transaction and a second call', async () => {
     const none = await vendorStop();
     expect(

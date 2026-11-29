@@ -69,6 +69,14 @@ export interface PickupManifestFacts {
   readonly assignedRiderId: string | null;
 }
 
+/** The four events whose messages tell a payer their own new amount (Run K): the lane reads the order's code and the amount of the envelope for the one send. */
+export const PARTY_NOTICE_EVENTS: readonly string[] = [
+  'order.terms.repriced',
+  'order.terms.recipient_repriced',
+  'order.payer.sender_changed',
+  'order.payer.recipient_changed',
+];
+
 export interface MessageBase {
   /** The stable name of the message: what a notification row records and the Ops log shows. */
   readonly kind: string;
@@ -342,6 +350,90 @@ export const MESSAGES: readonly MessageDefinition[] = [
     appliesTo: (facts) => facts.vendorOrganizationId !== null,
     stillTrue: () => true,
     source: `${SPEC_31_2}: "Intake completed" (registered vendor in-app order summary); itemization.md section 5.2; OB-S1-143`,
+  },
+  {
+    // S1.39g (the Product Owner's brief of 27 November 2026): `decideOrderTermsChange` writes the envelope `order.terms.repriced` in the transaction of the approval of a repricing whose price changes, so that the
+    // decision and the notice are atomic. The words were approved by the Product Owner on 28 November 2026 (a wording that is not approved is held back by the lane), and say only that the price of a parcel of the pickup has changed:
+    // no address and no link, and (Run K) it names the order and the sender's own new amount, and is written only where the sender's own portion changed. The recipient's notice is the next entry.
+    kind: 'ORDER_REPRICED_SENDER',
+    event: 'order.terms.repriced',
+    aggregateType: 'PICKUP_REQUEST',
+    audience: 'AD_HOC_SENDER',
+    channel: 'SMS',
+    templateVersion: 1,
+    timeToLiveMs: DAY_MS,
+    appliesTo: (facts) => facts.adHocSenderId !== null,
+    stillTrue: () => true,
+    source: `${SPEC_31_2}: "Repricing" (affected party, MSC-DEC-207: the notification is part of the rule); the Product Owner's brief of 27 November 2026`,
+  },
+  {
+    // Run K (28 November 2026): the recipient's notice, written by the same decision in the same transaction (envelope `order.terms.recipient_repriced`) only when the recipient's own portion changes. The words were approved
+    // by the Product Owner on 28 November 2026 (the lane holds an unapproved wording back). They name the order and the recipient's own new amount and nothing else: no address, no name, no link and no word of the other payer.
+    // The lane reads the order's code and that amount from the envelope, with the number, for the one send (`melarc.notification_party_notice`).
+    kind: 'ORDER_REPRICED_RECIPIENT',
+    event: 'order.terms.recipient_repriced',
+    aggregateType: 'PICKUP_REQUEST',
+    audience: 'RECIPIENT',
+    channel: 'SMS',
+    templateVersion: 1,
+    timeToLiveMs: DAY_MS,
+    appliesTo: () => true,
+    stillTrue: () => true,
+    source: `${SPEC_31_2}: "Repricing" (affected party, MSC-DEC-207: the notification is part of the rule); the Product Owner's go-ahead of 28 November 2026 on the review of 27 November 2026 (OB-S1-172)`,
+  },
+  {
+    // Run K: the same notice for the other fact that moves the recipient's portion, an approved payer correction (`melarc.decide_payer_correction` writes the envelope `order.payer.recipient_changed` in the transaction of the
+    // approval, only where the recipient's own portion changed). The words were approved on 28 November 2026 (OB-S1-173).
+    kind: 'ORDER_PAYER_CHANGED_RECIPIENT',
+    event: 'order.payer.recipient_changed',
+    aggregateType: 'PICKUP_REQUEST',
+    audience: 'RECIPIENT',
+    channel: 'SMS',
+    templateVersion: 1,
+    timeToLiveMs: DAY_MS,
+    appliesTo: () => true,
+    stillTrue: () => true,
+    source: `${SPEC_31_2}: "Payer correction" (the recipient's portion changed); the Product Owner's approval of 28 November 2026 of the review of 27 November 2026 (OB-S1-172)`,
+  },
+  {
+    // Run K: the sender's notice for the other fact that moves a payer's portion, an approved payer correction (`melarc.decide_payer_correction` writes `order.payer.sender_changed` in the transaction of the approval, only
+    // where the sender's own portion changed). It names the order and the sender's own new amount. The words were approved on 28 November 2026 (OB-S1-173).
+    kind: 'ORDER_PAYER_CHANGED_SENDER',
+    event: 'order.payer.sender_changed',
+    aggregateType: 'PICKUP_REQUEST',
+    audience: 'AD_HOC_SENDER',
+    channel: 'SMS',
+    templateVersion: 1,
+    timeToLiveMs: DAY_MS,
+    appliesTo: (facts) => facts.adHocSenderId !== null,
+    stillTrue: () => true,
+    source: `${SPEC_31_2}: "Payer correction" (the sender's portion changed); the Product Owner's approval of 28 November 2026 of the review of 27 November 2026 (OB-S1-172)`,
+  },
+  {
+    // The registered vendor's entry in the app for the same fact, in the approved words: an entry holds no amount, the vendor opens the order.
+    kind: 'ORDER_PAYER_CHANGED_VENDOR_FEED',
+    event: 'order.payer.sender_changed',
+    aggregateType: 'PICKUP_REQUEST',
+    audience: 'VENDOR_FEED',
+    channel: 'FEED',
+    templateVersion: 1,
+    timeToLiveMs: 90 * DAY_MS,
+    appliesTo: (facts) => facts.vendorOrganizationId !== null,
+    stillTrue: () => true,
+    source: `${SPEC_31_2}: "Payer correction" (the sender's portion changed); the Product Owner's approval of 28 November 2026 of the review of 27 November 2026 (OB-S1-172)`,
+  },
+  {
+    // The registered vendor's feed entry for the same fact, in the approved words.
+    kind: 'ORDER_REPRICED_VENDOR_FEED',
+    event: 'order.terms.repriced',
+    aggregateType: 'PICKUP_REQUEST',
+    audience: 'VENDOR_FEED',
+    channel: 'FEED',
+    templateVersion: 1,
+    timeToLiveMs: 90 * DAY_MS,
+    appliesTo: (facts) => facts.vendorOrganizationId !== null,
+    stillTrue: () => true,
+    source: `${SPEC_31_2}: "Repricing" (affected party, MSC-DEC-207: the notification is part of the rule); the Product Owner's brief of 27 November 2026`,
   },
 ];
 

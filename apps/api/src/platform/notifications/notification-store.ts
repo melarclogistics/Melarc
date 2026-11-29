@@ -128,6 +128,15 @@ interface MessageRow {
 const milliseconds = (value: number) =>
   sql`(interval '1 millisecond' * ${value}::double precision)`;
 
+/** What the lane reads for one payer's notice: which order it is about, the payer's own new portion (whole pesewas) and, for the recipient, where it goes. Held in memory only. */
+export interface PartyNotice {
+  readonly phone: string | undefined;
+  readonly orderCode: string;
+  readonly amountMinor: number;
+  /** Whether the amount is still the payer's own portion and no later notice of the same payer was written for the order (`melarc.notification_party_notice`): a notice that is not current is never sent. */
+  readonly stillCurrent: boolean;
+}
+
 /** What a context opened from an envelope may read: the one aggregate the envelope names, and the one sender of it. */
 export class AggregateReader {
   protected readonly tx: DatabaseTransaction;
@@ -253,6 +262,33 @@ export class AggregateReader {
       responsibleHubId: row.responsible_hub_id,
       serviceDate: row.service_date,
       assignedRiderId: row.assigned_rider_id,
+    };
+  }
+
+  /**
+   * What a payer's notice of a price that changed is made from (Run K): the order's code and the payer's own new portion in whole pesewas and, for the recipient's envelopes, the number of the recipient of the order,
+   * in E.164; read for one send and held in memory only. The database gives it for the four events of that notice and for the one order its payload names: nothing otherwise.
+   */
+  async partyNotice(): Promise<PartyNotice | undefined> {
+    const found = await this.tx.execute(
+      sql`select phone, order_code, amount_minor::text as amount_minor, still_current from melarc.notification_party_notice()`,
+    );
+    const rows = found.rows as unknown as {
+      phone: string | null;
+      order_code: string | null;
+      amount_minor: string | null;
+      still_current: boolean | null;
+    }[];
+    const [row] = rows;
+    if (rows.length !== 1 || row === undefined) return undefined;
+    if (typeof row.order_code !== 'string' || typeof row.amount_minor !== 'string')
+      return undefined;
+    return {
+      phone: typeof row.phone === 'string' && row.phone !== '' ? row.phone : undefined,
+      orderCode: row.order_code,
+      amountMinor: Number(row.amount_minor),
+      // A fact the database could not state is not current: nothing is told on a guess.
+      stillCurrent: row.still_current === true,
     };
   }
 

@@ -48,10 +48,32 @@ function filterOf(query: Record<string, unknown>): WorklistFilter {
   const view = take('view');
   const size = take('page_size');
   const pageToken = take('page_token');
+  const parcel = take('parcel_id');
+  const afterOrdinal = take('after_ordinal');
+  const flag = (name: string): boolean | undefined => {
+    const value = take(name);
+    if (value === undefined) return undefined;
+    if (value !== 'true' && value !== 'false') {
+      throw new ApiException(ErrorCode.ValidationFailed, 400, 'The request is not valid', {
+        violations: [{ in: 'query', pointer: `/${name}`, rule: 'type' }],
+      });
+    }
+    return value === 'true';
+  };
+  const notWaiting = flag('not_waiting');
+  const withoutOrder = flag('without_order');
+  const newestFirst = flag('newest_first');
   return {
     ...(view === undefined ? {} : { view }),
     ...(size === undefined ? {} : { pageSize: /^\d+$/.test(size) ? Number(size) : Number.NaN }),
     ...(pageToken === undefined ? {} : { pageToken }),
+    ...(parcel === undefined ? {} : { parcelId: parcel }),
+    ...(afterOrdinal === undefined
+      ? {}
+      : { afterOrdinal: /^\d+$/.test(afterOrdinal) ? Number(afterOrdinal) : Number.NaN }),
+    ...(notWaiting === undefined ? {} : { notWaiting }),
+    ...(withoutOrder === undefined ? {} : { withoutOrder }),
+    ...(newestFirst === undefined ? {} : { newestFirst }),
   };
 }
 
@@ -82,6 +104,11 @@ export class IntakeWorklistController {
     schema: { type: 'integer', minimum: 1, maximum: MAX_PAGE_SIZE, default: 25 },
   })
   @ApiQuery({ name: 'page_token', required: false, schema: { type: 'string' } })
+  @ApiQuery({ name: 'parcel_id', required: false, schema: { type: 'string', format: 'uuid' } })
+  @ApiQuery({ name: 'after_ordinal', required: false, schema: { type: 'integer', minimum: 0 } })
+  @ApiQuery({ name: 'not_waiting', required: false, schema: { type: 'boolean', default: false } })
+  @ApiQuery({ name: 'without_order', required: false, schema: { type: 'boolean', default: false } })
+  @ApiQuery({ name: 'newest_first', required: false, schema: { type: 'boolean', default: false } })
   @ApiResponse({ status: 200, schema: INTAKE_ORDER_LIST_SCHEMA })
   @DescribeSecurity(['browserSession'])
   @DescribeErrors(

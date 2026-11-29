@@ -13,7 +13,7 @@
  * in the code approves a template.
  *
  * **What a text may hold.** No link (a credential or tracking link would not be a business text), nothing private (no address, no
- * amount, no note, no reason), and only the placeholders the kind names: each is checked on the way in, so a value that would carry a
+ * note, no reason, and no amount but one: the recipient's own new portion, in the two notices of a price that moved it, `spokenAmount`), and only the placeholders the kind names: each is checked on the way in, so a value that would carry a
  * link, a control character or a second line is refused, and a template that uses a placeholder it does not name cannot be rendered.
  * A text is plain ASCII, so that it travels as one message of the GSM alphabet (160 characters) and not as the 70-character kind that a
  * single curly quote forces.
@@ -96,6 +96,87 @@ export const TEMPLATES: readonly Template[] = [
     approvedBy: 'Mathias Elorm, Product Owner',
     approvedOn: '2026-11-22',
     approvedDigest: '930ab9ac820171dd78ffea2906ed0c402c91e4fbc9b09d953ac231a608699cd6',
+  },
+  {
+    // S1.39g: DRAFT. The text to an individual sender when the price of a parcel of the pickup has changed because its delivery address moved to another service area. It names no amount, no address and no link.
+    // Not approved: the lane holds it back until the Product Owner approves exactly these words (the Product Owner's brief of 27 November 2026: the wording is held).
+    kind: 'ORDER_REPRICED_SENDER',
+    version: 1,
+    title: null,
+    wording:
+      'Melarc: what you pay for delivery of order {order} (pickup {code}) is now {amount}. Please contact us if you have a question.',
+    placeholders: ['order', 'code', 'amount'],
+    // Approved by the Product Owner on 28 November 2026, for exactly these words (OB-S1-173).
+    approvedBy: 'Mathias Elorm, Product Owner',
+    approvedOn: '2026-11-28',
+    approvedDigest: '3b6a067cf304f14fef5b5a1fa625e6184b74ad0a72b302ff6899e9473e4ed647',
+  },
+  {
+    // Run K: DRAFT. The text to the recipient of a parcel when what the recipient pays for its delivery has changed because the address moved to another service area. It names no amount, no address and no link, and
+    // does not name the sender's side of the price. Approved on 28 November 2026 (OB-S1-173).
+    kind: 'ORDER_REPRICED_RECIPIENT',
+    version: 1,
+    title: null,
+    wording:
+      'Melarc: the delivery charge for order {order} (pickup {code}) is now {amount}. Please contact us if you have a question.',
+    placeholders: ['order', 'code', 'amount'],
+    // Approved by the Product Owner on 28 November 2026, for exactly these words (OB-S1-173).
+    approvedBy: 'Mathias Elorm, Product Owner',
+    approvedOn: '2026-11-28',
+    approvedDigest: '64e8baeaa2e8ed8a3bda560aa0ace78b9619cd7f64c9705d4b86ee6617ffaf3c',
+  },
+  {
+    // Run K: the text to the recipient of a parcel when a change of who pays moved what the recipient pays for its delivery. It names the order and the recipient's own new amount, and nothing of the sender's
+    // side, the address or a link. Not approved: the lane holds it back until the Product Owner approves exactly these words (OB-S1-173).
+    kind: 'ORDER_PAYER_CHANGED_RECIPIENT',
+    version: 1,
+    title: null,
+    wording:
+      'Melarc: what you pay for delivery of order {order} (pickup {code}) is now {amount}. Please contact us if you have a question.',
+    placeholders: ['order', 'code', 'amount'],
+    // Approved by the Product Owner on 28 November 2026, for exactly these words (OB-S1-173).
+    approvedBy: 'Mathias Elorm, Product Owner',
+    approvedOn: '2026-11-28',
+    approvedDigest: '2541e089ccc82bb5047acb5ef951b1f140875edde7a6a721ad83e8f4cc57439d',
+  },
+  {
+    // Run K: the text to the individual sender when a change of who pays moved what the sender pays for a parcel's delivery. It names the order and the sender's own new amount. Approved on 28 November 2026 (OB-S1-173).
+    kind: 'ORDER_PAYER_CHANGED_SENDER',
+    version: 1,
+    title: null,
+    wording:
+      'Melarc: what you pay for delivery of order {order} (pickup {code}) is now {amount}. Please contact us if you have a question.',
+    placeholders: ['order', 'code', 'amount'],
+    // Approved by the Product Owner on 28 November 2026, for exactly these words (OB-S1-173).
+    approvedBy: 'Mathias Elorm, Product Owner',
+    approvedOn: '2026-11-28',
+    approvedDigest: '764b6ad4ec4c45d1c4b37880c3d4eb232ec200e75a96afd197c94d4ad8b98f87',
+  },
+  {
+    // Run K: the registered vendor's entry in the app for the same fact. An entry names no amount: the vendor opens the order.
+    kind: 'ORDER_PAYER_CHANGED_VENDOR_FEED',
+    version: 1,
+    title: 'What you pay has changed',
+    wording:
+      'What you pay for a parcel of your pickup {code} has changed. Open the order to see the amount.',
+    placeholders: ['code'],
+    // Approved by the Product Owner on 28 November 2026, for exactly these words (OB-S1-173).
+    approvedBy: 'Mathias Elorm, Product Owner',
+    approvedOn: '2026-11-28',
+    approvedDigest: '4d5ff5cf25f517659dd2cc5e3db409acccd9632c6d9bf4268de4955f637db009',
+  },
+  {
+    // The registered vendor's feed entry for the same fact.
+    kind: 'ORDER_REPRICED_VENDOR_FEED',
+    version: 1,
+    title: 'A price has changed',
+    wording:
+      'The price of a parcel of your pickup {code} has changed because its delivery address moved to another service area.',
+    placeholders: ['code'],
+    // Approved by the Product Owner on 28 November 2026, for exactly these words (OB-S1-173).
+    approvedBy: 'Mathias Elorm, Product Owner',
+    approvedOn: '2026-11-28',
+    approvedDigest: 'ff766897d5923bb537819d1cc287d812dcb94abb88a39e9713e75086085b73e4',
   },
   {
     kind: 'PICKUP_CONFIRMED_SENDER',
@@ -391,6 +472,17 @@ const MONTHS = [
   'November',
   'December',
 ] as const;
+
+/**
+ * A whole number of pesewas as the cedis a text says, in plain ASCII (`GHS 45.00`, never the cedi sign, which would turn a text of the GSM alphabet into the 70-character kind). **The one amount a text may say**: the
+ * recipient's own portion in the recipient's own notice of a price that changed (Run K, the Product Owner's approval of 28 November 2026); no other kind names an amount, and the placeholder `amount` is offered to none.
+ */
+export function spokenAmount(minor: number): string {
+  if (!Number.isSafeInteger(minor) || minor < 0 || minor > 999_999_999) {
+    throw new TemplateError('An amount that cannot be said is not put into a message.');
+  }
+  return `GHS ${String(Math.trunc(minor / 100))}.${String(minor % 100).padStart(2, '0')}`;
+}
 
 /** `2026-11-03` as `Tuesday 3 November`: a date of the hub's calendar, written without a time zone or the year of the current one. */
 export function spokenDate(isoDate: string): string {

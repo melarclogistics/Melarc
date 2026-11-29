@@ -137,6 +137,8 @@ export const orderRecord = pgTable(
     /** Always 1: the sequence the initial commitment has, so that the deferred key names that row and no later one. */
     initialSequence: integer('initial_sequence').notNull().default(1),
     deliveryAttemptCount: integer('delivery_attempt_count').notNull().default(0),
+    /** How many changes of its terms have been approved for the order (S1.39g): moved only beside an approved `order_terms_change` of the same transaction, so that the order's version moves with the terms in force. */
+    termsChanges: integer('terms_changes').notNull().default(0),
     createdBy: uuid('created_by').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true })
       .notNull()
@@ -237,6 +239,7 @@ export const orderRecord = pgTable(
       sql`(${table.vendorOrganizationId} IS NULL) <> (${table.adHocSenderId} IS NULL)`,
     ),
     check('order_attempts_nonnegative', sql`${table.deliveryAttemptCount} >= 0`),
+    check('order_terms_changes_nonnegative', sql`${table.termsChanges} >= 0`),
     // The freeze is one fact with four marks: the locked price, its moment, the resolved portions and the commercial state exist together (domain-model.md §6.7: `locked_price_minor` is immutable once set).
     check(
       'order_freeze_facts',

@@ -14,6 +14,7 @@ import { ApiException } from '../platform/http/api-exception.js';
 import { ErrorCode } from '../platform/http/error-codes.js';
 import { isIdempotencyKey } from '../platform/idempotency/idempotency-scope.js';
 import type { HandshakeCodes } from '../platform/auth/crypto/handshake-codes.js';
+import type { Metrics } from '../platform/auth/ports/metrics.port.js';
 import {
   handshakeFactsOf,
   handshakeViewOf,
@@ -22,6 +23,8 @@ import {
 } from './handshake-view.js';
 
 export interface HandshakesOptions {
+  /** Counts how each handshake was closed (`pickup_handshake_outcomes_total`); a composition with no registry counts nothing. */
+  readonly metrics?: Metrics;
   readonly runner: Pick<OperationRunner, 'mutate'>;
   readonly audit: AuditWriter;
   readonly idempotency: IdempotencyStore;
@@ -320,6 +323,9 @@ export class Handshakes {
     // The wrong attempt, the end of a code and the exhaustion are kept by the database (they committed above); the caller is then told what they were.
     switch (outcome.kind) {
       case 'VERIFIED':
+        this.#options.metrics?.increment('pickup_handshake_outcomes_total', {
+          outcome: 'PORTAL_ACCEPTED',
+        });
         return { handshake: outcome.handshake };
       case 'CODE_INVALID':
         throw ApiException.of(ErrorCode.CodeInvalid, 'That code is not right');
@@ -401,6 +407,11 @@ export class Handshakes {
       });
       return { handshake: view };
     });
+    if (!('refusal' in settled)) {
+      this.#options.metrics?.increment('pickup_handshake_outcomes_total', {
+        outcome: 'SMS_FALLBACK_REQUESTED',
+      });
+    }
     if ('refusal' in settled) {
       throw ApiException.of(settled.refusal.code, settled.refusal.message, {
         ...(settled.refusal.rule === undefined ? {} : { rule: settled.refusal.rule }),
@@ -456,6 +467,9 @@ export class Handshakes {
       await idempotency.complete(handle, scope, {
         status: 200,
         body: new TextEncoder().encode(JSON.stringify(kept)),
+      });
+      this.#options.metrics?.increment('pickup_handshake_outcomes_total', {
+        outcome: 'OPS_OVERRIDE',
       });
       return kept;
     });

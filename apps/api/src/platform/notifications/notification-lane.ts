@@ -9,6 +9,7 @@ import { serverErrorIn } from '../database/database-failures.js';
 import { MAX_ATTEMPTS, retryDelayMs } from '../delivery/delivery-schedule.js';
 import {
   HANDSHAKE_REQUESTED,
+  PARTY_NOTICE_EVENTS,
   messageApplies,
   messageOfKind,
   messageStillTrue,
@@ -31,6 +32,7 @@ import { NOTIFICATION_BATCH, SEND_RECORD_MARGIN_MS } from './notification-parame
 import { GUARD_REFUSALS, type SuppressionReason } from './notification-vocabulary.js';
 import {
   isApproved,
+  spokenAmount,
   render,
   spokenDate,
   templateFor,
@@ -435,6 +437,10 @@ export class NotificationLane {
     const carriesCode = definition.event === HANDSHAKE_REQUESTED;
     const read = await store.inMessage(message, async (reader) => {
       const aggregate = await loadedBy(reader, definition.aggregateType);
+      // The four events of a payer's notice carry the order's code and the payer's own new amount, which the wording says: they are read once for the one send.
+      const notice = PARTY_NOTICE_EVENTS.includes(definition.event)
+        ? await reader.partyNotice()
+        : undefined;
       const phone =
         message.audience === 'AD_HOC_SENDER'
           ? await reader.adHocSenderNumber()
@@ -442,11 +448,18 @@ export class NotificationLane {
             ? await reader.riderNumber()
             : message.audience === 'VENDOR_NUMBER'
               ? await reader.vendorRegisteredNumber()
-              : undefined;
+              : message.audience === 'RECIPIENT'
+                ? notice?.phone
+                : undefined;
       const handshake = carriesCode ? await reader.collectionHandshake() : undefined;
-      return { loaded: withHandshake(aggregate, handshake), handshake, phone };
+      return { loaded: withHandshake(aggregate, handshake), handshake, phone, notice };
     });
     if (read.loaded === undefined || !messageStillTrue(definition, read.loaded)) {
+      await this.#holdBack(message, 'OVERTAKEN', report);
+      return;
+    }
+    // A payer's notice is told only while it is true: the portion it states is still the payer's own and no later decision wrote another notice to the same payer (judged at every attempt, so a retry is judged again).
+    if (read.notice !== undefined && !read.notice.stillCurrent) {
       await this.#holdBack(message, 'OVERTAKEN', report);
       return;
     }
@@ -504,11 +517,12 @@ export class NotificationLane {
     try {
       text = render(
         template,
-        textValues(
-          read.loaded,
-          template,
-          handshakeCode === undefined ? {} : { handshake_code: handshakeCode },
-        ),
+        textValues(read.loaded, template, {
+          ...(handshakeCode === undefined ? {} : { handshake_code: handshakeCode }),
+          ...(read.notice === undefined
+            ? {}
+            : { order: read.notice.orderCode, amount: spokenAmount(read.notice.amountMinor) }),
+        }),
       );
     } catch (error) {
       if (!(error instanceof TemplateError)) throw error;

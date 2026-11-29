@@ -4,6 +4,7 @@ import { noteRefusal } from '../platform/audit/audit-record.js';
 import { orderedUUIDv7 } from '../platform/auth/crypto/uuid-v7.js';
 import type { AuditWriter } from '../platform/auth/ports/audit-writer.port.js';
 import type { Clock } from '../platform/auth/ports/clock.port.js';
+import type { Metrics } from '../platform/auth/ports/metrics.port.js';
 import type { IdempotencyStore } from '../platform/auth/ports/idempotency-store.port.js';
 import type { AuthorizedRequest } from '../platform/authorization/authorized-request.js';
 import type { OperationRunner } from '../platform/authorization/operation-runner.js';
@@ -34,6 +35,8 @@ const CODE_ATTEMPTS = 8;
 const MAX_DECLARED_COUNT = 2_147_483_647;
 
 export interface HubHandoverOptions {
+  /** Counts the refusals of a submitted handover (`hub_handover_refusals_total`); a composition with no registry counts nothing. */
+  readonly metrics?: Metrics;
   readonly runner: Pick<OperationRunner, 'mutate'>;
   readonly audit: AuditWriter;
   readonly idempotency: IdempotencyStore;
@@ -43,6 +46,20 @@ export interface HubHandoverOptions {
   readonly runs: RunAccess;
   /** The custody of the run's parcels, in the `fleet` domain's words (`platform/domain-ports/run-custody.port.ts`). */
   readonly custody: RunCustody;
+}
+
+const COUNTED_REFUSALS = [
+  'VALIDATION_FAILED',
+  'STATE_CONFLICT',
+  'NOT_ASSIGNED_RIDER',
+  'MANIFEST_NOT_STARTED',
+  'PERMISSION_DENIED',
+] as const;
+
+/** The class a refusal is counted under: its code when it is one of the five the metric names, and `OTHER` for every other. */
+function refusalClassOf(error: ApiException): (typeof COUNTED_REFUSALS)[number] | 'OTHER' {
+  const code: string = error.code;
+  return COUNTED_REFUSALS.find((each) => each === code) ?? 'OTHER';
 }
 
 export interface HubHandoverRowBody {
@@ -137,7 +154,31 @@ export class HubHandovers {
     this.#options = options;
   }
 
+  /** A refused handover is counted by the class of its refusal, and raised as it was. */
   async submit(
+    authorized: AuthorizedRequest,
+    correlationId: string,
+    runId: string,
+    request: {
+      readonly body: HubHandoverBody;
+      readonly ifMatch: string | undefined;
+      readonly idempotencyKey: string;
+      readonly fingerprint: string;
+    },
+  ): Promise<SubmittedHandover> {
+    try {
+      return await this.#submit(authorized, correlationId, runId, request);
+    } catch (error) {
+      if (error instanceof ApiException) {
+        this.#options.metrics?.increment('hub_handover_refusals_total', {
+          reason: refusalClassOf(error),
+        });
+      }
+      throw error;
+    }
+  }
+
+  async #submit(
     authorized: AuthorizedRequest,
     correlationId: string,
     runId: string,

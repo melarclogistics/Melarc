@@ -370,3 +370,29 @@ describe('the collected run of the orders’ journey (Run G2)', () => {
     expect(asked).not.toContain('commit');
   });
 });
+
+describe('the zone alias of the change-of-address journey (Run K)', () => {
+  // Break caught: a statement that takes the alias or the zone into its text, one that writes any kind of alias but the area's, or a name that is not words or a zone that is not a code.
+  it('writes one alias of the kind area for the zone it is named by, with both as parameters, and refuses what is not a name and a code', async () => {
+    const { client, asked } = fakeClient([{ rowCount: 1 }]);
+    expect(await arrange(client, 'add-zone-alias', ['Kasoa', 'KASOA_CORRIDOR'])).toBe(1);
+    expect(asked).toHaveLength(1);
+    expect(asked[0]?.text).toContain('insert into service_zone_alias');
+    expect(asked[0]?.text).toContain("'AREA'");
+    expect(asked[0]?.text).not.toContain('kasoa');
+    expect(asked[0]?.text).not.toContain('KASOA_CORRIDOR');
+    expect(asked[0]?.values).toEqual(['kasoa', 'KASOA_CORRIDOR']);
+    for (const bad of [
+      ['1; drop table x', 'TEMA'],
+      ['', 'TEMA'],
+      ['tema', "TEMA'; --"],
+      ['tema', 'tema'],
+    ]) {
+      await expect(arrange(fakeClient().client, 'add-zone-alias', bad)).rejects.toThrow();
+    }
+    // A zone that does not exist changes no row, and that is told.
+    await expect(
+      arrange(fakeClient([{ rowCount: 0 }]).client, 'add-zone-alias', ['tema', 'NOWHERE']),
+    ).rejects.toThrow(/changed no row/);
+  });
+});

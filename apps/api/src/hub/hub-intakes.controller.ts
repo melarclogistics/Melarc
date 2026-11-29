@@ -52,11 +52,13 @@ function filterOf(query: Record<string, unknown>): HubIntakeFilter {
   };
   const state = take('state');
   const view = take('view');
+  const mode = take('receiving_mode');
   const size = take('page_size');
   const pageToken = take('page_token');
   return {
     ...(state === undefined ? {} : { state }),
     ...(view === undefined ? {} : { view }),
+    ...(mode === undefined ? {} : { receivingMode: mode }),
     ...(size === undefined ? {} : { pageSize: /^\d+$/.test(size) ? Number(size) : Number.NaN }),
     ...(pageToken === undefined ? {} : { pageToken }),
   };
@@ -89,6 +91,11 @@ export class HubIntakesController {
     name: 'view',
     required: false,
     schema: { type: 'string', enum: ['needs_senior'] },
+  })
+  @ApiQuery({
+    name: 'receiving_mode',
+    required: false,
+    schema: { type: 'string', enum: ['PHOTO_CHECK_IN', 'BLIND_COUNT'] },
   })
   @ApiQuery({
     name: 'page_size',

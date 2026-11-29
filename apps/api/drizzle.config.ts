@@ -60,6 +60,8 @@ export default defineConfig({
     './src/hub/order-change.schema.ts',
     // SLICE-001 (Run G1, D-S7-12): a parcel the officer is waiting on the vendor's details for, marked on the server so that every officer and tablet sees it.
     './src/hub/intake-parcel-wait.schema.ts',
+    // SLICE-001 (S1.39g, Run I): the maker-checker record of a change of where a confirmed order goes and of what it costs: a linked debit or credit beside the frozen price.
+    './src/hub/order-terms-change.schema.ts',
   ],
   out: './migrations',
   strict: true,

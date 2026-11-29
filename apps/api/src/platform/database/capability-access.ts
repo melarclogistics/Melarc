@@ -249,6 +249,11 @@ export const CAPABILITY_ACCESS: Readonly<Record<TaskCapability, CapabilityAccess
         'the one handshake of the request the envelope names (S1.27, migrations 0070 and 0073): its stop, direction, state, generation, key version, code length and end, the columns a code is made from, the length being the one the code was made with; never the digest, the counters or the officer’s note. The lane also executes the one operation that records a delivered code, which writes the row as the owner, and the one that gives it the number a fallback code is texted to (the vendor credential’s registered phone, for this request and while a fallback code is live; it reads neither the organisation nor the credential)',
       ),
       ...on(
+        ['Order'],
+        ['SELECT'],
+        'the one order the envelope of a payer’s notice names (the four events of a repriced price and a corrected payer, migration 0131, Run K), and only as the owner inside melarc.notification_party_notice: the order’s code and the payer’s own new amount and, for the recipient’s envelopes, the recipient’s number, read for one send and held in memory only. The API’s own function melarc.order_change_notices also asserts this capability for one statement that reads the state of the messages of the changes the caller may read (Outbox and Notification, no destination, text or code)',
+      ),
+      ...on(
         ['Setting'],
         ['SELECT'],
         'the key and the value of the three text-message rows (sms_enabled, sms_per_number_daily_limit, sms_daily_limit) and no other row; no write (migration 0056). It no longer reads the length of a handshake code: the length is kept with the code (migration 0073)',

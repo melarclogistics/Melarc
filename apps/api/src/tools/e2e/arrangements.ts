@@ -453,6 +453,27 @@ export const ARRANGEMENTS: Readonly<Record<string, Arrangement>> = {
       }
     },
   },
+
+  /**
+   * A name by which an address is placed in a zone of the hub (Run K): the seed holds no zone alias (OB-S1-02), so no address is placed by the server and the checker's request for an address that moves the route or the
+   * price (S1.39g) has nothing to walk. One alias, of the kind AREA, for one zone of the launch hub, named by its code. The words are the arrangement's argument and are written lower case, as the hub's own are.
+   */
+  'add-zone-alias': {
+    arguments: ['alias', 'zone code'],
+    sample: ['kasoa', 'KASOA_CORRIDOR'],
+    async run(client, args) {
+      const alias = (args[0] ?? '').trim().toLowerCase();
+      if (!/^[a-z][a-z ]{1,40}$/.test(alias)) throw new Error('an alias is words of letters');
+      const code = args[1] ?? '';
+      if (!/^[A-Z_]{3,40}$/.test(code)) throw new Error('a zone is named by its code');
+      const made = await client.query(
+        `insert into service_zone_alias (id, hub_id, zone_id, alias, kind)
+         select gen_random_uuid(), z.hub_id, z.id, $1, 'AREA' from service_zone z where z.code = $2`,
+        [alias, code],
+      );
+      return made.rowCount ?? 0;
+    },
+  },
 };
 
 /** The actor of arranged rows, as the database kit's is: nobody a journey signs in as. */

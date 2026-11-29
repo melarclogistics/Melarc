@@ -21,6 +21,7 @@ import { decodePageToken, encodePageToken } from '../platform/http/page-token.js
 import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from '../platform/http/pagination.js';
 import { isIdempotencyKey } from '../platform/idempotency/idempotency-scope.js';
 import { primaryHubOfStaff } from '../platform/lookup/primary-hub.js';
+import { noticesOf, type OrderTermsNotice } from './order-change-notices.js';
 import { loadOrder, orderViewOf } from './order-view.js';
 import { orderEtagMatches, orderEtagOf } from './order-reads.service.js';
 
@@ -76,6 +77,8 @@ export interface PayerCorrectionDetailView extends PayerCorrectionView {
   readonly order_commercial_state: string | null;
   readonly requested_by_name: string | null;
   readonly approved_by_name: string | null;
+  /** What became of the notice an approval wrote to the recipient whose portion it moved (Run K); empty before a decision, for a rejection and where the recipient's portion did not change. */
+  readonly notices: readonly OrderTermsNotice[];
 }
 
 export interface CorrectionAnswer {
@@ -124,6 +127,8 @@ interface CorrectionRow {
 interface DetailRow extends CorrectionRow {
   readonly order_code: string;
   readonly locked_price_minor: number;
+  /** The total the decision divides: for a review still open, what the order costs now (the locked price and the approved debits and credits, `melarc.order_price_in_force`); for a decided one, the total it was decided on. */
+  readonly price_in_force_minor: number;
   readonly order_commercial_state: string | null;
   readonly proposed_sender_minor: number | null;
   readonly position_text: string;
@@ -144,10 +149,17 @@ const invalidQuery = (name: string, rule: string): ApiException =>
     violations: [{ in: 'query', pointer: `/${name}`, rule }],
   });
 
-/** The columns of a correction with its order's code, locked price and state, and the sender's portion the proposal resolves to (the arithmetic of the freeze: `melarc.payer_portion`). */
+/**
+ * The columns of a correction with its order's code, locked price and state, and the sender's portion the proposal resolves to (the arithmetic of the freeze: `melarc.payer_portion`). **The total and the portion are the decision's own, never today's**:
+ * a review that is still open divides the price in force now; an approved correction shows what it saved (`resulting_allocation`); a rejected one divides the total it was asked on (the sum of the allocation it kept, which always adds up to the price in force
+ * of that day: no other decision moves a price while a correction is open). A later repricing therefore leaves the history of a decision as it was decided (the final review of 28 November 2026, finding 4).
+ */
 const DETAIL_COLUMNS = sql.raw(
   `c.id, c.order_id, c.responsible_hub_id, c.state, c.requested_by, c.decided_by, c.previous_allocation, c.proposed, c.resulting_allocation, c.resulting_commercial_state, c.note, c.created_at, c.decided_at, c.version,
-   c.created_at::text AS position_text, o.code AS order_code, o.locked_price_minor, o.commercial_state AS order_commercial_state, melarc.payer_portion(o.locked_price_minor, c.proposed) AS proposed_sender_minor`,
+   c.created_at::text AS position_text, o.code AS order_code, o.locked_price_minor, CASE WHEN c.state = 'REQUESTED' THEN melarc.order_price_in_force(o.id) ELSE (c.previous_allocation ->> 'sender_minor')::integer + (c.previous_allocation ->> 'recipient_minor')::integer END AS price_in_force_minor, o.commercial_state AS order_commercial_state,
+   CASE c.state WHEN 'APPROVED' THEN (c.resulting_allocation ->> 'sender_minor')::integer
+     WHEN 'REQUESTED' THEN melarc.payer_portion(melarc.order_price_in_force(o.id), c.proposed)
+     ELSE melarc.payer_portion((c.previous_allocation ->> 'sender_minor')::integer + (c.previous_allocation ->> 'recipient_minor')::integer, c.proposed) END AS proposed_sender_minor`,
 );
 
 const CORRECTION_COLUMNS = sql.raw(
@@ -211,10 +223,11 @@ const allocationOf = (value: unknown): Allocation => {
 export function correctionDetailOf(
   row: DetailRow,
   names: ReadonlyMap<string, string>,
+  notices: ReadonlyMap<string, readonly OrderTermsNotice[]> = new Map(),
 ): PayerCorrectionDetailView {
   const base = correctionViewOf(row);
   const sender = Number(row.proposed_sender_minor);
-  const total = row.locked_price_minor;
+  const total = row.price_in_force_minor;
   return {
     ...base,
     order_code: row.order_code,
@@ -224,6 +237,7 @@ export function correctionDetailOf(
     order_commercial_state: row.order_commercial_state,
     requested_by_name: names.get(row.requested_by) ?? null,
     approved_by_name: row.decided_by === null ? null : (names.get(row.decided_by) ?? null),
+    notices: notices.get(row.id) ?? [],
   };
 }
 
@@ -494,9 +508,13 @@ export class PayerCorrections {
         const page = read.slice(0, size);
         await this.#noteForeignHubs(handle, authorized, page, 'listPayerCorrections');
         const names = await this.#namesOf(tx, page);
+        const notices = await noticesOf(
+          tx,
+          page.map((row) => row.id),
+        );
         const last = page.at(-1);
         return {
-          items: page.map((row) => correctionDetailOf(row, names)),
+          items: page.map((row) => correctionDetailOf(row, names, notices)),
           next_page_token:
             read.length > size && last !== undefined
               ? encodePageToken({ createdAt: last.position_text, id: last.id })
@@ -520,7 +538,11 @@ export class PayerCorrections {
       if (found === undefined) throw ApiException.of(ErrorCode.NotFound, 'Not found');
       await this.#noteForeignHubs(handle, authorized, [found], 'getPayerCorrection');
       const names = await this.#namesOf(tx, [found]);
-      return { correction: correctionDetailOf(found, names), etag: correctionEtagOf(found) };
+      const notices = await noticesOf(tx, [found.id]);
+      return {
+        correction: correctionDetailOf(found, names, notices),
+        etag: correctionEtagOf(found),
+      };
     });
   }
 
@@ -540,7 +562,8 @@ export class PayerCorrections {
     const row = await this.#detailRow(tx, id);
     if (row === undefined) throw new Error('A correction that was made could not be read');
     const names = await this.#namesOf(tx, [row]);
-    return { correction: correctionDetailOf(row, names), etag: correctionEtagOf(row) };
+    const notices = await noticesOf(tx, [row.id]);
+    return { correction: correctionDetailOf(row, names, notices), etag: correctionEtagOf(row) };
   }
 
   async #namesOf(
@@ -695,6 +718,12 @@ export class PayerCorrections {
         return ApiException.of(
           ErrorCode.SelfApprovalForbidden,
           'The approver of a correction is not its requester',
+        );
+      case 'NOTIFICATION_FAILED':
+        return ApiException.of(
+          ErrorCode.NotificationFailed,
+          'A notice that this correction needs cannot be recorded, so nothing was changed',
+          rule === undefined ? undefined : { rule },
         );
       case 'VALIDATION_FAILED':
         return invalid('/proposed', rule ?? 'invalid');

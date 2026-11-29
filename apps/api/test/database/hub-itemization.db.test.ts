@@ -3170,6 +3170,72 @@ describe('amendOrder: an order is prepared before it is confirmed (the review of
     expect((await readOrder(officer, made.id)).size_class).toBe('SMALL');
     expect(await intakeState(intake.id)).toBe('AWAITING_COUNT');
   });
+
+  // Run H, item 2 (the external review of Stage 7): the recipient of an amendment is replaced whole, so a name-only change that is sent with the order's own map link and coordinates (as the Ops form now
+  // sends it) keeps them, a change that is sent without them takes them away (the defect the form had), and a new address is placed by the server from its text.
+  it('keeps the phone, the address, the map link and both coordinates through a name-only amendment, as the stored row shows', async () => {
+    const intake = await opened(2);
+    const [parcel] = intake.parcels as [Parcel, Parcel];
+    const pin = {
+      map_link: 'https://maps.example/?q=5.6037,-0.1870',
+      latitude: 5.6037,
+      longitude: -0.187,
+    };
+    const location = {
+      address: '12 Madina Estate, near the market',
+      landmark: 'Opposite the chapel',
+      ...pin,
+    };
+    const made = orderOf(
+      await itemize(
+        officer,
+        intake.id,
+        body(parcel.id, { recipient: { name: 'Ama Mensah', phone: '024 123 4567', location } }),
+      ),
+    );
+    const stored = async (): Promise<{
+      name: string;
+      phone: string;
+      location: Record<string, unknown>;
+    }> => {
+      const rows = await routes.rows<{
+        recipient: { name: string; phone: string; location: Record<string, unknown> };
+      }>(`select recipient from "order" where id = $1`, [made.id]);
+      const row = rows[0];
+      if (row === undefined) throw new Error('the order is not stored');
+      return row.recipient;
+    };
+    expect((await stored()).location).toEqual(location);
+
+    // What the form sends for a name-only change: the recipient whole, with the place it holds.
+    const kept = await amend(officer, made.id, {
+      note: 'The name was misspelled',
+      recipient: { name: 'Ama B. Mensah', phone: '024 123 4567', location },
+    });
+    expect(kept.status, kept.text).toBe(200);
+    const afterKept = await stored();
+    expect(afterKept).toMatchObject({ name: 'Ama B. Mensah', phone: '+233241234567' });
+    expect(afterKept.location).toEqual(location);
+    const read = (await readOrder(officer, made.id)).recipient as unknown as {
+      location: Record<string, unknown>;
+    };
+    expect(read.location).toMatchObject(pin);
+
+    // What the form used to send: the text alone. The order loses its pin, which is what the review found.
+    const lost = await amend(officer, made.id, {
+      note: 'Again',
+      recipient: {
+        name: 'Ama Mensah',
+        phone: '024 123 4567',
+        location: { address: '12 Madina Estate, near the market', landmark: 'Opposite the chapel' },
+      },
+    });
+    expect(lost.status, lost.text).toBe(200);
+    expect((await stored()).location).toEqual({
+      address: '12 Madina Estate, near the market',
+      landmark: 'Opposite the chapel',
+    });
+  });
 });
 
 describe('reverseOrderArrival: a mistaken arrival is corrected, never erased (the review of 19 November 2026, finding E)', () => {
@@ -5862,7 +5928,12 @@ describe('the worklist finds the reversed order of a parcel by an index (Run F, 
       .replace(/\bp_view\b/g, `'all'::text`)
       .replace(/\bp_after_n\b/g, 'NULL::bigint')
       .replace(/\bp_after_id\b/g, 'NULL::uuid')
-      .replace(/\bp_limit\b/g, '100');
+      .replace(/\bp_limit\b/g, '100')
+      .replace(/\bp_parcel\b/g, 'NULL::uuid')
+      .replace(/\bp_after_ordinal\b/g, 'NULL::integer')
+      .replace(/\bp_not_waiting\b/g, 'false')
+      .replace(/\bp_without_order\b/g, 'false')
+      .replace(/\bp_newest_first\b/g, 'false');
     await routes.admin.query('begin');
     try {
       for (const setting of settings) await routes.admin.query(`set local ${setting}`);
@@ -6204,6 +6275,36 @@ describe('an order made early for a parcel that is then written off stays as a r
       price_status: 'EARLY_QUOTE',
       locked_price: null,
     });
+  });
+
+  // Break caught (OB-S1-176, migration 0132): a vendor told "not received" while the hub has only marked the parcel missing and no senior officer has decided: the parcel may still be found or the decision go the other
+  // way. The vendor is told it is under review until the write-off is decided, and not before; the staff are told the real state throughout.
+  it('tells the vendor the parcel is under review until the write-off is decided, and not received only after it', async () => {
+    const intake = await opened(3);
+    const [a, b, c] = intake.parcels as [Parcel, Parcel, Parcel];
+    const early = orderOf(await itemize(officer, intake.id, body(b.id)));
+    expect((await tap(officer, a.id, true)).status).toBe(200);
+    expect((await tap(officer, c.id, true)).status).toBe(200);
+    expect((await finishAsTapped(officer, intake.id)).status).toBe(200);
+    const browser = routes.browser(vendor.device.credential.token);
+    expect((await routes.signIn(browser, vendor.row.accountIdentifier, vendor.secret)).status).toBe(
+      200,
+    );
+    const told = async () =>
+      ((await browser.get(`${API}/orders/${early.id}`)).json() as { intake_parcel_state: string })
+        .intake_parcel_state;
+    expect(await told()).toBe('UNDER_REVIEW');
+    // The staff are told what is so: the parcel is marked missing.
+    const boss = await routes.actor(BUNDLE_IDS.seniorOps, HUB_A);
+    expect(await readOrderView(boss, early.id)).toMatchObject({ intake_parcel_state: 'MISSING' });
+    const decided = await boss.client.post(
+      `${ONE(intake.id)}/discrepancy`,
+      { outcome: 'WRITTEN_OFF', note: 'Not found after a day’s search' },
+      { origin: OPS, headers: { 'If-Match': (await read(boss, intake.id)).etag } },
+    );
+    expect(decided.status, decided.text).toBe(200);
+    expect(await told()).toBe('MISSING');
+    expect(await readOrderView(boss, early.id)).toMatchObject({ intake_parcel_state: 'MISSING' });
   });
 });
 
@@ -7811,4 +7912,318 @@ describe('the correction of a recipient is held by the database for every writer
       (await routes.rows<Stored>(`select version, recipient from "order" where id = $1`, [id]))[0],
     ).toEqual(current);
   }, 180_000);
+});
+
+describe('the worklist is asked for what a screen needs, not paged through (Run H, item 3; contract 5.122.0)', () => {
+  interface Row {
+    readonly work_state: string;
+    readonly parcel: { id: string; ordinal: number; waiting_for_vendor: unknown } | null;
+    readonly order: { id: string; code: string } | null;
+  }
+  interface Page {
+    readonly items: Row[];
+    readonly next_page_token: string | null;
+    readonly progress: Record<string, number>;
+  }
+  const ask = async (actor: Actor, intakeId: string, query: string): Promise<TestResponse> =>
+    actor.client.get(`${ORDERS(intakeId)}?${query}`);
+  const page = async (actor: Actor, intakeId: string, query: string): Promise<Page> => {
+    const response = await ask(actor, intakeId, query);
+    expect(response.status, `${query}: ${response.text}`).toBe(200);
+    return response.json() as Page;
+  };
+
+  // Break caught: a lookup that is a walk of the list in pages, which a vendor of more than a thousand parcels outgrows (the Ops Portal gave up after ten pages of a hundred): each question is one page of one row,
+  // whatever the size of the vendor, and what is asked for is beyond the old cutoff.
+  it.each([200, 1001])(
+    'finds a parcel, the next parcel to order and the wrap of a vendor of %i parcels by one row each',
+    async (size) => {
+      const intake = await cleared(size);
+      const [first, second, ...rest] = intake.parcels as [Parcel, Parcel, ...Parcel[]];
+      const last = rest.at(-1) ?? second;
+
+      // The row of one parcel, the last, by its identifier: one row, with its place.
+      const row = await page(officer, intake.id, `parcel_id=${last.id}&page_size=1`);
+      expect(row.items).toHaveLength(1);
+      expect(row.items[0]?.parcel?.id).toBe(last.id);
+      expect(row.items[0]?.parcel?.ordinal).toBeGreaterThanOrEqual(size);
+      // A parcel the intake does not hold is an empty page, not a refusal and not another parcel.
+      expect((await page(officer, intake.id, `parcel_id=${randomUUID()}`)).items).toEqual([]);
+
+      // An order for the last parcel: the view of what needs an order no longer holds it, and its row says the order.
+      const made = await itemize(officer, intake.id, body(last.id));
+      expect(made.status, made.text).toBe(201);
+      const needing = await page(
+        officer,
+        intake.id,
+        'view=needs_order&without_order=true&page_size=1&after_ordinal=' +
+          String((row.items[0]?.parcel?.ordinal ?? 0) - 1),
+      );
+      expect(needing.items).toEqual([]);
+      const again = await page(officer, intake.id, `parcel_id=${last.id}`);
+      expect(again.items[0]?.order?.code).toBeTruthy();
+
+      // The next parcel after a place: the first with no order after it; with the place at the end it is the lowest (the caller wraps round by asking again without the place).
+      const next = await page(
+        officer,
+        intake.id,
+        `view=needs_order&without_order=true&not_waiting=true&page_size=1&after_ordinal=${String(row.items[0]?.parcel?.ordinal ?? 0)}`,
+      );
+      expect(next.items).toEqual([]);
+      const wrapped = await page(
+        officer,
+        intake.id,
+        'view=needs_order&without_order=true&not_waiting=true&page_size=1',
+      );
+      expect(wrapped.items[0]?.parcel?.id).toBe(first.id);
+
+      // A parcel the officer is waiting on is passed by not_waiting and found by the view of its own.
+      const marked = await officer.client.request(
+        'PUT',
+        `${API}/intake-parcels/${first.id}/waiting-for-vendor`,
+        {
+          body: { waiting: true },
+          origin: OPS,
+          headers: { 'If-Match': (await read(officer, intake.id)).etag },
+        },
+      );
+      expect(marked.status, marked.text).toBe(200);
+      const passing = await page(
+        officer,
+        intake.id,
+        'view=needs_order&without_order=true&not_waiting=true&page_size=1',
+      );
+      expect(passing.items[0]?.parcel?.id).toBe(second.id);
+      const waiting = await page(officer, intake.id, 'view=waiting_for_vendor&page_size=1');
+      expect(waiting.items.map((item) => item.parcel?.id)).toEqual([first.id]);
+      // The counts are of the whole intake, whatever narrows the page.
+      expect(passing.progress.waiting_for_vendor).toBe(1);
+      expect(passing.progress.needs_order).toBeGreaterThanOrEqual(size - 1);
+    },
+    300_000,
+  );
+
+  // Break caught: a filter that is applied after the page (the first page of the vendor holds twenty-five parcels with orders and the one to make is on the next), or one that leaves a foreign hub's intake readable.
+  it('applies each filter before the page, refuses a value that is not one, and gives another hub’s officer nothing', async () => {
+    const intake = await cleared(30);
+    const parcels = intake.parcels as Parcel[];
+    for (const parcel of parcels.slice(0, 28)) {
+      expect((await itemize(officer, intake.id, body(parcel.id))).status).toBe(201);
+    }
+    const one = await page(officer, intake.id, 'view=needs_order&without_order=true&page_size=1');
+    expect(one.items.map((item) => item.parcel?.id)).toEqual([parcels[28]?.id]);
+    const unordered = await page(officer, intake.id, 'without_order=true&page_size=25');
+    expect(unordered.items.map((item) => item.parcel?.id)).toEqual([
+      parcels[28]?.id,
+      parcels[29]?.id,
+    ]);
+    for (const bad of [
+      'parcel_id=not-a-uuid',
+      'after_ordinal=-1',
+      'after_ordinal=1.5',
+      'not_waiting=maybe',
+      'without_order=1',
+      'newest_first=yes',
+    ]) {
+      const refused = await ask(officer, intake.id, bad);
+      expect([refused.status, (refused.json() as { code: string }).code], bad).toEqual([
+        400,
+        'VALIDATION_FAILED',
+      ]);
+    }
+    // Another hub's officer is told nothing of this intake, whatever they ask for.
+    const outside = await ask(otherHub, intake.id, `parcel_id=${parcels[0]?.id ?? ''}&page_size=1`);
+    expect([403, 404]).toContain(outside.status);
+    expect(outside.text).not.toContain(parcels[0]?.id ?? 'x');
+  }, 300_000);
+
+  // Break caught: "the last five orders" that are the first five or the last five of the first page, an order made between two page reads that repeats or skips a row, or a position that does not mean the same on the
+  // next read.
+  it('gives the newest orders of a vendor counted without photos first, and a later order moves none of the places a page left', async () => {
+    const intake = await blind(8);
+    for (let n = 0; n < 7; n += 1) {
+      const made = await itemize(officer, intake.id, body(null));
+      expect(made.status, made.text).toBe(201);
+    }
+    const everything = await page(officer, intake.id, 'page_size=100');
+    const codes = everything.items.map((item) => item.order?.code);
+    expect(codes).toHaveLength(7);
+
+    const newest = await page(officer, intake.id, 'newest_first=true&page_size=5');
+    expect(newest.items.map((item) => item.order?.code)).toEqual([...codes].reverse().slice(0, 5));
+    expect(newest.next_page_token).not.toBeNull();
+
+    // An order made between the two reads: the older rows come next, none twice and none skipped.
+    expect((await itemize(officer, intake.id, body(null))).status).toBe(201);
+    const older = await page(
+      officer,
+      intake.id,
+      `newest_first=true&page_size=5&page_token=${newest.next_page_token ?? ''}`,
+    );
+    expect(older.items.map((item) => item.order?.code)).toEqual([...codes].reverse().slice(5));
+    expect(older.next_page_token).toBeNull();
+    // And the newest is now the order just made.
+    const latest = await page(officer, intake.id, 'newest_first=true&page_size=1');
+    expect(latest.items[0]?.order?.code).not.toBe(codes.at(-1));
+  }, 300_000);
+});
+
+describe('an order stays readable however long its history is (Run H, item 6; contract 5.122.0)', () => {
+  interface HistoryRecord {
+    readonly id: string;
+    readonly amended_at: string;
+    readonly note: string;
+    readonly changed: string[];
+    readonly kind: string;
+  }
+  interface Read {
+    readonly id: string;
+    readonly amendments: HistoryRecord[];
+    readonly amendments_total?: number;
+    readonly amendments_next_page_token?: string | null;
+    readonly recipient?: unknown;
+  }
+  interface HistoryPage {
+    readonly items: HistoryRecord[];
+    readonly next_page_token: string | null;
+  }
+  const HISTORY = (id: string, query = ''): string => `${API}/orders/${id}/amendments${query}`;
+
+  /** An early order with one real amendment, and `extra` more records of the same kind written beside it by one statement with the guards put aside (a history of this length cannot be made one request at a time). */
+  async function longHistory(extra: number): Promise<{ id: string; intakeId: string }> {
+    const intake = await opened(2);
+    const [parcel] = intake.parcels as [Parcel, Parcel];
+    const made = orderOf(await itemize(officer, intake.id, body(parcel.id)));
+    const etag = (await officer.client.get(`${API}/orders/${made.id}`)).header('etag') ?? '';
+    const first = await officer.client.request('PATCH', `${API}/orders/${made.id}`, {
+      body: await reviewedAmendment(officer, made.id, { note: 'First', size_class: 'MEDIUM' }),
+      origin: OPS,
+      headers: { 'If-Match': etag, 'Idempotency-Key': randomUUID() },
+    });
+    expect(first.status, first.text).toBe(200);
+    if (extra > 0) {
+      await routes.admin.query('begin');
+      try {
+        await routes.admin.query('set local session_replication_role = replica');
+        await routes.admin.query(
+          `insert into order_amendment (id, order_id, responsible_hub_id, amended_by, amended_at, order_version, note, before, after, kind)
+           select gen_random_uuid(), a.order_id, a.responsible_hub_id, a.amended_by, a.amended_at + (g * interval '1 millisecond'), a.order_version, 'Record ' || g::text, a.before, a.after, a.kind
+             from order_amendment as a cross join generate_series(1, $2::int) as g where a.order_id = $1`,
+          [made.id, extra],
+        );
+        await routes.admin.query('commit');
+      } catch (error) {
+        await routes.admin.query('rollback');
+        throw error;
+      }
+    }
+    return { id: made.id, intakeId: intake.id };
+  }
+
+  const pagesOf = async (
+    id: string,
+    size: number,
+    from?: string | null,
+  ): Promise<HistoryRecord[]> => {
+    const seen: HistoryRecord[] = [];
+    let token: string | null | undefined = from;
+    let guard = 0;
+    while (token !== null && guard < 500) {
+      const query = `?page_size=${String(size)}${token === undefined ? '' : `&page_token=${encodeURIComponent(token)}`}`;
+      const page: TestResponse = await officer.client.get(HISTORY(id, query));
+      expect(page.status, page.text).toBe(200);
+      const body = page.json() as HistoryPage;
+      seen.push(...body.items);
+      token = body.next_page_token;
+      guard += 1;
+    }
+    return seen;
+  };
+
+  // Break caught: an order that cannot be read once its history passes what the screen's judge accepts (the review found 500): the order is the same read at 1, 500, 501 and 1,200 records, carries the first page and
+  // the count and the token for the rest, and every record is reachable, in order, once.
+  it.each([0, 499, 500, 1199])(
+    'reads the order, its first page, the count and every record when the history has %i records beside the first',
+    async (extra) => {
+      const { id } = await longHistory(extra);
+      const read = (await officer.client.get(`${API}/orders/${id}`)).json() as Read;
+      const total = extra + 1;
+      expect(read.amendments_total).toBe(total);
+      expect(read.amendments.length).toBe(Math.min(total, 100));
+      expect(read.amendments_next_page_token === null).toBe(total <= 100);
+      expect(read.recipient).toBeTruthy();
+      // The whole history, from the first page's token, in pages of 100 or of 7.
+      for (const size of [100, 40]) {
+        const rest = await pagesOf(id, size, read.amendments_next_page_token);
+        const everything = [...read.amendments, ...rest];
+        expect(everything.length, `pages of ${String(size)}`).toBe(total);
+        expect(new Set(everything.map((each) => each.id)).size).toBe(total);
+        const order = everything.map((each) => `${each.amended_at}|${each.id}`);
+        expect(order).toEqual(order.toSorted());
+      }
+      // Nothing of a value: the names of what changed, as ever.
+      expect(JSON.stringify(read.amendments)).not.toMatch(/Ama Mensah|Madina/);
+    },
+    300_000,
+  );
+
+  // Break caught: a page boundary that moves when a record is made between two reads (a repeat or a gap).
+  it('keeps the places of the pages when a record is made between two reads of them', async () => {
+    const { id } = await longHistory(150);
+    const first = (await officer.client.get(HISTORY(id, '?page_size=100'))).json() as HistoryPage;
+    expect(first.items).toHaveLength(100);
+    expect(first.next_page_token).not.toBeNull();
+    // A real change of the order, made between the two reads.
+    const etag = (await officer.client.get(`${API}/orders/${id}`)).header('etag') ?? '';
+    const made = await officer.client.request('PATCH', `${API}/orders/${id}`, {
+      body: await reviewedAmendment(officer, id, {
+        note: 'Between the reads',
+        size_class: 'LARGE',
+      }),
+      origin: OPS,
+      headers: { 'If-Match': etag, 'Idempotency-Key': randomUUID() },
+    });
+    expect(made.status, made.text).toBe(200);
+    const rest = await pagesOf(id, 100, first.next_page_token);
+    const seen = [...first.items, ...rest];
+    // The 151 that stood, none twice and none missing, and then the one made since.
+    expect(new Set(seen.map((each) => each.id)).size).toBe(seen.length);
+    expect(seen).toHaveLength(152);
+    expect(seen.at(-1)?.note).toBe('Between the reads');
+  }, 300_000);
+
+  // Break caught: a history that is readable by someone who may not read the order: a vendor, an officer of another hub, or one without the key.
+  it('is the hub’s own: a vendor is refused, another hub’s officer finds no order, and a bad page is refused by name', async () => {
+    const { id } = await longHistory(3);
+    const browser = routes.browser(vendor.device.credential.token);
+    expect((await routes.signIn(browser, vendor.row.accountIdentifier, vendor.secret)).status).toBe(
+      200,
+    );
+    const vendorRead = await browser.get(HISTORY(id));
+    expect([401, 403, 404]).toContain(vendorRead.status);
+    expect(vendorRead.text).not.toContain('Record 1');
+    const foreign = await otherHub.client.get(HISTORY(id));
+    expect([403, 404]).toContain(foreign.status);
+    expect(foreign.text).not.toMatch(/Record \d/);
+    for (const query of [
+      '?page_size=0',
+      '?page_size=101',
+      '?page_size=x',
+      '?page_token=not-a-token',
+    ]) {
+      const refused = await officer.client.get(HISTORY(id, query));
+      expect([refused.status, (refused.json() as { code: string }).code], query).toEqual([
+        400,
+        'VALIDATION_FAILED',
+      ]);
+    }
+    // The vendor's read of the order is as it was: no history, no count, no token.
+    const vendorOrder = await browser.get(`${API}/orders/${id}`);
+    if (vendorOrder.status === 200) {
+      const shown = vendorOrder.json() as Record<string, unknown>;
+      expect(shown.amendments).toBeUndefined();
+      expect(shown.amendments_total).toBeUndefined();
+      expect(shown.amendments_next_page_token).toBeUndefined();
+    }
+  }, 300_000);
 });

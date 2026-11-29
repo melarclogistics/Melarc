@@ -228,6 +228,7 @@ beforeAll(async () => {
   let parcelE: { rows: { id: string }[] };
   let orderE: { rows: { id: string }[] };
   let correctionE: { rows: { id: string }[] };
+  let termsChangeE: { rows: { id: string }[] };
   try {
     await routes.admin.query('set local session_replication_role = replica');
     parcelE = await routes.admin.query<{ id: string }>(
@@ -256,6 +257,17 @@ beforeAll(async () => {
     correctionE = await routes.admin.query<{ id: string }>(
       `insert into payer_correction (id, order_id, responsible_hub_id, requested_by, previous_allocation, proposed, note)
        values (gen_random_uuid(), $1, $2, gen_random_uuid(), '{"sender_minor":0,"recipient_minor":3500}'::jsonb, '{"payer_intent":"SENDER_PAYS_FULL"}'::jsonb, 'The vendor agreed') returning id`,
+      [orderE.rows[0]?.id, HUB_A],
+    );
+    // S1.39g: a change of where that order goes (`getOrderTermsChange` and `decideOrderTermsChange` are addressed by one). The sweep makes it as the database would let nobody, with the guards put aside, because it asks
+    // only whether the record is found by the caller that may read it and told as missing to the caller that may not.
+    await routes.admin.query('set local session_replication_role = replica');
+    termsChangeE = await routes.admin.query<{ id: string }>(
+      `insert into order_terms_change (id, order_id, responsible_hub_id, kind, requested_by, order_version, proposed_location, previous_terms, proposed_terms, terms_digest, note)
+       values (gen_random_uuid(), $1, $2, 'ROUTE_ONLY', gen_random_uuid(), 1, '{"address":"5 Adenta Road"}'::jsonb,
+               '{"destination_zone_snapshot":{"scope":"SERVICE_AREA"},"location":{"address":"Madina"},"price_total_minor":3500,"payer_allocation":{"sender_minor":0,"recipient_minor":3500},"commercial_state":"NO_VENDOR_CHARGE"}'::jsonb,
+               '{"destination_zone_snapshot":{"scope":"SERVICE_AREA"},"price_total_minor":3500,"price_delta_minor":0,"payer_allocation":{"sender_minor":0,"recipient_minor":3500},"commercial_state":"NO_VENDOR_CHARGE"}'::jsonb,
+               'a'::text, 'The recipient moved') returning id`,
       [orderE.rows[0]?.id, HUB_A],
     );
     await routes.admin.query('commit');
@@ -340,6 +352,7 @@ beforeAll(async () => {
     intakeParcel: parcelE.rows[0]?.id ?? '',
     order: orderE.rows[0]?.id ?? '',
     payerCorrection: correctionE.rows[0]?.id ?? '',
+    orderTermsChange: termsChangeE.rows[0]?.id ?? '',
     vendorOrganization: vendorC.organizationId,
     evidence: evidenceB.rows[0]?.id ?? '',
   };
@@ -364,6 +377,7 @@ function kindOf(operation: Operation): string {
   // S1.38: the read of an order is addressed by the order.
   if (operation.path.startsWith('/orders/')) return 'order';
   if (operation.path.startsWith('/payer-corrections/')) return 'payerCorrection';
+  if (operation.path.startsWith('/order-terms-changes/')) return 'orderTermsChange';
   // S1.35b: a run's receiving page is the run (a manifest the hub has opened intakes for), and a parcel is a photo intake's.
   if (operation.path.startsWith('/receiving-runs/')) return 'receivingRun';
   if (operation.path.startsWith('/intake-parcels/')) return 'intakeParcel';
@@ -539,6 +553,7 @@ const TABLE_OF: Readonly<Record<string, string>> = {
   intakeParcel: 'intake_parcel',
   order: '"order"',
   payerCorrection: 'payer_correction',
+  orderTermsChange: 'order_terms_change',
   vendorOrganization: 'vendor_organization',
   evidence: 'evidence',
 };
@@ -574,6 +589,11 @@ describe('the existence rule is asked about records that are real (the control o
       reverseOrderArrival: 'order',
       correctOrderRecipient: 'order',
       getPayerCorrection: 'payerCorrection',
+      listOrderAmendments: 'order',
+      listOrderTermsAdjustments: 'order',
+      requestOrderTermsChange: 'order',
+      getOrderTermsChange: 'orderTermsChange',
+      decideOrderTermsChange: 'orderTermsChange',
       previewOrder: 'pickupIntake',
       listIntakeOrders: 'pickupIntake',
       listDestinationZones: 'pickupIntake',
@@ -663,6 +683,7 @@ describe('the existence rule is asked about records that are real (the control o
           'pickupIntake',
           'order',
           'payerCorrection',
+          'orderTermsChange',
           'receivingRun',
           'runCustodyHandover',
           'vendorOrganization',

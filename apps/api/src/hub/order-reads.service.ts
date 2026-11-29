@@ -13,6 +13,8 @@ import { timestampOf } from '../platform/database/timestamps.js';
 import { transactionOf } from '../platform/database/transaction-handle.js';
 import { ApiException } from '../platform/http/api-exception.js';
 import { ErrorCode } from '../platform/http/error-codes.js';
+import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from '../platform/http/pagination.js';
+import { decodePageToken, encodePageToken } from '../platform/http/page-token.js';
 import { primaryHubOfStaff } from '../platform/lookup/primary-hub.js';
 import { loadOrder, orderViewOf, type OrderView } from './order-view.js';
 
@@ -95,10 +97,60 @@ export interface OrderHistory {
     readonly reversed_at: string;
     readonly note: string;
   } | null;
+  /** The position of the records after the ones shown, or null when every record is (Run H, item 6): `getOrder` shows the first page of the history and `listOrderAmendments` the rest. */
+  readonly amendments_next_page_token: string | null;
+  /** How many records the history has in all, so that a screen says how many are not shown. */
+  readonly amendments_total: number;
+}
+
+/** One amendment record of an order, by name and never by value. */
+export type AmendmentView = OrderHistory['amendments'][number];
+
+/**
+ * **A page of an order's history** (Run H, item 6): the records in the order they were made, the position after the last in the order of the list (the moment the database wrote it and the id, so that a record made
+ * between two reads is never between two pages). `total` is the number of records the order has.
+ */
+export interface AmendmentPage {
+  readonly items: readonly AmendmentView[];
+  readonly next_page_token: string | null;
+}
+
+/** The position of a page of the approved changes of an order: the sequence of the oldest change already read, opaque to a client. */
+const adjustmentTokenOf = (sequence: number): string =>
+  Buffer.from(JSON.stringify({ before: sequence })).toString('base64url');
+
+/** The sequence a page token names, or undefined for a token that is not one this read gave. */
+function adjustmentPositionOf(token: string): number | undefined {
+  try {
+    const parsed: unknown = JSON.parse(Buffer.from(token, 'base64url').toString('utf8'));
+    const before = (parsed as { before?: unknown } | null)?.before;
+    return typeof before === 'number' && Number.isSafeInteger(before) && before >= 1
+      ? before
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** One approved change of where an order goes, as the contract's `OrderTermsAdjustment` says it. */
+export interface TermsAdjustmentView {
+  readonly id: string;
+  readonly kind: string;
+  readonly sequence: number;
+  readonly price_delta: { readonly amount_minor: number; readonly currency: 'GHS' };
+  readonly decided_at: string;
+}
+
+/** A page of the approved changes of an order's terms, newest first (`listOrderTermsAdjustments`). */
+export interface TermsAdjustmentPage {
+  readonly items: readonly TermsAdjustmentView[];
+  readonly next_page_token: string | null;
 }
 
 export interface ReadOrder {
-  readonly order: (OrderView & OrderHistory) | VendorOrderView;
+  readonly order: ((OrderView & OrderHistory) | VendorOrderView) & {
+    readonly terms_in_force?: Record<string, unknown>;
+  };
   readonly etag: string;
 }
 
@@ -149,6 +201,23 @@ export function vendorOrderViewOf(view: OrderView): VendorOrderView {
     Object.entries(view).filter(([member]) => shown.has(member)),
   );
   return picked;
+}
+
+/** The only members of a destination's zone a vendor is told: where the parcel goes in the public sense (the service area and the zone as named), never the alias or an officer's authorization note. */
+const VENDOR_ROUTE_MEMBERS = [
+  'scope',
+  'zone_id',
+  'zone_code',
+  'zone_name',
+  'service_area',
+] as const;
+export function publicRouteOf(snapshot: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(
+    VENDOR_ROUTE_MEMBERS.filter((member) => snapshot[member] !== undefined).map((member) => [
+      member,
+      snapshot[member],
+    ]),
+  );
 }
 
 const isoOf = (value: string | Date): string =>
@@ -207,7 +276,11 @@ export class HubOrderReads {
           }
           // The ETag is the digest of the order as the other acts recompute it, never of the history beside it.
           return {
-            order: { ...view, ...(await this.#historyOf(tx, id)) },
+            order: {
+              ...view,
+              ...(await this.#historyOf(tx, id)),
+              ...(await this.#termsInForce(tx, id, row.locked_price_minor !== null, true)),
+            },
             etag: orderEtagOf(view, version),
           };
         }
@@ -216,10 +289,79 @@ export class HubOrderReads {
         const parcelState =
           row.intake_parcel_id === null ? null : await this.#parcelStateForVendor(tx, id);
         const shown = vendorOrderViewOf({ ...view, intake_parcel_state: parcelState });
-        return { order: shown, etag: orderEtagOf(shown, version) };
+        // The terms in force, where the vendor is shown a price at all (a parcel that was written off has none) and never the recipient's address.
+        const terms = await this.#termsInForce(
+          tx,
+          id,
+          shown.locked_price !== null && shown.locked_price !== undefined,
+          false,
+        );
+        return { order: { ...shown, ...terms }, etag: orderEtagOf(shown, version) };
       },
       { isolation: 'REPEATABLE READ' },
     );
+  }
+
+  /**
+   * The terms in force of a frozen order (`melarc.order_terms_in_force`, migration 0129; `Order.terms_in_force`, 5.123.0): the route, the address, the price and the approved debits and credits, from the one
+   * calculation every authorized read and the commercial gate use. The locked price and the snapshots of the order stay as they were beside it. **Never the address for a vendor**: an order is read by its vendor
+   * without the recipient.
+   */
+  async #termsInForce(
+    tx: ReturnType<typeof transactionOf>,
+    id: string,
+    frozen: boolean,
+    withAddress: boolean,
+  ): Promise<{ terms_in_force?: Record<string, unknown> }> {
+    if (!frozen) return {};
+    const found = await tx.execute(sql`select melarc.order_terms_in_force(${id}::uuid) as terms`);
+    const raw = (found.rows[0] as { terms?: unknown } | undefined)?.terms;
+    if (raw === undefined || raw === null) return {};
+    const terms = (typeof raw === 'string' ? JSON.parse(raw) : raw) as {
+      destination_zone_snapshot: Record<string, unknown>;
+      location: { address?: string; landmark?: string };
+      price_total_minor: number;
+      changes: number;
+      adjustments: {
+        id: string;
+        kind: string;
+        sequence: number;
+        price_delta_minor: number;
+        decided_at: string;
+      }[];
+    };
+    return {
+      terms_in_force: {
+        // Staff see the snapshot as kept. A vendor is given its own explicit list: the route and the service area, never an officer's authorization note or the alias that decided the zone.
+        destination_zone_snapshot: withAddress
+          ? terms.destination_zone_snapshot
+          : publicRouteOf(terms.destination_zone_snapshot),
+        ...(withAddress
+          ? {
+              location: {
+                address: terms.location.address ?? '',
+                ...(terms.location.landmark === undefined
+                  ? {}
+                  : { landmark: terms.location.landmark }),
+              },
+            }
+          : {}),
+        price: { amount_minor: terms.price_total_minor, currency: 'GHS' },
+        changes: terms.changes,
+        // The window is the latest twenty-five: the rest is read, a page at a time, from `listOrderTermsAdjustments`, from the position this token names (the sequence of the oldest change shown).
+        adjustments_next_page_token:
+          terms.adjustments.length < terms.changes && terms.adjustments[0] !== undefined
+            ? adjustmentTokenOf(terms.adjustments[0].sequence)
+            : null,
+        adjustments: terms.adjustments.map((each) => ({
+          id: each.id,
+          kind: each.kind,
+          sequence: each.sequence,
+          price_delta: { amount_minor: each.price_delta_minor, currency: 'GHS' },
+          decided_at: new Date(each.decided_at).toISOString(),
+        })),
+      },
+    };
   }
 
   /** The state of the parcel of the vendor's own order (`melarc.vendor_order_parcel_state`, migration 0122): null for an order that is not the vendor's, whatever it says. */
@@ -234,21 +376,16 @@ export class HubOrderReads {
     return state ?? null;
   }
 
-  /** How the order was corrected before it froze (the members that changed, never their values) and whether its arrival was reversed. */
+  /**
+   * How the order was corrected before it froze (the members that changed, never their values) and whether its arrival was reversed. **The first page of the history only** (Run H, item 6): the order reads the same
+   * whatever its history's length, and the rest is `listOrderAmendments`.
+   */
   async #historyOf(tx: ReturnType<typeof transactionOf>, id: string): Promise<OrderHistory> {
-    const amended = (
-      await tx.execute(
-        sql`select id, amended_by, amended_at, note, before, after, kind from order_amendment where order_id = ${id}::uuid order by amended_at, id`,
-      )
-    ).rows as unknown as {
-      id: string;
-      amended_by: string;
-      amended_at: string | Date;
-      note: string;
-      before: unknown;
-      after: unknown;
-      kind: 'AMENDMENT' | 'RECIPIENT_CORRECTION';
-    }[];
+    const page = await this.#amendmentsPage(tx, id, MAX_PAGE_SIZE, undefined);
+    const counted = await tx.execute(
+      sql`select count(*)::int as total from order_amendment where order_id = ${id}::uuid`,
+    );
+    const total = Number((counted.rows[0] as { total: number | string }).total);
     const reversed = (
       await tx.execute(
         sql`select id, reversed_by, reversed_at, note from order_reversal where order_id = ${id}::uuid`,
@@ -256,14 +393,9 @@ export class HubOrderReads {
     ).rows[0] as
       { id: string; reversed_by: string; reversed_at: string | Date; note: string } | undefined;
     return {
-      amendments: amended.map((row) => ({
-        id: row.id,
-        amended_by: row.amended_by,
-        amended_at: timestampOf(row.amended_at).toISOString(),
-        note: row.note,
-        kind: row.kind,
-        changed: changedOf(row),
-      })),
+      amendments: page.items,
+      amendments_next_page_token: page.next_page_token,
+      amendments_total: total,
       reversal:
         reversed === undefined
           ? null
@@ -274,6 +406,178 @@ export class HubOrderReads {
               note: reversed.note,
             },
     };
+  }
+
+  /** A page of the records of an order's history, oldest first, after a position. The names of what changed, never the values. */
+  async #amendmentsPage(
+    tx: ReturnType<typeof transactionOf>,
+    id: string,
+    size: number,
+    after: { readonly createdAt: string; readonly id: string } | undefined,
+  ): Promise<AmendmentPage> {
+    const afterMoment = after?.createdAt ?? null;
+    const afterId = after?.id ?? null;
+    const read = (
+      await tx.execute(
+        sql`select id, amended_by, amended_at, amended_at::text as position_text, note, before, after, kind
+               from order_amendment
+              where order_id = ${id}::uuid
+                and (${afterMoment}::timestamptz is null or (amended_at, id) > (${afterMoment}::timestamptz, ${afterId}::uuid))
+              order by amended_at, id
+              limit ${size + 1}`,
+      )
+    ).rows as unknown as {
+      id: string;
+      amended_by: string;
+      amended_at: string | Date;
+      position_text: string;
+      note: string;
+      before: unknown;
+      after: unknown;
+      kind: 'AMENDMENT' | 'RECIPIENT_CORRECTION';
+    }[];
+    const rows = read.slice(0, size);
+    const last = rows.at(-1);
+    return {
+      items: rows.map((row) => ({
+        id: row.id,
+        amended_by: row.amended_by,
+        amended_at: timestampOf(row.amended_at).toISOString(),
+        note: row.note,
+        kind: row.kind,
+        changed: changedOf(row),
+      })),
+      next_page_token:
+        read.length > size && last !== undefined
+          ? encodePageToken({ createdAt: last.position_text, id: last.id })
+          : null,
+    };
+  }
+
+  /**
+   * `listOrderAmendments` (`pricing.read`, the staff of the order's hub; Run H, item 6): every record of an order's history, a page at a time, in a stable order. A vendor is told nothing of it (the history
+   * is the hub's: `getOrder` leaves it out of a vendor's read), and an order of another hub is one that does not exist.
+   */
+  async listAmendments(
+    authorized: AuthorizedRequest,
+    correlationId: string,
+    id: string,
+    filter: { readonly pageSize?: number; readonly pageToken?: string },
+  ): Promise<AmendmentPage> {
+    if (authorized.session.principalType !== 'STAFF') {
+      throw ApiException.of(ErrorCode.PermissionDenied, 'Not permitted');
+    }
+    const size = filter.pageSize ?? DEFAULT_PAGE_SIZE;
+    if (!Number.isInteger(size) || size < 1 || size > MAX_PAGE_SIZE) {
+      throw new ApiException(ErrorCode.ValidationFailed, 400, 'The request is not valid', {
+        violations: [{ in: 'query', pointer: '/page_size', rule: 'range' }],
+      });
+    }
+    const after = filter.pageToken === undefined ? undefined : decodePageToken(filter.pageToken);
+    if (filter.pageToken !== undefined && after === undefined) {
+      throw new ApiException(ErrorCode.ValidationFailed, 400, 'The request is not valid', {
+        violations: [{ in: 'query', pointer: '/page_token', rule: 'format' }],
+      });
+    }
+    return this.#options.runner.read(
+      authorized,
+      correlationId,
+      async (handle) => {
+        const tx = transactionOf(handle);
+        const row = await loadOrder(tx, id);
+        if (row === undefined) throw ApiException.of(ErrorCode.NotFound, 'Not found');
+        const baseline = await primaryHubOfStaff(handle, authorized.session.principalId);
+        if (row.responsible_hub_id !== baseline) {
+          await this.#options.audit.write(handle, {
+            code: 'auth.hub_boundary.crossed',
+            enhanced: true,
+            outcome: 'SUCCEEDED',
+            object: { type: 'Order', id },
+            responsibleHubId: row.responsible_hub_id,
+            relatedIds: { operation_id: 'listOrderAmendments' },
+          });
+        }
+        return this.#amendmentsPage(tx, id, size, after);
+      },
+      { isolation: 'REPEATABLE READ' },
+    );
+  }
+
+  /**
+   * `listOrderTermsAdjustments` (`pricing.read`, the staff of the order's hub and the vendor whose order it is; Run K): **every approved change of where an order goes, however many there are**, a page at a time, newest
+   * first, by a position that is stable (the sequence of the change in its order, which no change shares and none moves). `getOrder` carries the latest twenty-five and the position of the rest. An order of another
+   * hub, or another vendor's, is one that does not exist.
+   */
+  async listTermsAdjustments(
+    authorized: AuthorizedRequest,
+    correlationId: string,
+    id: string,
+    filter: { readonly pageSize?: number; readonly pageToken?: string },
+  ): Promise<TermsAdjustmentPage> {
+    const principal = authorized.session.principalType;
+    if (principal !== 'STAFF' && principal !== 'VENDOR') {
+      throw ApiException.of(ErrorCode.PermissionDenied, 'Not permitted');
+    }
+    const size = filter.pageSize ?? DEFAULT_PAGE_SIZE;
+    if (!Number.isInteger(size) || size < 1 || size > MAX_PAGE_SIZE) {
+      throw new ApiException(ErrorCode.ValidationFailed, 400, 'The request is not valid', {
+        violations: [{ in: 'query', pointer: '/page_size', rule: 'range' }],
+      });
+    }
+    const before =
+      filter.pageToken === undefined ? undefined : adjustmentPositionOf(filter.pageToken);
+    if (filter.pageToken !== undefined && before === undefined) {
+      throw new ApiException(ErrorCode.ValidationFailed, 400, 'The request is not valid', {
+        violations: [{ in: 'query', pointer: '/page_token', rule: 'format' }],
+      });
+    }
+    return this.#options.runner.read(
+      authorized,
+      correlationId,
+      async (handle) => {
+        const tx = transactionOf(handle);
+        const row = await loadOrder(tx, id);
+        if (row === undefined) throw ApiException.of(ErrorCode.NotFound, 'Not found');
+        if (principal === 'STAFF') {
+          const baseline = await primaryHubOfStaff(handle, authorized.session.principalId);
+          if (row.responsible_hub_id !== baseline) {
+            await this.#options.audit.write(handle, {
+              code: 'auth.hub_boundary.crossed',
+              enhanced: true,
+              outcome: 'SUCCEEDED',
+              object: { type: 'Order', id },
+              responsibleHubId: row.responsible_hub_id,
+              relatedIds: { operation_id: 'listOrderTermsAdjustments' },
+            });
+          }
+        }
+        const read = (
+          await tx.execute(
+            sql`select id, kind, sequence, price_delta_minor, decided_at from melarc.order_terms_adjustments(${id}::uuid, ${before ?? null}::integer, ${size + 1}::integer)`,
+          )
+        ).rows as unknown as {
+          id: string;
+          kind: string;
+          sequence: number;
+          price_delta_minor: number;
+          decided_at: string | Date;
+        }[];
+        const rows = read.slice(0, size);
+        const last = rows.at(-1);
+        return {
+          items: rows.map((each) => ({
+            id: each.id,
+            kind: each.kind,
+            sequence: each.sequence,
+            price_delta: { amount_minor: each.price_delta_minor, currency: 'GHS' as const },
+            decided_at: timestampOf(each.decided_at).toISOString(),
+          })),
+          next_page_token:
+            read.length > size && last !== undefined ? adjustmentTokenOf(last.sequence) : null,
+        };
+      },
+      { isolation: 'REPEATABLE READ' },
+    );
   }
 
   async getSummary(
@@ -308,6 +612,7 @@ export class HubOrderReads {
         service_area: string;
         size_class: string | null;
         locked_price_minor: number | null;
+        price_in_force_minor: number | null;
         commercial_state: string | null;
         payer_allocation: { sender_minor: number; recipient_minor: number } | null;
       }[];
@@ -325,6 +630,10 @@ export class HubOrderReads {
             ? {}
             : {
                 locked_price: { amount_minor: order.locked_price_minor, currency: 'GHS' as const },
+                price_in_force: {
+                  amount_minor: order.price_in_force_minor ?? order.locked_price_minor,
+                  currency: 'GHS' as const,
+                },
               }),
           ...(order.payer_allocation === null || !showPrices
             ? {}
