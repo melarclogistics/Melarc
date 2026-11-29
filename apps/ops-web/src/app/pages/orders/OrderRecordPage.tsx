@@ -9,7 +9,11 @@ import { ButtonLink } from '../../../components/ui/button/ButtonLink';
 import { DescriptionList } from '../../../components/ui/description-list/DescriptionList';
 import { HubFloor } from '../../../components/ui/hub-floor/HubFloor';
 import { Link } from '../../../components/ui/link/Link';
-import { PageHeader } from '../../../components/ui/page-header/PageHeader';
+import {
+  FreshnessLine,
+  PageHeader,
+  type Freshness,
+} from '../../../components/ui/page-header/PageHeader';
 import { Panel } from '../../../components/ui/panel/Panel';
 import { drawnData, ReadState } from '../../../components/ui/read-state/ReadState';
 import { Skeleton } from '../../../components/ui/skeleton/Skeleton';
@@ -18,7 +22,13 @@ import { RecordPage } from '../../../components/ui/templates/RecordPage';
 import type { TimelineEntry } from '../../../components/ui/timeline/Timeline';
 import { destinationOf, phoneAsWritten } from '../../../platform/hub-orders/order-form-model';
 import type { OrderView } from '../../../platform/hub-orders/orders-shape';
-import { useOrder, type OrderRecordView } from '../../../platform/hub-orders/use-orders-queries';
+import { formatMinor } from '../../../components/ui/money/money-value';
+import {
+  useOrder,
+  useOlderTermsAdjustments,
+  useOrderHistory,
+  type OrderRecordView,
+} from '../../../platform/hub-orders/use-orders-queries';
 import { useIntakeRecord } from '../../../platform/hub-receiving/use-intake-record';
 import { ORDERS_WORDS as WORDS } from '../../../platform/problem/orders-copy';
 import { copyFor, problemOf } from '../../../platform/problem/problem-copy';
@@ -32,15 +42,18 @@ import { ParcelPhotoOpener } from './ParcelPhotoOpener';
 import {
   CorrectRecipientDialog,
   PayerCorrectionDialog,
+  SendToAddressDialog,
   ReverseArrivalDialog,
 } from './OrderActDialogs';
 import {
   amendPath,
   commercialText,
   componentText,
+  areaText,
   correctionPath,
   ORDER_STANDING_MAP,
   ordersPath,
+  termsChangePath,
   TO_MAKE_CRUMB,
   type OrderStanding,
 } from './orders-presentation';
@@ -68,6 +81,14 @@ function amendedCodeOf(state: unknown): string | undefined {
   return typeof code === 'string' && /^[A-Za-z0-9-]{1,40}$/.test(code) ? code : undefined;
 }
 
+/** The code of the order whose price was fixed while the change page was open, handed over in the history state: text of the shape of a code and nothing else. */
+function frozenCodeOf(state: unknown): string | undefined {
+  if (typeof state !== 'object' || state === null || !('frozenWhileEditing' in state))
+    return undefined;
+  const code = (state as { readonly frozenWhileEditing: unknown }).frozenWhileEditing;
+  return typeof code === 'string' && /^[A-Za-z0-9-]{1,40}$/.test(code) ? code : undefined;
+}
+
 /** The members an amendment changed, in the floor's words, each once: never their values, which hold a person's details. */
 function changedText(changed: readonly string[]): string {
   const words = [...new Set(changed.map((member) => R.changedMembers[member] ?? R.unknownMember))];
@@ -77,9 +98,13 @@ function changedText(changed: readonly string[]): string {
 }
 
 /** What happened to the order, oldest first: each change with who made it and why, and the reversal of its arrival. */
-function historyOf(order: OrderView): readonly TimelineEntry[] {
+function historyOf(
+  order: OrderView,
+  more: readonly OrderView['amendments'][number][] = [],
+  hidden = false,
+): readonly TimelineEntry[] {
   const entries: TimelineEntry[] = [
-    ...order.amendments.map((amendment) => ({
+    ...[...order.amendments, ...more].map((amendment) => ({
       key: amendment.id,
       // The correction of a confirmed order's recipient says which parts of it were corrected; an amendment before the price froze says which members of the order changed.
       title:
@@ -111,7 +136,70 @@ function historyOf(order: OrderView): readonly TimelineEntry[] {
         ]),
   ];
   const last = entries.at(-1);
-  return last === undefined ? entries : [...entries.slice(0, -1), { ...last, current: true }];
+  // While records are still not shown, the last one drawn is not the latest: nothing is marked as the present (Run H, item 6).
+  return last === undefined || hidden
+    ? entries
+    : [...entries.slice(0, -1), { ...last, current: true }];
+}
+
+/**
+ * The approved changes of where the order goes (`terms_in_force.adjustments`, then `listOrderTermsAdjustments`; Run K): newest first, each with what it did to the price, and the rest of them when the officer asks, a page at
+ * a time. The order opens with its current address and price at once; this list adds to it and never holds it back, and it has no limit of its own.
+ */
+function TermsAdjustments({
+  inForce,
+  older,
+}: {
+  readonly inForce: NonNullable<OrderView['terms_in_force']>;
+  readonly older: ReturnType<typeof useOlderTermsAdjustments>;
+}) {
+  const K = WORDS.terms.onOrder;
+  const readLater = older.data?.pages.flatMap((page) => page.items) ?? [];
+  const shown = [...inForce.adjustments].reverse().concat(readLater);
+  const hidden = inForce.changes - shown.length;
+  const nextLeft =
+    older.data === undefined ? inForce.adjustments_next_page_token !== null : older.hasNextPage;
+  const differenceOf = (deltaMinor: number): string =>
+    deltaMinor === 0
+      ? WORDS.terms.none
+      : deltaMinor > 0
+        ? WORDS.terms.more(formatMinor(deltaMinor, 'GHS'))
+        : WORDS.terms.less(formatMinor(-deltaMinor, 'GHS'));
+  return (
+    <section className="orders-adjustments" aria-label={K.changesTitle}>
+      <h2 className="orders-adjustments__title">{K.changesTitle}</h2>
+      <ul className="orders-told">
+        {shown.map((change) => (
+          <li key={change.id}>
+            {K.changeLine(
+              formatInstant(change.decided_at) ?? '',
+              K.adjustment(change.kind, differenceOf(change.price_delta_minor)),
+            )}
+          </li>
+        ))}
+      </ul>
+      {hidden > 0 && nextLeft ? (
+        <div className="orders-history-more">
+          <p className="orders-note">{K.more(hidden)}</p>
+          {older.isError ? (
+            <p className="orders-note" role="alert">
+              {K.moreFailed}
+            </p>
+          ) : null}
+          <Button
+            type="button"
+            variant="secondary"
+            loading={older.isFetching}
+            onClick={() => {
+              void older.fetchNextPage();
+            }}
+          >
+            {older.isError ? K.moreAgain : K.showMore}
+          </Button>
+        </div>
+      ) : null}
+    </section>
+  );
 }
 
 /** The price, told as what it is: a price calculated and kept until the order is confirmed, or the price fixed. The estimate of the booking is a third thing and is said to be elsewhere. */
@@ -123,6 +211,9 @@ function PriceBlock({
   readonly standing: OrderStanding;
 }) {
   const frozen = order.price_status === 'FROZEN';
+  // A parcel that was finally not received owes nothing (Run H, item 8): the page leads with that, and the price the order was calculated at is an **earlier estimate**, with nothing said of a price to be fixed or
+  // of who would have paid.
+  const notReceived = standing === 'PARCEL_NOT_RECEIVED';
   const total =
     order.locked_price ??
     (order.calculated_total_minor === null
@@ -130,27 +221,36 @@ function PriceBlock({
       : ({ amount_minor: order.calculated_total_minor, currency: 'GHS' } as const));
   return (
     <>
+      {notReceived ? (
+        <p className="orders-note orders-note--lead">{R.price.notReceivedLead}</p>
+      ) : null}
       {total === undefined ? (
-        <p>{R.price.none}</p>
+        notReceived ? null : (
+          <p>{R.price.none}</p>
+        )
       ) : (
         <DescriptionList
           items={[
             {
-              label: frozen ? R.price.frozen : R.price.earlyQuote,
+              label: notReceived
+                ? R.price.earlierEstimate
+                : frozen
+                  ? R.price.frozen
+                  : R.price.earlyQuote,
               value: <Cedis money={total} />,
             },
           ]}
         />
       )}
-      <p className="orders-note">
-        {frozen
-          ? R.price.frozenHelp
-          : standing === 'PARCEL_NOT_RECEIVED'
-            ? R.price.notReceivedHelp
+      {notReceived ? null : (
+        <p className="orders-note">
+          {frozen
+            ? R.price.frozenHelp
             : standing === 'PARCEL_MISSING'
               ? R.price.missingHelp
               : R.price.earlyHelp}
-      </p>
+        </p>
+      )}
       {order.components.length === 0 ? null : (
         <DescriptionList
           heading={WORDS.review.components}
@@ -160,7 +260,7 @@ function PriceBlock({
           }))}
         />
       )}
-      <p className="orders-note">{R.price.estimateNote}</p>
+      {notReceived ? null : <p className="orders-note">{R.price.estimateNote}</p>}
     </>
   );
 }
@@ -269,15 +369,27 @@ function RecordBody({
   const me = useSignedInSession();
   const navigate = useNavigate();
   const location = useLocation();
-  const [dialog, setDialog] = useState<'reverse' | 'correct' | 'recipient' | undefined>(undefined);
+  const [dialog, setDialog] = useState<'reverse' | 'correct' | 'recipient' | 'address' | undefined>(
+    undefined,
+  );
   // The page says the order changed only when a refusal said it (an act answered `stale`): every other time the officer is looking at what was just read.
   const [stale, setStale] = useState(false);
   // The change page hands the order over with the word that it was changed: said once, here, where the officer lands.
   const [notice, setNotice] = useState<ReactNode>(() => {
     const amended = amendedCodeOf(location.state);
-    return amended === undefined ? undefined : <p>{WORDS.form.doneAmend(amended)}</p>;
+    if (amended !== undefined) return <p>{WORDS.form.doneAmend(amended)}</p>;
+    const froze = frozenCodeOf(location.state);
+    return froze === undefined ? undefined : <p>{WORDS.form.frozenWhileEditing(froze)}</p>;
   });
   const box = useRef<HTMLDivElement>(null);
+  // The price this page last drew, to say once when a read shows it was fixed while the officer looked (Run H, item 8: from awaiting its parcel to fixed terms). Not said for a page that opens on a fixed price.
+  const drawnPrice = useRef(record.order.price_status);
+  const [confirmedMeanwhile, setConfirmedMeanwhile] = useState(false);
+  useEffect(() => {
+    const now = record.order.price_status;
+    if (drawnPrice.current === 'EARLY_QUOTE' && now === 'FROZEN') setConfirmedMeanwhile(true);
+    drawnPrice.current = now;
+  }, [record.order.price_status]);
   // Whether the vendor's missing parcels were written off is the vendor's to say (D-S7-4), and is read for the order of a parcel that is missing alone. A vendor that cannot be read leaves the order told as missing.
   const parcelMissing =
     record.order.intake_parcel_state === 'MISSING' &&
@@ -285,12 +397,19 @@ function RecordBody({
     record.order.pickup_intake_id !== null;
   const vendor = useIntakeRecord(record.order.pickup_intake_id ?? '', parcelMissing);
   const writtenOff = vendor.data !== undefined && vendorFactsOf(vendor.data).writtenOff;
+  // The history is a page of it with the order, and the rest when the officer asks (`useOrderHistory`): the order reads the same however long it is.
+  const more = useOrderHistory(record.order.id, record.order.amendments_next_page_token);
+  // The changes of where the order goes: the latest come with the order, the older ones when the officer asks, newest first, whatever their number.
+  const olderChanges = useOlderTermsAdjustments(
+    record.order.id,
+    record.order.terms_in_force?.adjustments_next_page_token ?? null,
+  );
   useEffect(() => {
     if (notice !== undefined) box.current?.focus();
   }, [notice]);
   useEffect(() => {
     // A reload or a return to this page later must not say it again: the word is taken off the history state once it has been read.
-    if (amendedCodeOf(location.state) !== undefined)
+    if (amendedCodeOf(location.state) !== undefined || frozenCodeOf(location.state) !== undefined)
       void navigate('.', { replace: true, state: null });
   }, [location.state, navigate]);
   if (me === undefined) return null;
@@ -306,9 +425,36 @@ function RecordBody({
   const mayCorrect = me.holds('pricing.correction.create') && frozen && !reversed;
   // A name or a phone written down wrongly is corrected after the price is fixed, with a reason (D-S7-1): by the officers who make and change orders, and decided by the server (an order paid for or sent out is refused).
   const mayCorrectRecipient = me.holds('hub.intake.itemize') && frozen && !reversed;
+  // An address that moves where the order goes or what it costs is asked for, and a senior officer decides (S1.39g): the officers who make orders ask, and the server says which kind it is.
+  const maySendToAddress =
+    me.holds('hub.intake.itemize') && frozen && !reversed && order.lane === 'DOORSTEP';
   // A taken-back order says so in its header: its payment line would say it a second time.
-  const commercial = reversed ? undefined : commercialText(order.commercial_state);
+  const commercial =
+    reversed || standing === 'PARCEL_NOT_RECEIVED'
+      ? undefined
+      : commercialText(order.commercial_state);
+  // Where the order goes now and what it costs now, when a change of address was approved (5.123.0): the address and the price it was made with stay in the history beside them.
+  const inForce = order.terms_in_force;
   const sideFacts = [
+    ...(inForce === null || inForce.changes === 0
+      ? []
+      : [
+          {
+            label: WORDS.terms.onOrder.goes,
+            value:
+              inForce.zone_name === null || inForce.service_area === null
+                ? (inForce.address ?? '')
+                : inForce.address === null
+                  ? `${inForce.zone_name}, ${areaText(inForce.service_area)}`
+                  : WORDS.terms.place(
+                      inForce.zone_name,
+                      areaText(inForce.service_area),
+                      inForce.address,
+                    ),
+          },
+          { label: WORDS.terms.onOrder.price, value: <Cedis money={inForce.price} /> },
+          { label: '', value: WORDS.terms.onOrder.changes(inForce.changes) },
+        ]),
     ...(commercial === undefined ? [] : [{ label: R.facts.payment, value: commercial }]),
     ...(order.pickup_intake_id === null
       ? []
@@ -333,8 +479,19 @@ function RecordBody({
     </Button>
   ) : undefined;
   const secondary: ReactNode =
-    mayReverse || mayCorrectRecipient || (mayAmend && mayCorrect) ? (
+    mayReverse || mayCorrectRecipient || maySendToAddress || (mayAmend && mayCorrect) ? (
       <>
+        {maySendToAddress ? (
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => {
+              setDialog('address');
+            }}
+          >
+            {WORDS.terms.acts.request}
+          </Button>
+        ) : null}
         {mayCorrectRecipient ? (
           <Button
             type="button"
@@ -363,7 +520,24 @@ function RecordBody({
     frozen && !reversed && !mayReverse && order.intake_parcel_id !== null
       ? R.notes.seniorReverses
       : undefined;
-  const history = historyOf(order);
+  const moreRecords = more.data?.pages.flatMap((page) => page.items) ?? [];
+  const hiddenCount = order.amendments_total - order.amendments.length - moreRecords.length;
+  const history = historyOf(order, moreRecords, hiddenCount > 0);
+  // How current the page is, and the way to read it again: the time moves only when a read **succeeds** (`dataUpdatedAt`), a failed one says so and keeps the page, and the press is the officer's own read, never held.
+  const updatedAt =
+    query.dataUpdatedAt > 0
+      ? formatInstant(new Date(query.dataUpdatedAt).toISOString())
+      : undefined;
+  const freshness: Freshness = {
+    // A read that failed again is told once, by the page's kept line (`ReadState`), with its own *Try again*: this line keeps to the time of the last read that succeeded and the way to read again.
+    state: query.isFetching ? 'refreshing' : 'idle',
+    ...(updatedAt === undefined ? {} : { updatedAt }),
+    // The time of a read that found the order as it was is when it was *checked*, not when the order changed (the review of 27 November 2026).
+    timeLabel: 'Last checked',
+    onRefresh: () => {
+      void query.refetch();
+    },
+  };
   // The parcel's photo is drawn where the order carries one and the officer may read it (a vendor counted without photos has none).
   const photoId = me.holds('hub.read')
     ? (order.intake_parcel_photo_evidence_id ?? undefined)
@@ -371,6 +545,14 @@ function RecordBody({
 
   return (
     <>
+      <div className="orders-freshness">
+        <FreshnessLine freshness={freshness} />
+        {confirmedMeanwhile ? (
+          <p className="orders-note" role="status">
+            {R.price.confirmedWhileLooking}
+          </p>
+        ) : null}
+      </div>
       <RecordPage
         breadcrumb={[
           TO_MAKE_CRUMB,
@@ -414,9 +596,11 @@ function RecordBody({
             <Panel title={R.sections.price} headingLevel={2} region>
               <PriceBlock order={order} standing={standing} />
             </Panel>
-            <Panel title={R.sections.payer} headingLevel={2} region>
-              <PayerBlock order={order} />
-            </Panel>
+            {standing === 'PARCEL_NOT_RECEIVED' ? null : (
+              <Panel title={R.sections.payer} headingLevel={2} region>
+                <PayerBlock order={order} />
+              </Panel>
+            )}
           </>
         }
         {...(sideFacts.length === 0 && photoId === undefined
@@ -441,6 +625,29 @@ function RecordBody({
           ? {}
           : { activity: { title: R.sections.history, entries: history } })}
       />
+      {inForce !== null && inForce.changes > 0 ? (
+        <TermsAdjustments inForce={inForce} older={olderChanges} />
+      ) : null}
+      {hiddenCount > 0 ? (
+        <div className="orders-history-more">
+          <p className="orders-note">{R.history.more(hiddenCount)}</p>
+          {more.isError ? (
+            <p className="orders-note" role="alert">
+              {R.history.moreFailed}
+            </p>
+          ) : null}
+          <Button
+            type="button"
+            variant="secondary"
+            loading={more.isFetching}
+            onClick={() => {
+              void more.fetchNextPage();
+            }}
+          >
+            {more.isError ? R.history.moreAgain : R.history.showMore}
+          </Button>
+        </div>
+      ) : null}
       {dialog === 'reverse' ? (
         <ReverseArrivalDialog
           order={order}
@@ -473,6 +680,33 @@ function RecordBody({
           onDone={(done) => {
             setDialog(undefined);
             setNotice(<p>{WORDS.recipient.done(done.code)}</p>);
+            void query.refetch();
+          }}
+          onReload={() => {
+            setDialog(undefined);
+            setStale(false);
+            return query.refetch();
+          }}
+          onStale={() => {
+            setStale(true);
+          }}
+        />
+      ) : null}
+      {dialog === 'address' ? (
+        <SendToAddressDialog
+          order={order}
+          version={etag}
+          onCancel={() => {
+            setDialog(undefined);
+          }}
+          onDone={(done) => {
+            setDialog(undefined);
+            setNotice(
+              <p>
+                {WORDS.terms.request.done[done.change.kind]}{' '}
+                <Link to={termsChangePath(done.change.id)}>{WORDS.terms.request.followUp}</Link>
+              </p>,
+            );
             void query.refetch();
           }}
           onReload={() => {

@@ -242,6 +242,8 @@ export const QUEUE_NEUTRAL_CALLS: readonly QueueNeutralCall[] = [
       ['POST', '/hub-intakes/{id}/close', 'closeHubIntake'],
       ['POST', '/orders/{id}/payer-correction', 'requestPayerCorrection'],
       ['POST', '/payer-corrections/{id}/decision', 'approvePayerCorrection'],
+      ['POST', '/orders/{id}/terms-change', 'requestOrderTermsChange'],
+      ['POST', '/order-terms-changes/{id}/decision', 'decideOrderTermsChange'],
     ],
   ),
   ...neutral('Acts on a rider’s device, which no queue counts.', [

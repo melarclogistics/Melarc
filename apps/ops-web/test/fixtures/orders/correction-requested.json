@@ -11,6 +11,7 @@
   "proposed": {
     "payer_intent": "SENDER_PAYS_FULL"
   },
+  "notices": [],
   "resulting_allocation": null,
   "resulting_commercial_state": null,
   "note": "The vendor will pay on the phone",

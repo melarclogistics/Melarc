@@ -1,6 +1,7 @@
 import { BrowserTransportError } from '@melarc/api-client/browser';
-import { QueryClient } from '@tanstack/react-query';
+import { QueryCache, QueryClient } from '@tanstack/react-query';
 
+import { problemOf } from '../problem/problem-copy';
 import { StaleSessionError } from '../session/session-boundary';
 import { holdOf } from './read-hold';
 
@@ -34,6 +35,15 @@ export function shouldRetryQuery(failureCount: number, error: unknown): boolean 
 }
 
 /**
+ * Whether an answer is the API's authoritative word that this person may not have the record (a refusal of authority) or that it is not there (`NOT_FOUND`). An outage, a fault and a `429` are not: they
+ * say nothing of the record, and a page that was read may be kept through them (`keepsPage`).
+ */
+export function isDenialOfRecord(error: unknown): boolean {
+  const { kind } = problemOf(error);
+  return kind === 'forbidden' || kind === 'not-found';
+}
+
+/**
  * The end of a session as far as the data on the page goes: what is cached is the previous person's, and what is
  * still on its way would answer into the next person's. The cache is emptied and the queries in flight are cancelled.
  *
@@ -61,6 +71,13 @@ export function endSession(client: QueryClient): void {
  */
 export function createQueryClient(): QueryClient {
   const client: QueryClient = new QueryClient({
+    // **A read that was refused or found missing keeps nothing of what it held** (Run H, item 1): left in the cache, the data would come back at the next failure that is merely an outage, and the page would draw
+    // a record, its counters and its photos that the person may no longer have. Only a fresh success puts data back, for the same key (identity and scope are in it), and a session's end empties the cache.
+    queryCache: new QueryCache({
+      onError: (error, query) => {
+        if (isDenialOfRecord(error)) query.setState({ data: undefined, dataUpdatedAt: 0 });
+      },
+    }),
     defaultOptions: {
       queries: {
         retry: shouldRetryQuery,

@@ -27,6 +27,7 @@ import { ORDERS_WORDS as WORDS } from '../../../platform/problem/orders-copy';
 import { formatInstant } from '../../../platform/time/format-time';
 import { ActDialog } from '../manifests/ManifestActDialogs';
 import { Cedis } from './Cedis';
+import { NoticeLines } from './NoticeLines';
 import { CORRECTION_STATE_MAP, GATE_WORDS, orderPath } from './orders-presentation';
 import './orders-pages.css';
 
@@ -106,6 +107,22 @@ export function CorrectionDetail({
   );
 }
 
+/**
+ * Who is told (Run K): a decision that moves what the recipient pays tells the recipient, in the transaction of the approval. Before it, the page says so from the amounts the server gave; after it, it says what became of the
+ * notice, line by line. A correction that leaves the recipient's portion as it was, and a rejection, tell nobody.
+ */
+function NoticesTold({ correction }: { readonly correction: CorrectionView }) {
+  const moves =
+    correction.proposed_allocation !== null &&
+    (correction.proposed_allocation.recipient_minor !==
+      correction.previous_allocation.recipient_minor ||
+      correction.proposed_allocation.sender_minor !== correction.previous_allocation.sender_minor);
+  if (correction.state === 'REJECTED') return <>{K.noNotice}</>;
+  if (correction.state === 'REQUESTED') return <>{moves ? K.noticeWill : K.noNotice}</>;
+  if (correction.notices.length === 0) return <>{moves ? K.noticeNone : K.noNotice}</>;
+  return <NoticeLines notices={correction.notices} />;
+}
+
 function Body({
   record,
   mayDecide,
@@ -150,6 +167,7 @@ function Body({
                   value: GATE_WORDS[correction.proposed_commercial_state],
                 },
               ]),
+          { label: K.facts.notice, value: <NoticesTold correction={correction} /> },
           {
             label: K.facts.requestedBy,
             value: correction.requested_by_name ?? K.state.REQUESTED,

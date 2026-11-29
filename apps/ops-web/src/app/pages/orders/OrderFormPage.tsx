@@ -1,7 +1,16 @@
-import { useEffect, useRef, useState, type ReactNode, type SubmitEvent } from 'react';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type SubmitEvent,
+} from 'react';
 import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 
 import { Alert } from '../../../components/ui/alert/Alert';
+import { Button } from '../../../components/ui/button/Button';
 import { ButtonLink } from '../../../components/ui/button/ButtonLink';
 import { OperationalCode } from '../../../components/ui/code/OperationalCode';
 import { useUploadGate } from '../../../components/ui/evidence-upload/UploadGate';
@@ -171,6 +180,23 @@ function Saved({
       {early ? (
         <>
           <p className="orders-note">{F.earlySaved}</p>
+          {nextEarly.status === 'error' ? (
+            <>
+              <p className="orders-note">{F.nextUnknown.message}</p>
+              <p>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  loading={nextEarly.isFetching}
+                  onClick={() => {
+                    void nextEarly.refetch();
+                  }}
+                >
+                  {F.nextUnknown.retry}
+                </Button>
+              </p>
+            </>
+          ) : null}
           {nextEarly.status === 'success' && nextEarly.data.kind === 'none' ? (
             <p className="orders-note">{F.earlyNone}</p>
           ) : null}
@@ -219,6 +245,10 @@ function Saved({
   );
 }
 
+/** When the vendor was last read successfully, for the form below it: a read of the page's own (its *Try again*) that mends a failed reread is still a read (Run H, item 2). */
+/** 0 while a read is on its way or the last one failed; the time of the read once it settled well. */
+const ReadAtContext = createContext(0);
+
 function OrderForm({
   facts,
   vendorName,
@@ -227,7 +257,10 @@ function OrderForm({
   reload,
   mark,
   onMarkChanged,
+  rowUnknown,
 }: {
+  /** Whether this parcel already has an order could not be found out (the lookup failed): the save waits for a lookup that succeeds, and the entries are kept (Run H, item 3). Absent when it is known. */
+  readonly rowUnknown?: { readonly retry: () => void; readonly retrying: boolean };
   readonly facts: VendorFacts;
   readonly vendorName: string | undefined;
   readonly parcel: ParcelFacts | undefined;
@@ -250,6 +283,7 @@ function OrderForm({
   const version = useRef(facts.etag);
   // The version a save takes is the latest read of the vendor, whoever read it: the flow's own re-read (below) or the one the page's line asks for when a read failed and the page was kept (`ReadState`), which
   // the flow does not know of. A form that went on with the version it was opened at would be refused as stale for a read it had.
+  const readAt = useContext(ReadAtContext);
   useEffect(() => {
     version.current = facts.etag;
   }, [facts.etag]);
@@ -273,7 +307,9 @@ function OrderForm({
       version: () => version.current,
       reload: async () => {
         const read = await reload();
-        if (read !== undefined) version.current = vendorFactsOf(read).etag;
+        // A read that failed has no new version: the one of the read before is not taken for it, and the flow offers no save until a read succeeds (Run H, item 2).
+        if (read === undefined) throw new Error('The vendor could not be read again');
+        version.current = vendorFactsOf(read).etag;
       },
       onSaved: setSaved,
       // The price is asked for once what is entered is complete (a photo that is on its way is not): the same completeness the save would be judged by.
@@ -283,6 +319,12 @@ function OrderForm({
     },
     values,
   );
+  // A read of the page's own that mended a failed reread is a read: the save is offered again, on the version it gave.
+  useEffect(() => {
+    // 0 is a read that is on its way or that failed: only a read that settled well mends a failed reread (and a clock that does not move cannot hide it, since a read on its way is 0 in between).
+    if (readAt !== 0) flow.readSucceeded();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once for each read that arrives
+  }, [readAt]);
   const { command } = flow;
   const fromServer = refusedFields(
     command.phase === 'refused' ? command.problem : flow.checkProblem,
@@ -331,7 +373,7 @@ function OrderForm({
 
   function send(event: SubmitEvent<HTMLFormElement>): void {
     event.preventDefault();
-    if (command.locked) return;
+    if (command.locked || rowUnknown !== undefined) return;
     // The price is of what is entered: the one save sends the token of the price on the screen.
     if (flow.pressable) {
       flow.save();
@@ -352,9 +394,29 @@ function OrderForm({
       busy={command.phase === 'sending'}
       dirty={values !== initial}
       onSubmit={send}
-      alerts={<FlowAlerts flow={flow} tiedToAField={tiedToAField} />}
+      alerts={
+        <>
+          {rowUnknown === undefined ? null : (
+            <Alert variant="danger" announce>
+              <p>{F.rowUnknown.message}</p>
+              <p>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  loading={rowUnknown.retrying}
+                  onClick={rowUnknown.retry}
+                >
+                  {F.rowUnknown.retry}
+                </Button>
+              </p>
+            </Alert>
+          )}
+          <FlowAlerts flow={flow} tiedToAField={tiedToAField} />
+        </>
+      }
       actions={
         <FlowActions
+          held={rowUnknown !== undefined}
           flow={flow}
           gate={gate}
           cancelTo={ordersPath(facts.id)}
@@ -536,6 +598,8 @@ function ParcelEntry({
 }) {
   const row = useParcelRow(facts.id, parcel);
   if (row.status === 'pending') return <Skeleton lines={4} />;
+  // A lookup that failed is not an absence: the form is drawn, the entries are kept, and the one thing that waits is the save, until the lookup succeeds (the server refuses a second order for a parcel all the same).
+  const unknown = row.status === 'error' && row.data === undefined;
   const item = row.data ?? null;
   if (item?.order != null) return <ParcelHasOrder facts={facts} item={item} />;
   return (
@@ -550,6 +614,16 @@ function ParcelEntry({
       onMarkChanged={() => {
         void row.refetch();
       }}
+      {...(unknown
+        ? {
+            rowUnknown: {
+              retrying: row.isFetching,
+              retry: () => {
+                void row.refetch();
+              },
+            },
+          }
+        : {})}
     />
   );
 }
@@ -645,7 +719,18 @@ export function OrderFormPage() {
       breadcrumb={() => [TO_MAKE_CRUMB]}
     >
       {(record, query) => (
-        <Entry record={record} reload={async () => (await query.refetch()).data} />
+        <ReadAtContext.Provider
+          value={query.isFetching || query.isRefetchError ? 0 : query.dataUpdatedAt}
+        >
+          <Entry
+            record={record}
+            reload={async () => {
+              const read = await query.refetch();
+              // The record of a read that failed is the earlier one, kept: it is no answer to the question, and says so by being nothing.
+              return read.isError ? undefined : read.data;
+            }}
+          />
+        </ReadAtContext.Provider>
       )}
     </WithRecord>
   );

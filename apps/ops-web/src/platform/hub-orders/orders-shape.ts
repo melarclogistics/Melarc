@@ -67,6 +67,40 @@ export const COMMERCIAL_STATES = [
 ] as const;
 export const CORRECTION_STATES = ['REQUESTED', 'APPROVED', 'REJECTED'] as const;
 
+/**
+ * The place an order is delivered to as the order holds it: the text, and the place it may carry (a map link, a latitude and a longitude). The pin is the order's own and is kept by a change that does not move the address
+ * (Run H, item 2); it is never shown as text.
+ */
+export interface OrderLocationView extends LocationView {
+  readonly map_link?: string;
+  readonly latitude?: number;
+  readonly longitude?: number;
+}
+
+/** A location with its pin: a member that is there and is not what it should be is no location of the API's, and a pin that is not there is no pin. */
+export function parseOrderLocation(body: unknown): OrderLocationView | undefined {
+  const location = parseLocation(body);
+  if (location === undefined || !isRecord(body)) return location;
+  const { map_link: link, latitude, longitude } = body;
+  if (link !== undefined && (typeof link !== 'string' || link === '' || link.length > 2048))
+    return undefined;
+  const coordinate = (value: unknown, bound: number): number | null | undefined =>
+    value === undefined
+      ? null
+      : typeof value === 'number' && Math.abs(value) <= bound
+        ? value
+        : undefined;
+  const lat = coordinate(latitude, 90);
+  const lng = coordinate(longitude, 180);
+  if (lat === undefined || lng === undefined) return undefined;
+  return {
+    ...location,
+    ...(link === undefined ? {} : { map_link: link }),
+    ...(lat === null ? {} : { latitude: lat }),
+    ...(lng === null ? {} : { longitude: lng }),
+  };
+}
+
 /** What a record of the order's history is of (`Order.amendments[].kind`): an amendment before the price froze, or the correction of the recipient of a confirmed order (Run F, D-S7-1). */
 export const AMENDMENT_KINDS = ['AMENDMENT', 'RECIPIENT_CORRECTION'] as const;
 export type AmendmentKind = (typeof AMENDMENT_KINDS)[number];
@@ -98,7 +132,8 @@ const MAX_NOTE = 1000;
 const MAX_COMPONENTS = 32;
 const MAX_CANDIDATES = 64;
 const MAX_OUTSTANDING = 100;
-const MAX_HISTORY = 500;
+/** The most records of a history the API gives in one answer (its page size): a page with more is not the API's. The history of an order is paged, so its length never reaches this (Run H, item 6). */
+const MAX_HISTORY_PAGE = 100;
 const SHA256 = /^[0-9a-f]{64}$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -690,7 +725,7 @@ export interface OrderView {
   readonly recipient: {
     readonly name: string;
     readonly phone: string;
-    readonly location: LocationView;
+    readonly location: OrderLocationView;
   } | null;
   readonly declared_value_minor: number | null;
   readonly is_serialized_goods: boolean;
@@ -700,9 +735,134 @@ export interface OrderView {
   readonly payer_override: PayerChoiceView | null;
   readonly high_value_evidence_ids: readonly string[];
   readonly carrier_waybill_evidence_id: string | null;
+  /** The first page of the order's history, oldest first (Run H, item 6): the rest is `listOrderAmendments`. */
   readonly amendments: readonly AmendmentView[];
+  /** How many records the history has in all, and the position of the rest (`null` when `amendments` holds every record). */
+  readonly amendments_total: number;
+  readonly amendments_next_page_token: string | null;
   readonly reversal: ReversalNoteView | null;
   readonly payer_allocation: AllocationView | null;
+  /** Where the order goes now and what it costs now (5.123.0): the frozen price and the address it was made with are the history beside it. Null before the freeze. */
+  readonly terms_in_force: TermsInForceView | null;
+}
+
+/** The terms in force of a frozen order, as the one calculation of the server gives them; the address is the staff's alone. */
+export interface TermsInForceView {
+  /** Null for a destination outside every service area (a station drop, a third-party delivery). */
+  readonly zone_name: string | null;
+  readonly service_area: string | null;
+  readonly address: string | null;
+  readonly landmark: string | null;
+  readonly price: MoneyView;
+  readonly changes: number;
+  /** The latest approved changes, oldest first (at most twenty-five: the rest is `listOrderTermsAdjustments`). */
+  readonly adjustments: readonly TermsAdjustmentView[];
+  /** Where the changes older than `adjustments` continue; null when `adjustments` holds them all. */
+  readonly adjustments_next_page_token: string | null;
+}
+
+/** One approved change of where an order goes, with the debit or credit it added beside the fixed price (`OrderTermsAdjustment`, 5.124.0). */
+export interface TermsAdjustmentView {
+  readonly id: string;
+  readonly kind: 'ROUTE_ONLY' | 'REPRICE';
+  readonly sequence: number;
+  readonly price_delta_minor: number;
+  readonly decided_at: string;
+}
+
+function parseTermsAdjustment(entry: unknown): TermsAdjustmentView | undefined {
+  if (!isRecord(entry)) return undefined;
+  const id = uuidOf(entry.id);
+  const sequence = whole(entry.sequence, Number.MAX_SAFE_INTEGER);
+  const delta = parseSignedMoney(entry.price_delta);
+  const decidedAt = instantOf(entry.decided_at);
+  if (
+    id === undefined ||
+    sequence === undefined ||
+    delta === undefined ||
+    decidedAt === undefined ||
+    !isOneOf(TERMS_KINDS, entry.kind)
+  ) {
+    return undefined;
+  }
+  return { id, kind: entry.kind, sequence, price_delta_minor: delta, decided_at: decidedAt };
+}
+
+/** A page of the approved changes of an order, newest first (`listOrderTermsAdjustments`), and the position of the next page. */
+export interface TermsAdjustmentPageView {
+  readonly items: readonly TermsAdjustmentView[];
+  readonly next_page_token: string | null;
+}
+
+export function parseTermsAdjustmentPage(body: unknown): TermsAdjustmentPageView | undefined {
+  if (!isRecord(body) || !Array.isArray(body.items) || body.items.length > MAX_HISTORY_PAGE) {
+    return undefined;
+  }
+  const token = body.next_page_token;
+  if (token !== null && !(typeof token === 'string' && token !== '' && token.length <= 2048)) {
+    return undefined;
+  }
+  const items: TermsAdjustmentView[] = [];
+  for (const entry of body.items as unknown[]) {
+    const item = parseTermsAdjustment(entry);
+    if (item === undefined) return undefined;
+    items.push(item);
+  }
+  return { items, next_page_token: token };
+}
+
+export function parseTermsInForce(body: unknown): TermsInForceView | undefined {
+  if (!isRecord(body) || !isRecord(body.destination_zone_snapshot)) return undefined;
+  const zone = body.destination_zone_snapshot;
+  // A station drop and a third-party delivery go outside every service area and name no zone (the contract's `OUTSIDE_SERVICE_AREA`): the order is still read, with no zone to say.
+  const outside = zone.scope === 'OUTSIDE_SERVICE_AREA';
+  const name = outside ? null : lineOf(zone.zone_name);
+  const area = outside ? null : lineOf(zone.service_area);
+  const location = body.location === undefined ? undefined : body.location;
+  const address = isRecord(location) ? noteOf(location.address) : undefined;
+  const landmark = isRecord(location) ? optional(location.landmark, lineOf) : null;
+  const price = parseMoney(body.price);
+  // The contract sets no maximum of changes: the history of an order is read in whatever length the server holds it.
+  const changes = whole(body.changes, Number.MAX_SAFE_INTEGER);
+  if (
+    (!outside && zone.scope !== 'SERVICE_AREA') ||
+    name === undefined ||
+    area === undefined ||
+    (location !== undefined && (address === undefined || landmark === undefined)) ||
+    price === undefined ||
+    changes === undefined ||
+    !Array.isArray(body.adjustments)
+  ) {
+    return undefined;
+  }
+  // The window is the latest changes, at most twenty-five, and `changes` counts them all: the window never holds more than the order has.
+  const adjustments: TermsAdjustmentView[] = [];
+  for (const entry of body.adjustments as unknown[]) {
+    const item = parseTermsAdjustment(entry);
+    if (item === undefined) return undefined;
+    adjustments.push(item);
+  }
+  if (adjustments.length > changes || adjustments.length > 25) return undefined;
+  const nextToken = body.adjustments_next_page_token;
+  if (
+    nextToken !== null &&
+    !(typeof nextToken === 'string' && nextToken !== '' && nextToken.length <= 2048)
+  ) {
+    return undefined;
+  }
+  // A token is given exactly when changes are left out of the window.
+  if ((nextToken === null) !== (adjustments.length === changes)) return undefined;
+
+  return {
+    zone_name: name,
+    service_area: area,
+    address: address ?? null,
+    landmark: landmark ?? null,
+    price,
+    changes,
+    adjustments,
+    adjustments_next_page_token: nextToken,
+  };
 }
 
 export function parseAllocation(body: unknown): AllocationView | undefined {
@@ -831,10 +991,12 @@ export function parseOrder(body: unknown): OrderView | undefined {
     body.high_value_evidence_ids === undefined ? [] : uuidListOf(body.high_value_evidence_ids);
   const waybill = optional(body.carrier_waybill_evidence_id, uuidOf);
   const allocation = optional(body.payer_allocation, parseAllocation);
+  const terms = optional(body.terms_in_force, parseTermsInForce);
   const mode = optional(body.commercial_mode, (value) =>
     isOneOf(COMMERCIAL_MODES, value) ? value : undefined,
   );
   if (
+    terms === undefined ||
     id === undefined ||
     code === undefined ||
     intake === undefined ||
@@ -872,7 +1034,7 @@ export function parseOrder(body: unknown): OrderView | undefined {
     if (!isRecord(body.recipient)) return undefined;
     const name = lineOf(body.recipient.name);
     const phone = lineOf(body.recipient.phone);
-    const location = parseLocation(body.recipient.location);
+    const location = parseOrderLocation(body.recipient.location);
     if (name === undefined || phone === undefined || location === undefined) return undefined;
     recipient = { name, phone, location };
   }
@@ -889,7 +1051,9 @@ export function parseOrder(body: unknown): OrderView | undefined {
 
   const amendments: AmendmentView[] = [];
   if (body.amendments !== undefined) {
-    if (!Array.isArray(body.amendments) || body.amendments.length > MAX_HISTORY) return undefined;
+    if (!Array.isArray(body.amendments) || body.amendments.length > MAX_HISTORY_PAGE) {
+      return undefined;
+    }
     for (const entry of body.amendments as unknown[]) {
       const amendment = parseAmendment(entry);
       if (amendment === undefined) return undefined;
@@ -898,6 +1062,21 @@ export function parseOrder(body: unknown): OrderView | undefined {
   }
   const reversal = optional(body.reversal, parseReversalNote);
   if (reversal === undefined) return undefined;
+  // An answer of an earlier version has neither member: its history is whole (the total is what it holds, and there is no more).
+  const total = body.amendments_total === undefined ? amendments.length : body.amendments_total;
+  const nextToken =
+    body.amendments_next_page_token === undefined ? null : body.amendments_next_page_token;
+  if (
+    typeof total !== 'number' ||
+    !Number.isSafeInteger(total) ||
+    total < amendments.length ||
+    (nextToken !== null &&
+      (typeof nextToken !== 'string' || nextToken === '' || nextToken.length > 2048)) ||
+    // A token says there is more, and the count says the same.
+    (nextToken === null) !== (total === amendments.length)
+  ) {
+    return undefined;
+  }
 
   return {
     id,
@@ -935,9 +1114,35 @@ export function parseOrder(body: unknown): OrderView | undefined {
     high_value_evidence_ids: evidence,
     carrier_waybill_evidence_id: waybill,
     amendments,
+    amendments_total: total,
+    amendments_next_page_token: nextToken,
     reversal,
     payer_allocation: allocation,
+    terms_in_force: terms,
   };
+}
+
+/** A page of an order's history (`listOrderAmendments`): the records, oldest first, and the position of the next page. */
+export interface AmendmentPageView {
+  readonly items: readonly AmendmentView[];
+  readonly next_page_token: string | null;
+}
+
+export function parseAmendmentPage(body: unknown): AmendmentPageView | undefined {
+  if (!isRecord(body) || !Array.isArray(body.items) || body.items.length > MAX_HISTORY_PAGE) {
+    return undefined;
+  }
+  const token = body.next_page_token;
+  if (token !== null && !(typeof token === 'string' && token !== '' && token.length <= 2048)) {
+    return undefined;
+  }
+  const items: AmendmentView[] = [];
+  for (const entry of body.items as unknown[]) {
+    const amendment = parseAmendment(entry);
+    if (amendment === undefined) return undefined;
+    items.push(amendment);
+  }
+  return { items, next_page_token: token };
 }
 
 /** What a reversal of an arrival did (`reverseOrderArrival`): the order is `REVERSED`, the parcel is missing or taken back, and the count is what the parcels now say. */
@@ -1224,6 +1429,8 @@ export interface SummaryOrderView {
   readonly size_class: SizeClass | null;
   /** Present only where the reader's own pricing grant reaches the hub (OB-S1-155): absent is not zero. */
   readonly locked_price: MoneyView | null;
+  /** What the order costs now: the locked price and the approved debits and credits of changes of address (5.123.0). Present exactly where `locked_price` is. The amount owed is this one; the locked price is the first. */
+  readonly price_in_force: MoneyView | null;
   /** Who pays what of the price (D-S7-10): present where the price is, absent where it is not. */
   readonly payer_allocation: AllocationView | null;
   readonly commercial_state: string;
@@ -1255,6 +1462,7 @@ export function parseSummary(body: unknown): SummaryView | undefined {
       isOneOf(SIZE_CLASSES, value) ? value : undefined,
     );
     const price = optional(entry.locked_price, parseMoney);
+    const inForce = optional(entry.price_in_force, parseMoney);
     const allocation = optional(entry.payer_allocation, parseAllocation);
     const state = lineOf(entry.commercial_state);
     if (
@@ -1264,6 +1472,7 @@ export function parseSummary(body: unknown): SummaryView | undefined {
       area === undefined ||
       size === undefined ||
       price === undefined ||
+      inForce === undefined ||
       allocation === undefined ||
       state === undefined ||
       seen.has(id.toLowerCase())
@@ -1278,6 +1487,8 @@ export function parseSummary(body: unknown): SummaryView | undefined {
       service_area: area,
       size_class: size,
       locked_price: price,
+      // An answer that predates the field (or a price not shown) has no price in force: the locked price is then what is owed.
+      price_in_force: inForce ?? price,
       payer_allocation: allocation,
       commercial_state: state,
     });
@@ -1308,6 +1519,8 @@ export interface CorrectionView {
   readonly total: MoneyView | null;
   readonly resulting_allocation: AllocationView | null;
   readonly resulting_commercial_state: string | null;
+  /** What became of the notice an approval wrote to the recipient whose portion it moved, read beside the correction (5.124.0). */
+  readonly notices: readonly TermsNoticeView[];
   readonly note: string | null;
   readonly created_at: string | null;
   readonly decided_at: string | null;
@@ -1332,11 +1545,13 @@ export function parseCorrection(body: unknown): CorrectionView | undefined {
   const total = optional(body.total, parseMoney);
   const resulting = optional(body.resulting_allocation, parseAllocation);
   const resultingState = optional(body.resulting_commercial_state, lineOf);
+  const notices = parseNotices(body.notices);
   const note = optional(body.note, noteOf);
   const createdAt = optional(body.created_at, instantOf);
   const decidedAt = optional(body.decided_at, instantOf);
   if (
     id === undefined ||
+    notices === undefined ||
     orderId === undefined ||
     orderCode === undefined ||
     requestedBy === undefined ||
@@ -1378,6 +1593,7 @@ export function parseCorrection(body: unknown): CorrectionView | undefined {
     total,
     resulting_allocation: resulting,
     resulting_commercial_state: resultingState,
+    notices,
     note,
     created_at: createdAt,
     decided_at: decidedAt,
@@ -1451,3 +1667,230 @@ export function parseZoneList(value: unknown): readonly ZoneCandidateView[] | un
 
 /** Contract types the guards above are held to by `test/hub-orders-contract.test.ts`. */
 export type ContractSchemas = components['schemas'];
+
+// ---- A change of where a confirmed order goes (S1.39g, contract 5.123.0) ---------------------------------------------------------------------------
+
+export const TERMS_KINDS = ['ROUTE_ONLY', 'REPRICE'] as const;
+export const TERMS_VIEWS = ['REQUESTED', 'APPROVED', 'REJECTED', 'all'] as const;
+export type TermsKind = (typeof TERMS_KINDS)[number];
+export type TermsFilter = (typeof TERMS_VIEWS)[number];
+
+/** A route, its address, its price and how the price is shared, in actual amounts as the server gave them: the portal works out none of it. */
+export interface TermsSideView {
+  readonly zone_name: string;
+  readonly service_area: string;
+  readonly address: string;
+  readonly landmark: string | null;
+  readonly price: MoneyView;
+  readonly payer_allocation: AllocationView;
+  readonly commercial_state: GateState;
+}
+
+/** Who an approval's notice was for, and what became of it (the contract's `OrderTermsNotice`, 5.124.0): never a number, a text or a code. */
+export const NOTICE_AUDIENCES = ['SENDER', 'RECIPIENT'] as const;
+export const NOTICE_OUTCOMES = ['WAITING', 'SENT', 'DELIVERED', 'HELD', 'FAILED'] as const;
+export const NOTICE_HELD_REASONS = [
+  'KILL_SWITCH',
+  'NUMBER_LIMIT',
+  'DAY_LIMIT',
+  'WINDOW_LIMIT',
+  'DESTINATION_NOT_ALLOWED',
+  'DESTINATION_REFUSED',
+  'NO_DESTINATION',
+  'OVERTAKEN',
+  'WORDING_NOT_APPROVED',
+] as const;
+export interface TermsNoticeView {
+  readonly audience: (typeof NOTICE_AUDIENCES)[number];
+  readonly channel: 'SMS' | 'FEED' | null;
+  readonly outcome: (typeof NOTICE_OUTCOMES)[number];
+  readonly held_reason: (typeof NOTICE_HELD_REASONS)[number] | null;
+}
+
+/** At most one notice for each party over each channel, and a few of them: a longer list is not what the API sends. */
+const MAX_NOTICES = 8;
+
+function parseNotices(body: unknown): readonly TermsNoticeView[] | undefined {
+  if (!Array.isArray(body) || body.length > MAX_NOTICES) return undefined;
+  const notices: TermsNoticeView[] = [];
+  for (const entry of body as unknown[]) {
+    if (!isRecord(entry)) return undefined;
+    const { audience, channel, outcome, held_reason: reason } = entry;
+    if (
+      !isOneOf(NOTICE_AUDIENCES, audience) ||
+      !isOneOf(NOTICE_OUTCOMES, outcome) ||
+      (channel !== null && channel !== 'SMS' && channel !== 'FEED') ||
+      (reason !== null && !isOneOf(NOTICE_HELD_REASONS, reason))
+    ) {
+      return undefined;
+    }
+    // A reason is told for a held notice and for nothing else: the answer says one thing.
+    if ((outcome === 'HELD') !== (reason !== null)) return undefined;
+    notices.push({ audience, channel, outcome, held_reason: reason });
+  }
+  return notices;
+}
+
+export interface TermsChangeView {
+  readonly id: string;
+  readonly order_id: string;
+  readonly order_code: string;
+  readonly kind: TermsKind;
+  readonly state: CorrectionState;
+  readonly requested_by: string;
+  readonly requested_by_name: string | null;
+  readonly approved_by: string | null;
+  readonly approved_by_name: string | null;
+  readonly previous: TermsSideView;
+  readonly proposed: TermsSideView;
+  /** The debit (positive) or the credit (negative) of the proposal against the price in force, in pesewas, signed as the server said it. */
+  readonly price_delta_minor: number;
+  /** What a checker names to approve: the digest of the terms that were read. */
+  readonly reviewed_terms: string;
+  readonly notice_required: boolean;
+  /** What became of the notices an approval wrote, read beside the change (5.124.0). */
+  readonly notices: readonly TermsNoticeView[];
+  readonly resulting_allocation: AllocationView | null;
+  readonly resulting_commercial_state: string | null;
+  readonly note: string;
+  readonly decision_note: string | null;
+  readonly created_at: string;
+  readonly decided_at: string | null;
+}
+
+/** The pesewas of a debit or a credit: a whole number, either sign, and bounded. */
+function signedPesewas(value: unknown): number | undefined {
+  return typeof value === 'number' &&
+    Number.isSafeInteger(value) &&
+    Math.abs(value) <= 2_000_000_000
+    ? value
+    : undefined;
+}
+
+function parseTermsSide(body: unknown): TermsSideView | undefined {
+  if (!isRecord(body) || !isRecord(body.destination_zone_snapshot)) return undefined;
+  const zone = body.destination_zone_snapshot;
+  const name = lineOf(zone.zone_name);
+  const area = lineOf(zone.service_area);
+  if (zone.scope !== 'SERVICE_AREA' || name === undefined || area === undefined) return undefined;
+  if (!isRecord(body.location)) return undefined;
+  const address = noteOf(body.location.address);
+  const landmark = optional(body.location.landmark, lineOf);
+  const price = parseMoney(body.price);
+  const allocation = parseAllocation(body.payer_allocation);
+  if (
+    address === undefined ||
+    landmark === undefined ||
+    price === undefined ||
+    allocation === undefined ||
+    !isOneOf(GATE_STATES, body.commercial_state)
+  ) {
+    return undefined;
+  }
+  return {
+    zone_name: name,
+    service_area: area,
+    address,
+    landmark,
+    price,
+    payer_allocation: allocation,
+    commercial_state: body.commercial_state,
+  };
+}
+
+export function parseTermsChange(body: unknown): TermsChangeView | undefined {
+  if (!isRecord(body)) return undefined;
+  const id = uuidOf(body.id);
+  const orderId = uuidOf(body.order_id);
+  const orderCode = codeOf(body.order_code);
+  const requestedBy = uuidOf(body.requested_by);
+  const requestedByName = optional(body.requested_by_name, lineOf);
+  const approvedBy = optional(body.approved_by, uuidOf);
+  const approvedByName = optional(body.approved_by_name, lineOf);
+  const previous = parseTermsSide(body.previous);
+  const proposed = parseTermsSide(body.proposed);
+  const delta = isRecord(body.proposed) ? parseSignedMoney(body.proposed.price_delta) : undefined;
+  const reviewed = tokenOf(body.reviewed_terms);
+  const notices = parseNotices(body.notices);
+  const resulting = optional(body.resulting_allocation, parseAllocation);
+  const resultingState = optional(body.resulting_commercial_state, lineOf);
+  const note = noteOf(body.note);
+  const decisionNote = optional(body.decision_note, noteOf);
+  const createdAt = instantOf(body.created_at);
+  const decidedAt = optional(body.decided_at, instantOf);
+  if (
+    id === undefined ||
+    notices === undefined ||
+    orderId === undefined ||
+    orderCode === undefined ||
+    requestedBy === undefined ||
+    requestedByName === undefined ||
+    approvedBy === undefined ||
+    approvedByName === undefined ||
+    previous === undefined ||
+    proposed === undefined ||
+    delta === undefined ||
+    reviewed === undefined ||
+    typeof body.notice_required !== 'boolean' ||
+    resulting === undefined ||
+    resultingState === undefined ||
+    note === undefined ||
+    decisionNote === undefined ||
+    createdAt === undefined ||
+    decidedAt === undefined ||
+    !isOneOf(TERMS_KINDS, body.kind) ||
+    !isOneOf(CORRECTION_STATES, body.state)
+  ) {
+    return undefined;
+  }
+  // A route that keeps the price moves no money, and the notice is for a price that moves: the answer says one thing.
+  if (body.kind === 'ROUTE_ONLY' && delta !== 0) return undefined;
+  if (body.notice_required !== (delta !== 0)) return undefined;
+  if (body.state === 'REQUESTED' && (decidedAt !== null || resulting !== null)) return undefined;
+  if (body.state === 'APPROVED' && resulting === null) return undefined;
+  return {
+    id,
+    order_id: orderId,
+    order_code: orderCode,
+    kind: body.kind,
+    state: body.state,
+    requested_by: requestedBy,
+    requested_by_name: requestedByName,
+    approved_by: approvedBy,
+    approved_by_name: approvedByName,
+    previous,
+    proposed,
+    price_delta_minor: delta,
+    reviewed_terms: reviewed,
+    notice_required: body.notice_required,
+    notices,
+    resulting_allocation: resulting,
+    resulting_commercial_state: resultingState,
+    note,
+    decision_note: decisionNote,
+    created_at: createdAt,
+    decided_at: decidedAt,
+  };
+}
+
+function parseSignedMoney(body: unknown): number | undefined {
+  if (!isRecord(body) || body.currency !== 'GHS') return undefined;
+  return signedPesewas(body.amount_minor);
+}
+
+export function parseTermsChangePage(body: unknown): WorkListPageView<TermsChangeView> | undefined {
+  if (!isRecord(body) || !Array.isArray(body.items) || body.items.length > MAX_PAGE_ITEMS) {
+    return undefined;
+  }
+  const next = nextTokenOf(body.next_page_token);
+  if (next === undefined) return undefined;
+  const items: TermsChangeView[] = [];
+  const seen = new Set<string>();
+  for (const entry of body.items as unknown[]) {
+    const item = parseTermsChange(entry);
+    if (item === undefined || seen.has(item.id.toLowerCase())) return undefined;
+    seen.add(item.id.toLowerCase());
+    items.push(item);
+  }
+  return { items, nextPageToken: next };
+}

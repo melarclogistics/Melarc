@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { preCountFixture } from '../../test-support/hub-intake-fixture';
+import { captured } from '../../test-support/orders-fixture';
 import { checkInFixture, parcelFixture } from '../../test-support/receiving-fixture';
 import { parseIntakeListPage } from './intake-list-shape';
 import {
@@ -18,6 +19,8 @@ import {
   parseReversal,
   parseSummary,
   parseTerms,
+  parseTermsChange,
+  parseTermsChangePage,
   parseWorklist,
   workItemKey,
 } from './orders-shape';
@@ -461,6 +464,26 @@ describe('the summary of a closed vendor', () => {
     expect(reader?.orders.every((order) => order.locked_price === null)).toBe(true);
   });
 
+  // Break caught: the current price dropped by the parser, so that the table and the cards say the first price is what is owed (the review of 27 November 2026).
+  it('keeps the price in force beside the locked price, and falls back to the locked price when the answer has none', () => {
+    const repriced = copy(load('summary-officer')) as { orders: Record<string, unknown>[] };
+    repriced.orders[0] = {
+      ...repriced.orders[0],
+      price_in_force: { amount_minor: 5000, currency: 'GHS' },
+    };
+    const read = parseSummary(repriced);
+    expect(read?.orders[0]?.locked_price?.amount_minor).toBe(3500);
+    expect(read?.orders[0]?.price_in_force?.amount_minor).toBe(5000);
+    expect(parseSummary(load('summary-officer'))?.orders[0]?.price_in_force?.amount_minor).toBe(
+      3500,
+    );
+    expect(
+      parseSummary(load('summary-no-price'))?.orders.every(
+        (order) => order.price_in_force === null,
+      ),
+    ).toBe(true);
+  });
+
   it('refuses a summary with a price that is not money, or the same order twice', () => {
     const bad = copy(load('summary-officer')) as { orders: Record<string, unknown>[] };
     bad.orders[0] = { ...bad.orders[0], locked_price: { amount_minor: 'free', currency: 'GHS' } };
@@ -719,5 +742,204 @@ describe('the history of an order', () => {
     const without: Record<string, unknown> = entry();
     delete without.kind;
     expect(parseOrder(withHistory(without))).toBeUndefined();
+  });
+});
+
+describe('a change of where a confirmed order goes (S1.39g)', () => {
+  const route = (): Record<string, unknown> =>
+    structuredClone(captured('terms-change-route-requested'));
+  const reprice = (): Record<string, unknown> =>
+    structuredClone(captured('terms-change-reprice-requested'));
+
+  it('reads what the API gave for a route that keeps the price and for a repricing, in the amounts the API gave', () => {
+    expect(parseTermsChange(route())).toMatchObject({
+      kind: 'ROUTE_ONLY',
+      state: 'REQUESTED',
+      price_delta_minor: 0,
+      notice_required: false,
+    });
+    expect(parseTermsChange(reprice())).toMatchObject({
+      kind: 'REPRICE',
+      price_delta_minor: 4500,
+      notice_required: true,
+      proposed: { price: { amount_minor: 8000 } },
+    });
+  });
+
+  // Break caught: an answer that contradicts itself drawn as true: a route that keeps the price with a difference, a notice that does not follow the difference, or a decision that is not one.
+  it('refuses an answer that says one thing twice', () => {
+    const moved = route();
+    (moved.proposed as Record<string, unknown>).price_delta = {
+      amount_minor: 100,
+      currency: 'GHS',
+    };
+    expect(parseTermsChange(moved)).toBeUndefined();
+    const silent = reprice();
+    silent.notice_required = false;
+    expect(parseTermsChange(silent)).toBeUndefined();
+    const decided = route();
+    decided.state = 'APPROVED';
+    expect(parseTermsChange(decided)).toBeUndefined();
+    const early = route();
+    early.decided_at = '2026-11-27T12:00:00.000Z';
+    expect(parseTermsChange(early)).toBeUndefined();
+  });
+
+  // Break caught: the notices of a change dropped or invented by the judge, a held notice with no reason or a reason on one that was not held, a value outside the contract's lists, or a list with no end.
+  it('reads the notices the API gave, and refuses a list that says one thing twice or names what the contract does not', () => {
+    expect(parseTermsChange(captured('terms-change-reprice-held'))?.notices).toEqual([
+      {
+        audience: 'RECIPIENT',
+        channel: 'SMS',
+        outcome: 'HELD',
+        held_reason: 'WORDING_NOT_APPROVED',
+      },
+    ]);
+    expect(parseTermsChange(route())?.notices).toEqual([]);
+    const withNotices = (notices: unknown): unknown => ({ ...reprice(), notices });
+    const notice = (over: Record<string, unknown>) => ({
+      audience: 'RECIPIENT',
+      channel: 'SMS',
+      outcome: 'SENT',
+      held_reason: null,
+      ...over,
+    });
+    expect(parseTermsChange(withNotices([notice({})]))).toBeDefined();
+    for (const bad of [
+      undefined,
+      'sent',
+      [notice({ outcome: 'HELD' })],
+      [notice({ held_reason: 'WORDING_NOT_APPROVED' })],
+      [notice({ outcome: 'HELD', held_reason: 'BECAUSE' })],
+      [notice({ outcome: 'ARRIVED' })],
+      [notice({ audience: 'NEIGHBOUR' })],
+      [notice({ channel: 'PIGEON' })],
+      [notice({ channel: undefined })],
+      Array.from({ length: 9 }, () => notice({})),
+    ]) {
+      expect(parseTermsChange(withNotices(bad))).toBeUndefined();
+    }
+  });
+
+  // Break caught: the notices of a payer correction dropped or invented by its judge, or a held one with no reason.
+  it('reads the notices of a payer correction as the API gave them, and refuses a correction that has none to say', () => {
+    expect(parseCorrection(captured('correction-decided-held'))?.notices).toEqual([
+      { audience: 'SENDER', channel: 'FEED', outcome: 'HELD', held_reason: 'WORDING_NOT_APPROVED' },
+      {
+        audience: 'RECIPIENT',
+        channel: 'SMS',
+        outcome: 'HELD',
+        held_reason: 'WORDING_NOT_APPROVED',
+      },
+    ]);
+    expect(parseCorrection(captured('correction-requested'))?.notices).toEqual([]);
+    const without = structuredClone<Record<string, unknown>>(captured('correction-decided'));
+    delete without.notices;
+    expect(parseCorrection(without)).toBeUndefined();
+    const reasonless = structuredClone<Record<string, unknown>>(
+      captured('correction-decided-held'),
+    );
+    const [only] = reasonless.notices as Record<string, unknown>[];
+    if (only === undefined) throw new Error('the captured correction has a notice');
+    only.held_reason = null;
+    expect(parseCorrection(reasonless)).toBeUndefined();
+  });
+
+  it('refuses a kind, a state, a digest, a currency and a zone that are not the contract’s', () => {
+    for (const change of [
+      (body: Record<string, unknown>) => (body.kind = 'REFUND'),
+      (body: Record<string, unknown>) => (body.state = 'WAITING'),
+      (body: Record<string, unknown>) => (body.reviewed_terms = 'not-a-digest'),
+      (body: Record<string, unknown>) => delete body.reviewed_terms,
+      (body: Record<string, unknown>) =>
+        ((body.proposed as Record<string, unknown>).price = {
+          amount_minor: 3500,
+          currency: 'USD',
+        }),
+      (body: Record<string, unknown>) =>
+        ((body.proposed as Record<string, unknown>).destination_zone_snapshot = {
+          scope: 'OUTSIDE_SERVICE_AREA',
+        }),
+      (body: Record<string, unknown>) => (body.note = '   '),
+    ]) {
+      const broken = route();
+      change(broken);
+      expect(parseTermsChange(broken)).toBeUndefined();
+    }
+  });
+
+  it('refuses a page with a change twice, and one with a change that is not one', () => {
+    expect(
+      parseTermsChangePage({ items: [route(), reprice()], next_page_token: null })?.items,
+    ).toHaveLength(2);
+    expect(
+      parseTermsChangePage({ items: [route(), route()], next_page_token: null }),
+    ).toBeUndefined();
+    expect(parseTermsChangePage({ items: [{}], next_page_token: null })).toBeUndefined();
+  });
+
+  it('reads the terms in force of an order, and refuses a count of changes that the adjustments do not match', () => {
+    const order = structuredClone(captured('order-with-terms-reprice'));
+    const read = parseOrder(order);
+    expect(read?.terms_in_force).toMatchObject({ changes: 1, price: { amount_minor: 8000 } });
+    const wrong = structuredClone(order) as { terms_in_force: { changes: number } };
+    wrong.terms_in_force.changes = 2;
+    expect(parseOrder(wrong)).toBeUndefined();
+  });
+
+  // Break caught: an order sent outside every service area (a station drop, a third-party delivery), which the API says with `OUTSIDE_SERVICE_AREA` and no zone, refused whole by the portal (the review of 27 November 2026).
+  it('reads the terms in force of an order that goes outside every service area, with no zone to name', () => {
+    const order = structuredClone(captured('order-with-terms-route')) as {
+      terms_in_force: { destination_zone_snapshot: Record<string, unknown>; changes: number };
+    };
+    order.terms_in_force.destination_zone_snapshot = { scope: 'OUTSIDE_SERVICE_AREA' };
+    order.terms_in_force.changes = 0;
+    (order.terms_in_force as unknown as { adjustments: unknown[] }).adjustments = [];
+    const read = parseOrder(order);
+    expect(read).toBeDefined();
+    expect(read?.terms_in_force).toMatchObject({ zone_name: null, service_area: null });
+  });
+
+  // Break caught: the history of changes of one order cut off at 1,000, which the contract does not say, so that the order itself became unreadable.
+  // Break caught: an order refused whole because it was moved more than a thousand times, a window longer than the server gives, a window that is not the whole history with no way to read the rest, or the way to read the rest with nothing left.
+  it('reads an order whose history of changes is longer than its window, with the position of the rest, and refuses a window that says something else', () => {
+    const order = () =>
+      structuredClone(captured('order-with-terms-route')) as {
+        terms_in_force: {
+          changes: number;
+          adjustments: Record<string, unknown>[];
+          adjustments_next_page_token: string | null;
+        };
+      };
+    const window = (length: number, last: number) => {
+      const first = order().terms_in_force.adjustments[0] ?? {};
+      return Array.from({ length }, (_, index) => ({
+        ...first,
+        id: `0f0f0f0f-0000-4000-8000-${String(index).padStart(12, '0')}`,
+        sequence: last - length + index + 1,
+      }));
+    };
+    const long = order();
+    long.terms_in_force.adjustments = window(25, 1001);
+    long.terms_in_force.changes = 1001;
+    long.terms_in_force.adjustments_next_page_token = 'earlier';
+    const read = parseOrder(long)?.terms_in_force;
+    expect(read?.adjustments).toHaveLength(25);
+    expect(read?.changes).toBe(1001);
+    expect(read?.adjustments_next_page_token).toBe('earlier');
+    // A window longer than twenty-five, a window with no way to the rest, and a way to the rest with nothing left are not what the API says.
+    const tooLong = order();
+    tooLong.terms_in_force.adjustments = window(26, 1001);
+    tooLong.terms_in_force.changes = 1001;
+    tooLong.terms_in_force.adjustments_next_page_token = 'earlier';
+    expect(parseOrder(tooLong)).toBeUndefined();
+    const stranded = order();
+    stranded.terms_in_force.adjustments = window(25, 1001);
+    stranded.terms_in_force.changes = 1001;
+    stranded.terms_in_force.adjustments_next_page_token = null;
+    expect(parseOrder(stranded)).toBeUndefined();
+    const needless = order();
+    needless.terms_in_force.adjustments_next_page_token = 'earlier';
+    expect(parseOrder(needless)).toBeUndefined();
   });
 });

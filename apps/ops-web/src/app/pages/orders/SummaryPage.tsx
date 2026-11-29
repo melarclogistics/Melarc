@@ -121,7 +121,17 @@ function SummaryBody({
             header: S.columns.price,
             kind: 'count' as const,
             cell: (order: SummaryOrderView) =>
-              order.locked_price === null ? '' : <Cedis money={order.locked_price} />,
+              order.price_in_force === null ? (
+                ''
+              ) : (
+                <>
+                  <Cedis money={order.price_in_force} />
+                  {order.locked_price !== null &&
+                  order.locked_price.amount_minor !== order.price_in_force.amount_minor ? (
+                    <> ({S.firstPriced(formatMinor(order.locked_price.amount_minor, 'GHS'))})</>
+                  ) : null}
+                </>
+              ),
           },
         ]
       : []),

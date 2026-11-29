@@ -3411,6 +3411,98 @@ test.describe('the photo viewer looks closely, in a browser', () => {
     ).toBeGreaterThan(10);
   });
 
+  /**
+   * A waybill read on a small phone (Run K; the Product Owner's condition of 28 November 2026): at 320 by 568 pixels an officer must be able to read an address at the edge of the label by zooming and panning. The label's
+   * address is the six lines of 26 pixels and its small print the eight lines of 14 pixels (`make-label-sample.mjs`), both ending near the right-hand edge. The photo is **read**, not looked at: the print is rendered at a size a
+   * person can read (not less than nine CSS pixels high) at a zoom the buttons reach, the print at the edge is inside the window once the photo is panned to that edge, and the controls stay on the screen.
+   */
+  test('lets an address at the edge of a label be read on a 320 by 568 phone, by zooming and panning', async ({
+    page,
+  }) => {
+    const { dialog, picture, room } = await openLabel(page, { width: 320, height: 568 });
+    const screen = { width: 320, height: 568 };
+    const stage = await box(room);
+    // The window is a usable size on this phone, and the tools and the close are on the screen, each as large as a thumb needs.
+    expect(stage.width).toBeGreaterThan(220);
+    expect(stage.height).toBeGreaterThan(140);
+    for (const name of ['Zoom in', 'Zoom out', 'Close the photo']) {
+      const control = await box(dialog.getByRole('button', { name }));
+      expect(control.x, `${name} is on the screen`).toBeGreaterThanOrEqual(0);
+      expect(control.x + control.width, `${name} is on the screen`).toBeLessThanOrEqual(
+        screen.width,
+      );
+      expect(control.y + control.height, `${name} is on the screen`).toBeLessThanOrEqual(
+        screen.height,
+      );
+      expect(
+        Math.min(control.width, control.height),
+        `${name} can be pressed`,
+      ).toBeGreaterThanOrEqual(40);
+    }
+
+    // Whole, the address cannot be read: its lines are a few pixels high.
+    const whole = await box(picture);
+    const printWhole = (26 * whole.width) / 800;
+    expect(printWhole, 'the address, the photo whole').toBeLessThan(9);
+
+    // Zoomed with the button as far as it goes in four presses, the address is large enough to read, and the small print at the edge needs one more.
+    for (let step = 0; step < 4; step += 1)
+      await dialog.getByRole('button', { name: 'Zoom in' }).click();
+    const zoomed = await box(picture);
+    expect((26 * zoomed.width) / 800, 'the address after four presses').toBeGreaterThanOrEqual(9);
+
+    // Panned to the right-hand edge, where the lines end, the end of the address lines is inside the window, and the blue bar along the edge is in it too.
+    for (let step = 0; step < 16; step += 1) await page.keyboard.press('ArrowRight');
+    const right = await box(picture);
+    const windowNow = await box(room);
+    expect(
+      Math.abs(right.x + right.width - (windowNow.x + windowNow.width)),
+      'the right edge of the label is the right edge of the window',
+    ).toBeLessThanOrEqual(1.5);
+    // The address lines end at about four fifths of the label's width: that point of the label is inside the window now.
+    const endOfAddress = right.x + (680 / 800) * right.width;
+    expect(endOfAddress).toBeGreaterThan(windowNow.x);
+    expect(endOfAddress).toBeLessThan(windowNow.x + windowNow.width);
+    // Panned along the edge by the arrow keys, each block of print comes into the window in turn: the address (a little above the middle of the label, at about a third to a half of its height), and then the small print
+    // under it. The loop is the officer's: a press at a time, and it must arrive within what a hand can do (thirty presses).
+    const within = async (fractionOfHeight: number): Promise<boolean> => {
+      const picture_ = await box(picture);
+      const window_ = await box(room);
+      const at = picture_.y + fractionOfHeight * picture_.height;
+      return at > window_.y + 4 && at < window_.y + window_.height - 4;
+    };
+    for (let step = 0; step < 40; step += 1) await page.keyboard.press('ArrowUp');
+    let presses = 0;
+    while (!(await within(520 / 1200)) && presses < 30) {
+      await page.keyboard.press('ArrowDown');
+      presses += 1;
+    }
+    expect(await within(520 / 1200), 'the address is brought into the window by arrow keys').toBe(
+      true,
+    );
+    expect(presses, 'a few presses reach it').toBeLessThan(30);
+    while (!(await within(800 / 1200)) && presses < 60) {
+      await page.keyboard.press('ArrowDown');
+      presses += 1;
+    }
+    expect(
+      await within(800 / 1200),
+      'the small print is brought into the window by arrow keys',
+    ).toBe(true);
+    // Zoomed once more, the small print itself (14 pixels high in the file) can be read.
+    await dialog.getByRole('button', { name: 'Zoom in' }).click();
+    const most = await box(picture);
+    expect(
+      (14 * most.width) / 800,
+      'the small print at the highest zoom the buttons reach',
+    ).toBeGreaterThanOrEqual(9);
+    // Everything is still on the screen: the viewer did not grow past the phone.
+    const viewer = await box(dialog);
+    expect(viewer.x).toBeGreaterThanOrEqual(0);
+    expect(viewer.x + viewer.width).toBeLessThanOrEqual(screen.width + 1);
+    expect(viewer.y + viewer.height).toBeLessThanOrEqual(screen.height + 1);
+  });
+
   // Break caught: a double tap that does not zoom, one that zooms about the middle and not about the tap (what was tapped slides away), one that does not zoom back out, and one made by two taps far apart in time.
   test('double-taps to zoom in on the point tapped, and back out on the next', async ({ page }) => {
     const { dialog, picture, level } = await openLabel(page);

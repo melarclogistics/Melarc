@@ -695,6 +695,268 @@ describe('a refresh that fails while an officer is changing an order', () => {
   });
 });
 
+/**
+ * Run H, item 2 (the external review of Stage 7): an early order is saved with exactly what the officer edited. A colleague's change while the form is open is taken where the officer did not touch it, a field
+ * both changed differently is chosen on, a failed reread offers no save on the version read before, and an order whose price was fixed meanwhile is changed on the order's own page.
+ */
+const PIN = {
+  map_link: 'https://maps.example/?q=5.6037,-0.1870',
+  latitude: 5.6037,
+  longitude: -0.187,
+};
+const recipientOf = (
+  overrides: Record<string, unknown> = {},
+  location: Record<string, unknown> = {},
+) => {
+  const base = orderOf('early') as { recipient: { location: Record<string, unknown> } };
+  return orderOf('early', {
+    recipient: {
+      ...base.recipient,
+      ...overrides,
+      location: { ...base.recipient.location, ...location },
+    },
+  });
+};
+/** The alert a piece of its text is in. */
+function alertAround(node: HTMLElement): HTMLElement {
+  const found = node.closest<HTMLElement>('[role="alert"]');
+  if (found === null) throw new Error('the text is in no alert');
+  return found;
+}
+const STALE = () =>
+  json(409, {
+    code: 'STATE_CONFLICT',
+    message: 'Diagnostic text that must never reach a screen.',
+    request_id: 'r2',
+    details: { rule: 'stale' },
+  });
+async function changeName(
+  user: User,
+  name: string,
+  reason = 'The name was misspelled',
+): Promise<void> {
+  const field = await screen.findByLabelText(/Recipient’s name/);
+  await user.clear(field);
+  await user.type(field, name);
+  await user.type(screen.getByLabelText(/Why are you changing this order\?/), reason);
+}
+
+describe('saving exactly what the officer edited (Run H, item 2)', () => {
+  // Break caught: a name-only edit that dropped the saved map link and both coordinates, because the recipient was rebuilt from the typed text.
+  it('keeps the saved map link and both coordinates when only the name is changed', async () => {
+    const { user } = open(
+      { [SAVE]: () => json(200, SAVED(), { ETag: '"o9"' }) },
+      KEYS,
+      recipientOf({}, PIN),
+    );
+    await changeName(user, 'Ama B. Mensah');
+    await user.click(await pricedSave());
+    expect(await screen.findByText(`Order ${CODE} was changed.`)).toBeVisible();
+    const body = await bodyOf(sent(SAVE)[0]);
+    expect(body.recipient).toMatchObject({
+      name: 'Ama B. Mensah',
+      location: { address: '12 Madina Estate, near the market', ...PIN },
+    });
+    // Nothing the officer left alone is in the change.
+    expect(Object.keys(body).sort()).toEqual(['note', 'recipient', 'reviewed_terms']);
+  });
+
+  // Break caught: a deliberately changed address that kept the pin of the old one.
+  it('drops the pin when the address is deliberately changed, and sends the new address as typed', async () => {
+    const { user } = open(
+      { [SAVE]: () => json(200, SAVED(), { ETag: '"o9"' }) },
+      KEYS,
+      recipientOf({}, PIN),
+    );
+    const address = await screen.findByLabelText(/Delivery address/);
+    await user.clear(address);
+    await user.type(address, '14 Madina Estate');
+    await user.type(
+      screen.getByLabelText(/Why are you changing this order\?/),
+      'The street was wrong',
+    );
+    await user.click(await pricedSave());
+    await screen.findByText(`Order ${CODE} was changed.`);
+    const body = await bodyOf(sent(SAVE)[0]);
+    expect((body.recipient as { location: Record<string, unknown> }).location).toEqual({
+      address: '14 Madina Estate',
+    });
+  });
+
+  // Break caught: the form that adopted a colleague's newer version and went on sending its own older phone under it.
+  it('takes a colleague’s change to another field, keeps the officer’s, and saves both on the newer version', async () => {
+    let reads = 0;
+    let saves = 0;
+    const { user } = open(
+      {
+        [READ]: () => {
+          reads += 1;
+          return reads === 1
+            ? json(200, recipientOf(), { ETag: '"o1"' })
+            : json(200, recipientOf({ phone: '+233557654321', phone_as_entered: '055 765 4321' }), {
+                ETag: '"o2"',
+              });
+        },
+        [SAVE]: () => {
+          saves += 1;
+          return saves === 1 ? STALE() : json(200, SAVED(), { ETag: '"o9"' });
+        },
+      },
+      KEYS,
+      recipientOf(),
+    );
+    await changeName(user, 'Ama B. Mensah');
+    await user.click(await pricedSave());
+    await alertSaying('changed while you were working');
+    await user.click(screen.getByRole('button', { name: 'Check the price again' }));
+    await waitFor(() => {
+      expect(screen.getByLabelText(/Recipient’s phone/)).toHaveValue('055 765 4321');
+    });
+    expect(screen.getByLabelText(/Recipient’s name/)).toHaveValue('Ama B. Mensah');
+    expect(
+      await screen.findByText(/A colleague changed this order while you were changing it/),
+    ).toBeVisible();
+    await user.click(await pricedSave());
+    await screen.findByText(`Order ${CODE} was changed.`);
+    const second = sent(SAVE)[1];
+    expect(second?.headers.get('If-Match')).toBe('"o2"');
+    expect((await bodyOf(second)).recipient).toMatchObject({
+      name: 'Ama B. Mensah',
+      phone: '055 765 4321',
+    });
+  });
+
+  // Break caught: two officers changing the same field differently, the later save silently winning.
+  it('shows the saved and the typed value of a field both officers changed, and saves nothing until the officer chooses', async () => {
+    let reads = 0;
+    let saves = 0;
+    const { user } = open(
+      {
+        [READ]: () => {
+          reads += 1;
+          return reads === 1
+            ? json(200, recipientOf(), { ETag: '"o1"' })
+            : json(200, recipientOf({ name: 'Ama K. Mensah' }), { ETag: '"o2"' });
+        },
+        [SAVE]: () => {
+          saves += 1;
+          return saves === 1 ? STALE() : json(200, SAVED(), { ETag: '"o9"' });
+        },
+      },
+      KEYS,
+      recipientOf(),
+    );
+    await changeName(user, 'Ama B. Mensah');
+    await user.click(await pricedSave());
+    await alertSaying('changed while you were working');
+    await user.click(screen.getByRole('button', { name: 'Check the price again' }));
+    const conflict = await screen.findByText('A colleague changed the same thing');
+    const box = alertAround(conflict);
+    expect(within(box).getByText('Saved now: Ama K. Mensah')).toBeVisible();
+    expect(within(box).getByText('You typed: Ama B. Mensah')).toBeVisible();
+    // What was typed stays in the field, and nothing can be saved on either value yet.
+    expect(screen.getByLabelText(/Recipient’s name/)).toHaveValue('Ama B. Mensah');
+    expect(screen.queryByRole('button', { name: /^Save the change at / })).toBeNull();
+    expect(sent(SAVE)).toHaveLength(1);
+
+    await user.click(
+      within(box).getByRole('button', { name: /Use what I typed for Recipient’s name/ }),
+    );
+    await user.click(await pricedSave());
+    await screen.findByText(`Order ${CODE} was changed.`);
+    expect((await bodyOf(sent(SAVE)[1])).recipient).toMatchObject({ name: 'Ama B. Mensah' });
+  });
+
+  it('puts the saved value back when the officer chooses it, and the conflict is gone', async () => {
+    let reads = 0;
+    const { user } = open(
+      {
+        [READ]: () => {
+          reads += 1;
+          return reads === 1
+            ? json(200, recipientOf(), { ETag: '"o1"' })
+            : json(200, recipientOf({ name: 'Ama K. Mensah' }), { ETag: '"o2"' });
+        },
+        [SAVE]: () => STALE(),
+      },
+      KEYS,
+      recipientOf(),
+    );
+    await changeName(user, 'Ama B. Mensah');
+    await user.click(await pricedSave());
+    await alertSaying('changed while you were working');
+    await user.click(screen.getByRole('button', { name: 'Check the price again' }));
+    const box = alertAround(await screen.findByText('A colleague changed the same thing'));
+    await user.click(within(box).getByRole('button', { name: /Keep the saved Recipient’s name/ }));
+    expect(screen.getByLabelText(/Recipient’s name/)).toHaveValue('Ama K. Mensah');
+    expect(screen.queryByText('A colleague changed the same thing')).toBeNull();
+  });
+
+  // Break caught: a failed reread that handed back the record it already had, so that the save was offered again on the version that had just been refused.
+  it('offers no save after a reread that failed, keeps what was typed, and offers one once a read succeeds', async () => {
+    let reads = 0;
+    let saves = 0;
+    const { user } = open(
+      {
+        [READ]: () => {
+          reads += 1;
+          if (reads === 1) return json(200, recipientOf(), { ETag: '"o1"' });
+          return reads === 2
+            ? errorResponse(500, 'INTERNAL_ERROR')
+            : json(200, recipientOf(), { ETag: '"o3"' });
+        },
+        [SAVE]: () => {
+          saves += 1;
+          return saves === 1 ? STALE() : json(200, SAVED(), { ETag: '"o9"' });
+        },
+      },
+      KEYS,
+      recipientOf(),
+    );
+    await changeName(user, 'Ama B. Mensah');
+    await user.click(await pricedSave());
+    await alertSaying('changed while you were working');
+    await user.click(screen.getByRole('button', { name: 'Check the price again' }));
+    await alertSaying('The order could not be read again, so nothing can be saved yet');
+    expect(screen.queryByRole('button', { name: /^Save the change at / })).toBeNull();
+    expect(screen.getByLabelText(/Recipient’s name/)).toHaveValue('Ama B. Mensah');
+    expect(sent(SAVE)).toHaveLength(1);
+
+    await user.click(screen.getByRole('button', { name: 'Read the order again' }));
+    await user.click(await pricedSave());
+    await screen.findByText(`Order ${CODE} was changed.`);
+    expect(sent(SAVE)[1]?.headers.get('If-Match')).toBe('"o3"');
+  });
+
+  // Break caught: an order whose price was fixed while it was open drawn as a dead end, with what the officer typed lost without a word.
+  it('takes the officer to the order, and says why, when the price was fixed while the form was open', async () => {
+    let reads = 0;
+    const { user } = open(
+      {
+        [READ]: () => {
+          reads += 1;
+          return reads === 1
+            ? json(200, recipientOf(), { ETag: '"o1"' })
+            : json(200, orderOf('frozen', { id: EARLY_ORDER_ID, code: CODE }), { ETag: '"o2"' });
+        },
+        [SAVE]: () => STALE(),
+      },
+      KEYS,
+      recipientOf(),
+    );
+    await changeName(user, 'Ama B. Mensah');
+    await user.click(await pricedSave());
+    await alertSaying('changed while you were working');
+    await user.click(screen.getByRole('button', { name: 'Check the price again' }));
+    expect(
+      await screen.findByText(
+        new RegExp(`The price of order ${CODE} was fixed while you were changing it`),
+      ),
+    ).toBeVisible();
+    expect(screen.queryByLabelText(/Why are you changing this order\?/)).toBeNull();
+  });
+});
+
 // The captured answers are what the tests above are made of: a test that reaches for one that is not there fails here and not in a page.
 describe('the captured answers', () => {
   it('are the API’s: the order amended is the early order the form reads', () => {

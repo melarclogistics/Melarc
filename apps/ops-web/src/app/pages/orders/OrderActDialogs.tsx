@@ -19,8 +19,10 @@ import {
 import {
   correctOrderRecipient,
   reverseOrderArrival,
+  requestOrderTermsChange,
   requestPayerCorrection,
   type CorrectionWithVersion,
+  type TermsChangeWithVersion,
   type PayerChoiceBody,
   type RecipientCorrectionBody,
   type SavedOrderView,
@@ -495,6 +497,140 @@ export function CorrectRecipientDialog({
           onChange={(event) => {
             setReason(event.target.value);
             setErrors((current) => ({ ...current, reason: undefined, nothing: undefined }));
+          }}
+        />
+      </Field>
+    </ActDialog>
+  );
+}
+
+interface AddressCommand {
+  readonly address: string;
+  readonly landmark: string;
+  readonly reason: string;
+}
+
+type AddressErrors = Partial<Record<'address' | 'reason', string>>;
+
+/**
+ * A confirmed order is sent to another address that moves its route or its price (`requestOrderTermsChange`, S1.39g; `hub.intake.itemize`, and the key of repricing where the server finds the address crosses a
+ * service area): **the officer writes the address and the reason and nothing else**, on the version of the order that was read and under a key. The server says which kind of change it is and what it would cost; a
+ * senior officer decides; the price that was fixed never changes. The answer is the request, which the page offers to open.
+ */
+export function SendToAddressDialog({
+  order,
+  version,
+  onCancel,
+  onDone,
+  onReload,
+  onStale,
+}: {
+  readonly order: OrderView;
+  /** The order's `ETag`, exactly as the read gave it. */
+  readonly version: string;
+  readonly onCancel: () => void;
+  readonly onDone: (done: TermsChangeWithVersion) => void;
+  readonly onReload: () => unknown;
+  /** A refusal said the order is not as it was read: the page says so, once, and offers to read it again. */
+  readonly onStale?: () => void;
+}) {
+  const client = useApiClient();
+  const T = WORDS.terms.request;
+  const [address, setAddress] = useState('');
+  const [landmark, setLandmark] = useState('');
+  const [reason, setReason] = useState('');
+  const [errors, setErrors] = useState<AddressErrors>({});
+  return (
+    <ActDialog<AddressCommand, TermsChangeWithVersion>
+      open
+      title={T.title}
+      consequence={<p>{T.description(order.code)}</p>}
+      confirmLabel={T.confirm}
+      confirmVariant="primary"
+      cancelLabel={T.cancel}
+      size="lg"
+      operation="requestOrderTermsChange"
+      retryable
+      build={() => {
+        const found: AddressErrors = {};
+        if (address.trim() === '') found.address = T.addressRequired;
+        if (reason.trim() === '') found.reason = T.reasonRequired;
+        setErrors(found);
+        return Object.keys(found).length > 0
+          ? undefined
+          : { address: address.trim(), landmark: landmark.trim(), reason: reason.trim() };
+      }}
+      send={(command, key) =>
+        requestOrderTermsChange(
+          client,
+          order.id,
+          {
+            address: command.address,
+            ...(command.landmark === '' ? {} : { landmark: command.landmark }),
+          },
+          command.reason,
+          version,
+          key,
+        )
+      }
+      onDone={onDone}
+      onCancel={onCancel}
+      onReload={onReload}
+      onRefused={(problem) => {
+        if (problem.kind === 'conflict' && problem.rule === 'stale') onStale?.();
+        if (problem.code === 'REASON_REQUIRED') {
+          setErrors({ reason: T.reasonRequired });
+          return;
+        }
+        const found: AddressErrors = {};
+        for (const violation of problem.violations ?? []) {
+          if (violation.pointer === '/location/address')
+            found.address = WORDS.terms.request.addressRefused;
+          if (violation.pointer === '/note') found.reason = WORDS.recipient.reasonRefused;
+        }
+        if (Object.keys(found).length > 0) setErrors(found);
+      }}
+    >
+      <Field
+        label={T.addressLabel}
+        help={T.addressHelp}
+        required
+        {...(errors.address === undefined ? {} : { error: errors.address })}
+      >
+        <Input
+          name="address"
+          autoComplete="off"
+          value={address}
+          onChange={(event) => {
+            setAddress(event.target.value);
+            setErrors((current) => ({ ...current, address: undefined }));
+          }}
+        />
+      </Field>
+      <Field label={T.landmarkLabel}>
+        <Input
+          name="landmark"
+          autoComplete="off"
+          value={landmark}
+          onChange={(event) => {
+            setLandmark(event.target.value);
+          }}
+        />
+      </Field>
+      <Field
+        label={T.reasonLabel}
+        help={T.reasonHelp}
+        required
+        {...(errors.reason === undefined ? {} : { error: errors.reason })}
+      >
+        <Textarea
+          name="reason"
+          rows={3}
+          maxLength={1000}
+          value={reason}
+          onChange={(event) => {
+            setReason(event.target.value);
+            setErrors((current) => ({ ...current, reason: undefined }));
           }}
         />
       </Field>

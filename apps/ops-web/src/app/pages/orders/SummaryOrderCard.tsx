@@ -27,8 +27,17 @@ export function SummaryOrderCard({
           label: S.columns.size,
           value: order.size_class === null ? '' : WORDS.form.sizes[order.size_class],
         },
-        ...(showsPrices && order.locked_price !== null
-          ? [{ label: S.columns.price, value: formatMinor(order.locked_price.amount_minor, 'GHS') }]
+        ...(showsPrices && order.price_in_force !== null
+          ? [
+              {
+                label: S.columns.price,
+                value:
+                  order.locked_price !== null &&
+                  order.locked_price.amount_minor !== order.price_in_force.amount_minor
+                    ? `${formatMinor(order.price_in_force.amount_minor, 'GHS')} (${S.firstPriced(formatMinor(order.locked_price.amount_minor, 'GHS'))})`
+                    : formatMinor(order.price_in_force.amount_minor, 'GHS'),
+              },
+            ]
           : []),
         ...(showsPrices && order.payer_allocation !== null
           ? [

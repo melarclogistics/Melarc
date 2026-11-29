@@ -87,8 +87,11 @@ export function FlowActions({
   save,
   saveAt,
   lookLabel,
+  held = false,
 }: {
   readonly flow: OrderFlow;
+  /** The one thing the officer cannot be sure of is whether the save is allowed (a lookup failed): the save waits, and nothing else does (Run H, item 3). */
+  readonly held?: boolean;
   readonly gate: UploadGate;
   readonly cancelTo: string;
   /** What was typed, in one line: shown above the save. */
@@ -167,6 +170,7 @@ export function FlowActions({
               price.kind === 'checking' ||
               price.kind === 'refused' ||
               price.kind === 'failed' ||
+              held ||
               gate.busy
             }
             aria-describedby={[

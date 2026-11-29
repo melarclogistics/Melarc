@@ -1,0 +1,11 @@
+{
+  "status": 409,
+  "body": {
+    "code": "STATE_CONFLICT",
+    "message": "The address is in the zone the order goes to: it is a correction of the recipient",
+    "details": {
+      "rule": "no_route_change"
+    },
+    "request_id": "a12cfb47-0d57-4545-b548-292c6a38edfa"
+  }
+}

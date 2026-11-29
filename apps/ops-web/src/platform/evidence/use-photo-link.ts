@@ -19,6 +19,20 @@ export const NEARLY_OVER_MS = 15_000;
  */
 const LINK_FRESH_MS = 3 * 60_000;
 
+/**
+ * The requests for a link that are waiting or running, by photo (Run H, item 5). A tile near the screen asks for its photo's link as **automatic** work (held while the API asks the page to wait, behind the others in the
+ * queue); the officer who opens that very photo wants it **now**. The viewer finds the tile's request here and promotes it: it stops waiting for the hold (a person's own read is never held) and takes the front of the queue,
+ * and nothing is asked twice, because the viewer and the tile draw from one query. Tiles of other photos keep their hold.
+ */
+const pendingLinks = new Map<string, { readonly promote: () => void }>();
+
+/** The photo was opened: its request for a link, if one is still waiting, goes first. Returns whether there was one to promote. */
+export function promotePhotoLink(evidenceId: string): boolean {
+  const pending = pendingLinks.get(evidenceId);
+  pending?.promote();
+  return pending !== undefined;
+}
+
 /** What the picture of a photo can be drawn from, in one of six states. No address is held beyond the photo: the query that gave it is dropped with the last thing that drew the photo. */
 export type PhotoLink =
   /** Not asked for: nothing wants the photo yet (a tile that is not near the screen). */
@@ -75,20 +89,60 @@ export function usePhotoLink(
     gcTime: 0,
     staleTime: LINK_FRESH_MS,
     queryFn: async ({ signal }) => {
-      // A tile that came near the screen is **automatic** work: while the API has asked the page to wait it waits too, and goes on when the wait is over (it is not retried). The photo the person opened is theirs, and is never held.
-      for (;;) {
-        if (automatic) await hold.untilFree(`photo-link:${evidenceId}`, signal);
-        const authorization = await photoLinkQueue.run(async () => {
-          // **The hold is judged again when its turn comes**, not only before it joined the queue: a page that draws a hundred tiles puts them all in the queue at once, and a refusal that arrives for the first
-          // of them must stop the ninety-six that have not been sent, not let them run one after another into the limit it has just told. A tile whose turn comes in a hold gives its place up at once (the places
-          // stay free for the photo a person opens) and waits for the end of it outside the queue.
-          if (automatic && hold.held) return undefined;
-          return createRetrievalAuthorization(client, evidenceId);
-        }, signal);
-        if (authorization !== undefined) return authorization;
+      // A tile that came near the screen is **automatic** work: while the API has asked the page to wait it waits too, and goes on when the wait is over (it is not retried). The photo the person opened is theirs, and is never held:
+      // when it is opened while its tile's request still waits, that request is **promoted** (`promotePhotoLink`): it stops waiting for the hold and takes the front of the queue.
+      let promoted = !automatic;
+      const wasPromoted = (): boolean => promoted;
+      const waiting = new AbortController();
+      const stopWaiting = (): void => {
+        waiting.abort();
+      };
+      signal.addEventListener('abort', stopWaiting, { once: true });
+      const mine = {
+        promote: () => {
+          if (promoted) return;
+          promoted = true;
+          waiting.abort();
+          photoLinkQueue.promote(evidenceId);
+        },
+      };
+      pendingLinks.set(evidenceId, mine);
+      try {
+        return await askForLink();
+      } finally {
+        signal.removeEventListener('abort', stopWaiting);
+        if (pendingLinks.get(evidenceId) === mine) pendingLinks.delete(evidenceId);
+      }
+      async function askForLink() {
+        for (;;) {
+          if (!promoted) {
+            try {
+              await hold.untilFree(`photo-link:${evidenceId}`, waiting.signal);
+            } catch (error) {
+              // The wait ended because the photo was opened: go on to the queue. Any other end is the request's own abandonment.
+              if (!wasPromoted() || signal.aborted) throw error;
+            }
+          }
+          const authorization = await photoLinkQueue.run(
+            async () => {
+              // **The hold is judged again when its turn comes**, not only before it joined the queue: a page that draws a hundred tiles puts them all in the queue at once, and a refusal that arrives for the first
+              // of them must stop the ninety-six that have not been sent, not let them run one after another into the limit it has just told. A tile whose turn comes in a hold gives its place up at once (the places
+              // stay free for the photo a person opens) and waits for the end of it outside the queue.
+              if (!promoted && hold.held) return undefined;
+              return createRetrievalAuthorization(client, evidenceId);
+            },
+            signal,
+            { key: evidenceId, front: promoted },
+          );
+          if (authorization !== undefined) return authorization;
+        }
       }
     },
   });
+  // The photo was opened by a person (the viewer, not a tile): the request its tile made, if it still waits, goes first.
+  useEffect(() => {
+    if (enabled && !automatic) promotePhotoLink(evidenceId);
+  }, [enabled, automatic, evidenceId]);
   const { data, refetch } = query;
   const url = data?.url;
   const expiresAt = data?.expires_at;

@@ -23,6 +23,8 @@ export interface Freshness {
   readonly state?: FreshnessState;
   /** The moment of the last successful read, already written the way the portal writes a time ("09:42"). Nothing is drawn for a page never read. */
   readonly updatedAt?: string;
+  /** What the moment is called when the page is idle. Default `Updated`; a record whose own state may not have changed says `Last checked` (a page that was read again and found the same was not "updated"). */
+  readonly timeLabel?: string;
   /**
    * Why Refresh cannot be used for now, in words ("Refresh waits until the pickup run is made."): the button is disabled and the line says so, so that a press is never ignored in silence.
    * Leave it out when Refresh can be used.
@@ -56,7 +58,7 @@ function sentenceThen(words: string, next: string): string {
  * not a page header but has results of its own to read again (the builder's pool), so that every screen says it the same way and no page writes its own words for it.
  */
 export function FreshnessLine({ freshness }: { readonly freshness: Freshness }) {
-  const { state = 'idle', updatedAt, unavailable, onRefresh } = freshness;
+  const { state = 'idle', updatedAt, timeLabel = 'Updated', unavailable, onRefresh } = freshness;
   // A page that was never read says nothing, and has nothing to refresh.
   if (state === 'idle' && updatedAt === undefined) return null;
   const words =
@@ -66,7 +68,7 @@ export function FreshnessLine({ freshness }: { readonly freshness: Freshness }) 
         ? updatedAt === undefined
           ? 'Refresh failed.'
           : `Refresh failed. Last successful check: ${updatedAt}`
-        : `Updated ${updatedAt ?? ''}`;
+        : `${timeLabel} ${updatedAt ?? ''}`;
   return (
     <p className="ui-page-head__freshness">
       <span role="status">

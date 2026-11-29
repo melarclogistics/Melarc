@@ -468,7 +468,14 @@ describe('the authenticated Ops shell: where it is not', () => {
       ['Pickups', ['Requests', 'Pickup runs', 'Failed pickups', 'Count differences', 'Disputes']],
       [
         'Hub',
-        ['Receiving', 'Missing parcels', 'Orders to make', 'Who pays', 'Closed with parcels left'],
+        [
+          'Receiving',
+          'Missing parcels',
+          'Orders to make',
+          'Who pays',
+          'Closed with parcels left',
+          'Changes of address',
+        ],
       ],
       ['People and access', ['Staff', 'Riders', 'Vendors', 'Sessions']],
       ['System', ['Message log']],

@@ -54,6 +54,12 @@ const SENIOR_ONLY_KEYS_001 = [
  */
 const NOTIFICATION_KEYS = ['notification.read'] as const;
 
+/**
+ * The keys of controlled repricing (S1.39g; `REPRICE_GRANTS` of the seed, permissions.md section 7): the request is Ops Staff's, Senior Ops' and the Platform Admin's, and the decision is Senior Ops' and the Platform Admin's.
+ */
+const REPRICE_REQUEST_KEYS = ['pricing.reprice.request'] as const;
+const REPRICE_DECIDE_KEYS = ['pricing.reprice.approve'] as const;
+
 export const BUNDLE_KEY_SETS = {
   'Ops Staff': [
     'dispatch.read',
@@ -63,12 +69,15 @@ export const BUNDLE_KEY_SETS = {
     'staff.identity.create',
     'vendor.read',
     ...NOTIFICATION_KEYS,
+    ...REPRICE_REQUEST_KEYS,
     ...OPS_STAFF_KEYS_001,
   ],
   'Senior Ops': [
     ...OPS_STAFF_KEYS_001,
     ...SENIOR_ONLY_KEYS_001,
     ...NOTIFICATION_KEYS,
+    ...REPRICE_REQUEST_KEYS,
+    ...REPRICE_DECIDE_KEYS,
     'dispatch.read',
     'permission.assignable_bundle.read',
     'settings.reason.read',
@@ -99,6 +108,8 @@ export const BUNDLE_KEY_SETS = {
     'vendor.organization.approve',
     'vendor.read',
     ...NOTIFICATION_KEYS,
+    ...REPRICE_REQUEST_KEYS,
+    ...REPRICE_DECIDE_KEYS,
     ...OPS_STAFF_KEYS_001,
     ...SENIOR_ONLY_KEYS_001,
   ],

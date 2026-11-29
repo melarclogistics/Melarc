@@ -20,6 +20,7 @@ import {
 } from '../../../test-support/orders-fixture';
 import { checkInFixture } from '../../../test-support/receiving-fixture';
 import { renderApp } from '../../../test-support/render-app';
+import { parseOrder } from '../../../platform/hub-orders/orders-shape';
 import { refusal, sessionWith, staffApi } from '../../../test-support/staff-api';
 
 /**
@@ -470,7 +471,9 @@ describe('the recipient of a confirmed order, corrected (D-S7-1, Run F)', () => 
     await user.click(asked.getByRole('button', { name: 'Save the correction' }));
 
     expect(
-      await asked.findByText(/That address is in another zone, so it would change the price\./),
+      await asked.findByText(
+        /That address is in another zone, so it moves where the order goes or what it costs\./,
+      ),
     ).toBeVisible();
     expect(screen.queryByText(DIAGNOSTIC)).toBeNull();
     expect(screen.queryByText(/was corrected\./)).toBeNull();
@@ -574,9 +577,14 @@ describe('the order of a parcel that is missing (Run G2, Part 2, item 1; D-D6, D
       ),
     ).toBeVisible();
     expect(screen.queryByText(/this order will not go out unless the parcel is found/)).toBeNull();
+    // Run H, item 8: the price section leads with the plain words, the calculated price is an earlier estimate, and nothing is said of a price to be fixed, a confirmation or who would have paid.
+    expect(screen.getByText('Parcel not received. Nothing to pay.')).toBeVisible();
+    const price = within(screen.getByRole('region', { name: 'The price' }));
+    expect(price.getByText('Earlier estimate')).toBeVisible();
     expect(
-      screen.getByText(/The parcel was not received, so nothing is owed for this order\./),
-    ).toBeVisible();
+      price.queryByText(/Calculated price|fixed when the order is confirmed|Fixed price/),
+    ).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Who pays' })).toBeNull();
   });
 
   // Break caught: a vendor that cannot be read (a refusal, a lost connection) that takes the whole order's page with it, or that says the parcel was not received when nothing says so.
@@ -919,5 +927,476 @@ describe('the order changed after it was opened (Run F, Part 2, item 4)', () => 
     await waitFor(() => {
       expect(document.body.textContent).toContain('Reload to see it as it is now.');
     });
+  });
+});
+
+/**
+ * Run H, item 6 (the external review of Stage 7): an order whose history passed 500 records was refused whole by the shape that judges it, so the order could not be read at all. The order carries the first page of its
+ * history, the count and the position of the rest; the rest is read when the officer asks, a page at a time, and a page that fails leaves the records already read.
+ */
+describe('an order with a long history (Run H, item 6)', () => {
+  const record = (n: number) => ({
+    id: `a${String(n).padStart(7, '0')}-2222-4333-8444-555555555555`,
+    amended_by: 'b1111111-2222-4333-8444-555555555555',
+    amended_at: new Date(Date.UTC(2026, 10, 20, 9, 0, n)).toISOString(),
+    note: `Reason ${String(n)}`,
+    changed: ['size_class'],
+    kind: 'AMENDMENT',
+  });
+  const records = (from: number, to: number) =>
+    Array.from({ length: to - from + 1 }, (_, index) => record(from + index));
+  const HISTORY = `GET /orders/${EARLY_ORDER_ID}/amendments`;
+  const long = () =>
+    orderOf('early', {
+      amendments: records(1, 100),
+      amendments_total: 250,
+      amendments_next_page_token: 'page-2',
+    });
+
+  // Break caught: the order refused whole because its history is long (the page could not be drawn at all), or a long history drawn as if it were the whole one.
+  it('reads the order, shows the first page of the history, and says how many records are not shown', async () => {
+    open(long(), OFFICER, {}, EARLY_ORDER_ID);
+    expect(await screen.findByRole('heading', { level: 2, name: 'What happened' })).toBeVisible();
+    const history = within(screen.getByRole('list', { name: 'What happened of the record' }));
+    expect(history.getAllByText(/^Changed: the size\.$/)).toHaveLength(100);
+    expect(screen.getByText('150 more changes are not shown.')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Show more changes' })).toBeVisible();
+    expect(sent(HISTORY)).toHaveLength(0);
+  });
+
+  it('reads the rest a page at a time from the position the order gave, and says nothing is left when it is all shown', async () => {
+    const asked: (string | null)[] = [];
+    const { user } = open(
+      long(),
+      OFFICER,
+      {
+        [HISTORY]: (request) => {
+          const token = new URL(request.url).searchParams.get('page_token');
+          asked.push(token);
+          return token === 'page-2'
+            ? json(200, { items: records(101, 200), next_page_token: 'page-3' })
+            : json(200, { items: records(201, 250), next_page_token: null });
+        },
+      },
+      EARLY_ORDER_ID,
+    );
+    await user.click(await screen.findByRole('button', { name: 'Show more changes' }));
+    expect(await screen.findByText('50 more changes are not shown.')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Show more changes' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'Show more changes' })).toBeNull();
+    });
+    const history = within(screen.getByRole('list', { name: 'What happened of the record' }));
+    expect(history.getAllByText(/^Changed: the size\.$/)).toHaveLength(250);
+    expect(asked).toEqual(['page-2', 'page-3']);
+  });
+
+  // Break caught: a page that fails taking the records already read away, or a failure that says nothing.
+  it('keeps the records it has when a page of the rest cannot be read, says so, and offers it again', async () => {
+    let reads = 0;
+    const { user } = open(
+      long(),
+      OFFICER,
+      {
+        [HISTORY]: () => {
+          reads += 1;
+          return reads === 1
+            ? refusal(503, 'SERVICE_UNAVAILABLE')
+            : json(200, { items: records(101, 200), next_page_token: 'page-3' });
+        },
+      },
+      EARLY_ORDER_ID,
+    );
+    await user.click(await screen.findByRole('button', { name: 'Show more changes' }));
+    expect(await screen.findByText(/The rest of the history could not be read/)).toBeVisible();
+    const history = within(screen.getByRole('list', { name: 'What happened of the record' }));
+    expect(history.getAllByText(/^Changed: the size\.$/)).toHaveLength(100);
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => {
+      expect(
+        within(screen.getByRole('list', { name: 'What happened of the record' })).getAllByText(
+          /^Changed: the size\.$/,
+        ),
+      ).toHaveLength(200);
+    });
+  });
+
+  // Break caught: a count that disagrees with what is shown taken for an answer of the API's.
+  it.each([
+    ['says there is more with no position to read it from', { amendments_next_page_token: null }],
+    ['gives a position for a history that is whole', { amendments_total: 100 }],
+    ['counts fewer than it shows', { amendments_total: 99, amendments_next_page_token: null }],
+  ])('refuses an order that %s', (_name, over) => {
+    expect(parseOrder({ ...long(), ...over })).toBeUndefined();
+  });
+});
+
+/**
+ * Run H, item 8: the order's page has a refresh of its own and a time of the last check that moves only when a read succeeds, and says once when an order that waited for its parcel is read again with its price fixed.
+ */
+describe('reading the order again (Run H, item 8)', () => {
+  // Break caught: a time that moves with a read that failed (the page says it checked when it did not), or no way to read the order again.
+  it('says when it last checked, reads again on Refresh, and moves the time only when the read succeeds', async () => {
+    let reads = 0;
+    const { user } = open(
+      orderOf('early'),
+      OFFICER,
+      {
+        [READ(EARLY_ORDER_ID)]: () => {
+          reads += 1;
+          return reads === 2
+            ? refusal(503, 'SERVICE_UNAVAILABLE')
+            : json(200, orderOf('early'), { ETag: `"o${String(reads)}"` });
+        },
+      },
+      EARLY_ORDER_ID,
+    );
+    expect(await screen.findByText(/^Last checked /)).toBeVisible();
+    const first = screen.getByText(/^Last checked /).textContent;
+    await user.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByText(/could not be refreshed/i)).toBeVisible();
+    // The time is still the one of the last read that succeeded.
+    expect(screen.getByText(/^Last checked /).textContent).toBe(first);
+    expect(reads).toBe(2);
+    expect(screen.getByRole('heading', { level: 1 })).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => {
+      expect(screen.getByText(/^Last checked /)).toBeVisible();
+    });
+    expect(reads).toBe(3);
+    expect(first).toMatch(/^Last checked .*\d\d:\d\d/);
+  });
+
+  // Break caught: an order that was confirmed while it was looked at, which the page shows as fixed with no word of the change (the officer acts on what was drawn).
+  it('says once that the order was confirmed while the officer looked, when a read shows its price fixed', async () => {
+    let reads = 0;
+    const { user } = open(
+      orderOf('early'),
+      OFFICER,
+      {
+        [READ(EARLY_ORDER_ID)]: () => {
+          reads += 1;
+          return reads === 1
+            ? json(200, orderOf('early'), { ETag: '"o1"' })
+            : json(
+                200,
+                orderOf('frozen', {
+                  id: EARLY_ORDER_ID,
+                  code: (orderOf('early') as { code: string }).code,
+                }),
+                { ETag: '"o2"' },
+              );
+        },
+      },
+      EARLY_ORDER_ID,
+    );
+    await screen.findByText(/^Last checked /);
+    expect(screen.queryByText(/was confirmed while you were looking/)).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(
+      await screen.findByText(
+        'This order was confirmed while you were looking. Its price is now fixed.',
+      ),
+    ).toBeVisible();
+  });
+
+  it('does not say it for an order that is already fixed when it opens', async () => {
+    open(orderOf('frozen'));
+    await screen.findByRole('heading', { level: 1 });
+    expect(screen.queryByText(/was confirmed while you were looking/)).toBeNull();
+  });
+});
+
+describe('an order sent to another address (S1.39g)', () => {
+  const REQUEST = `POST /orders/${ORDER_ID}/terms-change`;
+  const CAPTURED_ROUTE = captured('terms-change-route-requested') as { id: string };
+  const ROUTE = { ...CAPTURED_ROUTE, order_id: ORDER_ID };
+  const refused = (rule: string, status = 409, code = 'STATE_CONFLICT') =>
+    json(status, {
+      code,
+      message: 'Diagnostic text that must never reach a screen.',
+      details: { rule },
+    });
+
+  async function openDialog(handlers: Record<string, Handler> = {}) {
+    const opened = open(orderOf('frozen'), OFFICER, handlers);
+    await opened.user.click(await screen.findByRole('button', { name: 'Send to another address' }));
+    return { ...opened, asked: within(await dialog()) };
+  }
+
+  // Break caught: the act offered for an order that is not confirmed or was taken back, or to a session that may not make orders.
+  it('is offered for a confirmed order to a session that makes orders', async () => {
+    open(orderOf('frozen'));
+    expect(await screen.findByRole('button', { name: 'Send to another address' })).toBeVisible();
+  });
+
+  it('is not offered for an order that is not confirmed', async () => {
+    open(orderOf('early'), OFFICER, {}, EARLY_ORDER_ID);
+    await screen.findByText(/Made before the parcel was checked in for good\./);
+    expect(screen.queryByRole('button', { name: 'Send to another address' })).toBeNull();
+  });
+
+  it('is not offered to a session that may not make orders', async () => {
+    open(orderOf('frozen'), ['hub.read', 'pricing.read']);
+    await screen.findByRole('heading', { level: 1, name: ORDER_CODE });
+    expect(screen.queryByRole('button', { name: 'Send to another address' })).toBeNull();
+  });
+
+  // Break caught: more sent than the address and the reason (the kind, the route and the price are the server's), a request not on the version read or without a key, or a request that says nothing of what happens next.
+  it('sends the address and the reason alone, on the version read, under a key, and says a senior officer decides', async () => {
+    const { user, asked } = await openDialog({
+      [REQUEST]: () => json(201, ROUTE, { ETag: '"t1"' }),
+    });
+    expect(asked.getByText(/A senior officer decides\./)).toBeVisible();
+    await user.type(asked.getByLabelText(/New address/), '5 Adenta Road, behind the church');
+    await user.type(asked.getByLabelText(/Landmark/), 'The blue gate');
+    await user.type(asked.getByLabelText(/Why the address changes/), 'The recipient gave it again');
+    expect(sent(REQUEST)).toHaveLength(0);
+    await user.click(asked.getByRole('button', { name: 'Ask a senior officer' }));
+
+    expect(
+      await screen.findByText('Asked. A senior officer will decide. The price stays the same.'),
+    ).toBeVisible();
+    const request = sent(REQUEST)[0];
+    expect(request?.headers.get('If-Match')).toBe('"o1"');
+    expect(request?.headers.get('Idempotency-Key')).toMatch(/^[0-9a-f-]{36}$/);
+    expect(await bodyOf(request)).toEqual({
+      location: { address: '5 Adenta Road, behind the church', landmark: 'The blue gate' },
+      note: 'The recipient gave it again',
+    });
+    expect(screen.getByRole('link', { name: 'Open the request' })).toHaveAttribute(
+      'href',
+      `/order-terms-changes/${ROUTE.id}`,
+    );
+  });
+
+  it('says a different price will follow when the address is in another service area', async () => {
+    const { user, asked } = await openDialog({
+      [REQUEST]: () =>
+        json(
+          201,
+          { ...captured('terms-change-reprice-requested'), order_id: ORDER_ID },
+          { ETag: '"t1"' },
+        ),
+    });
+    await user.type(asked.getByLabelText(/New address/), '7 Kasoa Main Road');
+    await user.type(asked.getByLabelText(/Why the address changes/), 'Wrong town');
+    await user.click(asked.getByRole('button', { name: 'Ask a senior officer' }));
+    expect(
+      await screen.findByText('Asked. A senior officer will decide. The price will change.'),
+    ).toBeVisible();
+  });
+
+  // Break caught: an address and a reason left blank sent anyway, or told in words of the system.
+  it('asks for the address and the reason before it sends anything', async () => {
+    const { user, asked } = await openDialog();
+    await user.click(asked.getByRole('button', { name: 'Ask a senior officer' }));
+    expect(await asked.findByText('Write the new address.')).toBeVisible();
+    expect(asked.getByText('Say why the address changes.')).toBeVisible();
+    expect(sent(REQUEST)).toHaveLength(0);
+  });
+
+  // Break caught: a refusal drawn as a failure with no cause, a diagnostic shown, or a refusal that loses the officer's entries.
+  it.each([
+    ['correction_open', /Another change to this order is already waiting for a decision\./],
+    [
+      'no_route_change',
+      /That address is in the zone the order already goes to\. Correct the recipient instead\./,
+    ],
+    ['order_dispatched', /already out for delivery/],
+    ['order_not_correctable', /paid for, kept back or taken back/],
+  ])('tells %s in plain words and keeps the entries', async (rule, words) => {
+    const { user, asked } = await openDialog({ [REQUEST]: () => refused(rule) });
+    await user.type(asked.getByLabelText(/New address/), '5 Adenta Road');
+    await user.type(asked.getByLabelText(/Why the address changes/), 'A reason');
+    await user.click(asked.getByRole('button', { name: 'Ask a senior officer' }));
+    expect(await asked.findByText(words)).toBeVisible();
+    expect(screen.queryByText(DIAGNOSTIC)).toBeNull();
+    expect(asked.getByLabelText(/New address/)).toHaveValue('5 Adenta Road');
+  });
+
+  it('marks an address no zone matches on the address', async () => {
+    const { user, asked } = await openDialog({
+      [REQUEST]: () =>
+        json(400, {
+          code: 'VALIDATION_FAILED',
+          message: 'Diagnostic text that must never reach a screen.',
+          details: {
+            violations: [{ in: 'body', pointer: '/location/address', rule: 'zone_unresolved' }],
+          },
+        }),
+    });
+    await user.type(asked.getByLabelText(/New address/), '1 Nowhere Lane');
+    await user.type(asked.getByLabelText(/Why the address changes/), 'A reason');
+    await user.click(asked.getByRole('button', { name: 'Ask a senior officer' }));
+    expect(
+      await asked.findByText('This address was not accepted as written. Check it and the area.'),
+    ).toBeVisible();
+  });
+
+  /**
+   * An order moved again and again (Run K): it opens at once with where it goes now and what it costs now and the latest twenty-five changes, and the older ones are read, a page at a time, newest first, when the
+   * officer asks, whatever their number.
+   */
+  describe('an order with more changes of address than its first answer holds', () => {
+    const adjustment = (sequence: number) => ({
+      id: `00000000-0000-4000-8000-${String(sequence).padStart(12, '0')}`,
+      kind: 'ROUTE_ONLY',
+      sequence,
+      price_delta: { amount_minor: 0, currency: 'GHS' },
+      decided_at: `2026-11-${String(10 + (sequence % 18)).padStart(2, '0')}T08:20:00.000Z`,
+    });
+    const long = () => {
+      const base = structuredClone(captured('order-with-terms-reprice')) as Record<
+        string,
+        unknown
+      > & {
+        id: string;
+        terms_in_force: Record<string, unknown>;
+      };
+      base.intake_parcel_photo_evidence_id = null;
+      base.terms_in_force = {
+        ...base.terms_in_force,
+        changes: 27,
+        adjustments: Array.from({ length: 25 }, (_, at) => adjustment(at + 3)),
+        adjustments_next_page_token: 'earlier-1',
+      };
+      return base;
+    };
+
+    // Break caught: an order refused whole because its history is longer than a window, or the latest change left out, or the older ones shown oldest first.
+    it('opens at once with where it goes and what it costs, lists the latest changes newest first, and says how many are not shown', async () => {
+      const order = long();
+      open(order, OFFICER, {}, order.id);
+      expect(await screen.findByText('Goes to')).toBeVisible();
+      expect(screen.getByText('Price now')).toBeVisible();
+      expect(screen.getByText('The address has been changed 27 times.')).toBeVisible();
+      const list = within(await screen.findByRole('region', { name: 'Where the order has gone' }));
+      expect(list.getAllByRole('listitem')).toHaveLength(25);
+      expect(screen.getByText('2 earlier changes are not shown.')).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Show earlier changes' })).toBeVisible();
+      expect(sent(`GET /orders/${order.id}/terms-adjustments`)).toHaveLength(0);
+    });
+
+    // Break caught: a page asked from the start instead of from the position the order gave (the latest changes read twice), a page that does not continue, or a button that stays when everything is shown.
+    it('reads the older changes a page at a time from the position the order gave, and stops when all are shown', async () => {
+      const order = long();
+      const asked: (string | null)[] = [];
+      const { user } = open(
+        order,
+        OFFICER,
+        {
+          [`GET /orders/${order.id}/terms-adjustments`]: (request) => {
+            const token = new URL(request.url).searchParams.get('page_token');
+            asked.push(token);
+            return token === 'earlier-1'
+              ? json(200, { items: [adjustment(2)], next_page_token: 'earlier-2' })
+              : json(200, { items: [adjustment(1)], next_page_token: null });
+          },
+        },
+        order.id,
+      );
+      await user.click(await screen.findByRole('button', { name: 'Show earlier changes' }));
+      expect(await screen.findByText('1 earlier change is not shown.')).toBeVisible();
+      await user.click(screen.getByRole('button', { name: 'Show earlier changes' }));
+      await waitFor(() => {
+        expect(screen.queryByRole('button', { name: 'Show earlier changes' })).toBeNull();
+      });
+      const list = within(screen.getByRole('region', { name: 'Where the order has gone' }));
+      expect(list.getAllByRole('listitem')).toHaveLength(27);
+      expect(asked).toEqual(['earlier-1', 'earlier-2']);
+    });
+
+    // Break caught (the final review of 28 November 2026): the older pages were kept under the order alone, so a change approved while the page was open moved the window (9 to 33) and the tail read for the old one (1 to 7) was
+    // joined to it with the eighth missing, and a tail that had been read to its end hid the button for good.
+    it('does not join the older changes read for an earlier window to a window that moved: it asks again from where the new window ends', async () => {
+      const first = long();
+      const moved = structuredClone<typeof first>(first);
+      const inForce = (value: typeof first, from: number, count: number, token: string) => ({
+        ...value.terms_in_force,
+        changes: from + count - 1,
+        adjustments: Array.from({ length: count }, (_, at) => adjustment(from + at)),
+        adjustments_next_page_token: token,
+      });
+      // 32 changes: the window holds the latest 25 (8 to 32), the older seven are read on request.
+      first.terms_in_force = inForce(first, 8, 25, 'earlier-from-8');
+      moved.terms_in_force = inForce(moved, 9, 25, 'earlier-from-9');
+      let latest: typeof first = first;
+      const asked: (string | null)[] = [];
+      const { user } = open(
+        first,
+        OFFICER,
+        {
+          [READ(first.id)]: () => json(200, latest, { ETag: '"o1"' }),
+          [`GET /orders/${first.id}/terms-adjustments`]: (request) => {
+            const token = new URL(request.url).searchParams.get('page_token');
+            asked.push(token);
+            return token === 'earlier-from-8'
+              ? json(200, { items: [7, 6, 5, 4, 3, 2, 1].map(adjustment), next_page_token: null })
+              : json(200, {
+                  items: [8, 7, 6, 5, 4, 3, 2, 1].map(adjustment),
+                  next_page_token: null,
+                });
+          },
+        },
+        first.id,
+      );
+      await user.click(await screen.findByRole('button', { name: 'Show earlier changes' }));
+      await waitFor(() => {
+        expect(screen.queryByRole('button', { name: 'Show earlier changes' })).toBeNull();
+      });
+      const region = () => within(screen.getByRole('region', { name: 'Where the order has gone' }));
+      expect(region().getAllByRole('listitem')).toHaveLength(32);
+
+      // A 33rd change is approved elsewhere and the page is refreshed: the window is 9 to 33.
+      latest = moved;
+      await user.click(screen.getByRole('button', { name: 'Refresh' }));
+      await waitFor(() => {
+        expect(region().getAllByRole('listitem')).toHaveLength(25);
+      });
+      // The tail read for the old window is gone, and the page offers the older ones again, from the new window's end.
+      const again = await screen.findByRole('button', { name: 'Show earlier changes' });
+      await user.click(again);
+      await waitFor(() => {
+        expect(region().getAllByRole('listitem')).toHaveLength(33);
+      });
+      expect(asked).toEqual(['earlier-from-8', 'earlier-from-9']);
+    });
+
+    // Break caught: a page that fails taking the changes already read away, or a failure that says nothing.
+    it('keeps the changes it has when a page of the older ones cannot be read, says so, and offers it again', async () => {
+      const order = long();
+      const { user } = open(
+        order,
+        OFFICER,
+        { [`GET /orders/${order.id}/terms-adjustments`]: () => refusal(500, 'INTERNAL_ERROR') },
+        order.id,
+      );
+      await user.click(await screen.findByRole('button', { name: 'Show earlier changes' }));
+      expect(
+        await screen.findByText(
+          'The earlier changes could not be read. What is shown is as it was read.',
+        ),
+      ).toBeVisible();
+      const list = within(screen.getByRole('region', { name: 'Where the order has gone' }));
+      expect(list.getAllByRole('listitem')).toHaveLength(25);
+      expect(screen.getByRole('button', { name: 'Try again' })).toBeVisible();
+    });
+  });
+
+  // Break caught: the order's page showing the address and the price it was made with after they were changed (it must show where it goes now), or a figure the server did not give.
+  it('shows where the order goes now and what it costs now, beside the price that was fixed', async () => {
+    // The parcel's photo is another test's: the page asks for no link to it here.
+    const withTerms = {
+      ...(captured('order-with-terms-reprice') as { id: string }),
+      intake_parcel_photo_evidence_id: null,
+    };
+    open(withTerms, OFFICER, {}, withTerms.id);
+    expect(await screen.findByText('Goes to')).toBeVisible();
+    expect(
+      screen.getByText(/7 Kasoa Main Road, near the junction \(Kasoa Corridor, Kasoa Corridor\)/),
+    ).toBeVisible();
+    expect(screen.getByText('Price now')).toBeVisible();
+    expect(screen.getByText('The address has been changed once.')).toBeVisible();
   });
 });

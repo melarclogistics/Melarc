@@ -331,6 +331,40 @@ export const ORDERS_WORDS = {
     parcelsLeft: (count: number): string =>
       count === 1 ? '1 parcel needs an order.' : `${String(count)} parcels need an order.`,
     doneAmend: (code: string): string => `Order ${code} was changed.`,
+    /** The parcel's own row could not be read, so whether it already has an order is not known (Run H, item 3): the form is kept and the save waits. */
+    rowUnknown: {
+      message:
+        'We could not check whether this parcel already has an order, so it cannot be saved yet. What you typed is kept.',
+      retry: 'Check again',
+    },
+    /** The next parcel could not be looked for (the read failed): not the same as there being none. */
+    nextUnknown: {
+      message: 'We could not look for the next parcel. Try again.',
+      retry: 'Look again',
+    },
+    /**
+     * A colleague changed the order while the officer was changing it (Run H, item 2; drafts for the Product Owner). What they changed to a field the officer did not touch is taken; a field both changed
+     * differently is shown with both values and the officer chooses.
+     */
+    changedByColleague: {
+      taken:
+        'A colleague changed this order while you were changing it. Their change is in the form, and what you typed is kept.',
+      title: 'A colleague changed the same thing',
+      intro:
+        'You and a colleague changed these differently. Choose what to keep. Nothing can be saved until you do.',
+      saved: 'Saved now',
+      typed: 'You typed',
+      empty: '(empty)',
+      keepSaved: (label: string): string => `Keep the saved ${label}`,
+      keepMine: (label: string): string => `Use what I typed for ${label}`,
+    },
+    /** The order could not be read again after it changed under the officer: nothing is saved on the version that was read before, and what was typed is kept. */
+    rereadFailed:
+      'The order could not be read again, so nothing can be saved yet. What you typed is kept.',
+    rereadAgain: 'Read the order again',
+    /** The price of the order was fixed while the officer was changing it (the order's page says it, where the officer lands). */
+    frozenWhileEditing: (code: string): string =>
+      `The price of order ${code} was fixed while you were changing it, so it can no longer be changed here and nothing you typed was saved. A name, a phone number or an address is corrected below.`,
     /** After an order of a vendor counted without photos is saved (D-S7-3, 23 November 2026): the code is what the officer writes on the parcel, and the count says where the vendor stands. */
     blindSaved: {
       writeOnParcel: 'Write this code on the parcel.',
@@ -489,6 +523,12 @@ export const ORDERS_WORDS = {
       missingHelp:
         'This is the price it was calculated at. It is fixed only if the parcel is found and checked in.',
       notReceivedHelp: 'The parcel was not received, so nothing is owed for this order.',
+      /** A parcel that was finally not received (Run H, item 8; drafts for the Product Owner): the page leads with this, and the price the order was calculated at is told as what it was, never as a price to come. */
+      notReceivedLead: 'Parcel not received. Nothing to pay.',
+      /** The order was waiting for its parcel and was confirmed while the officer looked (Run H, item 8): said once, when a read shows it. */
+      confirmedWhileLooking:
+        'This order was confirmed while you were looking. Its price is now fixed.',
+      earlierEstimate: 'Earlier estimate',
       frozenHelp: 'This is the price. A correction changes who pays, never this figure.',
       estimateNote:
         'The estimate shown when the pickup was booked is on the pickup, and it is not this price.',
@@ -526,6 +566,14 @@ export const ORDERS_WORDS = {
       reversed: 'The arrival was taken back.',
       note: (note: string): string => `Reason: ${note}`,
       current: 'Now',
+      /** The history is longer than the page of it the order carries (Run H, item 6; drafts for the Product Owner). */
+      more: (hidden: number): string =>
+        hidden === 1
+          ? '1 earlier or later change is not shown.'
+          : `${String(hidden)} more changes are not shown.`,
+      showMore: 'Show more changes',
+      moreFailed: 'The rest of the history could not be read. What is shown is as it was read.',
+      moreAgain: 'Try again',
     },
     changedMembers: {
       recipient: 'the recipient',
@@ -730,6 +778,8 @@ export const ORDERS_WORDS = {
     /** Who pays what of an order's price, from the amounts the server gave (the vendor's portion and the recipient's: D-S7-10). */
     whoPays: (sender: string, recipient: string): string =>
       `Sender ${sender}, recipient ${recipient}`,
+    /** The price an order was first fixed at, shown beside what it costs now only when an approved change of address moved it (a draft for the Product Owner). */
+    firstPriced: (amount: string): string => `first priced ${amount}`,
     noPrices: 'Prices are not shown to your account. You can see the orders and where each stands.',
     empty: 'This vendor closed with no orders.',
     closedAt: 'Closed',
@@ -744,6 +794,185 @@ export const ORDERS_WORDS = {
   },
 
   // Who pays, after the price is fixed: the checker's queue and one correction.
+  /** A confirmed order sent to another address (S1.39g): the officer asks, a senior officer decides, and the price that was fixed is never changed: a different price is added beside it. Drafts for the Product Owner. */
+  terms: {
+    title: 'Changes of address',
+    description:
+      'Decide the requests to send an order to another address. The price that was fixed never changes: a different price is added beside it. Nobody is told by this screen: the notice of a new price is written when the change is approved and is sent once its wording is approved.',
+    viewsLabel: 'Views of the changes of address',
+    tableLabel: 'Changes of address',
+    noun: {
+      plural: 'changes of address',
+      one: 'change of address',
+      other: 'changes of address',
+    },
+    views: {
+      REQUESTED: { label: 'Waiting', none: 'Nothing is waiting for a decision.' },
+      APPROVED: { label: 'Approved', none: 'No change of address has been approved yet.' },
+      REJECTED: { label: 'Rejected', none: 'No change of address has been rejected yet.' },
+      all: { label: 'All', none: 'No change of address has been asked for yet.' },
+    },
+    columns: {
+      order: 'Order',
+      asked: 'Asked',
+      goesTo: 'Goes to',
+      price: 'Price',
+      standing: 'Where it stands',
+    },
+    kinds: { ROUTE_ONLY: 'Same price', REPRICE: 'New price' },
+    kindHelp: {
+      ROUTE_ONLY: 'The new address is in the same service area, so the price stays.',
+      REPRICE: 'The new address is in another service area, so the price changes.',
+    },
+    state: { REQUESTED: 'Waiting for a decision', APPROVED: 'Approved', REJECTED: 'Rejected' },
+    facts: {
+      order: 'Order',
+      kind: 'What changes',
+      goesNow: 'Goes now to',
+      goesAfter: 'Would go to',
+      priceNow: 'Price now',
+      priceAfter: 'Price after',
+      difference: 'Difference',
+      payNow: 'Paid like this now',
+      payAfter: 'Paid like this after',
+      afterState: 'After approval the order',
+      notice: 'People told',
+      requestedBy: 'Asked by',
+      requestedAt: 'Asked',
+      decidedBy: 'Decided by',
+      decidedAt: 'Decided',
+      note: 'Reason given',
+      decisionNote: 'Note of the decision',
+      result: 'What the approval did',
+    },
+    place: (zone: string, area: string, address: string): string => `${address} (${zone}, ${area})`,
+    amounts: (sender: string, recipient: string): string =>
+      `The sender pays ${sender} and the recipient pays ${recipient}.`,
+    more: (amount: string): string => `${amount} more`,
+    less: (amount: string): string => `${amount} less`,
+    none: 'No difference',
+    noticeWill:
+      'When this is approved each person whose own share changes is told what they will pay. A person whose share does not change is told nothing. Each notice is sent only once its wording is approved.',
+    noNotice: 'Nobody needs telling: the price does not change.',
+    /** What became of each notice of an approved change (Run K): who it was for, over what, and what happened to it. Never a number, a text or a code. */
+    told: {
+      none: 'No notice is recorded for this change.',
+      who: (audience: 'SENDER' | 'RECIPIENT', channel: 'SMS' | 'FEED' | null): string =>
+        audience === 'RECIPIENT'
+          ? 'The recipient’s text'
+          : channel === 'FEED'
+            ? 'The vendor’s notice in the app'
+            : channel === 'SMS'
+              ? 'The sender’s text'
+              : 'The sender’s notice',
+      outcome: {
+        WAITING: 'is waiting to be sent',
+        SENT: 'was sent; the network has not confirmed it yet',
+        DELIVERED: 'was delivered',
+        HELD: 'was not sent',
+        FAILED: 'could not be sent',
+      },
+      why: {
+        KILL_SWITCH: 'text messages are switched off',
+        NUMBER_LIMIT: 'that number has had all the texts it may have today',
+        DAY_LIMIT: 'the limit of texts for today was reached',
+        WINDOW_LIMIT: 'the limit of texts for this trial was reached',
+        DESTINATION_NOT_ALLOWED: 'that number is not one this trial may text',
+        DESTINATION_REFUSED: 'that number was refused',
+        NO_DESTINATION: 'there is no number to send it to',
+        OVERTAKEN: 'it was no longer true when its turn came',
+        WORDING_NOT_APPROVED: 'its words are not approved yet',
+      },
+      line: (who: string, outcome: string, why: string | null): string =>
+        why === null ? `${who} ${outcome}.` : `${who} ${outcome}: ${why}.`,
+    },
+    acts: {
+      request: 'Send to another address',
+      approve: 'Approve',
+      reject: 'Reject',
+      openFull: 'Open the change',
+      openOrder: 'Open the order',
+    },
+    request: {
+      title: 'Send this order to another address',
+      description: (code: string): string =>
+        `Say where order ${code} is to go. A senior officer decides. The price that was fixed does not change: if the new address costs a different amount, the difference is added beside it.`,
+      addressLabel: 'New address',
+      addressHelp: 'Write the address as the recipient gave it.',
+      landmarkLabel: 'Landmark (optional)',
+      reasonLabel: 'Why the address changes',
+      reasonHelp: 'A few words for the record. Do not write a phone number.',
+      reasonRequired: 'Say why the address changes.',
+      addressRequired: 'Write the new address.',
+      addressRefused: 'This address was not accepted as written. Check it and the area.',
+      confirm: 'Ask a senior officer',
+      cancel: 'Cancel',
+      sending: 'Sending the request…',
+      unknown:
+        'We could not tell whether the request was sent. Look at the order before you try again.',
+      look: 'Look at the order',
+      done: {
+        ROUTE_ONLY: 'Asked. A senior officer will decide. The price stays the same.',
+        REPRICE: 'Asked. A senior officer will decide. The price will change.',
+      },
+      followUp: 'Open the request',
+    },
+    decide: {
+      approveTitle: 'Approve this change of address?',
+      rejectTitle: 'Reject this change of address?',
+      approveBody: {
+        ROUTE_ONLY:
+          'The order goes to the new address. The price and who pays stay exactly as they are.',
+        REPRICE:
+          'The order goes to the new address and the difference is added beside the fixed price. The hub checks again whether payment is due.',
+      },
+      rejectBody: 'Nothing changes on the order.',
+      reviewed: 'You are approving what is shown on this page, as it is now.',
+      noteLabel: 'Note (optional)',
+      noteHelp: 'A few words for the record.',
+      approveYes: 'Yes, approve',
+      rejectYes: 'Yes, reject',
+      cancel: 'Cancel',
+      sending: 'Saving the decision…',
+      unknown:
+        'We could not tell whether the decision was saved. Look at the change before you try again.',
+      look: 'Look at the change',
+      done: {
+        APPROVE: 'The change of address was approved.',
+        REJECT: 'The change of address was rejected.',
+      },
+    },
+    onOrder: {
+      title: 'Where it goes now',
+      goes: 'Goes to',
+      price: 'Price now',
+      fixed: 'Price that was fixed',
+      changes: (count: number): string =>
+        count === 1
+          ? 'The address has been changed once.'
+          : `The address has been changed ${String(count)} times.`,
+      adjustment: (kind: 'ROUTE_ONLY' | 'REPRICE', difference: string): string =>
+        kind === 'ROUTE_ONLY'
+          ? 'Sent to another address in the same area'
+          : `Sent to another service area: ${difference}`,
+      open: 'Changes of address of this order',
+      /** The approved changes of where the order goes, newest first, with the rest on request (Run K; drafts for the Product Owner). */
+      changesTitle: 'Where the order has gone',
+      changeLine: (when: string, what: string): string => `${when}: ${what}`,
+      more: (hidden: number): string =>
+        hidden === 1
+          ? '1 earlier change is not shown.'
+          : `${String(hidden)} earlier changes are not shown.`,
+      showMore: 'Show earlier changes',
+      moreFailed: 'The earlier changes could not be read. What is shown is as it was read.',
+      moreAgain: 'Try again',
+    },
+    mayNotDecide: 'A senior officer decides this.',
+    selfApproval: 'A different officer decides a change you asked for.',
+    loading: 'Loading the change…',
+    notFound: 'This change could not be found.',
+    stale: 'This change was decided or changed after you opened it. Reload to see it as it is now.',
+  },
   corrections: {
     title: 'Changes of who pays',
     description:
@@ -764,7 +993,12 @@ export const ORDERS_WORDS = {
     columns: { order: 'Order', asked: 'Asked', proposed: 'Asked for', standing: 'Where it stands' },
     state: { REQUESTED: 'Waiting for a decision', APPROVED: 'Approved', REJECTED: 'Rejected' },
     sections: { change: 'The change', why: 'Why', history: 'What happened' },
+    noticeWill:
+      'When this is approved each person whose own share changes is told what they will pay. Each notice is sent only once its words are approved.',
+    noNotice: 'Nobody needs telling: nobody’s own share changes.',
+    noticeNone: 'No notice is recorded for this correction.',
     facts: {
+      notice: 'People told',
       order: 'Order',
       price: 'Price (fixed)',
       before: 'Paid like this now',
@@ -1353,7 +1587,13 @@ export const ORDERS_COPY: readonly CopyRule[] = [
     operation: 'correctOrderRecipient',
     context: 'address_changes_zone',
     code: 'STATE_CONFLICT',
-    text: 'That address is in another zone, so it would change the price. It cannot be corrected here yet, and nothing was changed.',
+    text: 'That address is in another zone, so it moves where the order goes or what it costs. It cannot be corrected here: use Send to another address, so that a senior officer decides. Nothing was changed.',
+  },
+  {
+    operation: 'correctOrderRecipient',
+    context: 'address_moved',
+    code: 'STATE_CONFLICT',
+    text: 'This order was already sent to another address. A different address is asked for with Send to another address, so that a senior officer decides. Nothing was changed.',
   },
   {
     operation: 'correctOrderRecipient',
@@ -1467,6 +1707,11 @@ export const ORDERS_COPY: readonly CopyRule[] = [
   },
   {
     operation: 'approvePayerCorrection',
+    code: 'NOTIFICATION_FAILED',
+    text: 'The notices this change needs could not be recorded, so nothing was changed. If the recipient’s number is not a usable one, correct it first. You can try again, or reject this request.',
+  },
+  {
+    operation: 'approvePayerCorrection',
     code: 'STATE_CONFLICT',
     text: 'This change was decided or changed after you opened it, so nothing was saved. Reload to see it as it is now.',
   },
@@ -1477,6 +1722,149 @@ export const ORDERS_COPY: readonly CopyRule[] = [
   },
   {
     operation: 'approvePayerCorrection',
+    code: 'HUB_SCOPE_VIOLATION',
+    text: 'This change is at a hub your account does not work in.',
+  },
+
+  // A confirmed order sent to another address (S1.39g).
+  { operation: 'requestOrderTermsChange', text: 'The request was not sent.' },
+  {
+    operation: 'requestOrderTermsChange',
+    code: 'PERMISSION_DENIED',
+    text: cannotText('pricing.reprice.request'),
+  },
+  { operation: 'requestOrderTermsChange', code: 'NOT_FOUND', text: ORDER_NOT_FOUND },
+  { operation: 'requestOrderTermsChange', code: 'HUB_SCOPE_VIOLATION', text: OTHER_HUB },
+  {
+    operation: 'requestOrderTermsChange',
+    code: 'REASON_REQUIRED',
+    text: ORDERS_WORDS.terms.request.reasonRequired,
+  },
+  {
+    operation: 'requestOrderTermsChange',
+    code: 'STATE_CONFLICT',
+    text: 'This order changed after you opened it, so nothing was sent. Reload to see it as it is now.',
+  },
+  {
+    operation: 'requestOrderTermsChange',
+    context: 'stale',
+    code: 'STATE_CONFLICT',
+    text: 'This order changed after you opened it, so nothing was sent. Reload to see it as it is now.',
+  },
+  {
+    operation: 'requestOrderTermsChange',
+    context: 'correction_open',
+    code: 'STATE_CONFLICT',
+    text: 'Another change to this order is already waiting for a decision. Wait for it to be decided, then ask again.',
+  },
+  {
+    operation: 'requestOrderTermsChange',
+    context: 'no_route_change',
+    code: 'STATE_CONFLICT',
+    text: 'That address is in the zone the order already goes to. Correct the recipient instead.',
+  },
+  {
+    operation: 'requestOrderTermsChange',
+    context: 'order_not_correctable',
+    code: 'STATE_CONFLICT',
+    text: 'This order has been paid for, kept back or taken back, so it cannot be sent to another address here.',
+  },
+  {
+    operation: 'requestOrderTermsChange',
+    context: 'order_dispatched',
+    code: 'STATE_CONFLICT',
+    text: 'This order is already out for delivery, so it cannot be sent to another address here.',
+  },
+  {
+    operation: 'requestOrderTermsChange',
+    context: 'lane_not_supported',
+    code: 'STATE_CONFLICT',
+    text: 'Only an order delivered to the door can be sent to another address.',
+  },
+  {
+    operation: 'requestOrderTermsChange',
+    context: 'not_priced',
+    code: 'STATE_CONFLICT',
+    text: 'The price of that address could not be worked out, so nothing was sent.',
+  },
+  {
+    operation: 'requestOrderTermsChange',
+    context: 'order_not_frozen',
+    code: 'STATE_CONFLICT',
+    text: 'The price of this order is not fixed yet. Change the order from its page instead.',
+  },
+  {
+    operation: 'requestOrderTermsChange',
+    code: 'VALIDATION_FAILED',
+    text: 'Check the address and the reason marked below: they were not accepted as written.',
+  },
+  {
+    operation: 'requestOrderTermsChange',
+    context: 'zone_unresolved',
+    code: 'VALIDATION_FAILED',
+    text: 'No zone of this hub matches that address. Write it as the recipient gave it, with the area.',
+  },
+  {
+    operation: 'requestOrderTermsChange',
+    context: 'zone_ambiguous',
+    code: 'VALIDATION_FAILED',
+    text: 'That address matches more than one zone. Add the area or a landmark.',
+  },
+  { operation: 'listOrderTermsChanges', text: 'The changes of address could not be read.' },
+  {
+    operation: 'listOrderTermsChanges',
+    code: 'PERMISSION_DENIED',
+    text: cannotText('pricing.correction.create'),
+  },
+  { operation: 'getOrderTermsChange', text: 'This change could not be read.' },
+  {
+    operation: 'getOrderTermsChange',
+    code: 'PERMISSION_DENIED',
+    text: cannotText('pricing.correction.create'),
+  },
+  { operation: 'getOrderTermsChange', code: 'NOT_FOUND', text: ORDERS_WORDS.terms.notFound },
+  {
+    operation: 'getOrderTermsChange',
+    code: 'HUB_SCOPE_VIOLATION',
+    text: 'This change is at a hub your account does not work in.',
+  },
+  { operation: 'decideOrderTermsChange', text: 'The decision was not saved.' },
+  { operation: 'decideOrderTermsChange', code: 'PERMISSION_DENIED', text: SENIOR_DECIDES },
+  { operation: 'decideOrderTermsChange', code: 'NOT_FOUND', text: ORDERS_WORDS.terms.notFound },
+  {
+    operation: 'decideOrderTermsChange',
+    code: 'SELF_APPROVAL_FORBIDDEN',
+    text: ORDERS_WORDS.terms.selfApproval,
+  },
+  {
+    operation: 'decideOrderTermsChange',
+    code: 'STATE_CONFLICT',
+    text: ORDERS_WORDS.terms.stale,
+  },
+  {
+    operation: 'decideOrderTermsChange',
+    context: 'terms_changed',
+    code: 'STATE_CONFLICT',
+    text: 'The price or the way it is paid changed after this request was made, so nothing was saved. Reload to see it as it is now.',
+  },
+  {
+    operation: 'decideOrderTermsChange',
+    context: 'order_not_correctable',
+    code: 'STATE_CONFLICT',
+    text: 'This order has been paid for, kept back or taken back, so this change can no longer be approved.',
+  },
+  {
+    operation: 'decideOrderTermsChange',
+    code: 'NOTIFICATION_FAILED',
+    text: 'The notices this change needs could not be recorded, so nothing was changed. If the recipient’s number is not a usable one, correct it first. You can try again, or reject this request.',
+  },
+  {
+    operation: 'decideOrderTermsChange',
+    code: 'VALIDATION_FAILED',
+    text: NOTE_REFUSED,
+  },
+  {
+    operation: 'decideOrderTermsChange',
     code: 'HUB_SCOPE_VIOLATION',
     text: 'This change is at a hub your account does not work in.',
   },

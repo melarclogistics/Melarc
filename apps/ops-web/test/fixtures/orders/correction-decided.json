@@ -11,6 +11,20 @@
   "proposed": {
     "payer_intent": "SENDER_PAYS_FULL"
   },
+  "notices": [
+    {
+      "audience": "SENDER",
+      "channel": null,
+      "outcome": "WAITING",
+      "held_reason": null
+    },
+    {
+      "audience": "RECIPIENT",
+      "channel": null,
+      "outcome": "WAITING",
+      "held_reason": null
+    }
+  ],
   "resulting_allocation": {
     "sender_minor": 3500,
     "recipient_minor": 0

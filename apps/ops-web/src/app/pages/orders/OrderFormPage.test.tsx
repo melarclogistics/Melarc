@@ -25,6 +25,7 @@ import {
   termsOf,
   TOKEN,
   VENDOR_ID,
+  serverWorklist,
   worklistOf,
   progressOf,
   orderOf,
@@ -660,23 +661,11 @@ describe('after an order of a vendor counted without photos (D-S7-3, Run F)', ()
   }
 
   // Break caught: a saved order that does not say what goes on the parcel (the officer copies a code from a small line), a place in the count taken from the page and not from the server, or a list that is not the last orders
-  // (the list is oldest first and paged: the first five, or the last five of the first page, are not the last).
-  it('shows the code large with what to do with it, where the vendor stands, and the last five orders, read to the end of the pages', async () => {
-    const { user } = openBlind((request) => {
-      const url = new URL(request.url);
-      if (url.searchParams.get('view') !== 'all') {
-        return json(200, worklistOf([orderRow(1)], COUNTS, BLIND));
-      }
-      return url.searchParams.get('page_token') === null
-        ? json(
-            200,
-            worklistOf([1, 2, 3].map(orderRow), COUNTS, {
-              ...BLIND,
-              next_page_token: 'second-page',
-            }),
-          )
-        : json(200, worklistOf([4, 5, 6, 7].map(orderRow), COUNTS, BLIND));
-    });
+  // (the first five, or the last five of the first page, are not the last): the list is asked for newest first, five, in one request, so that no size of vendor is past it (Run H, item 3).
+  it('shows the code large with what to do with it, where the vendor stands, and the last five orders, in one request', async () => {
+    const { user } = openBlind((request) =>
+      json(200, serverWorklist([1, 2, 3, 4, 5, 6, 7].map(orderRow), request, COUNTS, BLIND)),
+    );
     await fillIn(user);
     await user.click(await pricedSave());
 
@@ -700,18 +689,18 @@ describe('after an order of a vendor counted without photos (D-S7-3, Run F)', ()
       'ACC-OR-FGHJKMRecipient 6Small',
       'ACC-OR-NPQRSTRecipient 7Small',
     ]);
-    // The pages were read to the end, a hundred orders to a page.
+    // One request asked for the latest five, newest first: not the pages of the whole list.
     const reads = api.requests.filter(
       (request) =>
         request.method === 'GET' &&
         new URL(request.url).pathname === `/api/v1/hub-intakes/${VENDOR_ID}/orders` &&
         new URL(request.url).searchParams.get('view') === 'all',
     );
-    expect(reads.map((read) => new URL(read.url).searchParams.get('page_token'))).toEqual([
-      null,
-      'second-page',
-    ]);
-    expect(new URL(reads[0]?.url ?? '').searchParams.get('page_size')).toBe('100');
+    expect(reads).toHaveLength(1);
+    const asked = new URL(reads[0]?.url ?? '').searchParams;
+    expect(asked.get('newest_first')).toBe('true');
+    expect(asked.get('page_size')).toBe('5');
+    expect(asked.get('page_token')).toBeNull();
   });
 
   // Break caught: a saved screen that loses the code (the one thing the officer needs) when the list of the last orders cannot be read.
@@ -1532,11 +1521,12 @@ describe('the early orders as a loop (Run G2, Part 2, item 1; D-D6, OB-S1-169 it
   /** The worklist as the server answers it by view: `awaiting_arrival` lists the parcels that are not here yet, with an order or without. */
   const listOf =
     (rows: readonly ReturnType<typeof parcelRow>[]): Handler =>
-    () =>
+    (request) =>
       json(
         200,
-        worklistOf(
+        serverWorklist(
           rows,
+          request,
           {
             received: 0,
             awaiting_arrival: rows.length,
@@ -1679,18 +1669,14 @@ describe('a parcel the officer is waiting on the vendor’s details for (Run G1,
   /** The worklist answers by view, as the server does: the parcels that need an order, or all of them. */
   const listOf =
     (rows: readonly ReturnType<typeof parcelRow>[]): Handler =>
-    (request) => {
-      const view = new URL(request.url).searchParams.get('view');
-      const shown =
-        view === 'needs_order' ? rows.filter((row) => row.work_state === 'NEEDS_ORDER') : rows;
-      return json(
+    (request) =>
+      json(
         200,
-        worklistOf(shown, {
+        serverWorklist(rows, request, {
           needs_order: rows.filter((row) => row.work_state === 'NEEDS_ORDER').length,
           waiting_for_vendor: rows.filter((row) => row.parcel.waiting_for_vendor !== null).length,
         }),
       );
-    };
   const marked = (parcel: string, note: string | null) =>
     json(200, { parcel_id: parcel, waiting: true, since: MARK.since, note });
   const markDialog = async (user: User, note?: string): Promise<HTMLElement> => {
@@ -1850,6 +1836,36 @@ describe('a parcel the officer is waiting on the vendor’s details for (Run G1,
     expect(screen.getByRole('link', { name: 'Back to the orders' })).toBeVisible();
     expect(screen.queryByLabelText(/Recipient’s name/)).toBeNull();
     expect(sent(PREVIEW)).toHaveLength(0);
+  });
+
+  // Break caught (Run H, item 3): a lookup that failed taken for "this parcel has no order" (nothing said, the save open), or taken for a reason to refuse the form (the entries lost). The save waits for a lookup that
+  // succeeds, the entries stay, and a retry finds out.
+  it('keeps the form and the entries when the parcel’s row cannot be read, holds the save alone, and offers it again once the row is read', async () => {
+    let reads = 0;
+    const { user } = open(
+      {
+        [LIST]: (request) => {
+          reads += 1;
+          return reads === 1
+            ? errorResponse(503, 'SERVICE_UNAVAILABLE')
+            : listOf([parcelRow(1, 'NEEDS_ORDER')])(request);
+        },
+        [SAVE]: () => json(201, SAVED('11111111-2222-4333-8444-555555555555'), { ETag: '"o1"' }),
+      },
+      `/intakes/${VENDOR_ID}/orders/new?parcel=${P1}`,
+    );
+    const name = await screen.findByLabelText(/Recipient’s name/);
+    await user.type(name, 'Ama Mensah');
+    await alertSaying(/could not check whether this parcel already has an order/);
+    expect(name).toHaveValue('Ama Mensah');
+    expect(screen.getByRole('button', { name: /^Save the order/ })).toBeDisabled();
+
+    await user.click(screen.getByRole('button', { name: 'Check again' }));
+    await waitFor(() => {
+      expect(screen.queryByText(/could not check whether this parcel/)).toBeNull();
+    });
+    expect(screen.getByLabelText(/Recipient’s name/)).toHaveValue('Ama Mensah');
+    expect(reads).toBe(2);
   });
 
   // Break caught: *Make the next order* that reopens the lowest parcel without an order (the one the officer has just marked or passed) instead of moving forward from the parcel just saved, and that stops at a parcel

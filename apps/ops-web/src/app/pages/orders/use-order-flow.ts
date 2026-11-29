@@ -67,7 +67,10 @@ export interface OrderFlowConfig {
   readonly zones: () => Promise<readonly ZoneCandidateView[]>;
   /** The version the save takes: the latest read. */
   readonly version: () => string;
-  /** Reads the record again, for the version, after the vendor or the order changed under the officer. */
+  /**
+   * Reads the record again, for the version, after the vendor or the order changed under the officer. **It rejects when the read failed** (Run H, item 2): a read that failed has no new version, and the version of the
+   * earlier read, which just proved stale, must not be the one a retry is made on.
+   */
   readonly reload: () => Promise<unknown>;
   readonly onSaved: (order: SavedOrderView) => void;
   /** Whether what is entered can be priced, **given whether a zone has to be chosen** (an address that matches more than one zone). It is the form's own completeness and says nothing of what the server will answer. */
@@ -151,8 +154,12 @@ export interface OrderFlow {
   readonly zonesWhy: ZoneWhy;
   /** Saves the order on the price on the screen. Ignored unless the price is the price of what is entered, and for a moment after the price changed at the save. */
   readonly save: () => void;
-  /** Checks the price of what is entered again, at once: the way out of a price that could not be checked. */
+  /** Checks the price of what is entered again, at once: the way out of a price that could not be checked. After a read of the record that failed, it reads the record again first. */
   readonly checkAgain: () => void;
+  /** Why nothing can be saved: the record was to be read again (it changed under the officer) and could not be. The entries are kept; the save is offered once a read has succeeded. */
+  readonly rereadFailed: Problem | undefined;
+  /** The page read the record again by another way (its own *Try again* of a kept page) and it succeeded: a failed reread no longer stands, and the price is asked for again. */
+  readonly readSucceeded: () => void;
   /** Takes the refusal of the save off the screen: the officer changed something. */
   readonly changed: () => void;
   readonly clearCandidates: () => void;
@@ -188,7 +195,13 @@ export function useOrderFlow(config: OrderFlowConfig, values: OrderFormValues): 
   /** The entries a check was already made again for by itself, after a 429: one for each, so that the wait is never a loop. */
   const askedAgainFor = useRef<string | undefined>(undefined);
   const waitAbort = useRef<AbortController | undefined>(undefined);
+  /** The record had to be read again and the read failed: no save is offered on the version of the read before. */
+  const [rereadFailed, setRereadFailed] = useState<Problem | undefined>(undefined);
 
+  const rereadFailedRef = useRef(rereadFailed);
+  useEffect(() => {
+    rereadFailedRef.current = rereadFailed;
+  });
   useEffect(() => {
     latest.current = config;
     entered.current = values;
@@ -353,29 +366,55 @@ export function useOrderFlow(config: OrderFlowConfig, values: OrderFormValues): 
       // The vendor or the prices changed under the officer: nothing on the screen is the price of things as they are now, so the price comes off the screen at once (a press in the meantime would save on the version
       // and the figure that just proved wrong), the vendor is read again, and the price is asked for again of what was entered.
       setAnswer(undefined);
-      await latest.current.reload();
+      try {
+        await latest.current.reload();
+      } catch (error) {
+        if (!alive.current) return;
+        // The version of the read before is the one that was refused: no save is offered on it, and the entries stay.
+        setRereadFailed(problemOf(error, { operation: 'getOrder' }));
+        return;
+      }
       if (!alive.current) return;
+      setRereadFailed(undefined);
       await pump();
     },
   });
 
   const forThese = complete && answer?.key === key;
-  const price: PriceState = !complete
-    ? { kind: 'waiting' }
-    : !forThese
-      ? { kind: 'checking' }
-      : answer.terms === undefined
-        ? answer.problem !== undefined && Object.keys(refusedFields(answer.problem)).length === 0
-          ? { kind: 'failed', problem: answer.problem }
-          : { kind: 'refused' }
-        : { kind: 'ready', terms: answer.terms, earlier: answer.earlier };
+  const price: PriceState =
+    rereadFailed !== undefined
+      ? { kind: 'failed', problem: rereadFailed }
+      : !complete
+        ? { kind: 'waiting' }
+        : !forThese
+          ? { kind: 'checking' }
+          : answer.terms === undefined
+            ? answer.problem !== undefined &&
+              Object.keys(refusedFields(answer.problem)).length === 0
+              ? { kind: 'failed', problem: answer.problem }
+              : { kind: 'refused' }
+            : { kind: 'ready', terms: answer.terms, earlier: answer.earlier };
   useEffect(() => {
     shown.current = forThese ? answer : undefined;
   });
-  const pressable = price.kind === 'ready' && !command.locked;
+  const pressable = price.kind === 'ready' && !command.locked && rereadFailed === undefined;
   const checkProblem = forThese ? answer.problem : undefined;
 
   const checkAgain = useCallback((): void => {
+    if (rereadFailedRef.current !== undefined) {
+      // The record was not read: it is read again, and only a read that succeeds brings the price and the save back.
+      command.checkRecord();
+      return;
+    }
+    if (desired.current === undefined) return;
+    setAnswer(undefined);
+    void pump();
+  }, [pump, command]);
+
+  const readSucceeded = useCallback((): void => {
+    if (rereadFailedRef.current === undefined) return;
+    setRereadFailed(undefined);
+    rereadFailedRef.current = undefined;
     if (desired.current === undefined) return;
     setAnswer(undefined);
     void pump();
@@ -383,7 +422,7 @@ export function useOrderFlow(config: OrderFlowConfig, values: OrderFormValues): 
 
   const save = useCallback((): void => {
     // A press in the moment after the price changed is meant for the button that was there: it saves nothing. (A second press while a save is on its way is the command's own: it does nothing.)
-    if (performance.now() < armedUntil.current) return;
+    if (performance.now() < armedUntil.current || rereadFailedRef.current !== undefined) return;
     const onScreen = shown.current;
     if (onScreen?.terms === undefined || desired.current?.key !== onScreen.key) return;
     void command.submit({
@@ -402,6 +441,8 @@ export function useOrderFlow(config: OrderFlowConfig, values: OrderFormValues): 
     zonesWhy: offer?.why ?? 'ambiguous',
     save,
     checkAgain,
+    rereadFailed,
+    readSucceeded,
     changed: () => {
       command.dismiss();
     },

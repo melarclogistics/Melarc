@@ -146,6 +146,10 @@ describe('a change opened beside the list', () => {
       'The sender owes an amount, so the order waits for payment before it can go out.',
     );
     expect(factOf('Reason given')).toHaveTextContent('The vendor will pay on the phone');
+    // The recipient's portion moves from GH₵35.00 to nothing, so approving tells the recipient, when the words are approved.
+    expect(factOf('People told')).toHaveTextContent(
+      'When this is approved each person whose own share changes is told what they will pay. Each notice is sent only once its words are approved.',
+    );
     expect(screen.getByRole('link', { name: 'ACC-OR-E5VMPB' })).toHaveAttribute(
       'href',
       expect.stringMatching(/^\/orders\//),
@@ -275,6 +279,63 @@ describe('a change opened beside the list', () => {
     );
     expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
     expect(screen.queryByText('A senior officer decides this.')).toBeNull();
+  });
+});
+
+describe('what became of the notice of an approved correction (Run K)', () => {
+  const told = async (change: Record<string, unknown>): Promise<HTMLElement> => {
+    const { user } = open({
+      [LIST]: () => json(200, pageOf([change])),
+      [`GET /payer-corrections/${change.id as string}`]: () => json(200, change, { ETag: '"c2"' }),
+    });
+    await user.click(await screen.findByRole('tab', { name: 'Approved' }));
+    await openFirst(user);
+    expect(await screen.findByText('People told')).toBeVisible();
+    const fact = factOf('People told');
+    if (fact === null) throw new Error('the fact of who was told is not on the page');
+    return fact;
+  };
+
+  // Break caught: a notice that has not gone told as sent.
+  it('says each notice is waiting to be sent when the correction has just been approved', async () => {
+    const fact = await told(DECIDED);
+    // Not relayed yet, the way the sender's will go is not known: it is not called a text or an entry in the app.
+    expect(fact).toHaveTextContent('The sender’s notice is waiting to be sent.');
+    expect(fact).toHaveTextContent('The recipient’s text is waiting to be sent.');
+  });
+
+  // Break caught: a held notice drawn as if it were sent, or its reason left out.
+  it('says a text that was held back was not sent, and why', async () => {
+    const fact = await told(captured('correction-decided-held'));
+    expect(fact).toHaveTextContent(
+      'The recipient’s text was not sent: its words are not approved yet.',
+    );
+    expect(fact).toHaveTextContent(
+      'The vendor’s notice in the app was not sent: its words are not approved yet.',
+    );
+    expect(fact).not.toHaveTextContent(/was sent|delivered/);
+  });
+
+  // Break caught: a text the network has not confirmed drawn as delivered, or a number drawn.
+  it('says a text that was sent is not yet confirmed, and draws no number or code', async () => {
+    const fact = await told(captured('correction-decided-sent'));
+    expect(fact).toHaveTextContent(
+      'The recipient’s text was sent; the network has not confirmed it yet.',
+    );
+    // The vendor's entry in the app is delivered when it is written; the text is delivered only when the network says so.
+    expect(fact).toHaveTextContent('The vendor’s notice in the app was delivered.');
+    expect(document.body.textContent).not.toMatch(/\+233|\b024\d{7}\b/);
+  });
+
+  // Break caught: a correction that did not move the recipient's portion told as having sent a notice, or one with nothing recorded told as sent.
+  it('says nobody was told when the recipient’s portion did not move', async () => {
+    const same = structuredClone<Record<string, unknown>>(DECIDED);
+    same.notices = [];
+    (same.previous_allocation as Record<string, unknown>).recipient_minor = 0;
+    (same.proposed_allocation as Record<string, unknown>).recipient_minor = 0;
+    (same.previous_allocation as Record<string, unknown>).sender_minor = 3500;
+    (same.proposed_allocation as Record<string, unknown>).sender_minor = 3500;
+    expect(await told(same)).toHaveTextContent('Nobody needs telling: nobody’s own share changes.');
   });
 });
 

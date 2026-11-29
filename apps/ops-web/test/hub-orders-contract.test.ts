@@ -201,6 +201,8 @@ describe('each screen is behind the key of the operation that is its point', () 
     ['/orders/:id/amend', 'amendOrder'],
     ['/payer-corrections', 'listPayerCorrections'],
     ['/payer-corrections/:id', 'getPayerCorrection'],
+    ['/order-terms-changes', 'listOrderTermsChanges'],
+    ['/order-terms-changes/:id', 'getOrderTermsChange'],
     ['/closed-vendors', 'listClosedIntakeExceptions'],
   ])('%s opens for the key of %s', (path, operationId) => {
     expect(keyOf(path)).toBe(operationNamed(operationId)['x-permission']);
@@ -219,6 +221,11 @@ describe('each screen is behind the key of the operation that is its point', () 
     ['listDestinationZones', 'hub.intake.itemize'],
     ['requestPayerCorrection', 'pricing.correction.create'],
     ['approvePayerCorrection', 'pricing.correction.approve'],
+    // S1.39g: the change of an order's address is asked under the key that makes orders (and the key of repricing where the server finds the address crosses a service area), and decided under the checker's.
+    ['requestOrderTermsChange', 'hub.intake.itemize'],
+    ['listOrderTermsChanges', 'pricing.correction.create'],
+    ['getOrderTermsChange', 'pricing.correction.create'],
+    ['decideOrderTermsChange', 'pricing.correction.approve'],
     ['getIntakeClosure', 'hub.intake.close'],
     ['closeHubIntake', 'hub.intake.close'],
     ['getOrder', 'pricing.read'],
@@ -249,6 +256,10 @@ describe('each act sends the headers its operation declares, and no other', () =
     ['listDestinationZones', []],
     ['requestPayerCorrection', ['Idempotency-Key', 'If-Match']],
     ['approvePayerCorrection', ['Idempotency-Key', 'If-Match']],
+    ['requestOrderTermsChange', ['Idempotency-Key', 'If-Match']],
+    ['decideOrderTermsChange', ['Idempotency-Key', 'If-Match']],
+    ['listOrderTermsChanges', []],
+    ['getOrderTermsChange', []],
     ['closeHubIntake', ['Idempotency-Key', 'If-Match']],
   ])('%s', (operationId, headers) => {
     expect(headersOf(operationId)).toEqual(headers);
@@ -287,6 +298,8 @@ describe('the answers the tests are made of are the contract’s', () => {
         'amend-saved',
         'order-with-photo',
         'order-corrected',
+        'order-with-terms-route',
+        'order-with-terms-reprice',
       ],
     ],
     // The mark of a parcel the officer is waiting on (Run G1, D-S7-12), as the API answered it.
@@ -295,8 +308,31 @@ describe('the answers the tests are made of are the contract’s', () => {
     ['DestinationZoneList', ['destination-zones']],
     ['OrderPreview', ['preview', 'amend-preview']],
     ['OrderArrivalReversal', ['reversal']],
-    ['PayerCorrection', ['correction', 'correction-requested', 'correction-decided']],
+    [
+      'PayerCorrection',
+      [
+        'correction',
+        'correction-requested',
+        'correction-decided',
+        'correction-decided-held',
+        'correction-decided-sent',
+      ],
+    ],
     ['PayerCorrectionPage', ['corrections-list']],
+    // S1.39g: the change of where a confirmed order goes, as the API answered it (a route that keeps the price, a repricing, the list), and the order with its terms in force.
+    [
+      'OrderTermsChange',
+      [
+        'terms-change-route-requested',
+        'terms-change-route-read',
+        'terms-change-route-decided',
+        'terms-change-reprice-requested',
+        'terms-change-reprice-decided',
+        'terms-change-reprice-held',
+        'terms-change-reprice-sent',
+      ],
+    ],
+    ['OrderTermsChangePage', ['terms-changes-list']],
     ['IntakeSummary', ['summary-officer', 'summary-no-price']],
     ['IntakeClosureAssessment', ['closure-ready', 'closure-exception', 'closure-needs-exception']],
     ['ClosedIntakeExceptionPage', ['closed-exceptions']],

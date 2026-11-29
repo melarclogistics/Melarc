@@ -5,10 +5,27 @@
  */
 export interface BoundedQueue {
   /** Runs `task` when a place is free. `signal` abandons it while it waits: the answer is then an `AbortError` and the task never runs. */
-  run<Result>(task: () => Promise<Result>, signal?: AbortSignal): Promise<Result>;
+  run<Result>(
+    task: () => Promise<Result>,
+    signal?: AbortSignal,
+    options?: RunOptions,
+  ): Promise<Result>;
+  /**
+   * Moves the task that waits under `key` to the front of the queue, **ahead of every task that waits for another reason** (Run H, item 5: the photo a person opened is not behind the tiles of a page). A task that
+   * is already running, or was never asked for, or has finished, is not affected, and a task is never asked for twice by this.
+   */
+  promote(key: string): void;
+}
+
+export interface RunOptions {
+  /** Names the task, so that `promote` can find it while it waits. */
+  readonly key?: string;
+  /** Waits at the front of the queue and not at its end. */
+  readonly front?: boolean;
 }
 
 interface Waiting {
+  readonly key: string | undefined;
   readonly start: () => void;
   readonly cancel: (reason: unknown) => void;
 }
@@ -33,13 +50,24 @@ export function createBoundedQueue(limit: number): BoundedQueue {
   }
 
   return {
-    run<Result>(task: () => Promise<Result>, signal?: AbortSignal): Promise<Result> {
+    promote(key: string): void {
+      const at = waiting.findIndex((each) => each.key === key);
+      if (at <= 0) return;
+      const [one] = waiting.splice(at, 1);
+      if (one !== undefined) waiting.unshift(one);
+    },
+    run<Result>(
+      task: () => Promise<Result>,
+      signal?: AbortSignal,
+      options: RunOptions = {},
+    ): Promise<Result> {
       return new Promise<Result>((resolve, reject) => {
         if (signal?.aborted === true) {
           reject(abortError());
           return;
         }
         const entry: Waiting = {
+          key: options.key,
           start: () => {
             signal?.removeEventListener('abort', abandon);
             inFlight += 1;
@@ -65,7 +93,8 @@ export function createBoundedQueue(limit: number): BoundedQueue {
           entry.cancel(abortError());
         }
         signal?.addEventListener('abort', abandon, { once: true });
-        waiting.push(entry);
+        if (options.front === true) waiting.unshift(entry);
+        else waiting.push(entry);
         next();
       });
     },

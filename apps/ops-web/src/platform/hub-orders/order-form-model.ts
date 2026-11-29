@@ -10,6 +10,7 @@ import type {
 import type {
   Lane,
   CommercialMode,
+  OrderLocationView,
   OrderView,
   PayerChoiceView,
   PayerIntent,
@@ -329,11 +330,44 @@ export function valuesOf(order: OrderView): OrderFormValues {
 const sameSet = (a: readonly string[], b: readonly string[]): boolean =>
   a.length === b.length && a.every((entry) => b.includes(entry));
 
+/** The place an order carries beyond its text, as the order holds it: the map link and the coordinates it was given. */
+function pinOf(
+  location: OrderLocationView | undefined,
+): Pick<OrderLocationView, 'map_link' | 'latitude' | 'longitude'> {
+  if (location === undefined) return {};
+  return {
+    ...(location.map_link === undefined ? {} : { map_link: location.map_link }),
+    ...(location.latitude === undefined ? {} : { latitude: location.latitude }),
+    ...(location.longitude === undefined ? {} : { longitude: location.longitude }),
+  };
+}
+
+/**
+ * The recipient of an amendment, whole as the contract takes it (Run H, item 2): what the officer typed, **with the place the order holds kept when the address did not move**. The map link and the coordinates are
+ * the order's own and the form has no field for them, so a change of the name, the phone or the landmark must carry them or the replacement would take them away; an address the officer deliberately changed no
+ * longer has a pin that is its own, and the server places the new text itself.
+ */
+function recipientPatchOf(
+  initial: OrderFormValues,
+  now: OrderFormValues,
+  saved: OrderView['recipient'],
+): OrderPreviewBody['recipient'] {
+  const whole = recipientOf(now);
+  const addressMoved = now.address.trim() !== initial.address.trim();
+  if (addressMoved || saved === null) return whole;
+  return { ...whole, location: { ...whole.location, ...pinOf(saved.location) } };
+}
+
 /**
  * What an amendment changes: **only the members the officer changed**, because a member that is not named is kept (`null` clears one that may be empty). The recipient is replaced whole when any part of it
- * changed, as the contract takes it. The patch is empty when nothing changed, and the form says so before anything is sent.
+ * changed, as the contract takes it, **with the order's own place kept** unless the address was changed (`recipientPatchOf`; `saved` is the recipient as the server holds it now). The patch is empty when nothing
+ * changed, and the form says so before anything is sent.
  */
-export function amendPatchOf(initial: OrderFormValues, now: OrderFormValues): AmendPreviewBody {
+export function amendPatchOf(
+  initial: OrderFormValues,
+  now: OrderFormValues,
+  saved: OrderView['recipient'] = null,
+): AmendPreviewBody {
   const patch: { -readonly [Key in keyof AmendPreviewBody]: AmendPreviewBody[Key] } = {};
   if (
     now.name !== initial.name ||
@@ -341,7 +375,7 @@ export function amendPatchOf(initial: OrderFormValues, now: OrderFormValues): Am
     now.address !== initial.address ||
     now.landmark !== initial.landmark
   ) {
-    patch.recipient = recipientOf(now);
+    patch.recipient = recipientPatchOf(initial, now, saved);
   }
   if (now.sizeClass !== initial.sizeClass && now.sizeClass !== null)
     patch.size_class = now.sizeClass;
@@ -381,6 +415,82 @@ export function amendPatchOf(initial: OrderFormValues, now: OrderFormValues): Am
   }
   if (!sameSet(now.evidenceIds, initial.evidenceIds)) patch.evidence_ids = [...now.evidenceIds];
   return patch;
+}
+
+// ---- A colleague changed the order while the form was open --------------------------------------------------------------------------------------
+
+/** The fields of the form that are the order's own, and so can be changed by someone else while the form is open (the reason and the zone choice are the officer's). */
+export const MERGE_FIELDS = [
+  'name',
+  'phone',
+  'address',
+  'landmark',
+  'sizeClass',
+  'destination',
+  'carrierCost',
+  'waybillEvidenceId',
+  'declaredValue',
+  'highValue',
+  'evidenceIds',
+  'serialized',
+  'serial',
+  'requestedDate',
+  'payer',
+  'splitBasis',
+  'splitAmount',
+  'splitPercentage',
+] as const;
+export type MergeField = (typeof MERGE_FIELDS)[number];
+
+/** What a field of the form holds, as text: the two values a conflict puts side by side. */
+function textOfField(values: OrderFormValues, field: MergeField): string {
+  const value = values[field];
+  if (Array.isArray(value)) return value.length === 0 ? '' : String(value.length);
+  if (value === null) return '';
+  if (typeof value === 'boolean') return value ? 'yes' : 'no';
+  return String(value);
+}
+
+const sameField = (a: OrderFormValues, b: OrderFormValues, field: MergeField): boolean =>
+  field === 'evidenceIds' ? sameSet(a.evidenceIds, b.evidenceIds) : a[field] === b[field];
+
+/** The two values of a field that two officers changed differently: the one the order holds now and the one typed. */
+export interface FieldConflict {
+  readonly saved: string;
+  readonly typed: string;
+}
+export type FieldConflicts = Partial<Record<MergeField, FieldConflict>>;
+
+/**
+ * What the form holds once the order is read again and **a colleague's version is the latest** (Run H, item 2). The officer's changes are the fields that differ from `original`, what the form was opened on or
+ * last reconciled with; `saved` is the order as the server holds it now. A field the officer did not touch takes the colleague's change; a field only the officer changed stays as typed; a field both changed to
+ * the same thing is settled; **a field both changed differently is a conflict, kept as typed until the officer chooses**. A conflict that stood already stays while the field still differs from the saved value.
+ * A zone chosen for an address that the colleague changed is no longer a choice (it was made for another address).
+ */
+export function mergeLatest(
+  original: OrderFormValues,
+  typed: OrderFormValues,
+  saved: OrderFormValues,
+  standing: FieldConflicts = {},
+): { readonly values: OrderFormValues; readonly conflicts: FieldConflicts } {
+  let values: OrderFormValues = typed;
+  const conflicts: FieldConflicts = {};
+  let addressTaken = false;
+  for (const field of MERGE_FIELDS) {
+    const colleagueChanged = !sameField(original, saved, field);
+    const officerChanged = !sameField(original, typed, field);
+    if (colleagueChanged && !officerChanged) {
+      values = { ...values, [field]: saved[field] };
+      if (field === 'address' || field === 'landmark') addressTaken = true;
+    } else if (
+      (colleagueChanged && officerChanged && !sameField(typed, saved, field)) ||
+      (standing[field] !== undefined && !sameField(typed, saved, field))
+    ) {
+      conflicts[field] = { saved: textOfField(saved, field), typed: textOfField(typed, field) };
+    }
+  }
+  if (addressTaken) values = { ...values, zoneId: null, zoneNote: '' };
+  return { values, conflicts };
 }
 
 /** Whether an amendment would change nothing: the officer is told before anything is sent. */

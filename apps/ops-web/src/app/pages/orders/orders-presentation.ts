@@ -33,6 +33,9 @@ export const orderPath = (orderId: string): string => `/orders/${orderId}`;
 export const amendPath = (orderId: string): string => `/orders/${orderId}/amend`;
 export const CORRECTIONS_PATH = '/payer-corrections';
 export const correctionPath = (id: string): string => `/payer-corrections/${id}`;
+/** The changes of address of confirmed orders (S1.39g), and one of them. */
+export const TERMS_PATH = '/order-terms-changes';
+export const termsChangePath = (id: string): string => `/order-terms-changes/${id}`;
 export const CLOSED_VENDORS_PATH = '/closed-vendors';
 export const ORDERS_TO_MAKE_PATH = '/orders-to-make';
 export const RECEIVING_PATH = '/receiving';

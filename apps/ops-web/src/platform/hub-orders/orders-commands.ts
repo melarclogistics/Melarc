@@ -9,6 +9,8 @@ import {
   parseClosed,
   parseClosure,
   parseCorrection,
+  parseTermsChange,
+  type TermsChangeView,
   parseReversal,
   parseTerms,
   type ClosureView,
@@ -456,6 +458,81 @@ export async function decidePayerCorrection(
   );
   const decided = correctionOf(answer);
   if (decided.correction.id.toLowerCase() !== correctionId.toLowerCase()) {
+    throw unexpectedResponse(answer.status);
+  }
+  return decided;
+}
+
+// ---- The address of a confirmed order that moves its route or its price (S1.39g) ----------------------------------------------------------------
+
+export interface TermsChangeWithVersion {
+  readonly change: TermsChangeView;
+  readonly version: string;
+}
+
+function termsChangeOf(answer: {
+  readonly data: unknown;
+  readonly status: number;
+  readonly etag: string | undefined;
+}): TermsChangeWithVersion {
+  const change = parseTermsChange(answer.data);
+  if (change === undefined || answer.etag === undefined) throw unexpectedResponse(answer.status);
+  return { change, version: answer.etag };
+}
+
+/**
+ * `requestOrderTermsChange` (`hub.intake.itemize`, and the key of repricing where the server finds the address crosses a service area): asks to send a confirmed order to another address, with a reason, on the
+ * order's version and under a key. **The portal sends the address and the reason and nothing else**: the kind, the route and the price are the server's, and the answer says them in actual amounts.
+ */
+export async function requestOrderTermsChange(
+  client: ApiClient,
+  orderId: string,
+  location: { readonly address: string; readonly landmark?: string },
+  note: string,
+  version: string,
+  idempotencyKey: string,
+): Promise<TermsChangeWithVersion> {
+  const answer = answerOf(
+    await client.POST('/orders/{id}/terms-change', {
+      params: {
+        path: { id: orderId },
+        header: { 'Idempotency-Key': idempotencyKey, 'If-Match': version },
+      },
+      body: { location, note },
+    }),
+  );
+  const made = termsChangeOf(answer);
+  if (made.change.order_id.toLowerCase() !== orderId.toLowerCase()) {
+    throw unexpectedResponse(answer.status);
+  }
+  return made;
+}
+
+/** `decideOrderTermsChange`: a checker approves (naming the terms they read) or rejects, on the version of the change that was read and under a key. */
+export async function decideOrderTermsChange(
+  client: ApiClient,
+  changeId: string,
+  decision: 'APPROVE' | 'REJECT',
+  reviewedTerms: string,
+  note: string | undefined,
+  version: string,
+  idempotencyKey: string,
+): Promise<TermsChangeWithVersion> {
+  const answer = answerOf(
+    await client.POST('/order-terms-changes/{id}/decision', {
+      params: {
+        path: { id: changeId },
+        header: { 'Idempotency-Key': idempotencyKey, 'If-Match': version },
+      },
+      body: {
+        decision,
+        ...(decision === 'APPROVE' ? { reviewed_terms: reviewedTerms } : {}),
+        ...(note === undefined ? {} : { note }),
+      },
+    }),
+  );
+  const decided = termsChangeOf(answer);
+  if (decided.change.id.toLowerCase() !== changeId.toLowerCase()) {
     throw unexpectedResponse(answer.status);
   }
   return decided;

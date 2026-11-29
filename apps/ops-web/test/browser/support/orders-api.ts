@@ -82,6 +82,23 @@ export interface StoredOrder {
   }[];
   /** How who pays was set by a decided change, or `undefined` for as booked. */
   sender: number | undefined;
+  /** Where the order goes now, when a change of address was approved (S1.39g): the address, and each approved debit or credit beside the fixed price. */
+  terms?: {
+    address: string;
+    adjustments: { id: string; kind: 'ROUTE_ONLY' | 'REPRICE'; delta: number }[];
+  };
+}
+
+/** A change of where a confirmed order goes (S1.39g): the address asked for, the kind the stand-in's server finds from it (an address in the Kasoa corridor crosses a service area), and where it stands. */
+export interface StoredTermsChange {
+  readonly id: string;
+  readonly orderId: string;
+  state: 'REQUESTED' | 'APPROVED' | 'REJECTED';
+  readonly address: string;
+  readonly note: string;
+  version: number;
+  readonly requestedBy?: string;
+  decidedBy?: string;
 }
 
 export interface StoredCorrection {
@@ -127,6 +144,7 @@ export interface World {
   vendorReadDown: boolean;
   orders: StoredOrder[];
   corrections: StoredCorrection[];
+  termsChanges: StoredTermsChange[];
   /** What the stand-in's server charges for each size, in pesewas. The page never works one out. */
   prices: Record<Size, number>;
   /** The next save finds the price of its size changed to this figure, once: the terms the officer read are then no longer the terms. */
@@ -188,6 +206,7 @@ export function world(over: Partial<World> = {}): World {
     vendorReadDown: false,
     orders: [],
     corrections: [],
+    termsChanges: [],
     prices: { SMALL: 3500, MEDIUM: 4000, LARGE: 5000 },
     repriceOnce: undefined,
     previewDelayMs: 0,
@@ -441,6 +460,40 @@ function orderWire(order: StoredOrder, w?: World): Record<string, unknown> {
       kind: each.kind ?? 'AMENDMENT',
     })),
     reversal: null,
+    ...(frozen && order.terms !== undefined ? { terms_in_force: termsInForceWire(order) } : {}),
+  };
+}
+
+/** What the order costs now and where it goes: the one calculation of the real API, kept by the stand-in as the changes it approved. */
+function termsInForceWire(order: StoredOrder): Record<string, unknown> {
+  const terms = order.terms;
+  const shape = (
+    captured('order-with-terms-reprice') as { terms_in_force: Record<string, unknown> }
+  ).terms_in_force;
+  const adjustments = terms?.adjustments ?? [];
+  const crossed = adjustments.some((each) => each.kind === 'REPRICE');
+  return {
+    ...structuredClone(shape),
+    ...(crossed
+      ? {}
+      : {
+          destination_zone_snapshot: asRecordOf(
+            (captured('terms-change-route-requested').proposed as Record<string, unknown>)
+              .destination_zone_snapshot,
+          ),
+        }),
+    location: { address: terms?.address ?? order.address },
+    price: money(order.price + adjustments.reduce((sum, each) => sum + each.delta, 0)),
+    changes: adjustments.length,
+    // The stand-in's orders have few changes: the window holds them all.
+    adjustments_next_page_token: null,
+    adjustments: adjustments.map((each, index) => ({
+      id: each.id,
+      kind: each.kind,
+      sequence: index + 1,
+      price_delta: money(each.delta),
+      decided_at: '2026-11-03T08:20:00.000Z',
+    })),
   };
 }
 
@@ -486,7 +539,33 @@ const PAGE_SIZE = 25;
  * The worklist of a vendor counted without photos: its rows are its orders (it has no parcel to list), the work still to do is a number (the count less the orders, which opens no rows), and the view of the
  * vendor's orders that the saved screen reads to the end is a hundred to a page, oldest first.
  */
-function blindWorklistWire(w: World, view: string | null, pageSize: number, offset: number) {
+/** The filters of 5.122.0, as the stand-in's server applies them before it pages. */
+interface Narrowing {
+  readonly parcelId: string | null;
+  readonly afterOrdinal: number | null;
+  readonly notWaiting: boolean;
+  readonly withoutOrder: boolean;
+  readonly newestFirst: boolean;
+}
+
+function narrowingOf(asked: URLSearchParams): Narrowing {
+  const after = asked.get('after_ordinal');
+  return {
+    parcelId: asked.get('parcel_id'),
+    afterOrdinal: after === null ? null : Number(after),
+    notWaiting: asked.get('not_waiting') === 'true',
+    withoutOrder: asked.get('without_order') === 'true',
+    newestFirst: asked.get('newest_first') === 'true',
+  };
+}
+
+function blindWorklistWire(
+  w: World,
+  view: string | null,
+  pageSize: number,
+  offset: number,
+  narrow: Narrowing,
+) {
   const rows = w.orders.map((order) => ({
     work_state: order.status === 'FROZEN' ? 'ITEMIZED' : 'PREPARED',
     parcel: null,
@@ -503,9 +582,12 @@ function blindWorklistWire(w: World, view: string | null, pageSize: number, offs
       payment_required: (order.sender ?? 0) > 0,
     },
   }));
-  const wanted = rows.filter((row) =>
+  const filtered = rows.filter((row) =>
     view === 'needs_order' ? false : view === 'itemized' ? row.work_state === 'ITEMIZED' : true,
   );
+  // The latest first, when asked: the place of a row is the same either way.
+  const wanted =
+    narrow.parcelId !== null ? [] : narrow.newestFirst ? [...filtered].reverse() : filtered;
   const items = wanted.slice(offset, offset + pageSize);
   const next = offset + pageSize < wanted.length ? String(offset + pageSize) : null;
   return worklistOf(
@@ -522,27 +604,42 @@ function blindWorklistWire(w: World, view: string | null, pageSize: number, offs
   );
 }
 
-function worklistWire(w: World, view: string | null, pageSize: number, offset: number) {
-  if (w.mode === 'BLIND_COUNT') return blindWorklistWire(w, view, pageSize, offset);
+function worklistWire(
+  w: World,
+  view: string | null,
+  pageSize: number,
+  offset: number,
+  narrow: Narrowing,
+) {
+  if (w.mode === 'BLIND_COUNT') return blindWorklistWire(w, view, pageSize, offset, narrow);
   const rows = Array.from({ length: w.parcelCount }, (_, index) => rowOf(w, index + 1));
   const needs = rows.filter((row) => row.work_state === 'NEEDS_ORDER').length;
   const made = w.orders.length;
   // The views are the server's: `awaiting_arrival` lists every parcel that is not here yet, **with an order or without one** (D-D6), and each of the others lists what its name says.
-  const wanted = rows.filter((row) =>
-    view === 'needs_order'
-      ? row.work_state === 'NEEDS_ORDER'
-      : view === 'itemized'
-        ? row.work_state === 'ITEMIZED'
-        : view === 'awaiting_arrival'
-          ? row.parcel.state === 'EXPECTED'
-          : view === 'prepared'
-            ? row.work_state === 'PREPARED'
-            : view === 'missing'
-              ? row.work_state === 'MISSING'
-              : view === 'waiting_for_vendor'
-                ? row.parcel.waiting_for_vendor !== null
-                : true,
-  );
+  const wanted = rows
+    .filter((row) =>
+      view === 'needs_order'
+        ? row.work_state === 'NEEDS_ORDER'
+        : view === 'itemized'
+          ? row.work_state === 'ITEMIZED'
+          : view === 'awaiting_arrival'
+            ? row.parcel.state === 'EXPECTED'
+            : view === 'prepared'
+              ? row.work_state === 'PREPARED'
+              : view === 'missing'
+                ? row.work_state === 'MISSING'
+                : view === 'waiting_for_vendor'
+                  ? row.parcel.waiting_for_vendor !== null
+                  : true,
+    )
+    .filter(
+      (row) =>
+        (narrow.parcelId === null ||
+          row.parcel.id.toLowerCase() === narrow.parcelId.toLowerCase()) &&
+        (narrow.afterOrdinal === null || row.parcel.ordinal > narrow.afterOrdinal) &&
+        (!narrow.notWaiting || row.parcel.waiting_for_vendor === null) &&
+        (!narrow.withoutOrder || row.order === null),
+    );
   const count = (state: ParcelState): number =>
     rows.filter((row) => row.parcel.state === state).length;
   // A page at a time, from the place the token names: the token of the next page is where it begins, and there is none after the last.
@@ -623,6 +720,11 @@ function correctionWire(w: World, stored: StoredCorrection) {
         : null,
     resulting_commercial_state:
       stored.state === 'APPROVED' ? (sender > 0 ? 'PAYMENT_REQUIRED' : 'NO_VENDOR_CHARGE') : null,
+    // An approval that moved what the recipient pays wrote the recipient's notice, which the lane has not relayed yet, as the API answered (`correction-decided`); any other tells nobody.
+    notices:
+      stored.state === 'APPROVED' && sender !== (decided ? 0 : before)
+        ? captured('correction-decided').notices
+        : [],
     note: stored.note,
     total: money(price),
     created_at: '2026-11-03T08:10:00.000Z',
@@ -635,6 +737,77 @@ function correctionWire(w: World, stored: StoredCorrection) {
     order_commercial_state:
       sender > 0 && stored.state === 'APPROVED' ? 'PAYMENT_REQUIRED' : 'NO_VENDOR_CHARGE',
   });
+}
+
+const KASOA_ADDRESS = /kasoa/i;
+const REPRICE_DELTA = 4500;
+const termsKindOf = (address: string): 'ROUTE_ONLY' | 'REPRICE' =>
+  KASOA_ADDRESS.test(address) ? 'REPRICE' : 'ROUTE_ONLY';
+/** The digest a checker names: the same terms give the same digest, and a change that moved gives another. */
+const termsDigest = (stored: StoredTermsChange): string =>
+  createHash('sha256')
+    .update(`${stored.id}:${String(stored.version)}`)
+    .digest('hex');
+
+function termsChangeWire(w: World, stored: StoredTermsChange): Record<string, unknown> {
+  const order = orderById(w, stored.orderId);
+  const kind = termsKindOf(stored.address);
+  const shape = structuredClone(
+    captured(
+      kind === 'REPRICE' ? 'terms-change-reprice-requested' : 'terms-change-route-requested',
+    ),
+  ) as Record<string, Record<string, unknown> & { price?: unknown }> & Record<string, unknown>;
+  const price = order?.price ?? 3500;
+  const sender = order?.sender ?? 0;
+  const delta = kind === 'REPRICE' ? REPRICE_DELTA : 0;
+  const after = price + delta;
+  const decided = stored.state !== 'REQUESTED';
+  const allocation = (total: number, paidBySender: boolean) =>
+    paidBySender
+      ? { sender_minor: total, recipient_minor: 0 }
+      : { sender_minor: 0, recipient_minor: total };
+  const requestedBy = stored.requestedBy ?? IDS.me;
+  return {
+    ...shape,
+    id: stored.id,
+    order_id: stored.orderId,
+    order_code: order?.code ?? shape.order_code,
+    state: stored.state,
+    requested_by: requestedBy,
+    requested_by_name: requestedBy === IDS.me ? 'Synthetic Officer' : 'Synthetic Checker',
+    approved_by: decided ? (stored.decidedBy ?? IDS.checker) : null,
+    approved_by_name: decided ? 'Synthetic Checker' : null,
+    previous: {
+      ...shape.previous,
+      location: { address: order?.address ?? '12 Madina Estate, near the market' },
+      price: money(price),
+      payer_allocation: allocation(price, sender > 0),
+      commercial_state: sender > 0 ? 'PAYMENT_REQUIRED' : 'NO_VENDOR_CHARGE',
+    },
+    proposed: {
+      ...shape.proposed,
+      location: { address: stored.address },
+      price: money(after),
+      price_delta: money(delta),
+      payer_allocation: allocation(after, sender > 0),
+      commercial_state: sender > 0 ? 'PAYMENT_REQUIRED' : 'NO_VENDOR_CHARGE',
+    },
+    reviewed_terms: termsDigest(stored),
+    notice_required: delta !== 0,
+    // An approved repricing has written its notices and the lane has not relayed them yet, as the API answered (`terms-change-reprice-decided`); a route that keeps the price tells nobody.
+    notices:
+      stored.state === 'APPROVED' && delta !== 0
+        ? captured('terms-change-reprice-decided').notices
+        : [],
+    resulting_allocation: stored.state === 'APPROVED' ? allocation(after, sender > 0) : null,
+    resulting_commercial_state:
+      stored.state === 'APPROVED' ? (sender > 0 ? 'PAYMENT_REQUIRED' : 'NO_VENDOR_CHARGE') : null,
+    sequence: stored.state === 'APPROVED' ? 1 : null,
+    note: stored.note,
+    decision_note: null,
+    created_at: '2026-11-03T08:10:00.000Z',
+    decided_at: decided ? '2026-11-03T08:20:00.000Z' : null,
+  };
 }
 
 /** The stand-in server's zones: an address that names nowhere matches no zone of the hub (D-S7-5), and the officer then chooses one of the hub's and says why. */
@@ -827,6 +1000,7 @@ async function answer(route: Route, state: OrdersApi, call: Call): Promise<void>
           asked.get('view'),
           Number(asked.get('page_size') ?? String(PAGE_SIZE)),
           Number.isSafeInteger(offset) && offset >= 0 ? offset : 0,
+          narrowingOf(asked),
         ),
       ),
     );
@@ -1195,6 +1369,100 @@ async function answer(route: Route, state: OrdersApi, call: Call): Promise<void>
       if (order !== undefined) order.sender = found.intent === 'SENDER_PAYS_FULL' ? order.price : 0;
     }
     return route.fulfill(ok(correctionWire(w, found), 200, `"c${String(found.version)}"`));
+  }
+
+  // The change of where a confirmed order goes (S1.39g).
+  const termsAsked = id(/^\/api\/v1\/orders\/([0-9a-f-]{36})\/terms-change$/);
+  if (method === 'POST' && termsAsked !== undefined) {
+    if (await needs('hub.intake.itemize')) return;
+    const order = orderById(w, termsAsked);
+    if (order === undefined) return route.fulfill(error(404, 'NOT_FOUND'));
+    const address =
+      typeof asRecordOf(body.location).address === 'string'
+        ? (asRecordOf(body.location).address as string)
+        : '';
+    if (address.trim() === '' || typeof body.note !== 'string' || body.note.trim() === '') {
+      return route.fulfill(error(400, 'VALIDATION_FAILED'));
+    }
+    if (call.idempotencyKey === undefined || call.ifMatch === undefined)
+      return route.fulfill(error(428, 'PRECONDITION_REQUIRED'));
+    if (call.ifMatch !== `"o${String(order.version)}"`)
+      return route.fulfill(error(409, 'STATE_CONFLICT', { rule: 'stale' }));
+    const repricing = termsKindOf(address) === 'REPRICE';
+    if (repricing && !w.permissions.includes('pricing.reprice.request')) {
+      return route.fulfill(error(403, 'PERMISSION_DENIED'));
+    }
+    if (w.termsChanges.some((each) => each.orderId === order.id && each.state === 'REQUESTED')) {
+      return route.fulfill(error(409, 'STATE_CONFLICT', { rule: 'correction_open' }));
+    }
+    const made: StoredTermsChange = {
+      id: randomUUID(),
+      orderId: order.id,
+      state: 'REQUESTED',
+      address,
+      note: body.note,
+      version: 1,
+      requestedBy: w.principal,
+    };
+    w.termsChanges.push(made);
+    return route.fulfill(ok(termsChangeWire(w, made), 201, '"t1"'));
+  }
+  if (method === 'GET' && path === '/api/v1/order-terms-changes') {
+    if (await needs('pricing.correction.create')) return;
+    const view = new URLSearchParams(call.search).get('state') ?? 'REQUESTED';
+    const mayReprice =
+      w.permissions.includes('pricing.reprice.request') ||
+      w.permissions.includes('pricing.reprice.approve');
+    const items = w.termsChanges
+      .filter((each) => view === 'all' || each.state === view)
+      .filter((each) => mayReprice || termsKindOf(each.address) === 'ROUTE_ONLY')
+      .map((each) => termsChangeWire(w, each));
+    return route.fulfill(ok({ items, next_page_token: null }));
+  }
+  const termsChange = id(/^\/api\/v1\/order-terms-changes\/([0-9a-f-]{36})$/);
+  if (method === 'GET' && termsChange !== undefined) {
+    if (await needs('pricing.correction.create')) return;
+    const found = w.termsChanges.find((each) => each.id === termsChange);
+    if (found === undefined) return route.fulfill(error(404, 'NOT_FOUND'));
+    return route.fulfill(ok(termsChangeWire(w, found), 200, `"t${String(found.version)}"`));
+  }
+  const termsDecision = id(/^\/api\/v1\/order-terms-changes\/([0-9a-f-]{36})\/decision$/);
+  if (method === 'POST' && termsDecision !== undefined) {
+    if (await needs('pricing.correction.approve')) return;
+    const found = w.termsChanges.find((each) => each.id === termsDecision);
+    if (found === undefined) return route.fulfill(error(404, 'NOT_FOUND'));
+    const repricing = termsKindOf(found.address) === 'REPRICE';
+    if (repricing && !w.permissions.includes('pricing.reprice.approve')) {
+      return route.fulfill(error(403, 'PERMISSION_DENIED'));
+    }
+    if ((found.requestedBy ?? IDS.me) === w.principal) {
+      return route.fulfill(error(422, 'SELF_APPROVAL_FORBIDDEN'));
+    }
+    if (call.ifMatch !== `"t${String(found.version)}"` || found.state !== 'REQUESTED') {
+      return route.fulfill(error(409, 'STATE_CONFLICT', { rule: 'stale' }));
+    }
+    const order = orderById(w, found.orderId);
+    if (body.decision === 'APPROVE') {
+      if (body.reviewed_terms !== termsDigest(found)) {
+        return route.fulfill(error(409, 'STATE_CONFLICT', { rule: 'terms_not_reviewed' }));
+      }
+    }
+    found.state = body.decision === 'APPROVE' ? 'APPROVED' : 'REJECTED';
+    found.decidedBy = w.principal;
+    found.version += 1;
+    if (found.state === 'APPROVED' && order !== undefined) {
+      const delta = repricing ? REPRICE_DELTA : 0;
+      order.terms = {
+        address: found.address,
+        adjustments: [
+          ...(order.terms?.adjustments ?? []),
+          { id: found.id, kind: termsKindOf(found.address), delta },
+        ],
+      };
+      if (repricing && (order.sender ?? 0) > 0) order.sender = order.price + delta;
+      order.version += 1;
+    }
+    return route.fulfill(ok(termsChangeWire(w, found), 200, `"t${String(found.version)}"`));
   }
 
   // The close.

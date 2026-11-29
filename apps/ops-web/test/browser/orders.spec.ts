@@ -967,7 +967,7 @@ test.describe('the early orders as a loop (Run G2, Part 2, item 1; D-D6, D-S7-4,
         'Parcel not received — the order stays on record, with no price to pay, and will not go out.',
       ),
     ).toBeVisible();
-    await expect(page.getByText(/The parcel was not received, so nothing is owed/)).toBeVisible();
+    await expect(page.getByText('Parcel not received. Nothing to pay.')).toBeVisible();
     expect(api.unexpected).toEqual([]);
     expect(watch.problems).toEqual([]);
   });
@@ -1378,7 +1378,9 @@ test.describe('correcting the recipient of a confirmed order (D-S7-1, Run F)', (
     await dialog.getByLabel(/Why are you correcting this\?/).fill('Wrong town');
     await dialog.getByRole('button', { name: 'Save the correction' }).click();
     await expect(
-      dialog.getByText(/That address is in another zone, so it would change the price\./),
+      dialog.getByText(
+        /That address is in another zone, so it moves where the order goes or what it costs\. It cannot be corrected here: use Send to another address/,
+      ),
     ).toBeVisible();
     expect(api.world.orders[0]?.address).toBe('12 Madina Estate, near the market');
     expect(api.unexpected).toEqual([]);
@@ -1503,6 +1505,116 @@ test.describe('an order, and who pays for it', () => {
     expect(watch.problems).toEqual([]);
   });
 
+  // Break caught: an address asked for that sends more than the address and the reason, a decision that does not name the terms read, a repricing the officer's key does not allow, a decision on a stale version, a recipient who would pay more approved though nobody can tell them.
+  test('an officer asks to send an order to another address, and a senior officer decides it', async ({
+    page,
+  }) => {
+    const { api, watch } = await open(page, `/orders/${FIRST.id}`, {
+      vendorState: 'ITEMIZING',
+      orders: [storedOrder(1)],
+      permissions: ['hub.read', 'pricing.read', 'hub.intake.itemize', 'pricing.correction.create'],
+    });
+    await page.getByRole('button', { name: 'Send to another address' }).click();
+    const dialog = page.getByRole('alertdialog');
+    await dialog.getByLabel(/New address/).fill('5 Adenta Road, behind the church');
+    await dialog.getByLabel(/Why the address changes/).fill('The recipient gave it again');
+    await dialog.getByRole('button', { name: 'Ask a senior officer' }).click();
+    await expect(
+      page.getByText('Asked. A senior officer will decide. The price stays the same.'),
+    ).toBeVisible();
+    const request = made(api, 'POST', `/orders/${FIRST.id}/terms-change`)[0];
+    expect(request?.body).toEqual({
+      location: { address: '5 Adenta Road, behind the church' },
+      note: 'The recipient gave it again',
+    });
+    expect(request?.ifMatch).toBe('"o1"');
+
+    // The request is found again by its own page; an account that may not decide is told who does.
+    await page.getByRole('link', { name: 'Open the request' }).click();
+    await expect(page.getByText('A senior officer decides this.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Approve' })).toHaveCount(0);
+
+    // A senior officer, on another device: the request is read from the server, and decided there, on the terms read.
+    api.world.principal = IDS.checker;
+    api.world.permissions.push('pricing.correction.approve');
+    await page.reload();
+    await expect(
+      page.getByText('Same price. The new address is in the same service area'),
+    ).toBeVisible();
+    await page.getByRole('button', { name: 'Approve' }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Yes, approve' }).click();
+    await expect(page.getByText('The change of address was approved.')).toBeVisible();
+    const id = api.world.termsChanges[0]?.id ?? '';
+    const decision = made(api, 'POST', `/order-terms-changes/${id}/decision`)[0];
+    expect(decision?.body).toMatchObject({ decision: 'APPROVE' });
+    expect((decision?.body as { reviewed_terms?: string }).reviewed_terms).toMatch(
+      /^[0-9a-f]{64}$/,
+    );
+    expect(api.world.termsChanges[0]?.state).toBe('APPROVED');
+
+    // The order now says where it goes, beside the price that was fixed.
+    await page.goto(`/orders/${FIRST.id}`);
+    await expect(page.getByText('The address has been changed once.')).toBeVisible();
+    expect(api.unexpected).toEqual([]);
+    expect(watch.problems).toEqual([]);
+  });
+
+  test('a price that changes what the recipient pays is approved, and the change says who is told and what became of it', async ({
+    page,
+  }) => {
+    const { api } = await open(page, '/', {
+      vendorState: 'ITEMIZING',
+      orders: [storedOrder(1)],
+      permissions: [...SENIOR_KEYS, ...REPRICE_KEYS],
+      termsChanges: [
+        {
+          id: TERMS_ID,
+          orderId: FIRST.id,
+          state: 'REQUESTED',
+          address: '7 Kasoa Main Road',
+          note: 'Wrong town',
+          version: 1,
+          requestedBy: IDS.checker,
+        },
+      ],
+    });
+    await menuEntry(page, 'Changes of address').click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Changes of address' })).toBeFocused();
+    await page.getByRole('button', { name: new RegExp(`Open the change: ${FIRST.code}`) }).click();
+    await expect(page.getByText('GH₵45.00 more').first()).toBeVisible();
+    await page.getByRole('button', { name: 'Approve' }).click();
+    const dialog = page.getByRole('alertdialog');
+    await dialog.getByRole('button', { name: 'Yes, approve' }).click();
+    await expect(page.getByText('The change of address was approved.')).toBeVisible();
+    expect(api.world.termsChanges[0]?.state).toBe('APPROVED');
+    // The queue's panel gives way to the word that it was approved (a decided change leaves the Waiting view); the change's own page tells who was told. The notice of the recipient, whose share moved, was written with the decision and is waiting to be relayed: the page says so and draws no number, text or code.
+    await page.goto(`/order-terms-changes/${TERMS_ID}`);
+    await expect(page.getByText('The recipient’s text is waiting to be sent.')).toBeVisible();
+    // The sender pays nothing after this change (the captured answer), so no notice was written for the sender and none is drawn.
+    await expect(page.getByText(/The sender’s/)).toHaveCount(0);
+    expect(api.unexpected).toEqual([]);
+  });
+
+  test('an officer who may not ask for repricing is told so in plain words when the address crosses a service area', async ({
+    page,
+  }) => {
+    await open(page, `/orders/${FIRST.id}`, {
+      vendorState: 'ITEMIZING',
+      orders: [storedOrder(1)],
+      permissions: ['hub.read', 'pricing.read', 'hub.intake.itemize', 'pricing.correction.create'],
+    });
+    await page.getByRole('button', { name: 'Send to another address' }).click();
+    const dialog = page.getByRole('alertdialog');
+    await dialog.getByLabel(/New address/).fill('7 Kasoa Main Road');
+    await dialog.getByLabel(/Why the address changes/).fill('Wrong town');
+    await dialog.getByRole('button', { name: 'Ask a senior officer' }).click();
+    await expect(
+      dialog.getByText(
+        /Your account can’t ask for an order to go to an address in another service area./,
+      ),
+    ).toBeVisible();
+  });
+
   test('the checker’s queue lists what waits, in the server’s amounts, and the menu leads to it', async ({
     page,
   }) => {
@@ -1610,6 +1722,11 @@ interface Screen {
   /** The refusal the state is made of, as the browser logs it (the status): the one problem of the page that is expected (a price that changed at the save is a refused save). */
   readonly refused?: string;
 }
+
+const TERMS_ID = '0f0f0f0f-0000-4000-8000-0000000000a1';
+const TERMS_ID_2 = '0f0f0f0f-0000-4000-8000-0000000000a2';
+/** The keys of controlled repricing (MSC-DEC-207): to ask and to decide a change of address that crosses a service area. */
+const REPRICE_KEYS = ['pricing.reprice.request', 'pricing.reprice.approve'];
 
 const SENIOR_KEYS = [
   'hub.read',
@@ -1734,6 +1851,89 @@ const SCREENS: readonly Screen[] = [
       ],
     }),
     ready: (page) => heading(page, 'Changes of who pays'),
+  },
+  {
+    name: 'the queue of the changes of address',
+    path: '/order-terms-changes',
+    world: () => ({
+      ...firstMade(),
+      permissions: [...SENIOR_KEYS, ...REPRICE_KEYS],
+      termsChanges: [
+        {
+          id: TERMS_ID,
+          orderId: FIRST.id,
+          state: 'REQUESTED',
+          address: '5 Adenta Road, behind the church',
+          note: 'The recipient gave it again',
+          version: 1,
+          requestedBy: IDS.checker,
+        },
+        {
+          id: TERMS_ID_2,
+          orderId: FIRST.id,
+          state: 'REQUESTED',
+          address: '7 Kasoa Main Road',
+          note: 'Wrong town',
+          version: 1,
+          requestedBy: IDS.checker,
+        },
+      ],
+    }),
+    ready: (page) => heading(page, 'Changes of address'),
+  },
+  {
+    name: 'one change of address',
+    path: `/order-terms-changes/${TERMS_ID}`,
+    world: () => ({
+      ...firstMade(),
+      permissions: [...SENIOR_KEYS, ...REPRICE_KEYS],
+      termsChanges: [
+        {
+          id: TERMS_ID,
+          orderId: FIRST.id,
+          state: 'REQUESTED',
+          address: '7 Kasoa Main Road',
+          note: 'Wrong town',
+          version: 1,
+          requestedBy: IDS.checker,
+        },
+      ],
+    }),
+    ready: (page) => page.getByRole('button', { name: 'Approve' }),
+  },
+  {
+    name: 'an order with the request for another address open',
+    path: `/orders/${FIRST.id}`,
+    world: () => ({ ...firstMade(), permissions: [...SENIOR_KEYS, ...REPRICE_KEYS] }),
+    ready: (page) => page.getByRole('alertdialog'),
+    then: async (page) => {
+      await page.getByRole('button', { name: 'Send to another address' }).click();
+    },
+  },
+  {
+    name: 'an order sent to another address',
+    path: `/orders/${FIRST.id}`,
+    world: () => {
+      const made = firstMade();
+      const [first, ...rest] = made.orders ?? [];
+      return {
+        ...made,
+        orders:
+          first === undefined
+            ? rest
+            : [
+                {
+                  ...first,
+                  terms: {
+                    address: '5 Adenta Road, behind the church',
+                    adjustments: [{ id: TERMS_ID, kind: 'ROUTE_ONLY', delta: 0 }],
+                  },
+                },
+                ...rest,
+              ],
+      };
+    },
+    ready: (page) => page.getByText('The address has been changed once.'),
   },
   {
     name: 'the close of a vendor',
@@ -1909,7 +2109,10 @@ const SCREENS: readonly Screen[] = [
     world: firstMade,
     ready: (page) => page.getByRole('dialog', { name: 'Photo of the parcel' }),
     then: async (page) => {
-      await page.getByRole('button', { name: 'Photo of the parcel' }).click();
+      // The tile is waited for before it is pressed, as the test that opens it does: a press that lands as the page settles opens nothing (seen once each, under load, on Firefox and the development server).
+      const tile = page.getByRole('button', { name: 'Photo of the parcel' });
+      await expect(tile).toBeVisible();
+      await tile.click();
     },
   },
   {
@@ -2010,6 +2213,58 @@ const SCREENS: readonly Screen[] = [
     },
   },
 ];
+
+/**
+ * The eight views of a vendor's orders (Run K; the Product Owner's condition of 28 November 2026): *Needs an order*, *Waiting for the vendor's details*, *Not here yet*, *Waiting for its parcel*, *Confirmed*, *Payment due*,
+ * *Missing* and *All* are all reachable on a tablet and on a desktop: each is drawn inside the window (never cut off at the side), nothing is drawn over it, and a press on it selects that view and no other.
+ */
+test.describe('the eight views of a vendor’s orders are all reachable', () => {
+  const VIEWS = [
+    /^Needs an order/,
+    /^Waiting for the vendor’s details/,
+    /^Not here yet/,
+    /^Waiting for its parcel/,
+    /^Confirmed/,
+    /^Payment due/,
+    /^Missing/,
+    /^All/,
+  ] as const;
+  for (const viewport of [
+    { width: 1280, height: 800 },
+    { width: 768, height: 1024 },
+  ]) {
+    // Break caught: a view that cannot be reached because the row of views is wider than the screen (the last ones cut off at the side with no way to them), one that another element covers, or a press that selects another.
+    test(`every view can be pressed and selects itself, at ${String(viewport.width)} px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(viewport);
+      const { api, watch } = await open(page, ORDERS, firstMade());
+      await expect(heading(page, 'Orders for Kente Crafts')).toBeVisible();
+      const tabs = page.getByRole('tab');
+      await expect(tabs).toHaveCount(VIEWS.length);
+      for (const name of VIEWS) {
+        const tab = page.getByRole('tab', { name });
+        const where = await tab.boundingBox();
+        expect(where, `${String(name)} is drawn`).not.toBeNull();
+        expect(where?.x ?? -1, `${String(name)} starts inside the window`).toBeGreaterThanOrEqual(
+          0,
+        );
+        expect(
+          (where?.x ?? 0) + (where?.width ?? 0),
+          `${String(name)} ends inside the window`,
+        ).toBeLessThanOrEqual(viewport.width);
+        // A trial click does everything a click does but the press, and fails when another element would receive it.
+        await tab.click({ trial: true, timeout: 4000 });
+        await tab.click();
+        await expect(tab).toHaveAttribute('aria-selected', 'true');
+        await expect(page.getByRole('tab', { selected: true })).toHaveCount(1);
+      }
+      expect(await overflowOf(page), 'it scrolls sideways').toBeLessThanOrEqual(0);
+      expect(api.unexpected).toEqual([]);
+      expect(watch.problems).toEqual([]);
+    });
+  }
+});
 
 test.describe('the screens at the verified widths', () => {
   for (const viewport of VIEWPORTS) {

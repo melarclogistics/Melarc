@@ -1,5 +1,6 @@
 import {
   Archive,
+  MapPinned,
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
@@ -99,6 +100,8 @@ export const ICONS = {
   // The orders a hub makes for a vendor (S1.40): a slip with its lines, in a family of its own (the manifests' picture is a clipboard).
   orders: ReceiptText,
   'payer-corrections': Wallet,
+  // The changes of address of confirmed orders (S1.39g): where an order is sent now.
+  'address-changes': MapPinned,
   'closed-vendors': Archive,
   messages: MessageSquareText,
   staff: Users,

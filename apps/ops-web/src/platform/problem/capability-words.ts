@@ -46,6 +46,7 @@ const CAPABILITY = {
   'pricing.read': 'see the price of an order',
   'pricing.correction.create': 'ask for a change of who pays for an order',
   'pricing.correction.approve': 'decide a change of who pays for an order',
+  'pricing.reprice.request': 'ask for an order to go to an address in another service area',
   // The message log and the reasons a screen reads.
   'notification.read': 'see the message log',
   'settings.reason.read': 'see the reasons for this act',
@@ -150,6 +151,7 @@ const OUTSIDE_HUBS_OF = {
   'this vendor': 'This vendor is at a hub your account does not work in.',
   'closed vendors': 'These closed vendors are at a hub your account does not work in.',
   'changes of who pays': 'These changes of who pays are at a hub your account does not work in.',
+  'changes of address': 'These changes of address are at a hub your account does not work in.',
   vendors: 'These vendors are at a hub your account does not work in.',
   riders: 'These riders are at a hub your account does not work in.',
   'vendor accounts': 'These vendor accounts are at a hub your account does not work in.',

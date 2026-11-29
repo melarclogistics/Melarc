@@ -199,3 +199,54 @@ export function closureOf(
 export function correctionOf(overrides: Record<string, unknown> = {}) {
   return { ...structuredClone(captured('correction')), ...overrides };
 }
+
+/** A row of the worklist, as far as a stand-in of the server has to read it. */
+interface StandInRow {
+  readonly work_state: string;
+  readonly parcel: {
+    readonly id: string;
+    readonly ordinal: number;
+    readonly state: string;
+    readonly waiting_for_vendor: unknown;
+  } | null;
+  readonly order: unknown;
+}
+
+/**
+ * The worklist as the server answers a request (`listIntakeOrders`, 5.122.0): the **view and the filters are applied before the page**, in the server's order (the places of the parcels; newest first when asked), and
+ * the page is the first `page_size` rows of what is left. A test that stands in for the server uses this and never a list it paged by hand, so that a screen that read the list in pages would be caught.
+ */
+export function serverWorklist(
+  rows: readonly StandInRow[],
+  request: Request,
+  progress: ProgressOverrides = {},
+  overrides: Record<string, unknown> = {},
+) {
+  const query = new URL(request.url).searchParams;
+  const view = query.get('view') ?? 'all';
+  const parcel = query.get('parcel_id');
+  const afterOrdinal = query.get('after_ordinal');
+  const waiting = (row: StandInRow): boolean =>
+    row.order === null && row.parcel?.waiting_for_vendor !== null && row.parcel !== null;
+  let shown = rows.filter((row) => {
+    if (view === 'needs_order' && row.work_state !== 'NEEDS_ORDER') return false;
+    if (view === 'awaiting_arrival' && row.parcel?.state !== 'EXPECTED') return false;
+    if (view === 'waiting_for_vendor' && !waiting(row)) return false;
+    if (parcel !== null && row.parcel?.id.toLowerCase() !== parcel.toLowerCase()) return false;
+    if (
+      afterOrdinal !== null &&
+      !(row.parcel !== null && row.parcel.ordinal > Number(afterOrdinal))
+    ) {
+      return false;
+    }
+    if (query.get('not_waiting') === 'true' && waiting(row)) return false;
+    if (query.get('without_order') === 'true' && row.order !== null) return false;
+    return true;
+  });
+  if (query.get('newest_first') === 'true') shown = [...shown].reverse();
+  const size = Number(query.get('page_size') ?? 25);
+  return worklistOf(shown.slice(0, size), progress, {
+    next_page_token: shown.length > size ? 'more' : null,
+    ...overrides,
+  });
+}

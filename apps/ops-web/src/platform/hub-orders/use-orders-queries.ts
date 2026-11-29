@@ -1,4 +1,10 @@
-import { useQuery, type UseQueryResult } from '@tanstack/react-query';
+import {
+  useInfiniteQuery,
+  useQuery,
+  type InfiniteData,
+  type UseInfiniteQueryResult,
+  type UseQueryResult,
+} from '@tanstack/react-query';
 
 import { useApiClient, type ApiClient } from '../api/api-client';
 import { answerOf, unexpectedResponse } from '../api/api-response';
@@ -7,10 +13,17 @@ import {
   parseClosedExceptionPage,
   parseClosure,
   parseCorrection,
+  parseAmendmentPage,
+  parseTermsAdjustmentPage,
   parseCorrectionPage,
+  parseTermsChange,
+  parseTermsChangePage,
+  type TermsChangeView,
   parseOrder,
   parseSummary,
   parseWorklist,
+  type AmendmentPageView,
+  type TermsAdjustmentPageView,
   type ClosedExceptionView,
   type ClosureView,
   type CorrectionView,
@@ -83,12 +96,10 @@ export function useWorklist(
   });
 }
 
-/** The most pages of a vendor's orders read to find the last of them: the list is paged and oldest first, so the last of it is the end of the pages. A vendor with more is told nothing rather than a list that is not the last. */
-const MOST_PAGES = 10;
-
 /**
- * The last orders of a vendor counted without photos (`listIntakeOrders`, view `all`, `hub.read`; D-S7-3): the officer who has just written a code on a parcel sees the orders made before it, to check the codes of
- * the parcels on the table against them. The server lists oldest first and gives no way to ask for the end, so the pages are read to the end (a hundred orders to a page) and the last `count` of them are kept.
+ * The last orders of a vendor counted without photos (`listIntakeOrders`, view `all`, `newest_first`, `hub.read`; D-S7-3): the officer who has just written a code on a parcel sees the orders made before it, to check
+ * the codes of the parcels on the table against them. **One request for the latest `count` orders** (the server's newest-first order is stable: an order's place does not move when a later one is made), kept in
+ * the order they were made. There is no walk of the list and so no vendor too large for it (Run H, item 3).
  */
 export function useLastOrders(
   intakeId: string,
@@ -101,35 +112,23 @@ export function useLastOrders(
     enabled,
     ...NOT_KEPT,
     queryFn: async (): Promise<readonly WorkOrderView[]> => {
-      let token: string | undefined;
-      let last: readonly WorkOrderView[] = [];
-      for (let page = 0; page < MOST_PAGES; page += 1) {
-        const answer = answerOf(
-          await client.GET('/hub-intakes/{id}/orders', {
-            params: {
-              path: { id: intakeId },
-              query: {
-                view: 'all',
-                page_size: 100,
-                ...(token === undefined ? {} : { page_token: token }),
-              },
-            },
-          }),
-        );
-        const parsed = parseWorklist(answer.data);
-        if (parsed?.intake_id.toLowerCase() !== intakeId.toLowerCase()) {
-          throw unexpectedResponse(answer.status);
-        }
-        last = [
-          ...last,
-          ...parsed.items.flatMap((item) => (item.order === null ? [] : [item.order])),
-        ].slice(-count);
-        if (parsed.nextPageToken === null) return last;
-        token = parsed.nextPageToken;
-      }
-      throw unexpectedResponse(200);
+      const read = await readWorklistPage(client, intakeId, 'all', undefined, {
+        pageSize: count,
+        newestFirst: true,
+      });
+      return read.items.flatMap((item) => (item.order === null ? [] : [item.order])).reverse();
     },
   });
+}
+
+/** What narrows a page of the worklist **before** it is a page (`listIntakeOrders`, 5.122.0): the server applies it ahead of the order, the size and the position. */
+interface WorklistNarrowing {
+  readonly pageSize?: number;
+  readonly parcelId?: string;
+  readonly afterOrdinal?: number;
+  readonly notWaiting?: boolean;
+  readonly withoutOrder?: boolean;
+  readonly newestFirst?: boolean;
 }
 
 /** One page of a vendor's worklist, judged: the one read the lists below are made of. */
@@ -138,12 +137,24 @@ async function readWorklistPage(
   intakeId: string,
   view: WorklistViewId,
   token: string | undefined,
+  narrowing: WorklistNarrowing = {},
 ): Promise<WorklistPageView> {
   const answer = answerOf(
     await client.GET('/hub-intakes/{id}/orders', {
       params: {
         path: { id: intakeId },
-        query: { view, page_size: 100, ...(token === undefined ? {} : { page_token: token }) },
+        query: {
+          view,
+          page_size: narrowing.pageSize ?? 100,
+          ...(token === undefined ? {} : { page_token: token }),
+          ...(narrowing.parcelId === undefined ? {} : { parcel_id: narrowing.parcelId }),
+          ...(narrowing.afterOrdinal === undefined
+            ? {}
+            : { after_ordinal: narrowing.afterOrdinal }),
+          ...(narrowing.notWaiting === true ? { not_waiting: true } : {}),
+          ...(narrowing.withoutOrder === true ? { without_order: true } : {}),
+          ...(narrowing.newestFirst === true ? { newest_first: true } : {}),
+        },
       },
     }),
   );
@@ -155,9 +166,9 @@ async function readWorklistPage(
 }
 
 /**
- * The row of one parcel of a vendor (`listIntakeOrders`, view `all`, `hub.read`): where it stands, the order made for it if there is one (so that the form of a parcel that already has its order says so, with
- * its code, and is never an empty form) and whether the officer is waiting on the vendor's details for it (D-S7-12). The server lists the parcels by their place and gives no way to ask for one, so the pages are read
- * until the place of the parcel is passed (a hundred to a page). `null` is a parcel the list does not hold.
+ * The row of one parcel of a vendor (`listIntakeOrders`, view `all`, `parcel_id`, `hub.read`): where it stands, the order made for it if there is one (so that the form of a parcel that already has its order says so,
+ * with its code, and is never an empty form) and whether the officer is waiting on the vendor's details for it (D-S7-12). **One request for that parcel** (Run H, item 3): `null` is the server's answer that the
+ * intake holds no such parcel, a verified absence; a read that failed is the query's error and never a `null`.
  */
 export function useParcelRow(
   intakeId: string,
@@ -170,18 +181,14 @@ export function useParcelRow(
     enabled,
     ...NOT_KEPT,
     queryFn: async (): Promise<WorkItemView | null> => {
-      let token: string | undefined;
-      for (let page = 0; page < MOST_PAGES; page += 1) {
-        const read = await readWorklistPage(client, intakeId, 'all', token);
-        for (const item of read.items) {
-          if (item.parcel?.id.toLowerCase() === parcel.id.toLowerCase()) return item;
-          // The list is in the order of the parcels: once their place is passed the parcel is not in it.
-          if (item.parcel !== null && item.parcel.ordinal > parcel.ordinal) return null;
-        }
-        if (read.nextPageToken === null) return null;
-        token = read.nextPageToken;
-      }
-      throw unexpectedResponse(200);
+      const read = await readWorklistPage(client, intakeId, 'all', undefined, {
+        parcelId: parcel.id,
+        pageSize: 1,
+      });
+      const item = read.items.find(
+        (each) => each.parcel?.id.toLowerCase() === parcel.id.toLowerCase(),
+      );
+      return item ?? null;
     },
   });
 }
@@ -199,6 +206,9 @@ export type NextToOrder =
  *
  * **While the vendor's check-in is open** (`view` is `awaiting_arrival`, D-D6) the parcels to order are the ones that are not here yet, from their photos: the same walk over the view of the parcels that are
  * not here yet, **passing over the ones that already have an order** (that view lists every parcel that is not here, with an order or without one, and its rows say which).
+ *
+ * **At most three requests of one row each, whatever the size of the vendor** (Run H, item 3: the filters of 5.122.0 are the server's, applied before the page): the first eligible parcel after the place, the
+ * first eligible parcel from the start (the wraparound), and, only when neither is there, whether any parcel is left that the officer is waiting on. The answer of each is a row or the server's word that there is none.
  */
 export function useNextToOrder(
   intakeId: string,
@@ -212,28 +222,23 @@ export function useNextToOrder(
     enabled,
     ...NOT_KEPT,
     queryFn: async (): Promise<NextToOrder> => {
-      let token: string | undefined;
-      let lowest: string | undefined;
-      let seen = false;
-      for (let page = 0; page < MOST_PAGES; page += 1) {
-        const read = await readWorklistPage(client, intakeId, view, token);
-        for (const item of read.items) {
-          if (item.parcel === null) continue;
-          // A parcel that is not here yet and has its order is not one to make an order for.
-          if (view === 'awaiting_arrival' && item.order !== null) continue;
-          seen = true;
-          if (item.parcel.waiting_for_vendor !== null) continue;
-          lowest ??= item.parcel.id;
-          if (after === undefined || item.parcel.ordinal > after) {
-            return { kind: 'parcel', parcelId: item.parcel.id };
-          }
-        }
-        if (read.nextPageToken === null) break;
-        token = read.nextPageToken;
-        if (page === MOST_PAGES - 1) throw unexpectedResponse(200);
+      const first = async (narrowing: WorklistNarrowing): Promise<string | undefined> => {
+        const read = await readWorklistPage(client, intakeId, view, undefined, {
+          pageSize: 1,
+          withoutOrder: true,
+          ...narrowing,
+        });
+        return read.items.find((item) => item.parcel !== null)?.parcel?.id;
+      };
+      if (after !== undefined) {
+        const forward = await first({ notWaiting: true, afterOrdinal: after });
+        if (forward !== undefined) return { kind: 'parcel', parcelId: forward };
       }
+      const lowest = await first({ notWaiting: true });
       if (lowest !== undefined) return { kind: 'parcel', parcelId: lowest };
-      return seen ? { kind: 'all-waiting' } : { kind: 'none' };
+      // Nothing is eligible: either every parcel that is left is waited on, or none is left.
+      const waiting = await first({});
+      return waiting === undefined ? { kind: 'none' } : { kind: 'all-waiting' };
     },
   });
 }
@@ -246,6 +251,75 @@ export interface OrderRecordView {
 
 export const orderKey = (orderId: string) =>
   ['hub-orders', 'order', orderId.toLowerCase()] as const;
+
+/**
+ * The rest of an order's history (`listOrderAmendments`, `pricing.read`; Run H, item 6): the pages after the first, which `getOrder` carries, read when the officer asks for them. `firstToken` is the position
+ * `getOrder` gave; each page is a hundred records at most, oldest first, and a page that fails leaves the records already read where they are.
+ */
+export function useOrderHistory(
+  orderId: string,
+  firstToken: string | null,
+): UseInfiniteQueryResult<InfiniteData<AmendmentPageView, string | null>> {
+  const client = useApiClient();
+  return useInfiniteQuery({
+    queryKey: [...orderKey(orderId), 'history', firstToken] as const,
+    enabled: false,
+    ...NOT_KEPT,
+    initialPageParam: firstToken,
+    getNextPageParam: (last: AmendmentPageView) => last.next_page_token ?? undefined,
+    queryFn: async ({ pageParam }): Promise<AmendmentPageView> => {
+      const answer = answerOf(
+        await client.GET('/orders/{id}/amendments', {
+          params: {
+            path: { id: orderId },
+            query: {
+              page_size: 100,
+              ...(pageParam === null ? {} : { page_token: pageParam }),
+            },
+          },
+        }),
+      );
+      const page = parseAmendmentPage(answer.data);
+      if (page === undefined) throw unexpectedResponse(answer.status);
+      return page;
+    },
+  });
+}
+
+/**
+ * The changes of where an order goes that `getOrder` did not carry (`listOrderTermsAdjustments`, `pricing.read`; Run K): the pages after the window, newest first, read when the officer asks for them. `firstToken` is the
+ * position `getOrder` gave; a page that fails leaves the changes already read where they are.
+ */
+export function useOlderTermsAdjustments(
+  orderId: string,
+  firstToken: string | null,
+): UseInfiniteQueryResult<InfiniteData<TermsAdjustmentPageView, string | null>> {
+  const client = useApiClient();
+  return useInfiniteQuery({
+    // The window the order opened with is part of what these pages are: the older ones continue from where that window ends, so a window that moved (a change approved while the page was open) is another list, and the tail read for the old window is dropped, not joined to the new one with a gap between them.
+    queryKey: [...orderKey(orderId), 'adjustments', firstToken] as const,
+    enabled: false,
+    ...NOT_KEPT,
+    initialPageParam: firstToken,
+    getNextPageParam: (last: TermsAdjustmentPageView) => last.next_page_token ?? undefined,
+    queryFn: async ({ pageParam }): Promise<TermsAdjustmentPageView> => {
+      const answer = answerOf(
+        await client.GET('/orders/{id}/terms-adjustments', {
+          params: {
+            path: { id: orderId },
+            query: {
+              page_size: 100,
+              ...(pageParam === null ? {} : { page_token: pageParam }),
+            },
+          },
+        }),
+      );
+      const page = parseTermsAdjustmentPage(answer.data);
+      if (page === undefined) throw unexpectedResponse(answer.status);
+      return page;
+    },
+  });
+}
 
 /** `getOrder` (`pricing.read`): the order as the staff of its hub read it, in one snapshot with its history and its version. */
 export function useOrder(orderId: string, enabled = true): UseQueryResult<OrderRecordView> {
@@ -439,6 +513,10 @@ export function useItemizableIntakes(
             query: {
               ...(params.state === undefined ? {} : { state: params.state }),
               ...(params.view === undefined ? {} : { view: params.view }),
+              // The vendors whose check-in is open are the ones checked in against photos: the server narrows before it pages, so a page is never one the screen has to thin out (Run H, item 4).
+              ...(params.state === 'AWAITING_COUNT'
+                ? { receiving_mode: 'PHOTO_CHECK_IN' as const }
+                : {}),
               ...(params.pageToken === undefined ? {} : { page_token: params.pageToken }),
             },
           },
@@ -449,6 +527,76 @@ export function useItemizableIntakes(
       });
       if (page === undefined) throw unexpectedResponse(answer.status);
       return page;
+    },
+  });
+}
+
+export interface TermsChangesParams extends PagedParams {
+  /** The server's filter: what waits (the default), what was approved or rejected, or every change. */
+  readonly state?: 'REQUESTED' | 'APPROVED' | 'REJECTED' | 'all';
+  /** The changes of one order: its history. */
+  readonly orderId?: string;
+}
+
+/** `listOrderTermsChanges` (`pricing.correction.create`): the changes of where a confirmed order goes, of both kinds, of the hubs of the grant. */
+export function useTermsChanges(
+  params: TermsChangesParams,
+): UseQueryResult<WorkListPageView<TermsChangeView>> {
+  const client = useApiClient();
+  return useQuery({
+    queryKey: [
+      'hub-orders',
+      'terms-changes',
+      params.state ?? null,
+      params.orderId?.toLowerCase() ?? null,
+      params.pageToken ?? null,
+    ] as const,
+    enabled: params.enabled ?? true,
+    ...NOT_KEPT,
+    queryFn: async () => {
+      const answer = answerOf(
+        await client.GET('/order-terms-changes', {
+          params: {
+            query: {
+              ...(params.state === undefined ? {} : { state: params.state }),
+              ...(params.orderId === undefined ? {} : { order_id: params.orderId }),
+              ...(params.pageToken === undefined ? {} : { page_token: params.pageToken }),
+            },
+          },
+        }),
+      );
+      const page = parseTermsChangePage(answer.data);
+      if (page === undefined) throw unexpectedResponse(answer.status);
+      return page;
+    },
+  });
+}
+
+/** A change with the version its decision takes. */
+export interface TermsChangeRecordView {
+  readonly change: TermsChangeView;
+  readonly etag: string;
+}
+
+/** `getOrderTermsChange`: one change with its version and the digest of the terms to review, so that a checker opens it after a reload or on another device. */
+export function useTermsChange(
+  changeId: string,
+  enabled = true,
+): UseQueryResult<TermsChangeRecordView> {
+  const client = useApiClient();
+  return useQuery({
+    queryKey: ['hub-orders', 'terms-change', changeId.toLowerCase()] as const,
+    enabled,
+    ...NOT_KEPT,
+    queryFn: async (): Promise<TermsChangeRecordView> => {
+      const answer = answerOf(
+        await client.GET('/order-terms-changes/{id}', { params: { path: { id: changeId } } }),
+      );
+      const change = parseTermsChange(answer.data);
+      if (change?.id.toLowerCase() !== changeId.toLowerCase() || answer.etag === undefined) {
+        throw unexpectedResponse(answer.status);
+      }
+      return { change, etag: answer.etag };
     },
   });
 }

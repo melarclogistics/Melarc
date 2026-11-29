@@ -325,6 +325,32 @@ describe('what the summary says of each order (Run F, Part 2, item 15 and D-S7-1
     expect(container.textContent).not.toContain('GH₵');
   });
 
+  // Break caught: the price the order was first fixed at drawn as what is owed after an approved change of address moved it (35 then 50), in the table and on the card (the review of 27 November 2026).
+  it('shows what the order costs now, and the first price beside it only where it differs', async () => {
+    const base = summaryOf() as { orders: Record<string, unknown>[] };
+    const repriced = {
+      ...base,
+      orders: base.orders.map((order, index) => ({
+        ...order,
+        price_in_force: { amount_minor: index === 0 ? 5000 : 3500, currency: 'GHS' },
+        payer_allocation: { sender_minor: index === 0 ? 5000 : 3500, recipient_minor: 0 },
+      })),
+    };
+    open({ [SUMMARY]: () => json(200, repriced) });
+    const orders = within(await screen.findByRole('table', { name: 'Order' }));
+    expect(orders.getByText(/first priced GH₵35\.00/, { selector: 'td' })).toHaveTextContent(
+      /^GH₵50\.00 \(first priced GH₵35\.00\)$/,
+    );
+    expect(orders.getByText('Sender GH₵50.00, recipient GH₵0.00')).toBeVisible();
+    // The order that did not move says its price once.
+    expect(orders.getAllByText('GH₵35.00')).toHaveLength(1);
+
+    const parsed = parseSummary(repriced)?.orders[0];
+    if (parsed === undefined) throw new Error('the order is not one the page reads');
+    const { container } = render(<SummaryOrderCard order={parsed} showsPrices />);
+    expect(container.textContent).toContain('GH₵50.00 (first priced GH₵35.00)');
+  });
+
   // Break caught: who pays shown to an account that is not shown the price (an amount is money: absent, never zero).
   it('says nothing of who pays where the price is not shown', async () => {
     open({ [SUMMARY]: () => json(200, summaryOf('no-price')) });

@@ -598,3 +598,232 @@ describe('usePhotoLink', () => {
     expect(peak).toBe(4);
   });
 });
+
+/**
+ * Run H, item 5 (the external review of Stage 7): the photo a person opens is the photo whose tile may already have asked for its link. The tile's request is **automatic** work (held while the API asks the page to
+ * wait, behind the others in the queue of four); the person's is not. Opening the exact photo **promotes** the tile's request instead of waiting behind it, shares one that is already on its way, and reuses a link
+ * that is still valid: one request for one photo, and the tiles of other photos keep their hold. Each state is of the same photo.
+ */
+describe('opening the photo whose tile has already asked for its link (Run H, item 5)', () => {
+  const OTHERS = Array.from(
+    { length: 8 },
+    (_, n) => `6a7b8c9d-0e1f-4a2b-8c3d-${String(n).padStart(12, '0')}`,
+  );
+  const pathOf = (id: string): string => `/evidence/${id}/retrieval-authorization`;
+  const askedOf = (id: string): number => requestsTo(api, pathOf(id)).length;
+
+  /** The tile of a photo and, when `opened`, the viewer on the same photo, in one tree. */
+  function Both({
+    tile,
+    viewer,
+    opened,
+    id = PHOTO,
+  }: {
+    readonly tile: Held;
+    readonly viewer: Held;
+    readonly opened: boolean;
+    readonly id?: string;
+  }) {
+    return (
+      <>
+        <Probe into={tile} id={id} enabled automatic />
+        {opened ? <Probe into={viewer} id={id} enabled /> : null}
+      </>
+    );
+  }
+
+  // Break caught: the viewer that shared the tile's request and so waited out the hold the tile was waiting in (the person opened the photo and nothing happened for the length of the hold).
+  it('does not wait for the hold the tile is waiting in: the one request is sent now, and the tiles of other photos stay held', async () => {
+    api = installFakeApi({
+      [ROUTE]: () => link(ONE),
+      ...Object.fromEntries(
+        OTHERS.slice(0, 2).map((id) => [`POST ${pathOf(id)}`, () => link(ONE)]),
+      ),
+    });
+    const tile = held();
+    const viewer = held();
+    const other = held();
+    const view = renderWithProviders(
+      <>
+        <Both tile={tile} viewer={viewer} opened={false} />
+        <Probe into={other} id={OTHERS[0] ?? ''} enabled automatic />
+      </>,
+      { signedIn: true },
+    );
+    holdOf(view.queryClient).hold(30);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(asked()).toBe(0);
+
+    view.rerenderUi(
+      <>
+        <Both tile={tile} viewer={viewer} opened />
+        <Probe into={other} id={OTHERS[0] ?? ''} enabled automatic />
+      </>,
+    );
+    await waitFor(() => {
+      expect(viewer.current?.link).toEqual({ status: 'ready', url: ONE });
+    });
+    // One request for the photo, answered to the tile and the viewer both; the other photo's tile is still held.
+    expect(asked()).toBe(1);
+    expect(tile.current?.link).toEqual({ status: 'ready', url: ONE });
+    expect(askedOf(OTHERS[0] ?? '')).toBe(0);
+    expect(other.current?.link).toEqual({ status: 'loading' });
+  });
+
+  // Break caught: a viewer that waits for the tiles queued before it (four places, a page of tiles): the photo goes first of those that wait.
+  it('moves the photo ahead of the tiles that wait for a place in the queue, and asks no second time', async () => {
+    const answers = new Map<string, (answer: Response) => void>();
+    const answeredLater = (id: string) => (): Promise<Response> =>
+      new Promise((resolve) => {
+        answers.set(id, resolve);
+      });
+    api = installFakeApi({
+      // The first four hold the four places until the test answers them.
+      ...Object.fromEntries(
+        OTHERS.slice(0, 4).map((id) => [`POST ${pathOf(id)}`, answeredLater(id)]),
+      ),
+      ...Object.fromEntries(
+        OTHERS.slice(4, 7).map((id) => [`POST ${pathOf(id)}`, () => link(ONE)]),
+      ),
+      [ROUTE]: () => link(TWO),
+    });
+    const tiles = OTHERS.slice(0, 7).map(() => held());
+    const photoTile = held();
+    const viewer = held();
+    const page = (opened: boolean): ReactElement => (
+      <>
+        {OTHERS.slice(0, 7).map((id, n) => {
+          const into = tiles[n];
+          return into === undefined ? null : (
+            <Probe key={id} into={into} id={id} enabled automatic />
+          );
+        })}
+        <Both tile={photoTile} viewer={viewer} opened={opened} />
+      </>
+    );
+    try {
+      const view = renderWithProviders(page(false), { signedIn: true });
+      await waitFor(() => {
+        expect(OTHERS.slice(0, 4).every((id) => askedOf(id) === 1)).toBe(true);
+      });
+      // The three after the four wait, and the photo's own tile waits behind them.
+      expect(OTHERS.slice(4, 7).every((id) => askedOf(id) === 0)).toBe(true);
+      expect(asked()).toBe(0);
+
+      view.rerenderUi(page(true));
+      // A place is freed: the photo the person opened is the next to be asked for, not the three that were asked for before it.
+      answers.get(OTHERS[0] ?? '')?.(link(ONE));
+      await waitFor(() => {
+        expect(asked()).toBe(1);
+      });
+      await waitFor(() => {
+        expect(viewer.current?.link).toEqual({ status: 'ready', url: TWO });
+      });
+      // In the order the requests were sent, the photo is the fifth: the first place that was freed was its, ahead of the three that had waited longer.
+      const sentOrder = api.requests.map((request) =>
+        new URL(request.url).pathname.replace('/api/v1', ''),
+      );
+      expect(sentOrder.indexOf(PATH)).toBe(4);
+      expect(asked()).toBe(1);
+    } finally {
+      for (const answer of answers.values()) answer(link(ONE));
+    }
+  });
+
+  // Break caught: a second request for a photo whose request is already on its way.
+  it('shares the request that is already on its way, and asks for no second', async () => {
+    let answer: ((response: Response) => void) | undefined;
+    api = installFakeApi({
+      [ROUTE]: () =>
+        new Promise<Response>((resolve) => {
+          answer = resolve;
+        }),
+    });
+    const tile = held();
+    const viewer = held();
+    const view = renderWithProviders(<Both tile={tile} viewer={viewer} opened={false} />, {
+      signedIn: true,
+    });
+    await waitFor(() => {
+      expect(asked()).toBe(1);
+    });
+    view.rerenderUi(<Both tile={tile} viewer={viewer} opened />);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(asked()).toBe(1);
+    answer?.(link(ONE));
+    await waitFor(() => {
+      expect(viewer.current?.link).toEqual({ status: 'ready', url: ONE });
+    });
+    expect(asked()).toBe(1);
+  });
+
+  // Break caught: a link that is still valid asked for again because a viewer opened.
+  it('reuses a link that is still valid', async () => {
+    api = installFakeApi({ [ROUTE]: () => link(ONE) });
+    const tile = held();
+    const viewer = held();
+    const view = renderWithProviders(<Both tile={tile} viewer={viewer} opened={false} />, {
+      signedIn: true,
+    });
+    await waitFor(() => {
+      expect(tile.current?.link).toEqual({ status: 'ready', url: ONE });
+    });
+    view.rerenderUi(<Both tile={tile} viewer={viewer} opened />);
+    await waitFor(() => {
+      expect(viewer.current?.link).toEqual({ status: 'ready', url: ONE });
+    });
+    expect(asked()).toBe(1);
+  });
+
+  // Break caught: a real refusal of the opened photo's own request retried by itself, or its wait spread to the photo (a person's read is not held, but a refusal is told and keeps the tiles of the others held).
+  it('tells a real refusal of the promoted request once, keeps the other tiles under the hold it began, and asks again only when the person says so', async () => {
+    let first = true;
+    api = installFakeApi({
+      [ROUTE]: () => {
+        if (first) {
+          first = false;
+          return json(
+            429,
+            { code: 'RATE_LIMITED', message: 'Too fast.', request_id: 'req-test-429' },
+            { 'Retry-After': '2' },
+          );
+        }
+        return link(ONE);
+      },
+      [`POST ${pathOf(OTHERS[0] ?? '')}`]: () => link(TWO),
+    });
+    const tile = held();
+    const viewer = held();
+    const other = held();
+    const view = renderWithProviders(
+      <>
+        <Both tile={tile} viewer={viewer} opened={false} />
+        <Probe into={other} id={OTHERS[0] ?? ''} enabled={false} automatic />
+      </>,
+      { signedIn: true },
+    );
+    holdOf(view.queryClient).hold(1);
+    view.rerenderUi(
+      <>
+        <Both tile={tile} viewer={viewer} opened />
+        <Probe into={other} id={OTHERS[0] ?? ''} enabled automatic />
+      </>,
+    );
+    await waitFor(() => {
+      expect(viewer.current?.link.status).toBe('failed');
+    });
+    expect(asked()).toBe(1);
+    // The other photo's tile asked while the hold was on and is held; the refusal is not asked again by itself.
+    expect(askedOf(OTHERS[0] ?? '')).toBe(0);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(asked()).toBe(1);
+    // The person asks again: one more request, and it is answered.
+    await act(async () => {
+      await viewer.current?.retry();
+    });
+    await waitFor(() => {
+      expect(viewer.current?.link).toEqual({ status: 'ready', url: ONE });
+    });
+    expect(asked()).toBe(2);
+  });
+});

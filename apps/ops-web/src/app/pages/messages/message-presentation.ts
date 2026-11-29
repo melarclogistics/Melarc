@@ -127,6 +127,13 @@ export const MESSAGE_KIND_LABELS = {
   // The words of the floor: the message says the hub has finished checking in the pickup, and "intake" is the system's word, which no screen of the Ops Portal uses.
   INTAKE_COMPLETED_SENDER: 'Check-in finished',
   INTAKE_COMPLETED_VENDOR_FEED: 'Check-in finished',
+  // S1.39g: the notice of a price that changed because the delivery address moved to another service area (the wording is held until approved).
+  ORDER_REPRICED_SENDER: 'Price changed',
+  ORDER_REPRICED_RECIPIENT: 'Price changed (recipient)',
+  ORDER_PAYER_CHANGED_RECIPIENT: 'Who pays changed (recipient)',
+  ORDER_PAYER_CHANGED_SENDER: 'Who pays changed (sender)',
+  ORDER_PAYER_CHANGED_VENDOR_FEED: 'Who pays changed',
+  ORDER_REPRICED_VENDOR_FEED: 'Price changed',
   RECIPIENT_HEADS_UP: 'Delivery heads-up',
   RUN_DISPATCHED_RIDER: 'Pickup run dispatched',
   DELIVERY_RUN_DISPATCHED_RIDER: 'Delivery run dispatched',

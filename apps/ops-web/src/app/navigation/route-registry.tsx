@@ -11,6 +11,7 @@ import { OrderRecordPage } from '../pages/orders/OrderRecordPage';
 import { OrdersToMakePage } from '../pages/orders/OrdersToMakePage';
 import { OrdersWorkspacePage } from '../pages/orders/OrdersWorkspacePage';
 import { SummaryPage } from '../pages/orders/SummaryPage';
+import { TermsChangePage, TermsChangesPage } from '../pages/orders/TermsChangesPage';
 import { BlindCountPage } from '../pages/receiving/BlindCountPage';
 import { ConditionRedirect } from '../pages/receiving/ConditionRedirect';
 import { DecisionPage } from '../pages/receiving/DecisionPage';
@@ -295,6 +296,25 @@ export const SIGNED_IN_ROUTES: readonly SignedInRoute[] = [
   {
     path: '/payer-corrections/:id',
     element: <CorrectionPage />,
+    access: { permission: 'pricing.correction.create' },
+    menu: null,
+  },
+  {
+    path: '/order-terms-changes',
+    element: <TermsChangesPage />,
+    access: { permission: 'pricing.correction.create' },
+    menu: {
+      place: 'sidebar',
+      group: 'hub',
+      label: 'Changes of address',
+      icon: 'address-changes',
+      order: 5,
+      description: 'Decide the requests to send an order to another address.',
+    },
+  },
+  {
+    path: '/order-terms-changes/:id',
+    element: <TermsChangePage />,
     access: { permission: 'pricing.correction.create' },
     menu: null,
   },

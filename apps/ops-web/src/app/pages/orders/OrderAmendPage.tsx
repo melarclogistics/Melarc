@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type SubmitEvent } from 'react';
-import { useNavigate, useParams } from 'react-router';
+import { Navigate, useNavigate, useParams } from 'react-router';
 
 import { PageHeading } from '../../../components/PageHeading';
 import { Alert } from '../../../components/ui/alert/Alert';
+import { Button } from '../../../components/ui/button/Button';
 import { ButtonLink } from '../../../components/ui/button/ButtonLink';
 import { useUploadGate } from '../../../components/ui/evidence-upload/UploadGate';
 import { focusFirstInvalid } from '../../../components/ui/form/use-submission';
@@ -16,8 +17,11 @@ import {
   amendPatchOf,
   amendSaveBodyOf,
   isEmptyPatch,
+  mergeLatest,
   problemsWith,
   valuesOf,
+  type FieldConflicts,
+  type MergeField,
   type OrderField,
   type OrderFieldErrors,
   type OrderFormValues,
@@ -44,12 +48,107 @@ import { useOrderFlow } from './use-order-flow';
 import './orders-pages.css';
 
 const F = WORDS.form;
+const C = F.changedByColleague;
+
+/** What each field is called where a conflict names it: the words of the form's own labels. */
+const FIELD_LABEL: Record<MergeField, string> = {
+  name: F.fields.name,
+  phone: F.fields.phone,
+  address: F.fields.address,
+  landmark: F.fields.landmark,
+  sizeClass: F.fields.size,
+  destination: F.fields.destination,
+  carrierCost: F.fields.carrierCost,
+  waybillEvidenceId: F.fields.waybill,
+  declaredValue: F.fields.declaredValue,
+  highValue: F.fields.highValue,
+  evidenceIds: F.fields.evidence,
+  serialized: F.fields.serialized,
+  serial: F.fields.serial,
+  requestedDate: F.fields.requestedDate,
+  payer: F.fields.payer,
+  splitBasis: F.fields.splitBasis,
+  splitAmount: F.fields.splitAmount,
+  splitPercentage: F.fields.splitPercentage,
+};
+
+/** A value in a conflict, in the words the form uses where it has them (the destination), and as written otherwise. */
+function shownValue(field: MergeField, text: string): string {
+  if (text === '') return C.empty;
+  if (
+    field === 'destination' &&
+    (text === 'DOORSTEP' || text === 'STATION_DROP' || text === 'CARRIER')
+  ) {
+    return F.destinations[text].label;
+  }
+  return text;
+}
+
+/**
+ * The fields two officers changed differently (Run H, item 2): both values side by side and a choice for each, which the officer makes on purpose. Nothing can be saved while one stands.
+ */
+function Conflicts({
+  conflicts,
+  onChoose,
+}: {
+  readonly conflicts: FieldConflicts;
+  readonly onChoose: (field: MergeField, take: 'saved' | 'mine') => void;
+}) {
+  const fields = (Object.keys(conflicts) as MergeField[]).filter(
+    (field) => conflicts[field] !== undefined,
+  );
+  if (fields.length === 0) return null;
+  return (
+    <Alert variant="danger" title={C.title} announce>
+      <p>{C.intro}</p>
+      <ul className="orders-conflicts">
+        {fields.map((field) => {
+          const conflict = conflicts[field];
+          if (conflict === undefined) return null;
+          const label = FIELD_LABEL[field];
+          return (
+            <li key={field} data-conflict={field}>
+              <p>
+                <strong>{label}</strong>
+              </p>
+              <p>{`${C.saved}: ${shownValue(field, conflict.saved)}`}</p>
+              <p>{`${C.typed}: ${shownValue(field, conflict.typed)}`}</p>
+              <p className="orders-conflicts__acts">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => {
+                    onChoose(field, 'saved');
+                  }}
+                >
+                  {C.keepSaved(label)}
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => {
+                    onChoose(field, 'mine');
+                  }}
+                >
+                  {C.keepMine(label)}
+                </Button>
+              </p>
+            </li>
+          );
+        })}
+      </ul>
+    </Alert>
+  );
+}
 
 function AmendForm({
   record,
+  readAt,
   reload,
 }: {
   readonly record: OrderRecordView;
+  /** When the record was last read successfully (0 while a read is on its way or the last one failed): a read that found the same version is still a read. */
+  readonly readAt: number;
   readonly reload: () => Promise<OrderRecordView | undefined>;
 }) {
   const client = useApiClient();
@@ -62,8 +161,16 @@ function AmendForm({
     me?.holds('hub.read') === true
       ? (order.intake_parcel_photo_evidence_id ?? undefined)
       : undefined;
-  const [initial] = useState<OrderFormValues>(() => valuesOf(order));
+  // What the officer's changes are measured against: the order as the server held it when the form was opened, and again each time the order is read and found changed (`takeLatest`).
+  const [initial, setInitial] = useState<OrderFormValues>(() => valuesOf(order));
   const [values, setValues] = useState<OrderFormValues>(initial);
+  // The fields a colleague and the officer changed differently: kept as typed until the officer chooses (Run H, item 2).
+  const [conflicts, setConflicts] = useState<FieldConflicts>({});
+  const [colleagueChanged, setColleagueChanged] = useState(false);
+  const mirror = useRef({ initial, values, conflicts, recipient: order.recipient });
+  useEffect(() => {
+    mirror.current = { ...mirror.current, initial, values, conflicts };
+  });
   const [invalid, setInvalid] = useState<OrderFieldErrors>({});
   const [attempts, setAttempts] = useState(0);
   const [nothing, setNothing] = useState(false);
@@ -71,25 +178,53 @@ function AmendForm({
   const [saved, setSaved] = useState<string | undefined>(undefined);
   const form = useRef<HTMLFormElement>(null);
   const version = useRef(record.etag);
-  // The version a save takes is the latest read of the order, whoever read it: the flow's own re-read (below) or the one the page's line asks for when a read failed and the page was kept (`ReadState`), which the flow
-  // does not know of.
-  useEffect(() => {
-    version.current = record.etag;
-  }, [record.etag]);
+  /**
+   * The order as the latest successful read has it: its version, and what the officer's changes are measured against. A colleague's change to a field the officer did not touch is taken, a field only the officer
+   * changed stays as typed, and a field both changed differently is a conflict the officer chooses on. The save always takes the version of this read **and** the values of it, never the version of one and the
+   * values of another. It is idempotent: the same read applied twice changes nothing.
+   */
+  function takeLatest(read: OrderRecordView): void {
+    version.current = read.etag;
+    const saved = valuesOf(read.order);
+    const { initial: before, values: typed, conflicts: standing } = mirror.current;
+    mirror.current = { ...mirror.current, recipient: read.order.recipient };
+    const merged = mergeLatest(before, typed, saved, standing);
+    const same =
+      JSON.stringify(before) === JSON.stringify(saved) &&
+      JSON.stringify(typed) === JSON.stringify(merged.values);
+    mirror.current = {
+      ...mirror.current,
+      initial: saved,
+      values: merged.values,
+      conflicts: merged.conflicts,
+    };
+    if (JSON.stringify(before) !== JSON.stringify(saved)) setInitial(saved);
+    if (!same) {
+      setValues(merged.values);
+      setConflicts(merged.conflicts);
+      if (JSON.stringify(before) !== JSON.stringify(saved)) setColleagueChanged(true);
+    }
+  }
   const gate = useUploadGate();
 
+  const conflictsNow = (): FieldConflicts => mirror.current.conflicts;
   const flow = useOrderFlow(
     {
       operation: 'amendOrder',
       previewOperation: 'previewOrderAmendment',
       preview: (current) =>
-        previewOrderAmendment(client, order.id, intakeId, amendPatchOf(initial, current)),
+        previewOrderAmendment(
+          client,
+          order.id,
+          intakeId,
+          amendPatchOf(mirror.current.initial, current, mirror.current.recipient),
+        ),
       save: (command, key) =>
         amendOrder(
           client,
           order.id,
           amendSaveBodyOf(
-            amendPatchOf(initial, command.values),
+            amendPatchOf(mirror.current.initial, command.values, mirror.current.recipient),
             command.values.reason,
             command.token,
           ),
@@ -100,7 +235,7 @@ function AmendForm({
       version: () => version.current,
       reload: async () => {
         const read = await reload();
-        if (read !== undefined) version.current = read.etag;
+        if (read !== undefined) takeLatest(read);
       },
       onSaved: (done) => {
         setSaved(done.code);
@@ -108,12 +243,23 @@ function AmendForm({
       // The price of a change is asked for once something was changed and what is entered can be priced: the reason is the save's, never the price's.
       complete: (current, zoneNeeded) =>
         !gate.busy &&
+        Object.keys(conflictsNow()).length === 0 &&
         Object.keys(problemsWith(current, { zoneNeeded })).length === 0 &&
-        !isEmptyPatch(amendPatchOf(initial, current)),
-      keyOf: (current) => JSON.stringify(amendPatchOf(initial, current)),
+        !isEmptyPatch(amendPatchOf(mirror.current.initial, current, mirror.current.recipient)),
+      keyOf: (current) =>
+        JSON.stringify(amendPatchOf(mirror.current.initial, current, mirror.current.recipient)),
     },
     values,
   );
+  // The version a save takes is the latest read of the order, whoever read it: the flow's own re-read (below) or the one the page's line asks for when a read failed and the page was kept (`ReadState`), which the flow
+  // does not know of.
+  useEffect(() => {
+    // 0 is a read on its way or one that failed: nothing is taken from it (and a clock that does not move cannot hide a read that mended, since a read on its way is 0 in between).
+    if (readAt === 0) return;
+    takeLatest(record);
+    flow.readSucceeded();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- a read is taken once, when it arrives
+  }, [record.etag, readAt]);
   const { command } = flow;
   const fromServer = refusedFields(
     command.phase === 'refused' ? command.problem : flow.checkProblem,
@@ -159,9 +305,24 @@ function AmendForm({
     if ('address' in patch || 'landmark' in patch) flow.clearCandidates();
   }
 
+  function choose(field: MergeField, take: 'saved' | 'mine'): void {
+    if (take === 'saved') {
+      // The colleague's value is the order's now: it is what the baseline holds.
+      setValues((current) => ({ ...current, [field]: initial[field] }));
+    }
+    const next: FieldConflicts = Object.fromEntries(
+      Object.entries(mirror.current.conflicts).filter(([key]) => key !== field),
+    );
+    mirror.current = { ...mirror.current, conflicts: next };
+    setConflicts(next);
+    setNothing(false);
+    flow.changed();
+  }
+
   function send(event: SubmitEvent<HTMLFormElement>): void {
     event.preventDefault();
     if (command.locked || gate.busy) return;
+    if (Object.keys(conflicts).length > 0) return;
     // The reason of a change is the save's: it is asked for when the officer saves, and the field says so.
     const found = problemsWith(values, {
       amendment: true,
@@ -173,7 +334,7 @@ function AmendForm({
       return;
     }
     // Nothing was changed is told before anything is sent: the server would say the same.
-    if (isEmptyPatch(amendPatchOf(initial, values))) {
+    if (isEmptyPatch(amendPatchOf(initial, values, order.recipient))) {
       setNothing(true);
       return;
     }
@@ -185,10 +346,30 @@ function AmendForm({
     <TaskForm
       formRef={form}
       busy={command.phase === 'sending'}
-      dirty={saved === undefined && values !== initial}
+      dirty={
+        saved === undefined &&
+        (!isEmptyPatch(amendPatchOf(initial, values, order.recipient)) ||
+          Object.keys(conflicts).length > 0)
+      }
       onSubmit={send}
       alerts={
         <>
+          {flow.rereadFailed === undefined ? null : (
+            <Alert variant="danger" announce>
+              <p>{F.rereadFailed}</p>
+              <p>
+                <Button type="button" variant="secondary" onClick={flow.checkAgain}>
+                  {F.rereadAgain}
+                </Button>
+              </p>
+            </Alert>
+          )}
+          <Conflicts conflicts={conflicts} onChoose={choose} />
+          {colleagueChanged && flow.rereadFailed === undefined ? (
+            <p className="orders-note" role="status">
+              {C.taken}
+            </p>
+          ) : null}
           {nothing ? (
             <Alert variant="danger" announce>
               <p>{F.errors.noChange}</p>
@@ -255,6 +436,8 @@ function whyNot(record: OrderRecordView): string | undefined {
 
 function Reading({ id }: { readonly id: string }) {
   const query = useOrder(id);
+  // The form was drawn: an order whose price is fixed from then on was fixed **while it was being changed**, and the officer is taken to the order, where a recipient is corrected (Run H, item 2).
+  const formShown = useRef(false);
   // A page that is kept after a read that failed again is a page that is drawn (`ReadState`): its own heading is there, and this one is not.
   const read = drawnData(query, { operation: 'getOrder' });
   return (
@@ -273,8 +456,23 @@ function Reading({ id }: { readonly id: string }) {
         >
           {(record) => {
             const reason = whyNot(record);
+            if (reason === undefined) formShown.current = true;
+            else if (formShown.current && record.order.price_status === 'FROZEN') {
+              return (
+                <Navigate
+                  to={orderPath(record.order.id)}
+                  replace
+                  state={{ frozenWhileEditing: record.order.code }}
+                />
+              );
+            }
             return reason === undefined ? (
-              <AmendForm record={record} reload={async () => (await query.refetch()).data} />
+              <AmendForm
+                record={record}
+                readAt={query.isFetching || query.isRefetchError ? 0 : query.dataUpdatedAt}
+                // A read that failed has no version: it rejects, and the cached record is never taken for a new one.
+                reload={async () => (await query.refetch({ throwOnError: true })).data}
+              />
             ) : (
               <>
                 <PageHeader title={F.amendTitle(record.order.code)} />

@@ -43,6 +43,10 @@ const OPERATIONS = [
   'listPayerCorrections',
   'getPayerCorrection',
   'approvePayerCorrection',
+  'requestOrderTermsChange',
+  'listOrderTermsChanges',
+  'getOrderTermsChange',
+  'decideOrderTermsChange',
   'getIntakeClosure',
   'closeHubIntake',
   'getIntakeSummary',
@@ -97,6 +101,9 @@ describe('the words of the refusals of authority', () => {
     ['requestPayerCorrection', /ask for a change of who pays for an order/],
     ['listPayerCorrections', /ask for a change of who pays for an order/],
     ['getPayerCorrection', /ask for a change of who pays for an order/],
+    ['requestOrderTermsChange', /ask for an order to go to an address in another service area/],
+    ['listOrderTermsChanges', /ask for a change of who pays for an order/],
+    ['getOrderTermsChange', /ask for a change of who pays for an order/],
     ['getIntakeClosure', /close a vendor once its orders are made/],
     ['closeHubIntake', /close a vendor once its orders are made/],
     ['getIntakeSummary', /see pickup requests/],
@@ -130,6 +137,7 @@ describe('the words of the refusals of authority', () => {
       if (rule === undefined) {
         expect([
           'listPayerCorrections',
+          'listOrderTermsChanges',
           'getPayerCorrection',
           'approvePayerCorrection',
           'requestPayerCorrection',
@@ -205,7 +213,7 @@ describe('the words of the conflicts', () => {
     [
       'correctOrderRecipient',
       'address_changes_zone',
-      /in another zone, so it would change the price\. It cannot be corrected here yet, and nothing was changed/,
+      /in another zone, so it moves where the order goes or what it costs\. It cannot be corrected here: use Send to another address, so that a senior officer decides\. Nothing was changed/,
     ],
     ['correctOrderRecipient', 'order_not_confirmed', /not confirmed yet\. Change it from its page/],
     ['correctOrderRecipient', 'order_reversed', /taken back, so its recipient cannot be corrected/],

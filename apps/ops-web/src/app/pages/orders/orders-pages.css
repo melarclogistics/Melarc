@@ -333,3 +333,23 @@ p.orders-photo__none {
 .orders-refusal {
   flex: 1 1 100%;
 }
+
+/* Who was told, and what became of each notice (Run K): one line for each, in the words of the record, with nothing to copy. */
+.orders-told {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The approved changes of where the order goes, newest first, with the older ones on request (Run K). */
+.orders-adjustments {
+  display: grid;
+  gap: var(--space-3);
+  margin-block-start: var(--space-4);
+}
+
+.orders-adjustments__title {
+  margin: 0;
+}
