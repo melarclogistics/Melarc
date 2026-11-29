@@ -863,14 +863,11 @@ describe('the zone, the size and the date (AC-SLICE-001-48 to -50, -58)', () => 
     expect(
       refusal(await itemize(officer, intake.id, body(c.id, { requested_delivery_date: sunday }))),
     ).toEqual([422, 'SERVICE_DATE_NOT_PERMITTED', undefined]);
+    // The custody day itself, or the day before it when the custody day is a Sunday (the Sunday refusal is judged first, so the test would read it and not the rule it names on the one day of the week the hub does not work: the CI run of a Sunday morning found it): a day before the default.
+    let early = hubCalendarDate(intake.custody);
+    while (weekdayOf(early) === 'SUN') early = addCalendarDays(early, -1);
     expect(
-      refusal(
-        await itemize(
-          officer,
-          intake.id,
-          body(d.id, { requested_delivery_date: hubCalendarDate(intake.custody) }),
-        ),
-      ),
+      refusal(await itemize(officer, intake.id, body(d.id, { requested_delivery_date: early }))),
     ).toEqual([400, 'VALIDATION_FAILED', 'requested_before_default']);
     // A request that is not a calendar date is not a date: the body's schema refuses it first (the service's own check is the second line).
     expect(
