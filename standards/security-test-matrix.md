@@ -626,6 +626,21 @@ These rows specify security tests to implement at the named layer. They do not c
 
 **Not run here, and why.** U8 (a signed Evidence URL) and U9 (a provider secret) have no subject in this slice: no evidence is retrieved and no real provider is built (release gate G3). There are no traces to search: no span or APM agent is composed. The HTTPS rows of W run in CI only (the plan's §7.21), and the integrated journeys are reported with each run.
 
+### 31.2b SLICE-001: the rows that run at the five surfaces (S1.50, 28 November 2026)
+
+**Status only, and the same rule as 31.2a:** a row is listed when a test that runs cites it by its identifier. This is the slice's table for the families the vendor-visibility boundary and the evidence rows make real (C, D, G, L, M, N, R, SB, U and X). The five surfaces of [engineering-standards.md](engineering-standards.md) §3.1: **query and API** are the sweep of every operation read from the contract (`negative-access-sweep.db.test.ts`: no session, the wrong principal, the existence rule: a vendor's and a rider's answer for another party's record equals that for an id that matches nothing, in status, code, message, body and every header); **notification and log and audit and metric** are the sinks the blind count and the declaration are held out of (`blind-count-sinks.db.test.ts`, with a planted leak that the finder finds) and the secrets' sentinel (`telemetry-sentinel.db.test.ts`); **file** is the evidence's retrieval, refused to the wrong principal (`evidence-routes.db.test.ts`); **export**: the slice has none (no operation produces one).
+
+| Family| Rows that run| Where| Run|
+|---|---|---|---|
+| C — Vendor principal| C4 to C9, C11| `negative-access-sweep.db.test.ts`, `pickup-manifest-routes.db.test.ts`, `two-builds.db.test.ts`| D|
+| D — Rider assignment| D1 to D3, D9 to D12| `negative-access-sweep.db.test.ts`, `pickup-manifest-routes.db.test.ts`| D|
+| L — Vendor master versus operational history| L10| `negative-access-sweep.db.test.ts`| D|
+| M — Evidence owner-aware scope| M2 to M9| `evidence.db.test.ts`| D|
+| N — Evidence signed object operations| N5 to N15| `evidence-routes.db.test.ts`, `evidence-store.test.ts`, `sigv4.test.ts`| D B|
+| U — Secret and telemetry redaction| U1 to U7, U10| `telemetry-sentinel.db.test.ts`| D|
+
+**Not run, and why (S1.50).** *C1 to C3, C10:* a vendor with rows in two hubs and a security hold have no operation to make them in this slice (a vendor has one hub's records; the hold is a later slice's). *D4 to D8, D13 to D26:* the delivery run, the motorcycle and the custody receiver's rows are made by the tests of the custody handover, the counted stop, the handshake, the dispute and the failure (`AC-SLICE-001-19`, `-23`, `-24`, `-67` and the rest), which assert them but do **not cite the matrix's identifiers**: their citation is owed, and none is claimed here. *G1 to G11:* no operation reassigns the hub of a pickup request (it is a later slice's). *L1 to L9, L11 to L17:* the vendor master, the settlement and Finance reads are later slices'. *M1:* no evidence is owned by a vendor organisation with no hub in this slice. *N1 to N4 and X1 to X10:* the object store's own topology (no anonymous read, write or listing, no permanent URL, the capability's signature) is an **infrastructure** fact of the deployment, held by G2 and G3, not by a test of the application; the application's half (the signed capability, its key and its scope, N5 to N15) runs above. *R1 to R8 and SB1 to SB11:* the sender block is not built in this slice. *U8 and U9:* no evidence is retrieved to a real client and no real provider is built (release gate G3).
+
 ### 31.3 STRIDE and OWASP Top 10 traceability
 
 **Family-level, not per-test.** [SECURITY_DESIGN.md](../architecture/SECURITY_DESIGN.md) §15.1 and §15.6 map STRIDE and OWASP Top 10 (2021) at the **category** level, not per control — this table matches that granularity rather than inventing a finer one for every individual row, which would assert a precision neither source claims.

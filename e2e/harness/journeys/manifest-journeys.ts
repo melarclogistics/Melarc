@@ -17,6 +17,11 @@ import { worldOf, type RiderState } from './world.ts';
  * custody handover to a second rider, who accepts it; Ops skips the stop left and the system completes the run. A second run is handed to the
  * hub: a handover is failed, and another is accepted by Ops. A second tab acts on a read that is out of date.
  *
+ * **What it demonstrates of the slice's script** (S1.49, §6 of SLICE-001.md; the criteria it walks on the real stack, through the Ops Portal and the handset client): the pool holds the confirmed requests that are on no
+ * manifest (AC-SLICE-001-11); assigning a rider closes the vendor's cancellation window, which a later cancellation by the office meets as a decision (AC-SLICE-001-12); dispatch sends the rider the one text of the run and
+ * does not start it (AC-SLICE-001-13); the run is started by its assigned rider on its day (AC-SLICE-001-14); a stop that could not be closed is skipped by Ops and the system completes the run (AC-SLICE-001-74); a
+ * custody handover leaves no gap and is accepted by the holder it names (AC-SLICE-001-67, AC-SLICE-001-68).
+ *
  * **Where it stands in for the real path.** The pool of confirmed requests is made by the `add-confirmed-pickups` arrangement
  * (`apps/api/src/tools/e2e/arrangements.ts`), as a day of real bookings would have left it, because a booking needs what the seed does not hold
  * (no zone alias, no saved pickup location: OB-S1-02) and depends on the hour (the booking cut-off); every act after the pool is an operation of

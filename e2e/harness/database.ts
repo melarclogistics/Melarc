@@ -285,7 +285,9 @@ export type Arrangement =
   // The pool of a day's confirmed pickups of the demonstration vendor (at most eight; the codes are `fixturePickupCode` of the arrangements).
   | readonly ['add-confirmed-pickups', vendor: string, day: string, count: string]
   // A run its rider has finished collecting: two stops of the demonstration vendor, the first counted with the photo of every parcel and the second counted with the exception that lets a count through without them.
-  | readonly ['add-collected-run', rider: string, vendor: string, day: string, ...counts: Counts];
+  | readonly ['add-collected-run', rider: string, vendor: string, day: string, ...counts: Counts]
+  // A name by which an address is placed in a zone of the launch hub, by the zone's code (Run K): the seed holds no alias, so the checker's request for another address has nothing to place without one.
+  | readonly ['add-zone-alias', alias: string, zoneCode: string];
 
 export async function arrange(database: string, ...arrangement: Arrangement): Promise<number> {
   const [name, ...args] = arrangement;

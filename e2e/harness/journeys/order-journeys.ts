@@ -5,23 +5,29 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { arrange } from '../database.ts';
 import { signInAs } from './actions.ts';
 import { hubRunsOn, hubToday, msToWaitForADay } from './hub-calendar.ts';
-import { clearBrowser, expectHeading } from './pages.ts';
+import { readTexts } from '../messages.ts';
+import { clearBrowser, expectHeading, fromPage } from './pages.ts';
 import type { JourneyContext } from './staff-journeys.ts';
 import { worldOf, type RiderState } from './world.ts';
 
 /**
  * The order screens (S1.40, and Run G2's early orders) walked against the real API, a real database and the real delivery worker, as one story: a rider has finished collecting a run and hands it to the
  * hub; an officer makes orders from the door photos **before the parcels are checked in**, checks the vendor in, and the orders are confirmed; a parcel the officer is waiting on the vendor for is marked, passed over and
- * ordered later; an order is made in one step (the price beside the form, the save at that price); a recipient is corrected; the vendor is closed and its summary read. A second vendor, counted without photos, is counted and
+ * ordered later; an order is made in one step (the price beside the form, the save at that price); a recipient is corrected; **the order is sent to another address three times (Run K: a reroute at the same price, a repricing whose notices are written with the decision and whose recipient's text the real worker relays into the capture sink, and a second change shown to the checker at the price in force)**; the vendor is closed and its summary read. A second vendor, counted without photos, is counted and
  * ordered (each order's code, and where the vendor stands in its count), and a senior officer closes it with parcels still to order.
+ *
+ * **What it demonstrates of the slice's script** (S1.49, §6 of SLICE-001.md; the criteria it walks on the real stack, through the Ops Portal): the handover of a run opens one intake for each collected request
+ * (AC-SLICE-001-75); a package is made from a door photo before its parcel is checked in (AC-SLICE-001-104) and "All N here" confirms the check-in (AC-SLICE-001-93); a stop with no parcel photos is counted blind
+ * (AC-SLICE-001-98); the price of an order is the server's, shown beside the form and saved at the figure shown (AC-SLICE-001-47); after the freeze a payer is changed only by a correction a second officer decides
+ * (AC-SLICE-001-55); the vendor is closed and its summary read, and a vendor closed with parcels still to order is told so (AC-SLICE-001-52).
  *
  * **Where it stands in for the real path.** The rider's collection (the arrival, the parcels' photographs, the vendor's code, the count) is made by the arrangement `add-collected-run`
  * (`apps/api/src/tools/e2e/arrangements.ts`), because the Rider app does not exist and the photographs need a store a journey does not run; the rider's own act after it, **the handover to the hub, is the
  * product's** (`submitHubHandover`, through the handset client), and so is every act after that. The hub's prices are the seed's: the seven zones of the launch hub and their base fees; **no zone alias is seeded** (OB-S1-02), so
  * the address of every order is placed by the officer's choice of the zone, which is the real path of an address no zone matches (D-S7-5).
  *
- * **What this journey cannot arrange, and what stands in for it.** (1) *The checker's request for an address in another zone* is not built (Run G2 stopped before it: the plan's S1.39g), so there is nothing to walk; the
- * dialog's refusal of such an address is proved by the browser tests of the order screens against their stand-in. (2) *A reader whose pricing reaches fewer hubs than their pickup reading* needs a second hub and a
+ * **What this journey cannot arrange, and what stands in for it.** (1) *The checker's request for an address in another zone* is walked (Run K): the seed holds no zone alias (OB-S1-02), so two names are arranged (`add-zone-alias`) and the server places the new address; Ama asks and a
+ * Platform Admin decides, because the maker is not the checker. (2) *A reader whose pricing reaches fewer hubs than their pickup reading* needs a second hub and a
  * profile with two scopes, which the stack of the journeys does not hold (one hub, the launch hub); the rule is proved by the database tests (`hub-itemization.db.test.ts`, OB-S1-155) and by the component tests of the summary. (3) *A price
  * that changes between the check and the save* needs the hub's prices changed under a form that is open, which no screen does yet (settings are changed by the seed alone), so it is proved by the browser tests against the stand-in.
  *
@@ -132,6 +138,248 @@ async function makeTheOrder(
   await expect(saved).toBeVisible();
   const code = /ACC-OR-[A-Z0-9]+/.exec((await saved.textContent()) ?? '')?.[0] ?? '';
   return { price, code };
+}
+
+/** What the officer asks for on the order's page: the new address and the reason, and the words the dialog answers with. */
+async function askToSend(page: Page, address: string, done: RegExp): Promise<void> {
+  await page.getByRole('button', { name: 'Send to another address' }).click();
+  const dialog = page.getByRole('alertdialog');
+  await dialog.getByLabel(/New address/).fill(address);
+  await dialog.getByLabel(/Why the address changes/).fill('The recipient gave the address again');
+  await dialog.getByRole('button', { name: 'Ask a senior officer' }).click();
+  // The answer is told on the page the dialog was opened from, beside the link to the request.
+  await expect(page.getByText(done)).toBeVisible();
+}
+
+/** The checker opens the change of an order from the queue and reads what the screen says it is deciding on. */
+async function openChange(
+  page: Page,
+  code: string,
+  view: 'Waiting' | 'Approved',
+  address?: RegExp,
+): Promise<void> {
+  await page.goto('/order-terms-changes');
+  await expectHeading(page, 'Changes of address');
+  await page.getByRole('tab', { name: view }).click();
+  // An order that was moved more than once is listed once for each change: the one wanted is the row that says where it goes.
+  const rows = page.getByRole('row').filter({ hasText: address ?? new RegExp(code) });
+  await rows
+    .getByRole('button', { name: new RegExp(`Open the change: ${code}`) })
+    .first()
+    .click();
+}
+
+/** The text of a fact of the change, by its label. */
+const factOf = (page: Page, label: string): Locator =>
+  page
+    .locator('dt', {
+      hasText: new RegExp('^' + label.replace(/[.*+?^$()|[\]\\]/g, (found) => '\\' + found) + '$'),
+    })
+    .locator('xpath=following-sibling::dd[1]');
+
+/**
+ * The change of the address of an order, three times, through the screens and the real API: (1) a reroute to another zone of the same service area, at the same price; (2) a repricing to another service area, whose
+ * notices go to the sender and to the recipient (the recipient's own new amount, in a text the real worker relays into the capture sink); (3) a second change, another street of the zone the order now goes to, which
+ * the checker is shown at **the price in force**, the price the repricing made, and not the one the order was first priced at.
+ */
+async function changesOfAddress(
+  { page, context, stack }: Pick<JourneyContext, 'page' | 'context' | 'stack'>,
+  world: ReturnType<typeof worldOf>,
+  code: string,
+  orderUrl: string,
+): Promise<void> {
+  const database = stack.database.name;
+  const ama = world.person('ama.accra');
+  const admin = world.person('ada');
+  // The seed holds no zone alias, so no address is placed by the server: two names are arranged, one for a zone of the order's own service area and one for another service area.
+  expect(await arrange(database, 'add-zone-alias', 'tema', 'TEMA')).toBe(1);
+  expect(await arrange(database, 'add-zone-alias', 'kasoa', 'KASOA_CORRIDOR')).toBe(1);
+
+  const decide = async (
+    view: 'Waiting',
+    check: (fact: (label: string) => Locator) => Promise<void>,
+  ) => {
+    await clearBrowser(context);
+    await signInAs(page, admin);
+    await openChange(page, code, view);
+    await expect(page.getByText('Waiting for a decision').first()).toBeVisible();
+    await check((label) => factOf(page, label));
+    await page.getByRole('button', { name: 'Approve' }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Yes, approve' }).click();
+    await expect(page.getByText('The change of address was approved.')).toBeVisible();
+  };
+  const asAma = async () => {
+    await clearBrowser(context);
+    await signInAs(page, ama);
+    await page.goto(orderUrl);
+    await expect(page.getByText(code).first()).toBeVisible();
+  };
+  const priceNow = async (fact: (label: string) => Locator): Promise<string> =>
+    /GH₵[\d,]+\.\d{2}/.exec((await fact('Price now').textContent()) ?? '')?.[0] ?? '';
+
+  // (1) A reroute to another zone of the same service area: the price stays.
+  await askToSend(page, '5 Community 5 Road, Tema', /The price stays the same\./);
+  let original = '';
+  await decide('Waiting', async (fact) => {
+    await expect(fact('What changes')).toContainText('Same price');
+    original = await priceNow(fact);
+    expect(original).not.toBe('');
+    await expect(fact('Price after')).toHaveText(original);
+    await expect(fact('People told')).toContainText('Nobody needs telling');
+  });
+
+  // (2) A repricing to another service area: the checker is shown the difference and who pays what, and approves; both notices are written with the decision.
+  await asAma();
+  await askToSend(page, '9 Kasoa Main Road, near the junction', /The price will change\./);
+  let repriced = '';
+  await decide('Waiting', async (fact) => {
+    await expect(fact('What changes')).toContainText('New price');
+    await expect(fact('Price now')).toHaveText(original);
+    await expect(fact('Difference')).toContainText(/GH₵[\d,]+\.\d{2} more/);
+    repriced = /GH₵[\d,]+\.\d{2}/.exec((await fact('Price after').textContent()) ?? '')?.[0] ?? '';
+    expect(repriced).not.toBe(original);
+    await expect(fact('Paid like this after')).toContainText(`the recipient pays ${repriced}`);
+    await expect(fact('People told')).toContainText(
+      'each person whose own share changes is told what they will pay',
+    );
+  });
+  // The recipient's text is relayed by the real worker into the capture sink: it names the order and the recipient's own new amount, and what became of it is told on the change.
+  const text = (await world.inbox.nextText({ to: '+233201234567' })).text.reveal();
+  expect(text).toContain(code);
+  expect(text).toMatch(/GHS \d+\.\d{2}/);
+  expect(text).not.toMatch(/Kasoa|Tema|Madina/i);
+  // **One figure**: what the checker was shown, what was saved on the order and what the notice says agree.
+  const saved = await savedOrder(page, orderUrl);
+  expect(saved.recipientMinor, 'the amount saved is the amount the checker was shown').toBe(
+    minorOf(repriced),
+  );
+  expect(text, 'the notice says the amount saved').toContain(spokenOf(saved.recipientMinor));
+  await expect(async () => {
+    await openChange(page, code, 'Approved', /9 Kasoa Main Road/);
+    await expect(factOf(page, 'People told')).toContainText(
+      /The recipient’s text (was sent; the network has not confirmed it yet|was delivered)\./,
+    );
+  }).toPass({ timeout: 60_000, intervals: [2000] });
+
+  // (3) A second change: another street of the zone the order now goes to. The checker is shown the price in force, the price the repricing made.
+  await asAma();
+  await askToSend(page, '12 Kasoa Market Road, behind the mosque', /The price stays the same\./);
+  await decide('Waiting', async (fact) => {
+    await expect(fact('Price now')).toHaveText(repriced);
+    await expect(fact('Price after')).toHaveText(repriced);
+    await expect(fact('Difference')).toHaveText('No difference');
+  });
+
+  // The order says where it goes now, at the price in force, and that its address was changed three times.
+  await asAma();
+  await expect(page.getByText('The address has been changed 3 times.')).toBeVisible();
+  await expect(page.getByText(repriced).first()).toBeVisible();
+
+  // (4) A payer correction after the three changes: the sender is to pay all of it. The checker is shown the price in force (the price the repricing made), not the one the order was first priced at; what is saved and what
+  // the recipient's notice says is the figure the checker read; a retry of the decision under its key applies nothing twice and writes no second notice.
+  const sink = stack.captureDirectory ?? '';
+  const textsBefore = readTexts(sink).length;
+  await page.getByRole('button', { name: 'Change who pays' }).click();
+  const asking = page.getByRole('alertdialog');
+  await asking.getByRole('radio', { name: 'The sender pays all of it' }).check();
+  await asking.getByLabel(/Why should it change\?/).fill('The vendor will pay for this parcel');
+  await asking.getByRole('button', { name: 'Ask for the change' }).click();
+  await expect(
+    page.getByText(/The change was asked for\. A senior officer decides it\./),
+  ).toBeVisible();
+
+  await clearBrowser(context);
+  await signInAs(page, admin);
+  const decisions: { key: string; url: string; body: string }[] = [];
+  page.on('request', (request) => {
+    if (
+      request.method() === 'POST' &&
+      /\/payer-corrections\/[^/]+\/decision$/.test(request.url())
+    ) {
+      decisions.push({
+        key: request.headers()['idempotency-key'] ?? '',
+        url: new URL(request.url()).pathname,
+        body: request.postData() ?? '',
+      });
+    }
+  });
+  await page.goto('/payer-corrections');
+  await expectHeading(page, 'Changes of who pays');
+  await page.getByRole('tab', { name: 'Waiting' }).click();
+  await page.getByRole('button', { name: new RegExp(`Open the change: ${code}`) }).click();
+  await expect(factOf(page, 'Price (fixed)')).toHaveText(repriced);
+  await expect(factOf(page, 'Paid like this now')).toContainText(`the recipient pays ${repriced}`);
+  await expect(
+    factOf(page, 'Asked for').locator('xpath=../following-sibling::div[1]//dd'),
+  ).toContainText(`The sender pays ${repriced} and the recipient pays GH₵0.00.`);
+  await page.getByRole('button', { name: 'Approve' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Yes, approve' }).click();
+  await expect(page.getByText('The change was approved.')).toBeVisible();
+  expect(decisions).toHaveLength(1);
+  const decision = decisions[0] ?? { key: '', url: '', body: '' };
+  expect(decision.key).not.toBe('');
+
+  // What was saved is what the checker was shown.
+  const after = await savedOrder(page, orderUrl);
+  expect(after.senderMinor, 'the sender pays what the checker read').toBe(minorOf(repriced));
+  expect(after.recipientMinor).toBe(0);
+  const adjustments = await fromPage(page, 'GET', `/api/v1${new URL(orderUrl).pathname}`);
+  const before = (adjustments.body as { terms_in_force: { adjustments: unknown[] } }).terms_in_force
+    .adjustments.length;
+  // The recipient's text names the order and the recipient's own new amount.
+  const notice = (await world.inbox.nextText({ to: '+233201234567' })).text.reveal();
+  expect(notice).toContain(code);
+  expect(notice).toContain(spokenOf(after.recipientMinor));
+  expect(notice).toMatch(/what you pay for delivery/i);
+
+  // The retry, once, under the key the screen sent: the answer is the one it gave, the order has one adjustment more than before the correction and none more after the retry, and no second text is written.
+  const current = await fromPage(page, 'GET', decision.url.replace('/decision', ''));
+  const retried = await fromPage(page, 'POST', decision.url, {
+    body: JSON.parse(decision.body) as unknown,
+    headers: { 'idempotency-key': decision.key, 'if-match': current.etag ?? '' },
+  });
+  expect(retried.status).toBe(200);
+  expect(
+    (retried.body as { resulting_allocation: { sender_minor: number } }).resulting_allocation
+      .sender_minor,
+  ).toBe(minorOf(repriced));
+  const again = await savedOrder(page, orderUrl);
+  expect(again).toEqual(after);
+  const afterRetry = await fromPage(page, 'GET', `/api/v1${new URL(orderUrl).pathname}`);
+  expect(
+    (afterRetry.body as { terms_in_force: { adjustments: unknown[] } }).terms_in_force.adjustments
+      .length,
+    'the retry applied nothing twice',
+  ).toBe(before);
+  await new Promise<void>((resolve) => {
+    setTimeout(resolve, 6000);
+  });
+  expect(
+    readTexts(sink).length - textsBefore,
+    'one text for the recipient, whatever the retries',
+  ).toBe(1);
+}
+
+/** The money of a figure written `GH₵85.00`, in pesewas. */
+const minorOf = (written: string): number => {
+  const [cedis = '0', pesewas = '0'] = written.replace(/[^0-9.]/g, '').split('.');
+  return Number(cedis) * 100 + Number(pesewas.padEnd(2, '0'));
+};
+
+/** The figure as a text says it: `GHS 85.00`. */
+const spokenOf = (minor: number): string =>
+  `GHS ${String(Math.trunc(minor / 100))}.${String(minor % 100).padStart(2, '0')}`;
+
+/** What the order holds now, as its own read says it, in pesewas: the portions of the two payers. */
+async function savedOrder(
+  page: Page,
+  orderUrl: string,
+): Promise<{ senderMinor: number; recipientMinor: number }> {
+  const read = await fromPage(page, 'GET', `/api/v1${new URL(orderUrl).pathname}`);
+  const allocation = (
+    read.body as { payer_allocation: { sender_minor: number; recipient_minor: number } }
+  ).payer_allocation;
+  return { senderMinor: allocation.sender_minor, recipientMinor: allocation.recipient_minor };
 }
 
 /** The journey, with what the page said when a step failed added to the failure (the same as the manifest journey: the recorders are off). */
@@ -279,6 +527,7 @@ async function walk({ page, context, stack }: JourneyContext, day: string): Prom
   await correction
     .getByLabel(/Why are you correcting this\?/)
     .fill('The surname and the number had a mistake');
+  const orderUrl = page.url();
   await correction.getByRole('button', { name: 'Save the correction' }).click();
   await expect(
     page.getByText(`The recipient of order ${fourth.code} was corrected.`),
@@ -286,6 +535,10 @@ async function walk({ page, context, stack }: JourneyContext, day: string): Prom
   await expect(
     page.getByText('Corrected the recipient: the name and the phone number.'),
   ).toBeVisible();
+
+  // The order goes to another address (S1.39g, Run K): a reroute at the same price, a repricing whose notice goes to the recipient, and a second change that starts from where the order goes now. Each is asked by
+  // Ama and decided by a Platform Admin, as the maker-checker rule asks (the real routes; the notice is relayed by the real delivery worker into the capture sink).
+  await changesOfAddress({ page, context, stack }, world, fourth.code, orderUrl);
 
   // Every parcel has an order: the vendor is closed, and its summary lists the four orders.
   await page.goto(`/intakes/${run.photo.id}/close`);

@@ -43,6 +43,8 @@ Not server metrics. These are the ones where a fault means parcels stop moving.
 | Handshake **SMS-fallback ratio**| `MSC-DEC-198`'s only control is that persistent fallback use stays visible| §5.1, `audit.md`|
 | Enhanced-audit event rate by type| A discretionary override becoming routine — the `MSC-DEC-197` pattern's sole mitigation| §38.5|
 
+**The ratio is plotted from `pickup_handshake_outcomes_total{outcome}`** (`PORTAL_ACCEPTED`, `SMS_FALLBACK_REQUESTED`, `OPS_OVERRIDE`, written when the handshake is closed): the share of `SMS_FALLBACK_REQUESTED` over the three together, per day and per hub in the dashboard of the day. It has no alert of its own (the Product Owner sets no threshold for it); a rising share is the signal, read by Senior Ops. **The failure backstop is a critical scheduled job**: a worker that is alive and has completed no run in 30 minutes pages at SEV-2 (*Scheduled jobs*, §3.2), and the failed-run condition is the narrower SEV-3 above it.
+
 **The last two are controls, not curiosities.** These discretionary paths are safe only when their frequency is observable. **If nothing plots the ratio, the safeguard does not exist operationally.** This document therefore requires those controls to be measurable rather than merely described.
 
 ### 2.3 What is never measured into a log
@@ -123,6 +125,7 @@ Not server metrics. These are the ones where a fault means parcels stop moving.
 | **Failure backstop**| a hub has a failure waiting and its `stale_failure_backstop_hours` is missing or unusable; **no check has completed for 30 minutes** while some failed| —| —|
 | **Evidence scanner**| —| a scan refused because **no scanner is configured**; scans unavailable for **15 minutes** with **none clean** in that time; **any** scan that flagged a file; **any** flagged object that could not be removed| —|
 | **Dead letters**| —| **any** financial or security-sensitive dead letter, until triaged| —|
+| **Pickup and hub**| a rider’s hub handover **refused** in the last 15 minutes (any); **three or more** stored evidence objects refused in 15 minutes (not the declared size, checksum, type or kind of file); **ten or more** abandoned evidence captures expired in an hour| —| —|
 
 ### 3.2a What counts as enough traffic to evaluate a percentage — D-R1
 
@@ -205,6 +208,25 @@ Not server metrics. These are the ones where a fault means parcels stop moving.
 7. **`evidence_object_removals_total{outcome="FAILED"}`, the alert for any flagged object that could not be removed (D-B3):** the refusal stood, but the object may still be in the bucket. Remove it with the bucket's own tools, or let the lifecycle rule take it (the event's `object_removed` is `false` for each such upload), and check that the store is reachable and its credential valid (§4.3).
 
 **No step stores a record without a verdict, adds a bypass or lowers the check.** A runbook that authorises either is what §42.7 forbids; the stand-in scanner is refused in production for the same reason.
+
+### 4.3c A hub handover was refused or an intake is stuck *(S1.53, F-31)*
+
+`hub_handover_refusals_total{reason}` rose, or an intake has waited at the hub with nobody working it. **A handover is the rider's act of giving custody of a run to the hub**, so a refusal is told to the office at once and the run is not forgotten.
+
+1. **Read the reason.** `STATE_CONFLICT` (the run was already handed over, completed or is not the rider's: look at the run's page and its custody record before anything is repeated), `MANIFEST_NOT_STARTED` and `NOT_ASSIGNED_RIDER` (the rider is not the holder of that run now: a custody handover may be open), `VALIDATION_FAILED` (the rider's form is not one the API takes: the count, the time or the note), `PERMISSION_DENIED` (the session is not a rider's). `OTHER` is every other refusal: read the API's log by the correlation identifier.
+2. **Phone the rider.** The handover is retried by the rider's handset under the same key, and a handover that was accepted is answered the same again: nothing needs repairing when it was accepted. A handover that was never accepted leaves the run `IN_PROGRESS` with its stops closed and no intake at the hub.
+3. **A stuck intake** is read from `/receiving-runs` and `/missing-parcels` (`AWAITING_COUNT`, `ITEMIZING`, or a check-in held by a lock whose holder has left: the lock is the officer's own and lapses by itself, `hub_intake_lock_ttl`). Ask the officer who holds it, take the lock over with the reason the screen asks for, and finish the count. **Nothing here edits the count or deletes an intake.**
+4. **An offline-sync failure** (a handset that worked a run with no network and could not hand it over) belongs to the Rider app (SLICE-016): there is no such failure to read until it is built, and this runbook says so rather than inventing a step.
+5. **Verify** that the run is `COMPLETED`, that each collected request has its intake, and that `hub_handover_refusals_total` stops rising.
+
+### 4.3d Evidence uploads are refused or abandoned *(S1.53, F-31)*
+
+`evidence_uploads_refused_total{rule}` or `evidence_uploads_expired_total` rose. **The scan is §4.3b's; this is what the platform judges before and after it, and what a rider never completed.**
+
+1. **`rule`**: `missing` (the object is not in the store when the rider says it is: the upload failed or went to the wrong address), `byte_size` and `checksum` (the file is not the one declared: a truncated or changed upload), `content_type` (the store holds another type than the declared one), `signature` (the bytes are not the kind of file declared). **One handset sending several** is that handset, its connection or its app; **many handsets at once** is the store or its CORS rule (DEPLOYMENT_AND_ENVIRONMENTS.md).
+2. **Abandoned captures** are marked `EXPIRED` by the evidence sweep once their window has passed, and kept (the sweep deletes nothing). A rise is riders who took a photo and never completed it: look for a store that is slow or unreachable, an upload authorization shorter than the connection allows (`evidence_upload_window_minutes`), or a handset that lost its session.
+3. **The rider repeats the photo; nothing is repaired in place.** A record that expired is uploaded again under a fresh instruction, and a count waits for its photos or Ops lets the stop through without them, one stop at a time, as a recorded exception.
+4. **Verify** that `evidence_scans_total{outcome="CLEAN"}` grows again and the refusals stop.
 
 ### 4.4 Restoring from backup
 
@@ -370,7 +392,7 @@ An operation is **`CRITICAL_WRITE`** when it changes or confirms **custody · mo
 
 **Every operation in [openapi.yaml](../contracts/openapi.yaml) carries exactly one class, and the implementation must verify it** — every catalogued id exists in the contract, every contract id is catalogued, and none is classified twice. **A new critical operation cannot be added without a performance classification.**
 
-**221 operations: 123 `CRITICAL_WRITE` · 0 `ASYNC` · 98 `NORMAL`.**
+**227 operations: 125 `CRITICAL_WRITE` · 0 `ASYNC` · 102 `NORMAL`.**
 
 | `operationId`| Class| Why|
 |---|---|---|
@@ -401,6 +423,12 @@ An operation is **`CRITICAL_WRITE`** when it changes or confirms **custody · mo
 | `listIntakeOrders`| `NORMAL`| — A read: the parcel worklist with the counts of the whole intake, cursor-paged, in one snapshot (Stage 7)|
 | `listPayerCorrections`| `NORMAL`| — A read: the corrections of the hubs of the grant, cursor-paged, with each one's order and names (Stage 7)|
 | `getPayerCorrection`| `NORMAL`| — A read, and the `ETag` source `approvePayerCorrection` takes (Stage 7)|
+| `listOrderAmendments`| `NORMAL`| — A read: the history of an order a page at a time by a stable position, so that an order stays readable however long its history is (Run H, item 6)|
+| `listOrderTermsAdjustments`| `NORMAL`| — A read: the approved changes of where an order goes, newest first, a page at a time by a stable position (the sequence), so that an order moved again and again stays readable and every change reachable (Run K)|
+| `listOrderTermsChanges`| `NORMAL`| — A read: the changes of where a confirmed order goes, of both kinds, cursor-paged, with the names of the officers (S1.39g)|
+| `getOrderTermsChange`| `NORMAL`| — A read, and the `ETag` and the digest of the terms `decideOrderTermsChange` takes (S1.39g)|
+| `requestOrderTermsChange`| `CRITICAL_WRITE`| a maker asks to send a confirmed order to another address, which moves its route or its price: the frozen price is never rewritten and the request is judged under the key of its kind (S1.39g)|
+| `decideOrderTermsChange`| `CRITICAL_WRITE`| privileged approval that moves the terms in force of a confirmed order by a linked debit or credit, re-runs the commercial gate for a repricing and writes the notice of a price that changes (S1.39g)|
 | `correctOrderRecipient`| `CRITICAL_WRITE`| a person's details on an order whose price is fixed — corrects the name, the phone or the address with a reason and keeps the old details in the order's history; the price, the zone and the promise never move (Run F, D-S7-1)|
 | `setParcelWaitingForVendor`| `NORMAL`| a mark on one parcel, idempotent by nature and taken off by the same act; the order of the parcel ends it (Run G1, D-S7-12)|
 | `listDestinationZones`| `NORMAL`| — A read: the active zones of the hub an intake belongs to, by name, for an officer to choose one for an address that matches none (Run F, D-S7-5)|

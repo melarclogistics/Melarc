@@ -13,11 +13,25 @@ const root = resolve(import.meta.dirname, '..');
 
 /** The rows the status table lists as running, expanded from their ranges. */
 export function rowsThatRun(matrix: string): string[] {
-  const start = matrix.indexOf('### 31.2a');
-  const end = matrix.indexOf('**Not run here, and why.**', start);
-  if (start < 0 || end < 0) throw new Error('section 31.2a is not where it was');
   const rows: string[] = [];
-  for (const line of matrix.slice(start, end).split('\n')) {
+  for (const [heading, closing] of [
+    ['### 31.2a', '**Not run here, and why.**'],
+    ['### 31.2b', '**Not run, and why (S1.50).**'],
+  ] as const) {
+    const start = matrix.indexOf(heading);
+    const end = matrix.indexOf(closing, start);
+    // Section 31.2a is the rule's own; 31.2b is the slice's, and the repository's matrix is held to having it below.
+    if (start < 0 && heading === '### 31.2b') continue;
+    if (start < 0 || end < 0) throw new Error(`section ${heading.slice(4)} is not where it was`);
+    rows.push(...rowsOfSection(matrix.slice(start, end)));
+  }
+  return rows;
+}
+
+/** The rows one status table lists (see the rule above). */
+function rowsOfSection(section: string): string[] {
+  const rows: string[] = [];
+  for (const line of section.split('\n')) {
     if (!line.startsWith('| ') || line.startsWith('| Family') || line.startsWith('|---')) continue;
     const cell = (line.split('|')[2] ?? '').trim().replace(/\([^)]*\)/g, '');
     for (const part of cell.split(/[,;]/)) {
@@ -96,6 +110,8 @@ describe('the rows the security matrix lists as running (section 31.2a)', () => 
       readFileSync(join(root, 'standards', 'security-test-matrix.md'), 'utf8'),
     );
     assert.ok(rows.length > 60, `the table lists ${String(rows.length)} rows`);
+    // The slice's table (S1.50) is there and lists the evidence rows 31.2a does not.
+    assert.ok(rows.includes('M2') && rows.includes('N5') && rows.includes('N15'), 'section 31.2b');
     const text = testText();
     const missing = rows.filter((row) => !new RegExp(`GBT-${row}(?![0-9])`).test(text));
     assert.deepEqual(missing, []);
