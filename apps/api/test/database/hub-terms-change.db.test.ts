@@ -60,6 +60,27 @@ let senior: Actor;
 let admin: Actor;
 let worker: BuiltService;
 
+/**
+ * The weekday of the Kasoa corridor's flat fee, moved to Sunday for these tests (found on Thursday 3 December 2026, when twelve of them failed that day and pass on every other). The seed prices the corridor at the flat fee of
+ * Accra & Tema on its batch day, Friday, and at its own, higher off-day fee on any other day the hub serves, and an order is committed for the first day the hub serves after the day custody passed (here three hours ago): from Thursday
+ * 03:00 UTC to Friday 03:00 UTC that day is a Friday, and a move into the corridor then costs what the order already cost, so nothing is repriced and no notice is written. The next version of the corridor's base fee is written with
+ * the same amount for Sunday, a day the hub does not serve, so that every day it does serve is an off day for the corridor and the tests mean the same on every day of the week. The seed's own version stays as it was (settings are
+ * versioned); the end-to-end arrangement `set-corridor-batch-day` does the same for the journeys.
+ */
+async function moveTheCorridorsFlatFeeToSunday(): Promise<void> {
+  const made = await routes.admin.query(
+    `insert into hub_setting (id, hub_id, setting_key, scope_ref, version, value, unit, effective_from, created_by)
+     select gen_random_uuid(), s.hub_id, s.setting_key, s.scope_ref, s.version + 1,
+            jsonb_build_object('amount_minor', s.value -> 'amount_minor', 'days', jsonb_build_array('SUN'::text)),
+            s.unit, clock_timestamp(), s.created_by
+       from hub_setting as s
+      where s.hub_id = $1 and s.setting_key = 'service_area_base_fee' and s.scope_ref = 'KASOA_CORRIDOR'
+        and s.version = (select max(v.version) from hub_setting as v where v.hub_id = s.hub_id and v.setting_key = s.setting_key and v.scope_ref = s.scope_ref)`,
+    [HUB_A],
+  );
+  expect(made.rowCount).toBe(1);
+}
+
 beforeAll(async () => {
   routes = await startVendorRoutes({});
   await seedHubConfiguration(routes.database);
@@ -73,6 +94,7 @@ beforeAll(async () => {
       [randomUUID(), HUB_A, zone.id, alias],
     );
   }
+  await moveTheCorridorsFlatFeeToSunday();
   days = await manifestDays(routes.admin);
   vendor = await routes.vendor();
   worker = buildService(routes.database, { poolMax: 3, login: WORKER_RUNTIME_ROLE });
