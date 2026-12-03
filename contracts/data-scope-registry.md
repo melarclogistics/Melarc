@@ -168,7 +168,7 @@ The six classes remain, because they answer a real question — *what is this ta
 
 **`PickupRequest` carries the one approved *controlled* mutation** — pre-custody hub reassignment through a named command, never a generic `PATCH`.
 
-### 4.3 `VENDOR` — 11 tables
+### 4.3 `VENDOR` — 12 tables
 | Table| Hub source| Vendor source| Rider source| Staff SELECT| Staff WRITE| **Staff authority**| Vendor SELECT| Vendor WRITE| Rider SELECT| Rider WRITE| SYSTEM| All-Hub| Immutable| Controlled exception| Read identity| Write identity| Notes|
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | `VendorPickupLocation`| **&mdash; never**| `vendor_organization_id`| &mdash;| global *(master)*| admin key| `vendor.read` *(master identity)*| own| own| **DENY**| **DENY**| task cap| n/a| yes| &mdash;| `api`| `api`| &mdash;|
