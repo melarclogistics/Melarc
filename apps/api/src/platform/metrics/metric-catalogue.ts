@@ -3,6 +3,11 @@ import {
   ATTESTATION_UNAVAILABLE_CAUSES,
 } from '../auth/ports/attestation-verifier.port.js';
 import { RATE_LIMIT_COUNTERS } from '../auth/ports/rate-limiter.port.js';
+import {
+  ESCALATION_NOTICE_RULES,
+  VENDOR_DECISION_ACTS,
+  VENDOR_SUSPENSION_RESULTS,
+} from '../auth/vendor/vendor-vocabulary.js';
 import { DELIVERY_CHANNELS, TERMINAL_FAILURE_CLASSES } from '../delivery/delivery-vocabulary.js';
 import { OUTBOX_OUTCOMES, SUPPRESSION_REASONS } from '../notifications/notification-vocabulary.js';
 
@@ -342,6 +347,37 @@ export const METRIC_DEFINITIONS = Object.freeze({
     kind: 'counter',
     labels: {},
     description: 'Abandoned evidence captures marked expired by the sweep.',
+  }),
+  /**
+   * A decision on a vendor's record refused because the record was no longer as the officer read it (SLICE-008, S8.30): the version it was read at has moved, or it is no longer in the state the decision needs
+   * (`STATE_CONFLICT`, which is how the contract answers both). One counter for the seven acts that decide on a record read first, by act. Two officers acting at once make one of these and nothing more: the
+   * refusal is the rule working, and **a rate of them is what says a screen is showing an old record**. A refusal by a rule of the act (a return that is not available, a termination with an item still held) is not
+   * counted here. Served by the API's metrics endpoint. Closed acts, no identifier: which record is in the audit event of the act that moved it.
+   */
+  vendor_decision_conflicts_total: define({
+    kind: 'counter',
+    labels: { act: VENDOR_DECISION_ACTS },
+    description:
+      'Decisions on a vendor record refused because the record had changed since it was read, by act.',
+  }),
+  /**
+   * What each suspension did with the vendor's orders (SLICE-008, S8.30): `HELD_ITEMS` (one item for each order not yet over) or `HELD_NOTHING` (the vendor had no such order at that moment, so nothing was held and
+   * nothing protects what is not an order). Counted when the suspension has committed. Served by the API's metrics endpoint. No identifier: the vendor and the count are in the audit event `vendor.suspension.created`.
+   */
+  vendor_suspensions_total: define({
+    kind: 'counter',
+    labels: { result: VENDOR_SUSPENSION_RESULTS },
+    description: 'Vendor suspensions committed, by whether they held an item.',
+  }),
+  /**
+   * An escalation of a held parcel refused for want of a notice the rule requires (SLICE-008, S8.23 and S8.30; PROJECT_MASTER_SPECIFICATION.md 29.6): the vendor has no business contact a notice can go to
+   * (`vendor_no_contact`), the recipient who must be told has no number a text can go to (`recipient_no_number`), or the outbox refused the notice (`notice_not_recorded`); `OTHER` is any refusal the database
+   * gave without one of those rules. Nothing was changed: the item stays held. Served by the API's metrics endpoint. No identifier, no number and no address.
+   */
+  vendor_escalations_refused_total: define({
+    kind: 'counter',
+    labels: { rule: ESCALATION_NOTICE_RULES },
+    description: 'Escalations of a held parcel refused for want of a required notice, by rule.',
   }),
 }) satisfies Readonly<Record<string, MetricDefinition>>;
 

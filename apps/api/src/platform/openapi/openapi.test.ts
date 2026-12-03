@@ -326,10 +326,48 @@ describe('the generated description of the real application', () => {
       // S0.47: the vendor domain's reads and re-issue.
       ['/ops/vendors', ['get'], ['listVendorAccounts']],
       ['/ops/vendors/{id}', ['get'], ['getVendorAccount']],
+      // SLICE-008, Milestone A: the maker's act that makes a vendor's application (S8.9) and the two reads of it (S8.10); the decision (S8.11) follows.
+      [
+        '/vendor-organizations',
+        ['get', 'post'],
+        ['listVendorOrganizations', 'createVendorOrganization'],
+      ],
+      ['/vendor-organizations/{id}', ['get'], ['getVendorOrganization']],
+      ['/vendor-organizations/{id}/decision', ['post'], ['decideVendorOrganization']],
       ['/ops/vendors/{id}/credential/setup/reissue', ['post'], ['reissueVendorCredentialSetup']],
       ['/ops/vendors/{id}/credential/recover', ['post'], ['recoverVendorCredential']],
       // S1.14: a vendor organisation's saved pickup locations.
-      ['/vendor-organizations/{id}/pickup-locations', ['get'], ['listVendorPickupLocations']],
+      [
+        '/vendor-organizations/{id}/pickup-locations',
+        ['get', 'post'],
+        ['listVendorPickupLocations', 'createVendorPickupLocation'],
+      ],
+      // SLICE-008, Milestone B: the three acts that name a location.
+      ['/vendor-pickup-locations/{id}', ['patch'], ['updateVendorPickupLocation']],
+      ['/vendor-pickup-locations/{id}/default', ['post'], ['setDefaultVendorPickupLocation']],
+      ['/vendor-pickup-locations/{id}/deactivate', ['post'], ['deactivateVendorPickupLocation']],
+      // SLICE-008, Milestone C: the derived yes/no of a vendor's eligibility.
+      ['/vendors/{id}/operational-eligibility', ['get'], ['getVendorOperationalEligibility']],
+      // SLICE-008, Milestone C: the account allowance, its read and its two acts (S8.18).
+      ['/vendor-organizations/{id}/allowance', ['get'], ['getVendorAllowance']],
+      ['/vendor-organizations/{id}/allowance/enable', ['post'], ['enableVendorAllowance']],
+      ['/vendor-organizations/{id}/allowance/disable', ['post'], ['disableVendorAllowance']],
+      // SLICE-008, Milestone D: the suspension of a vendor and its lift (S8.21, S8.24).
+      ['/vendor-organizations/{id}/suspension', ['post'], ['suspendVendor']],
+      ['/vendor-organizations/{id}/termination', ['post'], ['terminateVendor']],
+      ['/vendor-organizations/{id}/suspension/lift', ['post'], ['reactivateVendor']],
+      // SLICE-008, Milestone D: the held items of a hub and the decision on one (S8.22).
+      ['/vendor-suspension-holds', ['get'], ['listVendorSuspensionHolds']],
+      ['/vendor-suspension-holds/{id}', ['get'], ['getVendorSuspensionHold']],
+      ['/vendor-suspension-holds/{id}/disposition', ['post'], ['decideHeldParcelDisposition']],
+      ['/vendor-suspension-holds/{id}/escalate', ['post'], ['escalateHeldParcel']],
+      // SLICE-008, Milestone D: the vendor-level security holds (S8.26).
+      [
+        '/vendor-organizations/{id}/security-holds',
+        ['get', 'post'],
+        ['listSecurityRiskHolds', 'openSecurityRiskHold'],
+      ],
+      ['/security-holds/{id}/clear', ['post'], ['clearSecurityRiskHold']],
     ]);
     expect(document.servers).toEqual([{ url: '/api/v1' }]);
     expect(document.info.title).toContain('derived from the implementation');

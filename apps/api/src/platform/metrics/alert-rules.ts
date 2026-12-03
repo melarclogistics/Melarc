@@ -31,12 +31,13 @@ export interface AlertRule {
     | 'Attestation trust data aging'
     | 'Failure backstop'
     | 'Evidence scanner'
-    | 'Pickup and hub';
+    | 'Pickup and hub'
+    | 'Vendor administration';
   readonly severity: Severity;
   /** What firing means, for the person who is paged. Never a value of a series. */
   readonly summary: string;
   /** The runbook section of OBSERVABILITY_AND_RECOVERY.md section 4 the response is. */
-  readonly runbook: '§4.1' | '§4.3' | '§4.3a' | '§4.3b' | '§4.3c' | '§4.3d';
+  readonly runbook: '§4.1' | '§4.3' | '§4.3a' | '§4.3b' | '§4.3c' | '§4.3d' | '§4.3e';
   fires(history: readonly Scrape[]): boolean;
 }
 
@@ -542,6 +543,85 @@ export const ALERT_RULES: readonly AlertRule[] = Object.freeze([
           increase(
             scrapes,
             (scrape) => total(scrape, 'evidence_object_removals_total', { outcome: 'FAILED' }),
+            15 * MINUTE,
+          ) > 0,
+      ),
+  },
+  {
+    id: 'vendor_decisions_conflicting',
+    alert: 'Vendor administration',
+    // OBSERVABILITY_AND_RECOVERY.md section 3.2 states the figure, five or more in 15 minutes. Two officers who act at once make one such refusal and nothing more (the record is decided once, and the other is told); a
+    // rate of them is what says a screen is showing an old record. SEV-3 and the figure are this task's reading (S8.30), recorded for the Product Owner.
+    severity: 'SEV-3',
+    summary:
+      'Five or more decisions on vendor records were refused in 15 minutes because the record had changed since it was read: a screen may be showing an old record.',
+    runbook: '§4.3e',
+    fires: (history) =>
+      anyInstance(
+        history,
+        (scrapes) =>
+          increase(
+            scrapes,
+            (scrape) => total(scrape, 'vendor_decision_conflicts_total'),
+            15 * MINUTE,
+          ) >= 5,
+      ),
+  },
+  {
+    id: 'vendor_suspension_held_nothing',
+    alert: 'Vendor administration',
+    // A suspension that holds nothing is ordinary for a vendor with no order in flight, so this is a look and not a repair; SEV-3 is this task's reading (S8.30), recorded for the Product Owner.
+    severity: 'SEV-3',
+    summary:
+      'A vendor was suspended and no item was held: if the vendor has an order in flight, nothing protects it, and a person is to look.',
+    runbook: '§4.3e',
+    fires: (history) =>
+      anyInstance(
+        history,
+        (scrapes) =>
+          increase(
+            scrapes,
+            (scrape) => total(scrape, 'vendor_suspensions_total', { result: 'HELD_NOTHING' }),
+            15 * MINUTE,
+          ) > 0,
+      ),
+  },
+  {
+    id: 'vendor_escalation_refused_for_notice',
+    alert: 'Vendor administration',
+    // The escalation is a Platform Admin's act and the refusal is told to them at once; the alert is for the item that stays held with nobody told. SEV-3 is this task's reading (S8.30), recorded for the Product Owner.
+    severity: 'SEV-3',
+    summary:
+      'An escalation of a held parcel was refused because a notice the rule requires could not be recorded: the item stays held and nobody was told.',
+    runbook: '§4.3e',
+    fires: (history) =>
+      anyInstance(
+        history,
+        (scrapes) =>
+          increase(
+            scrapes,
+            (scrape) => total(scrape, 'vendor_escalations_refused_total'),
+            15 * MINUTE,
+          ) > 0,
+      ),
+  },
+  {
+    id: 'vendor_notice_email_not_delivered',
+    alert: 'Vendor administration',
+    // An email is carried only by the capture sender until an email service exists (release gate G3): with a real provider the lane holds it back as CHANNEL_NOT_AVAILABLE. Today the only email is the notice of an
+    // escalation to a vendor that registered no phone, which 29.6 says the vendor is always sent. SEV-3 is this task's reading (S8.30), recorded for the Product Owner.
+    severity: 'SEV-3',
+    summary:
+      'An email was recorded and not delivered because no email service exists: today, the notice of an escalation to a vendor that registered no phone. Tell the vendor by phone.',
+    runbook: '§4.3e',
+    fires: (history) =>
+      anyInstance(
+        history,
+        (scrapes) =>
+          increase(
+            scrapes,
+            (scrape) =>
+              total(scrape, 'notification_suppressed_total', { reason: 'CHANNEL_NOT_AVAILABLE' }),
             15 * MINUTE,
           ) > 0,
       ),

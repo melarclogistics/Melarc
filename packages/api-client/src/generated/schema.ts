@@ -2,8 +2,8 @@
  * GENERATED FILE - DO NOT EDIT.
  *
  * Wire types for the Melarc API, generated from contracts/openapi.yaml:
- *   Melarc Platform API 5.124.0
- *   SHA-256 a98687d9718f3f78b98db628b30383fe0cc54295d8e474bf91e54aff61d521cb (of the contract, line endings normalized to LF)
+ *   Melarc Platform API 5.132.0
+ *   SHA-256 9e69b5309bb4f1ce71595eaf976a2a3d8bd88425656b2c8f06a8da5b06e91b87 (of the contract, line endings normalized to LF)
  * Generator: openapi-typescript 7.13.0
  * Regenerate with: pnpm run api-client:generate
  */
@@ -6814,7 +6814,10 @@ export interface paths {
          *     `recoverVendorCredential` is Platform Admin at all hubs. **Authentication status only** (VendorAccountSummary): identifier, organisation, status,
          *     whether a secret exists, how many browsers are `ACTIVE` and whether a recovery channel exists - never
          *     the channel's address. It is the read `recoverVendorCredential` and `reissueVendorCredentialSetup` need to
-         *     find their target (Gate PD-3R1, `PDA-47`). Vendor *onboarding and approval* is `SLICE-008`.
+         *     find their target (Gate PD-3R1, `PDA-47`). **Each account also says its organisation's standing**
+         *     (`operational_status`, 5.125.0), apart from the account's own `status`: an account can be `ACTIVE` while its
+         *     application waits. The applications themselves are `listVendorOrganizations` and `getVendorOrganization`
+         *     (`SLICE-008`).
          *
          *     The list carries no ETag; `getVendorAccount` does.
          */
@@ -8236,7 +8239,30 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * The vendors' applications of the hubs of the grant
+         * @description **5.125.0 (SLICE-008, Milestone A; the Product Owner's approval of 29 November 2026).** `vendor.read`
+         *     (Ops Staff and Senior Ops at their hub, Platform Admin and Finance at all hubs): **no new key, and
+         *     reading an application is not deciding it** - `decideVendorOrganization` is `vendor.organization.approve`'s.
+         *     The queue of applications and the history of every vendor. `operational_status` asks for the
+         *     applications in one status (the approver's queue is `PENDING_SENIOR_OPS_REVIEW`) and, left out, for
+         *     all of them; `hub_id` narrows and never widens; `q` matches the organisation's legal name or trading
+         *     name or its account identifier.
+         *
+         *     **Scoped to the caller's grant, as `listVendorAccounts` is**: a hub's staff see an application only
+         *     where its `responsible_hub_id` is one of the hubs their grant reaches, and Platform Admin and Finance
+         *     see applications across hubs only where their actual grant reaches every hub. `hub_id` is
+         *     authorization-checked and never trusted: one outside the caller's grant yields an empty page and never
+         *     `HUB_SCOPE_VIOLATION` (list endpoints never probe, SECURITY_DESIGN 14.4b). **Oldest first** (`created_at`,
+         *     then `id`), so the application that has waited longest is at the top and no row moves under an officer
+         *     working down the list.
+         *
+         *     **Never an address, a secret, a token or a link.** Each item is the `VendorOrganization` the record read
+         *     answers, which says *whether* a recovery phone and a recovery email exist and which kind the approver
+         *     chose, and never the value. A vendor reads none of it: this is for staff of the Ops Portal alone.
+         *     The list carries no ETag; `getVendorOrganization` does.
+         */
+        get: operations["listVendorOrganizations"];
         put?: never;
         /**
          * Create a vendor record and its shared portal account, awaiting approval
@@ -8261,8 +8287,64 @@ export interface paths {
          *
          *     **The allowance is not part of this act.** The organisation's `VendorAccountAllowance`
          *     is created `DISABLED_PREPAYMENT_ONLY` and only Platform Admin moves it (35.12.3).
+         *
+         *     **The request carries what the record needs, and says so (5.125.0).** Two separate requirements, each
+         *     stated by the schema as one member requiring the other when it is absent: at least one of `contact_phone` and `contact_email` (the **business
+         *     contact**: how Ops reaches the business, and the phone a booking starts from) **and**, separately,
+         *     at least one of `recovery_phone` and `recovery_email` (the **setup-link channel**: where the setup link,
+         *     and every later recovery link, is sent). A request that leaves either pair empty, or gives a value
+         *     of the wrong shape, is `VALIDATION_FAILED` naming the pointer, **before anything is written and
+         *     before the hub is judged**: the database's own checks are never what answers.
+         *
+         *     **`responsible_hub_id` must be a hub of the caller's grant** - Ops Staff and Senior Ops at their own
+         *     hub, Platform Admin at any hub. A hub outside it is `HUB_SCOPE_VIOLATION` and nothing is written.
+         *
+         *     **The act is safe to retry.** The same `Idempotency-Key` with the same request answers the first
+         *     answer and creates nothing more; the same key with a different request is
+         *     `IDEMPOTENCY_KEY_CONFLICT`. One act creates the organisation, its account, its credential and its
+         *     allowance row, or none of them. **The answer never carries a recovery address**: the
+         *     `VendorOrganization` says whether a recovery phone and a recovery email were registered and
+         *     nothing more.
          */
         post: operations["createVendorOrganization"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/vendor-organizations/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Read one vendor application, with the ETag a decision takes
+         * @description **5.125.0 (SLICE-008, Milestone A).** `vendor.read`, scoped to the caller's grant as
+         *     `listVendorOrganizations` is. **The read `decideVendorOrganization` takes its `If-Match` from**, so
+         *     that an application can be opened, examined and decided after a reload, in another browser or by
+         *     another officer: the `ETag` is the organisation's own, a digest of the whole representation (its status,
+         *     decision, reason and chosen channel) that changes when any of them changes and never because of a
+         *     sign-in. **Reading an application is not deciding it**: the decision is `vendor.organization.approve`'s,
+         *     and a reader without it sees the record and no act.
+         *
+         *     An organisation outside the hubs the caller's grant reaches is `HUB_SCOPE_VIOLATION`, and one that does
+         *     not exist is `NOT_FOUND` - staff are told which, as for `getVendorAccount`. **A rejected application
+         *     stays readable with its reason**; no operation returns it to review. The two officers are named as the
+         *     payer corrections name theirs: `created_by` with `created_by_name` and `decided_by` with `decided_by_name`
+         *     (null where the name is not known, for the fixture's reserved actor). **Never an address, a secret, a
+         *     token or a link**: `has_recovery_phone` and `has_recovery_email` say which kinds of setup channel were
+         *     registered, `delivery_channel` the kind the approver chose, and the values stay where they are kept.
+         *     A vendor reads none of it.
+         */
+        get: operations["getVendorOrganization"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -8314,13 +8396,61 @@ export interface paths {
          *     terminal and the record stays queryable (36.1). **Reapplication is a new
          *     `VendorOrganization`** (MSC-DEC-397; OQ-033 closed 21 September 2026) - no operation
          *     returns a `REJECTED` record to review, the rejection history stays on the rejected
-         *     record, and linking a fresh application to it is duplicate detection's job.
+         *     record, and linking a fresh application to it is duplicate detection's job. **A rejection ends,
+         *     in its own transaction and under the account's lock, every outstanding setup grant and recovery
+         *     request of the account and cancels their delivery jobs** (state-machines.md 24); none exists
+         *     before an approval, and it is stated so that no path into `REJECTED` skips it.
          *
          *     **Approval does NOT enable the account allowance** (35.12.3, 36.12). Operational
          *     `ACTIVE` does not imply allowance `ENABLED`, and the two acts carry different keys
          *     with different scopes so that the separation is structural.
+         *
+         *     **The decision is made on the version read (5.125.0).** `If-Match` is the `ETag` of
+         *     `getVendorOrganization`; a version that is no longer the record's, an application already decided
+         *     and any other state than `PENDING_SENIOR_OPS_REVIEW` are `STATE_CONFLICT` and write nothing
+         *     (state-machines.md 24). **An application of a hub the caller's grant does not reach is `PERMISSION_DENIED`**
+         *     (`AC-VENDOR-13`: the approval is own-hub; `getVendorOrganization` keeps the informative
+         *     `HUB_SCOPE_VIOLATION` for a reader) and one that does not exist is `NOT_FOUND`. **A mandatory
+         *     reason is checked before the record is read**: a blank `reason` on a rejection is `REASON_REQUIRED`.
+         *
+         *     **The channel is one of the kinds the account registered.** A `delivery_channel` of a kind the
+         *     account never registered (a `PHONE` for an account that holds only a recovery email, or the other
+         *     way) is `CREDENTIAL_DELIVERY_FAILED`: the application stays `PENDING_SENIOR_OPS_REVIEW` and no
+         *     grant, no delivery job and no decision is written, so the approver may decide again and choose
+         *     again. The answer says nothing of which kinds exist: `getVendorOrganization` does.
          */
         post: operations["decideVendorOrganization"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/vendor-organizations/{id}/allowance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Read the account allowance of a vendor, with its version
+         * @description `vendor.read`, **at all hubs only** (data-scope-registry.md 4.3): the account allowance is a
+         *     global commercial control, read by Platform Admin and Finance and not by an ordinary hub's
+         *     staff, who are told whether a vendor may book by `getVendorOperationalEligibility` and
+         *     never by this. A caller whose `vendor.read` is at one hub is `PERMISSION_DENIED`.
+         *
+         *     **Added in 5.128.0** so that the screen that moves the allowance can show where it stands and
+         *     send the `version` that `enableVendorAllowance` and `disableVendorAllowance` take as
+         *     `If-Match` (no other read carried either). It reports the decision and **nothing about
+         *     credit**: no order reads the flag, and every vendor portion is still paid before dispatch.
+         */
+        get: operations["getVendorAllowance"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -8362,6 +8492,14 @@ export interface paths {
          *     closed 21 September 2026): 29.2.4 names the verification and no contract carries an
          *     evidence set for it, by decision rather than by omission - the control is bounded by
          *     the GH200 near-prepay ceiling - so this operation records the reason and nothing more.
+         *
+         *     **As built (5.128.0, the Product Owner's decision of 30 November 2026, D-08-10 option (b)): it records a
+         *     decision and changes no order.** No order reads the flag: a vendor portion above zero is still
+         *     paid before dispatch, whatever the allowance says, and no price, order or outstanding
+         *     obligation is changed. Credit reservation, billing and statements are the later financial
+         *     work's. The organisation must be `ACTIVE`; the call is made on the allowance's `version`
+         *     (`If-Match`, from `getVendorAllowance`); a stale version, an organisation that is not
+         *     `ACTIVE` and a call that would change nothing are `STATE_CONFLICT`.
          */
         post: operations["enableVendorAllowance"];
         delete?: never;
@@ -8396,6 +8534,10 @@ export interface paths {
          *     **A disabled allowance is not a suspension and not an OVERDUE status.** 35.12.8 names
          *     four distinct conditions and forbids collapsing them into one flag. This operation
          *     moves exactly one of the four.
+         *
+         *     **As built (5.128.0):** the same rules as `enableVendorAllowance` (the `version` as
+         *     `If-Match`, `NOT_FOUND`, `STATE_CONFLICT`). It records a decision and changes no order: every
+         *     order, price and outstanding obligation is exactly as it was.
          */
         post: operations["disableVendorAllowance"];
         delete?: never;
@@ -8438,6 +8580,13 @@ export interface paths {
          *
          *     **Terminal orders are not held.** A delivered parcel is history, and 29.6 preserves history
          *     rather than holding it.
+         *
+         *     **As built (5.129.0, D-08-01).** **Only orders are held**: a pickup request, a parcel not yet an order and a
+         *     stop keep the records they have, and the suspension refuses nothing that records what Melarc physically
+         *     holds. The organisation must be `ACTIVE` and the call is made on its version (`If-Match`, from
+         *     `getVendorOrganization`): a stale one and one that is not `ACTIVE` are `STATE_CONFLICT`; an
+         *     organisation of another hub is `PERMISSION_DENIED` and one that does not exist `NOT_FOUND`. **Every
+         *     suspension is recorded, whether or not it holds an item**, with the tier of the authority that made it.
          */
         post: operations["suspendVendor"];
         delete?: never;
@@ -8516,11 +8665,63 @@ export interface paths {
          *     a precondition** - requiring it would give a defaulter a veto over their own termination,
          *     and the defaulting vendor is the main reason to terminate one.
          *
+         *     **As built (5.130.0).** The call is made on the organisation's version (`If-Match`). **In the same transaction, under the account's lock, the account's outstanding setup grants and recovery requests end, their
+         *     delivery jobs are cancelled and the registered browsers it still holds are revoked**, so that a terminated organisation's account cannot recover or sign in. The account stays `SUSPENDED`, the suspension
+         *     stays open on the record, and no order, price or obligation is read or written.
+         *
          *     **Retention of the terminated record is NOT decided here.** 29.6's offboarding retention is
          *     `OQ-028`'s, with the retention periods that need qualified legal input. Nothing is deleted
          *     by this operation.
          */
         post: operations["terminateVendor"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/vendor-suspension-holds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The held items the caller's hubs answer for
+         * @description `vendor.held_parcel.decide` - **the worklist of a hub's Senior Ops** (D-08-11, approved 30 November 2026): the held items whose accountable hub (`responsible_hub_id`) is in the caller's grant, a Platform Admin's at
+         *     every hub. Without it a Senior Ops would decide items it could not see, because the hold itself is restricted to all-hub readers of vendors (MSC-DEC-295, MSC-DEC-299).
+         *
+         *     **Columns: the item, the vendor's name, where it is, its state, the hub, the grounds category and for how long. Never the suspension's reason text, never who suspended, and nothing of the vendor but its name.**
+         *     `state` narrows (default `HELD`); the oldest first; paged.
+         */
+        get: operations["listVendorSuspensionHolds"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/vendor-suspension-holds/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /**
+         * One held item, with the version a decision takes
+         * @description `vendor.held_parcel.decide`, at the item's accountable hub: the columns of the worklist and the `ETag` that `decideHeldParcelDisposition` and `escalateHeldParcel` take as `If-Match`. An item of another hub is
+         *     `PERMISSION_DENIED` (`AC-VSUSP-09`) and one that does not exist `NOT_FOUND`.
+         */
+        get: operations["getVendorSuspensionHold"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -8556,6 +8757,10 @@ export interface paths {
          *
          *     **CONTINUE_HOLD has no expiry**, because 29.6 states that "no fixed maximum hold duration
          *     applies" - an indefinite hold is a legitimate steady state, not a gap.
+         *
+         *     **As built (5.130.0).** The call is made on the item's `version` (`If-Match`, from `getVendorSuspensionHold`) and answers the `HeldItem`, never the suspension's reason or its maker. **`RETURN_TO_VENDOR` is refused
+         *     `STATE_CONFLICT` with the rule `return_not_available` and writes nothing** (D-08-02: the return record is `SLICE-006`'s; `AC-VSUSP-17` is owed to it). An item of another hub is `PERMISSION_DENIED`
+         *     (`AC-VSUSP-09`) and one that does not exist `NOT_FOUND`.
          */
         post: operations["decideHeldParcelDisposition"];
         delete?: never;
@@ -8589,6 +8794,17 @@ export interface paths {
          *     are different records at different grains, and `SecurityRiskHold` is written by
          *     `openSecurityRiskHold` and `clearSecurityRiskHold` (MSC-DEC-414, closing `OQ-128`).
          *     *Superseded:* it had no write authority anywhere in the repository.
+         *
+         *     **As built (5.132.0, S8.23).** The call is made on the item's `version` (`If-Match`, from `getVendorSuspensionHold`) with a reason, only for an item that is `HELD`, and answers the `HeldItem`, never the
+         *     suspension's reason or its maker. An item that is not `HELD`, or that changed after it was read, is `STATE_CONFLICT`; one that does not exist is `NOT_FOUND`; a caller whose bundle lacks the key, a Senior Ops
+         *     officer among them, is `PERMISSION_DENIED` (`AC-VSUSP-10`).
+         *
+         *     **The notices 29.6 requires are written in the same transaction** (the Product Owner's decision of 3 December 2026): one to the vendor's **business contact** - a text to its registered business phone,
+         *     or, where it registered only an email address, an email to that address - and, **where a delivery attempt had already started** (the order has gone out for delivery, was tried and failed, waits for another
+         *     attempt or is with a carrier, or has counted an attempt), one to the recipient, as a text. **A notice names the order and nothing else**: no reason, no grounds, no word of the suspension and no name of who
+         *     decided. **A notice that is part of the rule and cannot be recorded refuses the escalation (`NOTIFICATION_FAILED`) and nothing changes**, with the rule `vendor_no_contact` (the vendor has no business
+         *     phone and no business email a notice can go to), `recipient_no_number` (a recipient who must be told has no number a text can go to) or `notice_not_recorded` (an envelope the outbox refuses). The wording of
+         *     the notices is held until the Product Owner approves it, and **an email is only captured until an email provider exists (release gate G3)**.
          */
         post: operations["escalateHeldParcel"];
         delete?: never;
@@ -8719,6 +8935,9 @@ export interface paths {
          *     unreachable by any available act is a state nobody can leave, so the rule is applied at
          *     creation rather than left to a second call.
          *
+         *     **The organisation must be `ACTIVE`** (`STATE_CONFLICT` otherwise: a vendor whose application waits, was rejected or ended saves no location). A retry under the same
+         *     `Idempotency-Key` makes one location.
+         *
          *     **No serviceability check runs here.** 29.4 and 11.3 both place it at booking, and 11.3
          *     says "revalidated per request" - a check at save would let a location stored while a
          *     zone was served look permanently valid. pickup-request.md owns it.
@@ -8760,6 +8979,11 @@ export interface paths {
          *
          *     **The default is not set here** - setDefaultVendorPickupLocation is a separate act,
          *     because moving a default is a different decision from correcting an address.
+         *
+         *     **The change is made on the version read** (5.126.0): `If-Match` is the location's `version`;
+         *     a version that has moved, and a missing one, are `STATE_CONFLICT`. A location of another hub is
+         *     `PERMISSION_DENIED` for Ops (`AC-VLOC-10`); another vendor's location, and one that does not exist,
+         *     are `NOT_FOUND` for a vendor.
          */
         patch: operations["updateVendorPickupLocation"];
         trace?: never;
@@ -8784,7 +9008,8 @@ export interface paths {
          *     operation, because 29.4 allows exactly one and two writes would leave a window with
          *     none or two.
          *
-         *     **A deactivated location cannot become the default** - STATE_CONFLICT.
+         *     **A deactivated location cannot become the default** - STATE_CONFLICT. **The act is made on the
+         *     version read** (`If-Match`); a location that already is the default is `STATE_CONFLICT`.
          *
          *     **This changes where a later booking sends a rider**, which is why it emits its own
          *     audit event naming both locations rather than reusing the update event.
@@ -8819,6 +9044,9 @@ export interface paths {
          *     **Retiring the default is refused while another active location exists** -
          *     STATE_CONFLICT, because 29.4 requires one. Set the new default first.
          *
+         *     **The act is made on the version read** (`If-Match`); a location already retired is
+         *     `STATE_CONFLICT`.
+         *
          *     **Retiring the LAST active location is permitted.** A vendor may legitimately save
          *     none: COLLECT_FOR_VENDOR and per-request origins do not depend on the list.
          */
@@ -8852,6 +9080,15 @@ export interface paths {
          *     **A projection is safe precisely because it is lossy.** The four 35.12.8 conditions -
          *     operational suspension, OVERDUE status, allowance state, security/risk hold - are read
          *     SEPARATELY and never collapsed into one flag.
+         *
+         *     **`{id}` is the vendor organisation** (`vendorOrganizationId`), at the caller's hubs.
+         *
+         *     **`requiresPrepayment` reports what the commercial gate does** (state-machines.md section 8) and never what the account allowance's flag says: while no credit reservation is built it
+         *     is true for every vendor, whatever the flag. `mayCreatePickup` is true for an `ACTIVE` organisation. No member says which condition holds, and none says a hold exists.
+         *
+         *     **As built (5.131.0): `mayConfirmVendorPaidOrder` is answered, and while ANY security hold on the vendor is `OPEN` it and
+         *     `mayCreatePickup` read `false`** (`AC-VSUSP-18`, `-19`); they recover only when the last open hold is cleared. The answer says only that the
+         *     vendor may not book and never that a hold exists, who raised it or why.
          *
          *     **Closes OQ-105.**
          */
@@ -9624,58 +9861,108 @@ export interface components {
          *     by construction - accepting either would let the creating actor hand itself an active
          *     vendor.
          *
-         *     **At least one of `recovery_phone` / `recovery_email` is required** - it is the channel
-         *     the setup grant is delivered to, and an account with no channel can never be activated.
-         *     The business `contact_*` pair is deliberately separate: a business contact is not an
-         *     authentication channel.
+         *     **Two pairs, two requirements (5.125.0).** **At least one of `contact_phone` / `contact_email`**
+         *     (domain-model.md 6.16: a record with no business contact is not a vendor Ops can reach) **and,
+         *     separately, at least one of `recovery_phone` / `recovery_email`** - the channel the setup grant is
+         *     delivered to, without which an account can never be activated. The business `contact_*` pair is
+         *     deliberately separate: a business contact is not an authentication channel. Each requirement is stated
+         *     in the schema as *the one absent makes the other required*, both ways, so a request that gives
+         *     neither member of a pair is refused with both named (`VALIDATION_FAILED`, the pointers
+         *     `/contact_phone` and `/contact_email`, or `/recovery_phone` and `/recovery_email`), and a
+         *     request that satisfies one pair and not the other is refused for that pair alone.
          */
         VendorOrganizationCreate: {
             /** Format: uuid */
             responsible_hub_id: string;
+            /** @description The legal name. Not blank. */
             legal_name: string;
+            /** @description The name the business trades under, where it has one. Not blank when given. */
             trading_name?: string;
+            /**
+             * @description The **business** phone: how Ops reaches the business, and the phone a booking starts from
+             *     (a booking asks for a pickup phone when the organisation has none). An international number.
+             */
             contact_phone?: string;
+            /**
+             * @description The **business** email: how Ops reaches the business. An address, with something before its
+             *     `@` and no whitespace or control character.
+             */
             contact_email?: string;
+            /**
+             * @description The **setup-link** phone: where the setup link, and every later recovery link, may be sent.
+             *     An international number, in the shape the credential's check holds. It is never read back.
+             */
             recovery_phone?: string;
+            /**
+             * @description The **setup-link** email: where the setup link, and every later recovery link, may be sent.
+             *     An address, in the shape the credential's check holds. It is never read back.
+             */
             recovery_email?: string;
-        };
+        } & (unknown & unknown & unknown & unknown);
         /**
-         * @description Entity at domain-model.md 6.16.
+         * @description Entity at domain-model.md 6.16. **The machine is tabled at state-machines.md 24** (29 November 2026;
+         *     it was OQ-132 until then): creation, approval, rejection, suspension, reactivation, termination, and
+         *     the refusal of every other pair with `STATE_CONFLICT`.
          *
          *     **`SUSPENDED` and `TERMINATED` are reached by `suspendVendor`, `reactivateVendor` and
          *     `terminateVendor`** (MSC-DEC-397; OQ-033 closed 21 September 2026): suspension by hub
          *     Senior Ops or Platform Admin, reactivation symmetric or higher, termination by Platform
-         *     Admin from `SUSPENDED` only with no hold still `HELD`. **The machine itself is still
-         *     untabled** - state-machines.md 14 holds `VendorOrganization` as state sets only, so
-         *     three live operations drive transitions no signed table describes. That is OQ-132,
-         *     owed by SLICE-008 and closing on a 36.13 signature. *Superseded reading:* declared and
-         *     reachable by no operation here, exits and entries being OQ-033's - true until SLICE-008
-         *     Pass 2, and carried here for two days after.
+         *     Admin from `SUSPENDED` only with no hold still `HELD`.
          *
          *     **Both actor fields are returned together on purpose.** 35.12.2's exclusion is enforced
          *     at the call, and an enforcement that leaves no queryable record is unfalsifiable
          *     afterwards - the same reasoning audit.md 5.6 records for `staff.identity.approved`.
+         *
+         *     **What a staff read learns of the setup channel (5.125.0)** is *whether* a recovery phone and a
+         *     recovery email exist and which kind the approver chose. **No address, no secret, no token and no link
+         *     is ever in this shape.**
          */
         VendorOrganization: {
             /** Format: uuid */
             id: string;
             /** Format: uuid */
             responsible_hub_id: string;
+            /**
+             * Format: uuid
+             * @description **5.125.0.** The organisation's one shared portal account (`/ops/vendors/{id}` is its record).
+             *     The account's own identifier is read there and not here.
+             */
+            vendor_account_id: string;
             legal_name: string;
-            trading_name?: string | null;
-            contact_phone?: string | null;
-            contact_email?: string | null;
+            trading_name: string | null;
+            contact_phone: string | null;
+            contact_email: string | null;
             /** @enum {string} */
             operational_status: "CREATED_BY_OPS" | "PENDING_SENIOR_OPS_REVIEW" | "ACTIVE" | "REJECTED" | "SUSPENDED" | "TERMINATED";
             /** Format: uuid */
             created_by: string;
+            /**
+             * @description **5.125.0.** The maker's display name, as `requested_by_name` of a payer correction names its
+             *     maker. Null where it is not known (the fixture's reserved actor).
+             */
+            created_by_name: string | null;
             /** Format: date-time */
             created_at: string;
             /** Format: uuid */
-            decided_by?: string | null;
+            decided_by: string | null;
+            /**
+             * @description **5.125.0.** The decider's display name, as `approved_by_name` of a payer correction names its
+             *     checker. Null until the application is decided, and where the name is not known.
+             */
+            decided_by_name: string | null;
             /** Format: date-time */
-            decided_at?: string | null;
-            decision_reason?: string | null;
+            decided_at: string | null;
+            decision_reason: string | null;
+            /** @description **5.125.0.** Whether a recovery phone was registered for the account. Never the number. */
+            has_recovery_phone: boolean;
+            /** @description **5.125.0.** Whether a recovery email was registered for the account. Never the address. */
+            has_recovery_email: boolean;
+            /**
+             * @description **5.125.0.** The kind of setup channel the approver chose at approval, so where the setup grant
+             *     was delivered; null until the application is approved. Never the address itself.
+             * @enum {string|null}
+             */
+            readonly delivery_channel: "PHONE" | "EMAIL" | null;
         };
         /**
          * @description One schema for both halves of 18.2's "approves or rejects", the same shape
@@ -9684,7 +9971,14 @@ export interface components {
          */
         VendorOrganizationDecision: {
             approved: boolean;
-            /** @description Mandatory when `approved` is false (29.2.5). Optional on approval. */
+            /**
+             * @description Mandatory when `approved` is false (29.2.5): a blank reason on a rejection is `REASON_REQUIRED`,
+             *     checked before the record is read. Optional on approval. **One line of at most 1000 characters**
+             *     (counted in UTF-16 code units, as the audit counts them) with no control character (a line break
+             *     or a tab included), no email address and no international telephone number: the audit screening
+             *     of free text, applied before the act so that a reason it would refuse is `VALIDATION_FAILED`
+             *     (`400`, naming `/reason`) and never an error after the act has begun (5.125.0).
+             */
             reason?: string;
             /**
              * @description Chosen by the approver at approval, and **required when `approved` is true**: which of the
@@ -9695,6 +9989,14 @@ export interface components {
              * @enum {string}
              */
             delivery_channel?: "PHONE" | "EMAIL";
+        };
+        /**
+         * @description **5.125.0.** One page of `listVendorOrganizations`, oldest application first. The token is opaque and
+         *     belongs to the filters it was given with.
+         */
+        VendorOrganizationPage: {
+            items: components["schemas"]["VendorOrganization"][];
+            next_page_token: string | null;
         };
         /**
          * @description **A reason and nothing else.** No amount - the limit is one platform-wide figure,
@@ -9729,6 +10031,8 @@ export interface components {
             /** Format: date-time */
             decided_at?: string | null;
             reason?: string | null;
+            /** @description The version of this allowance (5.128.0): the value to send as `If-Match` to enable or disable it. It moves when the state moves and for nothing else. Each act answers the new one as its `ETag`. */
+            version: string;
         };
         /**
          * @description **Four grounds and a reason, and the enum is closed.** 29.6 fixes the categories
@@ -9881,6 +10185,8 @@ export interface components {
             updated_by?: string | null;
             /** Format: date-time */
             updated_at?: string | null;
+            /** @description The version of this location (5.126.0): the value to send as `If-Match` to change it. It moves when the label, the address, the default or the standing of the location moves, and for nothing else. Each change answers the new one as its `ETag`. */
+            version: string;
         };
         /** @description DERIVED and computed at read time. Not a source of truth, not persisted. Persisting it would create a second truth able to disagree with the four 35.12.8 conditions it summarises, invisibly. */
         VendorOperationalEligibility: {
@@ -10180,19 +10486,19 @@ export interface components {
             /** @description The version of the wording it was rendered from, so that a later edit never rewrites what was said. The wording itself is not part of the entry. */
             template_version: number;
             /** @enum {string} */
-            audience: "AD_HOC_SENDER" | "VENDOR_NUMBER" | "RIDER" | "RECIPIENT" | "VENDOR_FEED" | "OPS_FEED";
+            audience: "AD_HOC_SENDER" | "VENDOR_NUMBER" | "VENDOR_CONTACT" | "RIDER" | "RECIPIENT" | "VENDOR_FEED" | "OPS_FEED";
             /** @enum {string} */
-            channel: "SMS" | "FEED";
+            channel: "SMS" | "EMAIL" | "FEED";
             /**
              * @description `QUEUED` and `RETRYABLE` wait for an attempt; `LEASED` is being sent; `SENT` was accepted by the provider and waits for the network's word; `DELIVERED`, `FAILED`, `SUPPRESSED` and `EXPIRED` are final. A feed entry is `DELIVERED` when written.
              * @enum {string}
              */
             state: "QUEUED" | "LEASED" | "RETRYABLE" | "SENT" | "DELIVERED" | "FAILED" | "SUPPRESSED" | "EXPIRED";
             /**
-             * @description Why a `SUPPRESSED` message was held back and never sent; present exactly when the state is `SUPPRESSED`. `DESTINATION_REFUSED` is reserved for the day the provider's refusals can be told apart; until then every refusal by the provider is a `FAILED` message with the provider's closed word.
+             * @description Why a `SUPPRESSED` message was held back and never sent; present exactly when the state is `SUPPRESSED`. `CHANNEL_NOT_AVAILABLE` is an email in an environment whose provider is a text provider (no email provider exists until release gate G3). `DESTINATION_REFUSED` is reserved for the day the provider's refusals can be told apart; until then every refusal by the provider is a `FAILED` message with the provider's closed word.
              * @enum {string|null}
              */
-            suppression_reason?: "KILL_SWITCH" | "NUMBER_LIMIT" | "DAY_LIMIT" | "WINDOW_LIMIT" | "DESTINATION_NOT_ALLOWED" | "DESTINATION_REFUSED" | "NO_DESTINATION" | "OVERTAKEN" | "WORDING_NOT_APPROVED" | null;
+            suppression_reason?: "KILL_SWITCH" | "NUMBER_LIMIT" | "DAY_LIMIT" | "WINDOW_LIMIT" | "DESTINATION_NOT_ALLOWED" | "DESTINATION_REFUSED" | "NO_DESTINATION" | "OVERTAKEN" | "WORDING_NOT_APPROVED" | "CHANNEL_NOT_AVAILABLE" | null;
             /**
              * @description How the last attempt or the message ended, as a closed word and never as a provider's text.
              * @enum {string|null}
@@ -13152,7 +13458,8 @@ export interface components {
         };
         /**
          * @description Entity at domain-model.md 6.8 (`VendorAccount` and `VendorCredential`). **Authentication
-         *     status only.** The recovery channel is shown as *whether* one exists and never as an address,
+         *     status, and the application's beside it** (`operational_status`, 5.125.0: the two standings are
+         *     two fields, never one). The recovery channel is shown as *whether* one exists and never as an address,
          *     so a reader learns that a grant can be delivered without learning where.
          */
         VendorAccountSummary: {
@@ -13170,6 +13477,14 @@ export interface components {
             responsible_hub_id: string;
             /** @enum {string} */
             status: "ACTIVE" | "SUSPENDED";
+            /**
+             * @description **5.125.0.** The standing of the account's **organisation**: its application, apart from this
+             *     account's own `status`, which is the sign-in's. An account is `ACTIVE` while its organisation
+             *     still waits for approval, so a screen that read `status` as the vendor's standing would mislead.
+             *     **What a booking reads is this**, and only an `ACTIVE` organisation can be chosen.
+             * @enum {string}
+             */
+            readonly operational_status: "CREATED_BY_OPS" | "PENDING_SENIOR_OPS_REVIEW" | "ACTIVE" | "REJECTED" | "SUSPENDED" | "TERMINATED";
             /** @description Whether the vendor has set a shared secret. The secret is never represented. */
             credential_established: boolean;
             active_device_count: number;
@@ -14050,6 +14365,38 @@ export interface components {
             readonly final_outcome_at?: string | null;
             /** @description Why a handoff reached FAILED or the parcel RETURNED (3.9). Mandatory on both. */
             readonly reason_snapshot?: Record<string, never> | null;
+        };
+        /**
+         * @description **What the hub that answers for a held item reads of it** (D-08-11, 30 November 2026): the item, the vendor's name, where it is, its state, the hub, the grounds category and for how long, and the decision
+         *     about it. **Never the suspension's reason text and never who suspended**: the database gives the application's login no `SELECT` on those two columns of the hold. `VendorSuspensionHold` is the full
+         *     record of domain-model.md 6.17, kept by the all-hub readers of vendors and read by no operation of this contract.
+         */
+        HeldItem: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            vendor_organization_id: string;
+            /** @description The vendor's name as it was when the item was held. */
+            vendor_name: string;
+            /** Format: uuid */
+            order_id: string;
+            /** @description The order's operational code as it was when the item was held. */
+            order_code: string;
+            /** Format: uuid */
+            responsible_hub_id: string;
+            /** @description Where the item actually is, as the order's own state says: "With a rider" for an order assigned or out for delivery, and null where the responsible hub holds it. Never a place that was not recorded. */
+            custody_location?: string | null;
+            /** @enum {string} */
+            state: "HELD" | "RESUMED" | "AUTHORIZED_EXCEPTION_DISPOSITION";
+            /** @enum {string} */
+            grounds: "NON_PAYMENT_OVERDUE" | "SUSPECTED_FRAUD_OR_ABUSE" | "SAFETY_OR_LEGAL_VIOLATION" | "REPEATED_SERVICE_QUALITY_FAILURE";
+            /** Format: date-time */
+            held_since: string;
+            /** Format: date-time */
+            decided_at?: string | null;
+            decision_reason?: string | null;
+            /** @description The version of this item, the value to send as `If-Match` to decide or escalate it. It moves when the item's state or decision moves, and for nothing else. */
+            version: string;
         };
         /**
          * @description **A vendor-level security/risk hold** (domain-model.md, machine at state-machines.md 21 -
@@ -16042,8 +16389,8 @@ export interface operations {
         parameters: {
             query?: {
                 state?: "QUEUED" | "LEASED" | "RETRYABLE" | "SENT" | "DELIVERED" | "FAILED" | "SUPPRESSED" | "EXPIRED";
-                audience?: "AD_HOC_SENDER" | "VENDOR_NUMBER" | "RIDER" | "RECIPIENT" | "VENDOR_FEED" | "OPS_FEED";
-                channel?: "SMS" | "FEED";
+                audience?: "AD_HOC_SENDER" | "VENDOR_NUMBER" | "VENDOR_CONTACT" | "RIDER" | "RECIPIENT" | "VENDOR_FEED" | "OPS_FEED";
+                channel?: "SMS" | "EMAIL" | "FEED";
                 /** @description Only the messages raised about this record (the pickup request they announce). Authorization-checked like every filter: an id outside the caller's hubs matches nothing. */
                 subject_id?: string;
                 /** @description Only the messages of this hub: the hub the record answered to when the act was done, which a message keeps (task C3, Product Owner, 6 November 2026). It is a filter that can narrow what the caller may see and never widens it: authorization-checked, never trusted, and a hub outside the caller's grant, or that names no hub, matches nothing (an empty page, never `HUB_SCOPE_VIOLATION`). Combined with the other filters as "and". */
@@ -25118,6 +25465,37 @@ export interface operations {
             429: components["responses"]["RateLimited"];
         };
     };
+    listVendorOrganizations: {
+        parameters: {
+            query?: {
+                operational_status?: "CREATED_BY_OPS" | "PENDING_SENIOR_OPS_REVIEW" | "ACTIVE" | "REJECTED" | "SUSPENDED" | "TERMINATED";
+                hub_id?: string;
+                /** @description Matches the organisation's legal name or trading name, or its account identifier. */
+                q?: string;
+                page_size?: components["parameters"]["PageSize"];
+                page_token?: components["parameters"]["PageToken"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Applications */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VendorOrganizationPage"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
     createVendorOrganization: {
         parameters: {
             query?: never;
@@ -25176,7 +25554,34 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             409: components["responses"]["Conflict"];
-            422: components["responses"]["RuleViolation"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    getVendorOrganization: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VendorOrganization"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -25214,8 +25619,37 @@ export interface operations {
             400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["RuleViolation"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    getVendorAllowance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The allowance, with its `ETag` */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VendorAccountAllowance"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -25244,14 +25678,17 @@ export interface operations {
             /** @description Allowance ENABLED */
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["VendorAccountAllowance"];
                 };
             };
+            400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["RuleViolation"];
             429: components["responses"]["RateLimited"];
@@ -25282,14 +25719,17 @@ export interface operations {
             /** @description Allowance DISABLED_PREPAYMENT_ONLY */
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["VendorAccountAllowance"];
                 };
             };
+            400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["RuleViolation"];
             429: components["responses"]["RateLimited"];
@@ -25329,6 +25769,7 @@ export interface operations {
             400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["RuleViolation"];
             429: components["responses"]["RateLimited"];
@@ -25365,8 +25806,10 @@ export interface operations {
                     "application/json": components["schemas"]["VendorOrganization"];
                 };
             };
+            400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["RuleViolation"];
             429: components["responses"]["RateLimited"];
@@ -25403,10 +25846,71 @@ export interface operations {
                     "application/json": components["schemas"]["VendorOrganization"];
                 };
             };
+            400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["RuleViolation"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    listVendorSuspensionHolds: {
+        parameters: {
+            query?: {
+                state?: "HELD" | "RESUMED" | "AUTHORIZED_EXCEPTION_DISPOSITION";
+                page_size?: components["parameters"]["PageSize"];
+                page_token?: components["parameters"]["PageToken"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of held items */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["HeldItem"][];
+                        next_page_token: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    getVendorSuspensionHold: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The held item */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HeldItem"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -25435,14 +25939,17 @@ export interface operations {
             /** @description Disposition recorded */
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["VendorSuspensionHold"];
+                    "application/json": components["schemas"]["HeldItem"];
                 };
             };
+            400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["RuleViolation"];
             429: components["responses"]["RateLimited"];
@@ -25473,14 +25980,17 @@ export interface operations {
             /** @description Escalated to AUTHORIZED_EXCEPTION_DISPOSITION */
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["VendorSuspensionHold"];
+                    "application/json": components["schemas"]["HeldItem"];
                 };
             };
+            400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["RuleViolation"];
             429: components["responses"]["RateLimited"];
@@ -25646,6 +26156,7 @@ export interface operations {
                     "application/json": components["schemas"]["SecurityRiskHold"];
                 };
             };
+            400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
@@ -25764,6 +26275,7 @@ export interface operations {
             /** @description Saved and active */
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -25773,8 +26285,8 @@ export interface operations {
             400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
-            422: components["responses"]["RuleViolation"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -25803,6 +26315,7 @@ export interface operations {
             /** @description Updated */
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -25812,8 +26325,8 @@ export interface operations {
             400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
-            422: components["responses"]["RuleViolation"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -25838,6 +26351,7 @@ export interface operations {
             /** @description This location is now the single default */
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -25846,8 +26360,8 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
-            422: components["responses"]["RuleViolation"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -25872,6 +26386,7 @@ export interface operations {
             /** @description Retired and retained */
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -25880,8 +26395,8 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
-            422: components["responses"]["RuleViolation"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -25908,6 +26423,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
         };
     };

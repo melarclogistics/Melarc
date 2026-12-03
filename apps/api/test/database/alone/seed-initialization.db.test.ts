@@ -731,6 +731,14 @@ describe('the functions, as the catalogue and the posture check see them', () =>
       'melarc.correct_intake_count',
       // Run D, S1.35b (migration 0106): the display names of the vendor, the rider and the officers of the intakes the caller may see.
       'melarc.receiving_names',
+      // SLICE-008, Milestone C (migration 0145, S8.17): the state of the account allowance for the derived eligibility of a vendor, never a row of it.
+      'melarc.vendor_allowance_state_for_eligibility',
+      // SLICE-008, Milestone D (migration 0150, S8.21): the holds of a suspension, one for each non-terminal order of the suspended vendor.
+      'melarc.create_vendor_suspension_holds',
+      'melarc.vendor_hold_hub',
+      'melarc.vendor_security_hold_open',
+      // SLICE-008, Milestone D (migration 0155, S8.23): the notices of an escalation, for the item just escalated.
+      'melarc.record_escalation_notices',
       // Run D, S1.35b (migration 0107): the queue by run, the missing parcels and the codes of runs.
       'melarc.receiving_runs',
       'melarc.missing_parcels',
@@ -781,6 +789,10 @@ describe('the functions, as the catalogue and the posture check see them', () =>
       'melarc.order_recipient_corrected_here',
       // The mark of a parcel the officer is waiting on the vendor's details for (migration 0126, D-S7-12).
       'melarc.set_parcel_vendor_wait',
+      // SLICE-008, Milestone A (migrations 0137, 0140, 0142): the choice of a credential's delivery channel at an approval, the names on the applications of the caller's hubs, and the cleanup a rejection owes.
+      'melarc.choose_vendor_delivery_channel',
+      'melarc.vendor_organization_names',
+      'melarc.end_vendor_outstanding_credentials',
     ]);
     // And the notification lane's, through its grant set and through the worker login that inherits it (the check asks both): the one operation that tells a
     // handshake its code was accepted by the provider (0070), and the one that gives the lane the number a fallback code is texted to (0073, F-23).
@@ -789,6 +801,8 @@ describe('the functions, as the catalogue and the posture check see them', () =>
       'melarc.notification_handshake_number',
       // Run K (migrations 0131, 0134): the party's own notice and whether it is still true, asked at every attempt.
       'melarc.notification_party_notice',
+      // SLICE-008 (migration 0155, S8.23): the destination of a notice of an escalation, for the one envelope the lane is working on.
+      'melarc.notification_escalation_notice',
     ]);
     // And the failure backstop's (S1.28, migration 0084): the one operation that escalates the failures left undecided beyond their hub's threshold, executable by its
     // capability role alone and, through it, by the worker login that inherits it.
@@ -800,6 +814,7 @@ describe('the functions, as the catalogue and the posture check see them', () =>
       'melarc.handshake_mark_delivered',
       'melarc.notification_handshake_number',
       'melarc.notification_party_notice',
+      'melarc.notification_escalation_notice',
       'melarc.failure_backstop_escalate',
     ]);
     expect(Object.keys(APPROVED_DEFINER_EXECUTE).toSorted()).toEqual(

@@ -305,6 +305,13 @@ describe('who can reach the bootstrap, and by what', () => {
       'melarc.correct_intake_count',
       // Run D, S1.35b (migration 0106): the display names of the vendor, the rider and the officers of the intakes the caller may see.
       'melarc.receiving_names',
+      'melarc.vendor_allowance_state_for_eligibility',
+      // SLICE-008, Milestone D (migration 0150, S8.21): the holds of a suspension, one for each non-terminal order of the suspended vendor.
+      'melarc.create_vendor_suspension_holds',
+      'melarc.vendor_hold_hub',
+      'melarc.vendor_security_hold_open',
+      // SLICE-008, Milestone D (migration 0155, S8.23): the notices of an escalation, for the item just escalated.
+      'melarc.record_escalation_notices',
       // Run D, S1.35b (migration 0107): the queue by run, the missing parcels and the codes of runs.
       'melarc.receiving_runs',
       'melarc.missing_parcels',
@@ -348,6 +355,10 @@ describe('who can reach the bootstrap, and by what', () => {
       'melarc.correct_order_recipient',
       'melarc.order_recipient_corrected_here',
       'melarc.set_parcel_vendor_wait',
+      // SLICE-008, Milestone A (migrations 0137, 0140 and 0142): the choice of the delivery channel at an approval, the names of the officers of the applications of the caller's hubs, and the cleanup a rejection owes.
+      'melarc.choose_vendor_delivery_channel',
+      'melarc.vendor_organization_names',
+      'melarc.end_vendor_outstanding_credentials',
     ]);
   });
 

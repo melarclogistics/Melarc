@@ -16,7 +16,13 @@ export interface VendorAccountView {
   readonly vendor_organization_id: string;
   readonly legal_name: string;
   readonly responsible_hub_id: string;
+  /** The account's own status, the sign-in's: `ACTIVE` or `SUSPENDED`. */
   readonly status: string;
+  /**
+   * The standing of the account's organisation, its application (contract 5.125.0): apart from `status`, because an account is `ACTIVE`
+   * while its organisation still waits for approval, and what a booking reads is this.
+   */
+  readonly operational_status: string;
   readonly credential_established: boolean;
   readonly active_device_count: number;
   readonly has_recovery_email: boolean;
@@ -43,13 +49,14 @@ export interface AccountRow {
   readonly legal_name: string;
   readonly responsible_hub_id: string;
   readonly status: string;
+  readonly operational_status: string;
   readonly active_device_count: number;
   readonly created_at_text: string;
 }
 
 /** `a` is `vendor_account`, `o` its `vendor_organization`: the statement that reads them names both. */
 export const ACCOUNT_COLUMNS = sql.raw(
-  `a.id, a.account_identifier, a.vendor_organization_id, o.legal_name, o.responsible_hub_id, a.status,
+  `a.id, a.account_identifier, a.vendor_organization_id, o.legal_name, o.responsible_hub_id, a.status, o.operational_status,
    (select count(*)::int from registered_device d where d.vendor_account_id = a.id and d.status = 'ACTIVE') as active_device_count,
    a.created_at::text as created_at_text`,
 );
@@ -93,6 +100,7 @@ export function viewOf(row: AccountRow, facts: CredentialFacts): VendorAccountVi
     legal_name: row.legal_name,
     responsible_hub_id: row.responsible_hub_id,
     status: row.status,
+    operational_status: row.operational_status,
     credential_established: facts.credential_established,
     active_device_count: row.active_device_count,
     has_recovery_email: facts.has_recovery_email,

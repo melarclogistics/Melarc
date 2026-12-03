@@ -22,6 +22,9 @@ import {
   REPRICE_GRANTS,
   SLICE_000_GRANTS,
   SLICE_001_GRANTS,
+  VENDOR_ALLOWANCE_GRANTS,
+  VENDOR_SUSPENSION_GRANTS,
+  VENDOR_CREATE_GRANTS,
   type GrantSeed,
 } from '../../src/tools/seed/bundles.js';
 import { referenceSeedPlan } from '../../src/tools/seed/reference-seed.js';
@@ -81,10 +84,15 @@ const bundleIds = Object.values(BUNDLE_IDS);
  */
 const REPRICE_FIRST = 130;
 
-/** What a new seed wrote before controlled repricing: `GRANTS` without the keys of `REPRICE_GRANTS`. */
+/** What a new seed wrote before controlled repricing: `GRANTS` without the keys of `REPRICE_GRANTS` and of `VENDOR_CREATE_GRANTS` (migration 0136, later still). */
 const GRANTS_BEFORE_REPRICE: readonly GrantSeed[] = GRANTS.filter(
   (grant) =>
-    !REPRICE_GRANTS.some(
+    ![
+      ...REPRICE_GRANTS,
+      ...VENDOR_CREATE_GRANTS,
+      ...VENDOR_ALLOWANCE_GRANTS,
+      ...VENDOR_SUSPENSION_GRANTS,
+    ].some(
       (added) => added.bundleId === grant.bundleId && added.permissionKey === grant.permissionKey,
     ),
 );

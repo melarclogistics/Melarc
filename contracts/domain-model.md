@@ -2353,19 +2353,22 @@ invariant a convention rather than a structure, and the two records carry differ
 | `responsible_hub_id`| uuid| no| The hub whose Senior Ops decides activation. **Fixes the own-hub scope** both `vendor.organization.create` and `.approve` resolve against|
 | `legal_name` / `trading_name`| text| no / yes||
 | `contact_phone` / `contact_email`| text| yes| **At least one required.** Distinct from `VendorCredential`'s recovery channel — a business contact is not an authentication channel|
-| `operational_status`| enum| no| `CREATED_BY_OPS` · `PENDING_SENIOR_OPS_REVIEW` · `ACTIVE` · `REJECTED` · `SUSPENDED` · `TERMINATED` (§36.12). **Exits from `SUSPENDED` and entries to `TERMINATED` were decided at `MSC-DEC-397`** (`OQ-033` closed 21 September 2026) and are reached by `suspendVendor`, `reactivateVendor` and `terminateVendor`; **the machine is still untabled** at [state-machines.md](state-machines.md) §14 — `OQ-132`.|
+| `operational_status`| enum| no| `CREATED_BY_OPS` · `PENDING_SENIOR_OPS_REVIEW` · `ACTIVE` · `REJECTED` · `SUSPENDED` · `TERMINATED` (§36.12). **Exits from `SUSPENDED` and entries to `TERMINATED` were decided at `MSC-DEC-397`** (`OQ-033` closed 21 September 2026) and are reached by `suspendVendor`, `reactivateVendor` and `terminateVendor`; **the machine is tabled** at [state-machines.md](state-machines.md) §24.|
 | `created_by`| uuid| no| The authorised Ops actor. **Load-bearing, not provenance**: §35.12.2's exclusion is enforced against it and is auditable afterwards from the two actor fields together|
 | `created_at`| timestamptz| no||
-| `decided_by`| uuid| yes| The hub Senior Ops actor who approved or rejected. **Must differ from `created_by`**|
+| `decided_by`| uuid| yes| The hub Senior Ops actor, or the Platform Admin, who approved or rejected. **Must differ from `created_by`, unless the grant that authorized the decision is at tier P** (the Platform Admin exception of [permissions.md](permissions.md) §6)|
 | `decided_at`| timestamptz| yes||
 | `decision_reason`| text| yes| **Required on rejection** (§29.2.5's reason rule, §36.12's *"every transition records actor, reason, timestamp"*). Optional on approval|
 
 **Invariants.**
 
-- **`created_by ≠ decided_by`, always** (§29.2.3, §35.12.2). Enforced at
-  `decideVendorOrganization`, returning `SELF_APPROVAL_FORBIDDEN` — **the same code**
-  `approveStaffIdentity` and `approveOnePackageException` return, because it is one uniform
-  rule (§37.4, `MSC-DEC-135`).
+- **`created_by ≠ decided_by`, unless the grant that authorized the decision is at tier P**
+  (§29.2.3, §35.12.2; the Platform Admin exception of [permissions.md](permissions.md) §6,
+  Product Owner decision of 25 October 2026: the two fields then hold one identity, and the
+  event records both). Enforced at `decideVendorOrganization`, returning
+  `SELF_APPROVAL_FORBIDDEN` to every other decider — **the same code** `approveStaffIdentity`
+  and `approveOnePackageException` return, because it is one uniform rule (§37.4,
+  `MSC-DEC-135`).
 - **No public self-registration path exists** (§18.2, §35.12.1). Every record has a
   `created_by` that is a staff principal; there is no anonymous creation operation.
 - **`PENDING_SENIOR_OPS_REVIEW` grants nothing.** The enum holds a created-but-unapproved
@@ -2380,8 +2383,6 @@ invariant a convention rather than a structure, and the two records carry differ
 - **`REJECTED` is terminal and the record stays queryable** (§36.1). Reapplication is **a new
   record** (`MSC-DEC-397`, `OQ-033` closed 21 September 2026): the rejection history stays on
   the rejected record, and linking a fresh application to it is duplicate detection's job.
-
-  `OQ-033`'s to decide.
 - **The scope class is `PLATFORM`, `global (master)`**, per
   [data-scope-registry.md](data-scope-registry.md) §4.2 and `MSC-DEC-295` — globally
   identifiable so an authorised Ops user can look a vendor up, which **is not** a grant to the

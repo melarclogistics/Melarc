@@ -12,7 +12,7 @@ import { BUNDLE_IDS, GRANTS } from '../../src/tools/seed/bundles.js';
 import { activateFactor, factorRow, insertFactor } from './support/credentials.js';
 import { arrangedFixedSession } from './support/http-sessions.js';
 import { insertManifest, insertStop, manifestRow, stopRow } from './support/manifests.js';
-import { insertPickupRequest, pickupRequestRow } from './support/pickups.js';
+import { insertPickupRequest, insertVendorLocation, pickupRequestRow } from './support/pickups.js';
 import { insertRider, insertRiderDevice, riderRow } from './support/riders.js';
 import {
   API,
@@ -135,6 +135,43 @@ const isServedByBundle = (type: 'VENDOR' | 'RIDER', operation: Operation): boole
 
 const VENDOR_ORIGIN = 'http://127.0.0.1:5174';
 const SAFE = new Set(['GET', 'HEAD']);
+
+/** A held item of the first hub for an organisation, arranged past the foreign keys of its order and its suspension (the reads of the worklist follow neither). */
+async function insertHeldItem(
+  admin: { query: (text: string, values?: unknown[]) => Promise<unknown> },
+  organizationId: string,
+): Promise<string> {
+  const id = randomUUID();
+  await admin.query('set session_replication_role = replica');
+  try {
+    await admin.query(
+      `insert into vendor_suspension_hold (id, vendor_suspension_id, vendor_organization_id, vendor_name, order_id, order_code, responsible_hub_id, custody_location, state, grounds, reason, created_by)
+       values ($1, $2, $3, 'Sweep Vendor', $4, 'ORD-SWEEP1', $5, null, 'HELD', 'NON_PAYMENT_OVERDUE', 'A reason', $6)`,
+      [id, randomUUID(), organizationId, randomUUID(), HUB_A, randomUUID()],
+    );
+  } finally {
+    await admin.query('set session_replication_role = origin');
+  }
+  return id;
+}
+
+/** An open security hold on an organisation. */
+async function insertSecurityHold(
+  admin: { query: (text: string, values?: unknown[]) => Promise<unknown> },
+  organizationId: string,
+): Promise<string> {
+  const id = randomUUID();
+  await admin.query('set session_replication_role = replica');
+  try {
+    await admin.query(
+      `insert into security_risk_hold (id, vendor_organization_id, state, opened_by, open_reason) values ($1, $2, 'OPEN', $3, 'A concern')`,
+      [id, organizationId, randomUUID()],
+    );
+  } finally {
+    await admin.query('set session_replication_role = origin');
+  }
+  return id;
+}
 
 let routes: StaffRoutes;
 let opsStaff: Actor;
@@ -354,7 +391,12 @@ beforeAll(async () => {
     payerCorrection: correctionE.rows[0]?.id ?? '',
     orderTermsChange: termsChangeE.rows[0]?.id ?? '',
     vendorOrganization: vendorC.organizationId,
+    // A saved location of another vendor's organisation (SLICE-008 Milestone B): the three acts that name it answer a vendor as one that does not exist.
+    vendorPickupLocation: await insertVendorLocation(routes.admin, vendorC.organizationId),
     evidence: evidenceB.rows[0]?.id ?? '',
+    // A held item of the first hub and a security hold of another vendor (SLICE-008 Milestone D): arranged past the foreign keys of the order and the suspension, which these reads never follow.
+    vendorSuspensionHold: await insertHeldItem(routes.admin, vendorC.organizationId),
+    securityRiskHold: await insertSecurityHold(routes.admin, vendorC.organizationId),
   };
 });
 
@@ -382,6 +424,11 @@ function kindOf(operation: Operation): string {
   if (operation.path.startsWith('/receiving-runs/')) return 'receivingRun';
   if (operation.path.startsWith('/intake-parcels/')) return 'intakeParcel';
   if (operation.path.startsWith('/vendor-organizations/')) return 'vendorOrganization';
+  if (operation.path.startsWith('/vendor-pickup-locations/')) return 'vendorPickupLocation';
+  if (operation.path.startsWith('/vendor-suspension-holds/')) return 'vendorSuspensionHold';
+  if (operation.path.startsWith('/security-holds/')) return 'securityRiskHold';
+  // The derived eligibility of a vendor names the organisation (S8.17).
+  if (operation.path.startsWith('/vendors/')) return 'vendorOrganization';
   if (operation.path.startsWith('/evidence/')) return 'evidence';
   return 'staff';
 }
@@ -555,6 +602,9 @@ const TABLE_OF: Readonly<Record<string, string>> = {
   payerCorrection: 'payer_correction',
   orderTermsChange: 'order_terms_change',
   vendorOrganization: 'vendor_organization',
+  vendorPickupLocation: 'vendor_pickup_location',
+  vendorSuspensionHold: 'vendor_suspension_hold',
+  securityRiskHold: 'security_risk_hold',
   evidence: 'evidence',
 };
 
@@ -611,6 +661,10 @@ describe('the existence rule is asked about records that are real (the control o
       confirmPickupRequest: 'pickupRequest',
       correctIntakeCount: 'pickupIntake',
       createEvidenceRetrievalAuthorization: 'evidence',
+      createVendorPickupLocation: 'vendorOrganization',
+      updateVendorPickupLocation: 'vendorPickupLocation',
+      setDefaultVendorPickupLocation: 'vendorPickupLocation',
+      deactivateVendorPickupLocation: 'vendorPickupLocation',
       dispatchManifest: 'pickupManifest',
       disputeCollection: 'pickupStop',
       escalatePickupRequest: 'pickupRequest',
@@ -627,7 +681,22 @@ describe('the existence rule is asked about records that are real (the control o
       initiateRunCustodyHandover: 'pickupManifest',
       getStaffIdentity: 'staff',
       getVendorAccount: 'vendor',
+      decideVendorOrganization: 'vendorOrganization',
+      disableVendorAllowance: 'vendorOrganization',
+      enableVendorAllowance: 'vendorOrganization',
+      getVendorAllowance: 'vendorOrganization',
+      getVendorSuspensionHold: 'vendorSuspensionHold',
+      decideHeldParcelDisposition: 'vendorSuspensionHold',
+      escalateHeldParcel: 'vendorSuspensionHold',
+      clearSecurityRiskHold: 'securityRiskHold',
+      listSecurityRiskHolds: 'vendorOrganization',
+      openSecurityRiskHold: 'vendorOrganization',
+      getVendorOperationalEligibility: 'vendorOrganization',
+      getVendorOrganization: 'vendorOrganization',
       initiateHandshake: 'pickupStop',
+      reactivateVendor: 'vendorOrganization',
+      suspendVendor: 'vendorOrganization',
+      terminateVendor: 'vendorOrganization',
       itemizeOrder: 'pickupIntake',
       listPickupStopEvidence: 'pickupStop',
       listStaffTrustedBrowsers: 'staff',
@@ -674,20 +743,23 @@ describe('the existence rule is asked about records that are real (the control o
     '%s: a caller who may read the record finds it, and is told a missing one is missing',
     async (_id, operation) => {
       // The officer of the first hub reads what a hub holds (the Platform Admin of the sweep has no primary hub, and since task P1 its grants reach every hub: this case wants a reader of one).
+      // The allowance is read by an authority at every hub alone (the Platform Admin of the sweep), never by the officer of one.
       const reader =
         operation.id === 'getRider' ||
-        [
-          'pickupRequest',
-          'pickupManifest',
-          'pickupStop',
-          'pickupIntake',
-          'order',
-          'payerCorrection',
-          'orderTermsChange',
-          'receivingRun',
-          'runCustodyHandover',
-          'vendorOrganization',
-        ].includes(kindOf(operation))
+        (operation.id !== 'getVendorAllowance' &&
+          operation.id !== 'listSecurityRiskHolds' &&
+          [
+            'pickupRequest',
+            'pickupManifest',
+            'pickupStop',
+            'pickupIntake',
+            'order',
+            'payerCorrection',
+            'orderTermsChange',
+            'receivingRun',
+            'runCustodyHandover',
+            'vendorOrganization',
+          ].includes(kindOf(operation)))
           ? hubOps
           : officer;
       const found = await reader.client.get(pathOf(operation, theirs[kindOf(operation)] ?? ''));

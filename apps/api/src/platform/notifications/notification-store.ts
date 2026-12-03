@@ -137,6 +137,15 @@ export interface PartyNotice {
   readonly stillCurrent: boolean;
 }
 
+/**
+ * What the lane reads for one notice of an escalated held parcel (SLICE-008, S8.23): where it goes (the vendor's business phone for the text, its business email for the email, the recipient's number for the recipient's
+ * text) and the order's code. Held in memory only.
+ */
+export interface EscalationNotice {
+  readonly destination: string | undefined;
+  readonly orderCode: string;
+}
+
 /** What a context opened from an envelope may read: the one aggregate the envelope names, and the one sender of it. */
 export class AggregateReader {
   protected readonly tx: DatabaseTransaction;
@@ -289,6 +298,28 @@ export class AggregateReader {
       amountMinor: Number(row.amount_minor),
       // A fact the database could not state is not current: nothing is told on a guess.
       stillCurrent: row.still_current === true,
+    };
+  }
+
+  /**
+   * What the notice of an escalated held parcel is made from (SLICE-008, S8.23): the destination of the one envelope the lane is working on and the order's code. The database gives it for the three events of that notice
+   * and for the one order or the one vendor organisation the envelope names: nothing otherwise (`melarc.notification_escalation_notice`).
+   */
+  async escalationNotice(): Promise<EscalationNotice | undefined> {
+    const found = await this.tx.execute(
+      sql`select destination, order_code from melarc.notification_escalation_notice()`,
+    );
+    const rows = found.rows as unknown as {
+      destination: string | null;
+      order_code: string | null;
+    }[];
+    const [row] = rows;
+    if (rows.length !== 1 || row === undefined) return undefined;
+    if (typeof row.order_code !== 'string') return undefined;
+    return {
+      destination:
+        typeof row.destination === 'string' && row.destination !== '' ? row.destination : undefined,
+      orderCode: row.order_code,
     };
   }
 
@@ -492,7 +523,7 @@ export class NotificationStore {
     });
   }
 
-  /** Leases the next text message that is due and not out of date. `null` when there is none. */
+  /** Leases the next text message or email that is due and not out of date. `null` when there is none. */
   async claimMessage(leaseMs: number): Promise<ClaimedMessage | null> {
     return this.#run(async (tx) => {
       const claimed = await tx.execute(sql`
@@ -500,7 +531,7 @@ export class NotificationStore {
                lease_owner = ${this.#workerId}, lease_expires_at = clock_timestamp() + ${milliseconds(leaseMs)}
          where id = (
            select id from notification
-            where channel = 'SMS' and expires_at > clock_timestamp()
+            where channel in ('SMS', 'EMAIL') and expires_at > clock_timestamp()
               and ((state in ('QUEUED', 'RETRYABLE') and next_attempt_at <= clock_timestamp())
                 or (state = 'LEASED' and lease_expires_at <= clock_timestamp()))
             order by next_attempt_at, id
@@ -629,7 +660,7 @@ export class NotificationStore {
   }
 
   /**
-   * Seconds since the oldest work that is due and not done became due: an envelope waiting to be relayed, or a text waiting to be sent
+   * Seconds since the oldest work that is due and not done became due: an envelope waiting to be relayed, or a text or an email waiting to be sent
    * (not one past its end). Zero when there is none. It reads two times and no row, and is what the gauge of the worker's metrics serves.
    */
   async oldestDueAgeSeconds(): Promise<number> {
@@ -641,7 +672,7 @@ export class NotificationStore {
              where relay_state = 'PENDING' and next_attempt_at <= clock_timestamp()
             union all
             select next_attempt_at from notification
-             where channel = 'SMS' and state in ('QUEUED', 'RETRYABLE') and next_attempt_at <= clock_timestamp()
+             where channel in ('SMS', 'EMAIL') and state in ('QUEUED', 'RETRYABLE') and next_attempt_at <= clock_timestamp()
                and expires_at > clock_timestamp()
           ) waiting`);
       const row = found.rows[0] as unknown as { seconds: number } | undefined;

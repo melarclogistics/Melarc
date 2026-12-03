@@ -336,6 +336,45 @@ export const TEMPLATES: readonly Template[] = [
     approvedOn: '2026-11-16',
     approvedDigest: 'c1bfcb12d2a9112df7354269441253bd57b90b095c3ff7ba18087f18b3a86185',
   },
+  {
+    // SLICE-008, S8.23: DRAFT. The text to the vendor's business phone when a held parcel of its is escalated to a manual claims and security hold (the Product Owner's decision of 3 December 2026). It names the order and
+    // says only that the office has approved an exception for it: no reason, no grounds, no word of a suspension, no name and no link. Not approved: the lane holds it back until the Product Owner approves exactly these words.
+    kind: 'HELD_PARCEL_ESCALATED_VENDOR_SMS',
+    version: 1,
+    title: null,
+    wording:
+      'Melarc: our office has approved an exception for order {order}, which is held at our hub. Please contact us about it.',
+    placeholders: ['order'],
+    approvedBy: null,
+    approvedOn: null,
+    approvedDigest: null,
+  },
+  {
+    // SLICE-008, S8.23: DRAFT. The same notice by email, to the vendor's business email where no business phone is registered. The title is the subject line and carries no placeholder. Not approved, and an email is only
+    // captured until an email provider exists (gate G3).
+    kind: 'HELD_PARCEL_ESCALATED_VENDOR_EMAIL',
+    version: 1,
+    title: 'A held parcel: exception approved',
+    wording:
+      'Melarc: our office has approved an exception for order {order}, which is held at our hub. Please contact us about it.',
+    placeholders: ['order'],
+    approvedBy: null,
+    approvedOn: null,
+    approvedDigest: null,
+  },
+  {
+    // SLICE-008, S8.23: DRAFT. The text to the recipient of the parcel, written only where a delivery attempt had already started. It names the order and says it will not be delivered for now and that the sender has been told:
+    // nothing of the vendor's account, the reason or a link. Not approved: the lane holds it back until the Product Owner approves exactly these words.
+    kind: 'HELD_PARCEL_ESCALATED_RECIPIENT',
+    version: 1,
+    title: null,
+    wording:
+      'Melarc: order {order} will not be delivered for now. It is held at our hub and the sender has been told.',
+    placeholders: ['order'],
+    approvedBy: null,
+    approvedOn: null,
+    approvedDigest: null,
+  },
 ];
 
 export class TemplateError extends Error {

@@ -216,6 +216,11 @@ const FIXED_OPERATION_WRITERS: Readonly<Record<string, { operation: string; call
     operation: 'approvePayerCorrection',
     caller: 'hub/payer-corrections.service.ts',
   },
+  // SLICE-008 (migration 0155, S8.23): the envelopes of the notices of an escalated held parcel (the vendor's business contact and, where a delivery attempt had started, the recipient), written in the transaction of the escalation, and called from the one service of the held items.
+  'melarc.record_escalation_notices': {
+    operation: 'escalateHeldParcel',
+    caller: 'vendor/vendor-held-items.service.ts',
+  },
 };
 
 /** The operation a writer function names in its own envelope: the literal that follows the originating principal in its `VALUES`. */
@@ -298,6 +303,7 @@ describe('the provider-initiating ceiling covers every operation that writes a n
       'melarc.failure_envelope',
       'melarc.handshake_envelope',
       'melarc.over_count_envelope',
+      'melarc.record_escalation_notices',
       'melarc.shortfall_envelope',
     ]);
     for (const [name, expected] of Object.entries(FIXED_OPERATION_WRITERS)) {
@@ -336,6 +342,7 @@ describe('the provider-initiating ceiling covers every operation that writes a n
       'confirmPickupRequest',
       'decideOrderTermsChange',
       'dispatchManifest',
+      'escalateHeldParcel',
       'initiateHandshake',
       'recordCollection',
       'reportPickupFailure',

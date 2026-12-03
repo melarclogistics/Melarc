@@ -22,6 +22,7 @@ function accountFields(view: VendorAccountView): readonly unknown[] {
     legal_name: view.legal_name,
     responsible_hub_id: view.responsible_hub_id,
     status: view.status,
+    operational_status: view.operational_status,
     credential_established: view.credential_established,
     active_device_count: view.active_device_count,
     has_recovery_email: view.has_recovery_email,

@@ -47,6 +47,16 @@ export const AUDIT_OBJECT_TYPES = [
   // The compiled fixed policy of the Vendor or the Rider (SECURITY_DESIGN.md §13.10; the registry's `FixedPermissionPolicy`), the object of the event a release that
   // widens it writes (audit.md §5.6; migration 0079, task A3.4). It has no identifier: the policy of an audience is keyed by the audience.
   'FixedPermissionPolicy',
+  // SLICE-008 (S8.9, migration 0141): the vendor's application, the object of `vendor.organization.created`, `.approved` and `.rejected` (audit.md §5.6b; domain-model.md §6.16).
+  'VendorOrganization',
+  // SLICE-008, Milestone B: a vendor's saved pickup location, the object of the four `vendor.pickup_location.*` events (audit.md section 5.6b; migration 0143).
+  'VendorPickupLocation',
+  // SLICE-008, Milestone C (S8.18): a vendor's account allowance, the object of `vendor.allowance.enabled` and `vendor.allowance.disabled` (audit.md section 5.6b; migration 0146).
+  'VendorAccountAllowance',
+  // SLICE-008, Milestone D (S8.20 to S8.26): a suspension, one of the items it holds and a vendor-level security hold, the objects of the `vendor.suspension.*`, `vendor.held_parcel.*` and `vendor.security_hold.*` events (migration 0149).
+  'VendorSuspension',
+  'VendorSuspensionHold',
+  'SecurityRiskHold',
 ] as const;
 
 export type AuditObjectType = (typeof AUDIT_OBJECT_TYPES)[number];

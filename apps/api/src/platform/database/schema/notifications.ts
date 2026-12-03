@@ -302,7 +302,7 @@ export const notification = pgTable(
     // yes; a message that never left (queued, refused, held back, expired) has none. A feed entry is not sent at all.
     check(
       'notification_sent_follows_state',
-      sql`CASE WHEN ${table.channel} = 'SMS' THEN (${table.sentAt} IS NOT NULL) = (${table.state} IN ('SENT', 'DELIVERED') OR (${table.state} = 'FAILED' AND ${table.outcomeClass} = 'DELIVERY_FAILED')) ELSE ${table.sentAt} IS NULL END`,
+      sql`CASE WHEN ${table.channel} IN ('SMS', 'EMAIL') THEN (${table.sentAt} IS NOT NULL) = (${table.state} IN ('SENT', 'DELIVERED') OR (${table.state} = 'FAILED' AND ${table.outcomeClass} = 'DELIVERY_FAILED')) ELSE ${table.sentAt} IS NULL END`,
     ),
     check(
       'notification_provider_fields_bounded',
@@ -311,7 +311,7 @@ export const notification = pgTable(
     // The network's word on a text message is its delivery time, present exactly when the state is DELIVERED; a feed entry has none.
     check(
       'notification_delivered_when_delivered',
-      sql`CASE WHEN ${table.channel} = 'SMS' THEN (${table.state} = 'DELIVERED') = (${table.deliveredAt} IS NOT NULL) ELSE ${table.deliveredAt} IS NULL END`,
+      sql`CASE WHEN ${table.channel} IN ('SMS', 'EMAIL') THEN (${table.state} = 'DELIVERED') = (${table.deliveredAt} IS NOT NULL) ELSE ${table.deliveredAt} IS NULL END`,
     ),
     check('notification_expires_after_created', sql`${table.expiresAt} > ${table.createdAt}`),
     // A place is reserved for a number: the count that reads it reads the digest beside it.

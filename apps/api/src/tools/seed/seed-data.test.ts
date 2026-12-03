@@ -34,6 +34,9 @@ import {
   REPRICE_GRANTS,
   SLICE_000_GRANTS,
   SLICE_001_GRANTS,
+  VENDOR_ALLOWANCE_GRANTS,
+  VENDOR_SUSPENSION_GRANTS,
+  VENDOR_CREATE_GRANTS,
 } from './bundles.js';
 import { HUBS } from './hubs.js';
 import { PERMISSION_KEYS } from './permission-keys.js';
@@ -195,11 +198,28 @@ describe('the bundles', () => {
     const SLICE_001_NOTIFICATION_KEYS = ['notification.read'];
     // S1.39g: the two keys of controlled repricing, granted by their own migration (0130) and their own list (REPRICE_GRANTS).
     const SLICE_001_REPRICE_KEYS = ['pricing.reprice.approve', 'pricing.reprice.request'];
+    // S8.5 (SLICE-008, Milestone A): the one key that lets Ops create a vendor, granted by its own migration (0136) and its own list (VENDOR_CREATE_GRANTS).
+    // The other keys of the slice (the allowance, the suspension, the held items, the termination) are granted by the milestones that build them.
+    const SLICE_008_ONBOARDING_KEYS = ['vendor.organization.create'];
+    // S8.18 (SLICE-008, Milestone C): the two keys of the account allowance, Platform Admin alone, granted by migration 0148 and the list VENDOR_ALLOWANCE_GRANTS.
+    const SLICE_008_ALLOWANCE_KEYS = ['vendor.allowance.disable', 'vendor.allowance.enable'];
+    // S8.20 to S8.26 (SLICE-008, Milestone D): the six keys of suspension and its consequences, granted by migration 0151 and the list VENDOR_SUSPENSION_GRANTS.
+    const SLICE_008_SUSPENSION_KEYS = [
+      'vendor.held_parcel.decide',
+      'vendor.held_parcel.escalate',
+      'vendor.organization.terminate',
+      'vendor.security_hold.manage',
+      'vendor.suspension.create',
+      'vendor.suspension.lift',
+    ];
     const SLICE_KEYS = [
       ...SLICE_000_KEYS,
       ...SLICE_001_KEYS,
       ...SLICE_001_NOTIFICATION_KEYS,
       ...SLICE_001_REPRICE_KEYS,
+      ...SLICE_008_ONBOARDING_KEYS,
+      ...SLICE_008_ALLOWANCE_KEYS,
+      ...SLICE_008_SUSPENSION_KEYS,
     ];
 
     it('name only keys of the catalogue, once per bundle', () => {
@@ -307,6 +327,17 @@ describe('the bundles', () => {
       expect(scopeOf('seniorOps', 'vendor.read')).toBe('own');
       expect(scopeOf('platformAdmin', 'vendor.read')).toBe('all');
       expect(scopeOf('finance', 'vendor.read')).toBe('all');
+      // vendor.organization.create: "A S P · own hub · P: all hubs"; the maker's half only (the approval is Senior Ops's and Platform Admin's, the allowance is Platform Admin's).
+      expect(scopeOf('opsStaff', 'vendor.organization.create')).toBe('own');
+      expect(scopeOf('seniorOps', 'vendor.organization.create')).toBe('own');
+      expect(scopeOf('platformAdmin', 'vendor.organization.create')).toBe('all');
+      expect(scopeOf('finance', 'vendor.organization.create')).toBeUndefined();
+      expect(scopeOf('rider', 'vendor.organization.create')).toBeUndefined();
+      expect(scopeOf('vendor', 'vendor.organization.create')).toBeUndefined();
+      // vendor.organization.approve stays Senior Ops's and Platform Admin's: Ops Staff create and never decide.
+      expect(scopeOf('opsStaff', 'vendor.organization.approve')).toBeUndefined();
+      expect(scopeOf('seniorOps', 'vendor.organization.approve')).toBe('own');
+      expect(scopeOf('platformAdmin', 'vendor.organization.approve')).toBe('all');
       // pickup.exception.approve: "own hub · P: all hubs"; every Ops Staff member holds it (Product Owner, 29 October 2026).
       expect(scopeOf('opsStaff', 'pickup.exception.approve')).toBe('own');
       expect(scopeOf('seniorOps', 'pickup.exception.approve')).toBe('own');
@@ -349,6 +380,9 @@ describe('the bundles', () => {
         ...SLICE_001_GRANTS,
         ...NOTIFICATION_READ_GRANTS,
         ...REPRICE_GRANTS,
+        ...VENDOR_CREATE_GRANTS,
+        ...VENDOR_ALLOWANCE_GRANTS,
+        ...VENDOR_SUSPENSION_GRANTS,
       ];
       expect(GRANTS.map((grant) => `${grant.bundleId}|${grant.permissionKey}`)).toEqual(
         before.map((grant) => `${grant.bundleId}|${grant.permissionKey}`),

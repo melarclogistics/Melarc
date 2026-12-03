@@ -364,6 +364,29 @@ describe('the same booking by Ops and by the vendor is one record (AC-SLICE-001-
     expect(unknown.status).toBe(400);
     expect(codeOf(unknown)).toBe('VALIDATION_FAILED');
   });
+
+  // Break caught (SLICE-008): the picker of the portal is not the rule. A vendor whose application waits (its account may be active, because an account grants nothing without a secret), is rejected or
+  // is terminated is refused by the server whatever a client offers, on the vendor, and nothing is written.
+  it('refuses Ops a vendor whose application is not approved, for every status but the active one, and writes nothing', async () => {
+    const before = await count();
+    for (const organizationStatus of [
+      'PENDING_SENIOR_OPS_REVIEW',
+      'REJECTED',
+      'TERMINATED',
+    ] as const) {
+      const vendor = await routes.vendor({ organizationStatus });
+      const refused = await book(
+        ops.client,
+        own({ vendor_organization_id: vendor.row.organizationId }),
+      );
+      expect([organizationStatus, refused.status, codeOf(refused)]).toEqual([
+        organizationStatus,
+        400,
+        'VALIDATION_FAILED',
+      ]);
+    }
+    expect(await count()).toBe(before);
+  });
 });
 
 describe('an officer is told one thing of an organisation of a hub outside their grant (AC-SLICE-001-82; the audit of 7 November 2026, A2)', () => {

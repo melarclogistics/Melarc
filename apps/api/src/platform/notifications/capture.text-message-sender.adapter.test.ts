@@ -23,6 +23,8 @@ const DEDUPE = '3f2b8c1e-5d7a-4e9b-8a61-0c4d2e7f9a10';
 const DESTINATION = '+233244000111';
 const TEXT = 'SENTINEL_TEXT_5d2e';
 const AT = '2026-10-29T12:00:00.000Z';
+const ADDRESS = 'office@vendor.example.test';
+const SUBJECT = 'SENTINEL_SUBJECT_8e1f';
 
 const message = { dedupeId: DEDUPE, destination: DESTINATION, text: TEXT };
 
@@ -78,6 +80,34 @@ describe('the text-message capture adapter', () => {
         text: TEXT,
         at: '2026-10-29T12:00:30.000Z',
       },
+    ]);
+  });
+
+  // Break caught: an email recorded as a text (its subject lost, its address read as a number), or a text recorded with a channel and a subject it never had (SLICE-008, S8.23).
+  it('records an email with its channel and its subject, and a text with neither', async () => {
+    const sink = new RecordingSink();
+    const { sender } = capture(sink);
+
+    const outcome = await sender.send({
+      dedupeId: DEDUPE,
+      destination: ADDRESS,
+      text: TEXT,
+      channel: 'EMAIL',
+      subject: SUBJECT,
+    });
+    await sender.send({ ...message, dedupeId: 'another-identity-0000', channel: 'SMS' });
+
+    expect(outcome).toStrictEqual({ outcome: 'ACCEPTED', providerMessageRef: `capture:${DEDUPE}` });
+    expect(sink.entries).toStrictEqual([
+      {
+        dedupeId: DEDUPE,
+        destination: ADDRESS,
+        text: TEXT,
+        at: AT,
+        channel: 'EMAIL',
+        subject: SUBJECT,
+      },
+      { dedupeId: 'another-identity-0000', destination: DESTINATION, text: TEXT, at: AT },
     ]);
   });
 
@@ -181,6 +211,17 @@ describe('the file sink of the text-message capture', () => {
     const text = await readFile(join(base, 'sink', `${DEDUPE}.json`), 'utf8');
     expect(JSON.parse(text)).toStrictEqual(entry());
     expect(text.endsWith('\n')).toBe(true);
+  });
+
+  // Break caught: the entry of an email written without its channel or its subject, which a developer reading the folder would take for a text to a number.
+  it('keeps the channel and the subject of an email in its file', async () => {
+    const sink = new FileTextCaptureSink(join(base, 'sink'));
+    const mail = entry({ destination: ADDRESS, channel: 'EMAIL', subject: SUBJECT });
+
+    await sink.record(mail);
+
+    const text = await readFile(join(base, 'sink', `${DEDUPE}.json`), 'utf8');
+    expect(JSON.parse(text)).toStrictEqual(mail);
   });
 
   it('keeps one file for one identity however often it is written, and one for each identity', async () => {

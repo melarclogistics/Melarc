@@ -486,7 +486,8 @@ describe('the notification capability role', () => {
       // the run its envelope names (0062). It is safe to give: it answers one boolean and no row, writes nothing, runs with the caller's own rights and a fixed search_path (the lane holds no privilege on
       // the intakes it asks about, and never asks: its principal is not staff, so the branch of the policy that calls it is never taken). The `has_table_privilege` check of `hub-receiving-reads` holds that.
       // A sixth since Run K (migrations 0131 and 0134): `melarc.notification_party_notice()`, the reader of the party's own notice and of whether it is still true, which the lane asks at every attempt and which reads no destination the lane may not.
-      { rolcanlogin: false, owned: 0, schema_grants: 0, function_grants: 6, memberships_held: 0 },
+      // A seventh since SLICE-008 (migration 0155, S8.23): `melarc.notification_escalation_notice()`, the destination of a notice of an escalation (the vendor's business contact or the recipient's number) and the order's code, for the one envelope the lane is working on.
+      { rolcanlogin: false, owned: 0, schema_grants: 0, function_grants: 7, memberships_held: 0 },
     ]);
     // The envelope and the notification are read whole (neither holds a destination, a text or a code); no table holds DELETE or TRUNCATE.
     expect(facts.tables).toEqual([

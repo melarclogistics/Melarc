@@ -27,6 +27,9 @@ export interface TextCaptureEntry {
   readonly text: string;
   /** The instant the message was captured, in UTC (ISO 8601). */
   readonly at: string;
+  /** Present for an email only (SLICE-008, S8.23): the entry of a text has neither. */
+  readonly channel?: 'EMAIL';
+  readonly subject?: string;
 }
 
 /** Where captured text messages go. A sink may keep one message for one deduplication identity. */
@@ -72,6 +75,9 @@ export class CaptureTextMessageSender implements TextMessageSender {
         destination: message.destination,
         text: message.text,
         at: this.#clock.now().toISOString(),
+        ...(message.channel === 'EMAIL'
+          ? { channel: 'EMAIL' as const, subject: message.subject ?? '' }
+          : {}),
       });
     } catch {
       return { outcome: 'UNKNOWN' };

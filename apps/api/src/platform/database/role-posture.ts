@@ -207,6 +207,17 @@ export const APPROVED_DEFINER_EXECUTE: Readonly<Record<string, readonly string[]
     // under one of the three keys that read intakes and nobody else, never a phone number. It reads the identity tables under the capability `receiving_names`, as the owner, for the one statement that
     // does, and every policy that admits the capability names the owner too, so the login can read no identity itself.
     'melarc.receiving_names',
+    // And the one derived answer of a vendor's eligibility (migration 0145, SLICE-008, S8.17): the state of the account allowance for staff under `vendor.read` whose hub reaches the organisation, read as the owner under the capability `vendor_eligibility` and never a row of the allowance.
+    'melarc.vendor_allowance_state_for_eligibility',
+    // And the holds of a suspension (migration 0150, SLICE-008, S8.21): one hold for each non-terminal order of the suspended vendor, written for staff under `vendor.suspension.create` and for the open suspension they have just made, as the owner
+    // under the capability `vendor_suspension` for the two statements that read the orders and write the holds.
+    'melarc.create_vendor_suspension_holds',
+    // And the hub of a held item (migration 0153): told to the officers who decide or escalate held items, so that an item of another hub is refused as the criterion says and not told as one that does not exist.
+    'melarc.vendor_hold_hub',
+    // And whether a vendor is under a security hold, as an effect on its eligibility (migration 0154, S8.26): one boolean for staff under `vendor.read`, read as the owner under the capability `vendor_eligibility`, never a hold.
+    'melarc.vendor_security_hold_open',
+    // And the notices of an escalation (migration 0155, SLICE-008, S8.23): the envelope for the vendor's business contact and, where a delivery attempt had already started, for the recipient, written for Platform Admin under `vendor.held_parcel.escalate`, in the transaction of the escalation and for the item it has just escalated.
+    'melarc.record_escalation_notices',
     // And the three reads of the receiving side that need a manifest's code, a vendor's name and the parcels of an open case (migration 0107, Run D, S1.35b): the queue by run and its count (one function), the
     // missing parcels and their count (one function) and the codes of the runs an answer names. Each is for staff under one of the three keys that read intakes and nobody else.
     'melarc.receiving_runs',
@@ -272,6 +283,15 @@ export const APPROVED_DEFINER_EXECUTE: Readonly<Record<string, readonly string[]
     'melarc.order_recipient_corrected_here',
     // The mark of a parcel the officer is waiting on the vendor's details for (migration `0126`, D-S7-12): the act, for staff under `hub.intake.itemize` (the vendor's intake locked first; the guard of the table holds every rule).
     'melarc.set_parcel_vendor_wait',
+    // The choice of the delivery channel of a vendor's credential at the approval of its application (migration `0137`, S8.6): the act, for staff under `vendor.organization.approve` at READ COMMITTED, for the one account the
+    // transaction has locked (`melarc.vendor_locked_facts`), and only while the application is pending; it answers `false` and writes nothing for a kind the account never registered. The credential is the authentication capability's alone,
+    // so the function runs as the owner for the one statement that writes the column, and the login holds no privilege on it.
+    'melarc.choose_vendor_delivery_channel',
+    // The names of the maker and the decider of the vendor applications the caller may see (migration `0140`, S8.9): for staff under `vendor.read`, `vendor.organization.create` or `vendor.organization.approve`, read-only; the identities are
+    // read under the capability of `0106` for the one statement, and nothing but a name comes back.
+    'melarc.vendor_organization_names',
+    // The cleanup a rejection owes (migration `0142`, state-machines.md section 24): under `vendor.organization.approve`, for the one account the transaction has locked and an organisation that is rejected in it, the outstanding setup grants and recovery requests of the account end and the delivery jobs of its links are cancelled, as the authentication capability alone may.
+    'melarc.end_vendor_outstanding_credentials',
   ],
   // The notification lane's grant set holds the one operation that tells a handshake its code was accepted by the provider (migration 0070, S1.27):
   // it moves a handshake from CODE_GENERATED to CODE_DELIVERED at the generation it was told and writes the event, and answers the notification
@@ -284,6 +304,8 @@ export const APPROVED_DEFINER_EXECUTE: Readonly<Record<string, readonly string[]
     'melarc.notification_handshake_number',
     // The number a recipient's notice of a changed price is texted to, for the order the envelope names (migration 0131, Run K).
     'melarc.notification_party_notice',
+    // The destination of a notice of an escalation (the vendor's business phone or email, or the recipient's number) and the order's code, for the one envelope the lane is working on (migration 0155, SLICE-008, S8.23).
+    'melarc.notification_escalation_notice',
   ],
   // The failure backstop lane's grant set holds the one operation that escalates the failures left undecided beyond their hub's threshold (migration 0084, S1.28; D-A1): it
   // answers the pickup_backstop capability alone, reads the failed stops and the hub's threshold, sets the moment of the escalation and writes its event, in one change. The
@@ -293,6 +315,7 @@ export const APPROVED_DEFINER_EXECUTE: Readonly<Record<string, readonly string[]
     'melarc.handshake_mark_delivered',
     'melarc.notification_handshake_number',
     'melarc.notification_party_notice',
+    'melarc.notification_escalation_notice',
     'melarc.failure_backstop_escalate',
   ],
 };

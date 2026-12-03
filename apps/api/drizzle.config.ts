@@ -24,6 +24,10 @@ export default defineConfig({
     './src/vendor/vendor-organization.schema.ts',
     './src/vendor/vendor-account.schema.ts',
     './src/vendor/registered-device.schema.ts',
+    // SLICE-008 (S8.8): the account allowance, one row for each organisation, `DISABLED_PREPAYMENT_ONLY` from its creation.
+    './src/vendor/vendor-account-allowance.schema.ts',
+    // SLICE-008 (S8.20, Milestone D): a suspension, the work items it holds and the vendor-level security holds.
+    './src/vendor/vendor-suspension.schema.ts',
     // SLICE-001 (S1.10, S1.13): a vendor's saved pickup locations and financial standing, the ad-hoc sender and the pickup request.
     './src/vendor/vendor-pickup-location.schema.ts',
     './src/vendor/vendor-financial-standing.schema.ts',
