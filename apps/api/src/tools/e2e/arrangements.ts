@@ -28,6 +28,9 @@ const SETUP_PURPOSES: ReadonlySet<string> = new Set([
   'BOOTSTRAP_SETUP',
 ]);
 
+/** The weekdays a base fee names, as the hub's settings write them (this module depends on nothing inside the API, so the list is its own). */
+const WEEKDAYS: readonly string[] = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
+
 /** A period in whole minutes, as the argument of `make_interval`. */
 function minutes(value: string | undefined): number {
   const text = value ?? '';
@@ -470,6 +473,37 @@ export const ARRANGEMENTS: Readonly<Record<string, Arrangement>> = {
         `insert into service_zone_alias (id, hub_id, zone_id, alias, kind)
          select gen_random_uuid(), z.hub_id, z.id, $1, 'AREA' from service_zone z where z.code = $2`,
         [alias, code],
+      );
+      return made.rowCount ?? 0;
+    },
+  },
+
+  /**
+   * The weekday a corridor's flat fee is for, moved (found by the hosted run of Thursday 3 December 2026). The seed prices a corridor at the flat fee of Accra & Tema on its batch day, Friday, and at its higher off-day fee on
+   * any other day the hub serves, so an order moved into a corridor is priced differently only when it is committed for a day that is not Friday, and no journey chooses that day: the order is committed for the next day the hub serves, on a
+   * clock that is not the journey's. The next version of the corridor's base fee is written, with the same amount, for the one weekday given; `SUN`, a day the hub does not serve, makes every day it does serve an off day for the corridor, so the
+   * move always shows a difference. The seed's own version is left as it was: settings are versioned, and the new version is effective from the moment of the arrangement.
+   */
+  'set-corridor-batch-day': {
+    arguments: ['service area', 'weekday'],
+    sample: ['KASOA_CORRIDOR', 'SUN'],
+    async run(client, args) {
+      const area = args[0] ?? '';
+      if (!/^[A-Z_]{3,40}$/.test(area)) throw new Error('a service area is named by its code');
+      const day = args[1] ?? '';
+      if (!WEEKDAYS.includes(day)) {
+        throw new Error('a weekday is MON, TUE, WED, THU, FRI, SAT or SUN');
+      }
+      const made = await client.query(
+        `insert into hub_setting (id, hub_id, setting_key, scope_ref, version, value, unit, effective_from, created_by)
+         select gen_random_uuid(), s.hub_id, s.setting_key, s.scope_ref, s.version + 1,
+                jsonb_build_object('amount_minor', s.value -> 'amount_minor', 'days', jsonb_build_array($2::text)),
+                s.unit, clock_timestamp(), s.created_by
+           from hub_setting s
+          where s.setting_key = 'service_area_base_fee' and s.scope_ref = $1
+            and s.version = (select max(v.version) from hub_setting v
+                              where v.hub_id = s.hub_id and v.setting_key = s.setting_key and v.scope_ref = s.scope_ref)`,
+        [area, day],
       );
       return made.rowCount ?? 0;
     },

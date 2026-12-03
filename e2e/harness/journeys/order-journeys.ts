@@ -27,7 +27,8 @@ import { worldOf, type RiderState } from './world.ts';
  * the address of every order is placed by the officer's choice of the zone, which is the real path of an address no zone matches (D-S7-5).
  *
  * **What this journey cannot arrange, and what stands in for it.** (1) *The checker's request for an address in another zone* is walked (Run K): the seed holds no zone alias (OB-S1-02), so two names are arranged (`add-zone-alias`) and the server places the new address; Ama asks and a
- * Platform Admin decides, because the maker is not the checker. (2) *A reader whose pricing reaches fewer hubs than their pickup reading* needs a second hub and a
+ * Platform Admin decides, because the maker is not the checker; and the seed's Kasoa corridor costs what Accra & Tema costs on its batch day, Friday, so an order committed for a Friday (every order made on a Thursday) would show no difference when moved there:
+ * its batch day is moved to Sunday (`set-corridor-batch-day`), a day the hub does not serve, so the repricing changes the price on whatever day the journey runs. (2) *A reader whose pricing reaches fewer hubs than their pickup reading* needs a second hub and a
  * profile with two scopes, which the stack of the journeys does not hold (one hub, the launch hub); the rule is proved by the database tests (`hub-itemization.db.test.ts`, OB-S1-155) and by the component tests of the summary. (3) *A price
  * that changes between the check and the save* needs the hub's prices changed under a form that is open, which no screen does yet (settings are changed by the seed alone), so it is proved by the browser tests against the stand-in.
  *
@@ -194,6 +195,9 @@ async function changesOfAddress(
   // The seed holds no zone alias, so no address is placed by the server: two names are arranged, one for a zone of the order's own service area and one for another service area.
   expect(await arrange(database, 'add-zone-alias', 'tema', 'TEMA')).toBe(1);
   expect(await arrange(database, 'add-zone-alias', 'kasoa', 'KASOA_CORRIDOR')).toBe(1);
+  // The seed prices a corridor at the flat fee of Accra & Tema on its batch day, Friday, and at its off-day fee on any other day the hub serves: an order committed for a Friday (every order made on a Thursday) shows no difference
+  // when it is moved to Kasoa. The batch day is moved to a day the hub does not serve, so every day it does serve is an off day and the repricing below always changes the price, on whatever day the journey runs.
+  expect(await arrange(database, 'set-corridor-batch-day', 'KASOA_CORRIDOR', 'SUN')).toBe(1);
 
   const decide = async (
     view: 'Waiting',

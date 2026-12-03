@@ -287,7 +287,9 @@ export type Arrangement =
   // A run its rider has finished collecting: two stops of the demonstration vendor, the first counted with the photo of every parcel and the second counted with the exception that lets a count through without them.
   | readonly ['add-collected-run', rider: string, vendor: string, day: string, ...counts: Counts]
   // A name by which an address is placed in a zone of the launch hub, by the zone's code (Run K): the seed holds no alias, so the checker's request for another address has nothing to place without one.
-  | readonly ['add-zone-alias', alias: string, zoneCode: string];
+  | readonly ['add-zone-alias', alias: string, zoneCode: string]
+  // The weekday a corridor's flat fee is for, moved: the seed's corridors cost what Accra & Tema costs on their batch day (Friday), so an order moved into one is priced differently only on the days that are not it (the hosted run of Thursday 3 December 2026).
+  | readonly ['set-corridor-batch-day', serviceArea: string, weekday: string];
 
 export async function arrange(database: string, ...arrangement: Arrangement): Promise<number> {
   const [name, ...args] = arrangement;

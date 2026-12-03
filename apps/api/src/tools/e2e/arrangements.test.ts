@@ -396,3 +396,39 @@ describe('the zone alias of the change-of-address journey (Run K)', () => {
     ).rejects.toThrow(/changed no row/);
   });
 });
+
+describe('the corridor batch day of the change-of-address journey (the hosted run of Thursday 3 December 2026)', () => {
+  // Break caught: a statement that rewrites the seed's own version instead of writing the next one, one that changes the amount, one that takes the area or the day into its text, or a day that is not a weekday.
+  it('writes the next version of the corridor’s base fee, with the same amount, for the one weekday given, both as parameters, and refuses what is not a code and a weekday', async () => {
+    const { client, asked } = fakeClient([{ rowCount: 1 }]);
+    expect(await arrange(client, 'set-corridor-batch-day', ['KASOA_CORRIDOR', 'SUN'])).toBe(1);
+    expect(asked).toHaveLength(1);
+    const text = asked[0]?.text ?? '';
+    expect(text).toContain('insert into hub_setting');
+    expect(text).not.toMatch(/\bupdate\b|\bdelete\b/);
+    expect(text).toContain("s.setting_key = 'service_area_base_fee'");
+    expect(text).toContain('s.version + 1');
+    expect(text).toContain("'amount_minor', s.value -> 'amount_minor'");
+    expect(text).not.toContain('KASOA_CORRIDOR');
+    expect(text).not.toContain('SUN');
+    expect(asked[0]?.values).toEqual(['KASOA_CORRIDOR', 'SUN']);
+    // The refusal is the arrangement's own, before any statement is sent: a client that would answer "one row" must not be asked at all.
+    for (const bad of [
+      ['kasoa_corridor', 'SUN'],
+      ["KASOA'; --", 'SUN'],
+      ['KASOA_CORRIDOR', 'sun'],
+      ['KASOA_CORRIDOR', 'SUNDAY'],
+      ['KASOA_CORRIDOR', ''],
+    ]) {
+      const refused = fakeClient([{ rowCount: 1 }]);
+      await expect(arrange(refused.client, 'set-corridor-batch-day', bad)).rejects.toThrow(
+        /a service area is named by its code|a weekday is/,
+      );
+      expect(refused.asked, bad.join(' ')).toEqual([]);
+    }
+    // A corridor the hub does not price changes no row, and that is told.
+    await expect(
+      arrange(fakeClient([{ rowCount: 0 }]).client, 'set-corridor-batch-day', ['NOWHERE', 'SUN']),
+    ).rejects.toThrow(/changed no row/);
+  });
+});
