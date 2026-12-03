@@ -60,6 +60,24 @@ const NOTIFICATION_KEYS = ['notification.read'] as const;
 const REPRICE_REQUEST_KEYS = ['pricing.reprice.request'] as const;
 const REPRICE_DECIDE_KEYS = ['pricing.reprice.approve'] as const;
 
+/**
+ * The keys of a vendor's suspension and its consequences (SLICE-008, Milestone D; `VENDOR_SUSPENSION_GRANTS` of the seed, permissions.md section 7): Senior Ops holds the three that are a hub's, and the Platform Admin those
+ * three and the three that are its alone. Ops Staff hold none of them.
+ */
+const VENDOR_STANDING_HUB_KEYS = [
+  'vendor.held_parcel.decide',
+  'vendor.suspension.create',
+  'vendor.suspension.lift',
+] as const;
+const VENDOR_STANDING_ADMIN_KEYS = [
+  'vendor.held_parcel.escalate',
+  'vendor.organization.terminate',
+  'vendor.security_hold.manage',
+] as const;
+
+/** The two keys of a vendor's account allowance (SLICE-008, Milestone C; `VENDOR_ALLOWANCE_GRANTS` of the seed): the Platform Admin's alone. */
+const VENDOR_ALLOWANCE_KEYS = ['vendor.allowance.disable', 'vendor.allowance.enable'] as const;
+
 export const BUNDLE_KEY_SETS = {
   'Ops Staff': [
     'dispatch.read',
@@ -79,6 +97,7 @@ export const BUNDLE_KEY_SETS = {
     ...NOTIFICATION_KEYS,
     ...REPRICE_REQUEST_KEYS,
     ...REPRICE_DECIDE_KEYS,
+    ...VENDOR_STANDING_HUB_KEYS,
     'dispatch.read',
     'permission.assignable_bundle.read',
     'settings.reason.read',
@@ -115,6 +134,9 @@ export const BUNDLE_KEY_SETS = {
     ...REPRICE_DECIDE_KEYS,
     ...OPS_STAFF_KEYS_001,
     ...SENIOR_ONLY_KEYS_001,
+    ...VENDOR_STANDING_HUB_KEYS,
+    ...VENDOR_STANDING_ADMIN_KEYS,
+    ...VENDOR_ALLOWANCE_KEYS,
   ],
   'Finance/Reconciliation': ['pricing.read', 'vendor.read'],
 } as const satisfies Record<string, readonly string[]>;
