@@ -6,6 +6,7 @@ import {
   ArrowUpDown,
   Bike,
   Binoculars,
+  Building2,
   Calendar,
   Camera,
   ChevronDown,
@@ -109,6 +110,8 @@ export const ICONS = {
   sessions: MonitorSmartphone,
   'trusted-browsers': LaptopMinimalCheck,
   vendors: Store,
+  // A business being added as a vendor (SLICE-008, the New menu's *New vendor*): the store of the sidebar is the vendors' place; a building says the business that is being added.
+  'add-vendor': Building2,
   riders: Bike,
   account: User,
   menu: Menu,

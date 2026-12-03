@@ -263,6 +263,12 @@ export default defineConfig({
       use: { ...ENGINES[engine], baseURL: DEV_ORIGIN },
     },
     {
+      // The vendor onboarding screens (SLICE-008, Milestone A) against the production build, with a stateful stand-in for the API shared by the pages of a test.
+      name: `vendor-onboarding-${engine}`,
+      testMatch: 'vendor-onboarding.spec.ts',
+      use: { ...ENGINES[engine], baseURL: PREVIEW_ORIGIN },
+    },
+    {
       // The four rider screens (S0.60) against the production build, with a stateful stand-in for the API: the enrolment code as the browser
       // painted it, and everywhere it could be left.
       name: `riders-${engine}`,

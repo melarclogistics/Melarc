@@ -93,6 +93,7 @@ describe('the words of an audience, a channel, a reason and an outcome', () => {
     expect(NOTIFICATION_AUDIENCES.map((audience) => AUDIENCE_LABELS[audience])).toEqual([
       'Ad-hoc sender',
       'Vendor’s registered number',
+      'Vendor’s business contact',
       'Rider',
       'Recipient',
       'Vendor’s feed',
@@ -100,6 +101,7 @@ describe('the words of an audience, a channel, a reason and an outcome', () => {
     ]);
     expect(NOTIFICATION_CHANNELS.map((channel) => CHANNEL_LABELS[channel])).toEqual([
       'Text message',
+      'Email',
       'In-app feed',
     ]);
   });
@@ -115,6 +117,7 @@ describe('the words of an audience, a channel, a reason and an outcome', () => {
       'There was no number to send to',
       'The request changed before this was sent',
       'The wording is not yet approved for real sending',
+      'There is no way to send this kind of message here yet',
     ]);
   });
 

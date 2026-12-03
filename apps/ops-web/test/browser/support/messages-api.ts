@@ -198,12 +198,13 @@ const STATES = [
 const AUDIENCES = [
   'AD_HOC_SENDER',
   'VENDOR_NUMBER',
+  'VENDOR_CONTACT',
   'RIDER',
   'RECIPIENT',
   'VENDOR_FEED',
   'OPS_FEED',
 ];
-const CHANNELS = ['SMS', 'FEED'];
+const CHANNELS = ['SMS', 'EMAIL', 'FEED'];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function error(status: number, code: string, details?: unknown) {

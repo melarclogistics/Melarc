@@ -102,7 +102,8 @@ describe('the vendor list: what it shows', () => {
     expect(document.title).toBe('Vendors · Melarc Ops Portal');
     const row = await rowOf('K7M2Q9X4');
     expect(within(row).getByRole('rowheader')).toHaveTextContent(/K7M2Q9X4\s*Asante Fabrics Ltd/);
-    expect(within(row).getByText('Active')).toBeVisible();
+    // Two standings, each its own badge: the application's and the sign-in's.
+    expect(within(row).getAllByText('Active')).toHaveLength(2);
     expect(within(row).getByText('Set')).toBeVisible();
     expect(within(row).getByText('1')).toBeVisible();
     expect(within(row).getByText('Accra Central')).toBeVisible();
@@ -113,6 +114,45 @@ describe('the vendor list: what it shows', () => {
     const other = await rowOf('P4N8W2R6');
     expect(within(other).getByText('Suspended')).toBeVisible();
     expect(within(other).getByText('Not set yet')).toBeVisible();
+  });
+
+  // Break caught: one badge for two standings, so that an account that can sign in while its application waits reads as a vendor that is approved (SLICE-008).
+  it('tells the application and the sign-in apart: an account can be active while its application waits', async () => {
+    const waiting = vendorAccountFixture({
+      id: '3a4b5c6d-7e8f-4a90-8b1c-2d3e4f5a6b7c',
+      account_identifier: 'W3A1T9ZZ',
+      legal_name: 'Waiting Traders',
+      operational_status: 'PENDING_SENIOR_OPS_REVIEW',
+      credential_established: false,
+      active_device_count: 0,
+    });
+    open(() => page([waiting]));
+
+    const row = await rowOf('W3A1T9ZZ');
+    expect(within(row).getByText('Awaiting approval')).toBeVisible();
+    expect(within(row).getByText('Active')).toBeVisible();
+    expect(within(row).getByText('Not set yet')).toBeVisible();
+    expect(screen.queryByText('PENDING_SENIOR_OPS_REVIEW')).toBeNull();
+  });
+
+  it('offers New vendor to a holder of its key and the approvals to everyone who reads the list', async () => {
+    open(undefined, ['vendor.read', 'vendor.organization.create']);
+    await table();
+    expect(screen.getByRole('link', { name: 'New vendor' })).toHaveAttribute(
+      'href',
+      '/admin/vendors/new',
+    );
+    expect(screen.getByRole('link', { name: 'Approvals' })).toHaveAttribute(
+      'href',
+      '/admin/vendors/approvals',
+    );
+  });
+
+  it('offers no New vendor to a session without its key', async () => {
+    open();
+    await table();
+    expect(screen.queryByRole('link', { name: 'New vendor' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Approvals' })).toBeVisible();
   });
 
   // Break caught: the state told by colour alone, or the raw enum shown where the words belong.
@@ -140,6 +180,7 @@ describe('the vendor list: what it shows', () => {
     expect(facts.getByText('0')).toBeVisible();
     // Each fact beyond the status and the organisation is a label and its value (CardFacts), the labels the columns have.
     expect(facts.getAllByRole('term').map((term) => term.textContent)).toEqual([
+      'Sign-in',
       'Secret',
       'Active browsers',
       'Hub',
@@ -160,7 +201,8 @@ describe('the vendor list: what it shows', () => {
     // A column that is not lesser carries no mark: it is always drawn.
     expect(priorities).toEqual({
       'Account / organisation': null,
-      Status: null,
+      Application: null,
+      'Sign-in': null,
       Secret: '2',
       'Active browsers': '2',
       Hub: '3',

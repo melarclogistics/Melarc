@@ -2158,6 +2158,12 @@ The status of a record in words (§18 is the pattern; this is its look and its t
 | `STAFF_IDENTITY` | `OFFBOARDED` | neutral | Offboarded |
 | `VENDOR_ACCOUNT` | `ACTIVE` | success | Active |
 | `VENDOR_ACCOUNT` | `SUSPENDED` | waiting | Suspended |
+| `VENDOR_APPLICATION` | `CREATED_BY_OPS` | neutral | Just created |
+| `VENDOR_APPLICATION` | `PENDING_SENIOR_OPS_REVIEW` | waiting | Awaiting approval |
+| `VENDOR_APPLICATION` | `ACTIVE` | success | Active |
+| `VENDOR_APPLICATION` | `REJECTED` | danger | Rejected |
+| `VENDOR_APPLICATION` | `SUSPENDED` | waiting | Suspended |
+| `VENDOR_APPLICATION` | `TERMINATED` | neutral | Terminated |
 | `VENDOR_DEVICE` | `ACTIVE` | success | Active |
 | `VENDOR_DEVICE` | `REVOKED` | neutral | Revoked |
 | `VENDOR_DEVICE` | `REPLACED` | neutral | Replaced |

@@ -40,6 +40,7 @@ export const stateMapFor = (channel: NotificationChannel): StatusMap<Notificatio
 export const AUDIENCE_LABELS: Readonly<Record<NotificationAudience, string>> = {
   AD_HOC_SENDER: 'Ad-hoc sender',
   VENDOR_NUMBER: 'Vendor’s registered number',
+  VENDOR_CONTACT: 'Vendor’s business contact',
   RIDER: 'Rider',
   RECIPIENT: 'Recipient',
   VENDOR_FEED: 'Vendor’s feed',
@@ -48,6 +49,7 @@ export const AUDIENCE_LABELS: Readonly<Record<NotificationAudience, string>> = {
 
 export const CHANNEL_LABELS: Readonly<Record<NotificationChannel, string>> = {
   SMS: 'Text message',
+  EMAIL: 'Email',
   FEED: 'In-app feed',
 };
 
@@ -62,6 +64,8 @@ export const SUPPRESSION_REASON_LABELS: Readonly<Record<SuppressionReason, strin
   NO_DESTINATION: 'There was no number to send to',
   OVERTAKEN: 'The request changed before this was sent',
   WORDING_NOT_APPROVED: 'The wording is not yet approved for real sending',
+  // An email in an environment that has no email provider: it is captured and never sent (release gate G3).
+  CHANNEL_NOT_AVAILABLE: 'There is no way to send this kind of message here yet',
 };
 
 /** How the last attempt, or the message, ended. */
@@ -138,6 +142,10 @@ export const MESSAGE_KIND_LABELS = {
   RUN_DISPATCHED_RIDER: 'Pickup run dispatched',
   DELIVERY_RUN_DISPATCHED_RIDER: 'Delivery run dispatched',
   RUN_REASSIGNED_RIDER: 'Run reassigned',
+  // SLICE-008, S8.23: the notices of a held parcel Platform Admin approved an exception for (the wording is held until approved). The vendor’s notice reads the same by text and by email: the channel is told by its own column.
+  HELD_PARCEL_ESCALATED_VENDOR_SMS: 'Held parcel: exception approved',
+  HELD_PARCEL_ESCALATED_VENDOR_EMAIL: 'Held parcel: exception approved',
+  HELD_PARCEL_ESCALATED_RECIPIENT: 'Held parcel: not delivered for now (recipient)',
 } as const satisfies Record<string, string>;
 
 export type KnownMessageKind = keyof typeof MESSAGE_KIND_LABELS;

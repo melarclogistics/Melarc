@@ -246,6 +246,41 @@ export const QUEUE_NEUTRAL_CALLS: readonly QueueNeutralCall[] = [
       ['POST', '/order-terms-changes/{id}/decision', 'decideOrderTermsChange'],
     ],
   ),
+  ...neutral(
+    'Vendor onboarding (SLICE-008): an organization made and the decision on it. The applications waiting for a decision are not a queue the summary counts (D-08-12 asks whether they should be, and the owner has not decided), and an approved vendor enters no queue of the pickups or of the hub by being approved.',
+    [
+      ['POST', '/vendor-organizations', 'createVendorOrganization'],
+      ['POST', '/vendor-organizations/{id}/decision', 'decideVendorOrganization'],
+    ],
+  ),
+  ...neutral(
+    'A vendor’s saved pickup locations (SLICE-008): made, changed, made the default and deactivated. None of the four writes a pickup request, a run or an intake, and no queue counts a saved location.',
+    [
+      ['POST', '/vendor-organizations/{id}/pickup-locations', 'createVendorPickupLocation'],
+      ['PATCH', '/vendor-pickup-locations/{id}', 'updateVendorPickupLocation'],
+      ['POST', '/vendor-pickup-locations/{id}/default', 'setDefaultVendorPickupLocation'],
+      ['POST', '/vendor-pickup-locations/{id}/deactivate', 'deactivateVendorPickupLocation'],
+    ],
+  ),
+  ...neutral(
+    'The allowance of a vendor’s account (SLICE-008): each act records a decision and changes no order (state-machines.md section 25), and no queue counts an allowance.',
+    [
+      ['POST', '/vendor-organizations/{id}/allowance/enable', 'enableVendorAllowance'],
+      ['POST', '/vendor-organizations/{id}/allowance/disable', 'disableVendorAllowance'],
+    ],
+  ),
+  ...neutral(
+    'A vendor’s standing (SLICE-008): the suspension, its lifting, the termination, the hub’s decision on a held item, the escalation of one and the vendor-level security hold with its clearing. They write the vendor’s own rows and a hold row beside an order and never the order, a pickup request, a run or an intake, so none moves a record into or out of a queue of the pickups or of the hub; the hub’s worklist of held items is a page and not a queue the menu counts (state-machines.md section 26).',
+    [
+      ['POST', '/vendor-organizations/{id}/suspension', 'suspendVendor'],
+      ['POST', '/vendor-organizations/{id}/suspension/lift', 'reactivateVendor'],
+      ['POST', '/vendor-organizations/{id}/termination', 'terminateVendor'],
+      ['POST', '/vendor-suspension-holds/{id}/disposition', 'decideHeldParcelDisposition'],
+      ['POST', '/vendor-suspension-holds/{id}/escalate', 'escalateHeldParcel'],
+      ['POST', '/vendor-organizations/{id}/security-holds', 'openSecurityRiskHold'],
+      ['POST', '/security-holds/{id}/clear', 'clearSecurityRiskHold'],
+    ],
+  ),
   ...neutral('Acts on a rider’s device, which no queue counts.', [
     ['POST', '/ops/riders/{riderId}/device/register', 'registerRiderDevice'],
     ['POST', '/ops/riders/{riderId}/device/reregister', 'reregisterRiderDevice'],

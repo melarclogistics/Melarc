@@ -22,17 +22,27 @@ import { useSignedInSession } from '../../../platform/session/use-permissions';
 import { formatInstant } from '../../../platform/time/format-time';
 import { useVendorAccount, type VendorRecord } from '../../../platform/vendor/use-vendor-queries';
 import {
+  useVendorOrganization,
+  type VendorOrganizationRecord,
+} from '../../../platform/vendor/vendor-organization-api';
+import {
   recoverVendorCredential,
   reissueVendorSetupLink,
 } from '../../../platform/vendor/vendor-commands';
 import type { RegisteredDeviceView } from '../../../platform/vendor/vendor-shape';
 import { hubNameOf } from '../staff/staff-presentation';
 import { UUID } from '../staff/WithProfile';
+import { ApplicationFacts } from './ApplicationFacts';
+import { VendorAllowancePanel, VendorEligibilityPanel } from './VendorAllowancePanel';
+import { VendorSecurityHoldsPanel, VendorSuspensionPanel } from './VendorStandingPanels';
+import { VendorLocationsPanel } from './VendorLocationsPanel';
 import {
+  applicationSentence,
   channelSentence,
   DEVICE_STATUS_MAP,
   registeredBySentence,
   secretSentence,
+  VENDOR_APPLICATION_MAP,
   VENDOR_STATUS_MAP,
 } from './vendor-presentation';
 import './vendors.css';
@@ -107,6 +117,38 @@ function BrowserCard({
   );
 }
 
+/**
+ * The application of the vendor (SLICE-008): the organisation's own read, **apart from the account's**, so that an application that could not be read leaves the sign-in section in place
+ * and says so, and is never inferred from the account's status. It draws what the server states of the application and one link to its page; it has nowhere to draw an address or a link.
+ */
+function ApplicationSection({ organizationId }: { readonly organizationId: string }) {
+  const query = useVendorOrganization(organizationId);
+  return (
+    <Panel title="Application" headingLevel={2}>
+      <ReadState<VendorOrganizationRecord>
+        query={query}
+        isEmpty={() => false}
+        empty={null}
+        loadingLabel="Loading the application…"
+        skeleton={<Skeleton lines={3} />}
+        permission="vendor.read"
+        operation="getVendorOrganization"
+      >
+        {(record) => (
+          <>
+            <ApplicationFacts organization={record.organization} />
+            <p>
+              <Link to={`/admin/vendors/approvals/${record.organization.id}`}>
+                Open the application
+              </Link>
+            </p>
+          </>
+        )}
+      </ReadState>
+    </Panel>
+  );
+}
+
 /** The account that was read, and what the session may do with it. It is given the read itself and does not ask again. */
 function Account({
   id,
@@ -131,8 +173,11 @@ function Account({
   if (me === undefined) return null;
   const { account, devices, etag } = record;
   const refreshing = query.isFetching;
-  // An account that already holds a secret is recovered, not set up again (STATE_CONFLICT on a re-issue); one that holds none is set up.
-  const mayReissue = !account.credential_established && me.holds('vendor.organization.approve');
+  // An account that already holds a secret is recovered, not set up again (STATE_CONFLICT on a re-issue); one that holds none is set up. **A vendor whose application is not approved is sent no
+  // link at all**: the approval is what issues the first one and the server refuses a re-issue before it, so the act is not offered and the page says why (the Sign-in list, below).
+  const approved = account.operational_status === 'ACTIVE';
+  const mayReissue =
+    !account.credential_established && approved && me.holds('vendor.organization.approve');
   const mayRecover = account.credential_established && me.holds('vendor.credential.recover');
   const where = channelSentence(account).toLowerCase();
 
@@ -169,11 +214,14 @@ function Account({
       <RecordPage
         header={{
           code: account.account_identifier,
-          status: <StatusBadge status={account.status} map={VENDOR_STATUS_MAP} />,
+          // The vendor's standing is its application's, in the organisation's words: the account's own standing is in the Sign-in list, and never takes its place.
+          status: <StatusBadge status={account.operational_status} map={VENDOR_APPLICATION_MAP} />,
           sentence:
-            account.status === 'SUSPENDED'
-              ? 'This account cannot sign in while it is suspended.'
-              : 'This account can sign in.',
+            account.operational_status !== 'ACTIVE'
+              ? applicationSentence(account.operational_status)
+              : account.status === 'SUSPENDED'
+                ? 'This account cannot sign in while it is suspended.'
+                : 'This account can sign in once it has set its secret.',
         }}
         // The acts follow the account's secret and the held keys and decide nothing: a new setup link for an account with no secret, a recovery for one that holds one.
         acts={{
@@ -235,13 +283,40 @@ function Account({
                   heading="Sign-in"
                   headingLevel={3}
                   items={[
+                    {
+                      label: 'Account status',
+                      value: <StatusBadge status={account.status} map={VENDOR_STATUS_MAP} />,
+                    },
                     { label: 'Shared secret', value: secretSentence(account) },
                     { label: 'Where links go', value: channelSentence(account) },
                     { label: 'Active browsers', value: String(account.active_device_count) },
                   ]}
                 />
               </div>
+              {!account.credential_established && !approved ? (
+                <p>
+                  No setup link has been sent: the application has to be approved first.{' '}
+                  <Link to={`/admin/vendors/approvals/${account.vendor_organization_id}`}>
+                    Open the application
+                  </Link>
+                </p>
+              ) : null}
             </Panel>
+            <ApplicationSection organizationId={account.vendor_organization_id} />
+            {/* The saved pickup locations (SLICE-008, Milestone B): read and changed on their own, apart from the account's sign-in. */}
+            <VendorLocationsPanel
+              organizationId={account.vendor_organization_id}
+              approved={approved}
+            />
+            {/* The account allowance and what the platform says of booking and payment (SLICE-008, Milestone C): a decision that changes no order. */}
+            <VendorAllowancePanel
+              organizationId={account.vendor_organization_id}
+              approved={approved}
+            />
+            <VendorEligibilityPanel organizationId={account.vendor_organization_id} />
+            {/* The standing beyond approval (SLICE-008, Milestone D): suspending, lifting and ending, and a Platform Admin's security holds. Each is for the holders of its keys alone. */}
+            <VendorSuspensionPanel organizationId={account.vendor_organization_id} />
+            <VendorSecurityHoldsPanel organizationId={account.vendor_organization_id} />
             {devices.length === 0 ? (
               <Panel title="Browsers" headingLevel={2}>
                 <p>No browser has been registered for this account.</p>

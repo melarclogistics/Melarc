@@ -169,6 +169,7 @@ export function savedLocationFixture(
     created_at: '2026-10-01T09:00:00Z',
     updated_by: null,
     updated_at: null,
+    version: '"v1-location"',
     ...overrides,
   };
 }

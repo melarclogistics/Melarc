@@ -46,7 +46,11 @@ import { RiderDetailPage } from '../pages/riders/RiderDetailPage';
 import { RiderDevicePage } from '../pages/riders/RiderDevicePage';
 import { RiderDeviceRegisterPage } from '../pages/riders/RiderDeviceRegisterPage';
 import { RiderListPage } from '../pages/riders/RiderListPage';
+import { VendorApplicationPage } from '../pages/vendors/VendorApplicationPage';
+import { VendorHeldItemsPage } from '../pages/vendors/VendorHeldItemsPage';
+import { VendorApprovalsPage } from '../pages/vendors/VendorApprovalsPage';
 import { VendorDetailPage } from '../pages/vendors/VendorDetailPage';
+import { VendorNewPage } from '../pages/vendors/VendorNewPage';
 import { VendorListPage } from '../pages/vendors/VendorListPage';
 import { ANY_SIGNED_IN_SESSION, assertSound, type NavigableRoute } from './navigation-model';
 
@@ -510,6 +514,38 @@ export const SIGNED_IN_ROUTES: readonly SignedInRoute[] = [
       order: 2,
       description: 'Find a vendor account, send a setup link again, or start a recovery.',
     },
+  },
+  // Vendor onboarding (SLICE-008, Milestone A): the New menu's *New vendor*, the approvals queue and one application with its decision. No entry of the sidebar is added: the Vendors entry is current on all of them.
+  {
+    path: '/admin/vendors/new',
+    element: <VendorNewPage />,
+    access: { permission: 'vendor.organization.create' },
+    menu: {
+      place: 'create',
+      label: 'New vendor',
+      icon: 'add-vendor',
+      order: 3,
+      description: 'Add a vendor. Its application is approved before it can sign in.',
+    },
+  },
+  // SLICE-008, Milestone D: the items of suspended vendors that a hub answers for. No sidebar entry: it is reached from the Vendors page, which is current on it.
+  {
+    path: '/admin/vendors/held-items',
+    element: <VendorHeldItemsPage />,
+    access: { permission: 'vendor.held_parcel.decide' },
+    menu: null,
+  },
+  {
+    path: '/admin/vendors/approvals',
+    element: <VendorApprovalsPage />,
+    access: { permission: 'vendor.read', capability: 'see vendor applications' },
+    menu: null,
+  },
+  {
+    path: '/admin/vendors/approvals/:id',
+    element: <VendorApplicationPage />,
+    access: { permission: 'vendor.read', capability: 'see vendor applications' },
+    menu: null,
   },
   {
     path: '/admin/vendors/:id',

@@ -62,8 +62,17 @@ const CAPABILITY = {
   'staff.device.revoke': 'revoke a rider’s device',
   'permission.assignable_bundle.read': 'see the roles a profile can be given',
   'vendor.read': 'see vendor accounts',
+  'vendor.organization.create': 'add a vendor',
   'vendor.pickup_location.manage': 'choose another of a vendor’s saved locations',
   'vendor.organization.approve': 'send a vendor a setup link',
+  'vendor.allowance.enable': 'turn a vendor’s allowance on',
+  'vendor.allowance.disable': 'turn a vendor’s allowance off',
+  'vendor.suspension.create': 'suspend a vendor',
+  'vendor.suspension.lift': 'lift a vendor’s suspension',
+  'vendor.organization.terminate': 'end a vendor’s relationship',
+  'vendor.held_parcel.decide': 'decide what happens to a held item',
+  'vendor.held_parcel.escalate': 'escalate a held item',
+  'vendor.security_hold.manage': 'open or clear a security hold',
   'vendor.credential.recover': 'start a vendor’s recovery',
   'dispatch.read': 'see riders',
 } as const satisfies Readonly<Record<string, string>>;
@@ -73,7 +82,13 @@ const CAPABILITY = {
  * a pickup run are read with `pickup.read`, the key that reads requests, and are told as "see pickup runs" (the review of 499399c: the list of runs was refused in the
  * words of the requests it is not about). The list of the collection disputes vendors raised is read with the same key and is told as "see collection disputes" (S1.30).
  */
-const READ_WITH_THE_SAME_KEY = ['see pickup runs', 'see collection disputes'] as const;
+const READ_WITH_THE_SAME_KEY = [
+  'see pickup runs',
+  'see collection disputes',
+  'see vendor applications',
+  'decide a vendor’s application',
+  'manage a vendor’s saved locations',
+] as const;
 
 /** Words of the table: what holding a key lets a person do, or what a page reads with it. The one type a refusal component or `cannotText` takes for them. */
 export type CapabilityWords =
@@ -155,6 +170,7 @@ const OUTSIDE_HUBS_OF = {
   vendors: 'These vendors are at a hub your account does not work in.',
   riders: 'These riders are at a hub your account does not work in.',
   'vendor accounts': 'These vendor accounts are at a hub your account does not work in.',
+  'vendor applications': 'These vendor applications are at a hub your account does not work in.',
   'staff profiles': 'These staff profiles are at a hub your account does not work in.',
   'this person': 'This person is at a hub your account does not work in.',
   'a linked request':

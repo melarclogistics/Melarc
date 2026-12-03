@@ -150,7 +150,7 @@ describe('parseNotificationEntry', () => {
     it.each([
       ['state', 'CANCELLED'],
       ['audience', 'CARRIER'],
-      ['channel', 'EMAIL'],
+      ['channel', 'PUSH'],
       ['outcome_class', 'MAYBE'],
     ])('refuses a %s the contract does not have (%s) without throwing', (field, value) => {
       const entry = { ...notificationFixture(), [field]: value };

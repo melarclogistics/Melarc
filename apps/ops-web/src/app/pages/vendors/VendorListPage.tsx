@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 
+import { ButtonLink } from '../../../components/ui/button/ButtonLink';
 import { CardFacts } from '../../../components/ui/card-facts/CardFacts';
 import { OperationalCode } from '../../../components/ui/code/OperationalCode';
 import { RowTitle, type DataColumn } from '../../../components/ui/data-table/DataTable';
@@ -20,9 +21,10 @@ import { problemOf, type Problem } from '../../../platform/problem/problem-copy'
 import { useSignedInSession } from '../../../platform/session/use-permissions';
 import { formatInstant } from '../../../platform/time/format-time';
 import { useVendorAccounts } from '../../../platform/vendor/use-vendor-queries';
+import type { VendorOrganizationStatus } from '../../../platform/vendor/vendor-organization-shape';
 import type { VendorAccountView } from '../../../platform/vendor/vendor-shape';
 import { hubNameOf } from '../staff/staff-presentation';
-import { secretSentence, VENDOR_STATUS_MAP } from './vendor-presentation';
+import { secretSentence, VENDOR_APPLICATION_MAP, VENDOR_STATUS_MAP } from './vendor-presentation';
 import './vendors.css';
 
 /** The longest search the server accepts (`listVendorAccounts`, `q`). */
@@ -37,6 +39,9 @@ interface AccountFacts {
   readonly code: string;
   readonly organisation: string;
   readonly href: string;
+  /** Where the application stands: the organisation's own status, told apart from the account's (an account can be active while its application waits). */
+  readonly application: VendorOrganizationStatus;
+  /** Where the sign-in stands: the account's own status. */
   readonly status: VendorAccountView['status'];
   readonly secret: string;
   readonly browsers: string;
@@ -52,6 +57,7 @@ function factsOf(
     code: account.account_identifier,
     organisation: account.legal_name,
     href: `/admin/vendors/${account.id}`,
+    application: account.operational_status,
     status: account.status,
     secret: secretSentence(account),
     browsers: String(account.active_device_count),
@@ -59,17 +65,22 @@ function factsOf(
   };
 }
 
-/** The status as a badge, on one line: the column takes its width. */
+/** The sign-in standing as a badge, on one line: the column takes its width. */
 function State({ status }: { readonly status: AccountFacts['status'] }) {
   return <StatusBadge status={status} map={VENDOR_STATUS_MAP} />;
 }
 
+/** The application's standing as a badge: never drawn in place of the sign-in's, and never derived from it. */
+function Application({ status }: { readonly status: AccountFacts['application'] }) {
+  return <StatusBadge status={status} map={VENDOR_APPLICATION_MAP} />;
+}
+
 /**
- * The five facts of an account in five columns: the identifier over the organisation (the identifier is the row's header, and **a link to the account's own page**: a row opens a page
- * and not a panel, so there is no button over the row, and a keyboard, a middle click and a new tab all use the link), where the account stands, whether the vendor has set its
- * shared secret (said, never shown), how many browsers are active, and the hub. The account and its status are what an officer finds an account by; the secret and the count of browsers are
- * facts beside them (marked lesser, 2) and the hub the last (3): the table takes the lesser columns away, the most lesser first, only as far as it takes for it not to scroll sideways, and a card
- * shows every fact.
+ * The six facts of an account in six columns: the identifier over the organisation (the identifier is the row's header, and **a link to the account's own page**: a row opens a page
+ * and not a panel, so there is no button over the row, and a keyboard, a middle click and a new tab all use the link), **where the application stands and where the sign-in stands, apart**
+ * (an account can be active while its application waits: one badge for both would mislead), whether the vendor has set its shared secret (said, never shown), how many browsers are active,
+ * and the hub. The account and its two standings are what an officer finds an account by; the secret and the count of browsers are facts beside them (marked lesser, 2) and the hub the last
+ * (3): the table takes the lesser columns away, the most lesser first, only as far as it takes for it not to scroll sideways, and a card shows every fact.
  */
 const COLUMNS: readonly DataColumn<AccountFacts>[] = [
   {
@@ -78,7 +89,12 @@ const COLUMNS: readonly DataColumn<AccountFacts>[] = [
     rowHeader: true,
     cell: (row) => <RowTitle code={row.code} name={row.organisation} to={row.href} />,
   },
-  { id: 'status', header: 'Status', cell: (row) => <State status={row.status} /> },
+  {
+    id: 'application',
+    header: 'Application',
+    cell: (row) => <Application status={row.application} />,
+  },
+  { id: 'status', header: 'Sign-in', cell: (row) => <State status={row.status} /> },
   { id: 'secret', header: 'Secret', priority: 2, cell: (row) => row.secret },
   {
     id: 'browsers',
@@ -97,9 +113,10 @@ const COLUMNS: readonly DataColumn<AccountFacts>[] = [
 function AccountCard({ facts }: { readonly facts: AccountFacts }) {
   return (
     <CardFacts
-      head={<State status={facts.status} />}
+      head={<Application status={facts.application} />}
       lead={facts.organisation}
       facts={[
+        { label: 'Sign-in', value: <State status={facts.status} /> },
         { label: 'Secret', value: facts.secret },
         { label: 'Active browsers', value: facts.browsers },
         { label: 'Hub', value: facts.hub },
@@ -114,8 +131,8 @@ function refusalWords(problem: Problem): string {
 }
 
 /**
- * Vendor accounts (surfaces/ops-portal.md section 7, `/admin/vendors`; S0.52b; redesign step R7b): the identifier, the organisation, the status, whether a secret exists and how many
- * browsers are active, for every account the session's grant reaches, drawn by the queue workspace template (the reference pattern: the pickup run list, `/manifests`). **Never a
+ * Vendor accounts (surfaces/ops-portal.md section 7, `/admin/vendors`; S0.52b; redesign step R7b; SLICE-008): the identifier, the organisation, **its application's standing and its sign-in's, apart**,
+ * whether a secret exists and how many browsers are active, for every account the session's grant reaches, drawn by the queue workspace template (the reference pattern: the pickup run list, `/manifests`). **Never a
  * credential or a recovery address**: the screen has nowhere to show either. Which accounts the session may see is the server's decision (each organisation's responsible hub); **the server
  * searches** (the text is sent as `q`, and is in the address, so that a reload keeps it) **and pages** (by token, for the search it was made with): the screen draws what comes back, whole.
  * The search is a field in the filter row, always there, and shows as a chip that can be taken off; an empty list is told as no accounts at all, as a search that hides everything, or as nothing
@@ -234,7 +251,24 @@ export function VendorListPage() {
         ref={workspace}
         header={{
           title: 'Vendors',
-          description: 'The accounts of the vendors your session reaches.',
+          description:
+            'The accounts of the vendors your session reaches, and where each application stands.',
+          // New vendor is the one primary, for a session that may add one; the approvals queue is the other way into the same vendors.
+          actions: (
+            <>
+              {me.holds('vendor.organization.create') ? (
+                <ButtonLink to="/admin/vendors/new">New vendor</ButtonLink>
+              ) : null}
+              <ButtonLink to="/admin/vendors/approvals" variant="secondary">
+                Approvals
+              </ButtonLink>
+              {me.holds('vendor.held_parcel.decide') ? (
+                <ButtonLink to="/admin/vendors/held-items" variant="secondary">
+                  Held items
+                </ButtonLink>
+              ) : null}
+            </>
+          ),
           freshness: {
             state: list.isFetching ? 'refreshing' : list.isError ? 'failed' : 'idle',
             ...(updatedAt === undefined ? {} : { updatedAt }),

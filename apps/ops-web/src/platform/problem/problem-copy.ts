@@ -15,6 +15,10 @@ import { RIDER_COPY } from './rider-copy';
 import { STAFF_COPY } from './staff-copy';
 import { RATE_LIMITED_MESSAGE, rateLimitWaitSeconds } from './rate-limit';
 import { VENDOR_COPY } from './vendor-copy';
+import { VENDOR_ALLOWANCE_COPY } from './vendor-allowance-copy';
+import { VENDOR_STANDING_COPY } from './vendor-standing-copy';
+import { VENDOR_LOCATION_COPY } from './vendor-location-copy';
+import { VENDOR_ONBOARDING_COPY } from './vendor-onboarding-copy';
 
 /**
  * What a failed call is, for the person looking at the screen, and the words for it.
@@ -280,6 +284,10 @@ export const PROBLEM_COPY: readonly CopyRule[] = [
   { context: 'reason', code: 'REASON_REQUIRED', text: 'Choose a reason.' },
   ...STAFF_COPY,
   ...VENDOR_COPY,
+  ...VENDOR_ONBOARDING_COPY,
+  ...VENDOR_LOCATION_COPY,
+  ...VENDOR_ALLOWANCE_COPY,
+  ...VENDOR_STANDING_COPY,
   ...RIDER_COPY,
   ...PICKUP_COPY,
   ...MANIFEST_COPY,

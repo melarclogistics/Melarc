@@ -11,6 +11,11 @@ export interface PickerOption {
   readonly value: string;
   readonly label: string;
   readonly description?: string;
+  /**
+   * Why this one cannot be chosen now, in words (SLICE-008: a vendor whose application is not approved is found and cannot be booked). It is shown under the name and the choice is not offered: a
+   * greyed-out choice explains nothing by itself, so the reason is drawn beside it and the button is tied to it. The server decides what may be done; this only says so.
+   */
+  readonly unavailable?: string;
 }
 
 export interface PickerProps {
@@ -205,11 +210,19 @@ export function Picker({
                       {option.description === undefined ? null : (
                         <p className="ui-picker__description">{option.description}</p>
                       )}
+                      {option.unavailable === undefined ? null : (
+                        <p className="ui-picker__description" id={`${id}-why-${option.value}`}>
+                          {option.unavailable}
+                        </p>
+                      )}
                     </div>
                     <Button
                       type="button"
                       variant="secondary"
                       aria-label={`${chooseAction}: ${option.label}`}
+                      {...(option.unavailable === undefined
+                        ? {}
+                        : { disabled: true, 'aria-describedby': `${id}-why-${option.value}` })}
                       onClick={() => {
                         onChange(option);
                         move('chosen');

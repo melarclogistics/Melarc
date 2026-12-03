@@ -68,6 +68,7 @@ export const NOTIFICATION_STATES = [
 export const NOTIFICATION_AUDIENCES = [
   'AD_HOC_SENDER',
   'VENDOR_NUMBER',
+  'VENDOR_CONTACT',
   'RIDER',
   'RECIPIENT',
   'VENDOR_FEED',
@@ -76,6 +77,7 @@ export const NOTIFICATION_AUDIENCES = [
 
 export const NOTIFICATION_CHANNELS = [
   'SMS',
+  'EMAIL',
   'FEED',
 ] as const satisfies readonly NotificationChannel[];
 
@@ -89,6 +91,7 @@ export const SUPPRESSION_REASONS = [
   'NO_DESTINATION',
   'OVERTAKEN',
   'WORDING_NOT_APPROVED',
+  'CHANNEL_NOT_AVAILABLE',
 ] as const satisfies readonly SuppressionReason[];
 
 export const OUTCOME_CLASSES = [

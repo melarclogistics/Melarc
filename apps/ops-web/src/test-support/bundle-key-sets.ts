@@ -67,6 +67,7 @@ export const BUNDLE_KEY_SETS = {
     'settings.reason.read',
     'staff.device.revoke',
     'staff.identity.create',
+    'vendor.organization.create',
     'vendor.read',
     ...NOTIFICATION_KEYS,
     ...REPRICE_REQUEST_KEYS,
@@ -89,6 +90,7 @@ export const BUNDLE_KEY_SETS = {
     'staff.read',
     'staff.session.revoke',
     'vendor.organization.approve',
+    'vendor.organization.create',
     'vendor.read',
   ],
   'Platform Admin': [
@@ -106,6 +108,7 @@ export const BUNDLE_KEY_SETS = {
     'staff.session.revoke',
     'vendor.credential.recover',
     'vendor.organization.approve',
+    'vendor.organization.create',
     'vendor.read',
     ...NOTIFICATION_KEYS,
     ...REPRICE_REQUEST_KEYS,
