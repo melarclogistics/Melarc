@@ -146,7 +146,7 @@ Each row below gives the criteria it is made of and where each runs, and has a c
 | `77`| hub-intake| The awaiting-receive queue lists pre-count intakes and never a declaration| database| 3|
 | `78`| pickup-manifest| A run with nothing collected completes itself, with no handover and no intake| database| 4|
 | `79`| pickup-request| A vendor reaches only its own requests, and is never told another's exists| database, screen| 4|
-| `80`| pickup-manifest| A rider sees only assigned work, and is never told a colleague's exists| database, root| 4|
+| `80`| pickup-manifest| A rider sees only assigned work, and is never told a colleague's exists| database| 3|
 | `81`| pickup-request| A declared value above the threshold needs the liability-cap acknowledgement at booking| database, unit, screen| 3|
 | `82`| pickup-request| A walk-in booking is made in a hub the session's grant reaches, and names it when the grant reaches more than one| database, unit, screen| 5|
 | `83`| pickup-request| The Platform Admin holds every key it holds at every hub| database, unit| 7|

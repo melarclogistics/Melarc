@@ -17,11 +17,12 @@ export function rowsThatRun(matrix: string): string[] {
   for (const [heading, closing] of [
     ['### 31.2a', '**Not run here, and why.**'],
     ['### 31.2b', '**Not run, and why (S1.50).**'],
+    ['### 31.2c', '**Not run, and why (S8.29).**'],
   ] as const) {
     const start = matrix.indexOf(heading);
     const end = matrix.indexOf(closing, start);
-    // Section 31.2a is the rule's own; 31.2b is the slice's, and the repository's matrix is held to having it below.
-    if (start < 0 && heading === '### 31.2b') continue;
+    // Section 31.2a is the rule's own; 31.2b and 31.2c are the slices' (the repository's matrix is held to having them below).
+    if (start < 0 && heading !== '### 31.2a') continue;
     if (start < 0 || end < 0) throw new Error(`section ${heading.slice(4)} is not where it was`);
     rows.push(...rowsOfSection(matrix.slice(start, end)));
   }
@@ -112,6 +113,11 @@ describe('the rows the security matrix lists as running (section 31.2a)', () => 
     assert.ok(rows.length > 60, `the table lists ${String(rows.length)} rows`);
     // The slice's table (S1.50) is there and lists the evidence rows 31.2a does not.
     assert.ok(rows.includes('M2') && rows.includes('N5') && rows.includes('N15'), 'section 31.2b');
+    // The table of SLICE-008 (S8.29) is there and lists the three control records' rows that 31.2a and 31.2b do not.
+    assert.ok(
+      rows.includes('C10') && rows.includes('L11') && rows.includes('L17'),
+      'section 31.2c',
+    );
     const text = testText();
     const missing = rows.filter((row) => !new RegExp(`GBT-${row}(?![0-9])`).test(text));
     assert.deepEqual(missing, []);

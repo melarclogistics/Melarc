@@ -9,7 +9,7 @@
 > independently approving or rejecting operational activation, and the separate Platform
 > Admin decision to enable or disable the account allowance
 > **Governed by:** [PROJECT_MASTER_SPECIFICATION.md](../../PROJECT_MASTER_SPECIFICATION.md) §18.2, §29.1–§29.2, §29.5, §35.12.1–§35.12.4, §35.12.8, §36.12
-> **Slice:** `SLICE-008` (unwritten; this is its first feature document)
+> **Slice:** `SLICE-008` Pass 1
 
 > **Link paths in this document use `../../`** — correct from `features/vendor/<name>.md`.
 
@@ -163,14 +163,14 @@ the state `StaffIdentity` was missing.
 
 ## 7. States — *pointer*
 
-§36.12, via [state-machines.md](../../contracts/state-machines.md) §14. Both machines are in
-the **deferred set** — state sets fixed, transition tables not written — and §1.1 is explicit
-that **no slice may reach `READY` against one**. This pass deliberately does **not** write
-those tables.
-from `SUSPENDED` and entries to `TERMINATED` were `OQ-033`'s, so a table written then would
-either have been incomplete or would have answered `OQ-033` by implication. **`OQ-033` closed
-on 21 September 2026 and decided those transitions; the table is still
-unwritten and is owed under `OQ-132`.** See §15.
+§36.12, via [state-machines.md](../../contracts/state-machines.md). **`VendorOrganization` is
+tabled at §24** (task S8.2 of [the `SLICE-008` plan](../../delivery/planning/SLICE-008-IMPLEMENTATION-PLAN.md),
+29 November 2026). This pass did not write it, because the exits from `SUSPENDED` and the
+entries to `TERMINATED` were `OQ-033`'s and a table written then would either have been
+incomplete or would have answered `OQ-033` by implication; **`OQ-033` closed on 21 September
+2026 and decided those transitions.** **`VendorAccountAllowance` is tabled at §25** (task
+S8.18 of the plan, 3 December 2026, written from the operations as built; the Product Owner's
+review is the one thing awaited). See §15.
 
 ## 8. Permissions — *pointer*
 
@@ -206,6 +206,8 @@ confers or withdraws standing is enhanced under §38.5 categories 1 and 6.
 `disableVendorAllowance` — [openapi.yaml](../../contracts/openapi.yaml). The read side
 already existed: `getVendorOperationalEligibility` (`MSC-DEC-339`, closing `OQ-105`) answers
 *may this vendor book today* without disclosing which of the four conditions is the reason.
+
+**Two reads of the application** (contract 5.125.0, `SLICE-008` Milestone A, approved by the Product Owner on 29 November 2026), under `vendor.read` at the caller's scope and with no new key: `listVendorOrganizations` (the approver's queue and the history: `operational_status`, `hub_id`, `q`, a page, oldest first) and `getVendorOrganization` (the record with its own `ETag`, which `decideVendorOrganization` takes as `If-Match`, so that an application is opened and decided after a reload or by another officer). Each names the maker and the decider as a payer correction names its two actors, says *whether* a recovery phone and a recovery email exist and which kind the approver chose, and **never carries an address, a secret, a token or a link**. `VendorAccountSummary` (`listVendorAccounts`, `getVendorAccount`) gains the organisation's `operational_status`, so that a list and a picker say *awaiting approval* instead of reading the account's own status as the vendor's standing.
 
 ---
 
@@ -392,10 +394,10 @@ than narrowed.
 | Owed| Blocks which DoR area| Owner|
 |---|---|---|
 | `SLICE-008` itself is unwritten — this is the first feature document under its eventual scope| F (acceptance and delivery)| Engineering — `SLICE-008`|
-| **Transition tables for `VendorOrganization` and `VendorAccountAllowance`** — both are in `state-machines.md` §14's deferred set, and **§1.1 bars `READY` against a deferred machine**. `VendorOrganization`'s transitions were decided at `MSC-DEC-397` (`OQ-033` closed 21 September 2026), so what is owed is the table itself| B (contract readiness)| `OQ-132`, then Product Owner signature|
+| **`VendorAccountAllowance`'s transition table** — **written at `state-machines.md` §25 on 3 December 2026** (task S8.18), from the operations as built. `VendorOrganization`'s was written at §24 on 29 November 2026 and confirmed the same day| B (contract readiness)| `OQ-132`: the Product Owner's review of §25|
 | Vendor **suspension** and held-parcel disposition (§29.6) — confirmed by §29.6, `MSC-DEC-142`/`168`/`169`/`171` and specified at Pass 2 by [vendor-suspension.md](vendor-suspension.md), which owes the `VendorSuspensionHold` table at its §15| B, C| Engineering — `SLICE-008`|
 | Saved pickup locations (§29.4) — specified at Pass 3 by [vendor-pickup-locations.md](vendor-pickup-locations.md) — and the internal profile (§29.8), which Pass 3 **reports rather than builds**| B, C| Engineering — `SLICE-008`|
-| An Ops Portal screen for vendor creation, the approval queue and the allowance decision| D (frontend)| `OQ-030`|
+| **The Product Owner's approval of the words** of the Ops screens `SLICE-008` built: vendor creation, the approvals queue, the application, and the allowance and eligibility panels. The allowance's words were approved on 30 November 2026; the others are drafts until approved as one table| D (frontend)| The Product Owner (D-08-04)|
 
 **This feature does not make `SLICE-008` `READY` and could not.** The machines the slice
 exercises remain in `state-machines.md` §14's deferred set, which is the list to read — no
@@ -407,7 +409,7 @@ closed on 21 September 2026 at `MSC-DEC-397`.
 
 | Surface| Status| Gap|
 |---|---|---|
-| Melarc Ops| ⚪ not built| No Ops Portal page inventory; operations are specified, not implemented|
+| Melarc Ops| 🟡 built, not yet walked (`SLICE-008`, Milestones A and C, 29 and 30 November 2026)| *New vendor*, the approvals queue and the application, the vendor's sign-in beside its application, and the allowance and eligibility panels exist: the API half is tested against a real PostgreSQL and the screens against the API's captured answers, and the integrated journey is written (its run on the real stack is the owner's walk and CI's). **The owner's walk of Gates A and C and the approval of the words are owed.** The allowance records a decision and changes no order: no code reads it (D-08-10)|
 | Melarc Vendor| N/A| Deliberately not a party — §29.1 forbids exposing this as tenant administration|
 | Melarc Rider| N/A| Not a party to vendor administration|
 

@@ -245,18 +245,39 @@ Then the call is refused with STATE_CONFLICT.
 
 ```text
 Given vendors V1 and V2, each with saved locations,
-When V1's session calls updateVendorPickupLocation for a location of V2,
-Then the call is refused with PERMISSION_DENIED.
+When V1's session calls updateVendorPickupLocation, setDefaultVendorPickupLocation or deactivateVendorPickupLocation for a location of V2,
+Then the call is refused with NOT_FOUND,
+And the status and the public body are the same as for a location id that does not exist,
+And V2's location is unchanged.
 ```
 **Governs:** §29.4 *(locations belong to that vendor record)*, permissions.md §7 · **Surface:** API · **Test level:** integration
 
-### `AC-VLOC-10` — Ops acts at their own hub only
+*Decided by the Product Owner on 30 November 2026* (it said `PERMISSION_DENIED` before): a vendor that names another vendor's location must learn nothing about whether that location exists, so the answer is the one a missing id gets, in status and in body.
+
+### `AC-VLOC-10` — Ops acts within their own hubs only
+
+*Decided by the Product Owner on 30 November 2026: the two refusals are kept, and the example is corrected.*
 
 ```text
 Given a VendorOrganization whose responsible hub is H1,
-When Ops authorised only at H2 calls createVendorPickupLocation for it,
-Then the call is refused with PERMISSION_DENIED.
+When an officer who holds vendor.pickup_location.manage but is authorised only at H2 calls createVendorPickupLocation for it,
+Then the call is refused with HUB_SCOPE_VIOLATION,
+And nothing is saved.
 ```
+
+```text
+Given a saved location of a vendor whose responsible hub is H1,
+When an officer who holds vendor.pickup_location.manage but is authorised only at H2 calls updateVendorPickupLocation, setDefaultVendorPickupLocation or deactivateVendorPickupLocation for it,
+Then the call is refused with PERMISSION_DENIED,
+And the location is unchanged.
+```
+
+```text
+Given any VendorOrganization,
+When a caller who does not hold vendor.pickup_location.manage calls any of the four operations,
+Then the call is refused with PERMISSION_DENIED, whatever the hub.
+```
+The lookup that finds the location is made within the officer's authorised hubs, so a location outside them is told to the officer only as a refusal and never as its contents.
 **Governs:** §29.1, permissions.md §7 · **Surface:** API · **Test level:** integration
 
 ### `AC-VLOC-11` — serviceability is not evaluated at save
@@ -308,7 +329,7 @@ and the other is deferred by the specification itself.
 
 | Owed| Blocks which DoR area| Owner|
 |---|---|---|
-| A Vendor PWA screen for the saved-location list, and an Ops Portal equivalent| D (frontend)| `OQ-030`|
+| A Vendor PWA screen for the saved-location list (`SLICE-015`). **The Ops Portal's is built** (`SLICE-008`, Milestone B, 30 November 2026) and its words were approved the same day| D (frontend)| `OQ-030`, `SLICE-015`|
 | §29.8's searchable profile — **explicitly downstream artifacts** by §29.8's own words, not a gap this slice can close| D| §29.8, `OQ-030`|
 
 **§29 is now covered in substance.** §29.1–§29.2 and §29.5 at Pass 1, §29.6 at Pass 2, §29.3
@@ -319,8 +340,8 @@ sender rules `pickup-request.md` already carries, §29.4 here, and §29.8 report
 
 | Surface| Status| Gap|
 |---|---|---|
-| Melarc Vendor| ⚪ not built| No page inventory; operations specified, not implemented|
-| Melarc Ops| ⚪ not built| Same|
+| Melarc Vendor| 🟡 API built; the app is not| The vendor's own operations exist and are tested in the API, and the integrated journey is written to use them with the vendor's own credentials; **the Vendor PWA's screens are `SLICE-015`'s**|
+| Melarc Ops| 🟡 built, not yet walked (`SLICE-008`, Milestone B, 30 November 2026)| The *Saved pickup locations* panel on the vendor's record offers the four acts; **the owner's walk of Gate B is owed**|
 | Melarc Rider| N/A| Not a party — a rider is sent to a request's resolved origin|
 
 ## 17. Related

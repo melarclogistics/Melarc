@@ -1,5 +1,6 @@
 /**
- * The citation inventory of SLICE-001 (S1.52): every acceptance criterion the slice owns is cited by at least one test that runs. It
+ * The citation inventory of SLICE-001 (S1.52), which serves any slice since SLICE-008 (S8.28: a `CriterionFamily` names the identifiers, a `SliceDefinition` adds what the slice owes elsewhere; `slice-008-citations.ts` is SLICE-008's):
+ * every acceptance criterion the slice owns is cited by at least one test that runs. It
  * reads the criteria from their headings in the five feature files the slice builds (`features/identity/*.md`, `### \`AC-SLICE-001-nn\``)
  * and the citations from the repository's test files, and fails when:
  *
@@ -53,31 +54,53 @@ export interface Citation {
 
 /** The folders of the feature documents; the criteria are read from every Markdown file below them. */
 const FEATURE_FOLDER = 'features';
-const HEADING = /^### `(AC-SLICE-001-\d{2,3})`/gm;
 
-/** The criteria the slice owns, in the order their files state them. */
-export function readCriteria(texts: readonly string[]): string[] {
-  return texts.flatMap((text) => [...text.matchAll(HEADING)].map((match) => match[1] ?? ''));
+/**
+ * The identifiers a slice's criteria are written in: the prefix of each family (`AC-SLICE-001-`; SLICE-008 writes three, `AC-VENDOR-`, `AC-VLOC-` and `AC-VSUSP-`), each followed by a number of two or three digits. **The
+ * inventory is the same for every slice** (S8.28 generalised it from SLICE-001's, which is the default of each function below): only the identifiers, and the criteria a slice owes elsewhere, differ.
+ */
+export interface CriterionFamily {
+  readonly prefixes: readonly string[];
 }
 
-const idOf = (number: number): string => `AC-SLICE-001-${String(number).padStart(2, '0')}`;
+export const SLICE_001_FAMILY: CriterionFamily = { prefixes: ['AC-SLICE-001-'] };
 
-const HEAD = /AC-SLICE-001-(\d{1,3})(?!\d)/g;
+/** The prefixes as one alternation of a regular expression, with each one's characters taken literally. */
+export const alternation = (family: CriterionFamily): string =>
+  family.prefixes.map((prefix) => prefix.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+
+/** The criteria the slice owns, in the order their files state them. */
+export function readCriteria(
+  texts: readonly string[],
+  family: CriterionFamily = SLICE_001_FAMILY,
+): string[] {
+  const heading = new RegExp(`^### \`((?:${alternation(family)})\\d{2,3})\``, 'gm');
+  return texts.flatMap((text) => [...text.matchAll(heading)].map((match) => match[1] ?? ''));
+}
+
+const idOf = (prefix: string, number: number): string =>
+  `${prefix}${String(number).padStart(2, '0')}`;
+
 /** What may continue a citation: a separator, then an abbreviated identifier, across backticks and a comment's line breaks. */
 const NEXT = /^`?[\s*/]*(,\s*and|,\s*or|,|and|or|to)[\s*/]*`?-(\d{1,3})(?!\d)/;
 
-/** Every criterion a text cites, with the offset of the citation that names it. */
-export function citationsIn(text: string): { readonly criterion: string; readonly at: number }[] {
+/** Every criterion a text cites, with the offset of the citation that names it. An abbreviated identifier continues the prefix of the full one before it. */
+export function citationsIn(
+  text: string,
+  family: CriterionFamily = SLICE_001_FAMILY,
+): { readonly criterion: string; readonly at: number }[] {
+  const head = new RegExp(`(${alternation(family)})(\\d{1,3})(?!\\d)`, 'g');
   const found: { criterion: string; at: number }[] = [];
-  for (const head of text.matchAll(HEAD)) {
-    const at = head.index;
-    found.push({ criterion: idOf(Number(head[1])), at });
-    let rest = at + head[0].length;
+  for (const match of text.matchAll(head)) {
+    const at = match.index;
+    const prefix = match[1] ?? '';
+    found.push({ criterion: idOf(prefix, Number(match[2])), at });
+    let rest = at + match[0].length;
     for (;;) {
       const next = NEXT.exec(text.slice(rest));
       if (next === null) break;
       // A range (`-47 to -49`) names its two ends and nothing between them: a comment that names two criteria is not evidence of a third.
-      found.push({ criterion: idOf(Number(next[2])), at });
+      found.push({ criterion: idOf(prefix, Number(next[2])), at });
       rest += next[0].length;
     }
   }
@@ -316,8 +339,13 @@ export interface FileContext {
  * The citations of one file, each with how its test runs. A citation inside a test or a suite runs as that test or suite does; one that
  * none holds belongs to the file and runs as the best of the file's tests does (see the header of this file).
  */
-export function citationsOfFile(file: string, text: string, context: FileContext = {}): Citation[] {
-  const found = citationsIn(text);
+export function citationsOfFile(
+  file: string,
+  text: string,
+  context: FileContext = {},
+  family: CriterionFamily = SLICE_001_FAMILY,
+): Citation[] {
+  const found = citationsIn(text, family);
   if (found.length === 0) return [];
   const regions = regionsOf(file, text);
   const { containers, leaves } = structureOf(file, text);
@@ -441,8 +469,8 @@ const SKIPPED_FOLDERS = new Set([
   '.turbo',
 ]);
 const SEARCHED = ['apps', 'packages', 'e2e', 'scripts'];
-/** This inventory's own test, whose identifiers are fixtures of the parser and prove no criterion. */
-const OWN_TEST = 'scripts/slice-001-citations.test.ts';
+/** The inventories' own tests (one for each slice), whose identifiers are fixtures of the parser and prove no criterion. */
+const OWN_TESTS = /^scripts\/slice-\d{3}-citations\.test\.ts$/;
 
 /** The test files of the repository, relative to it with `/`, and the journey modules. */
 export function testFilesOf(root: string): string[] {
@@ -461,7 +489,7 @@ export function testFilesOf(root: string): string[] {
     }
   };
   for (const folder of SEARCHED) walk(join(root, folder));
-  return files.filter((file) => file !== OWN_TEST).toSorted();
+  return files.filter((file) => !OWN_TESTS.test(file)).toSorted();
 }
 
 const JOURNEY_FOLDER = 'e2e/harness/journeys/';
@@ -517,9 +545,19 @@ function markdownFilesOf(directory: string): string[] {
   );
 }
 
-export function readInventory(root: string): Inventory {
+/** What an inventory needs of a slice: the identifiers its criteria are written in, and the criteria it defines and cannot demonstrate, each with where it is owed. */
+export interface SliceDefinition {
+  readonly family: CriterionFamily;
+  readonly owed: Readonly<Record<string, string>>;
+}
+
+/** SLICE-001, which the inventory was written for. */
+export const SLICE_001: SliceDefinition = { family: SLICE_001_FAMILY, owed: OWED_ELSEWHERE };
+
+export function readInventory(root: string, slice: SliceDefinition = SLICE_001): Inventory {
   const criteria = readCriteria(
     markdownFilesOf(join(root, FEATURE_FOLDER)).map((file) => readFileSync(file, 'utf8')),
+    slice.family,
   );
   const files = testFilesOf(root);
   const registered = registeredJourneyModules(root, files);
@@ -528,9 +566,10 @@ export function readInventory(root: string): Inventory {
       file,
       readFileSync(join(root, file), 'utf8'),
       isJourneyModule(file) ? { journeyRuns: registered.has(file) } : {},
+      slice.family,
     ),
   );
-  return { criteria, citations, problems: findCitationProblems(criteria, citations) };
+  return { criteria, citations, problems: findCitationProblems(criteria, citations, slice.owed) };
 }
 
 if (import.meta.main) {

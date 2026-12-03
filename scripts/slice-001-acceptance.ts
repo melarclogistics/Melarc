@@ -15,7 +15,14 @@ import { join } from 'node:path';
 import { OWED_ELSEWHERE, readInventory } from './slice-001-citations.ts';
 
 export type Kind = 'database' | 'unit' | 'screen' | 'browser' | 'journey' | 'root';
-const KIND_ORDER: readonly Kind[] = ['database', 'unit', 'screen', 'browser', 'journey', 'root'];
+export const KIND_ORDER: readonly Kind[] = [
+  'database',
+  'unit',
+  'screen',
+  'browser',
+  'journey',
+  'root',
+];
 
 /** The kind of test a file is, by where it lives. */
 export function kindOf(file: string): Kind {

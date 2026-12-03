@@ -364,6 +364,7 @@ export const SPEC_AREAS: Readonly<Record<string, readonly string[]>> = {
     'apps/ops-web/src/app/pages/pre-sign-in/',
     'apps/ops-web/src/app/pages/vendors/',
   ],
+  'vendor-onboarding.spec.ts': ['apps/ops-web/src/app/pages/vendors/'],
   'staff.spec.ts': [
     'apps/ops-web/src/app/pages/staff/',
     'apps/ops-web/src/app/pages/account/',

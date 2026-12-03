@@ -56,6 +56,7 @@ import {
 } from './recovery-journeys.ts';
 import { manifestsAndCustody } from './manifest-journeys.ts';
 import { ordersAndClose } from './order-journeys.ts';
+import { vendorOnboarding } from './vendor-onboarding-journey.ts';
 import { countingRequests } from './request-count.ts';
 import { riderHandsets, vendorBrowsersAndSessions } from './rider-journeys.ts';
 import { introduce, worldOf } from './world.ts';
@@ -977,6 +978,11 @@ const JOURNEYS: readonly Journey[] = [
     title:
       'S1.40, Run G2: a rider’s run is handed to the hub; orders are made from the photos before the parcels are checked in and confirmed at the check-in; a waiting parcel is marked and ordered later; an order is made in one step at the price shown; a recipient is corrected; a vendor is closed, and one counted without photos is counted, ordered and closed by a senior with parcels left',
     run: ordersAndClose,
+  },
+  {
+    title:
+      'SLICE-008, Milestone A: an officer adds a vendor, another approves it with a channel, the vendor sets its secret from the link and signs in, Ops books it, and a rejection is final',
+    run: vendorOnboarding,
   },
 ];
 
