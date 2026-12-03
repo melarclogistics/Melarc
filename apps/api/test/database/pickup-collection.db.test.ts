@@ -1090,6 +1090,9 @@ describe('recordCollection: the catalogue changes between the act’s reading of
   // for the direction of the handshake (a read of the request), then inserts; a lock on the request's table holds it between the reading and the insert
   // while the catalogue's label is edited and committed. The insert meets a snapshot that no longer agrees with the catalogue: a controlled refusal
   // (the contract's `REASON_NOT_ACTIVE`, not a server error), nothing kept, the key still free, and the retry records the reason as it now stands.
+  // **Where the act waits is read, not assumed**: the lock holds whichever statement of the act reads the request's table first, and `waitUntilBlockedBy` says only that
+  // something waits. An act held anywhere before it read the reason (the lookup of its session, when the policies of `session` named the vendor tables: migration 0156) reads
+  // the new label, and is answered 200, which this test would otherwise report as a missing guard. It is held at the read of the direction, or the test says where it was.
   it('refuses the stale snapshot with REASON_NOT_ACTIVE, keeps nothing and frees the key, and the retry records the new label', async () => {
     const arranged = await run();
     const stop = first(arranged);
@@ -1104,6 +1107,15 @@ describe('recordCollection: the catalogue changes between the act’s reading of
       const pid = await backendPidOf(holder);
       const counting = collect(arranged.rider, stop.id, body, { etag, key });
       await waitUntilBlockedBy(routes.admin, pid, 'the count', counting);
+      const waiting = await routes.rows<{ query: string }>(
+        `select query from pg_stat_activity
+          where datname = current_database() and wait_event_type = 'Lock' and $1::int = any (pg_blocking_pids(pid))`,
+        [pid],
+      );
+      expect(
+        waiting.map((row) => row.query),
+        'the count waits at the read of the direction of the handshake, after it read the reason',
+      ).toEqual([expect.stringContaining('collection_handshake_type')]);
       await holder.query(
         `update reason_code set label = 'Fixture drift after' where code = 'FIXTURE_ROUTE_DRIFT'`,
       );
