@@ -274,7 +274,10 @@ describe('booking a vendor’s own packages', () => {
     expect(await screen.findByText(/This vendor has no saved pickup location yet/)).toBeVisible();
     expect(screen.queryByText(/uses the vendor’s default saved location/)).toBeNull();
     expect(screen.queryByRole('combobox', { name: 'Saved location' })).toBeNull();
-    // The address is asked for, not offered: there is nothing to collect from without it.
+    // The address is asked for, not offered: there is nothing to collect from without it. The form is told that the vendor has no saved location by an effect, one commit after the message is
+    // drawn, and the checkbox is on the page until then (a hosted run asserted its absence at the first moment the message could be seen, and found it): so the test waits for the field that asks for
+    // the address, which comes in the commit that takes the checkbox away.
+    expect(await screen.findByRole('textbox', { name: /Address for this pickup/ })).toBeVisible();
     expect(screen.queryByRole('checkbox', { name: /Collect from another address/ })).toBeNull();
     await user.type(
       screen.getByRole('textbox', { name: /Contact phone for this pickup/ }),
