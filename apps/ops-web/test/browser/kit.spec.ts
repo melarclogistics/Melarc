@@ -3512,13 +3512,21 @@ test.describe('the photo viewer looks closely, in a browser', () => {
     const at = { x: 0.4, y: 0.4 };
     const tapped = { x: whole.x + whole.width * at.x, y: whole.y + whole.height * at.y };
     const touch = { pointerType: 'touch', pointerId: 11, isPrimary: true };
-    const tap = async (): Promise<void> => {
-      await stage.dispatchEvent('pointerdown', { ...touch, clientX: tapped.x, clientY: tapped.y });
-      await stage.dispatchEvent('pointerup', { ...touch, clientX: tapped.x, clientY: tapped.y });
-    };
+    // A double tap is two taps within the viewer's window of each other (`DOUBLE_TAP_MS`, 300 ms). Each is sent in one go, inside the page, so that the time between its two taps is the page's and not the protocol's: sent a call at a time, a
+    // loaded browser took longer than the window between the taps of the second pair, which was then no double tap and left the photo at 300% (the hosted WebKit run of 4 December 2026).
+    const doubleTap = (): Promise<void> =>
+      stage.evaluate(
+        (element, init) => {
+          for (const type of ['pointerdown', 'pointerup', 'pointerdown', 'pointerup']) {
+            element.dispatchEvent(
+              new PointerEvent(type, { ...init, bubbles: true, cancelable: true, composed: true }),
+            );
+          }
+        },
+        { ...touch, clientX: tapped.x, clientY: tapped.y },
+      );
 
-    await tap();
-    await tap();
+    await doubleTap();
     await expect(level).toHaveText('300%');
     const zoomed = await box(picture);
     near(zoomed.width / whole.width, 3, 0.03, 'zoomed to 300%');
@@ -3526,8 +3534,7 @@ test.describe('the photo viewer looks closely, in a browser', () => {
     near(zoomed.x + zoomed.width * at.x, tapped.x, 3, 'the tapped point stays across');
     near(zoomed.y + zoomed.height * at.y, tapped.y, 3, 'the tapped point stays down');
 
-    await tap();
-    await tap();
+    await doubleTap();
     await expect(level).toHaveText('100%');
     near((await box(picture)).width, whole.width, 1, 'back to the photo whole');
   });
