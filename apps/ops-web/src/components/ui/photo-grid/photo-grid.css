@@ -40,11 +40,13 @@
 
 /*
  * The picture is the page's, drawn into a box that the tile makes: it fills the box and takes no part in making it (an absolute box), so what is drawn in it, a picture, a line of words or nothing, never
- * changes the tile.
+ * changes the tile. **It takes no press**: a press lands on the tile's button, which stays, and never on a picture that is replaced as its link arrives (a placeholder gives way to the picture), because a browser
+ * makes a click only when the element the press began on is still there when it ends, and a press that met the replacement opened nothing (a hosted run on Firefox, 4 December 2026).
  */
 .ui-photo-tile__picture {
   position: absolute;
   inset: 0;
+  pointer-events: none;
   display: flex;
   align-items: center;
   justify-content: center;

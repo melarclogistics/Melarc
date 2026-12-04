@@ -663,6 +663,41 @@ test.describe('the parcel’s photo on the order’s page (Run G1, Part 2, item 
     expect(api.unexpected).toEqual([]);
     expect(watch.problems).toEqual([]);
   });
+
+  // Break caught: a press on the tile that lands as the picture arrives opens nothing. The placeholder the press began on is replaced by the picture before the press ends, and a browser makes a click only when the element a press began
+  // on is still there when it ends (a hosted run on Firefox, 4 December 2026, lost the press in three of the six runs of the screen, at the narrower widths, where the page scrolls to the tile). The link is held until the mouse is down, so that the press is always
+  // the one that meets the replacement, whatever the speed of the machine.
+  test('a press that is on the tile while its picture arrives still opens the photo whole', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    const watch = watchPage(page);
+    const api = await stubOrdersApi(page, world(firstMade()));
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    // Registered after the stand-in's, so that it is asked first: the link goes on to the stand-in once the mouse is down.
+    await page.route('**/retrieval-authorization', async (route) => {
+      await held;
+      await route.fallback();
+    });
+    await page.goto(`/orders/${FIRST.id}`);
+    const tile = page.getByRole('button', { name: 'Photo of the parcel' });
+    await expect(tile).toBeVisible();
+    await tile.scrollIntoViewIfNeeded();
+    const box = await tile.boundingBox();
+    if (box === null) throw new Error('The tile has no box.');
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    release();
+    // The picture arrives while the button is held down.
+    await expect(tile.locator('img')).toBeAttached();
+    await page.mouse.up();
+    await expect(page.getByRole('dialog', { name: 'Photo of the parcel' })).toBeVisible();
+    expect(api.unexpected).toEqual([]);
+    expect(watch.problems).toEqual([]);
+  });
 });
 
 /**
