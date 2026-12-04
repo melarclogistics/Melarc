@@ -439,6 +439,8 @@ And a Vendor or Rider session reads no event of these acts.
 | **D-09-07** | **Who may lift a suspension.** The state machine says *the same authority* (hub Senior Ops, a Platform Admin where privileged); the vendor's lift is *symmetric or higher* | Milestone B |
 | **D-09-13** | The ad-hoc sender's side of the phone rule: a sender created with a rider's phone. Refused at the rider's creation only, in this slice | Milestone A |
 | — | **An offboarded rider's phone stays reserved**, and no document says how a person who returns is taken on again. Not specified, not built | — |
+| — | **The offboarded rider's device ends `REVOKED`.** §30.10 says *access and credentials are revoked immediately*; a PIN and a key cannot be erased (the generation never moves back), so this feature reads it as the status, the ended sessions and the ended device. **A reading for the owner to confirm with the table** (S9.12) | Milestone B |
+| — | **What distinguishes `INACTIVE` from `TEMPORARILY_UNAVAILABLE`** is stated nowhere: §30.6 names *active, available, unavailable* and the contract five values. The plan gives them the same effects and a different label on the roster | Milestone B |
 | — | What the Rider app says to a rider who is refused ([rider-android.md](../../surfaces/rider-android.md) tells an inactive rider to contact Ops); the API answers every case alike | `SLICE-016` |
 | D-09-12 | A rider's employment, service-area, shift and training fields, and the correction of a name, phone or hub | — |
 
