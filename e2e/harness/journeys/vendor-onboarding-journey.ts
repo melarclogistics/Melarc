@@ -134,6 +134,16 @@ async function saveLocation(
   await dialog.getByRole('button', { name: confirm }).click();
 }
 
+/**
+ * The vendor's page once every section of it has been read. The sections read on their own, the last to arrive (the application, the slowest read) changes the height of everything above the buttons that are below it, and a press made
+ * before it lands can miss the button it was aimed at and open nothing: two hosted runs of 4 December 2026 on WebKit lost the press on a dialog's button this way, at two steps of this journey (the last request of each was the application's read).
+ * A person waits for the page to stop moving, and so does the journey: no section says that it is still being read.
+ */
+async function expectVendorPage(page: Page, identifier: string): Promise<void> {
+  await expectHeading(page, identifier);
+  await expect(page.getByRole('status').filter({ hasText: /^Loading/ })).toHaveCount(0);
+}
+
 /** Opens the application from the toast's own link, as the maker does. */
 async function openAddedApplication(page: Page, legalName: string): Promise<void> {
   await page.getByRole('button', { name: 'Open' }).click();
@@ -262,7 +272,7 @@ export async function vendorOnboarding(journey: JourneyContext): Promise<void> {
     .getByRole('link')
     .first()
     .click();
-  await expectHeading(page, identifier);
+  await expectVendorPage(page, identifier);
   await expect(
     page.getByText(
       'This vendor has no saved location yet. The first one you add becomes its default.',
@@ -272,7 +282,7 @@ export async function vendorOnboarding(journey: JourneyContext): Promise<void> {
   await saveLocation(page, 'Main shop', MAIN_ADDRESS, 'Add a saved location?', 'Save the location');
   await expect(page.getByText('Main shop is saved and is the default.')).toBeVisible();
   await page.reload();
-  await expectHeading(page, identifier);
+  await expectVendorPage(page, identifier);
   await expect(page.getByText(MAIN_ADDRESS)).toBeVisible();
   await expect(page.getByRole('row', { name: /Main shop/ }).getByText('Default')).toBeVisible();
 
@@ -302,7 +312,7 @@ export async function vendorOnboarding(journey: JourneyContext): Promise<void> {
     .getByRole('link')
     .first()
     .click();
-  await expectHeading(page, identifier);
+  await expectVendorPage(page, identifier);
   await page.getByRole('button', { name: 'Add a location' }).click();
   await saveLocation(
     page,
@@ -341,7 +351,7 @@ export async function vendorOnboarding(journey: JourneyContext): Promise<void> {
   );
   expect(edited.status).toBe(200);
   await page.reload();
-  await expectHeading(page, identifier);
+  await expectVendorPage(page, identifier);
   await expect(page.getByText('Vendor depot, Tema')).toBeVisible();
 
   // Ops books the vendor's own packages on the saved location the vendor made: the saved list is offered, and the booking snapshots the place.
@@ -391,7 +401,7 @@ export async function vendorOnboarding(journey: JourneyContext): Promise<void> {
     .getByRole('link')
     .first()
     .click();
-  await expectHeading(page, identifier);
+  await expectVendorPage(page, identifier);
   await expect(
     page.getByText('What this vendor owes on an order is paid before dispatch.'),
   ).toBeVisible();
@@ -419,7 +429,7 @@ export async function vendorOnboarding(journey: JourneyContext): Promise<void> {
     .getByRole('link')
     .first()
     .click();
-  await expectHeading(page, identifier);
+  await expectVendorPage(page, identifier);
   await expect(page.getByRole('heading', { name: 'Account allowance' })).toBeVisible();
   await expect(
     page.getByText(/Turning the allowance on does not let goods leave unpaid\./).first(),
@@ -440,7 +450,7 @@ export async function vendorOnboarding(journey: JourneyContext): Promise<void> {
     ),
   ).toBeVisible();
   await page.reload();
-  await expectHeading(page, identifier);
+  await expectVendorPage(page, identifier);
   await expect(page.getByText('The allowance is on.', { exact: true }).first()).toBeVisible();
   // Enabled, and the vendor still pays before dispatch: the eligibility reports what the gate does.
   await expect(
@@ -474,7 +484,7 @@ export async function vendorOnboarding(journey: JourneyContext): Promise<void> {
       .getByRole('link')
       .first()
       .click();
-    await expectHeading(page, identifier);
+    await expectVendorPage(page, identifier);
   };
   const standing = page.getByRole('heading', { name: 'Standing' });
   await signInAs(page, approver);
@@ -495,7 +505,7 @@ export async function vendorOnboarding(journey: JourneyContext): Promise<void> {
     page.getByText('The vendor is suspended. Nothing it owes or has ordered was changed.'),
   ).toBeVisible();
   await page.reload();
-  await expectHeading(page, identifier);
+  await expectVendorPage(page, identifier);
   await expect(page.getByText('This vendor is suspended.').first()).toBeVisible();
   // Its live session ended and its next sign-in is refused, as any account that is not active is.
   expect((await vendor.session()).status).toBe(401);
@@ -573,7 +583,7 @@ export async function vendorOnboarding(journey: JourneyContext): Promise<void> {
   await endDialog.getByRole('button', { name: 'End the relationship' }).click();
   await expect(page.getByText('The relationship has ended.', { exact: true })).toBeVisible();
   await page.reload();
-  await expectHeading(page, identifier);
+  await expectVendorPage(page, identifier);
   await expect(
     page.getByText('The relationship with this vendor has ended.').first(),
   ).toBeVisible();
