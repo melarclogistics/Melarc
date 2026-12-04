@@ -292,4 +292,26 @@ describe('a counted journey', () => {
     expect(failure.cause).toBe(cause);
     expect(emitter.listenerCount('request')).toBe(0);
   });
+
+  // Break caught (the owner's decision of 4 December 2026): a journey that skips itself on a Sunday, wrapped into a new error, which the runner records as a failure and CI as a red run.
+  it('rethrows the skip of a journey as it is, so that the run records a skip and not a failure', async () => {
+    const skip = new Error('Test is skipped: The hub does not run on 2026-12-06, a Sunday');
+    const { emitter, said, counted, context } = journeyOf(async (e) => {
+      emitRequests(e, 3);
+      await Promise.resolve();
+      throw skip;
+    });
+
+    const thrown = await counted.run(context).then(
+      () => new Error('expected the journey to skip'),
+      (error: unknown) => error,
+    );
+
+    expect(thrown).toBe(skip);
+    expect((thrown as Error).message).toBe(
+      'Test is skipped: The hub does not run on 2026-12-06, a Sunday',
+    );
+    expect(said).toEqual([]);
+    expect(emitter.listenerCount('request')).toBe(0);
+  });
 });

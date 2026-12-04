@@ -108,8 +108,11 @@ describe('a read that was refused or found missing keeps nothing of what it drew
       await again();
       expect(heading()).toBeNull();
       expect(counter()).toBeNull();
-      // It is told as a failure that a retry could mend (an outage), with nothing of the earlier page.
-      expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+      // It is told as a failure that a retry could mend (an outage), with nothing of the earlier page. The failure is drawn after the refetch settles, which
+      // one tick does not always cover on a loaded runner (a hosted run of PR #73 failed here): the button is waited for, not assumed.
+      expect(await screen.findByRole('button', { name: 'Try again' })).toBeTruthy();
+      expect(heading()).toBeNull();
+      expect(counter()).toBeNull();
     },
   );
 
@@ -137,8 +140,8 @@ describe('a read that was refused or found missing keeps nothing of what it drew
       expect(screen.getByRole('heading', { name: 'Heading of B' })).toBeTruthy();
     });
     await again();
+    expect(await screen.findByRole('button', { name: 'Try again' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Heading of B' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
   });
 
   it('an ordinary outage after a success keeps the page (the stale message is honest)', async () => {
@@ -148,8 +151,8 @@ describe('a read that was refused or found missing keeps nothing of what it drew
       expect(heading()).not.toBeNull();
     });
     await again();
+    expect(await screen.findByRole('button', { name: 'Try again' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Heading of A' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
   });
 
   it('a superseded read that answers late cannot revive a refused record', async () => {
