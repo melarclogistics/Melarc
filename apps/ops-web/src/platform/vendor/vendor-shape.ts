@@ -10,7 +10,19 @@ import { instantOf, isOneOf, isRecord, lineOf, optional, uuidOf } from '../staff
  */
 export type VendorAccountView = components['schemas']['VendorAccountSummary'];
 export type VendorAccountStatus = VendorAccountView['status'];
+/** The standing of the account's organisation, its application (contract 5.125.0): apart from the account's own status, which is the sign-in's. */
+export type VendorOrganizationStatus = VendorAccountView['operational_status'];
 export type RegisteredDeviceView = components['schemas']['RegisteredDevice'];
+
+/** The six statuses of an organisation, as the contract lists them (a status the screens have no words for is judged by the words' table, never here). */
+export const VENDOR_ORGANIZATION_STATUSES = [
+  'CREATED_BY_OPS',
+  'PENDING_SENIOR_OPS_REVIEW',
+  'ACTIVE',
+  'REJECTED',
+  'SUSPENDED',
+  'TERMINATED',
+] as const satisfies readonly VendorOrganizationStatus[];
 
 export interface VendorAccountPageView {
   readonly items: readonly VendorAccountView[];
@@ -52,6 +64,7 @@ export function parseVendorAccount(body: unknown): VendorAccountView | undefined
     legalName === undefined ||
     hubId === undefined ||
     !isOneOf(['ACTIVE', 'SUSPENDED'] as const, body.status) ||
+    !isOneOf(VENDOR_ORGANIZATION_STATUSES, body.operational_status) ||
     typeof body.credential_established !== 'boolean' ||
     activeDevices === undefined ||
     typeof body.has_recovery_email !== 'boolean' ||
@@ -67,6 +80,7 @@ export function parseVendorAccount(body: unknown): VendorAccountView | undefined
     legal_name: legalName,
     responsible_hub_id: hubId,
     status: body.status,
+    operational_status: body.operational_status,
     credential_established: body.credential_established,
     active_device_count: activeDevices,
     has_recovery_email: body.has_recovery_email,

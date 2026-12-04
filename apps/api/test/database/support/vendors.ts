@@ -103,6 +103,14 @@ export async function insertVendor(client: Query, row: VendorRow): Promise<Vendo
       row.deliveryChannel,
     ],
   );
+  // Every organisation has one allowance row from its creation (migration 0139, `DISABLED_PREPAYMENT_ONLY`); a database built before that migration has no such table.
+  await client.query(
+    `do $$ begin
+       if to_regclass('public.vendor_account_allowance') is not null then
+         execute format('insert into public.vendor_account_allowance (id, vendor_organization_id) values (gen_random_uuid(), %L)', '${row.organizationId}');
+       end if;
+     end $$`,
+  );
   return row;
 }
 

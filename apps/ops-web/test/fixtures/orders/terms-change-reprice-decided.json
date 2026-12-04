@@ -1,0 +1,79 @@
+{
+  "id": "01a124d3-7400-7662-b14a-23ce6e4b7a0b",
+  "order_id": "01a124d3-7400-72a5-978c-1960220ec438",
+  "order_code": "ACC-OR-EEARBJ",
+  "kind": "REPRICE",
+  "state": "APPROVED",
+  "requested_by": "ad2858c8-6c78-4d49-a9af-834037f6b817",
+  "requested_by_name": "Ama Mensah",
+  "approved_by": "806187a6-8a2d-4034-a287-d75153012937",
+  "approved_by_name": "Ama Mensah",
+  "previous": {
+    "destination_zone_snapshot": {
+      "alias": "madina",
+      "scope": "SERVICE_AREA",
+      "zone_id": "5eed0101-0000-4000-8000-000000000001",
+      "zone_code": "TEMA",
+      "zone_name": "Tema",
+      "service_area": "ACCRA_TEMA"
+    },
+    "location": {
+      "address": "12 Madina Estate, near the market"
+    },
+    "price": {
+      "amount_minor": 3500,
+      "currency": "GHS"
+    },
+    "payer_allocation": {
+      "sender_minor": 3500,
+      "recipient_minor": 0
+    },
+    "commercial_state": "PAYMENT_REQUIRED"
+  },
+  "proposed": {
+    "destination_zone_snapshot": {
+      "alias": "kasoa",
+      "scope": "SERVICE_AREA",
+      "zone_id": "5eed0101-0000-4000-8000-000000000007",
+      "zone_code": "KASOA_CORRIDOR",
+      "zone_name": "Kasoa Corridor",
+      "service_area": "KASOA_CORRIDOR"
+    },
+    "location": {
+      "address": "7 Kasoa Main Road, near the junction"
+    },
+    "price": {
+      "amount_minor": 8000,
+      "currency": "GHS"
+    },
+    "price_delta": {
+      "amount_minor": 4500,
+      "currency": "GHS"
+    },
+    "payer_allocation": {
+      "sender_minor": 8000,
+      "recipient_minor": 0
+    },
+    "commercial_state": "PAYMENT_REQUIRED"
+  },
+  "reviewed_terms": "95b2526accb1845405dcc433c6169526460807adb2c37a6d9ede287fe6b8a03c",
+  "notice_required": true,
+  "notices": [
+    {
+      "audience": "RECIPIENT",
+      "channel": null,
+      "outcome": "WAITING",
+      "held_reason": null
+    }
+  ],
+  "resulting_allocation": {
+    "sender_minor": 8000,
+    "recipient_minor": 0
+  },
+  "resulting_commercial_state": "PAYMENT_REQUIRED",
+  "sequence": 1,
+  "note": "The recipient gave the address again",
+  "decision_note": null,
+  "created_at": "2026-11-27T12:15:43.315Z",
+  "decided_at": "2026-11-27T12:15:43.472Z"
+}

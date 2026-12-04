@@ -96,9 +96,15 @@ const VENDOR_SELF = new Set([
 const VENDOR_SERVED = new Set([
   'createPickupRequest',
   'cancelPickupRequest',
+  // S1.39: the vendor edits the payer arrangement of its own pending request.
+  'amendPickupRequest',
   // S1.27 and S1.29: the vendor enters the code its rider shows, and disputes the collection of its own pickup.
   'verifyHandshake',
   'disputeCollection',
+  // SLICE-008: the vendor saves and edits the pickup locations of its own record (`vendor.pickup_location.manage`: "the Vendor on its own record, or Ops at the vendor's own hub", 29.4), so the operation judges the organisation, or
+  // the location, against the session's own account: a vendor is told that the record is not its own (404) or that its body is not valid (400), and is not refused before the body.
+  'createVendorPickupLocation',
+  'updateVendorPickupLocation',
 ]);
 /**
  * The operations whose key a rider's bundle holds and whose security takes its session, and that the Rider app is nonetheless not served: the key
@@ -120,7 +126,20 @@ const OPS_STAFF_KEYS = new Set(
 const MALFORMED = '{"broken": ';
 
 let routes: StaffRoutes;
-let opsStaff: Actor;
+/**
+ * Ops Staff members who answer in turn. A session is allowed 120 requests a minute (`rate_limit_authenticated_api`), and the two clauses that send as an Ops Staff member make more than that between them: one request for each operation
+ * whose key Ops Staff do not hold, and one for each unsafe browser operation. The operations of SLICE-008 took the one member past it, and the last of the clause of the token was refused 429 `RATE_LIMITED` before the check it is there to
+ * see. Each of these answers a part, as the people of a hub do, so that no count of operations reaches the limit.
+ */
+const OFFICERS = 4;
+let officers: Actor[] = [];
+let turn = 0;
+const nextOfficer = (): Actor => {
+  const found = officers[turn % officers.length];
+  turn += 1;
+  if (found === undefined) throw new Error('no Ops Staff member');
+  return found;
+};
 /** A staff member whose bundle holds the key of no act of any `owner` operation (Finance reads nothing of an intake): the one the `owner` operations a staff session is served are held to. */
 let noActKeys: Actor;
 let vendorCookie: string;
@@ -131,7 +150,7 @@ let displacedCsrf: string;
 
 beforeAll(async () => {
   routes = await startStaffRoutes();
-  opsStaff = await routes.opsStaff();
+  officers = await Promise.all(Array.from({ length: OFFICERS }, () => routes.opsStaff()));
   noActKeys = await routes.actor(BUNDLE_IDS.finance, HUB_A);
   const vendor = await insertVendor(routes.admin, vendorRow({ hubId: HUB_A }));
   const device = await insertDevice(routes.admin, vendor.accountId);
@@ -292,7 +311,7 @@ describe('a malformed body tells nothing to a caller who may not proceed (AC-SLI
       .map((operation) => [operation.id, operation]),
   )('%s: from a staff member without its key, 403', async (_id, operation) => {
     // An `owner` operation that a staff session is served (S1.34: the evidence of an intake) is decided by the keys of its acts, and Ops Staff hold one of them: the member without any is Finance.
-    const actor = RIDER_OWNER_OPERATIONS.has(operation.id) ? noActKeys : opsStaff;
+    const actor = RIDER_OWNER_OPERATIONS.has(operation.id) ? noActKeys : nextOfficer();
     expect(
       await send(operation, {
         cookie: `melarc_session=${actor.token}; melarc_csrf=${actor.csrf ?? ''}`,
@@ -358,9 +377,10 @@ describe('CSRF and Origin come before the permission (AC-SLICE-000-130)', () => 
   it.each(unsafeBrowser.map((operation) => [operation.id, operation]))(
     '%s: a staff browser’s unsafe request with no synchronizer token is 403 CSRF_VALIDATION_FAILED',
     async (_id, operation) => {
+      const officer = nextOfficer();
       expect(
         await send(operation, {
-          cookie: `melarc_session=${opsStaff.token}; melarc_csrf=${opsStaff.csrf ?? ''}`,
+          cookie: `melarc_session=${officer.token}; melarc_csrf=${officer.csrf ?? ''}`,
           origin: OPS,
         }),
       ).toEqual([403, 'CSRF_VALIDATION_FAILED']);

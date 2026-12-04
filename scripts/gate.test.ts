@@ -1689,17 +1689,18 @@ describe('the agents are told', () => {
   });
 
   // Break caught: the pointer in the file every agent reads first deleted in a tidy-up, so that the loop lives in a document nobody is sent to;
-  // and (27 October 2026) the rules that keep the gate the owner's run, and the worker variable out, dropped from it.
-  it('through the root CLAUDE.md, which names the commands, links the loop and keeps the gate for the owner', () => {
+  // and (4 December 2026, which replaced the rule of 27 October that kept the gate the owner's run) the rule that makes hosted CI the full run and
+  // says that no gate is run locally, and the worker variable out, dropped from it.
+  it('through the root CLAUDE.md, which names the commands, links the loop and makes hosted CI the full run', () => {
     const text = read('CLAUDE.md');
     assert.ok(text.includes('`pnpm run precheck`'));
     assert.ok(text.includes('`pnpm run gate`'));
     assert.ok(text.includes('DEVELOPMENT.md#the-development-loop-and-the-gate'));
-    const rule =
-      text.split('\n').find((line) => line.startsWith('- Run checks in the loop of')) ?? '';
+    const lead = '- **Hosted CI is the full run; there is no local gate**';
+    const rule = text.split('\n').find((line) => line.startsWith(lead)) ?? '';
     assert.ok(rule.includes('`pnpm run test:affected`'));
-    assert.ok(rule.includes('with `--asked`'));
-    assert.ok(text.includes("the gate is the owner's run"));
+    assert.ok(rule.includes('`pnpm run gate` is not run at all'));
+    assert.ok(text.includes('- Start `pnpm run gate` or a local whole-suite run'));
     assert.ok(text.includes('- Set `VITEST_MAX_WORKERS`'));
   });
 

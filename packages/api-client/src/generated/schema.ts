@@ -2,8 +2,8 @@
  * GENERATED FILE - DO NOT EDIT.
  *
  * Wire types for the Melarc API, generated from contracts/openapi.yaml:
- *   Melarc Platform API 5.109.0
- *   SHA-256 94a368b55c16ffab573253b21df7fe960950e41a98430bb9eb5961c9d210a237 (of the contract, line endings normalized to LF)
+ *   Melarc Platform API 5.132.0
+ *   SHA-256 9e69b5309bb4f1ce71595eaf976a2a3d8bd88425656b2c8f06a8da5b06e91b87 (of the contract, line endings normalized to LF)
  * Generator: openapi-typescript 7.13.0
  * Regenerate with: pnpm run api-client:generate
  */
@@ -503,6 +503,15 @@ export interface paths {
          *       default (21.1).
          *
          *     A request that has left the editable states is `STATE_CONFLICT`.
+         *
+         *     **As built (S1.39, 5.113.0).** The default payer arrangement is edited (`payer`, an intent and its
+         *     numbers, never a portion of a price) for a vendor's own `PENDING` request and for a `PENDING` or
+         *     `CONFIRMED` request of Ops's hubs whose run has not started, and only until an order of the request's
+         *     intake is frozen: after that it is `STATE_CONFLICT`, rule `price_frozen`, and the edit is
+         *     `requestPayerCorrection`. **The origin is not built**: a body that names `pickup_location`,
+         *     `location_overrides`, `vendor_pickup_location_id`, `primary_phone` or `secondary_phone` is
+         *     `VALIDATION_FAILED`, rule `not_built`, and a body with no `payer` is `VALIDATION_FAILED`, rule
+         *     `required`. A blank `note` is `REASON_REQUIRED`.
          */
         post: operations["amendPickupRequest"];
         delete?: never;
@@ -1432,6 +1441,13 @@ export interface paths {
          *     An item that has been counted is `HubIntakePostCount`, whose declaration the database
          *     answers for it alone; no item carries a parcel photo or their number.
          *
+         *     **5.119.0 (Run F, D-S7-6 and D-S7-7).** An item of a vendor in a state where orders are made
+         *     (`READY_FOR_ITEMIZATION`, `ITEMIZING`, and `RECONCILIATION_REQUIRED` for a vendor sent back by a taken-back
+         *     arrival) carries **`orders_made`** (the orders that stand) and **`parcels_needing_order`** (the received parcels
+         *     with none; null while a blind count is not committed), the database's own count of the whole intake, so that a
+         *     row of Orders to make says it. `senior_needed` is present when a senior officer is needed (see `view`). No other
+         *     read carries these three members.
+         *
          *     **Run D (5.108.0; designed, built by S1.35b).** The queue the screens draw is by run
          *     (`listReceivingRuns`, added with the code); this list stays the list of intakes. An item of a **photo**
          *     intake is a third shape (see `getHubIntake`) that carries what a photo intake hides from no one
@@ -1694,7 +1710,9 @@ export interface paths {
          *     typed), its variance and its difference against the **expected** number (the door photos), the officer and the moment, and **the System moves the
          *     intake**: to `READY_FOR_ITEMIZATION` only when no parcel is missing, no extra stands, no condition other than `OK` was found and the rider's
          *     declaration is above zero; to `RECONCILIATION_REQUIRED` otherwise, **a missing parcel and an extra of equal number included**
-         *     (state-machines.md section 7). `hub.intake.counted` is written once, and `hub.osd.opened` when a case opens.
+         *     (state-machines.md section 7). **An intake that is cleared and whose finish confirms an order that was made before its parcel arrived goes on to
+         *     `ITEMIZING` in the same act** (5.115.0, OB-S1-142: the state says what the work is; an intake in reconciliation stays there). `hub.intake.counted` is
+         *     written once, and `hub.osd.opened` when a case opens.
          *
          *     A vendor is finished once: another finish, with another key, of a vendor that is finished is `STATE_CONFLICT` (`check_in_finished`); a stale
          *     `ETag`, or none, is `STATE_CONFLICT` (`stale`); itemizing begun is `itemization_started`. The same key with another body is
@@ -1824,6 +1842,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/intake-parcels/{parcel_id}/waiting-for-vendor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The parcel of an intake (`IntakeParcel.id`). UUID v7. */
+                parcel_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Mark a parcel as waiting for the vendor's details, or take the mark off
+         * @description **5.120.0 (Run G1, D-S7-12 of the Product Owner's decisions of 24 November 2026).** Permission
+         *     `hub.intake.itemize` (no new key), for staff of the Ops Portal alone, by the hubs of the grant
+         *     (`HUB_SCOPE_VIOLATION` for a parcel of an intake outside them, `NOT_FOUND` for one that does not exist).
+         *
+         *     **A parcel an officer cannot order yet** (a label that cannot be read, a missing phone, an address that makes no
+         *     sense) **is the officer's** (D-S7-11): the officer calls or messages the vendor, gets the details and makes the
+         *     order, and no senior is asked. This act says that the officer is waiting: the parcel is marked **`waiting for the
+         *     vendor's details`**, with an optional short note of what was asked and how (for example "Called the vendor,
+         *     waiting on WhatsApp"). **The server holds the mark, so every officer and every tablet sees it**: the parcel's row
+         *     in `listIntakeOrders` says it (`waiting_for_vendor`), a view of its own opens the parcels that wait and
+         *     `progress.waiting_for_vendor` counts them. *Make the next order* passes over a marked parcel, and **the mark is
+         *     cleared by the server when the parcel's order is made** (in the transaction of the order, for every writer) or by
+         *     an officer with this act. No senior, no money.
+         *
+         *     **One parcel at a time, stated as the state it should be in** (`waiting` true or false), so the act is
+         *     **idempotent by nature and takes no `Idempotency-Key`**: the same mark twice is the same answer (and the second
+         *     writes no event), taking off a mark that is not there changes nothing, and a new `note` on a parcel that already
+         *     waits replaces the note and keeps the moment. It takes the vendor's `ETag` as `If-Match`, as the order of a
+         *     parcel does (a token that is missing is `VALIDATION_FAILED`; one that is weak, another vendor's or out of
+         *     date is `STATE_CONFLICT`, `details.rule` `stale`), **and does not move that token**: the mark is no part of what a save compares, so a price check or an
+         *     order on screen for another parcel is not made stale by it.
+         *
+         *     The `note` is **one short line**: at most 120 characters, no line break, and only with `waiting` true; a note of
+         *     spaces is no note. It holds no phone number (`VALIDATION_FAILED` on `/note`). `STATE_CONFLICT` rules: the
+         *     vendor is in reconciliation (`reconciliation_open`) or is past its orders (`intake_not_ready`), the parcel
+         *     already has its order (`parcel_ordered`), is missing (`parcel_missing`) or was taken back (`parcel_void`).
+         *     Taking a mark off is allowed in any state. A vendor counted without photos has no parcel to mark. The audit
+         *     event is `hub.parcel.vendor_wait_marked` or `hub.parcel.vendor_wait_cleared`, written only when something
+         *     changed.
+         */
+        put: operations["setParcelWaitingForVendor"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/hub-intakes/{id}/summary": {
         parameters: {
             query?: never;
@@ -1840,8 +1909,123 @@ export interface paths {
          *     only once the intake is `CLOSED` (`intake.completed`, 23.10); before that it is answered as one
          *     that does not exist. **Field-filtered by construction**: the schema carries no blind count, no
          *     declaration, no discrepancy, no evidence and no adjudication (22.9), so no code path can leak one.
+         *
+         *     **5.118.0 (the Product Owner's decision of 22 November 2026, OB-S1-155).** The summary is the operational read of
+         *     `pickup.read`; **the money needs the grant of the money.** The owning vendor reads the prices of its own orders as
+         *     always. **Staff are shown a `locked_price` only where their own `pricing.read` grant also reaches the intake's hub**:
+         *     for any other staff reader the member is left out of every order, on the server. A `locked_price` of zero is a price
+         *     that is zero; an absent member means that the reader's grants do not show prices.
+         *
+         *     **5.119.0 (Run F, D-S7-10: the Product Owner's decision of 23 November 2026, OB-S1-144).** A vendor sees **who pays
+         *     what on its own orders**: each order carries `payer_allocation` (`sender_minor`, the vendor's portion, and
+         *     `recipient_minor`, the recipient's), where the price is shown and under the same rule: the owning vendor, and the
+         *     staff whose own `pricing.read` reaches the hub. Where `locked_price` is left out so is `payer_allocation`: an
+         *     amount is money, and an absent member is never a zero.
          */
         get: operations["getIntakeSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hub-intake-exceptions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The intakes closed with the approved exception that still have work left
+         * @description **5.116.0 (the external review of 20 November 2026, OB-S1-151).** Permission `hub.intake.close_exception` (the senior
+         *     who may close with the exception), **hub-scoped**: the hubs of the session's grant, for staff of the Ops Portal alone.
+         *     A routine close is final and an exception close is final too, but **the work it left behind must be found again**, by
+         *     another officer, after a reload or on the next shift. This is the queue: the intakes that were closed with the approved
+         *     exception and **still have received parcels without an order**, newest close first, each with what the hub received, how
+         *     many orders stand for those parcels, `outstanding_count`, the reason that was given, who closed it and when. What is
+         *     left is counted now, so an intake with nothing left is not in the queue. A page follows another by `next_page_token`.
+         *     **Nothing here resolves the work**: the reopen of a closed intake, the report of a parcel found after the close and the
+         *     adjustment of an order that payment or dispatch made irreversible are not built (OB-S1-151). A hub that is not the
+         *     caller's own is audited without contents, as every staff read is.
+         */
+        get: operations["listClosedIntakeExceptions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hub-intakes/{id}/destination-zones": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The zones of the hub an intake belongs to
+         * @description **5.119.0 (Run F, D-S7-5: the Product Owner's decision of 23 November 2026, OB-S1-165).** Permission
+         *     `hub.intake.itemize`, **hub-scoped** (the hub is the intake's), for staff of the Ops Portal alone. The hub's own
+         *     active zones, by name, as `{ zone_id, name }`: nothing else of a zone, and no zone of another hub. The order form
+         *     offers them for an address that **matches no zone**, with the reason the contract takes
+         *     (`destination_zone_authorization`: the zone and a note); `previewOrder` names the zones of an ambiguous address
+         *     itself (`details.candidates`). The officer's choice is a reason in words, never a guess: the server still judges
+         *     it (`destination_zone_resolved`, `destination_zone_not_available`). An authorised read of another hub's intake
+         *     is audited without contents, as every staff read is.
+         */
+        get: operations["listDestinationZones"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hub-intakes/{id}/closure": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /**
+         * What closing this intake would find
+         * @description **5.114.0.** Permission `hub.intake.close`, **hub-scoped**, for staff of the Ops Portal alone. Read before
+         *     `closeHubIntake`, the act that cannot be taken back: what the hub received (`received`), how many orders
+         *     stand for those parcels (`ordered`: an order of a parcel that is missing or taken back stands for nothing),
+         *     how many have no locked price (`unpriced`), how many wait for payment (`payment_required`), the parcels
+         *     that are missing, and **the received parcels that still have no order, named** (`outstanding_parcels`, at
+         *     most 100, with `outstanding_count` the whole number: a blind-count intake has a count and no parcels to name).
+         *
+         *     `can_close` is true when the intake can be closed now with no exception; `needs_exception` when only the
+         *     approved exception (`hub.intake.close_exception`, a reason in words) can close it, because the orders are
+         *     not as many as the parcels received; `blockers` names what stops a close by rule (`intake_not_ready`,
+         *     `order_unpriced`). **`payment_still_required` says that closing an intake is not payment clearance and not a
+         *     dispatch authorization**: an order that waits for payment stays blocked from dispatch after the close.
+         *     The database repeats every rule when it closes; this read is a view of the facts the act will judge, and
+         *     is not a reservation of them. For a closed intake it answers the facts as they stood at the close
+         *     (`closed_at`, and the reason of an exception, `parity_exception_note`).
+         *
+         *     **5.116.0 (the external review of 20 November 2026, finding 6).** `received` and `outstanding_count` are `null`
+         *     for an intake counted blind whose count is not committed. The hundred parcels named are **a display limit**:
+         *     every outstanding parcel is reached through `listIntakeOrders` with `view=needs_order`, a page at a time.
+         *     **`assessment_token` is the digest of what this assessment found, with the identity of every outstanding parcel**,
+         *     and `closeHubIntake` takes it as `reviewed_assessment`: the reason of the approved exception is closed against
+         *     what the senior read.
+         */
+        get: operations["getIntakeClosure"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1860,7 +2044,73 @@ export interface paths {
             };
             cookie?: never;
         };
-        get?: never;
+        /**
+         * The parcel worklist of an intake, with the counts of the whole intake
+         * @description **5.114.0 (the external review of 19 November 2026, OB-S1-147).** Permission `hub.read`, **hub-scoped**, for
+         *     staff of the Ops Portal alone. A screen that shows which parcels have an order, and what is left to do,
+         *     reads this and nothing it has to remember: after a reload, on another device or after an interruption it
+         *     finds the same truth.
+         *
+         *     `progress` is **the counts of the whole intake, never of the page** (a page of 20 is no evidence of how many
+         *     orders an intake holds): `received` (parcels the hub accepted), `awaiting_arrival` (parcels still expected),
+         *     `needs_order` (received parcels with no order), `prepared` (orders whose price is not yet frozen: an order
+         *     made before its parcel's arrival is committed), `itemized` (received parcels whose order is frozen),
+         *     `payment_required` (orders whose commercial gate is `PAYMENT_REQUIRED`), `missing` and `orders`.
+         *
+         *     `items` is a page of one row for each parcel that is not void (an intake checked in against door photos) or
+         *     for each order (an intake counted blind: `parcel` is `null`), in the order of the parcels (`ordinal`), each
+         *     with the order made for it (`order`, `null` until one is) and **`work_state`**: `NEEDS_ORDER` (arrived, no
+         *     order), `AWAITING_ARRIVAL` (expected, no order), `PREPARED` (an order whose price is not frozen), `ITEMIZED`
+         *     (an order whose price is frozen) or `MISSING`. `view` filters by it (`payment_required` filters by the gate).
+         *     **A row carries no price, no portion of one and no phone number**: `hub.read` does not open the money, which
+         *     is `getOrder`'s under `pricing.read`; `payment_required` and `commercial_state` say only where the order
+         *     stands. The counts and the page are one snapshot. A `view` that is not one, a `page_size` out of range and
+         *     a `page_token` that is not one are `VALIDATION_FAILED`. An authorised read of another hub's intake is
+         *     audited without contents, as every staff read is.
+         *
+         *     **5.116.0 (the external review of 20 November 2026, finding 5).** **Each count of `progress` is the number of
+         *     rows the `view` of its name opens.** `awaiting_arrival` opens every parcel still expected, with an order made
+         *     early or without (a parcel with one is also in `prepared`, so the counts of an arrival and of the work are two
+         *     views of the parcels and not one partition); `payment_required` leaves out a parcel that is missing. `received` and
+         *     `needs_order` are `null` for an intake counted blind whose count is not committed: nothing is known to have been
+         *     received, which is not zero, and a screen says that the count is awaited. The pages follow one another for any
+         *     number of parcels: there is no cap on a package or a photo.
+         *
+         *     **5.119.0 (Run F, the review of 23 November 2026, item 3). The sentence above holds for every count of an
+         *     intake counted blind but one: `needs_order` there is a number and not rows.** It is what the count says
+         *     arrived, less the orders made (`received` less `orders`, never below zero), and the view `needs_order`
+         *     opens **no rows**, because no parcel exists to list: the rows of a blind intake are its orders (`prepared`,
+         *     `itemized`, `payment_required`), and `awaiting_arrival` and `missing` are zero. A screen draws "N more
+         *     orders needed" from the number and offers the form for them, and draws no list for it. (5.116.0 said the
+         *     view of every count opens that many rows; it does not for this one, and never did, since the worklist of
+         *     migration 0114: the sentence was corrected, because a row made up for an order that does not exist would
+         *     be a record of nothing.) For an intake checked in against door photos every count is the number of rows of
+         *     its view, as 5.116.0 says.
+         *
+         *     **5.120.0 (Run G1, D-S7-12). A parcel the officer is waiting on the vendor's details for says so.** A parcel an
+         *     officer cannot order yet (a label that cannot be read, a missing phone, an address that makes no sense) is the
+         *     officer's, who calls or messages the vendor and gets the details; `setParcelWaitingForVendor` marks it, **held by
+         *     the server so that every officer and every tablet sees it**. The parcel of a row says it in
+         *     `waiting_for_vendor` (`since`, and the officer's `note` if one was written; `null` when it is not waiting), the
+         *     view `waiting_for_vendor` opens the parcels that wait, and `progress.waiting_for_vendor` counts them (zero for an
+         *     intake counted blind, which has no parcel to mark). **A parcel that waits still needs its order**: it stays in
+         *     `needs_order` (and `awaiting_arrival` if it is not here yet) and in the close's outstanding count; the mark is
+         *     cleared by the server when the parcel's order is made. Both members are optional in the schema so that an answer
+         *     of an earlier version stays valid; the application always states them.
+         *
+         *     **5.122.0 (Run H, the external review of Stage 7, item 3). The worklist is asked for what a screen needs; no screen
+         *     pages through it to find one row.** Five optional filters are applied **before the page and its position**, so
+         *     that a page holds what was asked for however many parcels the intake has (there is no cap of a hundred or a
+         *     thousand): `parcel_id` (the row of that parcel alone, an indexed lookup; an intake counted blind has no parcel,
+         *     and a parcel of no intake of the hub is no row), `after_ordinal` (the parcels after a place), `not_waiting`
+         *     (leaves out the parcels the officer is waiting on the vendor's details for), `without_order` (leaves out the
+         *     rows that have an order) and `newest_first` (the rows in the other order, so that `page_size=5` is the latest
+         *     five orders of a vendor counted blind; the position a page gives then continues towards the older rows). They
+         *     combine as "and" with each other and with `view`. The rows, the counts and the authority are the same as
+         *     before: a filter narrows the page and never the `progress`, which is of the whole intake. A `parcel_id` that is
+         *     not a UUID, an `after_ordinal` below nothing and a flag that is not `true` or `false` are `VALIDATION_FAILED`.
+         */
+        get: operations["listIntakeOrders"];
         put?: never;
         /**
          * Itemize one order from an intake
@@ -1907,8 +2157,120 @@ export interface paths {
          *     *"backend transition and idempotency controls are still required; a visual lock alone is
          *     not sufficient."* `submitBlindCount`, the operation immediately before this one, carried
          *     both guards from the start.
+         *
+         *
+         *     **As built (5.110.0, Stage 7, S1.36).** *The order is made for a parcel* (D-D6): `parcel_id`
+         *     names the parcel of an intake checked in against door photos (required there, `VALIDATION_FAILED`
+         *     otherwise; never given for an intake counted blind), one order for a parcel by the database
+         *     (`STATE_CONFLICT`, rule `parcel_ordered`; `parcel_missing`, `parcel_void`). *An order for a parcel
+         *     that has arrived* is made once the vendor's check-in is finished and cleared (`READY_FOR_ITEMIZATION`
+         *     or `ITEMIZING`; `check_in_open`, `reconciliation_open`, `intake_not_ready` otherwise), its price is
+         *     frozen in the same change and the first of them moves the intake to `ITEMIZING`. *An order for a
+         *     parcel not yet checked in* waits while the vendor's check-in is open: calculated, with its first
+         *     commitment, not frozen and not in the commercial machine (`commercial_state` and `locked_price`
+         *     are null), and confirmed (frozen, to the price that was calculated) when its parcel's arrival can no
+         *     longer be taken back: the vendor is finished, or the missing parcel is found or brought back. **Every
+         *     refusal of the price is raised when the order is made**, in this order: the size class
+         *     (`SIZE_CLASS_REQUIRED`), the declaration (`VALUE_DECLARATION_REQUIRED`: a declared value above
+         *     `value_declaration_threshold` whose booking recorded no liability-cap acknowledgement), the
+         *     destination (a doorstep delivery resolves to an active zone of the hub, by the server or by the
+         *     authorized selection it needed: `SETTING_MISSING` when none resolves, `VALIDATION_FAILED` when
+         *     two do and none was selected; a third-party delivery is outside the service area), the date
+         *     (`SERVICE_DATE_NOT_PERMITTED` for a Sunday; `VALIDATION_FAILED`, rule `requested_before_default`,
+         *     for a day before the next working day after pickup), the fee (`CARRIER_COST_REQUIRED`,
+         *     `MARGIN_NOT_CONFIGURED`, `SETTING_MISSING`) with the high-value surcharge stacked on it, and the
+         *     evidence of a high-value parcel (`REASON_REQUIRED`; each piece `STORED`, the intake's own and of the
+         *     purpose `ITEMIZATION`: `EVIDENCE_NOT_STORED`). The `422` answers are `SETTING_MISSING` (the status of a
+         *     hub-settings path is its operation's own, errors-and-enums.md section 4), `MARGIN_NOT_CONFIGURED`,
+         *     `SIZE_CLASS_REQUIRED`, `CARRIER_COST_REQUIRED`, `VALUE_DECLARATION_REQUIRED`, `REASON_REQUIRED`,
+         *     `SERVICE_DATE_NOT_PERMITTED`, `COMMITMENT_SOURCE_UNRESOLVED` (no order is made when the moment
+         *     custody passed cannot be read from the stop's collection) and `EVIDENCE_NOT_STORED`. The credit gate's
+         *     codes (`ACCOUNT_OVERDUE`, `ALLOWANCE_DISABLED`, `CREDIT_LIMIT_EXCEEDED`) and `ORDER_UNPRICED` are not
+         *     declared here: they are the gate's (S1.37, D-12) and the close's (S1.38), declared by the task that raises them.
+         *
+         *     **5.116.0 (the external review of 20 November 2026).** An order is made only on terms the officer was shown. The
+         *     body carries **`reviewed_terms`**, the `terms_token` of the `previewOrder` the officer read (absent: `VALIDATION_FAILED`,
+         *     rule `required`). The server calculates the terms again **in the transaction that makes the order, under the lock on the
+         *     request's payer arrangement that the freeze takes** (so that a payer edit and the first freeze meet one after the other),
+         *     and compares: a rate, a payer arrangement, a promise, a high-value status or a piece of evidence that is not what the
+         *     preview said is `STATE_CONFLICT`, rule `terms_changed`, with `details.current_terms` (the answer of a preview) for the
+         *     officer to read and confirm again, and nothing is made. It is judged after the price and the evidence and before anything
+         *     is written.
+         *
+         *     **5.117.0 (the third external review of 21 November 2026).** The terms are of **the records the order cites, by
+         *     identity** (`OrderPreview.cited_evidence`), not of the fact that they are valid. They are judged on the hub's rates, zones
+         *     and aliases **as they are once the save holds the intake** (a configuration that moved while the save waited is read
+         *     again, and a rate that moved is `terms_changed`). **An order of a blind-count intake has a place only while the orders
+         *     that stand are fewer than the parcels received**: otherwise `STATE_CONFLICT`, rule `orders_exceed_received`, here and in
+         *     `previewOrder` (the screen offers "Create order" against the remaining quantity, `received` less `ordered`).
+         *
+         *     **5.118.0 (the fourth external review of 22 November 2026, finding 5; OB-S1-163).** The terms are judged on **the
+         *     configuration in force at the moment the save holds both its locks**, the intake first and then the request's payer
+         *     arrangement: the version in force of each of the hub's settings (a version that took effect while the save waited
+         *     counts, though nothing stored changed), the hub's zones and aliases, and the company-wide rules the price reads (the
+         *     declaration threshold among them). A configuration that moved meanwhile is read again and the save is made again, up
+         *     to three times: a rate that moved is `STATE_CONFLICT`, rule `terms_changed`, with `details.current_terms` (the figure
+         *     shown is the new one) for the officer to read and confirm again, and a rule that now refuses the order refuses it with
+         *     its own code (`VALUE_DECLARATION_REQUIRED`, for one). **If the configuration will not hold still** (three changes in the
+         *     milliseconds of one save) the answer is `STATE_CONFLICT`, rule `configuration_changing`, with nothing made and nothing
+         *     recorded: the screen keeps the form and offers a new preview, and a retry under the same `Idempotency-Key` begins
+         *     afresh. An early order keeps its protected quote (`quote_policy: PROTECTED_UNTIL_AMENDED`) until an amendment
+         *     explicitly recalculates it.
          */
         post: operations["itemizeOrder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hub-intakes/{id}/orders/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * What confirming an order would give, calculated by the server and written nowhere
+         * @description **5.115.0 (the external review of 19 November 2026, step 3 of the officer's flow).** Permission
+         *     `hub.intake.itemize`, **hub-scoped**, for staff of the Ops Portal alone. The body is exactly that of
+         *     `itemizeOrder`; the answer is what that order would be, **and nothing is written** (no order, no
+         *     commitment, no record, no `Idempotency-Key`, no `If-Match`; only the audit of a read of another hub's
+         *     intake). The browser never calculates a price: this is how an officer sees it before the act that freezes it.
+         *
+         *     It judges the body and the states exactly as `itemizeOrder` does, so a preview that is answered is an
+         *     order that would be made, and every refusal an officer would meet (the size class, the declaration, the
+         *     destination, the date, the fee, the evidence, a parcel that has an order already or is missing) is met
+         *     here first, with the same code and rule. It answers `price` (the total and each component), whether the
+         *     parcel is high value and **the surcharge it adds**, how the destination resolves, **the promise** (the
+         *     default date, the date asked for, the date committed and the window), **who pays each amount**
+         *     (`payer`: the sender's portion and the recipient's in actual amounts, from the order's own arrangement or
+         *     the request's, and the state the commercial gate would take the order to), and **when the order would be
+         *     confirmed**: `ON_CONFIRMATION` for a parcel that has arrived or an intake counted blind, `WHEN_ARRIVAL_IS_COMMITTED`
+         *     for a parcel that is still expected, whose calculated price is then kept as it was calculated whatever the
+         *     rates become meanwhile (`quote_policy: PROTECTED_UNTIL_AMENDED`; `amendOrder` is the explicit refresh).
+         *     **5.116.0.** The preview also judges the evidence the order cites as the database will (`EVIDENCE_NOT_STORED`;
+         *     `validation.evidence` is `VERIFIED` or `NONE_CITED`), says what it is (`status: CURRENT_PREVIEW`, beside an early quote
+         *     and a frozen price) and answers **`terms_token`**, the digest of the terms. A preview is of one moment: the order that is
+         *     made later is calculated again, and when its terms are not those of the token the save is refused (`itemizeOrder`,
+         *     `STATE_CONFLICT`, rule `terms_changed`). A parcel that already has an order is previewed with `previewOrderAmendment`
+         *     (here it is `parcel_ordered`).
+         *
+         *     **5.118.0 (the screens of S1.40; a description only).** A refusal for an address that matches more than one zone
+         *     (`VALIDATION_FAILED`, rule `destination_zone_ambiguous`, at `/recipient/location`) names the zones it matched in
+         *     `details.candidates`, an array of `{ zone_id, name }` (the hub's own zones, by identifier and display name and
+         *     nothing else), so that the officer can choose one and say why (`destination_zone_authorization`). An address that
+         *     matches no zone (`SETTING_MISSING`, rule `destination_zone_unresolved`) names none: the officer is asked to add the
+         *     area or a landmark to the address. `itemizeOrder`, `previewOrderAmendment` and `amendOrder` judge the zone as
+         *     this does and answer these refusals with the same details.
+         */
+        post: operations["previewOrder"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1932,10 +2294,267 @@ export interface paths {
          *     its inputs: `recipient`, `serial_imei`, `size_class_selected_by` and `carrier_cost` are absent for
          *     a vendor session, and another vendor's order is answered as one that does not exist (37.6).
          *     The authoritative price is shown visibly distinct from the booking estimate (AC-SLICE-001-56).
+         *
+         *     **5.119.0 (Run F, D-S7-4 and D-S7-10: the Product Owner's decisions of 23 November 2026, OB-S1-120 and OB-S1-144).**
+         *     A vendor is shown **who pays what on its own orders** (`payer_allocation`: its portion and the recipient's, from the
+         *     freeze). A vendor is also told **the state of the parcel of its own order** (`intake_parcel_state`), which it had been
+         *     null for since 0110 (a vendor has no policy on the hub's parcels; the database now answers for the vendor's own order
+         *     alone): an order made early for a parcel that was then written off stays as a record, is never priced-frozen, counted
+         *     or summarised, and the vendor who reads it sees `intake_parcel_state: MISSING`, no `locked_price` and no
+         *     `payer_allocation` (the parcel was not received, there is no price and nothing to pay).
+         *
+         *     **5.116.0.** The read is **one snapshot**: the order, its history and its `ETag` are one moment, so that an
+         *     amendment or a reversal that commits while it is read is never shown as the history of an order that does not
+         *     have it yet. An order whose arrival was reversed is the hub's history of its own mistake: **a vendor's read of it
+         *     is one that does not exist** (as the vendor's summary of the closed intake leaves it out), and the staff's shows
+         *     `commercial_state: REVERSED` and the reversal. `price_status` says what the price is: `EARLY_QUOTE` (calculated
+         *     when the order was made, and kept as calculated until the order is amended or confirmed) or `FROZEN`.
+         *
+         *     **5.122.0 (Run H, the external review of Stage 7, item 6). The order reads the same whatever the length of its
+         *     history.** A staff read carries **the first page of the history** in `amendments` (at most a hundred records, in
+         *     the order they were made, as before: an order with a hundred or fewer is answered exactly as it was),
+         *     `amendments_total` (how many records the history has in all) and `amendments_next_page_token` (the position
+         *     after the last record shown, `null` when every record is shown). The rest is `listOrderAmendments`. A vendor's
+         *     read has none of the three, as before.
          */
         get: operations["getOrder"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Correct an order that is not yet confirmed
+         * @description **5.115.0 (the external review of 19 November 2026, findings B and C).** Permission `hub.intake.itemize`,
+         *     **hub-scoped**, for staff of the Ops Portal alone. **An order is prepared before it is confirmed**: while its
+         *     price is not frozen (an order that waits for its parcel, `commercial_state: null`), an officer corrects
+         *     what was transcribed - the recipient, the size class, the carrier's cost, the declared value, the serial,
+         *     the requested date, the authorization of a destination, the evidence, the lane, **and the payer
+         *     arrangement of this one order** (`payer_override`; `null` returns it to the request's) - on the version of
+         *     the order that was read (`If-Match`, the `ETag` of `getOrder`: `STATE_CONFLICT`, rule `stale`), with **a
+         *     reason in words** (`note`, a blank one is `REASON_REQUIRED`). A member that is not named is kept; `null`
+         *     clears one that may be empty.
+         *
+         *     **The server recalculates the price, the zone and the promise from the corrected facts** and writes them
+         *     with the change: the body carries none of them (the amendment is the explicit refresh of a calculated
+         *     price, which is otherwise kept as it was calculated until the order is confirmed). Every refusal of
+         *     `itemizeOrder` is met here with its code and rule, and an amendment that changes nothing is
+         *     `VALIDATION_FAILED`, rule `no_change`.
+         *
+         *     **A confirmed order is never edited here** (`STATE_CONFLICT`, rule `order_confirmed`): its payer
+         *     arrangement is a correction (`requestPayerCorrection`), and a mistaken arrival is a reversal
+         *     (`reverseOrderArrival`). Nor is an order of a closed intake (`intake_closed`) or of a parcel that is
+         *     missing (`parcel_missing`) or taken back (`parcel_void`). **The edit and the freeze take the same row
+         *     lock** and the edit judges the freeze after it holds it, so they cannot disagree about which price or
+         *     payer arrangement won. The change is recorded with what it was and what it became (the members, in
+         *     `amendments` of `getOrder`) and in the enhanced event `order.amendment.recorded`. A retry under the same
+         *     `Idempotency-Key` makes nothing twice. The answer is the order as it now stands, with the `ETag` that
+         *     `getOrder` gives of it.
+         *
+         *     **5.116.0 (the external review of 20 November 2026).** The amendment is previewed with `previewOrderAmendment`
+         *     and saved with its `terms_token` as `reviewed_terms`, as an order is (`STATE_CONFLICT`, rule `terms_changed`, with
+         *     `details.current_terms`; absent: `VALIDATION_FAILED`, rule `required`, as is `note`). **The status that a declared
+         *     value gives is recomputed whenever the declaration changes, and the officer's own flag (`is_high_value_manual`) is
+         *     kept apart from it**: lowering a declaration below the band leaves the parcel high-value only if the officer flagged
+         *     it, and an officer's flag is withdrawn with `is_high_value: false`. **The choice of a zone belongs to the address it
+         *     was made for**: an amendment that changes the address resolves it afresh and asks for a new choice
+         *     (`SETTING_MISSING`, rule `destination_zone_unresolved`, or `VALIDATION_FAILED`, rule `destination_zone_ambiguous`) only
+         *     where the server cannot place it, and a choice is never kept against an address that the server places itself.
+         *
+         *     **5.117.0 (the third external review of 21 November 2026).** **An amendment confirms nothing**: the order stays an early
+         *     quote (`Order.price_status`) until the act that commits the arrival (`finishCheckIn`, a found parcel, a count
+         *     correction) confirms it, which is what the preview says (`will_confirm: WHEN_ARRIVAL_IS_COMMITTED`), while the parcel
+         *     is expected, tapped or untapped. The intake is held **before** the order is read, the rates and the payer arrangement are
+         *     those of the moment the save holds its locks, and the amendment holds the request's payer as the save of an order does. The
+         *     body names what the evidence is by identity in the terms (`cited_evidence`).
+         *
+         *     **5.118.0 (the fourth external review of 22 November 2026, finding 5; OB-S1-163).** The amendment is judged as
+         *     `itemizeOrder` is: on the configuration in force once the save holds the intake **and the request's payer arrangement**
+         *     (the settings in force at that moment, the zones, the aliases and the company-wide rules), read again and the save made
+         *     again when it moved. A rate that moved is `STATE_CONFLICT`, rule `terms_changed`, with `details.current_terms`; a
+         *     configuration that will not hold still is `STATE_CONFLICT`, rule `configuration_changing`, with nothing changed, and the
+         *     screen keeps the form and the reason typed and offers a new preview. The order keeps the quote it holds until an
+         *     amendment succeeds.
+         */
+        patch: operations["amendOrder"];
+        trace?: never;
+    };
+    "/orders/{id}/amendments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The history of one order, a page at a time
+         * @description **5.122.0 (Run H, the external review of Stage 7, item 6).** `pricing.read`, **hub-scoped**, for staff of the
+         *     Ops Portal alone: **every record of an order's history, however many there are**, a page at a time, **oldest
+         *     first**, by a position that is stable (the moment the database wrote the record and its identifier, so that a
+         *     record made between two reads is never between two pages, repeated or skipped). `getOrder` carries the first
+         *     page beside the order and the token for the rest. A record says who, when, why and **what changed by name and
+         *     never by value** (as in `getOrder`). A vendor is refused (`PERMISSION_DENIED`: the history is the hub's, and
+         *     `getOrder` leaves it out of a vendor's read), and an order of another hub is one that does not exist
+         *     (`NOT_FOUND`), as for `getOrder`. A `page_size` out of range and a `page_token` that is not one are
+         *     `VALIDATION_FAILED`.
+         */
+        get: operations["listOrderAmendments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orders/{id}/terms-adjustments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The approved changes of where an order goes, a page at a time
+         * @description **5.124.0 (Run K).** `pricing.read`, **hub-scoped** for staff and scoped to the vendor whose order it is:
+         *     **every approved change of where the order goes, however many there are**, a page at a time, **newest
+         *     first**, by a position that is stable (the sequence of the change in its order, which no change shares and
+         *     none moves, so that a change approved between two reads is never between two pages, repeated or skipped).
+         *     `getOrder` carries the order's current address and price at once, the latest twenty-five changes and, in
+         *     `terms_in_force.adjustments_next_page_token`, the position of the rest, which this read continues from. The
+         *     page size limits one answer and nothing else: an order has no limit of changes. An order of another hub, or
+         *     of another vendor, is one that does not exist (`NOT_FOUND`). A `page_size` out of range and a `page_token`
+         *     that is not one are `VALIDATION_FAILED`.
+         */
+        get: operations["listOrderTermsAdjustments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orders/{id}/amendment-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * What an amendment of an order that is not yet confirmed would give, calculated by the server and written nowhere
+         * @description **5.116.0 (the external review of 20 November 2026, finding 3).** Permission `hub.intake.itemize`,
+         *     **hub-scoped**, for staff of the Ops Portal alone. The body is that of `amendOrder` without the reason (`note` and
+         *     `reviewed_terms` are the save's): a patch of what was transcribed, in which a member that is not named is kept
+         *     and `null` clears one that may be empty. The answer is what the order would be if it were amended so, **and
+         *     nothing is written** (no record, no version, no `Idempotency-Key`, no `If-Match`; only the audit of a read of
+         *     another hub's order).
+         *
+         *     It judges the order and the patch exactly as `amendOrder` does, so every refusal an officer would meet (an
+         *     order that is confirmed, `order_confirmed`; an intake that is closed; a parcel that is missing or taken back;
+         *     the size class, the declaration, the destination, the date, the fee, the evidence) is met here first, with the
+         *     same code and rule. It answers what `previewOrder` answers of an order that is not made yet, **with the early quote
+         *     the order holds now** (`current`) beside it, `order_id` and the `order_version` it was made on, and
+         *     **`terms_token`**, which `amendOrder` takes as `reviewed_terms`. The prices of an early quote, of a preview and of
+         *     a frozen price are three different things (`Order.price_status`, `OrderPreview.status`).
+         */
+        post: operations["previewOrderAmendment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orders/{id}/recipient-correction": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Correct the recipient of a confirmed order
+         * @description **5.119.0 (Run F, D-S7-1: the Product Owner's decision of 23 November 2026).** Permission
+         *     `hub.intake.itemize` (no new key), **hub-scoped**, for staff of the Ops Portal alone. **The recipient's name and
+         *     phone of a confirmed order are corrected, with a reason in words** (`note`; blank is `REASON_REQUIRED`), on the
+         *     version of the order that was read (`If-Match`, the `ETag` of `getOrder`: rule `stale`), with an
+         *     `Idempotency-Key`. A member of `recipient` that is not sent stays as it was; at least one is sent.
+         *
+         *     **The old and the new recipient are kept** in the order's history as an amendment keeps its values
+         *     (`amendments` of `getOrder`, with `kind` `RECIPIENT_CORRECTION`), and **the enhanced event
+         *     `order.amendment.recorded` names the fields that changed and never their values.**
+         *
+         *     **An address** is corrected the same way **when its zone and its price come out as they are**: the order is
+         *     delivered to the door, the server placed it in a zone in the first place, and the new address still resolves to
+         *     that zone (`STATE_CONFLICT`, rule `address_changes_zone` otherwise: a change that moves the zone or the price
+         *     is a request decided by a checker, on the pattern of the payer correction, which is **not built yet** (S1.39g)
+         *     and nothing changes). The price, the zone, the promise and every other member of the order never move.
+         *
+         *     Refused (`STATE_CONFLICT`, each rule named): an order that is not confirmed is amended with the order
+         *     (`order_not_confirmed`); an order whose arrival was taken back (`order_reversed`); an order that has been paid for
+         *     or reserved (`order_progressed`) or dispatched (`order_dispatched`), **none of which exists yet**, so that today no
+         *     confirmed order is past a correction. A request that changes nothing is `VALIDATION_FAILED` (rule `no_change`).
+         *     The database repeats the rules for every writer.
+         */
+        post: operations["correctOrderRecipient"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orders/{id}/arrival-reversal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A senior officer takes back the arrival of a parcel whose order is confirmed
+         * @description **5.115.0 (the external review of 19 November 2026, finding E).** Permission `hub.osd.adjudicate`: a
+         *     senior officer and the Platform Admin, never Ops Staff; **hub-scoped**, for staff of the Ops Portal alone.
+         *     **A mistaken arrival is corrected, never erased.** An officer finishes a check-in with the wrong parcel
+         *     marked present, the price freezes, and a senior discovers the parcel is not there: the order **keeps its
+         *     locked price, its portions and its trail** and moves to `REVERSED`; the parcel moves to `MISSING` (a door
+         *     parcel) or `VOID` (an extra), so that it is searched for as any missing parcel is; the intake's count is
+         *     recomputed from its parcels and **the intake goes back to `RECONCILIATION_REQUIRED`**, even from
+         *     `ITEMIZING`. A parcel that is found again is ordered afresh (one order for a parcel that stands).
+         *
+         *     **A reason in words is mandatory** (`note`; blank is `REASON_REQUIRED`), on the version of the order that
+         *     was read (`If-Match`, the `ETag` of `getOrder`: rule `stale`), with an `Idempotency-Key`. **Only while
+         *     nothing downstream has happened** (`STATE_CONFLICT`, each rule named): the order is confirmed
+         *     (`order_not_confirmed`: an unconfirmed order is amended) and still `PRICED`, `NO_VENDOR_CHARGE` or
+         *     `PAYMENT_REQUIRED` (`order_progressed`: never paid for or reserved; `order_dispatched`), it is not already
+         *     reversed (`already_reversed`), has no payer correction waiting (`correction_open`), and its intake is not
+         *     closed (`intake_closed`) or counted blind (`blind_count_intake`, which has no parcel to take back).
+         *     The database holds all of it for every writer: the record of the reversal must stand beside the move of
+         *     the order, of the parcel and of the intake, whose guards refuse each of the three without it. The event
+         *     `order.arrival.reversed` is enhanced and records the states before and after.
+         */
+        post: operations["reverseOrderArrival"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1969,6 +2588,62 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/payer-corrections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The payer corrections of the hubs of the grant
+         * @description **5.114.0 (the external review of 19 November 2026, finding A).** `pricing.correction.create` (every
+         *     bundle that holds `pricing.correction.approve` holds it too, so the maker and the checker both read),
+         *     **hub-scoped**, for staff of the Ops Portal alone. The checker's queue and every order's history, so that
+         *     a correction can be opened, examined and decided after a reload or on another device. `state` is
+         *     `REQUESTED` (the default: the queue, oldest first), `APPROVED`, `REJECTED` or `all`; `order_id` asks for
+         *     the corrections of one order; `hub_id` narrows and never widens, and a hub outside the caller's grant
+         *     matches nothing. Each item is the same `PayerCorrection` the detail read answers.
+         */
+        get: operations["listPayerCorrections"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/payer-corrections/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Read one payer correction, with its ETag
+         * @description **5.114.0.** The read that returns the correction's `ETag`, which `approvePayerCorrection` takes as
+         *     `If-Match`. It shows what a checker decides on: the order (`order_code`), **its unchanged total**
+         *     (`total`), the allocation it has (`previous_allocation`), **the proposal in actual amounts**
+         *     (`proposed_allocation`: never a percentage the reader must work out), the commercial state the order
+         *     would reach (`proposed_commercial_state`), who asked and why (`requested_by`, `requested_by_name`,
+         *     `note`), and, once decided, who decided and **what was approved** (`approved_by`, `resulting_allocation`,
+         *     `resulting_commercial_state`), so that the history is complete and the browser never rebuilds it from
+         *     today's order.
+         */
+        get: operations["getPayerCorrection"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/payer-corrections/{id}/decision": {
         parameters: {
             query?: never;
@@ -1985,12 +2660,149 @@ export interface paths {
          * Senior Ops decides a payer correction
          * @description `pricing.correction.approve` - checker side, Senior Ops and Platform Admin. The approver may not be
          *     the requester (`SELF_APPROVAL_FORBIDDEN`) unless a Platform Admin (permissions.md section 6).
-         *     `APPROVE` re-evaluates the commercial gate from the new allocation, testing the zero branch first:
+         *     **5.124.0 (Run K): each payer whose own portion the approval changes is told their own new amount, in the same
+         *     transaction; a required notice that cannot be recorded refuses the decision (`NOTIFICATION_FAILED`) and
+         *     nothing changes.** `APPROVE` re-evaluates the commercial gate from the new allocation, testing the zero branch first:
          *     the order moves to `NO_VENDOR_CHARGE`, `CREDIT_RESERVED` or `PAYMENT_REQUIRED`, and an existing
          *     reservation is adjusted without double-counting. `REJECT` changes nothing. A correction not
          *     `REQUESTED` is `STATE_CONFLICT`.
          */
         post: operations["approvePayerCorrection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orders/{id}/terms-change": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ops asks to send a confirmed order to another address, when that moves its route or its price
+         * @description **5.123.0 (S1.39g; the Product Owner's brief of 27 November 2026).** `hub.intake.itemize` for a change of
+         *     the exact zone **within the same service area and commercial mode** (the price stays: `kind` is
+         *     `ROUTE_ONLY`, decided by `pricing.correction.approve`), and `pricing.reprice.request` as well when the
+         *     address would cross a service area or change the commercial mode (`kind` is `REPRICE`, controlled
+         *     repricing, `MSC-DEC-207`, decided by `pricing.reprice.approve`): **the server classifies, never the
+         *     client**, and a caller who lacks the key of the kind it came to is `PERMISSION_DENIED` with nothing written.
+         *     The caller sends only the new address (`location`) and a reason in words (`REASON_REQUIRED`) on the
+         *     order's `ETag` (`If-Match`; `STATE_CONFLICT`, rule `stale`).
+         *
+         *     **The frozen price, its components and its snapshots are never rewritten.** The request proposes the
+         *     route, the price and the portions of the payers the rules give for the address (the answer says them in
+         *     actual amounts, with the debit or credit against the price in force, `proposed.price_delta`), and a
+         *     checker decides it; an approved change is a linked debit or credit beside the frozen price, and the
+         *     terms in force (`Order.terms_in_force`) come from one calculation that every authorized read and the
+         *     commercial gate use. An order has **one open correction at a time**, a payer correction included
+         *     (`STATE_CONFLICT`, rule `correction_open`); an order that is paid for, reserved, dispatched, reversed or
+         *     not delivered to the door is refused (`order_not_correctable`, `order_dispatched`, `lane_not_supported`);
+         *     an address the server cannot place in a zone of the hub is `VALIDATION_FAILED` on `/location/address`
+         *     (rule `zone_unresolved`), and one that leaves the order where it goes is a correction of the recipient
+         *     (`STATE_CONFLICT`, rule `no_route_change`: use `correctOrderRecipient`). A closed intake stays closed.
+         */
+        post: operations["requestOrderTermsChange"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/order-terms-changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The changes of where a confirmed order goes, of the hubs of the grant
+         * @description **5.123.0 (S1.39g).** `pricing.correction.create` (every bundle that holds `pricing.correction.approve`
+         *     holds it too), **hub-scoped**, for staff of the Ops Portal alone: the checker's queue of the requests of
+         *     **both kinds** and every order's history. A change of the kind `REPRICE` is shown only to a session that
+         *     also holds `pricing.reprice.request` or `pricing.reprice.approve`; a `ROUTE_ONLY` change to every holder of
+         *     this key. `state` is `REQUESTED` (the default: the queue, oldest first), `APPROVED`, `REJECTED` or `all`;
+         *     `kind` narrows to one kind; `order_id` asks for the changes of one order; `hub_id` narrows and never
+         *     widens, and a hub outside the caller's grant matches nothing. Each item is the `OrderTermsChange` the
+         *     detail read answers.
+         */
+        get: operations["listOrderTermsChanges"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/order-terms-changes/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Read one change of the terms of an order, with its ETag and the terms to review
+         * @description **5.123.0.** The read that returns the change's `ETag`, which `decideOrderTermsChange` takes as `If-Match`,
+         *     and `reviewed_terms`, the digest of the terms a checker decides on, which an approval must name. It shows
+         *     what is decided: the terms in force and the terms proposed, in actual amounts (the route, the price, the
+         *     debit or credit, the portions of the payers and the commercial state each would give), who asked and why,
+         *     whether a notice to an affected party goes with an approval (`notice_required`), and, once decided, who
+         *     decided and what was written. A `REPRICE` change is `PERMISSION_DENIED` for a session that holds neither
+         *     reprice key.
+         */
+        get: operations["getOrderTermsChange"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/order-terms-changes/{id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Senior Ops decides a change of the terms of an order
+         * @description **5.123.0 (S1.39g).** `pricing.correction.approve` for a `ROUTE_ONLY` change, and `pricing.reprice.approve`
+         *     as well for a `REPRICE` change (`PERMISSION_DENIED` for a caller who lacks the key of the kind), within the
+         *     caller's hub grant. The approver may not be the requester (`SELF_APPROVAL_FORBIDDEN`) unless the grant
+         *     exercised is a Platform Admin's (permissions.md section 6): the decision is then audited as that
+         *     exception. **`APPROVE` names the terms the checker reviewed** (`reviewed_terms` of the read): the approval is
+         *     bound to the request, the version of the order, the route, the payer and the price, and a change that moved
+         *     since is `STATE_CONFLICT` (rules `terms_not_reviewed`, `terms_changed`, `stale`); the order is never
+         *     rewritten, its terms in force move by a linked debit or credit, and for a repricing the commercial gate runs
+         *     again from the portions the arrangement in force gives the new price (zero first). **A price that changes
+         *     writes the notices to the affected parties in the same transaction** (the sender's, and the recipient's when the
+         *     recipient's own portion changes; their wording is held until approved), so that a decision never exists without
+         *     its notices; whether each was sent, delivered, held or failed is told on the change (`notices`) and never
+         *     undoes the decision. **5.124.0:** an approval that changes the recipient's portion is no longer refused
+         *     (`NOTIFICATION_FAILED`, rule `recipient_notice_unavailable`, is withdrawn).
+         *     `REJECT` changes nothing but the record. A change that is not `REQUESTED` is `STATE_CONFLICT`.
+         */
+        post: operations["decideOrderTermsChange"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2024,6 +2836,42 @@ export interface paths {
          *     **Idempotency-Key added — CRIT-05 audit remediation**, for consistency with the rest of
          *     the intake sequence (`submitBlindCount`, `itemizeOrder`) that already carries it over the
          *     same connection.
+         *
+         *     **As built (S1.38, 5.112.0).** The intake is closed once it is cleared for itemizing, and only once
+         *     (`STATE_CONFLICT`, rules `check_in_open`, `intake_not_counted`, `reconciliation_open`, `already_closed`).
+         *     **Parity is the number of orders that stand for the parcels the hub received** (the parcels that arrived,
+         *     the extras that are not void, or the blind count) and never the rider's declaration; an order for a
+         *     parcel that is missing stands for nothing. An order of an arrived parcel with no locked price is
+         *     `ORDER_UNPRICED`. When parity is not met the answer is `PARITY_NOT_MET` (`details.received_count` and
+         *     `details.itemized_count`) unless the body carries `parity_exception`: that needs `hub.intake.close_exception`
+         *     (`INSUFFICIENT_AUTHORITY` for one who holds the close alone), a reason in words (`REASON_REQUIRED`), and is
+         *     refused (`VALIDATION_FAILED`, rule `exception_not_needed`) for an intake that has parity. An intake whose
+         *     orders were all made early is still `READY_FOR_ITEMIZATION` and is closed through `ITEMIZING` in the same
+         *     change. The event is `hub.intake.closed` or the enhanced `hub.intake.closed_exception`; the vendor reads
+         *     the summary with `getIntakeSummary`.
+         *
+         *     **5.116.0 (the external review of 20 November 2026, finding 6).** The approved exception is closed **against what
+         *     the senior read**: the body carries `reviewed_assessment`, the `assessment_token` of `getIntakeClosure` (required
+         *     with `parity_exception`: `VALIDATION_FAILED`, rule `required`; optional for a close that has parity, and judged when
+         *     given). It is compared with what a close would find once the intake's lock is held, **with the identity of every
+         *     outstanding parcel**: an order added, a parcel found, a count corrected or an outstanding parcel replaced by another is
+         *     `STATE_CONFLICT`, rule `assessment_changed`, with `details.current_assessment`, and the senior reads it and confirms
+         *     the reason again: **the typed reason is kept, never written afresh** (5.120.0, D-S7-15). The `ETag` of the intake does not move when an order is added, which is why the token exists. A close
+         *     with every order and a close with the exception write the same envelope `intake.completed`, whose message says only that the
+         *     hub has finished checking in the pickup.
+         *
+         *     **5.117.0 (the third external review of 21 November 2026).** Three answers a screen meets besides parity. (1)
+         *     `STATE_CONFLICT`, rule `orders_exceed_received` (with `details.received_count` and `details.itemized_count`), when the
+         *     orders are more than the parcels the hub received (a blind count with a surplus): **with the exception or without it**,
+         *     because the exception is for parcels that are missing an order and an order with no parcel is corrected first;
+         *     `getIntakeClosure` says so beforehand (`excess_count`, the blocker `orders_exceed_received`). (2) `STATE_CONFLICT`,
+         *     rule `stale`: **the intake's own version is judged before the assessment**, so a senior who read both and finds that
+         *     the intake changed in both (another officer closed it, or an arrival was reversed) is told `stale` and is given no
+         *     replacement assessment: the screen reads `getHubIntake` and `getIntakeClosure` again, keeps the typed reason as a
+         *     draft and asks the senior to confirm the revised figures; an intake that another officer closed reads as `CLOSED`,
+         *     with `closed_at` and `parity_exception_note` in the closure. (3) `assessment_changed`, with
+         *     `details.current_assessment`, is the answer when the version is current and the assessment is not. The body is a close
+         *     that has parity or the exception with its token (`IntakeClose`).
          */
         post: operations["closeHubIntake"];
         delete?: never;
@@ -5966,7 +6814,10 @@ export interface paths {
          *     `recoverVendorCredential` is Platform Admin at all hubs. **Authentication status only** (VendorAccountSummary): identifier, organisation, status,
          *     whether a secret exists, how many browsers are `ACTIVE` and whether a recovery channel exists - never
          *     the channel's address. It is the read `recoverVendorCredential` and `reissueVendorCredentialSetup` need to
-         *     find their target (Gate PD-3R1, `PDA-47`). Vendor *onboarding and approval* is `SLICE-008`.
+         *     find their target (Gate PD-3R1, `PDA-47`). **Each account also says its organisation's standing**
+         *     (`operational_status`, 5.125.0), apart from the account's own `status`: an account can be `ACTIVE` while its
+         *     application waits. The applications themselves are `listVendorOrganizations` and `getVendorOrganization`
+         *     (`SLICE-008`).
          *
          *     The list carries no ETag; `getVendorAccount` does.
          */
@@ -7388,7 +8239,30 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * The vendors' applications of the hubs of the grant
+         * @description **5.125.0 (SLICE-008, Milestone A; the Product Owner's approval of 29 November 2026).** `vendor.read`
+         *     (Ops Staff and Senior Ops at their hub, Platform Admin and Finance at all hubs): **no new key, and
+         *     reading an application is not deciding it** - `decideVendorOrganization` is `vendor.organization.approve`'s.
+         *     The queue of applications and the history of every vendor. `operational_status` asks for the
+         *     applications in one status (the approver's queue is `PENDING_SENIOR_OPS_REVIEW`) and, left out, for
+         *     all of them; `hub_id` narrows and never widens; `q` matches the organisation's legal name or trading
+         *     name or its account identifier.
+         *
+         *     **Scoped to the caller's grant, as `listVendorAccounts` is**: a hub's staff see an application only
+         *     where its `responsible_hub_id` is one of the hubs their grant reaches, and Platform Admin and Finance
+         *     see applications across hubs only where their actual grant reaches every hub. `hub_id` is
+         *     authorization-checked and never trusted: one outside the caller's grant yields an empty page and never
+         *     `HUB_SCOPE_VIOLATION` (list endpoints never probe, SECURITY_DESIGN 14.4b). **Oldest first** (`created_at`,
+         *     then `id`), so the application that has waited longest is at the top and no row moves under an officer
+         *     working down the list.
+         *
+         *     **Never an address, a secret, a token or a link.** Each item is the `VendorOrganization` the record read
+         *     answers, which says *whether* a recovery phone and a recovery email exist and which kind the approver
+         *     chose, and never the value. A vendor reads none of it: this is for staff of the Ops Portal alone.
+         *     The list carries no ETag; `getVendorOrganization` does.
+         */
+        get: operations["listVendorOrganizations"];
         put?: never;
         /**
          * Create a vendor record and its shared portal account, awaiting approval
@@ -7413,8 +8287,64 @@ export interface paths {
          *
          *     **The allowance is not part of this act.** The organisation's `VendorAccountAllowance`
          *     is created `DISABLED_PREPAYMENT_ONLY` and only Platform Admin moves it (35.12.3).
+         *
+         *     **The request carries what the record needs, and says so (5.125.0).** Two separate requirements, each
+         *     stated by the schema as one member requiring the other when it is absent: at least one of `contact_phone` and `contact_email` (the **business
+         *     contact**: how Ops reaches the business, and the phone a booking starts from) **and**, separately,
+         *     at least one of `recovery_phone` and `recovery_email` (the **setup-link channel**: where the setup link,
+         *     and every later recovery link, is sent). A request that leaves either pair empty, or gives a value
+         *     of the wrong shape, is `VALIDATION_FAILED` naming the pointer, **before anything is written and
+         *     before the hub is judged**: the database's own checks are never what answers.
+         *
+         *     **`responsible_hub_id` must be a hub of the caller's grant** - Ops Staff and Senior Ops at their own
+         *     hub, Platform Admin at any hub. A hub outside it is `HUB_SCOPE_VIOLATION` and nothing is written.
+         *
+         *     **The act is safe to retry.** The same `Idempotency-Key` with the same request answers the first
+         *     answer and creates nothing more; the same key with a different request is
+         *     `IDEMPOTENCY_KEY_CONFLICT`. One act creates the organisation, its account, its credential and its
+         *     allowance row, or none of them. **The answer never carries a recovery address**: the
+         *     `VendorOrganization` says whether a recovery phone and a recovery email were registered and
+         *     nothing more.
          */
         post: operations["createVendorOrganization"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/vendor-organizations/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Read one vendor application, with the ETag a decision takes
+         * @description **5.125.0 (SLICE-008, Milestone A).** `vendor.read`, scoped to the caller's grant as
+         *     `listVendorOrganizations` is. **The read `decideVendorOrganization` takes its `If-Match` from**, so
+         *     that an application can be opened, examined and decided after a reload, in another browser or by
+         *     another officer: the `ETag` is the organisation's own, a digest of the whole representation (its status,
+         *     decision, reason and chosen channel) that changes when any of them changes and never because of a
+         *     sign-in. **Reading an application is not deciding it**: the decision is `vendor.organization.approve`'s,
+         *     and a reader without it sees the record and no act.
+         *
+         *     An organisation outside the hubs the caller's grant reaches is `HUB_SCOPE_VIOLATION`, and one that does
+         *     not exist is `NOT_FOUND` - staff are told which, as for `getVendorAccount`. **A rejected application
+         *     stays readable with its reason**; no operation returns it to review. The two officers are named as the
+         *     payer corrections name theirs: `created_by` with `created_by_name` and `decided_by` with `decided_by_name`
+         *     (null where the name is not known, for the fixture's reserved actor). **Never an address, a secret, a
+         *     token or a link**: `has_recovery_phone` and `has_recovery_email` say which kinds of setup channel were
+         *     registered, `delivery_channel` the kind the approver chose, and the values stay where they are kept.
+         *     A vendor reads none of it.
+         */
+        get: operations["getVendorOrganization"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -7466,13 +8396,61 @@ export interface paths {
          *     terminal and the record stays queryable (36.1). **Reapplication is a new
          *     `VendorOrganization`** (MSC-DEC-397; OQ-033 closed 21 September 2026) - no operation
          *     returns a `REJECTED` record to review, the rejection history stays on the rejected
-         *     record, and linking a fresh application to it is duplicate detection's job.
+         *     record, and linking a fresh application to it is duplicate detection's job. **A rejection ends,
+         *     in its own transaction and under the account's lock, every outstanding setup grant and recovery
+         *     request of the account and cancels their delivery jobs** (state-machines.md 24); none exists
+         *     before an approval, and it is stated so that no path into `REJECTED` skips it.
          *
          *     **Approval does NOT enable the account allowance** (35.12.3, 36.12). Operational
          *     `ACTIVE` does not imply allowance `ENABLED`, and the two acts carry different keys
          *     with different scopes so that the separation is structural.
+         *
+         *     **The decision is made on the version read (5.125.0).** `If-Match` is the `ETag` of
+         *     `getVendorOrganization`; a version that is no longer the record's, an application already decided
+         *     and any other state than `PENDING_SENIOR_OPS_REVIEW` are `STATE_CONFLICT` and write nothing
+         *     (state-machines.md 24). **An application of a hub the caller's grant does not reach is `PERMISSION_DENIED`**
+         *     (`AC-VENDOR-13`: the approval is own-hub; `getVendorOrganization` keeps the informative
+         *     `HUB_SCOPE_VIOLATION` for a reader) and one that does not exist is `NOT_FOUND`. **A mandatory
+         *     reason is checked before the record is read**: a blank `reason` on a rejection is `REASON_REQUIRED`.
+         *
+         *     **The channel is one of the kinds the account registered.** A `delivery_channel` of a kind the
+         *     account never registered (a `PHONE` for an account that holds only a recovery email, or the other
+         *     way) is `CREDENTIAL_DELIVERY_FAILED`: the application stays `PENDING_SENIOR_OPS_REVIEW` and no
+         *     grant, no delivery job and no decision is written, so the approver may decide again and choose
+         *     again. The answer says nothing of which kinds exist: `getVendorOrganization` does.
          */
         post: operations["decideVendorOrganization"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/vendor-organizations/{id}/allowance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Read the account allowance of a vendor, with its version
+         * @description `vendor.read`, **at all hubs only** (data-scope-registry.md 4.3): the account allowance is a
+         *     global commercial control, read by Platform Admin and Finance and not by an ordinary hub's
+         *     staff, who are told whether a vendor may book by `getVendorOperationalEligibility` and
+         *     never by this. A caller whose `vendor.read` is at one hub is `PERMISSION_DENIED`.
+         *
+         *     **Added in 5.128.0** so that the screen that moves the allowance can show where it stands and
+         *     send the `version` that `enableVendorAllowance` and `disableVendorAllowance` take as
+         *     `If-Match` (no other read carried either). It reports the decision and **nothing about
+         *     credit**: no order reads the flag, and every vendor portion is still paid before dispatch.
+         */
+        get: operations["getVendorAllowance"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -7514,6 +8492,14 @@ export interface paths {
          *     closed 21 September 2026): 29.2.4 names the verification and no contract carries an
          *     evidence set for it, by decision rather than by omission - the control is bounded by
          *     the GH200 near-prepay ceiling - so this operation records the reason and nothing more.
+         *
+         *     **As built (5.128.0, the Product Owner's decision of 30 November 2026, D-08-10 option (b)): it records a
+         *     decision and changes no order.** No order reads the flag: a vendor portion above zero is still
+         *     paid before dispatch, whatever the allowance says, and no price, order or outstanding
+         *     obligation is changed. Credit reservation, billing and statements are the later financial
+         *     work's. The organisation must be `ACTIVE`; the call is made on the allowance's `version`
+         *     (`If-Match`, from `getVendorAllowance`); a stale version, an organisation that is not
+         *     `ACTIVE` and a call that would change nothing are `STATE_CONFLICT`.
          */
         post: operations["enableVendorAllowance"];
         delete?: never;
@@ -7548,6 +8534,10 @@ export interface paths {
          *     **A disabled allowance is not a suspension and not an OVERDUE status.** 35.12.8 names
          *     four distinct conditions and forbids collapsing them into one flag. This operation
          *     moves exactly one of the four.
+         *
+         *     **As built (5.128.0):** the same rules as `enableVendorAllowance` (the `version` as
+         *     `If-Match`, `NOT_FOUND`, `STATE_CONFLICT`). It records a decision and changes no order: every
+         *     order, price and outstanding obligation is exactly as it was.
          */
         post: operations["disableVendorAllowance"];
         delete?: never;
@@ -7590,6 +8580,13 @@ export interface paths {
          *
          *     **Terminal orders are not held.** A delivered parcel is history, and 29.6 preserves history
          *     rather than holding it.
+         *
+         *     **As built (5.129.0, D-08-01).** **Only orders are held**: a pickup request, a parcel not yet an order and a
+         *     stop keep the records they have, and the suspension refuses nothing that records what Melarc physically
+         *     holds. The organisation must be `ACTIVE` and the call is made on its version (`If-Match`, from
+         *     `getVendorOrganization`): a stale one and one that is not `ACTIVE` are `STATE_CONFLICT`; an
+         *     organisation of another hub is `PERMISSION_DENIED` and one that does not exist `NOT_FOUND`. **Every
+         *     suspension is recorded, whether or not it holds an item**, with the tier of the authority that made it.
          */
         post: operations["suspendVendor"];
         delete?: never;
@@ -7668,11 +8665,63 @@ export interface paths {
          *     a precondition** - requiring it would give a defaulter a veto over their own termination,
          *     and the defaulting vendor is the main reason to terminate one.
          *
+         *     **As built (5.130.0).** The call is made on the organisation's version (`If-Match`). **In the same transaction, under the account's lock, the account's outstanding setup grants and recovery requests end, their
+         *     delivery jobs are cancelled and the registered browsers it still holds are revoked**, so that a terminated organisation's account cannot recover or sign in. The account stays `SUSPENDED`, the suspension
+         *     stays open on the record, and no order, price or obligation is read or written.
+         *
          *     **Retention of the terminated record is NOT decided here.** 29.6's offboarding retention is
          *     `OQ-028`'s, with the retention periods that need qualified legal input. Nothing is deleted
          *     by this operation.
          */
         post: operations["terminateVendor"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/vendor-suspension-holds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The held items the caller's hubs answer for
+         * @description `vendor.held_parcel.decide` - **the worklist of a hub's Senior Ops** (D-08-11, approved 30 November 2026): the held items whose accountable hub (`responsible_hub_id`) is in the caller's grant, a Platform Admin's at
+         *     every hub. Without it a Senior Ops would decide items it could not see, because the hold itself is restricted to all-hub readers of vendors (MSC-DEC-295, MSC-DEC-299).
+         *
+         *     **Columns: the item, the vendor's name, where it is, its state, the hub, the grounds category and for how long. Never the suspension's reason text, never who suspended, and nothing of the vendor but its name.**
+         *     `state` narrows (default `HELD`); the oldest first; paged.
+         */
+        get: operations["listVendorSuspensionHolds"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/vendor-suspension-holds/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /**
+         * One held item, with the version a decision takes
+         * @description `vendor.held_parcel.decide`, at the item's accountable hub: the columns of the worklist and the `ETag` that `decideHeldParcelDisposition` and `escalateHeldParcel` take as `If-Match`. An item of another hub is
+         *     `PERMISSION_DENIED` (`AC-VSUSP-09`) and one that does not exist `NOT_FOUND`.
+         */
+        get: operations["getVendorSuspensionHold"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -7693,20 +8742,25 @@ export interface paths {
         put?: never;
         /**
          * Decide what happens to one held item
-         * @description `vendor.held_parcel.decide` - hub Senior Ops or Platform Admin, **at the hub where the item
-         *     physically is** (29.6, MSC-DEC-142). Reason mandatory, audit mandatory (35.12.9).
+         * @description `vendor.held_parcel.decide` - hub Senior Ops or Platform Admin, **at the hub that answers
+         *     for the order** (the hold's `responsible_hub_id`: authority, never where the parcel
+         *     physically is - 29.6, MSC-DEC-142, domain-model.md 6.17, AC-VSUSP-09). Reason mandatory,
+         *     audit mandatory (35.12.9).
          *
-         *     **RETURN_TO_VENDOR is absent from the enum, and that absence is the honest state of the
-         *     contract rather than an omission.** 29.6 confirms it as a disposition and 29.6, MSC-DEC-171 fixes
-         *     its fee, so it is approved policy - but `RETURNED_TO_VENDOR` is a terminal fulfilment
-         *     outcome (16.1), and the **SIGNED** fulfilment machine at state-machines.md 9 has exactly
-         *     one entry into RETURN_TO_VENDOR_IN_PROGRESS: from AT_HUB_AFTER_FAILURE. A suspended
-         *     vendor's parcels sit in every non-terminal state, so for most held parcels there is no
-         *     signed transition. Making the value unrepresentable keeps the gap a contract fact a check
-         *     can see, instead of a runtime failure. See vendor-suspension.md 14.
+         *     **RETURN_TO_VENDOR is absent from the enum until it is built, and that absence is the honest
+         *     state of the contract rather than an omission.** 29.6 confirms it as a disposition and 29.6,
+         *     MSC-DEC-171 fixes its fee, so it is approved policy. The signed fulfilment machine at
+         *     state-machines.md 9 now has the transitions from every non-terminal state into
+         *     RETURN_TO_VENDOR_IN_PROGRESS (MSC-DEC-400); what the outcome still needs is the ReturnRecord it
+         *     commits, which is SLICE-006's. The value is added to the enum with the operation that builds
+         *     it (SLICE-008 plan, D-08-02). See vendor-suspension.md 14.
          *
          *     **CONTINUE_HOLD has no expiry**, because 29.6 states that "no fixed maximum hold duration
          *     applies" - an indefinite hold is a legitimate steady state, not a gap.
+         *
+         *     **As built (5.130.0).** The call is made on the item's `version` (`If-Match`, from `getVendorSuspensionHold`) and answers the `HeldItem`, never the suspension's reason or its maker. **`RETURN_TO_VENDOR` is refused
+         *     `STATE_CONFLICT` with the rule `return_not_available` and writes nothing** (D-08-02: the return record is `SLICE-006`'s; `AC-VSUSP-17` is owed to it). An item of another hub is `PERMISSION_DENIED`
+         *     (`AC-VSUSP-09`) and one that does not exist `NOT_FOUND`.
          */
         post: operations["decideHeldParcelDisposition"];
         delete?: never;
@@ -7740,6 +8794,17 @@ export interface paths {
          *     are different records at different grains, and `SecurityRiskHold` is written by
          *     `openSecurityRiskHold` and `clearSecurityRiskHold` (MSC-DEC-414, closing `OQ-128`).
          *     *Superseded:* it had no write authority anywhere in the repository.
+         *
+         *     **As built (5.132.0, S8.23).** The call is made on the item's `version` (`If-Match`, from `getVendorSuspensionHold`) with a reason, only for an item that is `HELD`, and answers the `HeldItem`, never the
+         *     suspension's reason or its maker. An item that is not `HELD`, or that changed after it was read, is `STATE_CONFLICT`; one that does not exist is `NOT_FOUND`; a caller whose bundle lacks the key, a Senior Ops
+         *     officer among them, is `PERMISSION_DENIED` (`AC-VSUSP-10`).
+         *
+         *     **The notices 29.6 requires are written in the same transaction** (the Product Owner's decision of 3 December 2026): one to the vendor's **business contact** - a text to its registered business phone,
+         *     or, where it registered only an email address, an email to that address - and, **where a delivery attempt had already started** (the order has gone out for delivery, was tried and failed, waits for another
+         *     attempt or is with a carrier, or has counted an attempt), one to the recipient, as a text. **A notice names the order and nothing else**: no reason, no grounds, no word of the suspension and no name of who
+         *     decided. **A notice that is part of the rule and cannot be recorded refuses the escalation (`NOTIFICATION_FAILED`) and nothing changes**, with the rule `vendor_no_contact` (the vendor has no business
+         *     phone and no business email a notice can go to), `recipient_no_number` (a recipient who must be told has no number a text can go to) or `notice_not_recorded` (an envelope the outbox refuses). The wording of
+         *     the notices is held until the Product Owner approves it, and **an email is only captured until an email provider exists (release gate G3)**.
          */
         post: operations["escalateHeldParcel"];
         delete?: never;
@@ -7870,6 +8935,9 @@ export interface paths {
          *     unreachable by any available act is a state nobody can leave, so the rule is applied at
          *     creation rather than left to a second call.
          *
+         *     **The organisation must be `ACTIVE`** (`STATE_CONFLICT` otherwise: a vendor whose application waits, was rejected or ended saves no location). A retry under the same
+         *     `Idempotency-Key` makes one location.
+         *
          *     **No serviceability check runs here.** 29.4 and 11.3 both place it at booking, and 11.3
          *     says "revalidated per request" - a check at save would let a location stored while a
          *     zone was served look permanently valid. pickup-request.md owns it.
@@ -7911,6 +8979,11 @@ export interface paths {
          *
          *     **The default is not set here** - setDefaultVendorPickupLocation is a separate act,
          *     because moving a default is a different decision from correcting an address.
+         *
+         *     **The change is made on the version read** (5.126.0): `If-Match` is the location's `version`;
+         *     a version that has moved, and a missing one, are `STATE_CONFLICT`. A location of another hub is
+         *     `PERMISSION_DENIED` for Ops (`AC-VLOC-10`); another vendor's location, and one that does not exist,
+         *     are `NOT_FOUND` for a vendor.
          */
         patch: operations["updateVendorPickupLocation"];
         trace?: never;
@@ -7935,7 +9008,8 @@ export interface paths {
          *     operation, because 29.4 allows exactly one and two writes would leave a window with
          *     none or two.
          *
-         *     **A deactivated location cannot become the default** - STATE_CONFLICT.
+         *     **A deactivated location cannot become the default** - STATE_CONFLICT. **The act is made on the
+         *     version read** (`If-Match`); a location that already is the default is `STATE_CONFLICT`.
          *
          *     **This changes where a later booking sends a rider**, which is why it emits its own
          *     audit event naming both locations rather than reusing the update event.
@@ -7970,6 +9044,9 @@ export interface paths {
          *     **Retiring the default is refused while another active location exists** -
          *     STATE_CONFLICT, because 29.4 requires one. Set the new default first.
          *
+         *     **The act is made on the version read** (`If-Match`); a location already retired is
+         *     `STATE_CONFLICT`.
+         *
          *     **Retiring the LAST active location is permitted.** A vendor may legitimately save
          *     none: COLLECT_FOR_VENDOR and per-request origins do not depend on the list.
          */
@@ -8003,6 +9080,15 @@ export interface paths {
          *     **A projection is safe precisely because it is lossy.** The four 35.12.8 conditions -
          *     operational suspension, OVERDUE status, allowance state, security/risk hold - are read
          *     SEPARATELY and never collapsed into one flag.
+         *
+         *     **`{id}` is the vendor organisation** (`vendorOrganizationId`), at the caller's hubs.
+         *
+         *     **`requiresPrepayment` reports what the commercial gate does** (state-machines.md section 8) and never what the account allowance's flag says: while no credit reservation is built it
+         *     is true for every vendor, whatever the flag. `mayCreatePickup` is true for an `ACTIVE` organisation. No member says which condition holds, and none says a hold exists.
+         *
+         *     **As built (5.131.0): `mayConfirmVendorPaidOrder` is answered, and while ANY security hold on the vendor is `OPEN` it and
+         *     `mayCreatePickup` read `false`** (`AC-VSUSP-18`, `-19`); they recover only when the last open hold is cleared. The answer says only that the
+         *     vendor may not book and never that a hold exists, who raised it or why.
          *
          *     **Closes OQ-105.**
          */
@@ -8775,58 +9861,108 @@ export interface components {
          *     by construction - accepting either would let the creating actor hand itself an active
          *     vendor.
          *
-         *     **At least one of `recovery_phone` / `recovery_email` is required** - it is the channel
-         *     the setup grant is delivered to, and an account with no channel can never be activated.
-         *     The business `contact_*` pair is deliberately separate: a business contact is not an
-         *     authentication channel.
+         *     **Two pairs, two requirements (5.125.0).** **At least one of `contact_phone` / `contact_email`**
+         *     (domain-model.md 6.16: a record with no business contact is not a vendor Ops can reach) **and,
+         *     separately, at least one of `recovery_phone` / `recovery_email`** - the channel the setup grant is
+         *     delivered to, without which an account can never be activated. The business `contact_*` pair is
+         *     deliberately separate: a business contact is not an authentication channel. Each requirement is stated
+         *     in the schema as *the one absent makes the other required*, both ways, so a request that gives
+         *     neither member of a pair is refused with both named (`VALIDATION_FAILED`, the pointers
+         *     `/contact_phone` and `/contact_email`, or `/recovery_phone` and `/recovery_email`), and a
+         *     request that satisfies one pair and not the other is refused for that pair alone.
          */
         VendorOrganizationCreate: {
             /** Format: uuid */
             responsible_hub_id: string;
+            /** @description The legal name. Not blank. */
             legal_name: string;
+            /** @description The name the business trades under, where it has one. Not blank when given. */
             trading_name?: string;
+            /**
+             * @description The **business** phone: how Ops reaches the business, and the phone a booking starts from
+             *     (a booking asks for a pickup phone when the organisation has none). An international number.
+             */
             contact_phone?: string;
+            /**
+             * @description The **business** email: how Ops reaches the business. An address, with something before its
+             *     `@` and no whitespace or control character.
+             */
             contact_email?: string;
+            /**
+             * @description The **setup-link** phone: where the setup link, and every later recovery link, may be sent.
+             *     An international number, in the shape the credential's check holds. It is never read back.
+             */
             recovery_phone?: string;
+            /**
+             * @description The **setup-link** email: where the setup link, and every later recovery link, may be sent.
+             *     An address, in the shape the credential's check holds. It is never read back.
+             */
             recovery_email?: string;
-        };
+        } & (unknown & unknown & unknown & unknown);
         /**
-         * @description Entity at domain-model.md 6.16.
+         * @description Entity at domain-model.md 6.16. **The machine is tabled at state-machines.md 24** (29 November 2026;
+         *     it was OQ-132 until then): creation, approval, rejection, suspension, reactivation, termination, and
+         *     the refusal of every other pair with `STATE_CONFLICT`.
          *
          *     **`SUSPENDED` and `TERMINATED` are reached by `suspendVendor`, `reactivateVendor` and
          *     `terminateVendor`** (MSC-DEC-397; OQ-033 closed 21 September 2026): suspension by hub
          *     Senior Ops or Platform Admin, reactivation symmetric or higher, termination by Platform
-         *     Admin from `SUSPENDED` only with no hold still `HELD`. **The machine itself is still
-         *     untabled** - state-machines.md 14 holds `VendorOrganization` as state sets only, so
-         *     three live operations drive transitions no signed table describes. That is OQ-132,
-         *     owed by SLICE-008 and closing on a 36.13 signature. *Superseded reading:* declared and
-         *     reachable by no operation here, exits and entries being OQ-033's - true until SLICE-008
-         *     Pass 2, and carried here for two days after.
+         *     Admin from `SUSPENDED` only with no hold still `HELD`.
          *
          *     **Both actor fields are returned together on purpose.** 35.12.2's exclusion is enforced
          *     at the call, and an enforcement that leaves no queryable record is unfalsifiable
          *     afterwards - the same reasoning audit.md 5.6 records for `staff.identity.approved`.
+         *
+         *     **What a staff read learns of the setup channel (5.125.0)** is *whether* a recovery phone and a
+         *     recovery email exist and which kind the approver chose. **No address, no secret, no token and no link
+         *     is ever in this shape.**
          */
         VendorOrganization: {
             /** Format: uuid */
             id: string;
             /** Format: uuid */
             responsible_hub_id: string;
+            /**
+             * Format: uuid
+             * @description **5.125.0.** The organisation's one shared portal account (`/ops/vendors/{id}` is its record).
+             *     The account's own identifier is read there and not here.
+             */
+            vendor_account_id: string;
             legal_name: string;
-            trading_name?: string | null;
-            contact_phone?: string | null;
-            contact_email?: string | null;
+            trading_name: string | null;
+            contact_phone: string | null;
+            contact_email: string | null;
             /** @enum {string} */
             operational_status: "CREATED_BY_OPS" | "PENDING_SENIOR_OPS_REVIEW" | "ACTIVE" | "REJECTED" | "SUSPENDED" | "TERMINATED";
             /** Format: uuid */
             created_by: string;
+            /**
+             * @description **5.125.0.** The maker's display name, as `requested_by_name` of a payer correction names its
+             *     maker. Null where it is not known (the fixture's reserved actor).
+             */
+            created_by_name: string | null;
             /** Format: date-time */
             created_at: string;
             /** Format: uuid */
-            decided_by?: string | null;
+            decided_by: string | null;
+            /**
+             * @description **5.125.0.** The decider's display name, as `approved_by_name` of a payer correction names its
+             *     checker. Null until the application is decided, and where the name is not known.
+             */
+            decided_by_name: string | null;
             /** Format: date-time */
-            decided_at?: string | null;
-            decision_reason?: string | null;
+            decided_at: string | null;
+            decision_reason: string | null;
+            /** @description **5.125.0.** Whether a recovery phone was registered for the account. Never the number. */
+            has_recovery_phone: boolean;
+            /** @description **5.125.0.** Whether a recovery email was registered for the account. Never the address. */
+            has_recovery_email: boolean;
+            /**
+             * @description **5.125.0.** The kind of setup channel the approver chose at approval, so where the setup grant
+             *     was delivered; null until the application is approved. Never the address itself.
+             * @enum {string|null}
+             */
+            readonly delivery_channel: "PHONE" | "EMAIL" | null;
         };
         /**
          * @description One schema for both halves of 18.2's "approves or rejects", the same shape
@@ -8835,7 +9971,14 @@ export interface components {
          */
         VendorOrganizationDecision: {
             approved: boolean;
-            /** @description Mandatory when `approved` is false (29.2.5). Optional on approval. */
+            /**
+             * @description Mandatory when `approved` is false (29.2.5): a blank reason on a rejection is `REASON_REQUIRED`,
+             *     checked before the record is read. Optional on approval. **One line of at most 1000 characters**
+             *     (counted in UTF-16 code units, as the audit counts them) with no control character (a line break
+             *     or a tab included), no email address and no international telephone number: the audit screening
+             *     of free text, applied before the act so that a reason it would refuse is `VALIDATION_FAILED`
+             *     (`400`, naming `/reason`) and never an error after the act has begun (5.125.0).
+             */
             reason?: string;
             /**
              * @description Chosen by the approver at approval, and **required when `approved` is true**: which of the
@@ -8846,6 +9989,14 @@ export interface components {
              * @enum {string}
              */
             delivery_channel?: "PHONE" | "EMAIL";
+        };
+        /**
+         * @description **5.125.0.** One page of `listVendorOrganizations`, oldest application first. The token is opaque and
+         *     belongs to the filters it was given with.
+         */
+        VendorOrganizationPage: {
+            items: components["schemas"]["VendorOrganization"][];
+            next_page_token: string | null;
         };
         /**
          * @description **A reason and nothing else.** No amount - the limit is one platform-wide figure,
@@ -8880,6 +10031,8 @@ export interface components {
             /** Format: date-time */
             decided_at?: string | null;
             reason?: string | null;
+            /** @description The version of this allowance (5.128.0): the value to send as `If-Match` to enable or disable it. It moves when the state moves and for nothing else. Each act answers the new one as its `ETag`. */
+            version: string;
         };
         /**
          * @description **Four grounds and a reason, and the enum is closed.** 29.6 fixes the categories
@@ -9032,6 +10185,8 @@ export interface components {
             updated_by?: string | null;
             /** Format: date-time */
             updated_at?: string | null;
+            /** @description The version of this location (5.126.0): the value to send as `If-Match` to change it. It moves when the label, the address, the default or the standing of the location moves, and for nothing else. Each change answers the new one as its `ETag`. */
+            version: string;
         };
         /** @description DERIVED and computed at read time. Not a source of truth, not persisted. Persisting it would create a second truth able to disagree with the four 35.12.8 conditions it summarises, invisibly. */
         VendorOperationalEligibility: {
@@ -9331,19 +10486,19 @@ export interface components {
             /** @description The version of the wording it was rendered from, so that a later edit never rewrites what was said. The wording itself is not part of the entry. */
             template_version: number;
             /** @enum {string} */
-            audience: "AD_HOC_SENDER" | "VENDOR_NUMBER" | "RIDER" | "RECIPIENT" | "VENDOR_FEED" | "OPS_FEED";
+            audience: "AD_HOC_SENDER" | "VENDOR_NUMBER" | "VENDOR_CONTACT" | "RIDER" | "RECIPIENT" | "VENDOR_FEED" | "OPS_FEED";
             /** @enum {string} */
-            channel: "SMS" | "FEED";
+            channel: "SMS" | "EMAIL" | "FEED";
             /**
              * @description `QUEUED` and `RETRYABLE` wait for an attempt; `LEASED` is being sent; `SENT` was accepted by the provider and waits for the network's word; `DELIVERED`, `FAILED`, `SUPPRESSED` and `EXPIRED` are final. A feed entry is `DELIVERED` when written.
              * @enum {string}
              */
             state: "QUEUED" | "LEASED" | "RETRYABLE" | "SENT" | "DELIVERED" | "FAILED" | "SUPPRESSED" | "EXPIRED";
             /**
-             * @description Why a `SUPPRESSED` message was held back and never sent; present exactly when the state is `SUPPRESSED`. `DESTINATION_REFUSED` is reserved for the day the provider's refusals can be told apart; until then every refusal by the provider is a `FAILED` message with the provider's closed word.
+             * @description Why a `SUPPRESSED` message was held back and never sent; present exactly when the state is `SUPPRESSED`. `CHANNEL_NOT_AVAILABLE` is an email in an environment whose provider is a text provider (no email provider exists until release gate G3). `DESTINATION_REFUSED` is reserved for the day the provider's refusals can be told apart; until then every refusal by the provider is a `FAILED` message with the provider's closed word.
              * @enum {string|null}
              */
-            suppression_reason?: "KILL_SWITCH" | "NUMBER_LIMIT" | "DAY_LIMIT" | "WINDOW_LIMIT" | "DESTINATION_NOT_ALLOWED" | "DESTINATION_REFUSED" | "NO_DESTINATION" | "OVERTAKEN" | "WORDING_NOT_APPROVED" | null;
+            suppression_reason?: "KILL_SWITCH" | "NUMBER_LIMIT" | "DAY_LIMIT" | "WINDOW_LIMIT" | "DESTINATION_NOT_ALLOWED" | "DESTINATION_REFUSED" | "NO_DESTINATION" | "OVERTAKEN" | "WORDING_NOT_APPROVED" | "CHANNEL_NOT_AVAILABLE" | null;
             /**
              * @description How the last attempt or the message ended, as a closed word and never as a provider's text.
              * @enum {string|null}
@@ -9806,9 +10961,17 @@ export interface components {
             sender_minor: number;
             recipient_minor: number;
         };
-        IntakeClose: {
+        /** @description The body of `closeHubIntake` (5.117.0): **a close that has parity, or the approved exception to it**. A close with parity takes nothing, or the `assessment_token` the officer read (judged when it is given). The exception takes the reason in words **and** the `assessment_token` of the closure it is written for. */
+        IntakeClose: components["schemas"]["IntakeCloseWithParity"] | components["schemas"]["IntakeCloseWithException"];
+        IntakeCloseWithParity: {
+            /** @description The `assessment_token` of the `getIntakeClosure` the officer read. Optional; when it is given it must be what a close would find now (`STATE_CONFLICT`, rule `assessment_changed`). */
+            reviewed_assessment?: string;
+        };
+        IntakeCloseWithException: {
+            /** @description The `assessment_token` of the `getIntakeClosure` the senior read, which the reason is written for. When it is not what a close would find now the close is refused, `STATE_CONFLICT`, rule `assessment_changed`, with `details.current_assessment`. */
+            reviewed_assessment: string;
             /** @description Present only to close without parity (23.10, 35.5.5). The caller must hold hub.intake.close_exception; one who holds only hub.intake.close is refused INSUFFICIENT_AUTHORITY, because the key is held and the tier is not. */
-            parity_exception?: {
+            parity_exception: {
                 /** @description A substantive reason; blank is REASON_REQUIRED. */
                 note: string;
             };
@@ -9845,6 +11008,8 @@ export interface components {
             /** @enum {string} */
             size_class?: "SMALL" | "MEDIUM" | "LARGE";
             locked_price?: components["schemas"]["Money"];
+            price_in_force?: components["schemas"]["Money"];
+            payer_allocation?: components["schemas"]["PayerAllocation"];
             commercial_state: string;
         };
         PayerCorrectionRequest: {
@@ -9857,8 +11022,10 @@ export interface components {
             decision: "APPROVE" | "REJECT";
             note?: string;
         };
-        /** @description The maker-checker record of a payer correction after the price froze (23.5, 35.6.7). The locked price is never rewritten; approval re-evaluates the commercial gate from the new allocation. */
+        /** @description The maker-checker record of a payer correction after the price froze (23.5, 35.6.7). The locked price is never rewritten; approval re-evaluates the commercial gate from the new allocation. 5.114.0 adds what a checker decides on and the history it leaves: the order's code and unchanged `total`, **the proposal in actual amounts** (`proposed_allocation`), the state it would reach, the names of the officers, and the `resulting_allocation` an approval wrote. */
         PayerCorrection: {
+            /** @description What became of the notice an approval wrote to the recipient whose own portion it moved (5.124.0, Run K): waiting, sent, delivered, held or failed. Empty for a correction not yet approved, for a rejection and where the recipient's portion did not change. It is read beside the correction and is no part of the `ETag`. */
+            notices: components["schemas"]["OrderTermsNotice"][];
             /** Format: uuid */
             id: string;
             /** Format: uuid */
@@ -9871,6 +11038,8 @@ export interface components {
             approved_by?: string | null;
             previous_allocation: components["schemas"]["PayerAllocation"];
             proposed: components["schemas"]["PayerAllocationInput"];
+            /** @description What the approval wrote to the order, in actual amounts; null until approved and for a rejection (5.114.0). */
+            resulting_allocation?: components["schemas"]["PayerAllocation"] | null;
             /** @description The commercial state the re-run gate gave the order; null until approved. */
             resulting_commercial_state?: string | null;
             note?: string;
@@ -9878,6 +11047,285 @@ export interface components {
             created_at?: string;
             /** Format: date-time */
             decided_at?: string | null;
+            /** @description The order the correction is for (5.114.0). */
+            order_code?: string;
+            total?: components["schemas"]["Money"];
+            proposed_allocation?: components["schemas"]["PayerAllocation"];
+            /**
+             * @description The commercial state the order reaches if the proposal is approved (zero is tested first).
+             * @enum {string}
+             */
+            proposed_commercial_state?: "NO_VENDOR_CHARGE" | "PAYMENT_REQUIRED";
+            order_commercial_state?: string | null;
+            requested_by_name?: string | null;
+            approved_by_name?: string | null;
+        };
+        PayerCorrectionPage: {
+            items: components["schemas"]["PayerCorrection"][];
+            next_page_token: string | null;
+        };
+        OrderTermsChangeRequest: {
+            /** @description The address the order is to go to. It replaces the address and the place the order holds; the server places it in a zone of the hub. */
+            location: {
+                address: string;
+                landmark?: string;
+            };
+            /** @description A substantive reason; blank is REASON_REQUIRED. */
+            note: string;
+        };
+        OrderTermsChangeDecision: {
+            /** @enum {string} */
+            decision: "APPROVE" | "REJECT";
+            /** @description The `reviewed_terms` of the read, required to `APPROVE` (VALIDATION_FAILED without it) and never needed to `REJECT`. The approval is of exactly these terms. */
+            reviewed_terms?: string;
+            note?: string;
+        };
+        /** @description A route, its price, the portions of the payers and the commercial state they give, in actual amounts. */
+        OrderTermsView: {
+            destination_zone_snapshot: components["schemas"]["DestinationZoneSnapshot"];
+            location: {
+                address: string;
+                landmark?: string;
+            };
+            price: components["schemas"]["Money"];
+            payer_allocation: components["schemas"]["PayerAllocation"];
+            /** @enum {string} */
+            commercial_state: "NO_VENDOR_CHARGE" | "PAYMENT_REQUIRED";
+        };
+        /** @description The maker-checker record of a change of where a confirmed order goes and of what it costs (S1.39g, 5.123.0; state-machines.md section 8, reprice). The frozen price, its components and its snapshots are never rewritten: an approved change is a linked debit or credit beside them, and the terms in force come from one calculation (`Order.terms_in_force`). */
+        OrderTermsChange: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            order_id: string;
+            order_code: string;
+            /**
+             * @description Classified by the server and held by the database. `ROUTE_ONLY` keeps the service area, the commercial mode and the price; `REPRICE` crosses a service area or changes the commercial mode (MSC-DEC-207).
+             * @enum {string}
+             */
+            kind: "ROUTE_ONLY" | "REPRICE";
+            /** @enum {string} */
+            state: "REQUESTED" | "APPROVED" | "REJECTED";
+            /** Format: uuid */
+            requested_by: string;
+            requested_by_name?: string | null;
+            /** Format: uuid */
+            approved_by?: string | null;
+            approved_by_name?: string | null;
+            previous: components["schemas"]["OrderTermsView"];
+            proposed: components["schemas"]["OrderTermsView"] & {
+                /** @description The debit (positive) or the credit (negative) against the price in force; zero for a route that keeps the price. */
+                price_delta: components["schemas"]["Money"];
+            };
+            /** @description The digest of what a checker decides on (the order's version, the kind, the address, the terms in force and the terms proposed, the arrangement in force), computed by the database. An approval names it. */
+            reviewed_terms: string;
+            /** @description Whether an approval writes a notice to an affected party (the price changes). A route that keeps the price raises no financial notice. */
+            notice_required: boolean;
+            /** @description What became of the notices an approval wrote (5.124.0): the sender's, and the recipient's when the recipient's own portion changed. Empty for a change not yet approved, for a route that keeps the price and for a change with nothing to say. It is read beside the change and is no part of the `ETag`. */
+            notices: components["schemas"]["OrderTermsNotice"][];
+            /** @description What an approval wrote to the order, in actual amounts; null until approved and for a rejection. */
+            resulting_allocation?: components["schemas"]["PayerAllocation"] | null;
+            resulting_commercial_state?: string | null;
+            /** @description The place of an approved change among the approved changes of its order (from 1) */
+            sequence?: number | null;
+            note: string;
+            decision_note?: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            decided_at?: string | null;
+        };
+        /** @description One approved change of where an order goes, with the debit or credit it added beside the locked price (5.124.0). */
+        OrderTermsAdjustment: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "ROUTE_ONLY" | "REPRICE";
+            /** @description The place of the change among the approved changes of its order (from 1). */
+            sequence: number;
+            price_delta: components["schemas"]["Money"];
+            /** Format: date-time */
+            decided_at: string;
+        };
+        /** @description What became of one notice of an approved change (5.124.0, Run K). */
+        OrderTermsNotice: {
+            /**
+             * @description Who the notice is for. `SENDER` is the registered vendor (its feed) or the walk-in sender (a text); `RECIPIENT` is the person the parcel is for.
+             * @enum {string}
+             */
+            audience: "SENDER" | "RECIPIENT";
+            /**
+             * @description Over what the notice goes; null while the notice has not yet been made into a message.
+             * @enum {string|null}
+             */
+            channel: "SMS" | "FEED" | null;
+            /**
+             * @description `WAITING` has not gone yet (queued, being sent or waiting for another attempt); `SENT` was accepted by the provider and waits for the network's word; `DELIVERED` reached the person (a feed entry is delivered when it is written); `HELD` was never sent, for the reason named (the words are not approved yet, no number, a limit, the controlled window); `FAILED` could not be sent or ran out of time.
+             * @enum {string}
+             */
+            outcome: "WAITING" | "SENT" | "DELIVERED" | "HELD" | "FAILED";
+            /**
+             * @description Why a `HELD` notice was not sent; null otherwise. No number, text or code is ever part of it.
+             * @enum {string|null}
+             */
+            held_reason: "KILL_SWITCH" | "NUMBER_LIMIT" | "DAY_LIMIT" | "WINDOW_LIMIT" | "DESTINATION_NOT_ALLOWED" | "DESTINATION_REFUSED" | "NO_DESTINATION" | "OVERTAKEN" | "WORDING_NOT_APPROVED" | null;
+        };
+        OrderTermsChangePage: {
+            items: components["schemas"]["OrderTermsChange"][];
+            next_page_token: string | null;
+        };
+        /** @description **The terms in force of a frozen order (5.123.0, S1.39g)**: where it goes, to what address and what it costs now. One calculation of the database gives them to every authorized read and to the commercial gate; the locked price, its components and the snapshots of the order stay as they were and are the history. */
+        TermsInForce: {
+            /** @description 5.124.0. Where the changes older than `adjustments` continue, for `listOrderTermsAdjustments`; null when `adjustments` holds them all. */
+            adjustments_next_page_token: string | null;
+            destination_zone_snapshot: components["schemas"]["DestinationZoneSnapshot"];
+            /** @description The address the order goes to now (the recipient's own until a change of where it goes was approved). Staff only, because a vendor reads an order without the recipient. */
+            location?: {
+                address: string;
+                landmark?: string;
+            };
+            price: components["schemas"]["Money"];
+            /** @description How many changes of the terms were approved. */
+            changes: number;
+            /** @description The approved debits and credits beside the locked price, in the order they were approved. **5.124.0: the last twenty-five at most** (an order moved again and again no longer makes an answer that grows with its history); `changes` counts them all, and the earlier ones are read a page at a time from `listOrderTermsAdjustments`, from `adjustments_next_page_token`. */
+            adjustments: {
+                /** Format: uuid */
+                id: string;
+                /** @enum {string} */
+                kind: "ROUTE_ONLY" | "REPRICE";
+                sequence: number;
+                price_delta: components["schemas"]["Money"];
+                /** Format: date-time */
+                decided_at: string;
+            }[];
+        };
+        /** @description The counts of the whole intake, never of a page (5.114.0). */
+        IntakeProgress: {
+            /** @description Null for an intake counted blind whose count is not committed (5.116.0): nothing is known to have been received, which is not zero. */
+            received: number | null;
+            awaiting_arrival: number;
+            /** @description The received parcels with no order. For an intake counted blind (5.119.0) it is the orders still to be made, the count less the orders made, and the view of this name opens no rows: there is no parcel to list. Null while a blind count is not committed. */
+            needs_order: number | null;
+            prepared: number;
+            itemized: number;
+            payment_required: number;
+            missing: number;
+            orders: number;
+            /** @description The parcels the officer is waiting on the vendor's details for: a live mark on a parcel that still needs its order, the rows the view of this name opens; zero for an intake counted blind (5.120.0, D-S7-12). */
+            waiting_for_vendor?: number;
+        };
+        /** @description The parcel worklist of an intake with the counts of the whole intake beside the page (5.114.0). No price, no portion of a price and no phone number: `hub.read` does not open the money. */
+        IntakeOrderList: {
+            /** Format: uuid */
+            intake_id: string;
+            intake_state: string;
+            /** @enum {string} */
+            receiving_mode: "PHOTO_CHECK_IN" | "BLIND_COUNT";
+            progress: components["schemas"]["IntakeProgress"];
+            items: {
+                /** @enum {string} */
+                work_state: "NEEDS_ORDER" | "AWAITING_ARRIVAL" | "PREPARED" | "ITEMIZED" | "MISSING";
+                /** @description The order of this parcel whose arrival was reversed, kept as history; the parcel may stand with another order now (5.115.0). */
+                reversed_order: {
+                    /** Format: uuid */
+                    id: string;
+                    code: string;
+                } | null;
+                parcel: {
+                    /** Format: uuid */
+                    id: string;
+                    ordinal: number;
+                    /** @enum {string} */
+                    origin: "DOOR_PHOTO" | "HUB_EXTRA";
+                    /** @enum {string} */
+                    state: "EXPECTED" | "ARRIVED" | "MISSING" | "VOID";
+                    /** Format: uuid */
+                    door_photo_evidence_id?: string | null;
+                    /** Format: uuid */
+                    hub_photo_evidence_id?: string | null;
+                    /** @description Since when the officer is waiting on the vendor's details for this parcel, and the officer's note; null when it is not waiting (5.120.0, D-S7-12). */
+                    waiting_for_vendor?: {
+                        /** Format: date-time */
+                        since: string;
+                        note: string | null;
+                    } | null;
+                } | null;
+                order: {
+                    /** Format: uuid */
+                    id: string;
+                    code: string;
+                    recipient_name?: string | null;
+                    service_area?: string | null;
+                    /** @enum {string} */
+                    size_class: "SMALL" | "MEDIUM" | "LARGE";
+                    commercial_state?: string | null;
+                    confirmed: boolean;
+                    payment_required: boolean;
+                } | null;
+            }[];
+            next_page_token: string | null;
+        };
+        /** @description What closing an intake would find (5.114.0): the facts the close judges, the received parcels that still have no order (named), and the statement that closing is not payment clearance and not a dispatch authorization. */
+        IntakeClosureAssessment: {
+            /** Format: uuid */
+            intake_id: string;
+            intake_state: string;
+            /** @enum {string} */
+            receiving_mode: "PHOTO_CHECK_IN" | "BLIND_COUNT";
+            /** @description Null for an intake counted blind whose count is not committed (5.116.0). */
+            received: number | null;
+            ordered: number;
+            unpriced: number;
+            payment_required: number;
+            missing: number;
+            outstanding_count: number | null;
+            /** @description The orders there are beyond the parcels the hub received (a blind count with more orders than its count; always 0 for a photo intake). **Never closed over, with the exception or without it** (5.117.0): the surplus is corrected first, and the close is `STATE_CONFLICT`, rule `orders_exceed_received`. */
+            excess_count: number;
+            /** @description The digest of what this assessment found, with the identity of every outstanding parcel (not only the first hundred): the approved exception is closed against it (`closeHubIntake`, `reviewed_assessment`). */
+            assessment_token: string;
+            outstanding_parcels: {
+                /** Format: uuid */
+                parcel_id: string;
+                ordinal: number;
+                /** @enum {string} */
+                origin: "DOOR_PHOTO" | "HUB_EXTRA";
+                /** Format: uuid */
+                door_photo_evidence_id?: string | null;
+                /** Format: uuid */
+                hub_photo_evidence_id?: string | null;
+            }[];
+            /** Format: date-time */
+            closed_at?: string | null;
+            parity_exception_note?: string | null;
+            can_close: boolean;
+            needs_exception: boolean;
+            blockers: ("intake_not_ready" | "orders_exceed_received" | "order_unpriced")[];
+            payment_still_required: boolean;
+        };
+        /** @description The intakes closed with the approved exception that still have received parcels without an order (5.116.0, OB-S1-151), newest close first, with what remained and the reason that was given. */
+        ClosedIntakeExceptionPage: {
+            items: {
+                /** Format: uuid */
+                intake_id: string;
+                intake_code: string;
+                /** @description The vendor, by name, as receiving names a vendor (5.120.0, Run G1 Part 1 item 4): the stop's dispatch snapshot, so that a vendor counted without photos is never told by its code alone. Optional in the schema so that an answer of an earlier version stays valid; the application always states it. */
+                vendor_name?: string;
+                /** Format: uuid */
+                pickup_request_id: string;
+                /** Format: uuid */
+                responsible_hub_id: string;
+                /** @enum {string} */
+                receiving_mode: "PHOTO_CHECK_IN" | "BLIND_COUNT";
+                /** Format: date-time */
+                closed_at: string;
+                /** Format: uuid */
+                closed_by: string;
+                exception_note: string | null;
+                received: number;
+                ordered: number;
+                outstanding_count: number;
+            }[];
+            next_page_token: string | null;
         };
         /** @description Amends a request before the price is frozen: its one origin (the origin zone is re-resolved once for the request and is no longer a pricing input) and its default payer arrangement, which applies to parcels not yet itemized. After itemization a payer change is a correction (requestPayerCorrection). Overrides never rewrite saved sender defaults (21.1). */
         PickupRequestAmend: {
@@ -10246,6 +11694,17 @@ export interface components {
             active_receiver_id?: string | null;
             /** Format: date-time */
             lock_acquired_at?: string | null;
+            /** @description The vendor, by name, as receiving names a vendor with photos (5.120.0, Run G1 Part 1 item 4): the stop's dispatch snapshot, for a sender with no organisation the sender's display name. Said by every read of an intake (`getHubIntake`, `listHubIntakes`), so that the order screens never call a vendor counted without photos by its code alone. **No part of the intake's `ETag`** (a vendor renamed makes no count stale), and absent from the answers of an act that are built from the stored row alone. Optional in the schema so that an answer of an earlier version stays valid. */
+            vendor_name?: string;
+            /** @description The orders that stand (5.119.0, D-S7-6): only the list of intakes carries it. */
+            orders_made?: number;
+            /** @description The received parcels with no order; null while a blind count is not committed (5.119.0). */
+            parcels_needing_order?: number | null;
+            /**
+             * @description Why a senior officer is needed (5.119.0, D-S7-7; narrowed to the one reason by 5.120.0, D-S7-11), when one is: an arrival that a senior took back sent the vendor to review.
+             * @enum {string}
+             */
+            senior_needed?: "ARRIVAL_TAKEN_BACK";
             /** @enum {string} */
             state: "AWAITING_COUNT" | "COUNTED" | "RECONCILIATION_REQUIRED" | "READY_FOR_ITEMIZATION" | "ITEMIZING" | "CLOSED";
             /** @enum {string} */
@@ -10517,6 +11976,15 @@ export interface components {
             dispute_state?: string | null;
             /** Format: uuid */
             parity_exception_id?: string | null;
+            /** @description The orders that stand (5.119.0, D-S7-6): only the list of intakes carries it. */
+            orders_made?: number;
+            /** @description The received parcels with no order; null while a blind count is not committed (5.119.0). */
+            parcels_needing_order?: number | null;
+            /**
+             * @description Why a senior officer is needed (5.119.0, D-S7-7; narrowed to the one reason by 5.120.0, D-S7-11), when one is: an arrival that a senior took back sent the vendor to review.
+             * @enum {string}
+             */
+            senior_needed?: "ARRIVAL_TAKEN_BACK";
         };
         /** @description One vendor's section of a run's receiving page: the intake it is, with its mode, its state, its counts and, for a photo vendor, its parcels with their photos. **For a blind-count vendor it carries no parcel and no number of the rider's before the count.** The full record of a photo vendor is `HubIntakeCheckIn`. */
         ReceivingVendor: {
@@ -10643,6 +12111,25 @@ export interface components {
             /** @description The parcel's desired state: true checks it in (or finds it); false takes the tap back or voids an extra. */
             arrived: boolean;
         };
+        /** @description The body of `setParcelWaitingForVendor` (5.120.0, D-S7-12). */
+        ParcelWaiting: {
+            /** @description The desired state: true marks the parcel as waiting for the vendor's details (or renews the note of a mark that stands); false takes the mark off. */
+            waiting: boolean;
+            /** @description What was asked of the vendor and how, one short line (no line break, no phone number); only with waiting true. A note of spaces is no note. */
+            note?: string;
+        };
+        /** @description The answer of `setParcelWaitingForVendor`: the mark as it now stands, whether or not the act changed it (5.120.0, D-S7-12). */
+        ParcelWaitingForVendor: {
+            /** Format: uuid */
+            parcel_id: string;
+            waiting: boolean;
+            /**
+             * Format: date-time
+             * @description When the mark was made (it keeps its moment when its note is renewed); null when the parcel is not waiting.
+             */
+            since: string | null;
+            note: string | null;
+        };
         /** @description The body of `finishCheckIn`. */
         CheckInFinish: {
             /** @description True: "All N here" (every parcel still expected arrives). False: finish as tapped (every parcel not tapped is missing). */
@@ -10699,6 +12186,13 @@ export interface components {
          *     settable price field — which would have dismantled the guard entirely.
          */
         OrderItemize: {
+            /** @description The `terms_token` of the `previewOrder` the officer read. **Required** (`VALIDATION_FAILED`, rule `required`); a token that is not the terms as they are now is `STATE_CONFLICT`, rule `terms_changed`. */
+            reviewed_terms: string;
+            /**
+             * Format: uuid
+             * @description The parcel the order is made for (D-D6, 5.110.0): required for an intake checked in against door photos (`VALIDATION_FAILED`, rule `parcel_required`, otherwise), never given for an intake counted blind (`parcel_not_allowed`). One order for a parcel, held by the database: a parcel of another intake is `unknown_parcel`, a second order for the same parcel is `STATE_CONFLICT` (`parcel_ordered`), and a missing or void parcel has none (`parcel_missing`, `parcel_void`).
+             */
+            parcel_id?: string;
             recipient: {
                 name: string;
                 /** @description E.164, normalised. As-entered form retained server-side. */
@@ -10764,6 +12258,332 @@ export interface components {
             carrier_waybill_evidence_id?: string;
         };
         /**
+         * @description **No price and no destination zone.** Both are server-derived (§35.6.6, §42.3). A client
+         *     that could send either could set its own price.
+         *
+         *     `carrier_cost` is the one monetary value a client may submit, and it is deliberately not
+         *     an exception to that rule. A price is a decision; a carrier cost is an observation with a
+         *     waybill behind it. The client cannot influence the margin, the size surcharge or the total
+         *     — the server applies the hub's configured margin to whatever cost is submitted, and the
+         *     submitted figure is audited against the evidence.
+         *
+         *     Had outside-Accra been quoted freely, as first proposed, this schema would have needed a
+         *     settable price field — which would have dismantled the guard entirely.
+         */
+        OrderItemizePreview: {
+            /**
+             * Format: uuid
+             * @description The parcel the order is made for (D-D6, 5.110.0): required for an intake checked in against door photos (`VALIDATION_FAILED`, rule `parcel_required`, otherwise), never given for an intake counted blind (`parcel_not_allowed`). One order for a parcel, held by the database: a parcel of another intake is `unknown_parcel`, a second order for the same parcel is `STATE_CONFLICT` (`parcel_ordered`), and a missing or void parcel has none (`parcel_missing`, `parcel_void`).
+             */
+            parcel_id?: string;
+            recipient: {
+                name: string;
+                /** @description E.164, normalised. As-entered form retained server-side. */
+                phone: string;
+                location: components["schemas"]["Location"];
+            };
+            /**
+             * @description Optional in the schema so that an omitted class reaches the rule and is refused with
+             *     `SIZE_CLASS_REQUIRED` (AC-SLICE-001-58) instead of a bare schema rejection; pricing
+             *     needs it. Selected by the receiving officer, not derived. MSC-DEC-209 establishes no weight or
+             *     dimension thresholds, so no server rule can compute this. Surcharges apply only in
+             *     MELARC_COVERED_THIRD_PARTY_DELIVERY; SMALL is always GH0.
+             * @enum {string}
+             */
+            size_class?: "SMALL" | "MEDIUM" | "LARGE";
+            /**
+             * @description The third-party carrier's ACTUAL charge, transcribed from their waybill. Required
+             *     exactly when commercial_mode is MELARC_COVERED_THIRD_PARTY_DELIVERY; rejected otherwise.
+             *     This is an OBSERVED COST, not a price. The server still computes the price by applying
+             *     the hub's configured margin. See the schema description below.
+             */
+            carrier_cost?: components["schemas"]["Money"];
+            /** @default false */
+            is_high_value?: boolean;
+            /** @enum {string} */
+            lane?: "DOORSTEP" | "THIRD_PARTY_HANDOFF";
+            /**
+             * @description Required exactly when lane is THIRD_PARTY_HANDOFF.
+             * @enum {string}
+             */
+            commercial_mode?: "STATION_DROP" | "MELARC_COVERED_THIRD_PARTY_DELIVERY";
+            /** @description Parcel-level override of the request's default intent (§5.2). Resolved into actual vendor and recipient portions by the server. */
+            payer_override?: components["schemas"]["PayerAllocationInput"];
+            /** @description Declared value of this parcel in pesewas (23.2). Auto-flags high value at the first tier of MELARC_HIGH_VALUE_TIERS; above `value_declaration_threshold` it must have been declared at booking (VALUE_DECLARATION_REQUIRED). */
+            declared_value_minor?: number;
+            /** @default false */
+            is_serialized_goods?: boolean;
+            /** @description Mandatory when is_serialized_goods is true (VALIDATION_FAILED otherwise, 23.2, 23.4). */
+            serial_imei?: string;
+            /**
+             * Format: date
+             * @description A sender or recipient requested date; it applies over the derived date (MSC-DEC-213).
+             */
+            requested_delivery_date?: string;
+            /**
+             * @description Version 1 has one level and no express service (23.7).
+             * @default STANDARD
+             * @enum {string}
+             */
+            service_level?: "STANDARD";
+            /** @description An explicit authorized selection, sent only when the server's resolution is silent or ambiguous (23.3). The order then records destination_zone_resolution EXPLICITLY_AUTHORIZED. The client never sends a zone otherwise. */
+            destination_zone_authorization?: {
+                /** Format: uuid */
+                zone_id: string;
+                note: string;
+            };
+            /** @description The verified itemization-time evidence a high-value parcel requires (23.4); absent on one that is flagged high value is REASON_REQUIRED. Each id must name a STORED record. */
+            evidence_ids?: string[];
+            /**
+             * Format: uuid
+             * @description The waybill photograph behind carrier_cost; required with it (CARRIER_COST_REQUIRED).
+             */
+            carrier_waybill_evidence_id?: string;
+        };
+        /** @description A patch of what was transcribed on an order that is not yet confirmed (5.115.0), and the reason. A member that is not named is kept; `null` clears one that may be empty. **No price, no zone, no date derived by the server and no parcel**: the price, the destination zone and the promise are recalculated from the corrected facts, and the parcel an order is made for never changes. */
+        OrderAmend: {
+            /** @description A substantive reason; blank is REASON_REQUIRED. */
+            note: string;
+            /** @description The `terms_token` of the `previewOrderAmendment` the officer read. **Required** (`VALIDATION_FAILED`, rule `required`). */
+            reviewed_terms: string;
+            recipient?: {
+                name: string;
+                /** @description E.164, normalised. As-entered form retained server-side. */
+                phone: string;
+                location: components["schemas"]["Location"];
+            };
+            /** @enum {string} */
+            size_class?: "SMALL" | "MEDIUM" | "LARGE";
+            carrier_cost?: components["schemas"]["Money"] | null;
+            /** Format: uuid */
+            carrier_waybill_evidence_id?: string | null;
+            is_high_value?: boolean;
+            /** @enum {string} */
+            lane?: "DOORSTEP" | "THIRD_PARTY_HANDOFF";
+            /** @enum {string|null} */
+            commercial_mode?: "STATION_DROP" | "MELARC_COVERED_THIRD_PARTY_DELIVERY" | null;
+            /** @description This order's own payer arrangement; `null` returns it to the request's. */
+            payer_override?: components["schemas"]["PayerAllocationInput"] | null;
+            declared_value_minor?: number | null;
+            is_serialized_goods?: boolean;
+            serial_imei?: string | null;
+            /** Format: date */
+            requested_delivery_date?: string | null;
+            destination_zone_authorization?: {
+                /** Format: uuid */
+                zone_id: string;
+                note: string;
+            } | null;
+            evidence_ids?: string[];
+        };
+        /** @description What an amendment changes on an order that is not yet confirmed (5.117.0): the body of `previewOrderAmendment`, without the reason and the token that are the save's (`OrderAmend`). A member that is not named is kept; `null` clears one that may be empty. **No price, no zone, no date derived by the server and no parcel**: the price, the destination zone and the promise are recalculated from the corrected facts, and the parcel an order is made for never changes. */
+        OrderAmendPreview: {
+            recipient?: {
+                name: string;
+                /** @description E.164, normalised. As-entered form retained server-side. */
+                phone: string;
+                location: components["schemas"]["Location"];
+            };
+            /** @enum {string} */
+            size_class?: "SMALL" | "MEDIUM" | "LARGE";
+            carrier_cost?: components["schemas"]["Money"] | null;
+            /** Format: uuid */
+            carrier_waybill_evidence_id?: string | null;
+            is_high_value?: boolean;
+            /** @enum {string} */
+            lane?: "DOORSTEP" | "THIRD_PARTY_HANDOFF";
+            /** @enum {string|null} */
+            commercial_mode?: "STATION_DROP" | "MELARC_COVERED_THIRD_PARTY_DELIVERY" | null;
+            /** @description This order's own payer arrangement; `null` returns it to the request's. */
+            payer_override?: components["schemas"]["PayerAllocationInput"] | null;
+            declared_value_minor?: number | null;
+            is_serialized_goods?: boolean;
+            serial_imei?: string | null;
+            /** Format: date */
+            requested_delivery_date?: string | null;
+            destination_zone_authorization?: {
+                /** Format: uuid */
+                zone_id: string;
+                note: string;
+            } | null;
+            evidence_ids?: string[];
+        };
+        OrderArrivalReversalRequest: {
+            /** @description A substantive reason; blank is REASON_REQUIRED. */
+            note: string;
+        };
+        /** @description What a reversal of an arrival did (5.115.0): the order is `REVERSED` and keeps its locked price and portions, the parcel is missing or taken back, the count is what the parcels now say, and the intake is back in reconciliation. */
+        OrderArrivalReversal: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            order_id: string;
+            /** Format: uuid */
+            intake_id: string;
+            /** Format: uuid */
+            parcel_id: string;
+            previous_commercial_state: string;
+            /** @enum {string} */
+            commercial_state: "REVERSED";
+            /** @enum {string} */
+            parcel_state: "MISSING" | "VOID";
+            previous_intake_state: string;
+            intake_state: string;
+            received_before: number;
+            received_after: number;
+            note: string;
+            /** Format: date-time */
+            reversed_at: string;
+        };
+        /** @description What confirming an order would give, calculated by the server and written nowhere (5.115.0): the price with its components, the surcharge of a high-value parcel, how the destination resolves, the promise, who pays each amount, and when the order would be confirmed. */
+        OrderPreview: {
+            /** Format: uuid */
+            intake_id: string;
+            /** Format: uuid */
+            parcel_id: string | null;
+            /**
+             * Format: uuid
+             * @description The order the preview is of an amendment of; null for an order that is not made yet.
+             */
+            order_id: string | null;
+            /** @description The version of that order the preview was made on. */
+            order_version: number | null;
+            /**
+             * @description What this is, beside an early quote and a frozen price: the terms as they are calculated now.
+             * @enum {string}
+             */
+            status: "CURRENT_PREVIEW";
+            validation: {
+                /**
+                 * @description VERIFIED means every piece of evidence cited is stored, belongs to the intake and is of the purpose of an itemization (a piece that is not is EVIDENCE_NOT_STORED).
+                 * @enum {string}
+                 */
+                evidence: "NONE_CITED" | "VERIFIED";
+            };
+            /** @description The records the order cites, **by identity** (5.117.0): the evidence of a high-value parcel (sorted) and the photograph of the carrier's waybill. The `terms_token` is of them, so that an officer who is shown another record, though each is as valid as the one before it, confirms again and can tell which attachment changed. */
+            cited_evidence: {
+                high_value: string[];
+                /** Format: uuid */
+                carrier_waybill: string | null;
+            };
+            /**
+             * @description When the order becomes final. A new order for a parcel that has arrived (or for a blind count) is `ON_CONFIRMATION`; one for a parcel not yet checked in, and **every amendment** (an amendment confirms nothing and leaves the quote an early quote), is `WHEN_ARRIVAL_IS_COMMITTED`: the act that commits the arrival confirms it (5.117.0).
+             * @enum {string}
+             */
+            will_confirm: "ON_CONFIRMATION" | "WHEN_ARRIVAL_IS_COMMITTED";
+            /** @enum {string} */
+            quote_policy: "PROTECTED_UNTIL_AMENDED";
+            price: {
+                total: components["schemas"]["Money"];
+                components: {
+                    kind: string;
+                    amount: components["schemas"]["Money"];
+                }[];
+            };
+            is_high_value: boolean;
+            high_value_surcharge: components["schemas"]["Money"] | null;
+            destination_zone_snapshot: components["schemas"]["DestinationZoneSnapshot"];
+            /** @enum {string} */
+            destination_zone_resolution: "SERVER_RESOLVED" | "EXPLICITLY_AUTHORIZED";
+            delivery: {
+                /** Format: date */
+                default_date: string;
+                /** Format: date */
+                requested_date: string | null;
+                /** Format: date */
+                committed_date: string;
+                window_start: string | null;
+                window_end: string | null;
+            };
+            payer: {
+                /** @enum {string} */
+                source: "ORDER" | "REQUEST";
+                payer_intent: string;
+                sender: components["schemas"]["Money"];
+                recipient: components["schemas"]["Money"];
+                /** @enum {string} */
+                commercial_state_after_confirmation: "NO_VENDOR_CHARGE" | "PAYMENT_REQUIRED";
+            };
+            /** @description Of the preview of an amendment, the early quote the order holds now, so that the difference is shown and not rebuilt; not part of the terms the token is of. */
+            current: {
+                total: components["schemas"]["Money"];
+                is_high_value: boolean;
+                /** Format: date */
+                derived_delivery_date: string | null;
+                destination_zone_resolution: string;
+                /** @description The evidence the order cites now, to be read beside the evidence of the amendment. */
+                cited_evidence: {
+                    high_value: string[];
+                    /** Format: uuid */
+                    carrier_waybill: string | null;
+                };
+            } | null;
+            /** @description The digest of the terms above (all but `current`), which the save is given back as `reviewed_terms`. */
+            terms_token: string;
+        };
+        /** @description The body of `correctOrderRecipient` (5.119.0): the recipient's name, phone and address as they are now to be, any of the three. */
+        OrderRecipientCorrection: {
+            /** @description A substantive reason; blank is REASON_REQUIRED. */
+            note: string;
+            recipient: {
+                name?: string;
+                phone?: string;
+                /** @description The text of the address and its landmark, and nothing else: a map link or coordinates are a place that no text moves, and a correction that carried one would skip the judgement of the zone. */
+                location?: {
+                    address: string;
+                    landmark?: string;
+                };
+            };
+        };
+        /** @description The active zones of the hub an intake belongs to (5.119.0, D-S7-5), by name. */
+        DestinationZoneList: {
+            items: {
+                /** Format: uuid */
+                zone_id: string;
+                name: string;
+            }[];
+        };
+        /**
+         * @description What an order keeps of its destination's zone (5.119.0, Run F: the schema was a free object, and the screens
+         *     relied on members it did not declare). `scope` is `SERVICE_AREA` for a destination the server placed in a
+         *     zone of the hub, or that an officer chose for an address it could not place (`destination_zone_resolution`
+         *     says which), and `OUTSIDE_SERVICE_AREA` for a parcel that goes by a third party, which carries `scope`
+         *     alone. A zone carries its identifier, its `zone_code` and `zone_name` as they were when the price was
+         *     calculated, and its `service_area`, **a code** (`ACCRA_TEMA`, `AMASAMAN_ENVIRONS`, `KASOA_CORRIDOR`): the
+         *     words an officer reads for it are the screens'. `alias` is the address text that placed the parcel, when the
+         *     server placed it, **as it was when the order was confirmed (5.120.0): it does not follow a correction** (a correction of the recipient's
+         *     address restates the text the order is delivered to and leaves this snapshot, the zone and the price as they were), and `authorization_note`
+         *     the reason the officer gave, when the officer chose the zone.
+         */
+        DestinationZoneSnapshot: {
+            /** @enum {string} */
+            scope: "SERVICE_AREA" | "OUTSIDE_SERVICE_AREA";
+            /** Format: uuid */
+            zone_id?: string;
+            zone_code?: string;
+            zone_name?: string;
+            /** @enum {string} */
+            service_area?: "ACCRA_TEMA" | "AMASAMAN_ENVIRONS" | "KASOA_CORRIDOR";
+            alias?: string;
+            authorization_note?: string;
+        };
+        /** @description One record of an order history (5.122.0 names it; the members are those of 5.115.0 and 5.119.0): who, when, why and what changed, by name and never by value. */
+        OrderAmendment: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            amended_by: string;
+            /** Format: date-time */
+            amended_at: string;
+            note: string;
+            changed: string[];
+            /**
+             * @description What the record is of (5.119.0, D-S7-1): an amendment before the price froze, or the correction of the recipient of a confirmed order (`correctOrderRecipient`).
+             * @enum {string}
+             */
+            kind: "AMENDMENT" | "RECIPIENT_CORRECTION";
+        };
+        /**
          * @description Two orthogonal state fields, not one (domain-model §5.9). An order may be commercially
          *     `PREPAID` while physically `AT_HUB_AFTER_FAILURE`; its commercial standing does not move
          *     as it travels.
@@ -10777,21 +12597,40 @@ export interface components {
             /** Format: uuid */
             responsible_hub_id?: string;
             /**
-             * @description NO_VENDOR_CHARGE means the resolved vendor portion was zero, so the
+             * Format: uuid
+             * @description The parcel the order is made for (D-D6, 5.110.0); null only for an intake counted blind, which has none. One order for a parcel and one parcel for an order, by the database. The order's photo is its parcel's photo, and the evidence stays the stop's (or the intake's, for an extra).
+             */
+            intake_parcel_id?: string | null;
+            /**
+             * @description The state of the parcel the order is made for (5.110.0). **`EXPECTED` is an order that waits for its parcel** ("awaiting arrival"): calculated and not frozen. `MISSING` is an order shown as missing, never priced, frozen or dispatched. **5.124.0 (Run K, OB-S1-176): a vendor is told `MISSING` only once the missing parcels of the intake were written off by a senior officer's decision; while the hub has marked the parcel missing and nothing is decided, the vendor is told `UNDER_REVIEW`** (the parcel is being looked into: nothing is said of a charge either way, and the vendor is not told it did not arrive). The staff are told the real state (`MISSING`) and never `UNDER_REVIEW`.
+             * @enum {string|null}
+             */
+            intake_parcel_state?: "EXPECTED" | "ARRIVED" | "MISSING" | "VOID" | "UNDER_REVIEW" | null;
+            /**
+             * Format: uuid
+             * @description **5.120.0 (Run G1, D-S7-14, AC-SLICE-001-90). Staff only.** The picture of the parcel the order is made for: the rider's door photo of a door parcel, the officer's photo of an extra (the identifier of an evidence record), so that the order's page and the change page show the parcel beside the order and open it whole, through `createEvidenceRetrievalAuthorization` as the form does. Null for an order of a vendor counted without photos (it has no parcel). **A vendor's view of its own order never carries it** (the vendor's view is an allowlist). Optional in the schema so that an answer of an earlier version stays valid; the application always states it.
+             */
+            intake_parcel_photo_evidence_id?: string | null;
+            /**
+             * @description **Null until the freeze (5.110.0): an order that waits for its parcel is not in the commercial machine
+             *     yet.** The freeze enters it at `PRICED` and the commercial gate moves it on in the same change
+             *     (5.111.0): `NO_VENDOR_CHARGE` when the resolved vendor portion is zero, `PAYMENT_REQUIRED` when it is
+             *     above zero (no allowance is built, so `CREDIT_RESERVED` is not reached in this slice). An order read
+             *     after the freeze is therefore never `PRICED`.
+             *
+             *     NO_VENDOR_CHARGE means the resolved vendor portion was zero, so the
              *     commercial gate had nothing to test. It is **not** a payment and **not** a
              *     reservation: counting it as revenue, as prepayment, or as consumed exposure is
              *     wrong in three different reports.
-             * @enum {string}
+             * @enum {string|null}
              */
-            commercial_state: "PRICED" | "PAYMENT_REQUIRED" | "CREDIT_RESERVED" | "NO_VENDOR_CHARGE" | "PREPAID" | "CLOSED" | "REVERSED";
+            commercial_state: "PRICED" | "PAYMENT_REQUIRED" | "CREDIT_RESERVED" | "NO_VENDOR_CHARGE" | "PREPAID" | "CLOSED" | "REVERSED" | null;
             /** @enum {string} */
             fulfilment_state: "AWAITING_RECIPIENT_CONFIRMATION" | "READY_FOR_DISPATCH" | "ASSIGNED" | "OUT_FOR_DELIVERY" | "DELIVERED" | "ATTEMPT_FAILED" | "AT_HUB_AFTER_FAILURE" | "READY_FOR_REATTEMPT" | "HANDED_TO_CARRIER" | "RETURN_TO_VENDOR_IN_PROGRESS" | "RETURNED_TO_VENDOR";
             origin_zone_snapshot?: {
                 [key: string]: unknown;
             };
-            destination_zone_snapshot?: {
-                [key: string]: unknown;
-            };
+            destination_zone_snapshot?: components["schemas"]["DestinationZoneSnapshot"];
             /** @enum {string} */
             size_class: "SMALL" | "MEDIUM" | "LARGE";
             /**
@@ -10804,11 +12643,20 @@ export interface components {
             /** Format: date */
             derived_delivery_date?: string | null;
             is_high_value?: boolean;
+            /** @description Staff only (5.116.0). The flag the officer gave, kept apart from what the declared value says; is_high_value is the two together. Null for an order made before the flag was kept apart: it is not known. */
+            is_high_value_manual?: boolean | null;
+            /**
+             * @description What the price is (5.116.0): an early quote (calculated, kept as calculated until the order is amended or confirmed) or the frozen price.
+             * @enum {string}
+             */
+            price_status?: "EARLY_QUOTE" | "FROZEN";
             lane: string;
             commercial_mode?: string | null;
-            locked_price?: components["schemas"]["Money"];
+            /** @description Null until the freeze (5.110.0). An order that waits for its parcel is calculated and not locked. */
+            locked_price?: components["schemas"]["Money"] | null;
             /**
-             * @description Each component carries HUB, setting key, effective version and value. Components:
+             * @description **The price as calculated when the order was made, with its total (5.110.0); the lock is the freeze, which
+             *     makes no new calculation.** Each component carries HUB, setting key, effective version and value. Components:
              *     service-area base fee OR corridor off-day fee OR station-drop fee; size-class
              *     surcharge and carrier cost plus applied margin (third-party mode only).
              *
@@ -10839,7 +12687,34 @@ export interface components {
             destination_zone_resolution?: "SERVER_RESOLVED" | "EXPLICITLY_AUTHORIZED";
             /** @description Ops-moved date with actor, reason and timestamp; null at itemization (the derived date stands). */
             delivery_date_override?: Record<string, never> | null;
+            /** @description Staff only (5.115.0). This order's own payer arrangement, or null when the request's stands; what an amendment restates. Absent for a vendor session. */
+            payer_override?: components["schemas"]["PayerAllocationInput"] | null;
+            /** @description Staff only (5.115.0). The itemization evidence the order cites. */
+            high_value_evidence_ids?: string[];
+            /**
+             * Format: uuid
+             * @description Staff only (5.115.0). The waybill photograph behind the carrier cost.
+             */
+            carrier_waybill_evidence_id?: string | null;
+            /** @description Staff only (5.115.0), on `getOrder`. How the order was corrected: who, when, why and what changed, by name and never by value (values hold a person's details). **`changed` names the members of the order** for an amendment before the price froze (`recipient`, `size_class`, ...) **and the parts of the recipient** for the correction of a confirmed order's recipient (`kind` `RECIPIENT_CORRECTION`, 5.121.0: `recipient.address`, `recipient.name` and `recipient.phone`, each when it was corrected, sorted: the names of the enhanced event `order.amendment.recorded`), so that a screen says that it was the name, the phone or the address that was corrected and not that "the recipient" changed. */
+            amendments?: components["schemas"]["OrderAmendment"][];
+            /** @description Staff only (5.122.0), on `getOrder`. The position after the last record of `amendments`, for `listOrderAmendments`; null when `amendments` holds every record. */
+            amendments_next_page_token?: string | null;
+            /** @description Staff only (5.122.0), on `getOrder`. How many records the history has in all. */
+            amendments_total?: number;
+            /** @description Staff only (5.115.0), on `getOrder`. Present when the order's arrival was reversed (`commercial_state` `REVERSED`): who, when and why. The locked price and portions are kept. */
+            reversal?: {
+                /** Format: uuid */
+                id: string;
+                /** Format: uuid */
+                reversed_by: string;
+                /** Format: date-time */
+                reversed_at: string;
+                note: string;
+            } | null;
             payer_allocation?: components["schemas"]["PayerAllocation"];
+            /** @description 5.123.0 (S1.39g). Where the order goes, to what address and what it costs now: the one calculation that every authorized read and the commercial gate use. Present from the freeze, for a reader whose own `pricing.read` reaches the hub. `locked_price`, `price_components_snapshot`, `destination_zone_snapshot` and `recipient` are the frozen history and are never rewritten. */
+            terms_in_force?: components["schemas"]["TermsInForce"];
         };
         /**
          * @description No rider and no sequence at creation. Both are separate, separately permissioned steps
@@ -11583,7 +13458,8 @@ export interface components {
         };
         /**
          * @description Entity at domain-model.md 6.8 (`VendorAccount` and `VendorCredential`). **Authentication
-         *     status only.** The recovery channel is shown as *whether* one exists and never as an address,
+         *     status, and the application's beside it** (`operational_status`, 5.125.0: the two standings are
+         *     two fields, never one). The recovery channel is shown as *whether* one exists and never as an address,
          *     so a reader learns that a grant can be delivered without learning where.
          */
         VendorAccountSummary: {
@@ -11601,6 +13477,14 @@ export interface components {
             responsible_hub_id: string;
             /** @enum {string} */
             status: "ACTIVE" | "SUSPENDED";
+            /**
+             * @description **5.125.0.** The standing of the account's **organisation**: its application, apart from this
+             *     account's own `status`, which is the sign-in's. An account is `ACTIVE` while its organisation
+             *     still waits for approval, so a screen that read `status` as the vendor's standing would mislead.
+             *     **What a booking reads is this**, and only an `ACTIVE` organisation can be chosen.
+             * @enum {string}
+             */
+            readonly operational_status: "CREATED_BY_OPS" | "PENDING_SENIOR_OPS_REVIEW" | "ACTIVE" | "REJECTED" | "SUSPENDED" | "TERMINATED";
             /** @description Whether the vendor has set a shared secret. The secret is never represented. */
             credential_established: boolean;
             active_device_count: number;
@@ -12483,6 +14367,38 @@ export interface components {
             readonly reason_snapshot?: Record<string, never> | null;
         };
         /**
+         * @description **What the hub that answers for a held item reads of it** (D-08-11, 30 November 2026): the item, the vendor's name, where it is, its state, the hub, the grounds category and for how long, and the decision
+         *     about it. **Never the suspension's reason text and never who suspended**: the database gives the application's login no `SELECT` on those two columns of the hold. `VendorSuspensionHold` is the full
+         *     record of domain-model.md 6.17, kept by the all-hub readers of vendors and read by no operation of this contract.
+         */
+        HeldItem: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            vendor_organization_id: string;
+            /** @description The vendor's name as it was when the item was held. */
+            vendor_name: string;
+            /** Format: uuid */
+            order_id: string;
+            /** @description The order's operational code as it was when the item was held. */
+            order_code: string;
+            /** Format: uuid */
+            responsible_hub_id: string;
+            /** @description Where the item actually is, as the order's own state says: "With a rider" for an order assigned or out for delivery, and null where the responsible hub holds it. Never a place that was not recorded. */
+            custody_location?: string | null;
+            /** @enum {string} */
+            state: "HELD" | "RESUMED" | "AUTHORIZED_EXCEPTION_DISPOSITION";
+            /** @enum {string} */
+            grounds: "NON_PAYMENT_OVERDUE" | "SUSPECTED_FRAUD_OR_ABUSE" | "SAFETY_OR_LEGAL_VIOLATION" | "REPEATED_SERVICE_QUALITY_FAILURE";
+            /** Format: date-time */
+            held_since: string;
+            /** Format: date-time */
+            decided_at?: string | null;
+            decision_reason?: string | null;
+            /** @description The version of this item, the value to send as `If-Match` to decide or escalate it. It moves when the item's state or decision moves, and for nothing else. */
+            version: string;
+        };
+        /**
          * @description **A vendor-level security/risk hold** (domain-model.md, machine at state-machines.md 21 -
          *     SIGNED, MSC-DEC-414). **Never readable by the vendor it concerns** (data-scope-registry.md
          *     4.3). An OPEN hold stops new business and keeps work in flight.
@@ -13091,8 +15007,11 @@ export interface components {
             owner_type: "PICKUP_STOP" | "PICKUP_INTAKE" | "ORDER" | "DELIVERY_STOP" | "THIRD_PARTY_HANDOFF" | "MOTORCYCLE" | "FUEL_RECORD" | "VENDOR_ORGANIZATION" | "APPROVED_AGENT";
             /** Format: uuid */
             owner_id: string;
-            /** @enum {string} */
-            purpose: "COLLECTION_PROOF" | "PARCEL_PHOTO" | "CONDITION" | "OSD" | "HANDOFF_RECEIPT" | "DELIVERY_PROOF" | "RETURN_PROOF" | "MAINTENANCE" | "FUEL" | "COMPLIANCE_DOCUMENT";
+            /**
+             * @description `ITEMIZATION` (5.110.0, S1.36) is the evidence an officer attaches when itemizing a parcel: the verification a high-value parcel needs and the photograph of a carrier's waybill. It is evidence of the intake (`owner_type` `PICKUP_INTAKE`), declared under `hub.intake.itemize`, because the order does not exist yet when its evidence is declared.
+             * @enum {string}
+             */
+            purpose: "COLLECTION_PROOF" | "PARCEL_PHOTO" | "CONDITION" | "OSD" | "ITEMIZATION" | "HANDOFF_RECEIPT" | "DELIVERY_PROOF" | "RETURN_PROOF" | "MAINTENANCE" | "FUEL" | "COMPLIANCE_DOCUMENT";
             /**
              * Format: date-time
              * @description **Field capture time, not upload time** (3.6). The rider app works under unreliable
@@ -14457,6 +16376,8 @@ export interface components {
         CacheControlNoStore: "no-store";
         /** @description Opaque record version. Send back as `If-Match` on the next mutation. */
         ETag: string;
+        /** @description The vendor's version after the order this answer made. Send it as `If-Match` on the vendor's next order. A retry under the same key answers the vendor's version as it is then. */
+        IntakeETag: string;
         /** @description Whole seconds the client should wait before it tries again (`TrustDataUnavailable`, and `RateLimited`, which is the answer to a caller who has a session and says from 1 to 60). */
         RetryAfter: number;
     };
@@ -14468,8 +16389,8 @@ export interface operations {
         parameters: {
             query?: {
                 state?: "QUEUED" | "LEASED" | "RETRYABLE" | "SENT" | "DELIVERED" | "FAILED" | "SUPPRESSED" | "EXPIRED";
-                audience?: "AD_HOC_SENDER" | "VENDOR_NUMBER" | "RIDER" | "RECIPIENT" | "VENDOR_FEED" | "OPS_FEED";
-                channel?: "SMS" | "FEED";
+                audience?: "AD_HOC_SENDER" | "VENDOR_NUMBER" | "VENDOR_CONTACT" | "RIDER" | "RECIPIENT" | "VENDOR_FEED" | "OPS_FEED";
+                channel?: "SMS" | "EMAIL" | "FEED";
                 /** @description Only the messages raised about this record (the pickup request they announce). Authorization-checked like every filter: an id outside the caller's hubs matches nothing. */
                 subject_id?: string;
                 /** @description Only the messages of this hub: the hub the record answered to when the act was done, which a message keeps (task C3, Product Owner, 6 November 2026). It is a filter that can narrow what the caller may see and never widens it: authorization-checked, never trusted, and a hub outside the caller's grant, or that names no hub, matches nothing (an empty page, never `HUB_SCOPE_VIOLATION`). Combined with the other filters as "and". */
@@ -15137,6 +17058,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            422: components["responses"]["RuleViolation"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -15980,6 +17902,24 @@ export interface operations {
             query?: {
                 /** @description Narrow to one intake state. AWAITING_COUNT is the awaiting-receive queue. */
                 state?: "AWAITING_COUNT" | "COUNTED" | "RECONCILIATION_REQUIRED" | "READY_FOR_ITEMIZATION" | "ITEMIZING" | "CLOSED";
+                /**
+                 * @description **5.119.0 (Run F, D-S7-7), narrowed by 5.120.0 (Run G1, D-S7-11).** `needs_senior` narrows to the vendors that wait
+                 *     for a senior officer, and a senior officer is for the decisions that affect the business or money: a vendor sent back
+                 *     to review by an arrival that was taken back (`ARRIVAL_TAKEN_BACK`). **A vendor whose parcels still need an order is
+                 *     never listed**, however many it has left: a parcel an officer cannot order yet (a label that cannot be read, a missing
+                 *     phone, an address that makes no sense) is the officer's, who calls or messages the vendor and makes the order. The close of a vendor with
+                 *     parcels left stays a senior's act on its close page (`closeHubIntake`, the exception). Each item says why in
+                 *     `senior_needed`. A value that is not a view is `VALIDATION_FAILED`.
+                 */
+                view?: "needs_senior";
+                /**
+                 * @description **5.122.0 (Run H, the external review of Stage 7, item 4).** Narrows to the vendors checked in against their photos
+                 *     (`PHOTO_CHECK_IN`) or counted without them (`BLIND_COUNT`). **It is applied with `state` and `view` before the order, the
+                 *     page size and the position**, so that the first page of `state=AWAITING_COUNT&receiving_mode=PHOTO_CHECK_IN` holds
+                 *     the vendors whose check-in is open however many vendors waiting for a blind count come before them in the order of
+                 *     the list; a screen never filters a page it has read. A value that is not a mode is `VALIDATION_FAILED`.
+                 */
+                receiving_mode?: "PHOTO_CHECK_IN" | "BLIND_COUNT";
                 page_size?: components["parameters"]["PageSize"];
                 page_token?: components["parameters"]["PageToken"];
             };
@@ -16460,6 +18400,45 @@ export interface operations {
             429: components["responses"]["RateLimited"];
         };
     };
+    setParcelWaitingForVendor: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description ETag from the last read. A mismatch returns 409 `STATE_CONFLICT`. Version-based rather
+                 *     than state-based, so a concurrent change that does not alter state is still caught.
+                 */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                /** @description The parcel of an intake (`IntakeParcel.id`). UUID v7. */
+                parcel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ParcelWaiting"];
+            };
+        };
+        responses: {
+            /** @description The mark as it now stands, whether or not the act changed it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParcelWaitingForVendor"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
     getIntakeSummary: {
         parameters: {
             query?: never;
@@ -16481,6 +18460,124 @@ export interface operations {
                     "application/json": components["schemas"]["IntakeSummary"];
                 };
             };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    listClosedIntakeExceptions: {
+        parameters: {
+            query?: {
+                page_size?: components["parameters"]["PageSize"];
+                page_token?: components["parameters"]["PageToken"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The queue */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClosedIntakeExceptionPage"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    listDestinationZones: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The zones of the intake's hub */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DestinationZoneList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    getIntakeClosure: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The assessment */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntakeClosureAssessment"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    listIntakeOrders: {
+        parameters: {
+            query?: {
+                view?: "all" | "needs_order" | "awaiting_arrival" | "prepared" | "itemized" | "payment_required" | "missing" | "waiting_for_vendor";
+                page_size?: components["parameters"]["PageSize"];
+                page_token?: components["parameters"]["PageToken"];
+                parcel_id?: string;
+                after_ordinal?: number;
+                not_waiting?: boolean;
+                without_order?: boolean;
+                newest_first?: boolean;
+            };
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The worklist */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntakeOrderList"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
@@ -16540,9 +18637,15 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Order created and priced */
+            /**
+             * @description Order created and priced. `Intake-ETag` is the vendor's version after the order (Run F, 5.119.0): the
+             *     first order of a cleared vendor moves it from ready to being worked, so the token the screen read is stale
+             *     for the next order, and the answer gives the new one. A retry under the same key answers the order it made
+             *     and the vendor's version as it is at the retry.
+             */
             201: {
                 headers: {
+                    "Intake-ETag": components["headers"]["IntakeETag"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -16552,6 +18655,7 @@ export interface operations {
             400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             /**
              * @description `SETTING_MISSING` when the hub has no approved base fee, or `MARGIN_NOT_CONFIGURED`
@@ -16567,6 +18671,40 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    previewOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrderItemizePreview"];
+            };
+        };
+        responses: {
+            /** @description The preview */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderPreview"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["RuleViolation"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -16595,6 +18733,323 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    amendOrder: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Client-generated. **Required for every operation whose contract declares this parameter**;
+                 *     **all rider mutation commands declare it** unless an operation states otherwise. Same key
+                 *     and same payload replays the original result; same key with a different payload returns
+                 *     409 `IDEMPOTENCY_KEY_CONFLICT`.
+                 *
+                 *     **Rider commands carry it for connection resilience, not because the command is
+                 *     offline-capable** (see rule 4). Ops commands carry it where a repeated submission would
+                 *     otherwise repeat a side effect - `reassignPickupRequestHub`, `cancelPickupRequest`,
+                 *     `escalatePickupRequest`, `extendPickupAttempts`, `submitBlindCount`, `closeHubIntake`
+                 *     and `setManifestStopOrder` are the current examples (the last two added for their new
+                 *     audit events under CRIT-05/CRIT-09, not a repeatable business effect) - and it is why
+                 *     this description no longer says *rider* alone: **a parameter description narrower than
+                 *     the parameter's declared use is a contract disagreeing with itself.**
+                 *
+                 *     **Not every Ops mutation carries it, and the omission is deliberate where a guarded
+                 *     state transition creates no second record and repeats no charge** -
+                 *     `confirmPickupRequest` is the current example: `If-Match` alone already makes a stale
+                 *     retry fail cleanly, and confirmation reserves no credit and moves no money (§5.2.1).
+                 *
+                 *     **The key is scoped to the calling principal and the operation**, so a
+                 *     key chosen by one caller can never match another's. Clients need no coordination and
+                 *     may reuse any value they like across operations.
+                 *
+                 *     **R0 scoped it globally, and the consequence was not a collision.** Two vendors
+                 *     choosing `retry-1` on the same operation is expected behaviour for two independent
+                 *     clients; the second did not get an error, it got a **replay of the first vendor's
+                 *     stored result** - one caller receiving another's response body, through the mechanism
+                 *     that exists to make retries safe.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description ETag from the last read. A mismatch returns 409 `STATE_CONFLICT`. Version-based rather
+                 *     than state-based, so a concurrent change that does not alter state is still caught.
+                 */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrderAmend"];
+            };
+        };
+        responses: {
+            /** @description Amended */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["RuleViolation"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    listOrderAmendments: {
+        parameters: {
+            query?: {
+                page_size?: components["parameters"]["PageSize"];
+                page_token?: components["parameters"]["PageToken"];
+            };
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the history */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["OrderAmendment"][];
+                        next_page_token: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    listOrderTermsAdjustments: {
+        parameters: {
+            query?: {
+                page_size?: components["parameters"]["PageSize"];
+                page_token?: components["parameters"]["PageToken"];
+            };
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the approved changes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["OrderTermsAdjustment"][];
+                        next_page_token: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    previewOrderAmendment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrderAmendPreview"];
+            };
+        };
+        responses: {
+            /** @description The preview */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderPreview"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["RuleViolation"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    correctOrderRecipient: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Client-generated. **Required for every operation whose contract declares this parameter**;
+                 *     **all rider mutation commands declare it** unless an operation states otherwise. Same key
+                 *     and same payload replays the original result; same key with a different payload returns
+                 *     409 `IDEMPOTENCY_KEY_CONFLICT`.
+                 *
+                 *     **Rider commands carry it for connection resilience, not because the command is
+                 *     offline-capable** (see rule 4). Ops commands carry it where a repeated submission would
+                 *     otherwise repeat a side effect - `reassignPickupRequestHub`, `cancelPickupRequest`,
+                 *     `escalatePickupRequest`, `extendPickupAttempts`, `submitBlindCount`, `closeHubIntake`
+                 *     and `setManifestStopOrder` are the current examples (the last two added for their new
+                 *     audit events under CRIT-05/CRIT-09, not a repeatable business effect) - and it is why
+                 *     this description no longer says *rider* alone: **a parameter description narrower than
+                 *     the parameter's declared use is a contract disagreeing with itself.**
+                 *
+                 *     **Not every Ops mutation carries it, and the omission is deliberate where a guarded
+                 *     state transition creates no second record and repeats no charge** -
+                 *     `confirmPickupRequest` is the current example: `If-Match` alone already makes a stale
+                 *     retry fail cleanly, and confirmation reserves no credit and moves no money (§5.2.1).
+                 *
+                 *     **The key is scoped to the calling principal and the operation**, so a
+                 *     key chosen by one caller can never match another's. Clients need no coordination and
+                 *     may reuse any value they like across operations.
+                 *
+                 *     **R0 scoped it globally, and the consequence was not a collision.** Two vendors
+                 *     choosing `retry-1` on the same operation is expected behaviour for two independent
+                 *     clients; the second did not get an error, it got a **replay of the first vendor's
+                 *     stored result** - one caller receiving another's response body, through the mechanism
+                 *     that exists to make retries safe.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description ETag from the last read. A mismatch returns 409 `STATE_CONFLICT`. Version-based rather
+                 *     than state-based, so a concurrent change that does not alter state is still caught.
+                 */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrderRecipientCorrection"];
+            };
+        };
+        responses: {
+            /** @description The order as it is now, with its new `ETag` */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["RuleViolation"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    reverseOrderArrival: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Client-generated. **Required for every operation whose contract declares this parameter**;
+                 *     **all rider mutation commands declare it** unless an operation states otherwise. Same key
+                 *     and same payload replays the original result; same key with a different payload returns
+                 *     409 `IDEMPOTENCY_KEY_CONFLICT`.
+                 *
+                 *     **Rider commands carry it for connection resilience, not because the command is
+                 *     offline-capable** (see rule 4). Ops commands carry it where a repeated submission would
+                 *     otherwise repeat a side effect - `reassignPickupRequestHub`, `cancelPickupRequest`,
+                 *     `escalatePickupRequest`, `extendPickupAttempts`, `submitBlindCount`, `closeHubIntake`
+                 *     and `setManifestStopOrder` are the current examples (the last two added for their new
+                 *     audit events under CRIT-05/CRIT-09, not a repeatable business effect) - and it is why
+                 *     this description no longer says *rider* alone: **a parameter description narrower than
+                 *     the parameter's declared use is a contract disagreeing with itself.**
+                 *
+                 *     **Not every Ops mutation carries it, and the omission is deliberate where a guarded
+                 *     state transition creates no second record and repeats no charge** -
+                 *     `confirmPickupRequest` is the current example: `If-Match` alone already makes a stale
+                 *     retry fail cleanly, and confirmation reserves no credit and moves no money (§5.2.1).
+                 *
+                 *     **The key is scoped to the calling principal and the operation**, so a
+                 *     key chosen by one caller can never match another's. Clients need no coordination and
+                 *     may reuse any value they like across operations.
+                 *
+                 *     **R0 scoped it globally, and the consequence was not a collision.** Two vendors
+                 *     choosing `retry-1` on the same operation is expected behaviour for two independent
+                 *     clients; the second did not get an error, it got a **replay of the first vendor's
+                 *     stored result** - one caller receiving another's response body, through the mechanism
+                 *     that exists to make retries safe.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description ETag from the last read. A mismatch returns 409 `STATE_CONFLICT`. Version-based rather
+                 *     than state-based, so a concurrent change that does not alter state is still caught.
+                 */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrderArrivalReversalRequest"];
+            };
+        };
+        responses: {
+            /** @description Reversed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderArrivalReversal"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["RuleViolation"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -16670,6 +19125,65 @@ export interface operations {
             429: components["responses"]["RateLimited"];
         };
     };
+    listPayerCorrections: {
+        parameters: {
+            query?: {
+                state?: "REQUESTED" | "APPROVED" | "REJECTED" | "all";
+                order_id?: string;
+                /** @description Only the items of this hub: the hub the record answered to when the act was done (task C3, `AC-HUBF-01`). It is a filter that can narrow what the caller may see and never widens it: authorization-checked, never trusted, and a hub outside the caller's grant, or that names no hub, matches nothing (an empty page, never `HUB_SCOPE_VIOLATION`). Combined with the other filters as "and". */
+                hub_id?: components["parameters"]["WorkListHubId"];
+                page_size?: components["parameters"]["PageSize"];
+                page_token?: components["parameters"]["PageToken"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Corrections */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayerCorrectionPage"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    getPayerCorrection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayerCorrection"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
     approvePayerCorrection: {
         parameters: {
             query?: never;
@@ -16726,12 +19240,218 @@ export interface operations {
             /** @description Decided */
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["PayerCorrection"];
                 };
             };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["RuleViolation"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    requestOrderTermsChange: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Client-generated. **Required for every operation whose contract declares this parameter**;
+                 *     **all rider mutation commands declare it** unless an operation states otherwise. Same key
+                 *     and same payload replays the original result; same key with a different payload returns
+                 *     409 `IDEMPOTENCY_KEY_CONFLICT`.
+                 *
+                 *     **Rider commands carry it for connection resilience, not because the command is
+                 *     offline-capable** (see rule 4). Ops commands carry it where a repeated submission would
+                 *     otherwise repeat a side effect - `reassignPickupRequestHub`, `cancelPickupRequest`,
+                 *     `escalatePickupRequest`, `extendPickupAttempts`, `submitBlindCount`, `closeHubIntake`
+                 *     and `setManifestStopOrder` are the current examples (the last two added for their new
+                 *     audit events under CRIT-05/CRIT-09, not a repeatable business effect) - and it is why
+                 *     this description no longer says *rider* alone: **a parameter description narrower than
+                 *     the parameter's declared use is a contract disagreeing with itself.**
+                 *
+                 *     **Not every Ops mutation carries it, and the omission is deliberate where a guarded
+                 *     state transition creates no second record and repeats no charge** -
+                 *     `confirmPickupRequest` is the current example: `If-Match` alone already makes a stale
+                 *     retry fail cleanly, and confirmation reserves no credit and moves no money (§5.2.1).
+                 *
+                 *     **The key is scoped to the calling principal and the operation**, so a
+                 *     key chosen by one caller can never match another's. Clients need no coordination and
+                 *     may reuse any value they like across operations.
+                 *
+                 *     **R0 scoped it globally, and the consequence was not a collision.** Two vendors
+                 *     choosing `retry-1` on the same operation is expected behaviour for two independent
+                 *     clients; the second did not get an error, it got a **replay of the first vendor's
+                 *     stored result** - one caller receiving another's response body, through the mechanism
+                 *     that exists to make retries safe.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description ETag from the last read. A mismatch returns 409 `STATE_CONFLICT`. Version-based rather
+                 *     than state-based, so a concurrent change that does not alter state is still caught.
+                 */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrderTermsChangeRequest"];
+            };
+        };
+        responses: {
+            /** @description Requested */
+            201: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderTermsChange"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["RuleViolation"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    listOrderTermsChanges: {
+        parameters: {
+            query?: {
+                state?: "REQUESTED" | "APPROVED" | "REJECTED" | "all";
+                kind?: "ROUTE_ONLY" | "REPRICE";
+                order_id?: string;
+                /** @description Only the items of this hub: the hub the record answered to when the act was done (task C3, `AC-HUBF-01`). It is a filter that can narrow what the caller may see and never widens it: authorization-checked, never trusted, and a hub outside the caller's grant, or that names no hub, matches nothing (an empty page, never `HUB_SCOPE_VIOLATION`). Combined with the other filters as "and". */
+                hub_id?: components["parameters"]["WorkListHubId"];
+                page_size?: components["parameters"]["PageSize"];
+                page_token?: components["parameters"]["PageToken"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Changes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderTermsChangePage"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    getOrderTermsChange: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderTermsChange"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    decideOrderTermsChange: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Client-generated. **Required for every operation whose contract declares this parameter**;
+                 *     **all rider mutation commands declare it** unless an operation states otherwise. Same key
+                 *     and same payload replays the original result; same key with a different payload returns
+                 *     409 `IDEMPOTENCY_KEY_CONFLICT`.
+                 *
+                 *     **Rider commands carry it for connection resilience, not because the command is
+                 *     offline-capable** (see rule 4). Ops commands carry it where a repeated submission would
+                 *     otherwise repeat a side effect - `reassignPickupRequestHub`, `cancelPickupRequest`,
+                 *     `escalatePickupRequest`, `extendPickupAttempts`, `submitBlindCount`, `closeHubIntake`
+                 *     and `setManifestStopOrder` are the current examples (the last two added for their new
+                 *     audit events under CRIT-05/CRIT-09, not a repeatable business effect) - and it is why
+                 *     this description no longer says *rider* alone: **a parameter description narrower than
+                 *     the parameter's declared use is a contract disagreeing with itself.**
+                 *
+                 *     **Not every Ops mutation carries it, and the omission is deliberate where a guarded
+                 *     state transition creates no second record and repeats no charge** -
+                 *     `confirmPickupRequest` is the current example: `If-Match` alone already makes a stale
+                 *     retry fail cleanly, and confirmation reserves no credit and moves no money (§5.2.1).
+                 *
+                 *     **The key is scoped to the calling principal and the operation**, so a
+                 *     key chosen by one caller can never match another's. Clients need no coordination and
+                 *     may reuse any value they like across operations.
+                 *
+                 *     **R0 scoped it globally, and the consequence was not a collision.** Two vendors
+                 *     choosing `retry-1` on the same operation is expected behaviour for two independent
+                 *     clients; the second did not get an error, it got a **replay of the first vendor's
+                 *     stored result** - one caller receiving another's response body, through the mechanism
+                 *     that exists to make retries safe.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description ETag from the last read. A mismatch returns 409 `STATE_CONFLICT`. Version-based rather
+                 *     than state-based, so a concurrent change that does not alter state is still caught.
+                 */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrderTermsChangeDecision"];
+            };
+        };
+        responses: {
+            /** @description Decided */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderTermsChange"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
@@ -16800,12 +19520,13 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HubIntakePostCount"];
+                    "application/json": components["schemas"]["HubIntakeCheckIn"] | components["schemas"]["HubIntakePostCount"];
                 };
             };
             400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["RuleViolation"];
             429: components["responses"]["RateLimited"];
@@ -22744,6 +25465,37 @@ export interface operations {
             429: components["responses"]["RateLimited"];
         };
     };
+    listVendorOrganizations: {
+        parameters: {
+            query?: {
+                operational_status?: "CREATED_BY_OPS" | "PENDING_SENIOR_OPS_REVIEW" | "ACTIVE" | "REJECTED" | "SUSPENDED" | "TERMINATED";
+                hub_id?: string;
+                /** @description Matches the organisation's legal name or trading name, or its account identifier. */
+                q?: string;
+                page_size?: components["parameters"]["PageSize"];
+                page_token?: components["parameters"]["PageToken"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Applications */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VendorOrganizationPage"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
     createVendorOrganization: {
         parameters: {
             query?: never;
@@ -22802,7 +25554,34 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             409: components["responses"]["Conflict"];
-            422: components["responses"]["RuleViolation"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    getVendorOrganization: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VendorOrganization"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -22840,8 +25619,37 @@ export interface operations {
             400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["RuleViolation"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    getVendorAllowance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The allowance, with its `ETag` */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VendorAccountAllowance"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -22870,14 +25678,17 @@ export interface operations {
             /** @description Allowance ENABLED */
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["VendorAccountAllowance"];
                 };
             };
+            400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["RuleViolation"];
             429: components["responses"]["RateLimited"];
@@ -22908,14 +25719,17 @@ export interface operations {
             /** @description Allowance DISABLED_PREPAYMENT_ONLY */
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["VendorAccountAllowance"];
                 };
             };
+            400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["RuleViolation"];
             429: components["responses"]["RateLimited"];
@@ -22955,6 +25769,7 @@ export interface operations {
             400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["RuleViolation"];
             429: components["responses"]["RateLimited"];
@@ -22991,8 +25806,10 @@ export interface operations {
                     "application/json": components["schemas"]["VendorOrganization"];
                 };
             };
+            400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["RuleViolation"];
             429: components["responses"]["RateLimited"];
@@ -23029,10 +25846,71 @@ export interface operations {
                     "application/json": components["schemas"]["VendorOrganization"];
                 };
             };
+            400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["RuleViolation"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    listVendorSuspensionHolds: {
+        parameters: {
+            query?: {
+                state?: "HELD" | "RESUMED" | "AUTHORIZED_EXCEPTION_DISPOSITION";
+                page_size?: components["parameters"]["PageSize"];
+                page_token?: components["parameters"]["PageToken"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of held items */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["HeldItem"][];
+                        next_page_token: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    getVendorSuspensionHold: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The held item */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HeldItem"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -23061,14 +25939,17 @@ export interface operations {
             /** @description Disposition recorded */
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["VendorSuspensionHold"];
+                    "application/json": components["schemas"]["HeldItem"];
                 };
             };
+            400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["RuleViolation"];
             429: components["responses"]["RateLimited"];
@@ -23099,14 +25980,17 @@ export interface operations {
             /** @description Escalated to AUTHORIZED_EXCEPTION_DISPOSITION */
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["VendorSuspensionHold"];
+                    "application/json": components["schemas"]["HeldItem"];
                 };
             };
+            400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["RuleViolation"];
             429: components["responses"]["RateLimited"];
@@ -23272,6 +26156,7 @@ export interface operations {
                     "application/json": components["schemas"]["SecurityRiskHold"];
                 };
             };
+            400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
@@ -23390,6 +26275,7 @@ export interface operations {
             /** @description Saved and active */
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -23399,8 +26285,8 @@ export interface operations {
             400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
-            422: components["responses"]["RuleViolation"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -23429,6 +26315,7 @@ export interface operations {
             /** @description Updated */
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -23438,8 +26325,8 @@ export interface operations {
             400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
-            422: components["responses"]["RuleViolation"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -23464,6 +26351,7 @@ export interface operations {
             /** @description This location is now the single default */
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -23472,8 +26360,8 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
-            422: components["responses"]["RuleViolation"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -23498,6 +26386,7 @@ export interface operations {
             /** @description Retired and retained */
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -23506,8 +26395,8 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
-            422: components["responses"]["RuleViolation"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -23534,6 +26423,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
         };
     };

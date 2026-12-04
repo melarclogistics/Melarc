@@ -55,6 +55,15 @@ export const TASK_CAPABILITIES = [
   // names of the rider and officer identities, as the system and as the owner, so that no policy on an identity table has to name the intake tables. No application context is opened under it, and
   // every policy that admits the label names the owner too: a statement of any other login reaches nothing.
   'receiving_names',
+  // The vendor's account allowance, for the one derived answer of `getVendorOperationalEligibility` (SLICE-008, S8.17; migration 0145): the allowance row is a global commercial control that only an
+  // all-hub reader of vendors may read (data-scope-registry.md section 4.3), and the officer of one hub who asks whether a vendor may book today must be told what that row says without reading it.
+  // The one function `melarc.vendor_allowance_state_for_eligibility` judges the caller as staff under `vendor.read` with the organisation's hub in the grant, and only then asserts this label for the one
+  // statement that reads the state, as the owner. No application context is opened under it, and the policy that admits the label names the owner too: a statement of any other login reaches nothing.
+  'vendor_eligibility',
+  // The items a suspension holds (SLICE-008, Milestone D, S8.21; migration 0150): the `order` table is read under no key of staff, so the one function `melarc.create_vendor_suspension_holds` judges the caller (staff under
+  // `vendor.suspension.create`, for the open suspension they have just made) and only then asserts this label for the two statements that read the vendor's orders and write their holds, as the system and as the owner.
+  // No application context is opened under it, and every policy that admits the label names the owner too: a statement of any other login reaches nothing.
+  'vendor_suspension',
 ] as const;
 
 export type TaskCapability = (typeof TASK_CAPABILITIES)[number];

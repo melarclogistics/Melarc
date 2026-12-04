@@ -448,8 +448,9 @@ describe('the lane makes the messages of a failure for the audience the request 
     expect(JSON.stringify(notices)).not.toContain('parcels were not packed');
   });
 
-  // Break caught: a real provider asked to send words the owner has not approved (words are the owner's to approve, OQ-037), or a feed entry held back with them.
-  it('holds the text back from a real provider while its words are a draft, and still writes the feed entries', async () => {
+  // Break caught: a real provider asked to send words the owner has not approved (words are the owner's to approve, OQ-037), or a feed entry shown with words nobody approved (the review of
+  // 20 November 2026, finding 1: a feed entry is words said to a person on a screen, so it is held back with its reason like a text, in every environment).
+  it('holds the text back from a real provider while its words are a draft, and holds back the feed entry whose words are a draft as well', async () => {
     const arranged = await adHocStop();
     expect((await fail(arranged)).status).toBe(200);
     const sent = await relay(
@@ -463,7 +464,7 @@ describe('the lane makes the messages of a failure for the audience the request 
         (each) => `${each.message_kind}:${each.state}:${each.suppression_reason ?? 'none'}`,
       ),
     ).toEqual([
-      'PICKUP_FAILED_OPS_FEED:DELIVERED:none',
+      'PICKUP_FAILED_OPS_FEED:SUPPRESSED:WORDING_NOT_APPROVED',
       'PICKUP_FAILED_SENDER:SUPPRESSED:WORDING_NOT_APPROVED',
     ]);
   });
@@ -1096,6 +1097,7 @@ describe('melarc.over_count_envelope: the one operation that writes the envelope
   });
 
   // Break caught: the envelope of a count that matches or is short (nothing was counted over), of a count made earlier, or a second in the transaction.
+  // AC-SLICE-001-102: the office is told of a count above the booking by one Ops feed entry, written with the count.
   it('refuses a stop with no count, a count that matches, a short count, a count of an earlier transaction and a second call', async () => {
     const none = await vendorStop();
     expect(

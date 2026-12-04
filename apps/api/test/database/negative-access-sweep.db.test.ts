@@ -12,7 +12,7 @@ import { BUNDLE_IDS, GRANTS } from '../../src/tools/seed/bundles.js';
 import { activateFactor, factorRow, insertFactor } from './support/credentials.js';
 import { arrangedFixedSession } from './support/http-sessions.js';
 import { insertManifest, insertStop, manifestRow, stopRow } from './support/manifests.js';
-import { insertPickupRequest, pickupRequestRow } from './support/pickups.js';
+import { insertPickupRequest, insertVendorLocation, pickupRequestRow } from './support/pickups.js';
 import { insertRider, insertRiderDevice, riderRow } from './support/riders.js';
 import {
   API,
@@ -136,6 +136,43 @@ const isServedByBundle = (type: 'VENDOR' | 'RIDER', operation: Operation): boole
 const VENDOR_ORIGIN = 'http://127.0.0.1:5174';
 const SAFE = new Set(['GET', 'HEAD']);
 
+/** A held item of the first hub for an organisation, arranged past the foreign keys of its order and its suspension (the reads of the worklist follow neither). */
+async function insertHeldItem(
+  admin: { query: (text: string, values?: unknown[]) => Promise<unknown> },
+  organizationId: string,
+): Promise<string> {
+  const id = randomUUID();
+  await admin.query('set session_replication_role = replica');
+  try {
+    await admin.query(
+      `insert into vendor_suspension_hold (id, vendor_suspension_id, vendor_organization_id, vendor_name, order_id, order_code, responsible_hub_id, custody_location, state, grounds, reason, created_by)
+       values ($1, $2, $3, 'Sweep Vendor', $4, 'ORD-SWEEP1', $5, null, 'HELD', 'NON_PAYMENT_OVERDUE', 'A reason', $6)`,
+      [id, randomUUID(), organizationId, randomUUID(), HUB_A, randomUUID()],
+    );
+  } finally {
+    await admin.query('set session_replication_role = origin');
+  }
+  return id;
+}
+
+/** An open security hold on an organisation. */
+async function insertSecurityHold(
+  admin: { query: (text: string, values?: unknown[]) => Promise<unknown> },
+  organizationId: string,
+): Promise<string> {
+  const id = randomUUID();
+  await admin.query('set session_replication_role = replica');
+  try {
+    await admin.query(
+      `insert into security_risk_hold (id, vendor_organization_id, state, opened_by, open_reason) values ($1, $2, 'OPEN', $3, 'A concern')`,
+      [id, organizationId, randomUUID()],
+    );
+  } finally {
+    await admin.query('set session_replication_role = origin');
+  }
+  return id;
+}
+
 let routes: StaffRoutes;
 let opsStaff: Actor;
 let vendor: TestClient;
@@ -226,12 +263,49 @@ beforeAll(async () => {
   // the one the handover would have opened without photos, so that the parcel is not a door photo's: the sweep asks whether a record is another party's and never what is in it).
   await routes.admin.query('begin');
   let parcelE: { rows: { id: string }[] };
+  let orderE: { rows: { id: string }[] };
+  let correctionE: { rows: { id: string }[] };
+  let termsChangeE: { rows: { id: string }[] };
   try {
     await routes.admin.query('set local session_replication_role = replica');
     parcelE = await routes.admin.query<{ id: string }>(
       `insert into intake_parcel (id, pickup_intake_id, responsible_hub_id, ordinal, origin, hub_photo_evidence_id, state, arrived_by, arrived_at)
        values (gen_random_uuid(), $1, $2, 1, 'HUB_EXTRA', gen_random_uuid(), 'ARRIVED', gen_random_uuid(), now()) returning id`,
       [intakeE.rows[0]?.id, HUB_A],
+    );
+    // S1.38: the intake the sweep asks about is a closed one (the vendor's summary exists only for such an intake), with an order of another vendor's standing on it (the read of an order is addressed by one).
+    await routes.admin.query(
+      `update pickup_intake set state = 'CLOSED', physical_count = 3, counted_at = now(), counted_by = gen_random_uuid(), count_variance = 'MATCH', count_difference = 0,
+              closed_at = now(), closed_by = gen_random_uuid() where id = $1`,
+      [intakeE.rows[0]?.id],
+    );
+    orderE = await routes.admin.query<{ id: string }>(
+      `insert into "order" (id, code, pickup_intake_id, vendor_organization_id, responsible_hub_id, recipient, origin_zone_snapshot, destination_zone_snapshot, destination_zone_resolution,
+                            derived_delivery_date, size_class, size_class_selected_by, is_high_value, lane, price_components_snapshot, initial_commitment_id, created_by,
+                            locked_price_minor, locked_at, commercial_state, payer_allocation)
+       values (gen_random_uuid(), 'ACC-OR-' || upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 6)), $1, $2, $3, '{"name":"Ama","phone":"0241234567","location":{"address":"Madina"}}'::jsonb,
+               '{"scope":"UNRESOLVED"}'::jsonb, '{"scope":"SERVICE_AREA"}'::jsonb, 'SERVER_RESOLVED', current_date, 'SMALL', gen_random_uuid(), false, 'DOORSTEP',
+               '{"total_minor":3500,"components":[]}'::jsonb, gen_random_uuid(), gen_random_uuid(),
+               -- A payer correction is of an order whose price is frozen (the guard says so for every writer), so the order this fixture makes for the correction is one.
+               3500, now(), 'NO_VENDOR_CHARGE', '{"payer_intent":"RECIPIENT_PAYS","sender_minor":0,"recipient_minor":3500}'::jsonb) returning id`,
+      [intakeE.rows[0]?.id, vendorC.organizationId, HUB_A],
+    );
+    // S1.39: a payer correction of that order (`approvePayerCorrection` is addressed by one).
+    correctionE = await routes.admin.query<{ id: string }>(
+      `insert into payer_correction (id, order_id, responsible_hub_id, requested_by, previous_allocation, proposed, note)
+       values (gen_random_uuid(), $1, $2, gen_random_uuid(), '{"sender_minor":0,"recipient_minor":3500}'::jsonb, '{"payer_intent":"SENDER_PAYS_FULL"}'::jsonb, 'The vendor agreed') returning id`,
+      [orderE.rows[0]?.id, HUB_A],
+    );
+    // S1.39g: a change of where that order goes (`getOrderTermsChange` and `decideOrderTermsChange` are addressed by one). The sweep makes it as the database would let nobody, with the guards put aside, because it asks
+    // only whether the record is found by the caller that may read it and told as missing to the caller that may not.
+    await routes.admin.query('set local session_replication_role = replica');
+    termsChangeE = await routes.admin.query<{ id: string }>(
+      `insert into order_terms_change (id, order_id, responsible_hub_id, kind, requested_by, order_version, proposed_location, previous_terms, proposed_terms, terms_digest, note)
+       values (gen_random_uuid(), $1, $2, 'ROUTE_ONLY', gen_random_uuid(), 1, '{"address":"5 Adenta Road"}'::jsonb,
+               '{"destination_zone_snapshot":{"scope":"SERVICE_AREA"},"location":{"address":"Madina"},"price_total_minor":3500,"payer_allocation":{"sender_minor":0,"recipient_minor":3500},"commercial_state":"NO_VENDOR_CHARGE"}'::jsonb,
+               '{"destination_zone_snapshot":{"scope":"SERVICE_AREA"},"price_total_minor":3500,"price_delta_minor":0,"payer_allocation":{"sender_minor":0,"recipient_minor":3500},"commercial_state":"NO_VENDOR_CHARGE"}'::jsonb,
+               'a'::text, 'The recipient moved') returning id`,
+      [orderE.rows[0]?.id, HUB_A],
     );
     await routes.admin.query('commit');
   } catch (error) {
@@ -313,8 +387,16 @@ beforeAll(async () => {
     pickupIntake: intakeE.rows[0]?.id ?? '',
     receivingRun: manifestE.id,
     intakeParcel: parcelE.rows[0]?.id ?? '',
+    order: orderE.rows[0]?.id ?? '',
+    payerCorrection: correctionE.rows[0]?.id ?? '',
+    orderTermsChange: termsChangeE.rows[0]?.id ?? '',
     vendorOrganization: vendorC.organizationId,
+    // A saved location of another vendor's organisation (SLICE-008 Milestone B): the three acts that name it answer a vendor as one that does not exist.
+    vendorPickupLocation: await insertVendorLocation(routes.admin, vendorC.organizationId),
     evidence: evidenceB.rows[0]?.id ?? '',
+    // A held item of the first hub and a security hold of another vendor (SLICE-008 Milestone D): arranged past the foreign keys of the order and the suspension, which these reads never follow.
+    vendorSuspensionHold: await insertHeldItem(routes.admin, vendorC.organizationId),
+    securityRiskHold: await insertSecurityHold(routes.admin, vendorC.organizationId),
   };
 });
 
@@ -334,10 +416,19 @@ function kindOf(operation: Operation): string {
   if (operation.path.startsWith('/pickup-stops/')) return 'pickupStop';
   if (operation.path.startsWith('/run-custody-handovers/')) return 'runCustodyHandover';
   if (operation.path.startsWith('/hub-intakes/')) return 'pickupIntake';
+  // S1.38: the read of an order is addressed by the order.
+  if (operation.path.startsWith('/orders/')) return 'order';
+  if (operation.path.startsWith('/payer-corrections/')) return 'payerCorrection';
+  if (operation.path.startsWith('/order-terms-changes/')) return 'orderTermsChange';
   // S1.35b: a run's receiving page is the run (a manifest the hub has opened intakes for), and a parcel is a photo intake's.
   if (operation.path.startsWith('/receiving-runs/')) return 'receivingRun';
   if (operation.path.startsWith('/intake-parcels/')) return 'intakeParcel';
   if (operation.path.startsWith('/vendor-organizations/')) return 'vendorOrganization';
+  if (operation.path.startsWith('/vendor-pickup-locations/')) return 'vendorPickupLocation';
+  if (operation.path.startsWith('/vendor-suspension-holds/')) return 'vendorSuspensionHold';
+  if (operation.path.startsWith('/security-holds/')) return 'securityRiskHold';
+  // The derived eligibility of a vendor names the organisation (S8.17).
+  if (operation.path.startsWith('/vendors/')) return 'vendorOrganization';
   if (operation.path.startsWith('/evidence/')) return 'evidence';
   return 'staff';
 }
@@ -507,7 +598,13 @@ const TABLE_OF: Readonly<Record<string, string>> = {
   pickupIntake: 'pickup_intake',
   receivingRun: 'pickup_manifest',
   intakeParcel: 'intake_parcel',
+  order: '"order"',
+  payerCorrection: 'payer_correction',
+  orderTermsChange: 'order_terms_change',
   vendorOrganization: 'vendor_organization',
+  vendorPickupLocation: 'vendor_pickup_location',
+  vendorSuspensionHold: 'vendor_suspension_hold',
+  securityRiskHold: 'security_risk_hold',
   evidence: 'evidence',
 };
 
@@ -531,6 +628,26 @@ describe('the existence rule is asked about records that are real (the control o
       approveOnePackageException: 'pickupRequest',
       acceptRunCustodyHandover: 'pickupManifest',
       acquireIntakeLock: 'pickupIntake',
+      amendPickupRequest: 'pickupRequest',
+      approvePayerCorrection: 'payerCorrection',
+      requestPayerCorrection: 'order',
+      closeHubIntake: 'pickupIntake',
+      getIntakeSummary: 'pickupIntake',
+      getOrder: 'order',
+      amendOrder: 'order',
+      previewOrderAmendment: 'order',
+      reverseOrderArrival: 'order',
+      correctOrderRecipient: 'order',
+      getPayerCorrection: 'payerCorrection',
+      listOrderAmendments: 'order',
+      listOrderTermsAdjustments: 'order',
+      requestOrderTermsChange: 'order',
+      getOrderTermsChange: 'orderTermsChange',
+      decideOrderTermsChange: 'orderTermsChange',
+      previewOrder: 'pickupIntake',
+      listIntakeOrders: 'pickupIntake',
+      listDestinationZones: 'pickupIntake',
+      getIntakeClosure: 'pickupIntake',
       addExtraParcel: 'pickupIntake',
       adjudicateDiscrepancy: 'pickupIntake',
       approveStaffIdentity: 'staff',
@@ -544,6 +661,10 @@ describe('the existence rule is asked about records that are real (the control o
       confirmPickupRequest: 'pickupRequest',
       correctIntakeCount: 'pickupIntake',
       createEvidenceRetrievalAuthorization: 'evidence',
+      createVendorPickupLocation: 'vendorOrganization',
+      updateVendorPickupLocation: 'vendorPickupLocation',
+      setDefaultVendorPickupLocation: 'vendorPickupLocation',
+      deactivateVendorPickupLocation: 'vendorPickupLocation',
       dispatchManifest: 'pickupManifest',
       disputeCollection: 'pickupStop',
       escalatePickupRequest: 'pickupRequest',
@@ -560,7 +681,23 @@ describe('the existence rule is asked about records that are real (the control o
       initiateRunCustodyHandover: 'pickupManifest',
       getStaffIdentity: 'staff',
       getVendorAccount: 'vendor',
+      decideVendorOrganization: 'vendorOrganization',
+      disableVendorAllowance: 'vendorOrganization',
+      enableVendorAllowance: 'vendorOrganization',
+      getVendorAllowance: 'vendorOrganization',
+      getVendorSuspensionHold: 'vendorSuspensionHold',
+      decideHeldParcelDisposition: 'vendorSuspensionHold',
+      escalateHeldParcel: 'vendorSuspensionHold',
+      clearSecurityRiskHold: 'securityRiskHold',
+      listSecurityRiskHolds: 'vendorOrganization',
+      openSecurityRiskHold: 'vendorOrganization',
+      getVendorOperationalEligibility: 'vendorOrganization',
+      getVendorOrganization: 'vendorOrganization',
       initiateHandshake: 'pickupStop',
+      reactivateVendor: 'vendorOrganization',
+      suspendVendor: 'vendorOrganization',
+      terminateVendor: 'vendorOrganization',
+      itemizeOrder: 'pickupIntake',
       listPickupStopEvidence: 'pickupStop',
       listStaffTrustedBrowsers: 'staff',
       listVendorPickupLocations: 'vendorOrganization',
@@ -568,6 +705,7 @@ describe('the existence rule is asked about records that are real (the control o
       recordCollection: 'pickupStop',
       recordIntakeCondition: 'pickupIntake',
       recordParcelArrival: 'intakeParcel',
+      setParcelWaitingForVendor: 'intakeParcel',
       recoverVendorCredential: 'vendor',
       registerRiderDevice: 'rider',
       reportPickupFailure: 'pickupStop',
@@ -605,17 +743,23 @@ describe('the existence rule is asked about records that are real (the control o
     '%s: a caller who may read the record finds it, and is told a missing one is missing',
     async (_id, operation) => {
       // The officer of the first hub reads what a hub holds (the Platform Admin of the sweep has no primary hub, and since task P1 its grants reach every hub: this case wants a reader of one).
+      // The allowance is read by an authority at every hub alone (the Platform Admin of the sweep), never by the officer of one.
       const reader =
         operation.id === 'getRider' ||
-        [
-          'pickupRequest',
-          'pickupManifest',
-          'pickupStop',
-          'pickupIntake',
-          'receivingRun',
-          'runCustodyHandover',
-          'vendorOrganization',
-        ].includes(kindOf(operation))
+        (operation.id !== 'getVendorAllowance' &&
+          operation.id !== 'listSecurityRiskHolds' &&
+          [
+            'pickupRequest',
+            'pickupManifest',
+            'pickupStop',
+            'pickupIntake',
+            'order',
+            'payerCorrection',
+            'orderTermsChange',
+            'receivingRun',
+            'runCustodyHandover',
+            'vendorOrganization',
+          ].includes(kindOf(operation)))
           ? hubOps
           : officer;
       const found = await reader.client.get(pathOf(operation, theirs[kindOf(operation)] ?? ''));

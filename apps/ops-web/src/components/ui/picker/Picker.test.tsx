@@ -284,3 +284,45 @@ describe('Picker: choosing, by keyboard', () => {
     expect(asked).toEqual([]);
   });
 });
+
+describe('Picker: a thing that is found and cannot be chosen', () => {
+  // Break caught (SLICE-008): a vendor whose application waits is found and offered like any other, or hidden so that "no vendor matches" is told of one that exists.
+  it('shows why, beside the name, and offers no way to choose it', async () => {
+    const chosen: string[] = [];
+    const user = userEvent.setup();
+    render(
+      <Picker
+        label="Demo shop"
+        searchLabel="Search demo shops by name"
+        searchAction="Search"
+        onSearch={() => undefined}
+        results={answered([
+          { value: 'a', label: 'Demo shop alpha' },
+          {
+            value: 'b',
+            label: 'Demo shop beta',
+            unavailable: 'Awaiting approval. It can be booked once an approver approves it.',
+          },
+        ])}
+        noResults={<p>None.</p>}
+        value={null}
+        onChange={(option) => {
+          if (option !== null) chosen.push(option.value);
+        }}
+        chooseAction="Choose"
+        changeAction="Choose another"
+      />,
+    );
+
+    expect(
+      screen.getByText('Awaiting approval. It can be booked once an approver approves it.'),
+    ).toBeVisible();
+    const blocked = screen.getByRole('button', { name: 'Choose: Demo shop beta' });
+    expect(blocked).toBeDisabled();
+    expect(blocked).toHaveAccessibleDescription(/Awaiting approval/);
+    await user.click(blocked);
+    expect(chosen).toEqual([]);
+    await user.click(screen.getByRole('button', { name: 'Choose: Demo shop alpha' }));
+    expect(chosen).toEqual(['a']);
+  });
+});

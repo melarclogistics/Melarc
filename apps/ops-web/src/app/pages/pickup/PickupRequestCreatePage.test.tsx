@@ -256,10 +256,74 @@ describe('booking a vendor’s own packages', () => {
     await chooseVendor(user);
 
     expect(
-      await screen.findByText('The request uses the vendor’s default saved location.'),
+      await screen.findByText(
+        /saved locations are not shown, so the vendor’s default location is used/,
+      ),
     ).toBeVisible();
     expect(screen.getByText(cannotText('vendor.pickup_location.manage'))).toBeVisible();
     expect(screen.queryByRole('combobox', { name: 'Saved location' })).toBeNull();
+  });
+
+  // Break caught (the correction batch of 29 November 2026): a vendor Ops has just added has no saved location and perhaps no business phone. The form said it would use "the default" and had no phone field, so the first booking
+  // could not be made through the portal. It says there is none, asks for the address, and sends the pickup phone.
+  it('says a vendor with no saved location has none, asks for the address, and sends the pickup phone and the address as this pickup’s own', async () => {
+    const { user } = open(CREATOR, { [LOCATIONS]: () => json(200, { items: [] }) });
+    await chooseIntent(user, 'A vendor’s own packages');
+    await chooseVendor(user);
+
+    expect(await screen.findByText(/This vendor has no saved pickup location yet/)).toBeVisible();
+    expect(screen.queryByText(/uses the vendor’s default saved location/)).toBeNull();
+    expect(screen.queryByRole('combobox', { name: 'Saved location' })).toBeNull();
+    // The address is asked for, not offered: there is nothing to collect from without it. The form is told that the vendor has no saved location by an effect, one commit after the message is
+    // drawn, and the checkbox is on the page until then (a hosted run asserted its absence at the first moment the message could be seen, and found it): so the test waits for the field that asks for
+    // the address, which comes in the commit that takes the checkbox away.
+    expect(await screen.findByRole('textbox', { name: /Address for this pickup/ })).toBeVisible();
+    expect(screen.queryByRole('checkbox', { name: /Collect from another address/ })).toBeNull();
+    await user.type(
+      screen.getByRole('textbox', { name: /Contact phone for this pickup/ }),
+      '+233 24 555 0000',
+    );
+    await fillCommon(user);
+    await send(user);
+    expect(await screen.findByText('Enter the address to collect from this time.')).toBeVisible();
+    expect(creates()).toEqual([]);
+
+    await user.type(
+      screen.getByRole('textbox', { name: /Address for this pickup/ }),
+      '14 Ring Road, Accra',
+    );
+    await send(user);
+
+    await screen.findByRole('heading', { name: 'Pickup booked' });
+    const body = (await bodyOf(creates()[0])) as Record<string, unknown>;
+    expect(body).not.toHaveProperty('vendor_pickup_location_id');
+    expect(body.location_overrides).toEqual({ address: '14 Ring Road, Accra' });
+    expect(body.primary_phone).toBe('+233 24 555 0000');
+  });
+
+  it('shows the server’s request for a pickup phone at the phone field', async () => {
+    const { user } = open(CREATOR, {
+      [LOCATIONS]: () => json(200, { items: [] }),
+      [CREATE]: () =>
+        refusal(400, 'VALIDATION_FAILED', {
+          violations: [{ in: 'body', pointer: '/primary_phone', rule: 'required' }],
+        }),
+    });
+    await chooseIntent(user, 'A vendor’s own packages');
+    await chooseVendor(user);
+    await user.type(
+      await screen.findByRole('textbox', { name: /Address for this pickup/ }),
+      '14 Ring Road, Accra',
+    );
+    await fillCommon(user);
+
+    await send(user);
+
+    const phone = screen.getByRole('textbox', { name: /Contact phone for this pickup/ });
+    await waitFor(() => {
+      expect(phone).toHaveAttribute('aria-invalid', 'true');
+    });
+    expect(screen.getByText('Enter a contact phone for this pickup.')).toBeVisible();
   });
 });
 
@@ -971,5 +1035,52 @@ describe('booking: the task form', () => {
 
     expect(screen.queryByRole('alertdialog', { name: 'Leave this page?' })).toBeNull();
     expect(router.state.location.pathname).toBe('/');
+  });
+});
+
+describe('booking: only a vendor whose application is approved is chosen (SLICE-008)', () => {
+  // Break caught: a vendor whose account is active while its application waits, offered like any other. The server refuses it too; the page does not rely on that.
+  it('finds a vendor whose application waits, says why it cannot be booked, and offers no way to choose it', async () => {
+    const { user } = open(CREATOR, {
+      [VENDORS]: () =>
+        json(200, {
+          items: [
+            vendorAccountFixture({
+              operational_status: 'PENDING_SENIOR_OPS_REVIEW',
+              credential_established: false,
+            }),
+          ],
+          next_page_token: null,
+        }),
+    });
+    await chooseIntent(user, 'A vendor’s own packages');
+
+    await user.type(screen.getByRole('searchbox', { name: /Search vendors/ }), 'asante{Enter}');
+
+    expect(
+      await screen.findByText('Awaiting approval. It can be booked once an approver approves it.'),
+    ).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Choose: Asante Fabrics Ltd' })).toBeDisabled();
+    expect(screen.queryByRole('combobox', { name: 'Saved location' })).toBeNull();
+  });
+
+  it.each([
+    ['REJECTED', 'Rejected. A rejected vendor cannot be booked.'],
+    ['SUSPENDED', 'Suspended. It cannot be booked while it is suspended.'],
+    ['TERMINATED', 'Terminated. A terminated vendor cannot be booked.'],
+  ] as const)('does not offer a vendor whose application is %s', async (status, words) => {
+    const { user } = open(CREATOR, {
+      [VENDORS]: () =>
+        json(200, {
+          items: [vendorAccountFixture({ operational_status: status })],
+          next_page_token: null,
+        }),
+    });
+    await chooseIntent(user, 'A vendor’s own packages');
+
+    await user.type(screen.getByRole('searchbox', { name: /Search vendors/ }), 'asante{Enter}');
+
+    expect(await screen.findByText(words)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Choose: Asante Fabrics Ltd' })).toBeDisabled();
   });
 });

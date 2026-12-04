@@ -201,6 +201,26 @@ const FIXED_OPERATION_WRITERS: Readonly<Record<string, { operation: string; call
     operation: 'recordCollection',
     caller: 'pickup/collection.service.ts',
   },
+  // OB-S1-143 (migration 0116): the envelope of a completed intake, written by the close itself in the transaction of the act, and called from the one service of the close.
+  'melarc.close_intake': {
+    operation: 'closeHubIntake',
+    caller: 'hub/check-in.service.ts',
+  },
+  // S1.39g (migration 0129): the envelope of a price that changed, written by the decision of a repricing in the transaction of the act, and called from the one service of the change of terms.
+  'melarc.decide_order_terms_change': {
+    operation: 'decideOrderTermsChange',
+    caller: 'hub/order-terms-changes.service.ts',
+  },
+  // Run K (migration 0131): the envelope of the recipient's notice, written by the approval of a payer correction that moved the recipient's portion, in the transaction of the act, and called from the one service of the correction.
+  'melarc.decide_payer_correction': {
+    operation: 'approvePayerCorrection',
+    caller: 'hub/payer-corrections.service.ts',
+  },
+  // SLICE-008 (migration 0155, S8.23): the envelopes of the notices of an escalated held parcel (the vendor's business contact and, where a delivery attempt had started, the recipient), written in the transaction of the escalation, and called from the one service of the held items.
+  'melarc.record_escalation_notices': {
+    operation: 'escalateHeldParcel',
+    caller: 'vendor/vendor-held-items.service.ts',
+  },
 };
 
 /** The operation a writer function names in its own envelope: the literal that follows the originating principal in its `VALUES`. */
@@ -277,15 +297,20 @@ describe('the provider-initiating ceiling covers every operation that writes a n
         .filter((name, at, all) => all.indexOf(name) === at)
         .toSorted(),
     ).toEqual([
+      'melarc.close_intake',
+      'melarc.decide_order_terms_change',
+      'melarc.decide_payer_correction',
       'melarc.failure_envelope',
       'melarc.handshake_envelope',
       'melarc.over_count_envelope',
+      'melarc.record_escalation_notices',
       'melarc.shortfall_envelope',
     ]);
     for (const [name, expected] of Object.entries(FIXED_OPERATION_WRITERS)) {
       const own = writers.filter((writer) => functionNameOf(writer.statement) === name);
-      expect(own.length, name).toBe(1);
-      expect(fixedOperationOf(own[0]?.statement ?? ''), name).toBe(expected.operation);
+      // A function a later migration restates is judged by its LAST definition, the one in force (the decision of a change of terms is restated by 0131).
+      expect(own.length, name).toBeGreaterThan(0);
+      expect(fixedOperationOf(own.at(-1)?.statement ?? ''), name).toBe(expected.operation);
     }
 
     expect(
@@ -312,8 +337,12 @@ describe('the provider-initiating ceiling covers every operation that writes a n
 
     expect(declaredProviderInitiating()).toEqual(writes);
     expect(writes).toEqual([
+      'approvePayerCorrection',
+      'closeHubIntake',
       'confirmPickupRequest',
+      'decideOrderTermsChange',
       'dispatchManifest',
+      'escalateHeldParcel',
       'initiateHandshake',
       'recordCollection',
       'reportPickupFailure',

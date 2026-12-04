@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import type { TestResponse } from '../../src/test-support/test-client.js';
+import { renderExposition } from '../../src/platform/metrics/exposition.js';
 import { BUNDLE_IDS } from '../../src/tools/seed/bundles.js';
 import { excusePhotos } from './support/evidence-photo.js';
 import { manifestDays, type ManifestDays } from './support/manifest-days.js';
@@ -352,6 +353,7 @@ describe('submitHubHandover: one intake for each collected request, and the run 
 
   // Break caught: a declaration taken from the collected count (the independence of MSC-DEC-194 part 3), a zero refused, a count above the collected one clamped, or a correction
   // of the pre-fill that is nowhere recorded. AC-SLICE-001-44 and the first half of -76.
+  // AC-SLICE-001-22: the declared count is captured at the handover as the rider gave it and is never derived from the collected count of the stop (a partly collected stop included).
   it('stores each declared count as given, a zero and a count above the collected one included, and records the pre-fill each correction was made from', async () => {
     const handed = await handedRun([
       { state: 'COLLECTED', collected: 3 },
@@ -887,6 +889,11 @@ describe('submitHubHandover: two handovers of one run end as one would', () => {
     expect(await intakeRows(handed.manifest.id)).toHaveLength(2);
     expect(await events('hub.handover.submitted', handed.manifest.id)).toHaveLength(1);
     expect(await events('pickup.manifest.completed', handed.manifest.id)).toHaveLength(1);
+    // S1.53 (F-31): the refusal of the loser is counted by its class, so that the office is told of a handover that did not take.
+    const line = renderExposition(routes.metrics.snapshot(), [])
+      .split('\n')
+      .find((each) => each.startsWith('hub_handover_refusals_total{reason="STATE_CONFLICT"}'));
+    expect(Number(line?.slice(line.lastIndexOf(' ') + 1))).toBeGreaterThanOrEqual(1);
   });
 
   // Break caught: a retry that arrives while the first request is still in flight answered with a refusal, a second set of intakes, or another answer. The store makes the second wait for the

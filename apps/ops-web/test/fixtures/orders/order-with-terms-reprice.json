@@ -1,0 +1,107 @@
+{
+  "id": "01a124d3-7400-72a5-978c-1960220ec438",
+  "code": "ACC-OR-EEARBJ",
+  "pickup_intake_id": "01a124d3-7400-7ec5-bb3b-ab9976621d35",
+  "responsible_hub_id": "5eed0100-0000-4000-8000-000000000001",
+  "intake_parcel_id": "01a21cee-ca73-769b-9c31-0420396240c7",
+  "intake_parcel_state": "ARRIVED",
+  "intake_parcel_photo_evidence_id": "01a124d3-7400-706c-9a39-915fffc5c2cf",
+  "commercial_state": "PAYMENT_REQUIRED",
+  "fulfilment_state": "AWAITING_RECIPIENT_CONFIRMATION",
+  "origin_zone_snapshot": {
+    "scope": "UNRESOLVED",
+    "reason": "NONE"
+  },
+  "destination_zone_snapshot": {
+    "alias": "madina",
+    "scope": "SERVICE_AREA",
+    "zone_id": "5eed0101-0000-4000-8000-000000000001",
+    "zone_code": "TEMA",
+    "zone_name": "Tema",
+    "service_area": "ACCRA_TEMA"
+  },
+  "size_class": "SMALL",
+  "size_class_selected_by": "ad2858c8-6c78-4d49-a9af-834037f6b817",
+  "derived_delivery_date": "2026-11-28",
+  "is_high_value": false,
+  "is_high_value_manual": false,
+  "lane": "DOORSTEP",
+  "commercial_mode": null,
+  "price_status": "FROZEN",
+  "locked_price": {
+    "amount_minor": 3500,
+    "currency": "GHS"
+  },
+  "price_components_snapshot": {
+    "currency": "GHS",
+    "components": [
+      {
+        "kind": "SERVICE_AREA_BASE_FEE",
+        "hub_id": "5eed0100-0000-4000-8000-000000000001",
+        "scope_ref": "ACCRA_TEMA",
+        "setting_key": "service_area_base_fee",
+        "amount_minor": 3500,
+        "effective_version": 1
+      }
+    ],
+    "total_minor": 3500
+  },
+  "delivery_attempt_count": 0,
+  "recipient": {
+    "name": "Ama Mensah",
+    "phone": "+233241234567",
+    "location": {
+      "address": "12 Madina Estate, near the market"
+    },
+    "phone_as_entered": "024 123 4567"
+  },
+  "declared_value_minor": null,
+  "is_serialized_goods": false,
+  "serial_imei": null,
+  "requested_delivery_date": null,
+  "service_level": "STANDARD",
+  "destination_zone_resolution": "SERVER_RESOLVED",
+  "delivery_date_override": null,
+  "payer_override": null,
+  "high_value_evidence_ids": [],
+  "carrier_waybill_evidence_id": null,
+  "payer_allocation": {
+    "sender_minor": 8000,
+    "recipient_minor": 0
+  },
+  "amendments": [],
+  "amendments_next_page_token": null,
+  "amendments_total": 0,
+  "reversal": null,
+  "terms_in_force": {
+    "destination_zone_snapshot": {
+      "alias": "kasoa",
+      "scope": "SERVICE_AREA",
+      "zone_id": "5eed0101-0000-4000-8000-000000000007",
+      "zone_code": "KASOA_CORRIDOR",
+      "zone_name": "Kasoa Corridor",
+      "service_area": "KASOA_CORRIDOR"
+    },
+    "location": {
+      "address": "7 Kasoa Main Road, near the junction"
+    },
+    "price": {
+      "amount_minor": 8000,
+      "currency": "GHS"
+    },
+    "changes": 1,
+    "adjustments_next_page_token": null,
+    "adjustments": [
+      {
+        "id": "01a124d3-7400-7662-b14a-23ce6e4b7a0b",
+        "kind": "REPRICE",
+        "sequence": 1,
+        "price_delta": {
+          "amount_minor": 4500,
+          "currency": "GHS"
+        },
+        "decided_at": "2026-11-27T12:15:43.472Z"
+      }
+    ]
+  }
+}

@@ -305,10 +305,60 @@ describe('who can reach the bootstrap, and by what', () => {
       'melarc.correct_intake_count',
       // Run D, S1.35b (migration 0106): the display names of the vendor, the rider and the officers of the intakes the caller may see.
       'melarc.receiving_names',
+      'melarc.vendor_allowance_state_for_eligibility',
+      // SLICE-008, Milestone D (migration 0150, S8.21): the holds of a suspension, one for each non-terminal order of the suspended vendor.
+      'melarc.create_vendor_suspension_holds',
+      'melarc.vendor_hold_hub',
+      'melarc.vendor_security_hold_open',
+      // SLICE-008, Milestone D (migration 0155, S8.23): the notices of an escalation, for the item just escalated.
+      'melarc.record_escalation_notices',
       // Run D, S1.35b (migration 0107): the queue by run, the missing parcels and the codes of runs.
       'melarc.receiving_runs',
       'melarc.missing_parcels',
       'melarc.receiving_run_codes',
+      // S1.36 (migration 0110): what an order is made from, the order with its first commitment, and the confirmation of the orders that waited for a parcel.
+      'melarc.itemization_source',
+      'melarc.itemize_order',
+      'melarc.freeze_orders',
+      // S1.38 (migration 0112): the facts of a close, the close and the vendor's summary of a closed intake.
+      'melarc.intake_close_facts',
+      'melarc.close_intake',
+      'melarc.intake_summary',
+      // S1.39 (migration 0113): the portion of a locked price, the request and the decision of a payer correction and the payer edit before the freeze.
+      'melarc.payer_portion',
+      'melarc.request_payer_correction',
+      'melarc.decide_payer_correction',
+      'melarc.amend_request_payer',
+      // S1.39g (migrations 0129 to 0135): who pays an order now, the price and the terms in force (the vendor reads the public result through them and never the record), the older changes of an order, the terms a change proposes, the request and the decision of a change of where an order goes, the names of a change and the notices it wrote.
+      'melarc.order_payer_arrangement',
+      'melarc.order_price_in_force',
+      'melarc.order_terms_in_force',
+      'melarc.order_terms_adjustments',
+      'melarc.order_terms_proposed',
+      'melarc.request_order_terms_change',
+      'melarc.decide_order_terms_change',
+      'melarc.terms_change_names',
+      'melarc.order_change_notices',
+      // S1.39b and S1.39c (migrations 0114 to 0118): the parcel worklist, the counts of the whole intake and what a close would find, the names of a correction, the change and the reversal of an order, the payer preview, the lock on the request's payer, the judgement of cited evidence and the queue of the closes that left work.
+      'melarc.intake_worklist',
+      'melarc.intake_progress',
+      'melarc.intake_closure_assessment',
+      'melarc.correction_names',
+      'melarc.amend_order',
+      'melarc.reverse_order_arrival',
+      'melarc.payer_preview',
+      'melarc.hold_request_payer',
+      'melarc.evidence_citable',
+      'melarc.closed_intake_exceptions',
+      'melarc.vendor_order_parcel_state',
+      'melarc.intake_senior_needed',
+      'melarc.correct_order_recipient',
+      'melarc.order_recipient_corrected_here',
+      'melarc.set_parcel_vendor_wait',
+      // SLICE-008, Milestone A (migrations 0137, 0140 and 0142): the choice of the delivery channel at an approval, the names of the officers of the applications of the caller's hubs, and the cleanup a rejection owes.
+      'melarc.choose_vendor_delivery_channel',
+      'melarc.vendor_organization_names',
+      'melarc.end_vendor_outstanding_credentials',
     ]);
   });
 

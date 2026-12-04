@@ -183,8 +183,8 @@ const fixedAudience = (
  * the approving actor is audited; a requester still cannot approve their own request unless a Platform Admin). Not here, because the
  * operation waits for another slice or a decision: `pickup.request.reassign_hub` (SLICE-014), `pickup.request.override_window` and
  * `hub.parcel.assess_handling` (their own slices, D-09), `hub.intake.reopen` (deferred, D-07), `hub.setting.*` and `pricing.structure.*`
- * (no hub administration, D-02), `pricing.reprice.*` (controlled repricing is not built, ruling R14) and the custody keys of a delivery
- * run's return (`return`, `receive`, `variance_resolve`).
+ * (no hub administration, D-02), the custody keys of a delivery
+ * run's return (`return`, `receive`, `variance_resolve`). `pricing.reprice.*` is granted by `REPRICE_GRANTS` below (S1.39g).
  */
 const OPS_STAFF_KEYS_001 = [
   'fleet.custody.accept',
@@ -301,11 +301,74 @@ export function platformAdminAtEveryHub(grants: readonly GrantSeed[]): GrantSeed
   );
 }
 
+/**
+ * The grants controlled repricing adds (S1.39g, the Product Owner's brief of 27 November 2026; permissions.md section 7): pricing.reprice.request is A S P and pricing.reprice.approve is S P, at the holder's own hub (the
+ * Platform Admin's at every hub, as GRANTS gives it). Exported for the migration test: migration 0130 carries these rows, as written, for a database seeded before them.
+ */
+export const REPRICE_GRANTS: readonly GrantSeed[] = [
+  ...staff(BUNDLE_IDS.opsStaff, 'A', [['pricing.reprice.request', 'own']]),
+  ...staff(BUNDLE_IDS.seniorOps, 'S', [
+    ['pricing.reprice.request', 'own'],
+    ['pricing.reprice.approve', 'own'],
+  ]),
+  ...staff(BUNDLE_IDS.platformAdmin, 'P', [
+    ['pricing.reprice.request', 'own'],
+    ['pricing.reprice.approve', 'own'],
+  ]),
+];
+
+/**
+ * The grant that lets Ops create a vendor (SLICE-008, Milestone A, S8.5; permissions.md section 7: `vendor.organization.create` is A S P, own hub, a
+ * Platform Admin's at every hub, as GRANTS gives it). It is the maker's half only: `vendor.organization.approve` (Senior Ops, Platform Admin) and
+ * `vendor.read` are held already, and the allowance, suspension and termination keys come with their own milestones. Exported for the migration
+ * test: migration 0136 carries these rows, as written, for a database seeded before them.
+ */
+export const VENDOR_CREATE_GRANTS: readonly GrantSeed[] = [
+  ...staff(BUNDLE_IDS.opsStaff, 'A', [['vendor.organization.create', 'own']]),
+  ...staff(BUNDLE_IDS.seniorOps, 'S', [['vendor.organization.create', 'own']]),
+  ...staff(BUNDLE_IDS.platformAdmin, 'P', [['vendor.organization.create', 'own']]),
+];
+
+/**
+ * The two keys that let a Platform Admin enable and disable a vendor's account allowance (SLICE-008, Milestone C, S8.18; permissions.md section 7: `vendor.allowance.enable` and `.disable` are P only, at every hub). The keys were in
+ * the catalogue and in no bundle: only the Platform Admin holds them, and no other bundle is touched. Exported for the migration test: migration 0148 carries these rows, as written, for a database seeded before them.
+ */
+export const VENDOR_ALLOWANCE_GRANTS: readonly GrantSeed[] = [
+  ...staff(BUNDLE_IDS.platformAdmin, 'P', [
+    ['vendor.allowance.enable', 'own'],
+    ['vendor.allowance.disable', 'own'],
+  ]),
+];
+
+/**
+ * The six keys of a vendor's suspension and its consequences (SLICE-008, Milestone D; permissions.md section 7): Senior Ops holds the three that are a hub's, each at its own hub, and the Platform Admin those three at every hub and the
+ * three that are its alone. The keys were in the catalogue and in no bundle. Exported for the migration test: migration 0151 carries these rows, as written, for a database seeded before them.
+ */
+export const VENDOR_SUSPENSION_GRANTS: readonly GrantSeed[] = [
+  ...staff(BUNDLE_IDS.seniorOps, 'S', [
+    ['vendor.suspension.create', 'own'],
+    ['vendor.suspension.lift', 'own'],
+    ['vendor.held_parcel.decide', 'own'],
+  ]),
+  ...staff(BUNDLE_IDS.platformAdmin, 'P', [
+    ['vendor.suspension.create', 'own'],
+    ['vendor.suspension.lift', 'own'],
+    ['vendor.held_parcel.decide', 'own'],
+    ['vendor.held_parcel.escalate', 'own'],
+    ['vendor.organization.terminate', 'own'],
+    ['vendor.security_hold.manage', 'own'],
+  ]),
+];
+
 /** What a new database is seeded with. */
 export const GRANTS: readonly GrantSeed[] = platformAdminAtEveryHub([
   ...SLICE_000_GRANTS,
   ...SLICE_001_GRANTS,
   ...NOTIFICATION_READ_GRANTS,
+  ...REPRICE_GRANTS,
+  ...VENDOR_CREATE_GRANTS,
+  ...VENDOR_ALLOWANCE_GRANTS,
+  ...VENDOR_SUSPENSION_GRANTS,
 ]);
 
 export interface FixedPolicySeed {

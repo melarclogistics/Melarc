@@ -13,6 +13,13 @@ export interface TextMessage {
   readonly destination: string;
   /** The words of the message. A provider may refuse a text it cannot take (Hubtel's: 1 to 1000 characters). */
   readonly text: string;
+  /**
+   * The channel of the message: a text (the default) or, for the notice to a vendor's business email (SLICE-008, S8.23), an email, whose `destination` is an address and whose `subject` is the subject line.
+   * **Only the capture adapter carries an email, until an email provider exists (gate G3)**: the lane holds an email back (`CHANNEL_NOT_AVAILABLE`) wherever no sender can carry one, and the provider adapter refuses one.
+   */
+  readonly channel?: 'SMS' | 'EMAIL';
+  /** The subject line of an email; absent for a text. */
+  readonly subject?: string;
 }
 
 /**

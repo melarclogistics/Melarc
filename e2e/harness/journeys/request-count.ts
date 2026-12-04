@@ -128,6 +128,10 @@ export function budgetFailure(
   return `${names} passed ${String(budget)} requests in a rolling minute (${String(first?.busiest.count ?? 0)} at the busiest; the API refuses a session past 120 with a 429, and CI runs this journey in three engines, where one extra read turns the run red). The requests by session and operation:\n${log.report()}\nLook for a page that reads more than it did (GET /ops/queue-summary and the reads after an act are the usual ones), or give the journey a session of its own for its second half.`;
 }
 
+/** Whether an error is Playwright's signal that the test skipped itself (`test.skip(condition, reason)` inside a test throws one whose message begins with these words). */
+export const isSkip = (error: unknown): boolean =>
+  error instanceof Error && error.message.startsWith('Test is skipped');
+
 /** The part of a journey that counting needs: its title, and a run that is given the browser context it makes its requests in. */
 interface CountableJourney<Context extends { readonly context: BrowserContext }> {
   readonly title: string;
@@ -152,6 +156,9 @@ export function countingRequests<Context extends { readonly context: BrowserCont
         await journey.run(context);
       } catch (error) {
         watched.stop();
+        // A journey that skips itself (`test.skip(...)`: the hub does not work on a Sunday, S1.25 and S1.40) raises Playwright's own signal, an error whose words begin
+        // "Test is skipped". It is rethrown as it is, so that the run records a skip and not a failure (the owner's decision of 4 December 2026: a Sunday's skip is not a red CI).
+        if (isSkip(error)) throw error;
         const reason = error instanceof Error ? error.message : String(error);
         const counts = `The requests of the sessions of this journey:\n${watched.log.report()}`;
         throw new Error(`${reason}\n\n${counts}`, { cause: error });

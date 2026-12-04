@@ -15,6 +15,10 @@ import {
   VENDOR_HUB_ID,
   vendorAccountFixture,
   vendorDeviceFixture,
+  VENDOR_ORGANIZATION_ID,
+  vendorOrganizationFixture,
+  vendorEligibilityFixture,
+  pendingOrganizationFixture,
 } from '../../../test-support/vendor-fixture';
 import { cannotText } from '../../../platform/problem/capability-words';
 
@@ -23,6 +27,8 @@ import { cannotText } from '../../../platform/problem/capability-words';
  * its browsers, and the two acts on its credential, each sent with the version read and a reason. The secret and every link are never shown.
  */
 const RECORD = `GET /ops/vendors/${VENDOR_ACCOUNT_ID}`;
+const APPLICATION = `GET /vendor-organizations/${VENDOR_ORGANIZATION_ID}`;
+const ELIGIBILITY = `GET /vendors/${VENDOR_ORGANIZATION_ID}/operational-eligibility`;
 const REISSUE = `POST /ops/vendors/${VENDOR_ACCOUNT_ID}/credential/setup/reissue`;
 const RECOVER = `POST /ops/vendors/${VENDOR_ACCOUNT_ID}/credential/recover`;
 const REASONS = 'GET /reason-definitions';
@@ -64,6 +70,8 @@ function open(
       }),
       {
         [RECORD]: () => json(200, detail(), etag('v1')),
+        [APPLICATION]: () => json(200, vendorOrganizationFixture(), etag('o1')),
+        [ELIGIBILITY]: () => json(200, vendorEligibilityFixture()),
         ...handlers,
       },
     ),
@@ -84,7 +92,11 @@ describe('the vendor account: what it shows', () => {
     const header = heading.closest('.ui-record-header');
     expect(header).not.toBeNull();
     expect(within(header as HTMLElement).getByText('Active')).toBeVisible();
-    expect(within(header as HTMLElement).getByText('This account can sign in.')).toBeVisible();
+    expect(
+      within(header as HTMLElement).getByText(
+        'This account can sign in once it has set its secret.',
+      ),
+    ).toBeVisible();
     // A record page has one way back, a link to the list (Stage 4.5), and no breadcrumb.
     expect(screen.getByRole('link', { name: 'Back to vendors' })).toHaveAttribute(
       'href',
@@ -113,6 +125,7 @@ describe('the vendor account: what it shows', () => {
       'Shared secret': 'Set',
       'Where links go': 'Its registered email',
       'Active browsers': '1',
+      'Account status': 'Active',
     };
     for (const [term, value] of Object.entries(facts)) {
       const label = screen.getByText(term, { selector: 'dt' });
@@ -320,7 +333,7 @@ describeInterfaceStates('The vendor account', {
         release(json(200, detail(), etag('v1')));
         await gate;
       });
-      await screen.findByText('This account can sign in.');
+      await screen.findByText('This account can sign in once it has set its secret.');
       expect(screen.getByRole('link', { name: 'Back to vendors' })).toBe(back);
     },
   },
@@ -385,7 +398,9 @@ describeInterfaceStates('The vendor account', {
         },
       });
       await view.user.click(await screen.findByRole('button', { name: /Try again/ }));
-      expect(await screen.findByText('This account can sign in.')).toBeVisible();
+      expect(
+        await screen.findByText('This account can sign in once it has set its secret.'),
+      ).toBeVisible();
     },
   },
   offline: { inapplicable: OFFLINE_NOT_APPLICABLE },
@@ -446,4 +461,63 @@ describeInterfaceStates('The vendor account', {
       expect(screen.queryByRole('heading', { name: 'K7M2Q9X4' })).toBeNull();
     },
   },
+});
+
+// SLICE-008, Milestone A: the application is a section of its own, read apart from the account, and told in the organisation's words.
+describe('the vendor account: its application, apart from its sign-in', () => {
+  it('shows the application from its own read, with the people who made and decided it, and a way to its page', async () => {
+    open();
+
+    await screen.findByRole('heading', { level: 2, name: 'Application' });
+    const facts = screen;
+    expect(await facts.findByText(/Efua Mensah ·/)).toBeVisible();
+    expect(facts.getByText(/Kojo Appiah/)).toBeVisible();
+    expect(facts.getByText('An email')).toBeVisible();
+    expect(facts.getByRole('link', { name: 'Open the application' })).toHaveAttribute(
+      'href',
+      `/admin/vendors/approvals/${VENDOR_ORGANIZATION_ID}`,
+    );
+    // The address of a recovery channel is nowhere: the read says only that one was registered.
+    expect(document.body.textContent).not.toMatch(/@asante|\+233/);
+  });
+
+  // Break caught: an application read that fails taking the sign-in with it, or being guessed from the account's status.
+  it('leaves the sign-in in place when the application cannot be read, and says so', async () => {
+    open(READER, { [APPLICATION]: () => refusal(500, 'INTERNAL_ERROR') });
+
+    expect(await screen.findByText('Shared secret')).toBeVisible();
+    expect(await screen.findByText('This application could not be loaded.')).toBeVisible();
+    expect(screen.queryByRole('link', { name: 'Open the application' })).toBeNull();
+  });
+
+  // Break caught: a vendor whose application waits told as approved because its account is active, and offered a setup link the server would refuse.
+  it('tells an application that waits as that, offers no new setup link, and points at the application', async () => {
+    open(APPROVER, {
+      [RECORD]: () =>
+        json(
+          200,
+          detail(
+            vendorAccountFixture({
+              operational_status: 'PENDING_SENIOR_OPS_REVIEW',
+              credential_established: false,
+              active_device_count: 0,
+            }),
+            [],
+          ),
+          etag('v1'),
+        ),
+      [APPLICATION]: () =>
+        json(200, pendingOrganizationFixture({ id: VENDOR_ORGANIZATION_ID }), etag('o1')),
+    });
+
+    const heading = await screen.findByRole('heading', { level: 1, name: 'K7M2Q9X4' });
+    const header = heading.closest<HTMLElement>('.ui-record-header');
+    if (header === null) throw new Error('no record header');
+    expect(within(header).getByText('Awaiting approval')).toBeVisible();
+    expect(within(header).getByText(/waiting for an approver/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Send a new setup link' })).toBeNull();
+    expect(
+      screen.getByText(/No setup link has been sent: the application has to be approved first/),
+    ).toBeVisible();
+  });
 });

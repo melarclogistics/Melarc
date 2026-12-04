@@ -24,6 +24,10 @@ export default defineConfig({
     './src/vendor/vendor-organization.schema.ts',
     './src/vendor/vendor-account.schema.ts',
     './src/vendor/registered-device.schema.ts',
+    // SLICE-008 (S8.8): the account allowance, one row for each organisation, `DISABLED_PREPAYMENT_ONLY` from its creation.
+    './src/vendor/vendor-account-allowance.schema.ts',
+    // SLICE-008 (S8.20, Milestone D): a suspension, the work items it holds and the vendor-level security holds.
+    './src/vendor/vendor-suspension.schema.ts',
     // SLICE-001 (S1.10, S1.13): a vendor's saved pickup locations and financial standing, the ad-hoc sender and the pickup request.
     './src/vendor/vendor-pickup-location.schema.ts',
     './src/vendor/vendor-financial-standing.schema.ts',
@@ -51,6 +55,17 @@ export default defineConfig({
     './src/hub/intake-parcel.schema.ts',
     // SLICE-001 (S1.34): what was found at an intake after its count: the receiver's conditions and Senior Ops's adjudications.
     './src/hub/pickup-intake-finding.schema.ts',
+    // SLICE-001 (S1.36): the order made for a parcel at itemization, and what Melarc promised for it (its first commitment is written with it).
+    './src/hub/order.schema.ts',
+    './src/hub/delivery-commitment.schema.ts',
+    // SLICE-001 (S1.39): the maker-checker record of a payer correction after the price froze.
+    './src/hub/payer-correction.schema.ts',
+    // SLICE-001 (Stage 7, the review of 19 November 2026): the record of an edit of an order that is not yet confirmed, and of the reversal of one that is.
+    './src/hub/order-change.schema.ts',
+    // SLICE-001 (Run G1, D-S7-12): a parcel the officer is waiting on the vendor's details for, marked on the server so that every officer and tablet sees it.
+    './src/hub/intake-parcel-wait.schema.ts',
+    // SLICE-001 (S1.39g, Run I): the maker-checker record of a change of where a confirmed order goes and of what it costs: a linked debit or credit beside the frozen price.
+    './src/hub/order-terms-change.schema.ts',
   ],
   out: './migrations',
   strict: true,

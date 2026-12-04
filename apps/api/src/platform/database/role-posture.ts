@@ -207,11 +207,91 @@ export const APPROVED_DEFINER_EXECUTE: Readonly<Record<string, readonly string[]
     // under one of the three keys that read intakes and nobody else, never a phone number. It reads the identity tables under the capability `receiving_names`, as the owner, for the one statement that
     // does, and every policy that admits the capability names the owner too, so the login can read no identity itself.
     'melarc.receiving_names',
+    // And the one derived answer of a vendor's eligibility (migration 0145, SLICE-008, S8.17): the state of the account allowance for staff under `vendor.read` whose hub reaches the organisation, read as the owner under the capability `vendor_eligibility` and never a row of the allowance.
+    'melarc.vendor_allowance_state_for_eligibility',
+    // And the holds of a suspension (migration 0150, SLICE-008, S8.21): one hold for each non-terminal order of the suspended vendor, written for staff under `vendor.suspension.create` and for the open suspension they have just made, as the owner
+    // under the capability `vendor_suspension` for the two statements that read the orders and write the holds.
+    'melarc.create_vendor_suspension_holds',
+    // And the hub of a held item (migration 0153): told to the officers who decide or escalate held items, so that an item of another hub is refused as the criterion says and not told as one that does not exist.
+    'melarc.vendor_hold_hub',
+    // And whether a vendor is under a security hold, as an effect on its eligibility (migration 0154, S8.26): one boolean for staff under `vendor.read`, read as the owner under the capability `vendor_eligibility`, never a hold.
+    'melarc.vendor_security_hold_open',
+    // And the notices of an escalation (migration 0155, SLICE-008, S8.23): the envelope for the vendor's business contact and, where a delivery attempt had already started, for the recipient, written for Platform Admin under `vendor.held_parcel.escalate`, in the transaction of the escalation and for the item it has just escalated.
+    'melarc.record_escalation_notices',
     // And the three reads of the receiving side that need a manifest's code, a vendor's name and the parcels of an open case (migration 0107, Run D, S1.35b): the queue by run and its count (one function), the
     // missing parcels and their count (one function) and the codes of the runs an answer names. Each is for staff under one of the three keys that read intakes and nobody else.
     'melarc.receiving_runs',
     'melarc.missing_parcels',
     'melarc.receiving_run_codes',
+    // And the three operations of an itemization (migration 0110, S1.36): what an order is made from (`melarc.itemization_source`: the intake's hub, the place its request was collected at, whether the
+    // booking acknowledged the liability cap and the moment custody passed, for staff under `hub.intake.itemize` alone), the order and its first commitment (`melarc.itemize_order`: the same key, the intake's
+    // lock first, the owner writes both in the one change, freezes the price of a parcel that has arrived and moves the intake to ITEMIZING) and the confirmation of the orders that waited for a parcel
+    // (`melarc.freeze_orders`: staff under `hub.intake.count` or `hub.osd.adjudicate`, once the act that committed the arrival is made). The policies that admit the writes name the owner, and the
+    // guards of both tables hold what an order and a commitment are for every writer, so the login can write neither.
+    'melarc.itemization_source',
+    'melarc.itemize_order',
+    'melarc.freeze_orders',
+    // The close of an intake (migration `0112`, S1.38): the facts the officer judges first and the close itself (staff under `hub.intake.close` or `hub.intake.close_exception`, the intake locked, its guard holding
+    // the parity, the unpriced orders and the exception for every writer), and the vendor's summary of a closed intake (a vendor or staff under `pickup.read`, nothing but what a vendor may know).
+    'melarc.intake_close_facts',
+    'melarc.close_intake',
+    'melarc.intake_summary',
+    // The payer correction and the payer edit (migration `0113`, S1.39): the portion of a locked price an arrangement gives the sender (immutable, the arithmetic of the freeze), the request and the decision of a
+    // correction (staff under `pricing.correction.create` and `pricing.correction.approve`, the order locked first, the guards of the table and of the order holding every rule), and the edit of a request's payer
+    // arrangement before the freeze (a vendor or staff under `pickup.request.create`).
+    'melarc.payer_portion',
+    'melarc.request_payer_correction',
+    'melarc.decide_payer_correction',
+    'melarc.amend_request_payer',
+    // The terms in force of a confirmed order and the change of them (migration `0129`, S1.39g): the arrangement, the price and the terms in force that every authorized read and the commercial gate call (run as the owner since migration `0133`, under the policies of the tables they read; for a vendor they tell the public route and never the address, and the page of adjustments tells nothing but the public members), the
+    // terms the rules give for a route and a price, and the request and the decision of a change (staff under the key of its kind, the order locked first, the guards of the table and of the order holding every rule).
+    'melarc.order_payer_arrangement',
+    'melarc.order_price_in_force',
+    'melarc.order_terms_in_force',
+    'melarc.order_terms_adjustments',
+    'melarc.order_terms_proposed',
+    'melarc.request_order_terms_change',
+    'melarc.decide_order_terms_change',
+    'melarc.terms_change_names',
+    // What became of the notices of a change (migration `0131`, Run K): for staff under the keys of the corrections, the state of each message an approval made, never a destination or a text (read-only).
+    'melarc.order_change_notices',
+    // The reads of Stage 7's worklist (migration `0114`): the parcels and orders of an intake with no price (`melarc.intake_worklist`) and the counts of the whole intake (`melarc.intake_progress`), for staff
+    // under `hub.read`; what a close would find (`melarc.intake_closure_assessment`, staff under the keys of the close); the names of the officers on the corrections a reader may see
+    // (`melarc.correction_names`, staff under the keys of the correction, for the one statement that reads the names under the capability of `0106`).
+    'melarc.intake_worklist',
+    'melarc.intake_progress',
+    'melarc.intake_closure_assessment',
+    'melarc.correction_names',
+    // The controlled changes of an order (migration `0115`): the correction of an order before its price freezes (`melarc.amend_order`, staff under `hub.intake.itemize`: the intake locked first and the order second, the
+    // record of the amendment written first and demanded by the guards), the reversal of a mistaken arrival (`melarc.reverse_order_arrival`, staff under `hub.osd.adjudicate`: the record of the reversal beside the move of the
+    // order, the parcel and the intake) and the payer arrangement resolved into portions for the preview (`melarc.payer_preview`, read-only, staff under `hub.intake.itemize`).
+    'melarc.amend_order',
+    'melarc.reverse_order_arrival',
+    'melarc.payer_preview',
+    // The review of 20 November 2026 (migration `0118`): the lock the service takes on the request's payer arrangement before it calculates who pays (`melarc.hold_request_payer`, staff under `hub.intake.itemize`:
+    // the lock the freeze takes, for share), and the condition the guard of the order applies to the evidence an order cites, asked before the order is made (`melarc.evidence_citable`, read-only, staff under the same key).
+    'melarc.hold_request_payer',
+    'melarc.evidence_citable',
+    // The intakes closed with the approved exception that still have work left (`melarc.closed_intake_exceptions`, read-only, staff under `hub.intake.close_exception`).
+    'melarc.closed_intake_exceptions',
+    // What a vendor is told of the parcel of its own order (migration `0122`, D-S7-4): the state, for the vendor of the order alone, under `pricing.read` (read-only).
+    'melarc.vendor_order_parcel_state',
+    // Whether a vendor waits for a senior officer (migration `0123`, D-S7-7): the reason, for staff under `hub.read` (read-only).
+    'melarc.intake_senior_needed',
+    // The correction of the recipient of a confirmed order (migration `0124`, D-S7-1): the act, for staff under `hub.intake.itemize`, and the proof helper the guard of the order asks, which the runtime login's update fires.
+    'melarc.correct_order_recipient',
+    'melarc.order_recipient_corrected_here',
+    // The mark of a parcel the officer is waiting on the vendor's details for (migration `0126`, D-S7-12): the act, for staff under `hub.intake.itemize` (the vendor's intake locked first; the guard of the table holds every rule).
+    'melarc.set_parcel_vendor_wait',
+    // The choice of the delivery channel of a vendor's credential at the approval of its application (migration `0137`, S8.6): the act, for staff under `vendor.organization.approve` at READ COMMITTED, for the one account the
+    // transaction has locked (`melarc.vendor_locked_facts`), and only while the application is pending; it answers `false` and writes nothing for a kind the account never registered. The credential is the authentication capability's alone,
+    // so the function runs as the owner for the one statement that writes the column, and the login holds no privilege on it.
+    'melarc.choose_vendor_delivery_channel',
+    // The names of the maker and the decider of the vendor applications the caller may see (migration `0140`, S8.9): for staff under `vendor.read`, `vendor.organization.create` or `vendor.organization.approve`, read-only; the identities are
+    // read under the capability of `0106` for the one statement, and nothing but a name comes back.
+    'melarc.vendor_organization_names',
+    // The cleanup a rejection owes (migration `0142`, state-machines.md section 24): under `vendor.organization.approve`, for the one account the transaction has locked and an organisation that is rejected in it, the outstanding setup grants and recovery requests of the account end and the delivery jobs of its links are cancelled, as the authentication capability alone may.
+    'melarc.end_vendor_outstanding_credentials',
   ],
   // The notification lane's grant set holds the one operation that tells a handshake its code was accepted by the provider (migration 0070, S1.27):
   // it moves a handshake from CODE_GENERATED to CODE_DELIVERED at the generation it was told and writes the event, and answers the notification
@@ -222,6 +302,10 @@ export const APPROVED_DEFINER_EXECUTE: Readonly<Record<string, readonly string[]
   [WORKER_NOTIFICATION_ROLE]: [
     'melarc.handshake_mark_delivered',
     'melarc.notification_handshake_number',
+    // The number a recipient's notice of a changed price is texted to, for the order the envelope names (migration 0131, Run K).
+    'melarc.notification_party_notice',
+    // The destination of a notice of an escalation (the vendor's business phone or email, or the recipient's number) and the order's code, for the one envelope the lane is working on (migration 0155, SLICE-008, S8.23).
+    'melarc.notification_escalation_notice',
   ],
   // The failure backstop lane's grant set holds the one operation that escalates the failures left undecided beyond their hub's threshold (migration 0084, S1.28; D-A1): it
   // answers the pickup_backstop capability alone, reads the failed stops and the hub's threshold, sets the moment of the escalation and writes its event, in one change. The
@@ -230,6 +314,8 @@ export const APPROVED_DEFINER_EXECUTE: Readonly<Record<string, readonly string[]
   [WORKER_RUNTIME_ROLE]: [
     'melarc.handshake_mark_delivered',
     'melarc.notification_handshake_number',
+    'melarc.notification_party_notice',
+    'melarc.notification_escalation_notice',
     'melarc.failure_backstop_escalate',
   ],
 };

@@ -160,7 +160,7 @@ Every record a vendor creates — a booking, a payer-arrangement edit, a handsha
 
 [state-machines.md](../../contracts/state-machines.md) **§13 `Session`** — vendors reach `ACTIVE` and `TERMINATED` only. **Approved 21 August** by `MSC-DEC-227`.
 
-`VendorOrganization` states are §14, tables deferred.
+`VendorOrganization`'s states and transitions are §24 (written 29 November 2026); the other vendor machines are still §14, tables deferred.
 
 ## 8. Permissions — *pointer*
 

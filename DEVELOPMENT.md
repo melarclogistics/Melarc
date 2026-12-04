@@ -402,7 +402,7 @@ pnpm run test:local
 
 ### The development loop and the gate
 
-A full run of every check takes about an hour on a developer machine, so the order of the checks matters as much as the
+**Since 4 December 2026 hosted CI is the full run, by the owner's decision:** run locally only the targeted checks of what a change touches, push, and let [ci.yml](.github/workflows/ci.yml) run everything. The gate described below is no longer run, by an agent or by default; `test:affected` and the precheck are optional. The rest of this section describes the tools as they still exist. A full run of every check takes about an hour on a developer machine, so the order of the checks matters as much as the
 checks. The hour is lost, and lost again, in three ways: a cheap check fails late (a stale generated client, a
 formatting slip); a file is edited while the run goes on, so its result describes a tree that no longer exists; or two
 heavy runs share the machine and each fails for the load of the other. The loop below prevents all three. While a task
@@ -784,3 +784,22 @@ Seeded fixtures for the Local environment belong to the product slices that need
 ([DEPLOYMENT_AND_ENVIRONMENTS.md](architecture/DEPLOYMENT_AND_ENVIRONMENTS.md) sections 3 and 4); there is no product
 data to seed yet. The capture adapter and the delivery worker exist (section 5) and the staff operations queue messages
 for them, but no real email or SMS provider is built. Staging and production are not set up from here.
+
+#### The races and the capacity of the pickup and hub slice (Stage 10)
+
+- `pickup-concurrency.db.test.ts` (alone) makes the slice's races on its real routes and runs three seeded interleavings of the planning acts; it prints
+  each seed (the outcomes of its acts), and `MELARC_PICKUP_CONCURRENCY_SEED` runs one again. Its verdict on a deadlock is the server's own count
+  (`pg_stat_database.deadlocks`), read before and after, so a run takes a few minutes.
+- `pickup-capacity.db.test.ts` (alone) measures the paged lists, the queue counts, the receiving queue and ten itemizations at development scale, and is
+  skipped unless asked. On an idle machine, in `cmd`:
+
+```text
+set MELARC_BENCHMARK=1&& set MELARC_BENCHMARK_OUTPUT=%TEMP%\melarc-pickup-capacity.json&& pnpm --filter @melarc/api exec vitest run --project database-alone test/database/alone/pickup-capacity.db.test.ts
+```
+
+The figures of the last run are in [the slice's capacity report](delivery/planning/SLICE-001-CAPACITY-REPORT.md).
+
+- `node scripts/slice-001-citations.ts` prints which criteria of the slice a test that runs cites, and `node scripts/slice-001-acceptance.ts --write` rewrites the
+  tables of [the acceptance record](delivery/planning/SLICE-001-ACCEPTANCE.md), which a test holds to the repository.
+- `node scripts/slice-008-citations.ts` and `node scripts/slice-008-acceptance.ts --write` do the same for the vendor administration slice: the tables of [its acceptance record](delivery/planning/SLICE-008-ACCEPTANCE.md)
+  are made from the repository and held to it by a test, and the walk of its four scripts and the signature are the owner’s.

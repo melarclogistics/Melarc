@@ -69,6 +69,24 @@ export interface PickupManifestFacts {
   readonly assignedRiderId: string | null;
 }
 
+/** The four events whose messages tell a payer their own new amount (Run K): the lane reads the order's code and the amount of the envelope for the one send. */
+export const PARTY_NOTICE_EVENTS: readonly string[] = [
+  'order.terms.repriced',
+  'order.terms.recipient_repriced',
+  'order.payer.sender_changed',
+  'order.payer.recipient_changed',
+];
+
+/**
+ * The three events whose messages tell the vendor's business contact, and the recipient where a delivery attempt had already started, that a held parcel was escalated (SLICE-008, S8.23): the lane
+ * reads the destination (the business phone, the business email or the recipient's number) and the order's code from the envelope for the one send (`melarc.notification_escalation_notice`), and holds neither.
+ */
+export const ESCALATION_NOTICE_EVENTS: readonly string[] = [
+  'vendor.held_parcel.escalated_sms',
+  'vendor.held_parcel.escalated_email',
+  'vendor.held_parcel.escalated_recipient',
+];
+
 export interface MessageBase {
   /** The stable name of the message: what a notification row records and the Ops log shows. */
   readonly kind: string;
@@ -312,6 +330,167 @@ export const MESSAGES: readonly MessageDefinition[] = [
     carries: ['reason', COUNT_PARAMETER],
     source: `${SPEC_31_2}: "Pickup counted over (D-D5)" (Ops feed); pickup-collection.md; D-D5`,
   },
+  {
+    // Stage 7 (OB-S1-143, OB-S1-153): `closeHubIntake` writes the envelope `intake.completed` in its own transaction (migration 0116), so that the close and the message are atomic and a provider's outage never
+    // reopens an intake. **The same envelope is written by a close with every order and by a close with the approved exception**, so the words say only that the hub has finished checking in the pickup: no
+    // order, no count, no amount and no link, and nothing that says that anything is cleared or paid. A DRAFT until the Product Owner approves its words (OQ-037): a real provider is never asked to send an
+    // unapproved wording (version 2, the review of 20 November 2026).
+    kind: 'INTAKE_COMPLETED_SENDER',
+    event: 'intake.completed',
+    aggregateType: 'PICKUP_REQUEST',
+    audience: 'AD_HOC_SENDER',
+    channel: 'SMS',
+    templateVersion: 2,
+    timeToLiveMs: DAY_MS,
+    appliesTo: (facts) => facts.adHocSenderId !== null,
+    stillTrue: () => true,
+    source: `${SPEC_31_2}: "Intake completed" (ad-hoc tracking SMS); itemization.md section 5.2; OB-S1-143`,
+  },
+  {
+    // Stage 7: the registered vendor's feed entry, in the same words and for the same reason. The summary of a closed intake is `getIntakeSummary`, keyed by the intake: the entry's subject is the pickup
+    // request and its parameters are closed tokens, so the intake's identifier is not on it, and **the words promise no link** until the vendor can reach its summary from the entry (OB-S1-153). A feed entry is
+    // shown only when its wording is approved, as a text is sent only then (the review of 20 November 2026).
+    kind: 'INTAKE_COMPLETED_VENDOR_FEED',
+    event: 'intake.completed',
+    aggregateType: 'PICKUP_REQUEST',
+    audience: 'VENDOR_FEED',
+    channel: 'FEED',
+    templateVersion: 2,
+    timeToLiveMs: 90 * DAY_MS,
+    appliesTo: (facts) => facts.vendorOrganizationId !== null,
+    stillTrue: () => true,
+    source: `${SPEC_31_2}: "Intake completed" (registered vendor in-app order summary); itemization.md section 5.2; OB-S1-143`,
+  },
+  {
+    // S1.39g (the Product Owner's brief of 27 November 2026): `decideOrderTermsChange` writes the envelope `order.terms.repriced` in the transaction of the approval of a repricing whose price changes, so that the
+    // decision and the notice are atomic. The words were approved by the Product Owner on 28 November 2026 (a wording that is not approved is held back by the lane), and say only that the price of a parcel of the pickup has changed:
+    // no address and no link, and (Run K) it names the order and the sender's own new amount, and is written only where the sender's own portion changed. The recipient's notice is the next entry.
+    kind: 'ORDER_REPRICED_SENDER',
+    event: 'order.terms.repriced',
+    aggregateType: 'PICKUP_REQUEST',
+    audience: 'AD_HOC_SENDER',
+    channel: 'SMS',
+    templateVersion: 1,
+    timeToLiveMs: DAY_MS,
+    appliesTo: (facts) => facts.adHocSenderId !== null,
+    stillTrue: () => true,
+    source: `${SPEC_31_2}: "Repricing" (affected party, MSC-DEC-207: the notification is part of the rule); the Product Owner's brief of 27 November 2026`,
+  },
+  {
+    // Run K (28 November 2026): the recipient's notice, written by the same decision in the same transaction (envelope `order.terms.recipient_repriced`) only when the recipient's own portion changes. The words were approved
+    // by the Product Owner on 28 November 2026 (the lane holds an unapproved wording back). They name the order and the recipient's own new amount and nothing else: no address, no name, no link and no word of the other payer.
+    // The lane reads the order's code and that amount from the envelope, with the number, for the one send (`melarc.notification_party_notice`).
+    kind: 'ORDER_REPRICED_RECIPIENT',
+    event: 'order.terms.recipient_repriced',
+    aggregateType: 'PICKUP_REQUEST',
+    audience: 'RECIPIENT',
+    channel: 'SMS',
+    templateVersion: 1,
+    timeToLiveMs: DAY_MS,
+    appliesTo: () => true,
+    stillTrue: () => true,
+    source: `${SPEC_31_2}: "Repricing" (affected party, MSC-DEC-207: the notification is part of the rule); the Product Owner's go-ahead of 28 November 2026 on the review of 27 November 2026 (OB-S1-172)`,
+  },
+  {
+    // Run K: the same notice for the other fact that moves the recipient's portion, an approved payer correction (`melarc.decide_payer_correction` writes the envelope `order.payer.recipient_changed` in the transaction of the
+    // approval, only where the recipient's own portion changed). The words were approved on 28 November 2026 (OB-S1-173).
+    kind: 'ORDER_PAYER_CHANGED_RECIPIENT',
+    event: 'order.payer.recipient_changed',
+    aggregateType: 'PICKUP_REQUEST',
+    audience: 'RECIPIENT',
+    channel: 'SMS',
+    templateVersion: 1,
+    timeToLiveMs: DAY_MS,
+    appliesTo: () => true,
+    stillTrue: () => true,
+    source: `${SPEC_31_2}: "Payer correction" (the recipient's portion changed); the Product Owner's approval of 28 November 2026 of the review of 27 November 2026 (OB-S1-172)`,
+  },
+  {
+    // Run K: the sender's notice for the other fact that moves a payer's portion, an approved payer correction (`melarc.decide_payer_correction` writes `order.payer.sender_changed` in the transaction of the approval, only
+    // where the sender's own portion changed). It names the order and the sender's own new amount. The words were approved on 28 November 2026 (OB-S1-173).
+    kind: 'ORDER_PAYER_CHANGED_SENDER',
+    event: 'order.payer.sender_changed',
+    aggregateType: 'PICKUP_REQUEST',
+    audience: 'AD_HOC_SENDER',
+    channel: 'SMS',
+    templateVersion: 1,
+    timeToLiveMs: DAY_MS,
+    appliesTo: (facts) => facts.adHocSenderId !== null,
+    stillTrue: () => true,
+    source: `${SPEC_31_2}: "Payer correction" (the sender's portion changed); the Product Owner's approval of 28 November 2026 of the review of 27 November 2026 (OB-S1-172)`,
+  },
+  {
+    // The registered vendor's entry in the app for the same fact, in the approved words: an entry holds no amount, the vendor opens the order.
+    kind: 'ORDER_PAYER_CHANGED_VENDOR_FEED',
+    event: 'order.payer.sender_changed',
+    aggregateType: 'PICKUP_REQUEST',
+    audience: 'VENDOR_FEED',
+    channel: 'FEED',
+    templateVersion: 1,
+    timeToLiveMs: 90 * DAY_MS,
+    appliesTo: (facts) => facts.vendorOrganizationId !== null,
+    stillTrue: () => true,
+    source: `${SPEC_31_2}: "Payer correction" (the sender's portion changed); the Product Owner's approval of 28 November 2026 of the review of 27 November 2026 (OB-S1-172)`,
+  },
+  {
+    // The registered vendor's feed entry for the same fact, in the approved words.
+    kind: 'ORDER_REPRICED_VENDOR_FEED',
+    event: 'order.terms.repriced',
+    aggregateType: 'PICKUP_REQUEST',
+    audience: 'VENDOR_FEED',
+    channel: 'FEED',
+    templateVersion: 1,
+    timeToLiveMs: 90 * DAY_MS,
+    appliesTo: (facts) => facts.vendorOrganizationId !== null,
+    stillTrue: () => true,
+    source: `${SPEC_31_2}: "Repricing" (affected party, MSC-DEC-207: the notification is part of the rule); the Product Owner's brief of 27 November 2026`,
+  },
+  {
+    // SLICE-008, S8.23 (`escalateHeldParcel`; the Product Owner's decision of 3 December 2026: the notice goes to the vendor's BUSINESS CONTACT, by phone or by email, whichever the vendor registered).
+    // `melarc.record_escalation_notices` writes this envelope in the transaction of the escalation, for a vendor that registered a business phone (a text); a vendor that registered only an email is sent the next
+    // entry instead, and one that registered neither refuses the escalation (`NOTIFICATION_FAILED`, rule `vendor_no_contact`). **It names the order and nothing else**: no reason, no grounds, no word of the
+    // suspension, no name of who decided and no link (the vendor reads nothing of its own suspension, D-08-07). The words are a DRAFT: the lane holds them back for a real provider until the Product Owner approves
+    // exactly these words. The business contact is a place for a business notice and never for a code: the number of a fallback handshake code is still the credential's own (`HANDSHAKE_CODE_VENDOR_NUMBER`).
+    kind: 'HELD_PARCEL_ESCALATED_VENDOR_SMS',
+    event: 'vendor.held_parcel.escalated_sms',
+    aggregateType: 'PICKUP_REQUEST',
+    audience: 'VENDOR_CONTACT',
+    channel: 'SMS',
+    templateVersion: 1,
+    timeToLiveMs: DAY_MS,
+    appliesTo: (facts) => facts.vendorOrganizationId !== null,
+    stillTrue: () => true,
+    source: `${SPEC_31_2}: "Held-parcel escalation" (the vendor/sender contact is always notified of an escalation, section 29.6); the Product Owner's decision of 3 December 2026`,
+  },
+  {
+    // The same notice by email, for a vendor whose only business contact is an email. **Until an email provider exists (gate G3) an email is captured and never delivered**: the lane holds it back for a real provider
+    // (`CHANNEL_NOT_AVAILABLE`), and the capture adapter writes it to the capture folder, where the harness reads it. The title is the subject line.
+    kind: 'HELD_PARCEL_ESCALATED_VENDOR_EMAIL',
+    event: 'vendor.held_parcel.escalated_email',
+    aggregateType: 'PICKUP_REQUEST',
+    audience: 'VENDOR_CONTACT',
+    channel: 'EMAIL',
+    templateVersion: 1,
+    timeToLiveMs: DAY_MS,
+    appliesTo: (facts) => facts.vendorOrganizationId !== null,
+    stillTrue: () => true,
+    source: `${SPEC_31_2}: "Held-parcel escalation" (the vendor/sender contact is always notified of an escalation, section 29.6); the Product Owner's decision of 3 December 2026`,
+  },
+  {
+    // The recipient's text, written in the same transaction **only where a delivery attempt had already started** (section 29.6: "the recipient is also notified if a delivery attempt had already started"): the order's
+    // state is past its assignment to a rider, or a doorstep was reached. It names the order and says it will not be delivered for now, and nothing of the vendor, the suspension or why. A DRAFT, held for a real provider
+    // until approved. The lane reads the recipient's number from the order for the one send (`melarc.notification_escalation_notice`).
+    kind: 'HELD_PARCEL_ESCALATED_RECIPIENT',
+    event: 'vendor.held_parcel.escalated_recipient',
+    aggregateType: 'PICKUP_REQUEST',
+    audience: 'RECIPIENT',
+    channel: 'SMS',
+    templateVersion: 1,
+    timeToLiveMs: DAY_MS,
+    appliesTo: () => true,
+    stillTrue: () => true,
+    source: `${SPEC_31_2}: "Held-parcel escalation" (the recipient is also notified if a delivery attempt had already started, section 29.6)`,
+  },
 ];
 
 /** A message the documents ask for whose event no operation raises yet: the task that builds the operation wires it. */
@@ -358,22 +537,6 @@ export const PLANNED_MESSAGES: readonly PlannedMessage[] = [
     channel: 'FEED',
     raisedBy: 'the hub handover (Stage 5): the Ops receive queue',
     source: `${SPEC_31_2}: "Hub handover submitted" (Ops receive queue)`,
-  },
-  {
-    kind: 'INTAKE_COMPLETED_SENDER',
-    event: 'intake.completed',
-    audience: 'AD_HOC_SENDER',
-    channel: 'SMS',
-    raisedBy: 'the completion of an intake (Stage 5): the order reference, no link',
-    source: `${SPEC_31_2}: "Intake completed" (ad-hoc tracking SMS)`,
-  },
-  {
-    kind: 'INTAKE_COMPLETED_VENDOR_FEED',
-    event: 'intake.completed',
-    audience: 'VENDOR_FEED',
-    channel: 'FEED',
-    raisedBy: 'the completion of an intake (Stage 5): the order summary',
-    source: `${SPEC_31_2}: "Intake completed" (registered vendor in-app order summary)`,
   },
   {
     kind: 'RECIPIENT_HEADS_UP',

@@ -638,7 +638,7 @@ describe('listHandshakesForOps', () => {
 });
 
 describe('listCollectionShortfalls: the office’s list of count differences, short and over together (D-D5)', () => {
-  // Break caught (AC-SLICE-001-21, OB-S1-51, D-D5): a clean count listed, an over count left out (the office told of it by the feed and finding nothing in the list), the difference computed
+  // Break caught (AC-SLICE-001-21, -103, OB-S1-51, D-D5): a clean count listed, an over count left out (the office told of it by the feed and finding nothing in the list), the difference computed
   // the wrong way (a negative number, or declared less counted for both), the variance missing, the reason or the rider missing.
   it('lists the short counts and the over counts of the hub, oldest first, with what was declared, counted and why', async () => {
     const items = await everything(opsA.client, 'shortfalls');

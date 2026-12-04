@@ -212,8 +212,36 @@ describe('the generated description of the real application', () => {
       ['/missing-parcels', ['get'], ['listMissingParcels']],
       ['/intake-parcels/{parcel_id}/arrival', ['put'], ['recordParcelArrival']],
       ['/hub-intakes/{id}/check-in', ['post'], ['finishCheckIn']],
+      // S1.38: the close of an intake.
+      ['/hub-intakes/{id}/close', ['post'], ['closeHubIntake']],
       ['/hub-intakes/{id}/extra-parcels', ['post'], ['addExtraParcel']],
       ['/hub-intakes/{id}/correction', ['post'], ['correctIntakeCount']],
+      // S1.36: the order made for a parcel (itemization), and its preview (Stage 7).
+      ['/hub-intakes/{id}/orders', ['post', 'get'], ['itemizeOrder', 'listIntakeOrders']],
+      ['/hub-intakes/{id}/orders/preview', ['post'], ['previewOrder']],
+      // S1.38: the read of an order (and its amendment, Stage 7) and the vendor's summary of a closed intake.
+      ['/orders/{id}', ['get', 'patch'], ['getOrder', 'amendOrder']],
+      ['/orders/{id}/amendments', ['get'], ['listOrderAmendments']],
+      ['/orders/{id}/terms-adjustments', ['get'], ['listOrderTermsAdjustments']],
+      ['/hub-intakes/{id}/summary', ['get'], ['getIntakeSummary']],
+      // S1.39: the payer correction after the price froze, and the reads a checker opens it with (Stage 7).
+      ['/payer-corrections', ['get'], ['listPayerCorrections']],
+      ['/payer-corrections/{id}', ['get'], ['getPayerCorrection']],
+      ['/orders/{id}/payer-correction', ['post'], ['requestPayerCorrection']],
+      ['/payer-corrections/{id}/decision', ['post'], ['approvePayerCorrection']],
+      // S1.39g: the change of where a confirmed order goes.
+      ['/orders/{id}/terms-change', ['post'], ['requestOrderTermsChange']],
+      ['/order-terms-changes', ['get'], ['listOrderTermsChanges']],
+      ['/order-terms-changes/{id}', ['get'], ['getOrderTermsChange']],
+      ['/order-terms-changes/{id}/decision', ['post'], ['decideOrderTermsChange']],
+      ['/hub-intakes/{id}/destination-zones', ['get'], ['listDestinationZones']],
+      // Stage 7: what a close would find, and the reversal of a mistaken arrival.
+      ['/hub-intake-exceptions', ['get'], ['listClosedIntakeExceptions']],
+      ['/hub-intakes/{id}/closure', ['get'], ['getIntakeClosure']],
+      ['/orders/{id}/recipient-correction', ['post'], ['correctOrderRecipient']],
+      ['/orders/{id}/amendment-preview', ['post'], ['previewOrderAmendment']],
+      ['/orders/{id}/arrival-reversal', ['post'], ['reverseOrderArrival']],
+      ['/intake-parcels/{parcel_id}/waiting-for-vendor', ['put'], ['setParcelWaitingForVendor']],
       // S1.12e: the Ops message log.
       ['/notifications', ['get'], ['listNotifications']],
       // The domain modules (S0.35): the bundles a maker may name, the reason catalogue and the staff reads.
@@ -271,6 +299,8 @@ describe('the generated description of the real application', () => {
       ['/pickup-requests/{id}/cancel', ['post'], ['cancelPickupRequest']],
       ['/pickup-requests/{id}/cancellation-charge/waiver', ['post'], ['waiveCancellationCharge']],
       // S1.18: the force-extension of the attempt cap, and the escalation.
+      // S1.39: the payer edit before the price freezes.
+      ['/pickup-requests/{id}/amend', ['post'], ['amendPickupRequest']],
       ['/pickup-requests/{id}/attempt-extension', ['post'], ['extendPickupAttempts']],
       ['/pickup-requests/{id}/escalate', ['post'], ['escalatePickupRequest']],
       ['/ad-hoc-senders', ['get'], ['findAdHocSender']],
@@ -296,10 +326,48 @@ describe('the generated description of the real application', () => {
       // S0.47: the vendor domain's reads and re-issue.
       ['/ops/vendors', ['get'], ['listVendorAccounts']],
       ['/ops/vendors/{id}', ['get'], ['getVendorAccount']],
+      // SLICE-008, Milestone A: the maker's act that makes a vendor's application (S8.9) and the two reads of it (S8.10); the decision (S8.11) follows.
+      [
+        '/vendor-organizations',
+        ['get', 'post'],
+        ['listVendorOrganizations', 'createVendorOrganization'],
+      ],
+      ['/vendor-organizations/{id}', ['get'], ['getVendorOrganization']],
+      ['/vendor-organizations/{id}/decision', ['post'], ['decideVendorOrganization']],
       ['/ops/vendors/{id}/credential/setup/reissue', ['post'], ['reissueVendorCredentialSetup']],
       ['/ops/vendors/{id}/credential/recover', ['post'], ['recoverVendorCredential']],
       // S1.14: a vendor organisation's saved pickup locations.
-      ['/vendor-organizations/{id}/pickup-locations', ['get'], ['listVendorPickupLocations']],
+      [
+        '/vendor-organizations/{id}/pickup-locations',
+        ['get', 'post'],
+        ['listVendorPickupLocations', 'createVendorPickupLocation'],
+      ],
+      // SLICE-008, Milestone B: the three acts that name a location.
+      ['/vendor-pickup-locations/{id}', ['patch'], ['updateVendorPickupLocation']],
+      ['/vendor-pickup-locations/{id}/default', ['post'], ['setDefaultVendorPickupLocation']],
+      ['/vendor-pickup-locations/{id}/deactivate', ['post'], ['deactivateVendorPickupLocation']],
+      // SLICE-008, Milestone C: the derived yes/no of a vendor's eligibility.
+      ['/vendors/{id}/operational-eligibility', ['get'], ['getVendorOperationalEligibility']],
+      // SLICE-008, Milestone C: the account allowance, its read and its two acts (S8.18).
+      ['/vendor-organizations/{id}/allowance', ['get'], ['getVendorAllowance']],
+      ['/vendor-organizations/{id}/allowance/enable', ['post'], ['enableVendorAllowance']],
+      ['/vendor-organizations/{id}/allowance/disable', ['post'], ['disableVendorAllowance']],
+      // SLICE-008, Milestone D: the suspension of a vendor and its lift (S8.21, S8.24).
+      ['/vendor-organizations/{id}/suspension', ['post'], ['suspendVendor']],
+      ['/vendor-organizations/{id}/termination', ['post'], ['terminateVendor']],
+      ['/vendor-organizations/{id}/suspension/lift', ['post'], ['reactivateVendor']],
+      // SLICE-008, Milestone D: the held items of a hub and the decision on one (S8.22).
+      ['/vendor-suspension-holds', ['get'], ['listVendorSuspensionHolds']],
+      ['/vendor-suspension-holds/{id}', ['get'], ['getVendorSuspensionHold']],
+      ['/vendor-suspension-holds/{id}/disposition', ['post'], ['decideHeldParcelDisposition']],
+      ['/vendor-suspension-holds/{id}/escalate', ['post'], ['escalateHeldParcel']],
+      // SLICE-008, Milestone D: the vendor-level security holds (S8.26).
+      [
+        '/vendor-organizations/{id}/security-holds',
+        ['get', 'post'],
+        ['listSecurityRiskHolds', 'openSecurityRiskHold'],
+      ],
+      ['/security-holds/{id}/clear', ['post'], ['clearSecurityRiskHold']],
     ]);
     expect(document.servers).toEqual([{ url: '/api/v1' }]);
     expect(document.info.title).toContain('derived from the implementation');

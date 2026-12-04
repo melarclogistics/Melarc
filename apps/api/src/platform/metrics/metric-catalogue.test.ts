@@ -8,6 +8,11 @@ import {
   ATTESTATION_UNAVAILABLE_CAUSES,
 } from '../auth/ports/attestation-verifier.port.js';
 import { RATE_LIMIT_COUNTERS } from '../auth/ports/rate-limiter.port.js';
+import {
+  ESCALATION_NOTICE_RULES,
+  VENDOR_DECISION_ACTS,
+  VENDOR_SUSPENSION_RESULTS,
+} from '../auth/vendor/vendor-vocabulary.js';
 import { DELIVERY_CHANNELS, TERMINAL_FAILURE_CLASSES } from '../delivery/delivery-vocabulary.js';
 import { METRIC_DEFINITIONS, labelPolicyFor, metricNames } from './metric-catalogue.js';
 
@@ -170,6 +175,60 @@ describe('the metric catalogue', () => {
     }
     for (const outcome of ['CLEAN', 'FLAGGED', 'UNAVAILABLE', 'NOT_CONFIGURED']) {
       expect(OBSERVABILITY, outcome).toContain(`\`${outcome}\``);
+    }
+  });
+
+  // Break caught (S8.30): the vendor administration series missing, a label that is not the closed set the services count with (or one that identifies a vendor, an order or a person), a value that drifts from the lists the
+  // document names, or a series the document does not name.
+  it('holds the vendor administration series, by the closed acts, results and rules the services count with, and the document names them', () => {
+    expect([...VENDOR_DECISION_ACTS]).toEqual([
+      'APPLICATION',
+      'ALLOWANCE',
+      'SUSPENSION',
+      'REACTIVATION',
+      'TERMINATION',
+      'HELD_ITEM',
+      'ESCALATION',
+    ]);
+    expect([...VENDOR_SUSPENSION_RESULTS]).toEqual(['HELD_ITEMS', 'HELD_NOTHING']);
+    expect([...ESCALATION_NOTICE_RULES]).toEqual([
+      'vendor_no_contact',
+      'recipient_no_number',
+      'notice_not_recorded',
+      'OTHER',
+    ]);
+    expect(METRIC_DEFINITIONS.vendor_decision_conflicts_total).toMatchObject({
+      kind: 'counter',
+      labels: { act: [...VENDOR_DECISION_ACTS] },
+    });
+    expect(METRIC_DEFINITIONS.vendor_suspensions_total).toMatchObject({
+      kind: 'counter',
+      labels: { result: [...VENDOR_SUSPENSION_RESULTS] },
+    });
+    expect(METRIC_DEFINITIONS.vendor_escalations_refused_total).toMatchObject({
+      kind: 'counter',
+      labels: { rule: [...ESCALATION_NOTICE_RULES] },
+    });
+    for (const name of [
+      'vendor_decision_conflicts_total',
+      'vendor_suspensions_total',
+      'vendor_escalations_refused_total',
+    ] as const) {
+      expect(Object.keys(METRIC_DEFINITIONS[name].labels), name).toHaveLength(1);
+    }
+    for (const name of [
+      'vendor_decision_conflicts_total{act}',
+      'vendor_suspensions_total{result}',
+      'vendor_escalations_refused_total{rule}',
+    ]) {
+      expect(OBSERVABILITY, name).toContain(`\`${name}\``);
+    }
+    for (const value of [
+      ...VENDOR_DECISION_ACTS,
+      ...VENDOR_SUSPENSION_RESULTS,
+      ...ESCALATION_NOTICE_RULES,
+    ]) {
+      expect(OBSERVABILITY, value).toContain(`\`${value}\``);
     }
   });
 

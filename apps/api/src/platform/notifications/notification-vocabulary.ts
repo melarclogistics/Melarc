@@ -43,18 +43,23 @@ export const OUTBOX_OUTCOMES = [
 ] as const;
 export type OutboxOutcome = (typeof OUTBOX_OUTCOMES)[number];
 
-/** Over which channel a notification travels: a text message, or the in-app feed (the Ops feed now, the Vendor's in SLICE-015). */
-export const NOTIFICATION_CHANNELS = ['SMS', 'FEED'] as const;
+/**
+ * Over which channel a notification travels: a text message, an email (SLICE-008, S8.23: the notice of an escalated held parcel to a vendor whose registered business contact is an address; **sent through the capture adapter
+ * only until a real email provider exists**, release gate G3), or the in-app feed (the Ops feed now, the Vendor's in SLICE-015).
+ */
+export const NOTIFICATION_CHANNELS = ['SMS', 'EMAIL', 'FEED'] as const;
 export type NotificationChannel = (typeof NOTIFICATION_CHANNELS)[number];
 
 /**
  * Who a notification is for. The first four are people who are not principals of a feed, reached by text: the ad-hoc sender, the
  * registered vendor's registered number (for the handshake fallback only), the rider, and the recipient of a parcel (the heads-up, once
- * per parcel). The last two are feeds.
+ * per parcel). **`VENDOR_CONTACT` is the registered vendor's business contact** (SLICE-008, S8.23; the owner's decision of 3 December 2026): the phone or the email the business gave when it was added, read
+ * for one send by the one function that gives it for the escalation's envelope. The last two are feeds.
  */
 export const NOTIFICATION_AUDIENCES = [
   'AD_HOC_SENDER',
   'VENDOR_NUMBER',
+  'VENDOR_CONTACT',
   'RIDER',
   'RECIPIENT',
   'VENDOR_FEED',
@@ -96,6 +101,8 @@ export const SUPPRESSION_REASONS = [
   'NO_DESTINATION',
   'OVERTAKEN',
   'WORDING_NOT_APPROVED',
+  // A message for a channel that no provider is composed for in this environment (an email, where only a text provider is): held back and never sent, so that a real environment never pretends an email left (SLICE-008, S8.23).
+  'CHANNEL_NOT_AVAILABLE',
 ] as const;
 export type SuppressionReason = (typeof SUPPRESSION_REASONS)[number];
 

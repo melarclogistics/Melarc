@@ -268,3 +268,167 @@ describe('the pool and the rider lock of the manifest journey (S1.25)', () => {
     expect(asked[0]?.values).toEqual(['+99900000001']);
   });
 });
+
+describe('the collected run of the orders’ journey (Run G2)', () => {
+  const ARGS = ['+99900000001', 'ABCDEFGH', '2026-11-03', '17', '18'];
+  const texts = (asked: readonly { text: string }[]) => asked.map((statement) => statement.text);
+
+  // Break caught: a run that is not written in one transaction (a failure half way would leave a run with a stop and no count), one that does not close each stop with its count, or photographs written for the stop
+  // that is counted without them (a vendor the journey means to count blind would be checked in against photos), or none for the stop that has them.
+  it('writes the run, its two stops and what each stop was counted with, in one transaction, the photographs for the first stop alone', async () => {
+    const { client, asked } = fakeClient([{ rowCount: 1 }, { rowCount: 1 }]);
+
+    expect(await arrange(client, 'add-collected-run', ARGS)).toBe(1);
+
+    const all = texts(asked);
+    expect(all[0]).toBe('begin');
+    expect(all.at(-1)).toBe('commit');
+    expect(all.filter((text) => text.startsWith('insert into pickup_manifest'))).toHaveLength(1);
+    expect(all.filter((text) => text.startsWith('insert into pickup_request'))).toHaveLength(2);
+    expect(all.filter((text) => text.startsWith('insert into pickup_stop'))).toHaveLength(2);
+    expect(all.filter((text) => text.startsWith('insert into collection_record'))).toHaveLength(2);
+    expect(all.filter((text) => text.startsWith('insert into evidence'))).toHaveLength(1);
+    expect(
+      all.filter((text) => text.startsWith('insert into collection_parcel_photo')),
+    ).toHaveLength(1);
+    expect(
+      all.filter((text) => text.startsWith('insert into parcel_photo_exception')),
+    ).toHaveLength(1);
+    // The run is in progress and held by the rider, and each stop is closed as counted.
+    expect(all.find((text) => text.startsWith('insert into pickup_manifest'))).toContain(
+      "'IN_PROGRESS'",
+    );
+    expect(
+      all.filter((text) => text.startsWith("update pickup_stop set state = 'COLLECTED'")),
+    ).toHaveLength(2);
+    // The handshake of each collection is confirmed (the moment custody passed, which an order is dated from): without it the first order is refused as having no date.
+    expect(
+      all.filter((text) => text.startsWith('update collection_record set handshake_channel')),
+    ).toHaveLength(2);
+  });
+
+  // Break caught: the guards of the tables put aside for more than the two statements that need it (the photographs and the exception), or left off when the transaction goes on.
+  it('puts the guards aside only around the evidence and the exception, and puts them back at once', async () => {
+    const { client, asked } = fakeClient([{ rowCount: 1 }, { rowCount: 1 }]);
+    await arrange(client, 'add-collected-run', ARGS);
+    const all = texts(asked);
+    for (let at = 0; at < all.length; at += 1) {
+      if (all[at] !== 'set local session_replication_role = replica') continue;
+      expect(all[at + 1]).toMatch(/^insert into (evidence|parcel_photo_exception)/);
+      expect(all[at + 2]).toBe('set local session_replication_role = origin');
+    }
+    expect(all.filter((text) => text.endsWith('= replica'))).toHaveLength(2);
+    expect(all.filter((text) => text.endsWith('= origin'))).toHaveLength(2);
+  });
+
+  // Break caught: a run made when the rider or the vendor is not there (a stop with nobody to hand it over), or a transaction left open.
+  it('makes nothing and rolls back when the rider or the vendor is not there', async () => {
+    const { client, asked } = fakeClient([{ rowCount: 1 }, { rowCount: 0 }]);
+
+    await expect(arrange(client, 'add-collected-run', ARGS)).rejects.toThrow(/changed no row/);
+
+    expect(texts(asked)).toEqual([
+      expect.stringMatching(/^begin$/),
+      expect.stringMatching(/^insert into pickup_manifest/),
+      expect.stringMatching(/^rollback$/),
+    ]);
+  });
+
+  it.each([
+    ['a rider that is not a phone', ['0200000001', 'ABCDEFGH', '2026-11-03', '3', '4']],
+    ['a vendor that is not an identifier', ['+99900000001', 'a@b.example', '2026-11-03', '3', '4']],
+    ['a day that is not a date', ['+99900000001', 'ABCDEFGH', '03/11/2026', '3', '4']],
+    ['no parcel counted', ['+99900000001', 'ABCDEFGH', '2026-11-03', '0', '4']],
+    ['more than twenty parcels', ['+99900000001', 'ABCDEFGH', '2026-11-03', '3', '21']],
+    [
+      'a count that is not a whole number',
+      ['+99900000001', 'ABCDEFGH', '2026-11-03', 'three', '4'],
+    ],
+  ])('refuses %s, before a statement is sent', async (_why, args) => {
+    const { client, asked } = fakeClient([{ rowCount: 1 }]);
+
+    await expect(arrange(client, 'add-collected-run', args)).rejects.toThrow();
+
+    expect(asked).toEqual([]);
+  });
+
+  // Break caught: the one transaction left open by a statement that failed half way.
+  it('rolls back, and tells why, when a statement fails', async () => {
+    const asked: string[] = [];
+    const client: ArrangementClient = {
+      query: (text) => {
+        asked.push(text.replace(/s+/g, ' ').trim());
+        if (text.includes('insert into collection_record'))
+          return Promise.reject(new Error('the guard said no'));
+        return Promise.resolve({ rows: [], rowCount: 1 });
+      },
+    };
+
+    await expect(arrange(client, 'add-collected-run', ARGS)).rejects.toThrow(/the guard said no/);
+
+    expect(asked.at(-1)).toBe('rollback');
+    expect(asked).not.toContain('commit');
+  });
+});
+
+describe('the zone alias of the change-of-address journey (Run K)', () => {
+  // Break caught: a statement that takes the alias or the zone into its text, one that writes any kind of alias but the area's, or a name that is not words or a zone that is not a code.
+  it('writes one alias of the kind area for the zone it is named by, with both as parameters, and refuses what is not a name and a code', async () => {
+    const { client, asked } = fakeClient([{ rowCount: 1 }]);
+    expect(await arrange(client, 'add-zone-alias', ['Kasoa', 'KASOA_CORRIDOR'])).toBe(1);
+    expect(asked).toHaveLength(1);
+    expect(asked[0]?.text).toContain('insert into service_zone_alias');
+    expect(asked[0]?.text).toContain("'AREA'");
+    expect(asked[0]?.text).not.toContain('kasoa');
+    expect(asked[0]?.text).not.toContain('KASOA_CORRIDOR');
+    expect(asked[0]?.values).toEqual(['kasoa', 'KASOA_CORRIDOR']);
+    for (const bad of [
+      ['1; drop table x', 'TEMA'],
+      ['', 'TEMA'],
+      ['tema', "TEMA'; --"],
+      ['tema', 'tema'],
+    ]) {
+      await expect(arrange(fakeClient().client, 'add-zone-alias', bad)).rejects.toThrow();
+    }
+    // A zone that does not exist changes no row, and that is told.
+    await expect(
+      arrange(fakeClient([{ rowCount: 0 }]).client, 'add-zone-alias', ['tema', 'NOWHERE']),
+    ).rejects.toThrow(/changed no row/);
+  });
+});
+
+describe('the corridor batch day of the change-of-address journey (the hosted run of Thursday 3 December 2026)', () => {
+  // Break caught: a statement that rewrites the seed's own version instead of writing the next one, one that changes the amount, one that takes the area or the day into its text, or a day that is not a weekday.
+  it('writes the next version of the corridor’s base fee, with the same amount, for the one weekday given, both as parameters, and refuses what is not a code and a weekday', async () => {
+    const { client, asked } = fakeClient([{ rowCount: 1 }]);
+    expect(await arrange(client, 'set-corridor-batch-day', ['KASOA_CORRIDOR', 'SUN'])).toBe(1);
+    expect(asked).toHaveLength(1);
+    const text = asked[0]?.text ?? '';
+    expect(text).toContain('insert into hub_setting');
+    expect(text).not.toMatch(/\bupdate\b|\bdelete\b/);
+    expect(text).toContain("s.setting_key = 'service_area_base_fee'");
+    expect(text).toContain('s.version + 1');
+    expect(text).toContain("'amount_minor', s.value -> 'amount_minor'");
+    expect(text).not.toContain('KASOA_CORRIDOR');
+    expect(text).not.toContain('SUN');
+    expect(asked[0]?.values).toEqual(['KASOA_CORRIDOR', 'SUN']);
+    // The refusal is the arrangement's own, before any statement is sent: a client that would answer "one row" must not be asked at all.
+    for (const bad of [
+      ['kasoa_corridor', 'SUN'],
+      ["KASOA'; --", 'SUN'],
+      ['KASOA_CORRIDOR', 'sun'],
+      ['KASOA_CORRIDOR', 'SUNDAY'],
+      ['KASOA_CORRIDOR', ''],
+    ]) {
+      const refused = fakeClient([{ rowCount: 1 }]);
+      await expect(arrange(refused.client, 'set-corridor-batch-day', bad)).rejects.toThrow(
+        /a service area is named by its code|a weekday is/,
+      );
+      expect(refused.asked, bad.join(' ')).toEqual([]);
+    }
+    // A corridor the hub does not price changes no row, and that is told.
+    await expect(
+      arrange(fakeClient([{ rowCount: 0 }]).client, 'set-corridor-batch-day', ['NOWHERE', 'SUN']),
+    ).rejects.toThrow(/changed no row/);
+  });
+});

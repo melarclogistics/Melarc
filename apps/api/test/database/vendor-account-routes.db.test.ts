@@ -44,6 +44,7 @@ interface Summary {
   readonly legal_name: string;
   readonly responsible_hub_id: string;
   readonly status: string;
+  readonly operational_status: string;
   readonly credential_established: boolean;
   readonly active_device_count: number;
   readonly has_recovery_email: boolean;
@@ -168,6 +169,7 @@ describe('listVendorAccounts (AC-SLICE-000-102, staff clauses)', () => {
       legal_name: established.legalName,
       responsible_hub_id: HUB_A,
       status: 'ACTIVE',
+      operational_status: 'ACTIVE',
       credential_established: true,
       active_device_count: 1,
       has_recovery_email: true,

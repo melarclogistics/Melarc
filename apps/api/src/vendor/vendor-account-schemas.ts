@@ -1,6 +1,7 @@
 import {
   DEVICE_STATUSES,
   VENDOR_ACCOUNT_STATUSES,
+  VENDOR_ORGANIZATION_STATUSES,
 } from '../platform/auth/vendor/vendor-vocabulary.js';
 import { described } from '../platform/openapi/described-schema.js';
 
@@ -19,6 +20,7 @@ export const VENDOR_ACCOUNT_SUMMARY_SCHEMA = described({
     'legal_name',
     'responsible_hub_id',
     'status',
+    'operational_status',
     'credential_established',
     'active_device_count',
     'has_recovery_email',
@@ -31,6 +33,11 @@ export const VENDOR_ACCOUNT_SUMMARY_SCHEMA = described({
     legal_name: { type: 'string' },
     responsible_hub_id: { type: 'string', format: 'uuid' },
     status: { type: 'string', enum: [...VENDOR_ACCOUNT_STATUSES] },
+    operational_status: {
+      type: 'string',
+      enum: [...VENDOR_ORGANIZATION_STATUSES],
+      readOnly: true,
+    },
     credential_established: { type: 'boolean' },
     active_device_count: { type: 'integer', minimum: 0 },
     has_recovery_email: { type: 'boolean' },

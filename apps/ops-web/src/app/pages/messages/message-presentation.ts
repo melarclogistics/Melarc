@@ -40,6 +40,7 @@ export const stateMapFor = (channel: NotificationChannel): StatusMap<Notificatio
 export const AUDIENCE_LABELS: Readonly<Record<NotificationAudience, string>> = {
   AD_HOC_SENDER: 'Ad-hoc sender',
   VENDOR_NUMBER: 'Vendor’s registered number',
+  VENDOR_CONTACT: 'Vendor’s business contact',
   RIDER: 'Rider',
   RECIPIENT: 'Recipient',
   VENDOR_FEED: 'Vendor’s feed',
@@ -48,6 +49,7 @@ export const AUDIENCE_LABELS: Readonly<Record<NotificationAudience, string>> = {
 
 export const CHANNEL_LABELS: Readonly<Record<NotificationChannel, string>> = {
   SMS: 'Text message',
+  EMAIL: 'Email',
   FEED: 'In-app feed',
 };
 
@@ -62,6 +64,8 @@ export const SUPPRESSION_REASON_LABELS: Readonly<Record<SuppressionReason, strin
   NO_DESTINATION: 'There was no number to send to',
   OVERTAKEN: 'The request changed before this was sent',
   WORDING_NOT_APPROVED: 'The wording is not yet approved for real sending',
+  // An email in an environment that has no email provider: it is captured and never sent (release gate G3).
+  CHANNEL_NOT_AVAILABLE: 'There is no way to send this kind of message here yet',
 };
 
 /** How the last attempt, or the message, ended. */
@@ -124,12 +128,24 @@ export const MESSAGE_KIND_LABELS = {
   PICKUP_SKIPPED_VENDOR_FEED: 'Pickup stop skipped',
   PICKUP_FAILURE_ESCALATED_OPS_FEED: 'Pickup failure escalated',
   HUB_HANDOVER_SUBMITTED_OPS_FEED: 'Hub handover submitted',
-  INTAKE_COMPLETED_SENDER: 'Intake completed',
-  INTAKE_COMPLETED_VENDOR_FEED: 'Intake completed',
+  // The words of the floor: the message says the hub has finished checking in the pickup, and "intake" is the system's word, which no screen of the Ops Portal uses.
+  INTAKE_COMPLETED_SENDER: 'Check-in finished',
+  INTAKE_COMPLETED_VENDOR_FEED: 'Check-in finished',
+  // S1.39g: the notice of a price that changed because the delivery address moved to another service area (the wording is held until approved).
+  ORDER_REPRICED_SENDER: 'Price changed',
+  ORDER_REPRICED_RECIPIENT: 'Price changed (recipient)',
+  ORDER_PAYER_CHANGED_RECIPIENT: 'Who pays changed (recipient)',
+  ORDER_PAYER_CHANGED_SENDER: 'Who pays changed (sender)',
+  ORDER_PAYER_CHANGED_VENDOR_FEED: 'Who pays changed',
+  ORDER_REPRICED_VENDOR_FEED: 'Price changed',
   RECIPIENT_HEADS_UP: 'Delivery heads-up',
   RUN_DISPATCHED_RIDER: 'Pickup run dispatched',
   DELIVERY_RUN_DISPATCHED_RIDER: 'Delivery run dispatched',
   RUN_REASSIGNED_RIDER: 'Run reassigned',
+  // SLICE-008, S8.23: the notices of a held parcel Platform Admin approved an exception for (the wording is held until approved). The vendor’s notice reads the same by text and by email: the channel is told by its own column.
+  HELD_PARCEL_ESCALATED_VENDOR_SMS: 'Held parcel: exception approved',
+  HELD_PARCEL_ESCALATED_VENDOR_EMAIL: 'Held parcel: exception approved',
+  HELD_PARCEL_ESCALATED_RECIPIENT: 'Held parcel: not delivered for now (recipient)',
 } as const satisfies Record<string, string>;
 
 export type KnownMessageKind = keyof typeof MESSAGE_KIND_LABELS;

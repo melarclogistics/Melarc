@@ -380,6 +380,7 @@ describe('the log: what it shows', () => {
       ['NO_DESTINATION', 'There was no number to send to'],
       ['OVERTAKEN', 'The request changed before this was sent'],
       ['WORDING_NOT_APPROVED', 'The wording is not yet approved for real sending'],
+      ['CHANNEL_NOT_AVAILABLE', 'There is no way to send this kind of message here yet'],
     ] as const)('says why: %s', async (reason, words) => {
       const row = await rowOf(suppressedFixture(reason));
 
@@ -460,6 +461,7 @@ describe('the log: what it shows', () => {
     it.each([
       ['AD_HOC_SENDER', 'Ad-hoc sender'],
       ['VENDOR_NUMBER', 'Vendor’s registered number'],
+      ['VENDOR_CONTACT', 'Vendor’s business contact'],
       ['RIDER', 'Rider'],
       ['RECIPIENT', 'Recipient'],
       ['VENDOR_FEED', 'Vendor’s feed'],
@@ -640,12 +642,13 @@ describe('the log: filtering', () => {
       'Everyone',
       'Ad-hoc sender',
       'Vendor’s registered number',
+      'Vendor’s business contact',
       'Rider',
       'Recipient',
       'Vendor’s feed',
       'Ops feed',
     ]);
-    expect(optionsOf('Channel')).toEqual(['Every channel', 'Text message', 'In-app feed']);
+    expect(optionsOf('Channel')).toEqual(['Every channel', 'Text message', 'Email', 'In-app feed']);
   });
 
   it.each([
@@ -688,6 +691,20 @@ describe('the log: filtering', () => {
     expect(screen.getByRole('combobox', { name: 'Channel' })).toHaveValue('SMS');
   });
 
+  // SLICE-008, S8.23: an email is a channel of the log (the notice of an escalated held parcel to a vendor's business contact: captured, and never delivered until an email provider exists), and the business contact is an audience.
+  it('reads the email channel and the vendor’s business contact out of the address too', async () => {
+    const view = open(() => page([]), READER, '/messages?audience=VENDOR_CONTACT&channel=EMAIL');
+    await screen.findByRole('heading', { name: 'No messages match' });
+
+    expect(queryOf(0).get('audience')).toBe('VENDOR_CONTACT');
+    expect(queryOf(0).get('channel')).toBe('EMAIL');
+    expect(removeChip('For: Vendor’s business contact')).toBeVisible();
+    expect(removeChip('Channel: Email')).toBeVisible();
+    await openFilters(view);
+    expect(screen.getByRole('combobox', { name: 'For' })).toHaveValue('VENDOR_CONTACT');
+    expect(screen.getByRole('combobox', { name: 'Channel' })).toHaveValue('EMAIL');
+  });
+
   // Break caught: a made-up value in the address sent to the server as a made-up filter, or as a record that is not one.
   it.each([
     'state=everything',
@@ -695,7 +712,7 @@ describe('the log: filtering', () => {
     'state=%20DELIVERED',
     'audience=ops_feed',
     'audience=EVERYONE',
-    'channel=EMAIL',
+    'channel=PUSH',
     'channel=sms',
     'subject=ACC-PR-7KQ2MZ',
     'subject=123',

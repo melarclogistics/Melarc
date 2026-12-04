@@ -4,7 +4,9 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import {
+  ESCALATION_NOTICE_EVENTS,
   MESSAGES,
+  PARTY_NOTICE_EVENTS,
   PLANNED_MESSAGES,
   messageApplies,
   messageOfKind,
@@ -82,6 +84,24 @@ const COVERAGE: Readonly<Record<string, readonly string[] | 'a later slice'>> = 
   'Failure escalation': ['PICKUP_FAILURE_ESCALATED_OPS_FEED'],
   'Hub handover submitted': ['HUB_HANDOVER_SUBMITTED_OPS_FEED'],
   'Intake completed': ['INTAKE_COMPLETED_SENDER', 'INTAKE_COMPLETED_VENDOR_FEED'],
+  // Added to §31.2 on 27 November 2026 (S1.39g): the notice of a repricing, whose wording is held until the Product Owner approves it.
+  'Repricing (S1.39g, `MSC-DEC-207`)': [
+    'ORDER_REPRICED_SENDER',
+    'ORDER_REPRICED_RECIPIENT',
+    'ORDER_REPRICED_VENDOR_FEED',
+  ],
+  // Added to §31.2 on 28 November 2026 (Run K): the recipient is told when an approved payer correction moves what the recipient pays.
+  'Payer correction (S1.39, Run K)': [
+    'ORDER_PAYER_CHANGED_SENDER',
+    'ORDER_PAYER_CHANGED_VENDOR_FEED',
+    'ORDER_PAYER_CHANGED_RECIPIENT',
+  ],
+  // Added to §31.2 on 3 December 2026 (SLICE-008, S8.23): the vendor's business contact (by text, or by email where no phone is registered) and, where a delivery attempt had already started, the recipient, are told of an escalation.
+  'Held-parcel escalation (SLICE-008, S8.23)': [
+    'HELD_PARCEL_ESCALATED_VENDOR_SMS',
+    'HELD_PARCEL_ESCALATED_VENDOR_EMAIL',
+    'HELD_PARCEL_ESCALATED_RECIPIENT',
+  ],
   'Recipient heads-up': ['RECIPIENT_HEADS_UP'],
   'Delivery run dispatched': ['DELIVERY_RUN_DISPATCHED_RIDER'],
   // The delivery journey is not SLICE-001's: its messages are designed with the slices that build the journey.
@@ -182,11 +202,16 @@ describe('the list of messages, against the specification (§31.1 and §31.2)', 
     for (const message of MESSAGES) expect(OUTBOX_AGGREGATE_TYPES).toContain(message.aggregateType);
   });
 
-  // Break caught: a feed audience over the text channel, or a person over the feed, which no screen or provider could serve.
-  it('sends a person a text and puts the rest in a feed', () => {
+  // Break caught: a feed audience over the text channel, or a person over the feed, which no screen or provider could serve. The vendor's business contact is the one audience that may be reached by a text or by an
+  // email (SLICE-008, S8.23), whichever the vendor registered.
+  it('sends a person a text (a vendor’s business contact, a text or an email) and puts the rest in a feed', () => {
     for (const message of [...MESSAGES, ...PLANNED_MESSAGES]) {
       const feed = message.audience === 'VENDOR_FEED' || message.audience === 'OPS_FEED';
-      expect(message.channel, message.kind).toBe(feed ? 'FEED' : 'SMS');
+      if (message.audience === 'VENDOR_CONTACT') {
+        expect(['SMS', 'EMAIL'], message.kind).toContain(message.channel);
+      } else {
+        expect(message.channel, message.kind).toBe(feed ? 'FEED' : 'SMS');
+      }
     }
   });
 });
@@ -278,11 +303,13 @@ describe('the wording', () => {
     }
   });
 
-  // Break caught: a title on a text or none on a feed entry.
-  it('titles a feed entry and no text message', () => {
+  // Break caught: a title on a text or none on a feed entry or an email (the title of an email is its subject line).
+  it('titles a feed entry and an email, and no text message', () => {
     for (const template of TEMPLATES) {
       const channel = messageOfKind(template.kind)?.channel;
-      expect(template.title !== null, template.kind).toBe(channel === 'FEED');
+      expect(template.title !== null, template.kind).toBe(
+        channel === 'FEED' || channel === 'EMAIL',
+      );
     }
   });
 
@@ -292,6 +319,22 @@ describe('the wording', () => {
       expect(template.approvedBy === null, template.kind).toBe(template.approvedOn === null);
       expect(template.approvedBy === null, template.kind).toBe(template.approvedDigest === null);
       expect(isApproved(template), template.kind).toBe(template.approvedBy !== null);
+    }
+  });
+
+  // Break caught (the review of 20 November 2026, finding 1): words that say more than the act that raises them. The same envelope is written by a close with every order and by a close with the
+  // approved exception, so the words say that the hub has finished checking in the pickup and nothing that the second makes untrue (that each parcel has an order, that anything is paid or cleared, that
+  // delivery has begun) and promise no link or summary that the entry cannot lead to.
+  it('says of the completion of an intake that the hub has finished checking in the pickup, and nothing that a close with an exception makes untrue', () => {
+    for (const kind of ['INTAKE_COMPLETED_SENDER', 'INTAKE_COMPLETED_VENDOR_FEED']) {
+      const template = templateOf(kind, messageOfKind(kind)?.templateVersion ?? 0);
+      expect(template, kind).toBeDefined();
+      const words = `${template?.title ?? ''} ${template?.wording ?? ''}`;
+      expect(words, kind).toMatch(/finished checking in pickup \{code\}\./);
+      expect(words, kind).not.toMatch(
+        /\b(orders?|parcels?|listed|delivery|delivered|paid|payment|cleared|summary|link)\b/i,
+      );
+      expect(template?.placeholders, kind).toEqual(['code']);
     }
   });
 
@@ -372,11 +415,72 @@ describe('the wording', () => {
         digest: 'c1bfcb12d2a9112df7354269441253bd57b90b095c3ff7ba18087f18b3a86185',
         wording: 'Pickup request {code} for {date} was counted {n} over the booking ({reason}).',
       },
+      // OB-S1-153, approved by the Product Owner on 22 November 2026 for exactly these words and this title: the completion of an intake, which says that the hub has finished checking in the pickup and nothing a
+      // close with the exception makes untrue (the digest is that of kind, version, title, wording and placeholders).
+      'INTAKE_COMPLETED_SENDER@2': {
+        on: '2026-11-22',
+        digest: '1729bee0dab85c55d527c17b6caf141d7a17e72a74f4f30e2398a965af7e5b3f',
+        wording: 'Melarc: our hub has finished checking in pickup {code}.',
+      },
+      'INTAKE_COMPLETED_VENDOR_FEED@2': {
+        on: '2026-11-22',
+        digest: '930ab9ac820171dd78ffea2906ed0c402c91e4fbc9b09d953ac231a608699cd6',
+        wording: 'Our hub has finished checking in pickup {code}.',
+      },
+      // The notices to the payers of a price that changed (Run K): approved on 28 November 2026 by the Product Owner, for exactly these words (OB-S1-173).
+      'ORDER_REPRICED_SENDER@1': {
+        on: '2026-11-28',
+        digest: '3b6a067cf304f14fef5b5a1fa625e6184b74ad0a72b302ff6899e9473e4ed647',
+        wording:
+          'Melarc: what you pay for delivery of order {order} (pickup {code}) is now {amount}. Please contact us if you have a question.',
+      },
+      'ORDER_REPRICED_VENDOR_FEED@1': {
+        on: '2026-11-28',
+        digest: 'ff766897d5923bb537819d1cc287d812dcb94abb88a39e9713e75086085b73e4',
+        wording:
+          'The price of a parcel of your pickup {code} has changed because its delivery address moved to another service area.',
+      },
+      'ORDER_REPRICED_RECIPIENT@1': {
+        on: '2026-11-28',
+        digest: '64e8baeaa2e8ed8a3bda560aa0ace78b9619cd7f64c9705d4b86ee6617ffaf3c',
+        wording:
+          'Melarc: the delivery charge for order {order} (pickup {code}) is now {amount}. Please contact us if you have a question.',
+      },
+      'ORDER_PAYER_CHANGED_SENDER@1': {
+        on: '2026-11-28',
+        digest: '764b6ad4ec4c45d1c4b37880c3d4eb232ec200e75a96afd197c94d4ad8b98f87',
+        wording:
+          'Melarc: what you pay for delivery of order {order} (pickup {code}) is now {amount}. Please contact us if you have a question.',
+      },
+      'ORDER_PAYER_CHANGED_VENDOR_FEED@1': {
+        on: '2026-11-28',
+        digest: '4d5ff5cf25f517659dd2cc5e3db409acccd9632c6d9bf4268de4955f637db009',
+        wording:
+          'What you pay for a parcel of your pickup {code} has changed. Open the order to see the amount.',
+      },
+      'ORDER_PAYER_CHANGED_RECIPIENT@1': {
+        on: '2026-11-28',
+        digest: '2541e089ccc82bb5047acb5ef951b1f140875edde7a6a721ad83e8f4cc57439d',
+        wording:
+          'Melarc: what you pay for delivery of order {order} (pickup {code}) is now {amount}. Please contact us if you have a question.',
+      },
     };
     const approved = TEMPLATES.filter(isApproved);
     expect(approved.map(keyOfTemplate).toSorted()).toEqual(Object.keys(APPROVED).toSorted());
-    // No template is left a draft: every wording of the list is one the Product Owner has approved.
-    expect(TEMPLATES.filter((template) => !isApproved(template))).toEqual([]);
+    // The only drafts are the first words of the completion of an intake (version 1, superseded by the words of 20 November 2026 and never approved: they said that each parcel was listed for delivery, which a close
+    // with the exception does not say). They stay so that a notification recorded under version 1 reads back as it was said; the lane holds an unapproved wording back, a text and a feed entry alike. Every other
+    // wording of the list is one the Product Owner has approved, **but the three notices of an escalated held parcel (SLICE-008, S8.23), which are drafts until the Product Owner approves exactly their words**.
+    expect(
+      TEMPLATES.filter((template) => !isApproved(template))
+        .map(keyOfTemplate)
+        .toSorted(),
+    ).toEqual([
+      'HELD_PARCEL_ESCALATED_RECIPIENT@1',
+      'HELD_PARCEL_ESCALATED_VENDOR_EMAIL@1',
+      'HELD_PARCEL_ESCALATED_VENDOR_SMS@1',
+      'INTAKE_COMPLETED_SENDER@1',
+      'INTAKE_COMPLETED_VENDOR_FEED@1',
+    ]);
     for (const template of approved) {
       const held = APPROVED[keyOfTemplate(template)];
       expect(template.approvedBy, template.kind).toBe('Mathias Elorm, Product Owner');
@@ -874,5 +978,99 @@ describe('the messages of a failure (S1.28) and the office entries for a short c
     ).toBe(
       'Pickup request ACC-PR-ABC123 for Tuesday 3 November was counted 2 over the booking (VENDOR_ADDED_PARCELS).',
     );
+  });
+});
+
+describe('the notices of an escalated held parcel (SLICE-008, S8.23)', () => {
+  const kinds = [
+    'HELD_PARCEL_ESCALATED_VENDOR_SMS',
+    'HELD_PARCEL_ESCALATED_VENDOR_EMAIL',
+    'HELD_PARCEL_ESCALATED_RECIPIENT',
+  ] as const;
+
+  // Break caught: an escalation whose notice goes to the wrong person or over the wrong channel: the vendor's BUSINESS contact (a text, or an email where no phone is registered) and the recipient (a text), and never the
+  // vendor's feed or a handshake number.
+  it('tells the vendor’s business contact by a text or an email and the recipient by a text, one event for each', () => {
+    expect(messageOfKind(kinds[0])).toMatchObject({
+      event: 'vendor.held_parcel.escalated_sms',
+      aggregateType: 'PICKUP_REQUEST',
+      audience: 'VENDOR_CONTACT',
+      channel: 'SMS',
+    });
+    expect(messageOfKind(kinds[1])).toMatchObject({
+      event: 'vendor.held_parcel.escalated_email',
+      aggregateType: 'PICKUP_REQUEST',
+      audience: 'VENDOR_CONTACT',
+      channel: 'EMAIL',
+    });
+    expect(messageOfKind(kinds[2])).toMatchObject({
+      event: 'vendor.held_parcel.escalated_recipient',
+      aggregateType: 'PICKUP_REQUEST',
+      audience: 'RECIPIENT',
+      channel: 'SMS',
+    });
+    for (const kind of kinds) {
+      const message = messageOfKind(kind);
+      expect(
+        messagesFor(message?.event ?? '').map((each) => each.kind),
+        kind,
+      ).toEqual([kind]);
+    }
+  });
+
+  // Break caught: an event the lane reads a destination for that no message answers, or a message whose event the lane would read nothing for (it would find no number and hold the notice back).
+  it('names exactly the three events the lane reads a destination for', () => {
+    expect(ESCALATION_NOTICE_EVENTS.toSorted()).toEqual(
+      kinds.map((kind) => messageOfKind(kind)?.event ?? '').toSorted(),
+    );
+    for (const event of ESCALATION_NOTICE_EVENTS) {
+      expect(PARTY_NOTICE_EVENTS, event).not.toContain(event);
+    }
+  });
+
+  // Break caught: a notice written for a walk-in's request, which has no vendor organisation to tell.
+  it('tells the vendor of a request that has a vendor, and nobody for a request that has none', () => {
+    for (const kind of [kinds[0], kinds[1]]) {
+      const message = messageOfKind(kind);
+      expect(
+        appliesToRequest(message, { vendorOrganizationId: 'v', adHocSenderId: null }),
+        kind,
+      ).toBe(true);
+      expect(appliesToRequest(message, { vendorOrganizationId: null }), kind).toBe(false);
+    }
+    expect(appliesToRequest(messageOfKind(kinds[2]), { vendorOrganizationId: 'v' })).toBe(true);
+  });
+
+  // Break caught: words that give a vendor, or a recipient, what the notice must not: the reason, the grounds, a word of the suspension, who decided, an address or a link (D-08-07: the vendor reads nothing of its own
+  // suspension). The words name the order and nothing else, and are a DRAFT until the Product Owner approves exactly them.
+  it('names the order and nothing of the suspension, and holds its words back as a draft', () => {
+    for (const kind of kinds) {
+      const template = templateOf(kind, messageOfKind(kind)?.templateVersion ?? 0);
+      expect(template, kind).toBeDefined();
+      if (template === undefined) continue;
+      expect(template.placeholders, kind).toEqual(['order']);
+      expect(isApproved(template), kind).toBe(false);
+      const words = `${template.title ?? ''} ${template.wording}`.toLowerCase();
+      expect(words, kind).not.toMatch(
+        /suspen|reason|ground|fraud|abuse|decided|platform admin|senior ops|security|claim|http|www/,
+      );
+      expect(render(template, { order: 'ACC-ORD-ABC123' }), kind).toContain('ACC-ORD-ABC123');
+    }
+  });
+
+  // Break caught: a text that runs past one message with the longest order code the lane accepts (forty characters), which costs two messages and is not what was approved.
+  it('says each text in one message with the longest order code the lane accepts', () => {
+    for (const kind of kinds) {
+      const template = templateOf(kind, messageOfKind(kind)?.templateVersion ?? 0);
+      if (template === undefined) continue;
+      expect(render(template, { order: 'A'.repeat(40) }).length, kind).toBeLessThanOrEqual(160);
+    }
+  });
+
+  // Break caught: an email with no subject line, or a text with one.
+  it('gives the email a subject line and the texts none', () => {
+    expect(templateOf(kinds[1], 1)?.title).toBe('A held parcel: exception approved');
+    expect(templateOf(kinds[0], 1)?.title).toBeNull();
+    expect(templateOf(kinds[2], 1)?.title).toBeNull();
   });
 });

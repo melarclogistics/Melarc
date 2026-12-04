@@ -19,8 +19,12 @@ import {
   BUNDLE_IDS,
   GRANTS,
   NOTIFICATION_READ_GRANTS,
+  REPRICE_GRANTS,
   SLICE_000_GRANTS,
   SLICE_001_GRANTS,
+  VENDOR_ALLOWANCE_GRANTS,
+  VENDOR_SUSPENSION_GRANTS,
+  VENDOR_CREATE_GRANTS,
   type GrantSeed,
 } from '../../src/tools/seed/bundles.js';
 import { referenceSeedPlan } from '../../src/tools/seed/reference-seed.js';
@@ -74,12 +78,41 @@ const REREGISTER = 'staff.device.reregister';
 const PLATFORM_ADMIN = BUNDLE_IDS.platformAdmin;
 const bundleIds = Object.values(BUNDLE_IDS);
 
-/** How many migrations the repository's journal holds from number `from` on: what the migrator applies to a history that stops before it. */
+/**
+ * The first migration that is not part of the four release steps of the Platform Admin's widenings and of what these histories judge: controlled repricing (S1.39g) grants two keys to three bundles, which raises their
+ * revisions and writes their own events. The histories below are the owner's database as 0078 found it, so their migrator stops before it; migration 0130's own effect is held by `slice-001-grants.db.test.ts`.
+ */
+const REPRICE_FIRST = 130;
+
+/** What a new seed wrote before controlled repricing: `GRANTS` without the keys of `REPRICE_GRANTS` and of `VENDOR_CREATE_GRANTS` (migration 0136, later still). */
+const GRANTS_BEFORE_REPRICE: readonly GrantSeed[] = GRANTS.filter(
+  (grant) =>
+    ![
+      ...REPRICE_GRANTS,
+      ...VENDOR_CREATE_GRANTS,
+      ...VENDOR_ALLOWANCE_GRANTS,
+      ...VENDOR_SUSPENSION_GRANTS,
+    ].some(
+      (added) => added.bundleId === grant.bundleId && added.permissionKey === grant.permissionKey,
+    ),
+);
+
+/** The migrator, from where a history stops up to (and not including) controlled repricing. */
+async function migrateToRepricing(url: string): Promise<{ applied: number }> {
+  const folder = historyBefore(REPRICE_FIRST);
+  try {
+    return await runMigrations({ url, folder });
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+}
+
+/** How many migrations the repository's journal holds from number `from` on, up to controlled repricing: what the migrator applies to a history that stops before it. */
 function journaledFrom(from: number): number {
   const journal = JSON.parse(
     readFileSync(join(MIGRATIONS_FOLDER, 'meta', '_journal.json'), 'utf8'),
   ) as { entries: { idx: number }[] };
-  return journal.entries.filter((entry) => entry.idx >= from).length;
+  return journal.entries.filter((entry) => entry.idx >= from && entry.idx < REPRICE_FIRST).length;
 }
 
 /** The grants as the first lists wrote them: what a database seeded before the decisions of 5 and 6 November held after 0043 and 0057. */
@@ -89,7 +122,7 @@ const HISTORY: readonly GrantSeed[] = [
   ...NOTIFICATION_READ_GRANTS,
 ];
 /** What a build seeded on 5 November 2026 (migration 0075 but not 0077): the Platform Admin at all hubs but for `staff.device.reregister`. */
-const AFTER_0075: readonly GrantSeed[] = GRANTS.map((grant) =>
+const AFTER_0075: readonly GrantSeed[] = GRANTS_BEFORE_REPRICE.map((grant) =>
   grant.bundleId === PLATFORM_ADMIN && grant.permissionKey === REREGISTER
     ? { ...grant, hubScope: 'own' as const }
     : grant,
@@ -378,7 +411,7 @@ describe('the owner’s database: seeded before the decisions, then 0043, 0057, 
       revision: 5,
       reduction_floor: 1,
     });
-    expect(before.grants).toEqual(GRANTS.map(labelOf).toSorted());
+    expect(before.grants).toEqual(GRANTS_BEFORE_REPRICE.map(labelOf).toSorted());
     expect(await world.observer.count('audit_event')).toBe(0);
     // The primitive of 0017 is the one in force: an addition wrote nothing.
     expect(
@@ -390,7 +423,7 @@ describe('the owner’s database: seeded before the decisions, then 0043, 0057, 
 
   describe('once migration 0078 is applied by the migrator', () => {
     beforeAll(async () => {
-      applied = (await runMigrations({ url: world.built.target.urlFor(MIGRATION_ROLE) })).applied;
+      applied = (await migrateToRepricing(world.built.target.urlFor(MIGRATION_ROLE))).applied;
     });
 
     // 0078, and every one after it (0079, the fixed policy's widening event: task A3.4 of the audit follow-up, and what later tasks added). The history stops before 0078, and the
@@ -561,9 +594,7 @@ describe('the owner’s database: seeded before the decisions, then 0043, 0057, 
         ALREADY_0075,
         ALREADY_0077,
       ]);
-      expect(
-        (await runMigrations({ url: world.built.target.urlFor(MIGRATION_ROLE) })).applied,
-      ).toBe(0);
+      expect((await migrateToRepricing(world.built.target.urlFor(MIGRATION_ROLE))).applied).toBe(0);
       expect(await widenings(world.observer)).toEqual(recorded);
       expect(await bundles(world.observer)).toEqual(before.bundles);
       expect(await grantsHeld(world.observer)).toEqual(before.grants);
@@ -658,7 +689,7 @@ describe('a database seeded between the two decisions: the build of 0075, then 0
     expect(events[0]?.before_after).toEqual({
       grants: { before: [`${REREGISTER}|own|any|P`], after: [`${REREGISTER}|all|any|P`] },
     });
-    expect(await grantsHeld(world.observer)).toEqual(GRANTS.map(labelOf).toSorted());
+    expect(await grantsHeld(world.observer)).toEqual(GRANTS_BEFORE_REPRICE.map(labelOf).toSorted());
     const [event] = events;
     if (event === undefined) throw new Error('0078 recorded no widening');
     acceptedByTheWriter(event);
@@ -764,7 +795,7 @@ describe.each([
       acceptedByTheWriter(event);
     }
     expect(await world.observer.count('audit_event')).toBe(2);
-    expect(await grantsHeld(world.observer)).toEqual(GRANTS.map(labelOf).toSorted());
+    expect(await grantsHeld(world.observer)).toEqual(GRANTS_BEFORE_REPRICE.map(labelOf).toSorted());
   });
 
   // Break caught: a replay that writes the pair again on a history other than the owner's.

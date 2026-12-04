@@ -249,6 +249,16 @@ export const CAPABILITY_ACCESS: Readonly<Record<TaskCapability, CapabilityAccess
         'the one handshake of the request the envelope names (S1.27, migrations 0070 and 0073): its stop, direction, state, generation, key version, code length and end, the columns a code is made from, the length being the one the code was made with; never the digest, the counters or the officer’s note. The lane also executes the one operation that records a delivered code, which writes the row as the owner, and the one that gives it the number a fallback code is texted to (the vendor credential’s registered phone, for this request and while a fallback code is live; it reads neither the organisation nor the credential)',
       ),
       ...on(
+        ['Order'],
+        ['SELECT'],
+        'the one order the envelope of a payer’s notice names (the four events of a repriced price and a corrected payer, migration 0131, Run K) and the one order the envelope of the recipient’s notice of an escalation names (migration 0155, SLICE-008, S8.23), and only as the owner inside melarc.notification_party_notice and melarc.notification_escalation_notice: the order’s code and the payer’s own new amount and, for the recipient’s envelopes, the recipient’s number, read for one send and held in memory only. The API’s own function melarc.order_change_notices also asserts this capability for one statement that reads the state of the messages of the changes the caller may read (Outbox and Notification, no destination, text or code)',
+      ),
+      ...on(
+        ['VendorOrganization'],
+        ['SELECT'],
+        'the one organisation the envelope of a notice to the vendor’s business contact names (the text and the email of an escalated held parcel, migration 0155, SLICE-008, S8.23), and only as the owner inside melarc.notification_escalation_notice: the business phone for the text or the business email for the email, read for one send and held in memory only. The business contact is a place for a business notice and never for a code or a credential: the handshake’s number is still the credential’s own (migration 0073)',
+      ),
+      ...on(
         ['Setting'],
         ['SELECT'],
         'the key and the value of the three text-message rows (sms_enabled, sms_per_number_daily_limit, sms_daily_limit) and no other row; no write (migration 0056). It no longer reads the length of a handshake code: the length is kept with the code (migration 0073)',
@@ -430,6 +440,53 @@ export const CAPABILITY_ACCESS: Readonly<Record<TaskCapability, CapabilityAccess
       'By the identifiers of the riders and officers that appear on the intakes the caller may see (the rider who handed a run over, who counted, who holds the check-in, who checked a parcel in, who recorded a finding)',
     returns:
       'The display name of each such rider and officer, once, and never a phone number, an e-mail address or any other column of an identity',
+  },
+  vendor_eligibility: {
+    identity: 'api',
+    opener:
+      'The one function `melarc.vendor_allowance_state_for_eligibility` (migration `0145`), which the API login may execute: it judges the caller as staff under `vendor.read` with the organisation in a hub of the grant, and only then asserts the capability for the one statement that reads the allowance state, as the owner',
+    // No application context is opened under it: the database function asserts the capability for its own statement, and the policy that admits it names the owner, so a context the API opened under it
+    // would reach nothing.
+    openedUnder: ['platform/database/'],
+    tables: [
+      ...on(
+        ['SecurityRiskHold'],
+        ['SELECT'],
+        'only inside `melarc.vendor_security_hold_open` (migration `0154`), and only as the owner: whether any hold on the organisation is open, one boolean, and nothing of a hold; no write',
+      ),
+      ...on(
+        ['VendorAccountAllowance'],
+        ['SELECT'],
+        'only inside that function, and only as the owner: the policy that admits the capability names the owner too, so the API login asserting the label reaches no row; the function selects the state and no other column; no write',
+      ),
+    ],
+    lookups: 'By the identifier of the organisation the caller has just been judged to reach',
+    returns:
+      'The state of the allowance, `ENABLED` or `DISABLED_PREPAYMENT_ONLY`, and never who decided it, when or why',
+  },
+  vendor_suspension: {
+    identity: 'api',
+    opener:
+      'The one function `melarc.create_vendor_suspension_holds` (migration `0150`), which the API login may execute: it judges the caller as staff under `vendor.suspension.create`, for the open suspension the caller has just made in their hubs, and only then asserts the capability for the two statements that read the vendor’s orders and write their holds',
+    // No application context is opened under it: the database function asserts the capability for its own statements, and every policy that admits it names the owner, so a context the API opened under it
+    // would reach nothing.
+    openedUnder: ['platform/database/'],
+    tables: [
+      ...on(
+        ['Order'],
+        ['SELECT'],
+        'only inside that function, and only as the owner: the policy that admits the capability names the owner too, so the API login asserting the label reaches no row; no write',
+      ),
+      ...on(
+        ['VendorSuspensionHold'],
+        ['SELECT', 'INSERT'],
+        'only inside that function, and only as the owner: one `HELD` row for each non-terminal order of the suspended vendor, with no decision; no update and no delete',
+      ),
+    ],
+    lookups: 'By the vendor organisation of the open suspension the caller has just made',
+    // `melarc.vendor_hold_hub` (migration 0153) opens the same capability for staff under `vendor.held_parcel.decide` or `.escalate` and returns the hub of one held item, and no other column.
+    returns:
+      'The number of holds made, and nothing of an order; or the hub of one held item (`melarc.vendor_hold_hub`), and no other column',
   },
 };
 

@@ -6,7 +6,6 @@ import {
   VENDOR_ORGANIZATION_STATUSES,
 } from '../platform/auth/vendor/vendor-vocabulary.js';
 import { hub } from '../platform/database/schema/reference-data.js';
-import { RESERVED_SYSTEM_ACTOR_ID } from '../staff/reserved-system-actor.js';
 
 const quoted = (values: readonly string[]): string =>
   values.map((value) => `'${value}'`).join(', ');
@@ -14,17 +13,20 @@ const quoted = (values: readonly string[]): string =>
 /**
  * The vendor organisation, **minimal** (S0.47; domain-model.md section 6.16 `VendorOrganization`): what the recovery guard of S0.50 reads
  * (its operational status), what scopes a staff reader (its responsible hub) and what a vendor session shows as whose it is (its names).
- * Creating, deciding, suspending and terminating an organisation are `SLICE-008`'s; nothing in this slice writes the table but the
- * non-production fixture (MIGRATION_AND_SEEDING.md section 4b) and the test kit.
+ * Creating and deciding an organisation are Milestone A of `SLICE-008` (migrations 0136 to 0138: the key, the write path and its machine, the checker's
+ * rule); suspending and terminating one are its Milestone D's. Before it the table was written by the non-production fixture
+ * (MIGRATION_AND_SEEDING.md section 4b) and the test kit alone.
  *
- * - **The maker and the checker are both on the record**, and they differ (section 35.12.2), except on a fixture row, where both record the
- *   reserved system actor (section 4b's third constraint): the record then looks like no review-free approval.
+ * - **The maker and the checker are both on the record**, and they differ (section 35.12.2), except where the maker is a Platform Admin (the Product Owner's
+ *   decision of 25 October 2026: the acting grant is at tier P) and on a fixture row, where both record the reserved system actor (section 4b's third
+ *   constraint): the record then looks like no review-free approval. **A trigger holds it, not a CHECK** (`vendor_organization_transition_checker`, migration 0138, which
+ *   reads the maker's bundle for the grant), and the machine of the status is the guard of migration 0137 (`vendor_organization_guard`).
  * - **A decision is recorded with its actor and moment**, exactly when the status has left the two states before the review, and a
  *   rejection with its reason.
  *
  * This file is the *shape*. The migration (`0034_vendor_accounts.sql`) adds by hand, in the same change: the owner, `ENABLE` and `FORCE
  * ROW LEVEL SECURITY`, the policies (a staff context under a vendor key reads the master; a vendor its own; the `authentication`
- * capability; the fixture's insert), the grants (the API reads and writes nothing else) and the guard trigger.
+ * capability; the fixture's insert), the grants (migration 0137 adds the creation's insert and the decision's four columns) and the guard trigger.
  */
 export const vendorOrganization = pgTable(
   'vendor_organization',
@@ -68,13 +70,6 @@ export const vendorOrganization = pgTable(
       sql.raw(
         `("vendor_organization"."decided_by" IS NOT NULL) = ("vendor_organization"."operational_status" IN (${quoted(DECIDED_ORGANIZATION_STATUSES)}))
          AND ("vendor_organization"."decided_by" IS NULL) = ("vendor_organization"."decided_at" IS NULL)`,
-      ),
-    ),
-    check(
-      'vendor_organization_checker_is_not_maker',
-      sql.raw(
-        `"vendor_organization"."decided_by" IS NULL OR "vendor_organization"."decided_by" <> "vendor_organization"."created_by"
-         OR "vendor_organization"."created_by" = '${RESERVED_SYSTEM_ACTOR_ID}'`,
       ),
     ),
     check(

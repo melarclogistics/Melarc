@@ -158,7 +158,7 @@ export type AdHocSenderView = Pick<
 >;
 export type VendorPickupLocationView = Pick<
   VendorPickupLocationBody,
-  'id' | 'vendor_organization_id' | 'label' | 'is_default' | 'active'
+  'id' | 'vendor_organization_id' | 'label' | 'is_default' | 'active' | 'version'
 > & { readonly location: LocationView };
 /** The maker-checker record an exception's two acts answer with: the maker, and the checker once there is one. */
 export type ApprovalView = Present<
@@ -308,7 +308,15 @@ export const PICKUP_FIELDS = {
     enums: { state: SENDER_STATES },
   },
   VendorPickupLocation: {
-    required: ['id', 'vendor_organization_id', 'label', 'location', 'is_default', 'active'],
+    required: [
+      'id',
+      'vendor_organization_id',
+      'label',
+      'location',
+      'is_default',
+      'active',
+      'version',
+    ],
     optional: [],
     enums: {},
   },
@@ -802,6 +810,10 @@ export function parseVendorPickupLocations(
       location === undefined ||
       typeof entry.is_default !== 'boolean' ||
       typeof entry.active !== 'boolean' ||
+      // The version a change of the location is sent on (contract 5.126.0): a location without one cannot be changed, so it is not one the screens may show.
+      typeof entry.version !== 'string' ||
+      entry.version.length === 0 ||
+      entry.version.length > 200 ||
       seen.has(id.toLowerCase())
     ) {
       return undefined;
@@ -814,6 +826,7 @@ export function parseVendorPickupLocations(
       location,
       is_default: entry.is_default,
       active: entry.active,
+      version: entry.version,
     });
   }
   // One active location at most is the default (VendorPickupLocation): two would leave the booking's own default unclear.

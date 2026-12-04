@@ -693,6 +693,50 @@ describe('the photos as they arrive', () => {
     expect(panel.getByText(STILL_WAITING)).toBeVisible();
   });
 
+  // Break caught (Run H, item 1): a list that was read, then refused, then failed on the connection drew the photos, the progress and the counts of the first read again, from the cache.
+  it.each([
+    ['refused', () => refusal(403, 'PERMISSION_DENIED')],
+    ['missing', () => refusal(404, 'NOT_FOUND')],
+  ])(
+    'draws no photo, no progress and no open photo once the list is %s, even when the next read is only a lost connection',
+    async (_name, denial) => {
+      let read = 0;
+      const { user, queryClient } = open(
+        () => {
+          read += 1;
+          if (read === 1) return json(200, evidenceListFixture(FIRST));
+          return read === 2 ? denial() : refusal(503, 'SERVICE_UNAVAILABLE');
+        },
+        READER,
+        {
+          [`POST /evidence/${idOf(1)}/retrieval-authorization`]: () => json(200, authorization(1)),
+        },
+      );
+
+      const panel = within(await photosPanel());
+      expect(await panel.findByText(STILL_WAITING)).toBeVisible();
+      await openPhoto(user, 1);
+      await screen.findByRole('img', { name: /^Parcel photo 1, taken / });
+
+      pageBecomes('visible');
+      await waitFor(() => {
+        expect(panel.queryByText(STILL_WAITING)).toBeNull();
+      });
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(document.querySelector('img.stop-photo__image')).toBeNull();
+
+      // The page asks again and the connection is lost: nothing of the first read comes back.
+      await act(async () => {
+        await queryClient.refetchQueries({ queryKey: ['pickup-work'] });
+      });
+      expect(read).toBeGreaterThanOrEqual(3);
+      expect(panel.queryByText(STILL_WAITING)).toBeNull();
+      expect(panel.queryByRole('heading', { name: 'Parcel photos' })).toBeNull();
+      expect(panel.queryAllByRole('listitem')).toHaveLength(0);
+      expect(screen.queryByRole('button', { name: 'Open Parcel photo 1' })).toBeNull();
+    },
+  );
+
   // Break caught (the review of Run B, finding 5): after "Load more" the progress was the newest page's and the tiles of the first page were as old as the first read, so a photo could be drawn as
   // waiting under a progress that said every photo was uploaded.
   it('shows the progress and the tiles of one moment after the next page is loaded', async () => {

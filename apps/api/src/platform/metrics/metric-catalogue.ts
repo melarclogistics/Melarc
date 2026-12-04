@@ -3,6 +3,11 @@ import {
   ATTESTATION_UNAVAILABLE_CAUSES,
 } from '../auth/ports/attestation-verifier.port.js';
 import { RATE_LIMIT_COUNTERS } from '../auth/ports/rate-limiter.port.js';
+import {
+  ESCALATION_NOTICE_RULES,
+  VENDOR_DECISION_ACTS,
+  VENDOR_SUSPENSION_RESULTS,
+} from '../auth/vendor/vendor-vocabulary.js';
 import { DELIVERY_CHANNELS, TERMINAL_FAILURE_CLASSES } from '../delivery/delivery-vocabulary.js';
 import { OUTBOX_OUTCOMES, SUPPRESSION_REASONS } from '../notifications/notification-vocabulary.js';
 
@@ -297,6 +302,82 @@ export const METRIC_DEFINITIONS = Object.freeze({
     kind: 'counter',
     labels: { outcome: ['REMOVED', 'FAILED'] },
     description: 'Removals of flagged evidence objects from the store, by outcome.',
+  }),
+  /**
+   * How each collection handshake of a stop was closed (S1.53; F-31): `PORTAL_ACCEPTED` (the vendor entered the rider's code in the portal), `SMS_FALLBACK_REQUESTED` (the rider asked for the code to go to the
+   * registered number: a technical failure at the door) and `OPS_OVERRIDE` (an officer closed it). The **SMS-fallback ratio** is plotted from these (OBSERVABILITY_AND_RECOVERY.md §2.2): the requests of the fallback over
+   * every closing, so a portal that is failing at the door shows as a rising share before anyone calls. Closed outcomes, no identifier.
+   */
+  pickup_handshake_outcomes_total: define({
+    kind: 'counter',
+    labels: { outcome: ['PORTAL_ACCEPTED', 'SMS_FALLBACK_REQUESTED', 'OPS_OVERRIDE'] },
+    description: 'Closings of the collection handshake, by how it was closed.',
+  }),
+  /**
+   * The hub handover a rider submitted that the platform refused (S1.53; F-31), by the class of the refusal: the rider's custody of the run is the point of the act, so a refusal is told to the office at once.
+   * `OTHER` is every refusal that is not one of the five named (a conflict of keys, an unavailable service). Closed classes, no identifier.
+   */
+  hub_handover_refusals_total: define({
+    kind: 'counter',
+    labels: {
+      reason: [
+        'VALIDATION_FAILED',
+        'STATE_CONFLICT',
+        'NOT_ASSIGNED_RIDER',
+        'MANIFEST_NOT_STARTED',
+        'PERMISSION_DENIED',
+        'OTHER',
+      ],
+    },
+    description: 'Hub handovers refused, by the class of the refusal.',
+  }),
+  /**
+   * An evidence upload whose stored object was refused by the platform's own judgement (S1.53; F-31): the object is not there, its size or checksum or type is not the declared one, or its bytes are not the
+   * kind of file declared (a flagged file is `evidence_scans_total`'s `FLAGGED`). The rule is the closed one of the judgement. Served by the API's metrics endpoint. No identifier.
+   */
+  evidence_uploads_refused_total: define({
+    kind: 'counter',
+    labels: { rule: ['missing', 'byte_size', 'checksum', 'content_type', 'signature'] },
+    description: 'Stored evidence objects refused by the platform, by the rule that refused them.',
+  }),
+  /**
+   * An evidence capture nobody completed, marked `EXPIRED` by the sweep when its upload window passed (S1.53; F-31). One for each record. Served by the worker's metrics endpoint. No identifier.
+   */
+  evidence_uploads_expired_total: define({
+    kind: 'counter',
+    labels: {},
+    description: 'Abandoned evidence captures marked expired by the sweep.',
+  }),
+  /**
+   * A decision on a vendor's record refused because the record was no longer as the officer read it (SLICE-008, S8.30): the version it was read at has moved, or it is no longer in the state the decision needs
+   * (`STATE_CONFLICT`, which is how the contract answers both). One counter for the seven acts that decide on a record read first, by act. Two officers acting at once make one of these and nothing more: the
+   * refusal is the rule working, and **a rate of them is what says a screen is showing an old record**. A refusal by a rule of the act (a return that is not available, a termination with an item still held) is not
+   * counted here. Served by the API's metrics endpoint. Closed acts, no identifier: which record is in the audit event of the act that moved it.
+   */
+  vendor_decision_conflicts_total: define({
+    kind: 'counter',
+    labels: { act: VENDOR_DECISION_ACTS },
+    description:
+      'Decisions on a vendor record refused because the record had changed since it was read, by act.',
+  }),
+  /**
+   * What each suspension did with the vendor's orders (SLICE-008, S8.30): `HELD_ITEMS` (one item for each order not yet over) or `HELD_NOTHING` (the vendor had no such order at that moment, so nothing was held and
+   * nothing protects what is not an order). Counted when the suspension has committed. Served by the API's metrics endpoint. No identifier: the vendor and the count are in the audit event `vendor.suspension.created`.
+   */
+  vendor_suspensions_total: define({
+    kind: 'counter',
+    labels: { result: VENDOR_SUSPENSION_RESULTS },
+    description: 'Vendor suspensions committed, by whether they held an item.',
+  }),
+  /**
+   * An escalation of a held parcel refused for want of a notice the rule requires (SLICE-008, S8.23 and S8.30; PROJECT_MASTER_SPECIFICATION.md 29.6): the vendor has no business contact a notice can go to
+   * (`vendor_no_contact`), the recipient who must be told has no number a text can go to (`recipient_no_number`), or the outbox refused the notice (`notice_not_recorded`); `OTHER` is any refusal the database
+   * gave without one of those rules. Nothing was changed: the item stays held. Served by the API's metrics endpoint. No identifier, no number and no address.
+   */
+  vendor_escalations_refused_total: define({
+    kind: 'counter',
+    labels: { rule: ESCALATION_NOTICE_RULES },
+    description: 'Escalations of a held parcel refused for want of a required notice, by rule.',
   }),
 }) satisfies Readonly<Record<string, MetricDefinition>>;
 

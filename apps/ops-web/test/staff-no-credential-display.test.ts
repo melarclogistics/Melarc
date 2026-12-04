@@ -102,6 +102,13 @@ function credentialNamesIn(code: ReturnType<typeof codeOf>): string[] {
   return CREDENTIAL_NAMES.filter((name) => code.names.has(name) || code.strings.has(name));
 }
 
+/**
+ * The one screen that types and sends the setup-link pair (SLICE-008, `/admin/vendors/new`): the form's own state holds it until the answer arrives, and nothing reads it back. It is the
+ * only file that may name the two fields of the pair; no list, record or decision page may, and a read of them is held by the shape guards.
+ */
+const WRITES_THE_SETUP_LINK_PAIR = 'app/pages/vendors/VendorNewPage.tsx';
+const THE_PAIR = ['recovery_email', 'recovery_phone'];
+
 /** Whether a code draws a text field (`<Input`) or a field that is a password (`type="password"`, `name="password"`, on any element). */
 function fieldsIn(code: ReturnType<typeof codeOf>): {
   readonly text: boolean;
@@ -212,16 +219,55 @@ describe('the identity screens and a credential', () => {
   // Break caught: a field of an answer that carries a credential being read, or a component that shows one being drawn.
   it('name nothing a credential is called, in code', () => {
     const offending = files.flatMap((file) =>
-      credentialNamesIn(file.code).map((name) => `${file.path}: ${name}`),
+      credentialNamesIn(file.code)
+        .filter((name) => !(file.path === WRITES_THE_SETUP_LINK_PAIR && THE_PAIR.includes(name)))
+        .map((name) => `${file.path}: ${name}`),
     );
 
     expect(offending).toEqual([]);
   });
 
+  // Break caught: the setup-link pair named by a page that reads, lists or decides a vendor (it would be a place the pair is read back), or by the form's own request being read from an answer.
+  it('lets one form name the setup-link pair, and the form reads none of it back', () => {
+    const naming = files
+      .filter((file) =>
+        THE_PAIR.some((name) => file.code.names.has(name) || file.code.strings.has(name)),
+      )
+      .map((file) => file.path);
+
+    expect(naming).toEqual([WRITES_THE_SETUP_LINK_PAIR]);
+  });
+
+  // Break caught (the review of 29 November 2026): the one form that may name the pair starting to read it from an answer (a property of a response, an echo of what was typed back out of a request or a stored value). Naming
+  // it to send it is writing; reading it from anything is the place the pair would be read back. No file of the screens reads either name as a property of anything.
+  it('lets the form write the setup-link pair and read it from nothing: no property access of either name in any file', () => {
+    const reads = (code: ReturnType<typeof codeOf>): string[] =>
+      code.accesses.filter((access) => THE_PAIR.some((name) => access.endsWith(`.${name}`)));
+    const offending = files.flatMap((file) =>
+      reads(file.code).map((access) => `${file.path}: ${access}`),
+    );
+
+    expect(offending).toEqual([]);
+    // The reading itself is seen where it is written, so that the check above is not one that cannot fail.
+    expect(
+      reads(
+        codeOf(
+          'const echoed = organization.recovery_email; const again = values.recovery_phone;',
+          'x.tsx',
+        ),
+      ),
+    ).toEqual(['organization.recovery_email', 'values.recovery_phone']);
+  });
+
   // Break caught: a text field or a password field on a screen that is not a form for one.
   it('draw no password field and no field named for a credential', () => {
     const offending = files
-      .filter((file) => !/StaffCreatePage|StaffListPage|VendorListPage/.test(file.path))
+      .filter(
+        (file) =>
+          !/StaffCreatePage|StaffListPage|VendorListPage|VendorNewPage|VendorApprovalsPage|VendorApplicationPage|VendorLocationsPanel/.test(
+            file.path,
+          ),
+      )
       .filter((file) => file.path.endsWith('.tsx'))
       .flatMap((file) => {
         const fields = fieldsIn(file.code);

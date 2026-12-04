@@ -1,6 +1,7 @@
 import type pg from 'pg';
 
 import { SystemClock } from '../../../src/platform/auth/clock/system.clock.adapter.js';
+import { AesGcmSecretCipher } from '../../../src/platform/auth/crypto/aes-gcm.secret-cipher.adapter.js';
 import { HandshakeCodes } from '../../../src/platform/auth/crypto/handshake-codes.js';
 import { loadConfig } from '../../../src/platform/config/load-config.js';
 import { normaliseNewCredential } from '../../../src/platform/auth/credentials/credential-rule.js';
@@ -57,6 +58,11 @@ export interface VendorRoutes {
   readonly handshakeCodes: HandshakeCodes;
   /** The application's metrics registry. */
   readonly metrics: BoundedMetrics;
+  /**
+   * The cipher of the delivery payload under the key material the application was given, the one the delivery worker builds (`workerCipher`): a test that runs a worker over the credential messages the application
+   * queued (S8.30) opens them with it.
+   */
+  readonly deliveryCipher: AesGcmSecretCipher;
   /** An `ACTIVE` vendor of an `ACTIVE` organisation at the seeded hub, with a secret and one registered browser. */
   vendor(overrides?: Partial<VendorRow>, secret?: string): Promise<ArrangedVendor>;
   /** Another browser registered to the same account. */
@@ -75,6 +81,13 @@ function handshakeCodesOf(env: Readonly<Record<string, string>>): HandshakeCodes
   const loaded = loadConfig(env);
   if (!loaded.ok) throw new Error('the test configuration was refused');
   return new HandshakeCodes(loaded.config.keys);
+}
+
+/** The cipher of the delivery payload under the key material of the environment the application is started with. */
+function deliveryCipherOf(env: Readonly<Record<string, string>>): AesGcmSecretCipher {
+  const loaded = loadConfig(env);
+  if (!loaded.ok) throw new Error('the test configuration was refused');
+  return new AesGcmSecretCipher(loaded.config.keys, { serves: ['DELIVERY_PAYLOAD'] });
 }
 
 /**
@@ -147,6 +160,7 @@ export async function startVendorRoutes(
     deliveredFor: deliveredReader(keys.env),
     handshakeCodes: handshakeCodesOf(keys.env),
     metrics,
+    deliveryCipher: deliveryCipherOf(keys.env),
     vendor,
     anotherDevice: (arranged, overrides = {}) =>
       insertDevice(admin, arranged.row.accountId, { credential: deviceCredential(), ...overrides }),

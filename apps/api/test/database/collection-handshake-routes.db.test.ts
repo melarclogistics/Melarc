@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { renderExposition } from '../../src/platform/metrics/exposition.js';
 
 import type { TestClient, TestResponse } from '../../src/test-support/test-client.js';
 import { BUNDLE_IDS } from '../../src/tools/seed/bundles.js';
@@ -584,6 +585,7 @@ describe('requestSmsHandshakeFallback: the first rung down', () => {
   });
 
   // Break caught (CRIT-08): the cap and the cooldown held by the application and not the database; busy accepted as a trigger; a number the rider supplies.
+  // AC-SLICE-001-25: a vendor that is merely busy is no trigger of the SMS fallback (VALIDATION_FAILED, no text sent).
   it('is capped and spaced by the database, and refuses a trigger that is not a technical failure', async () => {
     const { rider, stop } = await counted();
     await initiate(rider, stop.id);
@@ -791,5 +793,27 @@ describe('verifyHandshake: ownership is judged before the stop is locked (OB-S1-
     } finally {
       await holder.end().catch(() => undefined);
     }
+  });
+});
+
+// S1.53 (F-31): how each handshake was closed is counted, and the share of the SMS fallback is plotted from the counts (OBSERVABILITY_AND_RECOVERY.md section 2.2). The tests of this file share one database and run in order, so
+// the closings the tests above made are what the registry holds now: the portal's, the fallback's and Ops's.
+describe('how the handshakes were closed is counted (S1.53)', () => {
+  // Break caught: a closing that is not counted, or counted under another outcome, which makes the plotted ratio say what did not happen.
+  it('counts the portal’s acceptances, the requests for the SMS fallback and Ops’s overrides, and nothing else', async () => {
+    const counted = (outcome: string): number => {
+      const line = renderExposition(routes.metrics.snapshot(), [])
+        .split('\n')
+        .find((each) => each.startsWith(`pickup_handshake_outcomes_total{outcome="${outcome}"}`));
+      return line === undefined ? 0 : Number(line.slice(line.lastIndexOf(' ') + 1));
+    };
+    expect(counted('PORTAL_ACCEPTED')).toBeGreaterThan(0);
+    expect(counted('SMS_FALLBACK_REQUESTED')).toBeGreaterThan(0);
+    // Every override is a closing of its own, and the audit ledger holds one enhanced event for each (the database wrote it with the act).
+    const overrides = await routes.rows<{ n: string }>(
+      `select count(*)::text as n from audit_event where event_code = 'pickup.handshake.fallback_override'`,
+    );
+    expect(counted('OPS_OVERRIDE')).toBe(Number(overrides[0]?.n));
+    expect(counted('OPS_OVERRIDE')).toBeGreaterThan(0);
   });
 });

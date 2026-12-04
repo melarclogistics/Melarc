@@ -311,6 +311,8 @@ export function createDeliveryWorkerRuntime(
         ...(options.startingPoints === undefined ? {} : { startingPoints: options.startingPoints }),
         ...(options.privacyProbe === undefined ? {} : { privacyProbe: options.privacyProbe }),
       }),
+    // No email provider exists until gate G3 (SLICE-008, S8.23): an email is carried only by the sender that reaches nobody (capture), and is held back for a real text provider.
+    emailAvailable: !realProvider,
     metrics,
     policy: createLanePolicy({
       realProvider,
@@ -370,6 +372,7 @@ export function createDeliveryWorkerRuntime(
       evidenceSweepTask({
         sweep: new EvidenceSweep({ database, clock }),
         logger,
+        metrics,
         ...(options.evidenceSweepIntervalMs === undefined
           ? {}
           : { intervalMs: options.evidenceSweepIntervalMs }),

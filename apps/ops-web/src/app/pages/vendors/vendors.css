@@ -13,3 +13,34 @@
   flex-direction: column;
   gap: var(--space-5);
 }
+
+/* The decision of an application (SLICE-008): the choice, where the link goes or why, and the one button, one under another. */
+.vendor-decision {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.vendor-decision__actions {
+  display: flex;
+  gap: var(--space-3);
+}
+
+/* The acts of a saved location (SLICE-008, Milestone B): the buttons of a row, side by side, wrapping in a narrow room. */
+.vendor-location-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* The acts of a held item (SLICE-008, Milestone D): the buttons of a row or a card, side by side, wrapping in a narrow room. */
+.vendor-held-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.vendor-location-note {
+  color: var(--color-text-muted);
+  font-size: var(--text-body-sm-size);
+}

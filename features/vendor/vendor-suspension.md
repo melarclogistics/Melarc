@@ -28,12 +28,12 @@ goods, which is the failure this section exists to prevent.
 
 **Version 1 boundary, stated plainly.** **Reactivation and termination are built** — `MSC-DEC-397`
 settled them on 21 September, after this pass made the questions concrete. **`RETURN_TO_VENDOR` as
-a held-parcel disposition is confirmed policy and is still not built**, for a structural reason given in full at §14: the signed
-fulfilment machine cannot express it for most held parcels, and extending a signed machine is
-the Product Owner's act. **Offboarding retention stays out and is `OQ-028`'s** — retention periods
+a held-parcel disposition is confirmed policy and is still not built**, for the reason §14 gives as corrected on 29 November 2026: **the
+return record it would commit is `SLICE-006`'s**, so until it exists the call is refused and writes
+nothing. **Offboarding retention stays out and is `OQ-028`'s** — retention periods
 need qualified legal input, and `MSC-DEC-397` reassigned it to the question that already owns them
-rather than deferring it again. The vendor-level `SecurityRiskHold`'s write authority is also out,
-raised as **`OQ-128`**, because it was tracked by nothing at all.
+rather than deferring it again. The vendor-level `SecurityRiskHold`'s write authority was raised as
+**`OQ-128`** and closed at `MSC-DEC-414` (26 September 2026); **it is built** (`SLICE-008`, S8.26).
 
 ## 2. Governing sections
 
@@ -110,7 +110,7 @@ elsewhere.*
    parcel. The hold reaches **`AUTHORIZED_EXCEPTION_DISPOSITION`**.
 7. **The vendor or sender contact is always notified of a return or an escalation, and the
    recipient is also notified where a delivery attempt had already started** (§29.6). The
-   notification machinery is `SLICE-010`'s; the obligation is recorded here, at §11.
+   notification mechanism exists (`SLICE-001`, S1.12; `SLICE-010` owns only its administration), so the notice of an escalation is built with the escalation and the notice of a return with the return (`SLICE-006`); the obligation is recorded here, at §11. **Built on 3 December 2026 (task S8.23), on the Product Owner's choice of the channel: the vendor's contact is its business contact, by a text to its business phone or, where only an email is registered, by an email to its business address; the notices are recorded in the escalation's own transaction, and an escalation whose required notice cannot be recorded is refused (`NOTIFICATION_FAILED`) and changes nothing.**
 
 ### 5.2 Exception paths
 
@@ -157,11 +157,12 @@ and gain no field.
 
 ## 7. States — *pointer*
 
-§36.12, via [state-machines.md](../../contracts/state-machines.md) §14 — `HELD` · `RESUMED` ·
-`AUTHORIZED_EXCEPTION_DISPOSITION`, a **deferred** machine with no transition table, which
-§1.1 states bars `READY`. **All three states are now reachable**: `MSC-DEC-397` gave `RESUMED` its
-reactivation, and `AUTHORIZED_EXCEPTION_DISPOSITION` is reached by escalation, which this feature
-builds. **No table is written here all the same** — completing a transition table is required before implementing the affected operations, and this pass already owes one for §9. §15 carries it.
+§36.12, via [state-machines.md](../../contracts/state-machines.md) §26 — `HELD` · `RESUMED` ·
+`AUTHORIZED_EXCEPTION_DISPOSITION`. **The table was written on 3 December 2026** (task S8.20 of
+the `SLICE-008` plan, from the operations as built; the Product Owner's review is awaited):
+`HELD` is made by the suspension, `RESUMED` by the reactivation, which resumes every held item of
+the suspension at once, and `AUTHORIZED_EXCEPTION_DISPOSITION` by escalation; `CONTINUE_HOLD` leaves
+the item `HELD`. §15 carries what is still owed.
 
 ## 8. Permissions — *pointer*
 
@@ -185,10 +186,15 @@ there is no key to add and no value to invent.
 [audit.md](../../contracts/audit.md) §5.6c. Three codes, **all enhanced** under §38.5
 category 6 and §35.12.9's explicit *"privileged, reasoned and audited"*.
 
-**The notification obligation is recorded and not built.** §29.6 requires the vendor or sender
+**The notification obligation is built with the act that requires it.** §29.6 requires the vendor or sender
 contact to be notified of a return or escalation, and the recipient too where a delivery
-attempt had started. `Notification` is summary-level at §6.9 and deferred to `SLICE-010`;
-this feature adds no notification type, and §15 carries the debt.
+attempt had started. **The notification mechanism exists** (`SLICE-001`, task S1.12: the envelope an act
+writes in its own transaction, and the lane that sends it; `SLICE-010` owns only the administration of
+templates and preferences). The notice of an escalation is built with `escalateHeldParcel` (task S8.23 of
+[the `SLICE-008` plan](../../delivery/planning/SLICE-008-IMPLEMENTATION-PLAN.md), built on 3 December 2026: to the
+vendor's business contact, by text or by email, whichever the vendor registered, and to the recipient where a delivery attempt had started)
+and the notice of a return with the return (`SLICE-006`); the words are drafts until the Product Owner approves them, and an email is
+captured and not delivered until an email service is connected (gate G3). §15 carries what is still owed.
 
 ## 12. API operations — *pointer*
 
@@ -307,8 +313,12 @@ When hub Senior Ops calls escalateHeldParcel,
 Then the call is refused with PERMISSION_DENIED,
 And when Platform Admin calls it with a reason,
 Then the hold reads AUTHORIZED_EXCEPTION_DISPOSITION,
-And vendor.held_parcel.escalated is emitted.
+And vendor.held_parcel.escalated is emitted,
+And the vendor's business contact (its phone, or its email where no phone is registered) is notified in the same transaction, naming the order and nothing else,
+And the recipient is notified too where a delivery attempt had already started,
+And when a notice that is part of the rule cannot be recorded, the call is refused with NOTIFICATION_FAILED and nothing is changed.
 ```
+*The three notice clauses were added on 3 December 2026 (task S8.23): §29.6 requires the notice and the Product Owner chose the channel.*
 **Governs:** §29.6, `MSC-DEC-142` *(escalation requires Platform Admin)* · **Surface:** API · **Test level:** integration
 
 ### `AC-VSUSP-11` — reactivation is symmetric or higher
@@ -432,6 +442,8 @@ And clearing a hold already CLEARED is refused with STATE_CONFLICT.
 
 ### `RETURN_TO_VENDOR` is confirmed policy with no contract path, and the blocker is a signature
 
+> **Corrected 29 November 2026 (`SLICE-008` task S8.1).** What follows was written before §9 was re-signed and is kept as the history of the reasoning; **two of its statements no longer hold.** (1) [state-machines.md](../../contracts/state-machines.md) §9 **now has** the transitions from `AWAITING_RECIPIENT_CONFIRMATION`, `READY_FOR_DISPATCH`, `ASSIGNED`, `OUT_FOR_DELIVERY`, `ATTEMPT_FAILED` and `READY_FOR_REATTEMPT` to `RETURN_TO_VENDOR_IN_PROGRESS` (re-signed, `MSC-DEC-400`), guarded by a `VendorSuspensionHold` in `HELD` dispositioned return-to-vendor; the signature is no longer the blocker. (2) `AC-VSUSP-12` does not assert the absence of the outcome (it is the reactivation criterion); **`AC-VSUSP-17` is the criterion of the return**, and it needs the `ReturnRecord` of `SLICE-006`. **What still stands:** the contract's request enum (`HeldParcelDisposition`) **already lists `RETURN_TO_VENDOR`** (it has since the baseline, and the generated client types it); only the operation's description still says the value is absent from the enum, which is wrong and is corrected with the operation (task S8.22). The return record is `SLICE-006`'s, so until then the operation refuses the outcome and writes nothing (D-08-02 of [the SLICE-008 plan](../../delivery/planning/SLICE-008-IMPLEMENTATION-PLAN.md#9-owner-decisions)).
+
 **§29.6 confirms it**: *"hub Senior Ops decides continued hold or return-to-vendor (reusing the
 Section 28.4 OTP-based closure)"*, §29.6, `MSC-DEC-142`. §29.6, `MSC-DEC-171` goes further and fixes its fee.
 It is not deferred, not optional, and not open — it is **approved product policy this pass
@@ -474,19 +486,19 @@ tracked this before this pass, which is why it is raised rather than answered.
 | Owed| Blocks which DoR area| Owner|
 |---|---|---|
 | **The `RETURN_TO_VENDOR` disposition** — confirmed by §29.6, `MSC-DEC-142`/`171` and unbuildable against the signed §9 machine| B (contract readiness)| **Product Owner** — resolve the missing transition/precondition in the current contract|
-| **`VendorSuspensionHold`'s transition table** — the states are now all reachable, so the machine can be tabled; it stays deferred at §14 because tabling it is a separate act needing a signature| B (contract readiness)| Product Owner signature|
-| **`VendorOrganization`'s own transition table** — `suspendVendor`, `reactivateVendor` and `terminateVendor` move `operational_status`, and `state-machines.md` §14 still holds that machine as state sets only, so three live operations drive transitions no signed table describes| B (contract readiness)| **`OQ-132`** — Engineering tables it, then Product Owner signature (§36.13)|
+| **`VendorSuspensionHold`'s transition table** — **written at `state-machines.md` §26 on 3 December 2026** (task S8.20 of the `SLICE-008` plan), from the operations as built| B (contract readiness)| **`OQ-132`**, the Product Owner's review|
+| **`VendorOrganization`'s own transition table** — `suspendVendor`, `reactivateVendor` and `terminateVendor` move `operational_status`. **Written at `state-machines.md` §24 on 29 November 2026** (task S8.2 of the `SLICE-008` plan) and **confirmed by the Product Owner the same day**, with its three readings (D-08-03)| B (contract readiness)| **`OQ-132`**: done|
 | `SecurityRiskHold`'s write authority| B, C| **`OQ-128`**|
-| The notification types §29.6 requires on return and escalation| C| `SLICE-010`|
-| Saved pickup locations (§29.4) and the internal profile (§29.8)| B, C| Engineering — `SLICE-008`|
-| An Ops Portal screen for suspension and the held-parcel queue| D (frontend)| `OQ-030`|
+| The notice of a **return** (built with the return); `SLICE-010` owns only the administration of templates and preferences. **The notice of an escalation is built** (task S8.23, 3 December 2026) and owes the Product Owner's approval of its words (drafts, so a real provider holds them back) and an email service for a vendor that registered only an email (gate G3; until then the email is captured)| C| `SLICE-006`; the Product Owner; gate G3|
+| The internal profile (§29.8), which [vendor-pickup-locations.md](vendor-pickup-locations.md) reports and does not build. The saved pickup locations (§29.4) are built (`SLICE-008`, Milestone B)| B, C| §29.8, `OQ-030`|
+| **The Product Owner's approval of the words of the Milestone D screens** (the *Standing* and *Security holds* panels and *Held items*), which **are built** (S8.27, 1 and 2 December 2026); the words of the notices of an escalation and of the screens that carry it are drafts| D (frontend)| The Product Owner (D-08-04)|
 
 ## 16. Build status — *honest, per surface*
 
 | Surface| Status| Gap|
 |---|---|---|
-| Melarc Ops| ⚪ not built| No page inventory; operations specified, not implemented|
-| Melarc Vendor| N/A| The login is blocked by the act this feature performs|
+| Melarc Ops| 🟡 built, not yet walked (`SLICE-008`, Milestone D, 30 November to 3 December 2026)| The operations (suspend, lift, terminate, the worklist, keep held, escalate, the security holds) and the *Standing*, *Security holds* and *Held items* screens exist: the API half is tested against a real PostgreSQL and the screens against the API's captured answers, and the integrated journey is written (its run on the real stack is the owner's walk and CI's); **the owner's walk of Gate D and the approval of the words are owed**. No screen offers a return of a held item (`SLICE-006`); an item out for delivery is verified on orders the test kit arranges, because no delivery run makes one before `SLICE-003`|
+| Melarc Vendor| N/A| The login is blocked by the act this feature performs, and a vendor reads nothing of its own suspension (D-08-07)|
 | Melarc Rider| ⚪ not built| A rider may carry a held parcel; no rider-facing behaviour is specified, and none is invented|
 
 ## 17. Related

@@ -8,7 +8,9 @@ import type { TextMessageSender } from '../auth/ports/text-message-sender.port.j
 import { serverErrorIn } from '../database/database-failures.js';
 import { MAX_ATTEMPTS, retryDelayMs } from '../delivery/delivery-schedule.js';
 import {
+  ESCALATION_NOTICE_EVENTS,
   HANDSHAKE_REQUESTED,
+  PARTY_NOTICE_EVENTS,
   messageApplies,
   messageOfKind,
   messageStillTrue,
@@ -16,6 +18,7 @@ import {
   parametersOf,
   type AggregateFacts,
   type HandshakeFacts,
+  type MessageDefinition,
 } from './message-list.js';
 import {
   LeaseLostError,
@@ -28,7 +31,16 @@ import {
 import type { MetricName } from '../metrics/metric-catalogue.js';
 import { NOTIFICATION_BATCH, SEND_RECORD_MARGIN_MS } from './notification-parameters.js';
 import { GUARD_REFUSALS, type SuppressionReason } from './notification-vocabulary.js';
-import { render, spokenDate, templateOf, TemplateError, type Template } from './templates.js';
+import {
+  isApproved,
+  spokenAmount,
+  render,
+  spokenDate,
+  templateFor,
+  templateOf,
+  TemplateError,
+  type Template,
+} from './templates.js';
 
 /**
  * The notification lane of the delivery worker (S1.12a to S1.12e; BACKGROUND_JOBS_AND_EVENTS.md §3; SECURITY_DESIGN.md §14.7). One tick of
@@ -86,6 +98,11 @@ export interface NotificationLaneOptions {
     | 'scheduleReceiptCheck'
   >;
   readonly sender: TextMessageSender;
+  /**
+   * Whether the sender can carry an email (SLICE-008, S8.23): true only where it is the capture adapter, which reaches nobody, because **no email provider exists until gate G3**. Absent or false, an email is held back
+   * (`CHANNEL_NOT_AVAILABLE`) and never handed to the sender, which a real text provider could not take.
+   */
+  readonly emailAvailable?: boolean;
   readonly policy: LanePolicy;
   readonly logger: Logger;
   /** Counts what the lane does, by closed outcome and never by identifier (`metric-catalogue.ts`). Absent in a test that does not look. */
@@ -97,8 +114,15 @@ export interface NotificationLaneOptions {
    * left in the lease; a message whose lease is about to end is left for the next claim and not sent under a lease another lane may take.
    */
   readonly providerTimeoutMs?: number;
-  /** The wording of a message by its kind and version: the product's templates, unless a test gives drafts. */
-  readonly templates?: (kind: string, version: number) => Template | undefined;
+  /**
+   * The wording of a message by its kind and version: the product's templates, unless a test gives drafts. A feed entry is asked for with its parameters as well, since some kind has a second wording for
+   * a case (`templateFor`), and an approval is bound to the wording that case says.
+   */
+  readonly templates?: (
+    kind: string,
+    version: number,
+    parameters?: Readonly<Record<string, string>>,
+  ) => Template | undefined;
   /**
    * The codes of the collection handshake, for the messages that carry one (S1.27): the lane makes the code of a stop's generation at the send, in
    * memory, from the key it holds, and the text is the only place it goes. Absent where the lane holds no such key: a message that carries a code
@@ -202,6 +226,11 @@ export function destinationDigest(destination: string): string {
 }
 
 const E164 = /^\+[1-9][0-9]{7,14}$/;
+/** An address an email can go to: the shape the database writes an escalation notice for (`melarc.record_escalation_notices`), at most 254 characters, no space and no second at sign. */
+const EMAIL_ADDRESS = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const MAX_EMAIL_LENGTH = 254;
+/** An email counts in none of the day's text limits: they bound what the text provider is paid for. */
+const NO_LIMITS: SendLimits = { perNumberPerDay: null, perDay: null };
 const PROVIDER_CLASS = /^[A-Z][A-Z0-9_]{0,47}$/;
 
 const sameVendor = (a: string | null, b: string | null): boolean => (a ?? null) === (b ?? null);
@@ -302,25 +331,39 @@ export class NotificationLane {
         }
         let count = 0;
         let planned = 0;
+        let held = 0;
         for (const message of messages) {
           if (!messageApplies(message, loaded)) continue;
           planned += 1;
+          const parameters = parametersOf(message, envelope.payload);
+          // A feed entry is words said to a person on a screen as a text is said on a phone, and no provider stands in front of it: **its wording is approved too**, in every environment (the review of
+          // 20 November 2026, finding 1). An entry whose words nobody approved is written as held back, with its reason, and is never shown; approving the words later does not send what was held.
+          const unapproved =
+            message.channel === 'FEED' && !this.#wordingApproved(message, parameters);
           const inserted = await scope.insertNotification({
             messageKind: message.kind,
             templateVersion: message.templateVersion,
             audience: message.audience,
             channel: message.channel,
-            state: message.channel === 'FEED' ? 'DELIVERED' : 'QUEUED',
+            state: unapproved ? 'SUPPRESSED' : message.channel === 'FEED' ? 'DELIVERED' : 'QUEUED',
+            ...(unapproved ? { suppressionReason: 'WORDING_NOT_APPROVED' as const } : {}),
             timeToLiveMs: message.timeToLiveMs,
-            parameters: parametersOf(message, envelope.payload),
+            parameters,
           });
-          if (inserted === 'INSERTED') count += 1;
+          if (inserted === 'INSERTED') {
+            count += 1;
+            if (unapproved) held += 1;
+          }
         }
         await scope.relayed(planned > 0 ? 'MATERIALISED' : 'NOTHING_TO_SEND');
-        return { count, planned };
+        return { count, planned, held };
       });
       report.relayed += 1;
       report.notificationsWritten += written.count;
+      report.suppressed += written.held;
+      for (let each = 0; each < written.held; each += 1) {
+        this.#count('notification_suppressed_total', { reason: 'WORDING_NOT_APPROVED' });
+      }
       this.#count('notification_relay_total', {
         outcome: written.planned > 0 ? 'MATERIALISED' : 'NOTHING_TO_SEND',
       });
@@ -358,6 +401,19 @@ export class NotificationLane {
     }
   }
 
+  /** Whether the words a feed entry would say, in the case its parameters make, are words the Product Owner approved. */
+  #wordingApproved(
+    message: Pick<MessageDefinition, 'kind' | 'templateVersion'>,
+    parameters: Readonly<Record<string, string>>,
+  ): boolean {
+    const template = (this.#options.templates ?? templateFor)(
+      message.kind,
+      message.templateVersion,
+      parameters,
+    );
+    return template !== undefined && isApproved(template);
+  }
+
   // ---- the send ------------------------------------------------------------------------------------------------------------
 
   async #send(message: ClaimedMessage, report: LaneReport, claimedAt: number): Promise<void> {
@@ -381,6 +437,12 @@ export class NotificationLane {
       return;
     }
 
+    // An email goes only where the sender can carry one (SLICE-008, S8.23): until an email provider exists (gate G3) that is the capture adapter, which reaches nobody. Held back for the real provider and never handed to it.
+    if (definition.channel === 'EMAIL' && this.#options.emailAvailable !== true) {
+      await this.#holdBack(message, 'CHANNEL_NOT_AVAILABLE', report);
+      return;
+    }
+
     const withheld = await policy.withhold({ kind: message.messageKind, template });
     if (withheld !== null) {
       await this.#holdBack(message, withheld, report);
@@ -392,6 +454,14 @@ export class NotificationLane {
     const carriesCode = definition.event === HANDSHAKE_REQUESTED;
     const read = await store.inMessage(message, async (reader) => {
       const aggregate = await loadedBy(reader, definition.aggregateType);
+      // The four events of a payer's notice carry the order's code and the payer's own new amount, which the wording says: they are read once for the one send.
+      const notice = PARTY_NOTICE_EVENTS.includes(definition.event)
+        ? await reader.partyNotice()
+        : undefined;
+      // The three events of the notice of an escalated held parcel (SLICE-008, S8.23) carry the order's code and the destination: the vendor's business phone or email, or the recipient's number.
+      const escalation = ESCALATION_NOTICE_EVENTS.includes(definition.event)
+        ? await reader.escalationNotice()
+        : undefined;
       const phone =
         message.audience === 'AD_HOC_SENDER'
           ? await reader.adHocSenderNumber()
@@ -399,16 +469,34 @@ export class NotificationLane {
             ? await reader.riderNumber()
             : message.audience === 'VENDOR_NUMBER'
               ? await reader.vendorRegisteredNumber()
-              : undefined;
+              : message.audience === 'VENDOR_CONTACT'
+                ? escalation?.destination
+                : message.audience === 'RECIPIENT'
+                  ? escalation === undefined
+                    ? notice?.phone
+                    : escalation.destination
+                  : undefined;
       const handshake = carriesCode ? await reader.collectionHandshake() : undefined;
-      return { loaded: withHandshake(aggregate, handshake), handshake, phone };
+      return { loaded: withHandshake(aggregate, handshake), handshake, phone, notice, escalation };
     });
     if (read.loaded === undefined || !messageStillTrue(definition, read.loaded)) {
       await this.#holdBack(message, 'OVERTAKEN', report);
       return;
     }
+    // A payer's notice is told only while it is true: the portion it states is still the payer's own and no later decision wrote another notice to the same payer (judged at every attempt, so a retry is judged again).
+    if (read.notice !== undefined && !read.notice.stillCurrent) {
+      await this.#holdBack(message, 'OVERTAKEN', report);
+      return;
+    }
+    // An escalation's notice is judged on whether it has somewhere to go and nothing else: the item was escalated, and that does not stop being so.
     const destination = read.phone;
-    if (destination === undefined || !E164.test(destination)) {
+    const isEmail = definition.channel === 'EMAIL';
+    if (
+      destination === undefined ||
+      (isEmail
+        ? destination.length > MAX_EMAIL_LENGTH || !EMAIL_ADDRESS.test(destination)
+        : !E164.test(destination))
+    ) {
       await this.#holdBack(message, 'NO_DESTINATION', report);
       return;
     }
@@ -446,11 +534,12 @@ export class NotificationLane {
       message,
       {
         // The registered number of a vendor is the recovery channel of a credential, which no member of staff is shown any part of (the Ops view of an account
-        // says only that there is one): the log keeps no hint of it. The day's limits count on the digest, which the hint is not needed for.
-        hint: message.audience === 'VENDOR_NUMBER' ? null : destinationHint(destination),
+        // says only that there is one): the log keeps no hint of it. The day's limits count on the digest, which the hint is not needed for. **An email address keeps no hint either**: a hint is a
+        // number's country part and last digits, and says nothing of an address a person would be told apart by.
+        hint: message.audience === 'VENDOR_NUMBER' || isEmail ? null : destinationHint(destination),
         digest: destinationDigest(destination),
       },
-      await policy.limits(),
+      isEmail ? NO_LIMITS : await policy.limits(),
     );
     if (reservation !== 'RESERVED') {
       await this.#holdBack(message, reservation, report);
@@ -461,11 +550,13 @@ export class NotificationLane {
     try {
       text = render(
         template,
-        textValues(
-          read.loaded,
-          template,
-          handshakeCode === undefined ? {} : { handshake_code: handshakeCode },
-        ),
+        textValues(read.loaded, template, {
+          ...(handshakeCode === undefined ? {} : { handshake_code: handshakeCode }),
+          ...(read.notice === undefined
+            ? {}
+            : { order: read.notice.orderCode, amount: spokenAmount(read.notice.amountMinor) }),
+          ...(read.escalation === undefined ? {} : { order: read.escalation.orderCode }),
+        }),
       );
     } catch (error) {
       if (!(error instanceof TemplateError)) throw error;
@@ -488,7 +579,13 @@ export class NotificationLane {
     }
 
     // The provider is asked with no transaction open. The destination and the text exist in clear here, in memory, and nowhere else.
-    const outcome = await sender.send({ dedupeId: message.id, destination, text });
+    const outcome = await sender.send({
+      dedupeId: message.id,
+      destination,
+      text,
+      // An email's subject line is the title of its wording, which carries no placeholder and so no value of the order.
+      ...(isEmail ? { channel: 'EMAIL' as const, subject: template.title ?? '' } : {}),
+    });
     // The provider took a text that carries a code: the handshake is told, so that it stands as delivered. That is the handshake's own bookkeeping
     // and never the reason a send goes unrecorded: a failure of it is logged and the send is recorded all the same.
     if (outcome.outcome === 'ACCEPTED' && read.handshake !== undefined) {

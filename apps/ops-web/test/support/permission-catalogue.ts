@@ -10,14 +10,21 @@ export const REPOSITORY_ROOT = resolve(import.meta.dirname, '../../../..');
 
 let cached: ReadonlySet<string> | undefined;
 
-/** The first cell of each row of the catalogue's tables that is a key. */
+/**
+ * The first cell of each row of the catalogue's tables that is a key, **and the second key a row such as `vendor.allowance.enable` / `.disable` names** (the same prefix with the other last part: one row,
+ * two keys, as the API's `contract-consistency.test.ts` reads it): a key left out of this list is a key the guards would let a screen draw.
+ */
 export function catalogueKeys(): ReadonlySet<string> {
   if (cached !== undefined) return cached;
   const keys = new Set<string>();
   const text = readFileSync(join(REPOSITORY_ROOT, 'contracts', 'permissions.md'), 'utf8');
   for (const line of text.split('\n')) {
-    const cell = /^\|\s*`([a-z]+(?:\.[a-z_]+){1,3})`/.exec(line);
-    if (cell?.[1] !== undefined) keys.add(cell[1]);
+    const cell = /^\|\s*`([a-z]+(?:\.[a-z_]+){1,3})`((?:\s*\/\s*`\.[a-z_]+`)*)/.exec(line);
+    if (cell?.[1] === undefined) continue;
+    keys.add(cell[1]);
+    for (const second of (cell[2] ?? '').matchAll(/`(\.[a-z_]+)`/g)) {
+      keys.add(cell[1].slice(0, cell[1].lastIndexOf('.')) + (second[1] ?? ''));
+    }
   }
   cached = keys;
   return keys;

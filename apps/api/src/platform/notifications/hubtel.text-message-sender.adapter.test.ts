@@ -232,6 +232,24 @@ describe('the Hubtel text-message sender: what a send comes to', () => {
     expect(events).toEqual(['hubtel_send_invalid_request']);
   });
 
+  // Break caught: an email handed to a text provider (SLICE-008, S8.23): Hubtel texts, and an address is no number it can reach. The lane holds an email back before it gets here; this is the second line.
+  it('refuses an email as a bad request and asks the provider nothing, and still sends a text that says its channel', async () => {
+    const standIn = await start();
+    const { sender } = senderFor(standIn);
+
+    expect(
+      await sender.send({
+        ...message,
+        destination: 'office@vendor.example.test',
+        channel: 'EMAIL',
+        subject: 'A held parcel',
+      }),
+    ).toStrictEqual(REQUEST_INVALID);
+    expect(standIn.requests).toHaveLength(0);
+    expect((await sender.send({ ...message, channel: 'SMS' })).outcome).toBe('ACCEPTED');
+    expect(standIn.requests).toHaveLength(1);
+  });
+
   it('sends a text of 1000 characters, and the shortest and the longest number', async () => {
     const standIn = await start();
     const { sender } = senderFor(standIn);

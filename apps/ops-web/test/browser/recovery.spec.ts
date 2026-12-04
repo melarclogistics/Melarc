@@ -173,6 +173,7 @@ const ACCOUNT_BODY = {
   legal_name: 'Synthetic Fabrics Ltd',
   responsible_hub_id: SIGNED_IN_SESSION.authorized_hubs[0].id,
   status: 'ACTIVE',
+  operational_status: 'ACTIVE',
   credential_established: true,
   active_device_count: 1,
   has_recovery_email: true,
@@ -182,8 +183,37 @@ const ACCOUNT_BODY = {
   recovery_email: PLANTED,
 };
 
+/** The application of the account, as `getVendorOrganization` gives it (the account's page reads it apart from the account). */
+const ORGANIZATION_BODY = {
+  id: ACCOUNT_BODY.vendor_organization_id,
+  responsible_hub_id: ACCOUNT_BODY.responsible_hub_id,
+  vendor_account_id: ACCOUNT,
+  legal_name: 'Synthetic Fabrics Ltd',
+  trading_name: null,
+  contact_phone: null,
+  contact_email: null,
+  operational_status: 'ACTIVE',
+  created_by: '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d',
+  created_by_name: 'Synthetic Maker',
+  created_at: '2026-10-20T08:00:00.000Z',
+  decided_by: '9b2e3d4f-5a61-4b7c-8d8e-0f1a2b3c4d5e',
+  decided_by_name: 'Synthetic Approver',
+  decided_at: '2026-10-20T08:30:00.000Z',
+  decision_reason: null,
+  has_recovery_phone: false,
+  has_recovery_email: true,
+  delivery_channel: 'EMAIL',
+};
+
 /** The columns of the vendor list's table, in order. */
-const VENDOR_COLUMNS = ['Account / organisation', 'Status', 'Secret', 'Active browsers', 'Hub'];
+const VENDOR_COLUMNS = [
+  'Account / organisation',
+  'Application',
+  'Sign-in',
+  'Secret',
+  'Active browsers',
+  'Hub',
+];
 const LONG_ORGANISATION =
   'Kwabena Boateng and Sons Household Linen, Curtains and Upholstery Wholesale Trading Company Limited';
 
@@ -281,7 +311,8 @@ test.describe('the vendor screens', () => {
         .evaluate((element) => element.scrollWidth - element.clientWidth),
     ).toBeLessThanOrEqual(0);
     const headers = await table.getByRole('columnheader').allTextContents();
-    for (const kept of ['Account / organisation', 'Status']) expect(headers).toContain(kept);
+    for (const kept of ['Account / organisation', 'Application', 'Sign-in'])
+      expect(headers).toContain(kept);
     expect(await overflowOf(page)).toBeLessThanOrEqual(0);
     expect(seen.unexpected).toEqual([]);
   });
@@ -439,6 +470,19 @@ test.describe('the vendor screens', () => {
       page,
     }) => {
       const seen = await signedInWith(page, ['vendor.read'], {
+        [`GET /api/v1/vendor-organizations/${ORGANIZATION_BODY.id}`]: (route) =>
+          route.fulfill({ status: 200, headers: { etag: '"o1"' }, json: ORGANIZATION_BODY }),
+        // What the platform says of booking and payment (SLICE-008, S8.17), shown on the record to a reader of vendors.
+        [`GET /api/v1/vendors/${ORGANIZATION_BODY.id}/operational-eligibility`]: (route) =>
+          route.fulfill({
+            status: 200,
+            json: {
+              vendorOrganizationId: ORGANIZATION_BODY.id,
+              mayCreatePickup: true,
+              requiresPrepayment: true,
+              effectiveAt: '2026-11-30T09:00:00Z',
+            },
+          }),
         [`GET /api/v1/ops/vendors/${ACCOUNT}`]: (route) =>
           route.fulfill({
             status: 200,
@@ -464,7 +508,9 @@ test.describe('the vendor screens', () => {
       await page.goto(`/admin/vendors/${ACCOUNT}`);
 
       await expect(page.getByRole('heading', { level: 1, name: 'K7M2Q9X4' })).toBeVisible();
-      await expect(page.getByText('This account can sign in.')).toBeVisible();
+      await expect(
+        page.getByText('This account can sign in once it has set its secret.'),
+      ).toBeVisible();
       for (const [term, value] of [
         ['Organisation', LONG_ORGANISATION],
         ['Shared secret', 'Set'],
@@ -499,6 +545,18 @@ test.describe('the vendor screens', () => {
       page,
       ['vendor.read', 'vendor.credential.recover', 'settings.reason.read'],
       {
+        [`GET /api/v1/vendor-organizations/${ORGANIZATION_BODY.id}`]: (route) =>
+          route.fulfill({ status: 200, headers: { etag: '"o1"' }, json: ORGANIZATION_BODY }),
+        [`GET /api/v1/vendors/${ORGANIZATION_BODY.id}/operational-eligibility`]: (route) =>
+          route.fulfill({
+            status: 200,
+            json: {
+              vendorOrganizationId: ORGANIZATION_BODY.id,
+              mayCreatePickup: true,
+              requiresPrepayment: true,
+              effectiveAt: '2026-11-30T09:00:00Z',
+            },
+          }),
         [`GET /api/v1/ops/vendors/${ACCOUNT}`]: (route) =>
           route.fulfill({
             status: 200,

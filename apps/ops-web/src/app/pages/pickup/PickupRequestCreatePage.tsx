@@ -44,6 +44,7 @@ import { copyFor, type Problem } from '../../../platform/problem/problem-copy';
 import { useSignedInSession } from '../../../platform/session/use-permissions';
 import { todayText } from '../../../platform/time/format-time';
 import { useVendorAccounts } from '../../../platform/vendor/use-vendor-queries';
+import { bookingUnavailableSentence } from '../vendors/vendor-presentation';
 import { EstimateSummary } from './EstimateSummary';
 import {
   INTENT_LABELS,
@@ -106,6 +107,8 @@ interface Values {
   readonly newAddress: string;
   readonly newLandmark: string;
   readonly primaryPhone: string;
+  /** The vendor has no saved pickup location (read, and none active): the address to collect from is then asked for, and sent as this pickup's own. */
+  readonly noSavedLocation: boolean;
   readonly secondaryPhone: string;
   readonly serviceDate: string | null;
   readonly packages: string;
@@ -145,6 +148,7 @@ const EMPTY: Values = {
   newAddress: '',
   newLandmark: '',
   primaryPhone: '',
+  noSavedLocation: false,
   secondaryPhone: '',
   serviceDate: null,
   packages: '',
@@ -320,7 +324,7 @@ function problemsWith(values: Values, hubsListed: number): FieldErrors {
   if (values.intent === 'OWN_PACKAGES' || values.intent === 'COLLECT_FOR_VENDOR') {
     if (values.vendor === null) found.vendor = WORDS.vendor;
   }
-  if (values.intent === 'OWN_PACKAGES' && values.override)
+  if (values.intent === 'OWN_PACKAGES' && (values.override || values.noSavedLocation))
     need('overrideAddress', values.overrideAddress);
   if (values.intent === 'COLLECT_FOR_VENDOR') {
     need('pointName', values.pointName);
@@ -440,10 +444,12 @@ function bookingOf(values: Values): NewPickupRequest | undefined {
         ...common,
         vendor_organization_id: values.vendor?.value ?? '',
         ...(values.locationId === '' ? {} : { vendor_pickup_location_id: values.locationId }),
-        ...(values.override
+        ...(values.override || values.noSavedLocation
           ? { location_overrides: locationOf(values.overrideAddress, values.overrideLandmark) }
           : {}),
         ...(goods === '' ? {} : { current_item_description: goods }),
+        // The pickup phone is given when the business has none on file (the server asks for it then, at this field) and may be given when it has one.
+        ...(values.primaryPhone.trim() === '' ? {} : { primary_phone: values.primaryPhone.trim() }),
       };
     case 'COLLECT_FOR_VENDOR': {
       const order = values.sellerOrder.trim();
@@ -579,6 +585,8 @@ function VendorPicker({
                 const key = account.vendor_organization_id.toLowerCase();
                 if (seen.has(key)) return [];
                 seen.add(key);
+                // Only a vendor whose application is approved is chosen (SLICE-008): the others are found, with why they cannot be booked, and the server refuses them whatever this page does.
+                const unavailable = bookingUnavailableSentence(account.operational_status);
                 return [
                   {
                     value: account.vendor_organization_id,
@@ -587,6 +595,7 @@ function VendorPicker({
                       account.status === 'SUSPENDED'
                         ? `Account ${account.account_identifier}, suspended`
                         : `Account ${account.account_identifier}`,
+                    ...(unavailable === undefined ? {} : { unavailable }),
                   },
                 ];
               });
@@ -617,7 +626,8 @@ function SavedLocations({
   children,
 }: {
   readonly vendorId: string;
-  readonly children: (locations: readonly VendorPickupLocationView[]) => ReactNode;
+  /** The locations, and whether they were read: a list that was not read (on its way, failed, or not for this session to see) is not told as none. */
+  readonly children: (locations: readonly VendorPickupLocationView[], read: boolean) => ReactNode;
 }) {
   const me = useSignedInSession();
   const holds = me?.holds(LOCATIONS_READ) === true;
@@ -625,13 +635,16 @@ function SavedLocations({
   if (!holds) {
     return (
       <>
-        {children([])}
+        {children([], false)}
         <p className="pickup-form-note">{cannotText(LOCATIONS_READ)}</p>
       </>
     );
   }
   if (locations.status === 'success') {
-    return children(locations.data.filter((location) => location.active));
+    return children(
+      locations.data.filter((location) => location.active),
+      true,
+    );
   }
   return (
     <>
@@ -645,9 +658,22 @@ function SavedLocations({
       >
         {() => null}
       </ReadState>
-      {children([])}
+      {children([], false)}
     </>
   );
+}
+
+/** Says to the form, for as long as it is drawn, that the vendor has no saved location to collect from, so that the address of this pickup is what the booking carries. */
+function NeedsAnAddress({ onChange }: { readonly onChange: (needed: boolean) => void }) {
+  useEffect(() => {
+    onChange(true);
+    return () => {
+      onChange(false);
+    };
+    // The form's own `change` is new on every render: the effect is of the mount and the unmount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return null;
 }
 
 const locationLabel = (location: VendorPickupLocationView): string =>
@@ -931,10 +957,23 @@ function BookingForm({ onBooked }: { readonly onBooked: (request: PickupRequestV
       {intent === 'OWN_PACKAGES' && vendorId !== undefined ? (
         <TaskFormSection title="Where the parcels are">
           <SavedLocations vendorId={vendorId}>
-            {(locations) =>
-              locations.length === 0 ? (
+            {(locations, read) =>
+              read && locations.length === 0 ? (
+                <>
+                  <p className="pickup-form-note">
+                    This vendor has no saved pickup location yet. Give the address the parcels are
+                    collected from; it is used for this pickup only.
+                  </p>
+                  <NeedsAnAddress
+                    onChange={(needed) => {
+                      change({ noSavedLocation: needed });
+                    }}
+                  />
+                </>
+              ) : locations.length === 0 ? (
                 <p className="pickup-form-note">
-                  The request uses the vendor’s default saved location.
+                  The vendor’s saved locations are not shown, so the vendor’s default location is
+                  used unless you give another address below.
                 </p>
               ) : (
                 <Field
@@ -960,17 +999,19 @@ function BookingForm({ onBooked }: { readonly onBooked: (request: PickupRequestV
               )
             }
           </SavedLocations>
-          <Checkbox
-            name="override"
-            label="Collect from another address for this pickup only"
-            help="The vendor’s saved locations are not changed."
-            checked={values.override}
-            disabled={locked}
-            onChange={(event) => {
-              change({ override: event.target.checked }, 'overrideAddress');
-            }}
-          />
-          {values.override ? (
+          {values.noSavedLocation ? null : (
+            <Checkbox
+              name="override"
+              label="Collect from another address for this pickup only"
+              help="The vendor’s saved locations are not changed."
+              checked={values.override}
+              disabled={locked}
+              onChange={(event) => {
+                change({ override: event.target.checked }, 'overrideAddress');
+              }}
+            />
+          )}
+          {values.override || values.noSavedLocation ? (
             <>
               {text('overrideAddress', 'Address for this pickup', { required: true })}
               {optionalText('overrideLandmark', 'Landmark', 'Optional. What people find it by.')}
@@ -978,6 +1019,10 @@ function BookingForm({ onBooked }: { readonly onBooked: (request: PickupRequestV
           ) : null}
           {text('goods', 'What is being sent today', {
             help: 'Optional for a vendor’s own packages: its goods profile already says what it sends.',
+          })}
+          {text('primaryPhone', 'Contact phone for this pickup', {
+            inputMode: 'tel',
+            help: 'Needed when the business has no phone on file. Include the country code, for example +233 24 000 0000.',
           })}
         </TaskFormSection>
       ) : null}

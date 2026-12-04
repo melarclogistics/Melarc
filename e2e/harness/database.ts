@@ -270,6 +270,9 @@ export async function resumeAdministrator(
  * Lets time pass for something by changing the data (plan section 3, "Time": there is no production time-travel switch): a closed list
  * of arrangements that `e2e-database` holds (`apps/api/src/tools/e2e/arrangements.ts`). Fails when the arrangement changed no row.
  */
+/** What a collected run was counted at: the photographed stop, then the stop counted without photos. */
+type Counts = readonly [photographed: string, unphotographed: string];
+
 export type Arrangement =
   | readonly ['expire-setup-grant', workEmail: string, purpose: string]
   | readonly ['expire-mfa-challenge', workEmail: string]
@@ -280,7 +283,13 @@ export type Arrangement =
   | readonly ['expire-vendor-setup-grant', accountIdentifier: string]
   | readonly ['lapse-rider-lock', phone: string]
   // The pool of a day's confirmed pickups of the demonstration vendor (at most eight; the codes are `fixturePickupCode` of the arrangements).
-  | readonly ['add-confirmed-pickups', vendor: string, day: string, count: string];
+  | readonly ['add-confirmed-pickups', vendor: string, day: string, count: string]
+  // A run its rider has finished collecting: two stops of the demonstration vendor, the first counted with the photo of every parcel and the second counted with the exception that lets a count through without them.
+  | readonly ['add-collected-run', rider: string, vendor: string, day: string, ...counts: Counts]
+  // A name by which an address is placed in a zone of the launch hub, by the zone's code (Run K): the seed holds no alias, so the checker's request for another address has nothing to place without one.
+  | readonly ['add-zone-alias', alias: string, zoneCode: string]
+  // The weekday a corridor's flat fee is for, moved: the seed's corridors cost what Accra & Tema costs on their batch day (Friday), so an order moved into one is priced differently only on the days that are not it (the hosted run of Thursday 3 December 2026).
+  | readonly ['set-corridor-batch-day', serviceArea: string, weekday: string];
 
 export async function arrange(database: string, ...arrangement: Arrangement): Promise<number> {
   const [name, ...args] = arrangement;

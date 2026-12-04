@@ -1,0 +1,17 @@
+{
+  "status": 400,
+  "body": {
+    "code": "VALIDATION_FAILED",
+    "message": "The request is not valid",
+    "details": {
+      "violations": [
+        {
+          "in": "body",
+          "pointer": "/location/address",
+          "rule": "zone_unresolved"
+        }
+      ]
+    },
+    "request_id": "7bf7b5e9-0995-488d-8c32-7b198b8bb821"
+  }
+}

@@ -585,6 +585,12 @@ describe('a completion racing the end of the principal’s access (GBT-B15, comp
 
   it('refuses a completion whose vendor organisation was terminated while it waited for the account lock', async () => {
     const arranged = await routes.vendor();
+    // A termination follows a suspension (state-machines.md section 24, `SUSPENDED -> TERMINATED`, migration 0137): the organisation is suspended first,
+    // which leaves recovery open (a suspended organisation may still recover), and the race is the termination that closes it.
+    await routes.admin.query(
+      `update vendor_organization set operational_status = 'SUSPENDED' where id = $1`,
+      [arranged.row.organizationId],
+    );
     const link = await linkFor('VENDOR', arranged.row.accountIdentifier, arranged.row.accountId);
     const answer = await whileHeld(
       `select 1 from vendor_account where id = $1 for update`,

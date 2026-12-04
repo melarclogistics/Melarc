@@ -3,6 +3,12 @@ import { resolve } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import {
+  ESCALATION_NOTICE_RULES,
+  VENDOR_DECISION_ACTS,
+  type VendorDecisionAct,
+} from '../auth/vendor/vendor-vocabulary.js';
+import { SUPPRESSION_REASONS } from '../notifications/notification-vocabulary.js';
 import { ALERT_RULES, firingAlerts, parseExposition, type Scrape } from './alert-rules.js';
 import { BoundedMetrics } from './bounded.metrics.adapter.js';
 import { renderExposition } from './exposition.js';
@@ -593,5 +599,297 @@ describe('the alert rules of the failure backstop (S1.28, D-A1)', () => {
         scrape(30, { [runs('CHECKED')]: 2, [runs('FAILED')]: 0, [UNUSABLE]: 0 }),
       ]),
     ).toEqual([]);
+  });
+});
+
+describe('the alert rules of the pickup and hub failure modes (S1.53; F-31)', () => {
+  const runs = (outcome: string) => `pickup_backstop_runs_total{outcome="${outcome}"}`;
+  const alive = { credential_delivery_oldest_due_age_seconds: 0 };
+  /** A worker whose backstop runs every 15 minutes, as it does. */
+  const worker = (minutes: number, counts: Record<string, number> = {}) =>
+    scrape(minutes, {
+      ...alive,
+      [runs('CHECKED')]: Math.floor(minutes / 15) + 1,
+      ...counts,
+    });
+  /** A worker that is alive and whose backstop has completed no run. */
+  const stalled = (minutes: number) => scrape(minutes, alive);
+  const every = (minutes: number, step: number, make: (minute: number) => Scrape) =>
+    Array.from({ length: minutes / step + 1 }, (_, index) => make(index * step));
+
+  // Break caught: a backstop that stopped running with nobody told (a stalled job is not a failing one: the older rule needs a failed run), or one that is paged for the ordinary quarter of an hour between runs.
+  it('says the backstop is late when a live worker has completed no run in 30 minutes, and not when it runs every 15', () => {
+    expect(firing(every(30, 5, stalled))).toEqual(['failure_backstop_job_late']);
+    // Runs of either outcome count as the job being on time: the failing lane has its own, narrower alert.
+    expect(firing(every(30, 5, worker))).toEqual([]);
+    expect(
+      firing(
+        every(45, 5, (minute) =>
+          scrape(minute, { ...alive, [runs('FAILED')]: Math.floor(minute / 15) + 1 }),
+        ),
+      ),
+    ).toEqual(['failure_backstop_not_checking']);
+    // A history that does not reach back 30 minutes judges nothing, and an instance that does not serve the worker's gauge (an API) is not a worker.
+    expect(firing(every(25, 5, stalled))).toEqual([]);
+    expect(firing(Array.from({ length: 8 }, (_, index) => scrape(index * 5, {}, 'api-1')))).toEqual(
+      [],
+    );
+    // It is SEV-2, as the document's row of scheduled jobs says.
+    expect(ALERT_RULES.find((rule) => rule.id === 'failure_backstop_job_late')?.severity).toBe(
+      'SEV-2',
+    );
+  });
+
+  // Break caught: a refused handover counted nowhere, or one raised again for a refusal long past.
+  it('says a handover was refused when one was in the last quarter of an hour, and not for one before it', () => {
+    const refusals = 'hub_handover_refusals_total{reason="STATE_CONFLICT"}';
+    expect(firing([worker(0, { [refusals]: 0 }), worker(10, { [refusals]: 1 })])).toEqual([
+      'hub_handover_refused',
+    ]);
+    expect(
+      firing([
+        worker(0, { [refusals]: 1 }),
+        worker(20, { [refusals]: 1 }),
+        worker(40, { [refusals]: 1 }),
+      ]),
+    ).toEqual([]);
+  });
+
+  // Break caught: a handset that sends what it did not declare, noticed only when the officers do; or paged for a single bad upload.
+  it('says uploads are refused at three in 15 minutes and not at two, and that captures expire at ten in an hour and not at nine', () => {
+    const refused = 'evidence_uploads_refused_total{rule="checksum"}';
+    expect(firing([worker(0, { [refused]: 0 }), worker(10, { [refused]: 3 })])).toEqual([
+      'evidence_uploads_refused',
+    ]);
+    expect(firing([worker(0, { [refused]: 0 }), worker(10, { [refused]: 2 })])).toEqual([]);
+    const expired = 'evidence_uploads_expired_total';
+    expect(firing([worker(0, { [expired]: 0 }), worker(50, { [expired]: 10 })])).toEqual([
+      'evidence_uploads_expired',
+    ]);
+    expect(firing([worker(0, { [expired]: 0 }), worker(50, { [expired]: 9 })])).toEqual([]);
+  });
+
+  // Break caught: a threshold changed in the rules and not in the document that owns it, or the other way round; and a runbook the rules point to that the document does not have.
+  it('states in OBSERVABILITY_AND_RECOVERY.md every threshold the rules judge and has the runbook each points to', () => {
+    const document = readFileSync(
+      resolve(import.meta.dirname, '../../../../../architecture/OBSERVABILITY_AND_RECOVERY.md'),
+      'utf8',
+    );
+    const row = (domain: string): string =>
+      document.split('\n').find((line) => line.startsWith(`| **${domain}**|`)) ?? '';
+    expect(row('Pickup and hub')).toContain(
+      'a rider\u2019s hub handover **refused** in the last 15 minutes',
+    );
+    expect(row('Pickup and hub')).toContain(
+      '**three or more** stored evidence objects refused in 15 minutes',
+    );
+    expect(row('Pickup and hub')).toContain(
+      '**ten or more** abandoned evidence captures expired in an hour',
+    );
+    expect(row('Scheduled jobs')).toContain('a critical scheduled job **>15 minutes late**');
+    expect(document).toContain('The failure backstop is a critical scheduled job');
+    expect(document).toContain('### 4.3c A hub handover was refused or an intake is stuck');
+    expect(document).toContain('### 4.3d Evidence uploads are refused or abandoned');
+    expect(document).toContain('pickup_handshake_outcomes_total');
+    for (const rule of ALERT_RULES) {
+      const heading = rule.runbook.replace('§', '### ');
+      expect(document, rule.id).toContain(heading);
+    }
+  });
+
+  // The handshake's ratio is plotted from the counters; this holds that the closings it is made of are the ones the document names.
+  it('has the three closings of a handshake that the ratio of the document is made of', () => {
+    expect(METRIC_DEFINITIONS.pickup_handshake_outcomes_total.labels.outcome).toEqual([
+      'PORTAL_ACCEPTED',
+      'SMS_FALLBACK_REQUESTED',
+      'OPS_OVERRIDE',
+    ]);
+  });
+});
+
+describe('the alert rules of vendor administration (SLICE-008, S8.30)', () => {
+  const conflicts = (act: string) => `vendor_decision_conflicts_total{act="${act}"}`;
+  const suspensions = (result: string) => `vendor_suspensions_total{result="${result}"}`;
+  const refusals = (rule: string) => `vendor_escalations_refused_total{rule="${rule}"}`;
+  const suppressed = (reason: string) => `notification_suppressed_total{reason="${reason}"}`;
+  /** One scrape of an API with the stale-decision counters at the counts given (the exposition writes every act, a zero for the ones that did not move). */
+  const decisions = (
+    minutes: number,
+    counts: Partial<Record<VendorDecisionAct, number>>,
+    instance = 'api-1',
+  ): Scrape =>
+    scrape(
+      minutes,
+      Object.fromEntries(VENDOR_DECISION_ACTS.map((act) => [conflicts(act), counts[act] ?? 0])),
+      instance,
+    );
+  /** One scrape with the suspension counters at the counts given. */
+  const suspended = (minutes: number, items: number, nothing: number): Scrape =>
+    scrape(minutes, {
+      [suspensions('HELD_ITEMS')]: items,
+      [suspensions('HELD_NOTHING')]: nothing,
+    });
+
+  // Break caught: a screen that shows an old record, refused again and again with nobody told; and the reverse, two officers who acted at once (one refusal: the rule working) paging.
+  it('fires at five decisions refused as stale in 15 minutes, counted across the acts, and not at four', () => {
+    expect(firing([decisions(0, {}), decisions(10, { APPLICATION: 5 })])).toEqual([
+      'vendor_decisions_conflicting',
+    ]);
+    expect(
+      firing([decisions(0, {}), decisions(10, { APPLICATION: 2, SUSPENSION: 2, HELD_ITEM: 1 })]),
+    ).toEqual(['vendor_decisions_conflicting']);
+    expect(firing([decisions(0, {}), decisions(10, { APPLICATION: 4 })])).toEqual([]);
+    expect(firing([decisions(0, {}), decisions(10, { ALLOWANCE: 1 })])).toEqual([]);
+  });
+
+  // Break caught: an act added to the vocabulary that the rule does not read, so that a stale screen on it never pages.
+  it.each(VENDOR_DECISION_ACTS)('counts the decisions refused as stale on the act %s', (act) => {
+    expect(firing([decisions(0, {}), decisions(10, { [act]: 5 })])).toEqual([
+      'vendor_decisions_conflicting',
+    ]);
+  });
+
+  // Break caught: a window that never closes (a counter only grows, so five refusals of last week would page for ever), and one that is not a quarter of an hour.
+  it('judges the last 15 minutes: five over an hour are not five in 15 minutes, and five that are over are no longer firing', () => {
+    expect(
+      firing([
+        decisions(0, {}),
+        decisions(5, { APPLICATION: 5 }),
+        decisions(40, { APPLICATION: 5 }),
+      ]),
+    ).toEqual([]);
+    expect(
+      firing([
+        decisions(0, {}),
+        decisions(5, { APPLICATION: 3 }),
+        decisions(35, { APPLICATION: 5 }),
+        decisions(40, { APPLICATION: 5 }),
+      ]),
+    ).toEqual([]);
+    expect(
+      firing([
+        decisions(0, {}),
+        decisions(5, { APPLICATION: 5 }),
+        decisions(15, { APPLICATION: 5 }),
+      ]),
+    ).toEqual(['vendor_decisions_conflicting']);
+  });
+
+  it('reads a counter that fell as an API that restarted and counted again', () => {
+    expect(firing([decisions(0, { APPLICATION: 9 }), decisions(5, { APPLICATION: 5 })])).toEqual([
+      'vendor_decisions_conflicting',
+    ]);
+  });
+
+  // Break caught: a vendor with an order in flight suspended and nothing held, with nobody told; and the reverse, the ordinary suspension that held its orders paging.
+  it('fires for a suspension that held nothing, and not for one that held an item', () => {
+    expect(firing([suspended(0, 0, 0), suspended(5, 0, 1)])).toEqual([
+      'vendor_suspension_held_nothing',
+    ]);
+    expect(firing([suspended(0, 0, 0), suspended(5, 9, 0)])).toEqual([]);
+    // One that was there before the window, or already counted when the history began, is not a new finding.
+    expect(firing([suspended(0, 0, 1), suspended(5, 0, 1)])).toEqual([]);
+    expect(firing([suspended(0, 0, 0), suspended(5, 0, 1), suspended(40, 0, 1)])).toEqual([]);
+  });
+
+  // Break caught: an escalation refused with the item left held and nobody told; and a rule the refusal can name that the alert does not read.
+  it.each(ESCALATION_NOTICE_RULES)(
+    'fires for an escalation refused by the rule %s, and stops when none arrives for the window',
+    (rule) => {
+      expect(
+        firing([scrape(0, { [refusals(rule)]: 0 }), scrape(5, { [refusals(rule)]: 1 })]),
+      ).toEqual(['vendor_escalation_refused_for_notice']);
+      expect(
+        firing([
+          scrape(0, { [refusals(rule)]: 0 }),
+          scrape(5, { [refusals(rule)]: 1 }),
+          scrape(40, { [refusals(rule)]: 1 }),
+        ]),
+      ).toEqual([]);
+    },
+  );
+
+  // Break caught: the email that was recorded and never delivered going unsaid; and the reverse, the other reasons a message is held back (the wording not approved, a limit, a switch), which are
+  // ordinary with a real provider, paging as an undelivered email.
+  it('fires for a message held back as CHANNEL_NOT_AVAILABLE, and for no other reason a message is held back', () => {
+    expect(
+      firing([
+        scrape(0, { [suppressed('CHANNEL_NOT_AVAILABLE')]: 0 }),
+        scrape(5, { [suppressed('CHANNEL_NOT_AVAILABLE')]: 1 }),
+      ]),
+    ).toEqual(['vendor_notice_email_not_delivered']);
+    const others = SUPPRESSION_REASONS.filter((reason) => reason !== 'CHANNEL_NOT_AVAILABLE');
+    expect(others.length).toBeGreaterThanOrEqual(8);
+    for (const reason of others) {
+      expect(
+        firing([scrape(0, { [suppressed(reason)]: 0 }), scrape(5, { [suppressed(reason)]: 9 })]),
+        reason,
+      ).toEqual([]);
+    }
+  });
+
+  // Each API instance is judged by its own counters, as every rule of this file is (the plan is one API); a quiet instance does not hide a faulty one.
+  it('reads every instance of the API and fires when any one has the fault', () => {
+    expect(
+      firing([
+        decisions(0, {}, 'api-1'),
+        decisions(0, {}, 'api-2'),
+        decisions(10, {}, 'api-1'),
+        decisions(10, { SUSPENSION: 5 }, 'api-2'),
+      ]),
+    ).toEqual(['vendor_decisions_conflicting']);
+  });
+
+  // Break caught: the setup link of an approved vendor that is never delivered paging twice, once as the credential rows' dead letter and once as a rule of this slice's. The vendor rules read no credential
+  // series, so a credential message that failed fires the credential rows alone.
+  it('does not page again for a setup link that was never delivered: that is the Credential delivery alert alone', () => {
+    const failed = 'credential_delivery_jobs_failed_total{outcome="REJECTED"}';
+    expect(
+      firing([
+        scrape(0, { [failed]: 0, [attempts('EMAIL', 'REJECTED')]: 0 }),
+        scrape(1, { [failed]: 1, [attempts('EMAIL', 'REJECTED')]: 1 }),
+      ]),
+    ).toEqual(['credential_delivery_terminal_failure']);
+  });
+
+  it('are the four rules of the Vendor administration row, SEV-3, with the runbook of section 4.3e', () => {
+    const rules = ALERT_RULES.filter((rule) => rule.alert === 'Vendor administration');
+    expect(rules.map((rule) => rule.id).toSorted()).toEqual([
+      'vendor_decisions_conflicting',
+      'vendor_escalation_refused_for_notice',
+      'vendor_notice_email_not_delivered',
+      'vendor_suspension_held_nothing',
+    ]);
+    for (const rule of rules) {
+      expect(rule.runbook, rule.id).toBe('§4.3e');
+      expect(rule.severity, rule.id).toBe('SEV-3');
+    }
+  });
+
+  // Break caught: a figure changed in the rules and not in the document that owns it, or the other way round; and a runbook the rules point to that the document does not have.
+  it('states in OBSERVABILITY_AND_RECOVERY.md the figures the rules judge, and has the runbook they point to', () => {
+    const document = readFileSync(
+      resolve(import.meta.dirname, '../../../../../architecture/OBSERVABILITY_AND_RECOVERY.md'),
+      'utf8',
+    ).replaceAll('\r', '');
+    const line = (start: string): string =>
+      document.split('\n').find((candidate) => candidate.startsWith(start)) ?? '';
+    const table = line('| **Vendor administration** *(3 December 2026)*|');
+    const thresholds = line('| **Vendor administration**|');
+    expect(table).toContain('**five or more** decisions on vendor records refused in 15 minutes');
+    expect(table).toContain('**a suspension that held no item**');
+    expect(table).toContain('**an escalation of a held parcel refused**');
+    expect(table).toContain('**an email recorded and not delivered**');
+    expect(table).toContain('**The setup link of an approved vendor that is never delivered**');
+    expect(thresholds).toContain(
+      '**five or more** decisions on vendor records refused as stale in 15 minutes',
+    );
+    expect(thresholds).toContain('**any** suspension that held no item');
+    expect(thresholds).toContain('**any** escalation refused for want of a notice');
+    expect(thresholds).toContain('**any** email recorded and not delivered');
+    expect(document).toContain(
+      '### 4.3e A vendor administration act was refused, or a suspension held nothing',
+    );
+    expect(document).toContain('notification_suppressed_total{reason="CHANNEL_NOT_AVAILABLE"}');
   });
 });

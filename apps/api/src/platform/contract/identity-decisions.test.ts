@@ -193,6 +193,7 @@ describe('I6: the vendor delivery channel is chosen at approval', () => {
       legal_name: 'Kofi Traders',
       responsible_hub_id: UUID,
       status: 'ACTIVE',
+      operational_status: 'ACTIVE',
       credential_established: false,
       active_device_count: 0,
       has_recovery_email: true,

@@ -38,6 +38,9 @@ export class HubtelTextMessageSender implements TextMessageSender {
   }
 
   async send(message: TextMessage): Promise<DeliveryOutcome> {
+    // Hubtel texts. An email is not a message it can take: the lane holds one back before it gets here (`CHANNEL_NOT_AVAILABLE`), and this is the second line, refused before anything is asked of the provider.
+    if (message.channel === 'EMAIL')
+      return { outcome: 'REJECTED', outcomeClass: 'REQUEST_INVALID' };
     return outcomeOf(
       await this.#client.send({ destination: message.destination, text: message.text }),
     );

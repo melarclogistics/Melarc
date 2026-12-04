@@ -270,6 +270,7 @@ async function asContext(
   }
 }
 
+// AC-SLICE-001-105: a collection of any size is staged in batches and counted by one small request.
 describe('stageParcelPhotos: a batch is put aside for the count that is not yet made', () => {
   // Break caught: a batch that stages nothing, answers a list or a wrong number, takes the stop, the hub, the rider or the moment from the writer, or touches the count, the photos or the link table.
   it('stages the batch, answers how many are staged and nothing else, and the database derives the stop, the hub, the rider and the moment of each row', async () => {
@@ -425,6 +426,7 @@ describe('stageParcelPhotos: a batch is put aside for the count that is not yet 
   });
 });
 
+// AC-SLICE-001-106: only stored photos of the rider's own stop are staged.
 describe('stageParcelPhotos: only a photo that can still be counted is staged, and the refusal is one answer', () => {
   type Bad = (arranged: ArrangedRun, stopId: string) => Promise<string>;
   const cases: readonly (readonly [string, Bad])[] = [
@@ -524,6 +526,7 @@ describe('stageParcelPhotos: only a photo that can still be counted is staged, a
   );
 });
 
+// AC-SLICE-001-106: the count closes the staged set.
 describe('stageParcelPhotos: the stop, the run and the count close the staged set', () => {
   // Break caught: a batch accepted for a stop that is not the rider's, one that does not exist (told apart from the first), or by a caller that is not a rider.
   it('is the assigned rider’s: another rider and a stop that does not exist are one answer, and an officer and a caller with no session never reach it', async () => {
@@ -1002,6 +1005,7 @@ describe('recordCollection: the staged photos and the named ones make the count 
   });
 });
 
+// AC-SLICE-001-105: a collection of any size is staged in batches and counted by one small request.
 describe('a collection of any size: 3,000 parcels staged in six batches and counted by one small request', () => {
   // Break caught: a limit on the pickup (the old one was the 2,624 identifiers one body could name), a batch of 500 refused, a count that needs the photos named again, an answer that lists them,
   // links that are not the staged photos or are not derived, and the order in which a count's photos are read.
@@ -1082,6 +1086,7 @@ describe('a collection of any size: 3,000 parcels staged in six batches and coun
   }, 180_000);
 });
 
+// AC-SLICE-001-106: the database holds the staged set for every writer.
 describe('the database holds the staged set for every writer (migration 0108)', () => {
   const insertStaged = (evidenceId: string) =>
     routes.admin.query(`insert into collection_parcel_photo_staged (evidence_id) values ($1)`, [
