@@ -402,7 +402,7 @@ pnpm run test:local
 
 ### The development loop and the gate
 
-A full run of every check takes about an hour on a developer machine, so the order of the checks matters as much as the
+**Since 4 December 2026 hosted CI is the full run, by the owner's decision:** run locally only the targeted checks of what a change touches, push, and let [ci.yml](.github/workflows/ci.yml) run everything. The gate described below is no longer run, by an agent or by default; `test:affected` and the precheck are optional. The rest of this section describes the tools as they still exist. A full run of every check takes about an hour on a developer machine, so the order of the checks matters as much as the
 checks. The hour is lost, and lost again, in three ways: a cheap check fails late (a stale generated client, a
 formatting slip); a file is edited while the run goes on, so its result describes a tree that no longer exists; or two
 heavy runs share the machine and each fails for the load of the other. The loop below prevents all three. While a task
