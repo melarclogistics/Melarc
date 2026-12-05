@@ -986,6 +986,23 @@ test.describe('the early orders as a loop (Run G2, Part 2, item 1; D-D6, D-S7-4,
     await expect(rows.getByText('Confirmed — price fixed')).toHaveCount(2);
     await expect(rows.getByText('Missing', { exact: true })).toBeVisible();
 
+    // The page is left when the pictures of the table have been drawn, as the test of the picture beside the form leaves its own: leaving it with a load in flight is an engine's cancelled request, which the test caused and
+    // the page did not (hosted runs of 4 December 2026, on WebKit and on Firefox, found two thumbnails cancelled by the next line).
+    await linksSettled(api);
+    await expect
+      .poll(() =>
+        rows
+          .locator('img')
+          .evaluateAll((images) =>
+            images.every(
+              (image) =>
+                image instanceof HTMLImageElement && image.complete && image.naturalWidth > 0,
+            ),
+          ),
+      )
+      .toBe(true);
+    await page.waitForLoadState('networkidle');
+
     // The order of the parcel that is missing is told as one that will not go out unless the parcel is found.
     await page.goto(`/orders/${third.id}`);
     await expect(page.getByRole('heading', { level: 1, name: third.code })).toBeVisible();
