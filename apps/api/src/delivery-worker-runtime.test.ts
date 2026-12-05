@@ -7,7 +7,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { SystemClock } from './platform/auth/clock/system.clock.adapter.js';
 import type { DeliveryProvider } from './platform/auth/ports/delivery-provider.port.js';
+import {
+  CREDENTIAL_WORDINGS,
+  credentialWordingDigest,
+  type CredentialWording,
+} from './platform/delivery/credential-message-words.js';
 import { CAPTURE_CALL_TIMEOUT_MS } from './platform/delivery/delivery-parameters.js';
+import { FileWindowCounter } from './platform/notifications/window-counter.js';
 import { UNBUILT_REDEMPTION_READER } from './platform/delivery/worker/redemption-record-reader.js';
 import {
   CaptureDirectoryInsideCheckoutError,
@@ -20,9 +26,10 @@ import {
 } from './platform/delivery/worker/worker-config.js';
 import { randomKey } from './test-support/config-env.js';
 import {
-  DeliveryProviderNotBuiltError,
+  CredentialWordingNotApprovedError,
   composeProviders,
   createDeliveryWorkerRuntime,
+  defaultProviderFactory,
   leaseFor,
   providerTimeouts,
   shutdownOutcome,
@@ -30,6 +37,13 @@ import {
 } from './delivery-worker-runtime.js';
 
 const clock = new SystemClock();
+
+/** The address a call was made to, as text: a transport is given a string, an address or a request. */
+const urlOf = (input: Parameters<typeof fetch>[0]): string =>
+  typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+/** The body a call carried, as text: the platform's bodies are text here. */
+const bodyOf = (init: RequestInit | undefined): string =>
+  typeof init?.body === 'string' ? init.body : '';
 const WORKER_URL = 'postgres://melarc_worker_runtime:SENTINEL-DB-PASSWORD@127.0.0.1:1/melarc_dev';
 const MESSAGE = {
   dedupeId: 'c2d3e4f5-0617-4829-8a3b-4c5d6e7f8091',
@@ -37,6 +51,7 @@ const MESSAGE = {
   channel: 'EMAIL',
   destination: 'staff@example.test',
   link: 'https://ops.example.test/setup/credential#token=SENTINEL-RUNTIME-TOKEN',
+  principal: { type: 'STAFF', id: '0194f7c2-7b1d-7c43-9a52-3f0e5d6a7b81' },
 } as const;
 
 let directory: string;
@@ -73,13 +88,37 @@ const providerEnv = {
   DELIVERY_SMS_ADAPTER: 'provider',
   DELIVERY_SMS_ENDPOINT: 'https://sms.example.test/v1',
   DELIVERY_SMS_TIMEOUT_MS: '9000',
-  DELIVERY_CAPTURE_DIRECTORY: undefined,
+  HUBTEL_SMS_CLIENT_ID: 'SENTINEL_HUBTEL_ID_91c4',
+  HUBTEL_SMS_CLIENT_SECRET: 'SENTINEL_HUBTEL_SECRET_77ab',
+  HUBTEL_SMS_SENDER_ID: 'Melarc',
+  RESEND_API_KEY: 'SENTINEL_RESEND_KEY_re_5d2e',
+  RESEND_FROM_ADDRESS: 'Melarc <no-reply@mail.example.test>',
+  DELIVERY_CREDENTIAL_MAX_PER_PERSON_PER_DAY: '10',
+  DELIVERY_CREDENTIAL_MAX_PER_DAY: '500',
+};
+/** Only the e-mail channel real, or only the text channel: the other is on capture, with nothing of its provider in the environment. */
+const emailOnlyEnv = {
+  ...providerEnv,
+  DELIVERY_SMS_ADAPTER: 'capture',
+  DELIVERY_SMS_ENDPOINT: undefined,
+  DELIVERY_SMS_TIMEOUT_MS: undefined,
+  HUBTEL_SMS_CLIENT_ID: undefined,
+  HUBTEL_SMS_CLIENT_SECRET: undefined,
+  HUBTEL_SMS_SENDER_ID: undefined,
+};
+const smsOnlyEnv = {
+  ...providerEnv,
+  DELIVERY_EMAIL_ADAPTER: 'capture',
+  DELIVERY_EMAIL_ENDPOINT: undefined,
+  DELIVERY_EMAIL_TIMEOUT_MS: undefined,
+  RESEND_API_KEY: undefined,
+  RESEND_FROM_ADDRESS: undefined,
 };
 
 /**
- * A real provider belongs to staging, inside the controlled window (DEPLOYMENT_AND_ENVIRONMENTS.md section 4.1), and to production; a
- * local run, and CI, uses the capture adapter only (OB-127, closed by the owner's decision of 11 October 2026). The tests of what is
- * composed for a real provider therefore run as staging, with the window.
+ * A real provider belongs to staging, and to a local run, only inside the complete controlled window (DEPLOYMENT_AND_ENVIRONMENTS.md section
+ * 4.1; the owner's decision of 5 December 2026 extended it to the credential channels), and to production. The tests of what is composed for a
+ * real provider therefore run as staging, with the whole window: its end is a week from now, which the loader judges against its own clock.
  */
 const stagingEnv = (
   over: Record<string, string | undefined> = {},
@@ -88,9 +127,20 @@ const stagingEnv = (
   APP_ENV: 'staging',
   DELIVERY_PROVIDER_APPROVAL_REF: 'G3-2026-001',
   DELIVERY_PROVIDER_ALLOWLIST: 'staff@example.test,+233201234567',
+  DELIVERY_PROVIDER_MESSAGE_CAP: '20',
+  DELIVERY_PROVIDER_WINDOW_ENDS_AT: new Date(Date.now() + 7 * 86_400_000).toISOString(),
   ...over,
 });
 /** The same configuration with the window taken off it, as a configuration made by hand can be. */
+/** The wordings as they were before the owner approved them: drafts, which a real credential channel must refuse. */
+const DRAFTS: readonly CredentialWording[] = CREDENTIAL_WORDINGS.map((wording) => ({
+  ...wording,
+  approvedBy: null,
+  approvedOn: null,
+  approvedDigest: null,
+}));
+const overDrafts: typeof defaultProviderFactory = (channel, adapter, dependencies) =>
+  defaultProviderFactory(channel, adapter, { ...dependencies, wordings: DRAFTS });
 const withoutWindow = (config: WorkerConfig): WorkerConfig => ({
   ...config,
   delivery: { ...config.delivery, providerWindow: undefined },
@@ -117,43 +167,202 @@ describe('the delivery worker’s composition (S0.18)', () => {
   });
 
   // Break caught: a real provider selected and silently replaced by the capture adapter (a message that reaches nobody, reported as a
-  // delivery), or composed as a stub that accepts everything. No provider adapter is built (release gate G3), so the worker refuses.
+  // delivery), or composed over words nobody approved (a draft sent to a real person). The words are the Product Owner's to approve, so the worker
+  // does not start with a real credential channel until every kind it carries has approved words, and it names the channel and the kinds.
   it.each([
-    [
-      'DELIVERY_EMAIL_ADAPTER',
-      {
-        ...providerEnv,
-        DELIVERY_SMS_ADAPTER: 'capture',
-        DELIVERY_SMS_ENDPOINT: undefined,
-        DELIVERY_SMS_TIMEOUT_MS: undefined,
-        DELIVERY_CAPTURE_DIRECTORY: join(tmpdir(), 'x'),
-      },
-    ],
-    [
-      'DELIVERY_SMS_ADAPTER',
-      {
-        ...providerEnv,
-        DELIVERY_EMAIL_ADAPTER: 'capture',
-        DELIVERY_EMAIL_ENDPOINT: undefined,
-        DELIVERY_EMAIL_TIMEOUT_MS: undefined,
-        DELIVERY_CAPTURE_DIRECTORY: join(tmpdir(), 'x'),
-      },
-    ],
-  ])(
-    'refuses to compose a real provider for %s, naming the setting and nothing else',
-    (key, env) => {
-      const attempt = () => composeProviders(configFor(stagingEnv(env)), clock);
+    ['EMAIL', emailOnlyEnv],
+    ['SMS', smsOnlyEnv],
+  ] as const)(
+    'refuses to compose a real provider for the %s channel over drafts, naming the channel and the kinds',
+    (channel, env) => {
+      const attempt = () => composeProviders(configFor(stagingEnv(env)), clock, overDrafts);
 
-      expect(attempt).toThrow(DeliveryProviderNotBuiltError);
+      expect(attempt).toThrow(CredentialWordingNotApprovedError);
       try {
         attempt();
       } catch (error) {
-        expect((error as DeliveryProviderNotBuiltError).key).toBe(key);
-        expect((error as Error).message).toContain(key);
-        expect((error as Error).message).not.toContain('example.test');
+        const refused = error as CredentialWordingNotApprovedError;
+        expect(refused.channel).toBe(channel);
+        expect(refused.kinds.toSorted()).toEqual([
+          'MFA_REENROLMENT',
+          'RECOVERY_LINK',
+          'SETUP_GRANT',
+        ]);
+        expect(refused.message).toContain(`DELIVERY_${channel}_ADAPTER`);
+        for (const secret of ['example.test', 'SENTINEL', 'Melarc <']) {
+          expect(refused.message).not.toContain(secret);
+        }
       }
     },
   );
+
+  // Break caught: the owner's approval of 5 December 2026 not reaching the composition (a real channel refused over words that are approved), or a real
+  // provider composed over the platform's own words without the window and the ceiling around it.
+  it('composes a real provider over the platform’s own approved words', () => {
+    const providers = composeProviders(configFor(stagingEnv(providerEnv)), clock);
+
+    expect(Object.keys(providers).toSorted()).toEqual(['EMAIL', 'SMS']);
+  });
+
+  // Break caught: the capture adapter composed with nowhere to write, which would fail at the first message and not at the start.
+  it('names the capture folder when a channel on capture has none', () => {
+    const config = {
+      ...configFor(),
+      delivery: { ...configFor().delivery, captureDirectory: undefined },
+    };
+
+    expect(() => composeProviders(config, clock)).toThrow(/DELIVERY_CAPTURE_DIRECTORY/);
+  });
+
+  describe('a real provider over approved words, through the guards of the window and the ceiling', () => {
+    /** Every wording as the owner might have approved it, so that a message is sent and the guards are what is looked at. */
+    const APPROVED: readonly CredentialWording[] = CREDENTIAL_WORDINGS.map((wording) => ({
+      ...wording,
+      approvedBy: 'Test Owner, Product Owner',
+      approvedOn: '2026-12-05',
+      approvedDigest: credentialWordingDigest(wording),
+    }));
+    interface Call {
+      readonly url: string;
+      readonly init: RequestInit;
+    }
+    /** A transport that is Resend for the e-mail endpoint and Hubtel for the text endpoint, and records every call it is asked for. */
+    function standIn(): { fetch: typeof fetch; calls: Call[] } {
+      const calls: Call[] = [];
+      const stand: typeof fetch = (input, init = {}) => {
+        const url = urlOf(input);
+        calls.push({ url, init });
+        const body = url.startsWith('https://email.example.test')
+          ? { id: 'RESEND-1' }
+          : { Status: 0, MessageId: 'HUBTEL-1' };
+        return Promise.resolve(
+          new Response(JSON.stringify(body), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          }),
+        );
+      };
+      return { fetch: stand, calls };
+    }
+    const real = (stand: typeof fetch, ceiling?: Parameters<typeof composeProviders>[3]) =>
+      composeProviders(
+        configFor(stagingEnv(providerEnv)),
+        clock,
+        (channel, adapter, dependencies) =>
+          defaultProviderFactory(channel, adapter, {
+            ...dependencies,
+            fetch: stand,
+            wordings: APPROVED,
+          }),
+        ceiling,
+      );
+    const SMS = {
+      ...MESSAGE,
+      channel: 'SMS',
+      destination: '+233201234567',
+      dedupeId: 'd3e4f506-1728-493a-8b4c-5d6e7f8091a2',
+    } as const;
+
+    // Break caught: a credential message that does not reach the provider of its channel, made of the wrong words, with the wrong key, or without
+    // its identity (a retry would be a second message to Resend).
+    it('sends an e-mail through Resend and a text through Hubtel, made of the approved words and the link', async () => {
+      const { fetch: stand, calls } = standIn();
+      const providers = real(stand);
+
+      expect(await providers.EMAIL.send(MESSAGE)).toStrictEqual({
+        outcome: 'ACCEPTED',
+        providerMessageRef: 'RESEND-1',
+      });
+      expect(await providers.SMS.send(SMS)).toStrictEqual({
+        outcome: 'ACCEPTED',
+        providerMessageRef: 'HUBTEL-1',
+      });
+
+      const [email, text] = calls;
+      expect(email?.url).toBe('https://email.example.test/v1');
+      const headers = email?.init.headers as Record<string, string>;
+      expect(headers.Authorization).toBe('Bearer SENTINEL_RESEND_KEY_re_5d2e');
+      expect(headers['Idempotency-Key']).toBe(MESSAGE.dedupeId);
+      const sent = JSON.parse(bodyOf(email?.init)) as Record<string, string | string[]>;
+      expect(sent).toMatchObject({
+        from: 'Melarc <no-reply@mail.example.test>',
+        to: ['staff@example.test'],
+        subject: 'Set up your Melarc account',
+      });
+      expect(String(sent.text)).toContain(MESSAGE.link);
+      expect(Object.keys(sent).toSorted()).toEqual(['from', 'subject', 'text', 'to']);
+
+      expect(text?.url).toBe('https://sms.example.test/v1/send');
+      const body = JSON.parse(bodyOf(text?.init)) as Record<string, unknown>;
+      expect(body).toMatchObject({ From: 'Melarc', To: '233201234567' });
+      expect(String(body.Content)).toContain(MESSAGE.link);
+    });
+
+    // Break caught: a message to someone the owner did not name reaching a real provider: the whole of what the window is for.
+    it('stops a destination outside the window’s allow-list before any provider is asked, and counts every real channel in one count', async () => {
+      const { fetch: stand, calls } = standIn();
+      const providers = real(stand);
+
+      for (const refused of [
+        await providers.EMAIL.send({ ...MESSAGE, destination: 'someone.else@example.test' }),
+        await providers.SMS.send({ ...SMS, destination: '+233209999999' }),
+      ]) {
+        expect(refused).toStrictEqual({
+          outcome: 'REJECTED',
+          outcomeClass: 'DESTINATION_NOT_ALLOWED',
+        });
+      }
+      expect(calls).toHaveLength(0);
+
+      await providers.EMAIL.send(MESSAGE);
+      await providers.SMS.send(SMS);
+      const counter = new FileWindowCounter({
+        directory: join(directory, 'sink'),
+        approvalRef: 'G3-2026-001',
+        cap: 20,
+      });
+      expect(await counter.taken()).toBe(2);
+    });
+
+    // Break caught: the ceiling not standing in front of the real providers (a flood of messages sent and paid for), or standing in front of the capture adapter.
+    it('puts the ceiling in front of a real provider, behind the allow-list, and nowhere else', async () => {
+      const { fetch: stand, calls } = standIn();
+      const reached: string[] = [];
+      const counts = (person: number, overall: number) => ({
+        acceptedToday: () => Promise.resolve({ person, overall }),
+      });
+
+      const spent = real(stand, {
+        counts: counts(10, 10),
+        onReached: (which) => reached.push(which),
+      });
+      expect(await spent.EMAIL.send(MESSAGE)).toStrictEqual({
+        outcome: 'REJECTED',
+        outcomeClass: 'CEILING_REACHED',
+      });
+      expect(await spent.SMS.send(SMS)).toStrictEqual({
+        outcome: 'REJECTED',
+        outcomeClass: 'CEILING_REACHED',
+      });
+      expect(reached).toEqual(['PERSON', 'PERSON']);
+      expect(calls).toHaveLength(0);
+
+      // The allow-list is asked first: a destination outside it is refused for that, and the ceiling is not consulted.
+      reached.length = 0;
+      expect(
+        await spent.EMAIL.send({ ...MESSAGE, destination: 'someone.else@example.test' }),
+      ).toStrictEqual({ outcome: 'REJECTED', outcomeClass: 'DESTINATION_NOT_ALLOWED' });
+      expect(reached).toEqual([]);
+
+      // Below the ceiling the message goes; the capture adapter is never put behind it.
+      const open = real(stand, { counts: counts(0, 0) });
+      expect((await open.EMAIL.send(MESSAGE)).outcome).toBe('ACCEPTED');
+      const captured = composeProviders(configFor(), clock, undefined, {
+        counts: counts(10, 10),
+      });
+      expect((await captured.EMAIL.send(MESSAGE)).outcome).toBe('ACCEPTED');
+    });
+  });
 
   // Break caught: the controlled window's allow-list not standing in front of a real provider, or standing in front of the capture
   // adapter (which reaches nobody and needs none).
@@ -184,10 +393,7 @@ describe('the delivery worker’s composition (S0.18)', () => {
     // One channel through a real provider and the other captured, with the window configured: the window is for the real one only.
     const mixed = configFor(
       stagingEnv({
-        ...providerEnv,
-        DELIVERY_SMS_ADAPTER: 'capture',
-        DELIVERY_SMS_ENDPOINT: undefined,
-        DELIVERY_SMS_TIMEOUT_MS: undefined,
+        ...emailOnlyEnv,
         DELIVERY_CAPTURE_DIRECTORY: join(directory, 'sink'),
         DELIVERY_PROVIDER_ALLOWLIST: 'staff@example.test',
       }),
@@ -321,6 +527,8 @@ describe('the delivery worker’s runtime (S0.18)', () => {
     expect(refusedBy(withoutTheWindow)).toEqual([
       'DELIVERY_PROVIDER_APPROVAL_REF',
       'DELIVERY_PROVIDER_ALLOWLIST',
+      'DELIVERY_PROVIDER_MESSAGE_CAP',
+      'DELIVERY_PROVIDER_WINDOW_ENDS_AT',
     ]);
     // Production also refuses the local key substitute and the notification lane's capture adapter, which is why those are on the list with
     // the four settings of the window (the two of the credential channels, and the lane's cap and end).
@@ -334,15 +542,18 @@ describe('the delivery worker’s runtime (S0.18)', () => {
     ]);
   });
 
-  // Break caught (OB-127, closed by the owner's decision of 11 October 2026): the loader's rule that a local run uses the capture
-  // adapter only not holding for a configuration made by hand, which is how a test, or a later composition, would reach a real provider
-  // from a local run. The composition judges the built configuration, as the API's does.
-  it('refuses a configuration made by hand that selects a real provider in a local run', () => {
+  // Break caught (the owner's decisions of 5 December 2026: the credential channels in a local run, and development open, so that no window is demanded
+  // there): a local configuration made by hand refused for want of a window, or taking half of one for a fence; or a local run over words nobody approved
+  // starting. The composition judges the built configuration, as the loader judges the environment.
+  it('lets a local configuration made by hand that selects a real provider go without a window, refuses half of one, and holds it to the words', () => {
     const staging = configFor(stagingEnv(providerEnv));
     const local: WorkerConfig = { ...staging, appEnv: 'local' };
-    const emailOnly: WorkerConfig = {
+    const half: WorkerConfig = {
       ...local,
-      delivery: { ...local.delivery, sms: { kind: 'capture' } },
+      delivery: {
+        ...local.delivery,
+        providerWindow: { approvalRef: 'G3-2026-001', allowList: ['staff@example.test'] },
+      },
     };
     const refusedBy = (config: WorkerConfig): string[] => {
       try {
@@ -353,8 +564,19 @@ describe('the delivery worker’s runtime (S0.18)', () => {
       return [];
     };
 
-    expect(refusedBy(local)).toEqual(['DELIVERY_EMAIL_ADAPTER', 'DELIVERY_SMS_ADAPTER']);
-    expect(refusedBy(emailOnly)).toEqual(['DELIVERY_EMAIL_ADAPTER']);
+    expect(refusedBy(half)).toEqual([
+      'DELIVERY_PROVIDER_MESSAGE_CAP',
+      'DELIVERY_PROVIDER_WINDOW_ENDS_AT',
+    ]);
+    // No window, or a whole one: the configuration is accepted, and the worker goes on to the words: over drafts it does not start.
+    for (const config of [withoutWindow(local), local]) {
+      expect(() =>
+        createDeliveryWorkerRuntime(config, {
+          destination: { write: () => undefined },
+          providerFactory: overDrafts,
+        }),
+      ).toThrow(CredentialWordingNotApprovedError);
+    }
   });
 
   // Break caught: a sink inside the checkout the worker runs from (the source package is built from it).

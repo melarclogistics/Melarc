@@ -10,9 +10,11 @@ import type {
   LeasedJob,
   RecordedOutcome,
 } from '../../auth/ports/delivery-queue.port.js';
+import type { PrincipalRef } from '../../auth/ports/identity-directory.port.js';
 import type { SecretCipher } from '../../auth/ports/secret-cipher.port.js';
 import type { DatabaseService } from '../../database/database.service.js';
 import type { SecurityContext } from '../../database/transaction-context.js';
+import type { AcceptedToday } from '../delivery-ceiling.js';
 import { LeaseLostError, UnreadableClaimError } from '../delivery-errors.js';
 import {
   DELIVERY_WORKER_PRINCIPAL_ID,
@@ -164,6 +166,25 @@ export class WorkerJobStore {
       return (result.rows[0] as { age: number } | undefined)?.age ?? 0;
     });
     return Math.max(0, age);
+  }
+
+  /**
+   * How many credential messages a provider took today (the UTC day, which is Accra's), for one person and in all: what the ceiling on the credential
+   * messages counts (`ceiling.delivery-provider.adapter.ts`, OB-S1-71). A message is counted when it is `ACCEPTED`, on the moment the database wrote
+   * it, so the count is what the providers were asked and took, and a message that was refused, or ended in any other way, is not in it. It reads
+   * the state, the time and the principal of the rows it counts and nothing else: no destination, no link, no payload.
+   */
+  async acceptedToday(principal: PrincipalRef): Promise<AcceptedToday> {
+    const row = await this.#database.transactionWithContext(this.#context(), async (tx) => {
+      const result = await tx.execute(sql`
+        select (count(*) filter (where principal_type = ${principal.type} and principal_id = ${principal.id}::uuid))::int as person,
+               count(*)::int as overall
+          from credential_delivery_job
+         where state = 'ACCEPTED'
+           and accepted_at >= date_trunc('day', clock_timestamp() at time zone 'UTC') at time zone 'UTC'`);
+      return result.rows[0] as { person: number; overall: number } | undefined;
+    });
+    return { person: row?.person ?? 0, overall: row?.overall ?? 0 };
   }
 
   async recordOutcome(leased: LeasedJob, outcome: RecordedOutcome): Promise<JobEnd> {

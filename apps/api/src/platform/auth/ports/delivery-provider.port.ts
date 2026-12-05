@@ -1,4 +1,5 @@
 import type { DeliveryChannel, DeliveryOutcome } from './delivery-queue.port.js';
+import type { PrincipalRef } from './identity-directory.port.js';
 import type { PortDescriptor } from './port-descriptor.js';
 
 export interface ProviderMessage {
@@ -10,6 +11,11 @@ export interface ProviderMessage {
   readonly link: string;
   /** A vendor message's account identifier, which the message shows beside the link; absent from every other message. */
   readonly accountIdentifier?: string;
+  /**
+   * Whom the message is for: the principal of the job. Not sent to a provider. It is what the ceiling on credential messages counts by
+   * (`ceiling.delivery-provider.adapter.ts`), which is why a real provider is never put in front of a message that lacks it.
+   */
+  readonly principal?: PrincipalRef;
 }
 
 /**
@@ -31,7 +37,8 @@ export const DELIVERY_PROVIDER_DESCRIPTOR: PortDescriptor<DeliveryProvider> = {
   owner: { kind: 'platform', area: 'delivery' },
   operations: {
     send: {
-      inputs: 'the message: dedupe identity, kind, channel, destination and link',
+      inputs:
+        'the message: dedupe identity, kind, channel, destination, link and the principal it is for',
       outputs:
         "accepted with the provider's reference; rejected with a non-secret outcome class, DESTINATION_NOT_ALLOWED among them for a destination outside the validation window; or unknown, which a timeout or a lost acknowledgement is",
       outcomes: ['REJECTED', 'UNKNOWN'],

@@ -74,6 +74,7 @@ describe('the repository holds only what this stack uses', () => {
       '.env.local',
       '.env.production',
       'apps/api/.env.sms',
+      'apps/api/.env.email',
       // A name that only ends like a template is not one: the last dot-separated word must be exactly `example`.
       'a/.env.counterexample',
       'a/.env.exampleX',
@@ -98,6 +99,7 @@ describe('the repository holds only what this stack uses', () => {
       'apps/ops-web/.env.example',
       'infrastructure/postgres/.env.example',
       'apps/api/.env.sms.example',
+      'apps/api/.env.email.example',
       'a/.env.production.example',
       'a/.env.local.example',
       'apps/api/src/environment.ts',

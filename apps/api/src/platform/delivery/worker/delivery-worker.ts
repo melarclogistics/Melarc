@@ -468,6 +468,7 @@ export class DeliveryWorker {
       ...(claimed.request.accountIdentifier === undefined
         ? {}
         : { accountIdentifier: claimed.request.accountIdentifier }),
+      principal: claimed.request.principal,
     };
     const sent = await this.#call(budget, 'provider-send', timeoutMs, context, () =>
       provider.send(message),

@@ -114,16 +114,32 @@ describe('the delivery worker refuses to start on settings it cannot accept (S0.
     expect(finished.stderr).not.toContain('ENV-SECRET-API');
   });
 
-  // Break caught (OB-127, closed by the owner's decision of 11 October 2026): a local run, and CI, which runs as one, starting with a
-  // real provider selected, whatever its endpoint. Capture is the only adapter there; the loader refuses before anything is composed.
-  it('refuses a real provider in a local run, naming the setting only', async () => {
+  /** A real e-mail channel with everything it is built from (the endpoint, Resend's key and sender): the window and the ceiling are what each test decides. */
+  const realEmail = {
+    DELIVERY_EMAIL_ADAPTER: 'provider',
+    DELIVERY_EMAIL_ENDPOINT: 'https://email.example.test/v1',
+    DELIVERY_EMAIL_TIMEOUT_MS: '5000',
+    RESEND_API_KEY: 'SENTINEL-RESEND-KEY-re-process',
+    RESEND_FROM_ADDRESS: 'Melarc <no-reply@mail.example.test>',
+  };
+  const ceiling = {
+    DELIVERY_CREDENTIAL_MAX_PER_PERSON_PER_DAY: '10',
+    DELIVERY_CREDENTIAL_MAX_PER_DAY: '500',
+  };
+  const wholeWindow = (): Record<string, string> => ({
+    DELIVERY_PROVIDER_APPROVAL_REF: 'G3-2026-001',
+    DELIVERY_PROVIDER_ALLOWLIST: 'staff@example.test',
+    DELIVERY_PROVIDER_MESSAGE_CAP: '20',
+    DELIVERY_PROVIDER_WINDOW_ENDS_AT: new Date(Date.now() + 7 * 86_400_000).toISOString(),
+  });
+
+  // Break caught (the owner's decisions of 5 December 2026, which replaced the rule of 11 October 2026): a Staging worker starting with a real provider and no
+  // controlled window, which is how a pipeline would send to real people. The loader refuses before anything is composed, naming the four settings of the
+  // window and no value. (A local run has no window unless it sets one: the next tests.)
+  it('refuses a real provider in Staging that has no controlled window, naming the settings only', async () => {
     const running = start(
       WORKER_MAIN,
-      env({
-        DELIVERY_EMAIL_ADAPTER: 'provider',
-        DELIVERY_EMAIL_ENDPOINT: 'https://email.example.test/v1',
-        DELIVERY_EMAIL_TIMEOUT_MS: '5000',
-      }),
+      env({ NODE_ENV: 'production', APP_ENV: 'staging', ...realEmail }),
     );
 
     const finished = await running.waitForExit(DEADLINES.finish, 'did not refuse by itself');
@@ -131,33 +147,51 @@ describe('the delivery worker refuses to start on settings it cannot accept (S0.
     expect(finished).toMatchObject({ code: 1, signal: null, stdout: '' });
     const record = JSON.parse(finished.stderr) as { msg: string; problems: { key: string }[] };
     expect(record.msg).toBe('Invalid configuration: the delivery worker will not start');
-    expect(record.problems.map((problem) => problem.key)).toEqual(['DELIVERY_EMAIL_ADAPTER']);
+    expect(record.problems.map((problem) => problem.key).toSorted()).toEqual([
+      'DELIVERY_PROVIDER_ALLOWLIST',
+      'DELIVERY_PROVIDER_APPROVAL_REF',
+      'DELIVERY_PROVIDER_MESSAGE_CAP',
+      'DELIVERY_PROVIDER_WINDOW_ENDS_AT',
+    ]);
     expect(finished.stderr).not.toContain('email.example.test');
+    expect(finished.stderr).not.toContain('SENTINEL-RESEND-KEY');
   });
 
-  // Break caught: a real provider selected and silently replaced by something that accepts (a stub), or the endpoint repeated. The one
-  // place a real provider can be selected is staging, inside the controlled window; none is built (release gate G3), so it refuses.
-  it('refuses to start with a real provider selected in staging, because none is built, naming the setting only', async () => {
+  // Break caught: a real credential channel refused over words the owner approved on 5 December 2026 (the worker could never start with one), or started
+  // with the window around it missing. The approval is in the code, bound to the digest of the exact words; a changed word is a draft again and the unit
+  // tests of the composition hold the refusal over drafts. The worker starts, says so, and is stopped before it sends anything (its database is away).
+  it('starts with a real credential channel over the approved words, once the whole window is configured', async () => {
     const running = start(
       WORKER_MAIN,
       env({
         NODE_ENV: 'production',
         APP_ENV: 'staging',
-        DELIVERY_EMAIL_ADAPTER: 'provider',
-        DELIVERY_EMAIL_ENDPOINT: 'https://email.example.test/v1',
-        DELIVERY_EMAIL_TIMEOUT_MS: '5000',
-        DELIVERY_PROVIDER_APPROVAL_REF: 'G3-2026-001',
-        DELIVERY_PROVIDER_ALLOWLIST: 'staff@example.test',
+        ...realEmail,
+        ...ceiling,
+        ...wholeWindow(),
       }),
     );
+    await until(() => running.stdout.includes('delivery worker started'), 'the worker to start');
 
-    const finished = await running.waitForExit(DEADLINES.finish, 'did not refuse by itself');
+    const finished = await running.stop('SIGKILL');
 
-    expect(finished.code).toBe(1);
-    const record = JSON.parse(finished.stderr) as { msg: string; err: { message: string } };
-    expect(record.msg).toBe('startup failed');
-    expect(record.err.message).toContain('DELIVERY_EMAIL_ADAPTER');
-    expect(finished.stderr).not.toContain('email.example.test');
+    expect(messages(finished)).toContain('delivery worker started');
+    expect(finished.stdout).not.toContain('SENTINEL-RESEND-KEY');
+    expect(finished.stdout).not.toContain('email.example.test');
+    expect(finished.stderr).not.toContain('SENTINEL-RESEND-KEY');
+  });
+
+  // Break caught (the owner's order of 5 December 2026: in development everything is open): a local run refused for want of a window or a ceiling, which would
+  // leave the owner unable to use any address or number from their own machine.
+  it('starts a local run with a real credential channel and neither a window nor a ceiling', async () => {
+    const running = start(WORKER_MAIN, env(realEmail));
+    await until(() => running.stdout.includes('delivery worker started'), 'the worker to start');
+
+    const finished = await running.stop('SIGKILL');
+
+    expect(messages(finished)).toContain('delivery worker started');
+    expect(finished.stdout).not.toContain('SENTINEL-RESEND-KEY');
+    expect(finished.stderr).not.toContain('SENTINEL-RESEND-KEY');
   });
 
   // Break caught: the capture sink inside the checkout the worker runs from: the source package is built from it.
