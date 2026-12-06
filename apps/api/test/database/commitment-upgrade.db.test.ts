@@ -22,7 +22,7 @@ import {
 } from '../support/api-process.js';
 import { insertManifest, insertStop, manifestRow, stopRow } from './support/manifests.js';
 import { insertPickupRequest, pickupRequestRow } from './support/pickups.js';
-import { insertRider, riderRow } from './support/riders.js';
+import { insertLegacyRider, riderRow } from './support/riders.js';
 import { builtBefore } from './support/history-before.js';
 import { HUB_A } from './support/rls-fixture.js';
 import { insertVendor, vendorRow } from './support/vendors.js';
@@ -173,7 +173,7 @@ async function leaveTheOldMarks(admin: pg.Client): Promise<Leavings> {
       )
     ).id;
   const rider = async (): Promise<string> =>
-    (await insertRider(admin, riderRow({ hubId: HUB_A }))).id;
+    (await insertLegacyRider(admin, riderRow({ hubId: HUB_A }))).id;
   const [r1, r2, r4] = [await rider(), await rider(), await rider()];
   const [x1, x2, x3, y, y2, z, w] = [
     await request(),
@@ -377,7 +377,7 @@ describe('the upgrade to migration 0064 from the database as 0063 left it', () =
           )
         ).id;
       const [held, free, returned] = [await confirmed(), await confirmed(), await confirmed()];
-      const rider = (await insertRider(admin, riderRow({ hubId: HUB_A }))).id;
+      const rider = (await insertLegacyRider(admin, riderRow({ hubId: HUB_A }))).id;
       const onRun = await insertManifest(admin, manifestRow(HUB_A, { assignedRiderId: rider }));
       const cancelled = await insertManifest(
         admin,

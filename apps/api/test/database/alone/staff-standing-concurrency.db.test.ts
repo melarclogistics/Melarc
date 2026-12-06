@@ -1,5 +1,5 @@
 // Runs alone: it reads the server's count of deadlocks and orders requests by the locks they wait for, and what it judges is what the server did while several requests were in flight.
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import type { TestResponse } from '../../../src/test-support/test-client.js';
 import { BUNDLE_IDS } from '../../../src/tools/seed/bundles.js';
@@ -61,10 +61,14 @@ beforeAll(async () => {
       DATABASE_TRANSACTION_TIMEOUT_MS: '30000',
     },
   });
-  seniorA = await routes.actor(BUNDLE_IDS.seniorOps, HUB_A);
-  seniorB = await routes.actor(BUNDLE_IDS.seniorOps, HUB_A);
   deadlocksBefore = await deadlocks();
 }, 180_000);
+
+// A session of its own for each test: the authenticated limiter counts the requests of one session in a minute (120), and the later tests of this file, made after the races were added to it, meet the limit on a machine fast enough (the hosted run of PR #80: `429` on the read of a rider).
+beforeEach(async () => {
+  seniorA = await routes.actor(BUNDLE_IDS.seniorOps, HUB_A);
+  seniorB = await routes.actor(BUNDLE_IDS.seniorOps, HUB_A);
+});
 
 afterAll(async () => {
   expect(await deadlocks()).toBe(deadlocksBefore);

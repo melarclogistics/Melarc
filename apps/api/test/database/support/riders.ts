@@ -116,6 +116,28 @@ export interface RiderDeviceRow {
 }
 
 /** A registered device of `riderId`, `ACTIVE` unless said otherwise. */
+/**
+ * A rider as a database **older than migration 0157** holds it (SLICE-009, Milestone A): none of the columns of the application (its maker, its checker, its moment, its reason) and no grounds of a suspension exist yet. For the tests that leave a state behind at an earlier migration and then migrate forward
+ * (`commitment-upgrade.db.test.ts`); every test that runs on a current database uses `insertRider`.
+ */
+export async function insertLegacyRider(client: Query, row: RiderRow): Promise<RiderRow> {
+  await client.query(
+    `insert into rider_identity (id, phone, full_name, status, primary_hub_id, pin_hash, pin_established_at, credential_generation)
+     values ($1, $2, $3, $4, $5, $6, $7, $8)`,
+    [
+      row.id,
+      row.phone,
+      row.fullName,
+      row.status,
+      row.hubId,
+      row.pinHash,
+      row.pinHash === null ? null : new Date('2026-10-01T09:00:00Z'),
+      row.credentialGeneration,
+    ],
+  );
+  return row;
+}
+
 export async function insertRiderDevice(
   client: Query,
   riderId: string,
