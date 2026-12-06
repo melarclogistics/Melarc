@@ -3,6 +3,7 @@ import type { DeliveryChannel } from '../platform/auth/ports/delivery-queue.port
 import { loadWorkerConfig, type WorkerConfig } from '../platform/delivery/worker/worker-config.js';
 import { destinationHint } from '../platform/notifications/notification-lane.js';
 import { isAddress } from '../platform/notifications/resend-settings.js';
+import { withLocalWorkerDefaults, type LocalWorkerDefaults } from './delivery/worker-local-env.js';
 
 /**
  * The logic of `pnpm --filter @melarc/api run credential:smoke -- --channel EMAIL --to someone@example.com` (the Product Owner's order of 5 December
@@ -12,7 +13,7 @@ import { isAddress } from '../platform/notifications/resend-settings.js';
  * (`https://example.com/melarc-smoke#token=NOT-A-CREDENTIAL`). It is what the owner runs and reads to see a setup, recovery or re-enrolment message
  * arrive in their own mailbox or on their own handset, in the very words they approved.
  *
- * It reads its settings as the worker does (`loadWorkerConfig`), so a window that is not complete, a credential channel without its credentials or
+ * It reads its settings as the worker does (`withLocalWorkerDefaults`, then `loadWorkerConfig`: a local run is given the worker's login and its capture folder as the worker is), so a window that is not complete, a credential channel without its credentials or
  * its ceiling, an address not on the allow-list and a window that has ended or whose cap is spent are refused exactly as the worker refuses them, and
  * **words the owner has not approved are refused as the worker refuses them: it does not start**. With the channel on capture it sends nothing and
  * writes the message to the capture folder. **The one thing it does not do is count the day's messages: the ceiling reads the job table, and this command
@@ -28,6 +29,8 @@ export interface CredentialSmokeIo {
   readonly newId: () => string;
   /** The worker's providers for this configuration (`composeProviders`), made by the file that composes them. */
   readonly composeProviders: (config: WorkerConfig) => Record<DeliveryChannel, DeliveryProvider>;
+  /** The facts a local run's defaults are made from (`withLocalWorkerDefaults`): the real ones when absent; a test gives its own. */
+  readonly localDefaults?: LocalWorkerDefaults;
 }
 
 const KINDS = ['SETUP_GRANT', 'RECOVERY_LINK', 'MFA_REENROLMENT'] as const;
@@ -91,7 +94,9 @@ export async function runCredentialSmoke(
     return 2;
   }
 
-  const loaded = loadWorkerConfig({ ...env }, { now: io.now() });
+  const loaded = loadWorkerConfig(withLocalWorkerDefaults(env, io.localDefaults), {
+    now: io.now(),
+  });
   if (!loaded.ok) {
     io.out(
       'The settings are refused, and nothing was sent. Fix these (the keys are in apps/api/.env, apps/api/.env.sms and apps/api/.env.email):',

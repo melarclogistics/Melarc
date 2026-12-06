@@ -1,6 +1,7 @@
 import type { TextMessageSender } from '../platform/auth/ports/text-message-sender.port.js';
 import { loadWorkerConfig, type WorkerConfig } from '../platform/delivery/worker/worker-config.js';
 import { destinationHint } from '../platform/notifications/notification-lane.js';
+import { withLocalWorkerDefaults, type LocalWorkerDefaults } from './delivery/worker-local-env.js';
 
 /**
  * The logic of `pnpm --filter @melarc/api run sms:smoke -- --to +233XXXXXXXXX` (S1.12d): the owner's one real text message, through the
@@ -8,7 +9,7 @@ import { destinationHint } from '../platform/notifications/notification-lane.js'
  * the first contact with Hubtel is a command the owner runs and reads, with their own credentials in the git-ignored `apps/api/.env.sms`
  * that nobody else sees, and not a message the application sends in the middle of a workflow.
  *
- * It reads its settings **as the worker does** (`loadWorkerConfig`): the same keys, the same refusals, the same window. A window that is
+ * It reads its settings **as the worker does** (`withLocalWorkerDefaults`, then `loadWorkerConfig`): a local run is given the worker's login and its capture folder as the worker is, the same keys, the same refusals, the same window. A window that is
  * not complete, a number that is not on its allow-list, a window that has ended and a cap that is spent are refused here exactly as the
  * worker refuses them, before anything leaves this machine. With the capture adapter selected it sends nothing and writes the message to the
  * capture folder, which is a dry run of everything but the provider.
@@ -29,6 +30,8 @@ export interface SmokeIo {
   readonly newId: () => string;
   /** The worker's sender for this configuration (`composeNotificationSender`), made by the file that composes it. */
   readonly composeSender: (config: WorkerConfig) => TextMessageSender;
+  /** The facts a local run's defaults are made from (`withLocalWorkerDefaults`): the real ones when absent; a test gives its own. */
+  readonly localDefaults?: LocalWorkerDefaults;
 }
 
 const E164 = /^\+[1-9][0-9]{7,14}$/;
@@ -94,7 +97,9 @@ export async function runSmoke(
     return 2;
   }
 
-  const loaded = loadWorkerConfig({ ...env }, { now: io.now() });
+  const loaded = loadWorkerConfig(withLocalWorkerDefaults(env, io.localDefaults), {
+    now: io.now(),
+  });
   if (!loaded.ok) {
     io.out(
       'The settings are refused, and nothing was sent. Fix these (the keys are in apps/api/.env and apps/api/.env.sms):',

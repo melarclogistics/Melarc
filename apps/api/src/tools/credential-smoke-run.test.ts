@@ -242,6 +242,53 @@ describe('a dry run and the settings', () => {
   });
 });
 
+describe('a local run is given its login and its folder as the worker is', () => {
+  const defaults = (asked: { count: number }) => ({
+    localUrl: () => {
+      asked.count += 1;
+      return 'postgresql://melarc_worker_runtime:SENTINEL-LOCAL-PASSWORD@127.0.0.1:5434/melarc_dev';
+    },
+    homeDirectory: () => directory,
+  });
+
+  // Break caught: a smoke command that loads the settings without the defaults the worker is given. A developer's own `.env` must not name the worker's login (the API
+  // refuses to start with it set), so the command was refused for the one key it was told to leave out, and the owner's first real credential message never left.
+  it('is not refused for the worker login a local run leaves out, and writes its dry run to the default capture folder', async () => {
+    const asked = { count: 0 };
+    const lines: string[] = [];
+    const code = await runCredentialSmoke(
+      ['--channel', 'EMAIL', '--to', OWNER_ADDRESS],
+      baseEnv({ DATABASE_WORKER_URL: undefined, DELIVERY_CAPTURE_DIRECTORY: undefined }),
+      { ...io(lines), localDefaults: defaults(asked) },
+    );
+
+    expect(lines.join('\n')).not.toContain('DATABASE_WORKER_URL');
+    expect(code).toBe(0);
+    expect(asked.count).toBe(1);
+    expect(
+      (await readdir(join(directory, '.melarc', 'capture'))).filter((name) =>
+        name.endsWith('.json'),
+      ),
+    ).toHaveLength(1);
+    expect(lines.join('\n')).not.toContain('SENTINEL-LOCAL-PASSWORD');
+  });
+
+  // Break caught: an environment that is not local being given a login the worker would not give it.
+  it('gives nothing to an environment that is not local, and still names the key', async () => {
+    const asked = { count: 0 };
+    const lines: string[] = [];
+    const code = await runCredentialSmoke(
+      ['--channel', 'EMAIL', '--to', OWNER_ADDRESS],
+      baseEnv({ APP_ENV: 'staging', DATABASE_WORKER_URL: undefined }),
+      { ...io(lines), localDefaults: defaults(asked) },
+    );
+
+    expect(code).toBe(2);
+    expect(lines.join('\n')).toContain('DATABASE_WORKER_URL');
+    expect(asked.count).toBe(0);
+  });
+});
+
 describe('a real credential message through the window', () => {
   // Break caught: a credential e-mail that does not reach Resend, made of other words, sent with another key, or reported as not sent.
   it('sends an e-mail through Resend with the approved words and a link that opens nothing, and prints no key', async () => {

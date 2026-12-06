@@ -2,6 +2,7 @@ import type { TextMessageSender } from '../platform/auth/ports/text-message-send
 import { loadWorkerConfig, type WorkerConfig } from '../platform/delivery/worker/worker-config.js';
 import { destinationHint } from '../platform/notifications/notification-lane.js';
 import { isAddress } from '../platform/notifications/resend-settings.js';
+import { withLocalWorkerDefaults, type LocalWorkerDefaults } from './delivery/worker-local-env.js';
 
 /**
  * The logic of `pnpm --filter @melarc/api run email:smoke -- --to someone@example.com` (the Product Owner's order of 5 December 2026): the owner's one
@@ -10,7 +11,7 @@ import { isAddress } from '../platform/notifications/resend-settings.js';
  * the git-ignored `apps/api/.env.email` that nobody else sees, and not a message the application sends in the middle of a workflow. It is
  * `sms:smoke`'s twin (`sms-smoke-run.ts`), and answers to the same rules.
  *
- * It reads its settings **as the worker does** (`loadWorkerConfig`): the same keys, the same refusals, the same window. A window that is not complete, an
+ * It reads its settings **as the worker does** (`withLocalWorkerDefaults`, then `loadWorkerConfig`): a local run is given the worker's login and its capture folder as the worker is, the same keys, the same refusals, the same window. A window that is not complete, an
  * address that is not on its allow-list, a window that has ended and a cap that is spent are refused here exactly as the worker refuses them, before
  * anything leaves this machine. With the e-mail channel on capture it sends nothing and writes the message to the capture folder, which is a dry run of
  * everything but the provider.
@@ -30,6 +31,8 @@ export interface EmailSmokeIo {
   readonly newId: () => string;
   /** The worker's sender for this configuration (`composeNotificationSender`), made by the file that composes it. */
   readonly composeSender: (config: WorkerConfig) => TextMessageSender;
+  /** The facts a local run's defaults are made from (`withLocalWorkerDefaults`): the real ones when absent; a test gives its own. */
+  readonly localDefaults?: LocalWorkerDefaults;
 }
 
 const DEFAULT_SUBJECT = 'Melarc test e-mail';
@@ -103,7 +106,9 @@ export async function runEmailSmoke(
     return 2;
   }
 
-  const loaded = loadWorkerConfig({ ...env }, { now: io.now() });
+  const loaded = loadWorkerConfig(withLocalWorkerDefaults(env, io.localDefaults), {
+    now: io.now(),
+  });
   if (!loaded.ok) {
     io.out(
       'The settings are refused, and nothing was sent. Fix these (the keys are in apps/api/.env, apps/api/.env.sms and apps/api/.env.email):',
