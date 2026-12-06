@@ -824,7 +824,7 @@ The Ops Portal is an application and not a website, so its navigation is a menu 
   redeems nothing: the person presses the button. The page asks first whether the link can be used (`useLinkCheck`, the Product Owner's
   order of 6 December 2026): while it asks it says it is checking (`CheckingLink`) and draws no form; a check that got no answer is neither
   verdict (`LinkNotChecked`: the link is kept and the person may ask again). One page, `GrantProblem`, answers a link with no grant and a
-  grant that cannot be used, whichever way, and does not re-open the form, nor draw it for an instant.
+  grant that cannot be used, whichever way, and does not re-open the form, nor draw it for an instant. Each link that arrives in the tab is an opening of its own (`useGrantToken`: `opening`, `onArrival`), and a page keys what it keeps for a link by it, so that a second link at the same path begins afresh.
 - **The authenticator screen** shows the QR code and the key to type by hand together (the key is the accessible alternative), once, from
   memory, with the field for the code that proves them. It is never a link, never has a copy button and holds no field a form would
   send. A wrong code says the authenticator is not set up yet and keeps the picture; only a proven code ends the setup, and the

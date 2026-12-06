@@ -83,7 +83,7 @@ describe('useLinkCheck', () => {
       call.resolve();
       await call.promise;
     });
-    expect(result.current).toEqual({ phase: 'usable' });
+    expect(result.current).toEqual({ phase: 'usable', retried: false });
   });
 
   // Break caught: the operation's one refusal read as a failure to check (the person would be offered a retry for a link that will never work).
@@ -141,13 +141,14 @@ describe('useLinkCheck', () => {
       expect(result.current?.phase).toBe('unconfirmed');
     });
     const state = result.current as Extract<LinkCheck, { phase: 'unconfirmed' }>;
-    expect(state.notice.message).toBe('We could not check your link. Try again.');
+    expect(state.notice.message).toBe('We couldn’t check your link.');
     act(() => {
-      state.retry();
+      state.retry?.();
     });
     expect(result.current).toEqual({ phase: 'checking' });
     await waitFor(() => {
-      expect(result.current).toEqual({ phase: 'usable' });
+      // The page is told it was reached by asking again: a person who pressed the button has no button left, and focus has to be put somewhere.
+      expect(result.current).toEqual({ phase: 'usable', retried: true });
     });
     expect(ask).toHaveBeenCalledTimes(2);
   });
@@ -163,10 +164,13 @@ describe('useLinkCheck', () => {
         notice: { message: 'Too many attempts. Wait a minute, then try again.' },
       });
     });
+    expect((result.current as Extract<LinkCheck, { phase: 'unconfirmed' }>).retry).toBeDefined();
   });
 
-  // Break caught: an empty alert (the words of a kind that shows nothing) drawn for a failure that has none.
-  it('always has words for a failure it could not check, whatever kind it was', async () => {
+  // Break caught (the review of 6 December 2026): "Reload the page and try again" for a check, which has already taken the link out of the address and
+  // holds it in memory alone: the reload loses it, and the person is then told the link cannot be used, which nobody has said. The instruction is to open
+  // the original email link again; and asking again from this page, with the same link and the same origin, would get the same refusal, so no button.
+  it('tells the person to open the original email link again for a refused Origin, and offers no way to ask again', async () => {
     const ask = vi.fn<Ask>(() => Promise.reject(failure(403, 'CSRF_VALIDATION_FAILED')));
 
     const { result } = setup(ask);
@@ -176,9 +180,38 @@ describe('useLinkCheck', () => {
     });
     const state = result.current as Extract<LinkCheck, { phase: 'unconfirmed' }>;
     expect(state.notice.message).toBe(
-      'The request could not be verified. Reload the page and try again.',
+      'The request could not be verified. Open the link in your original email again.',
     );
+    expect(state.notice.message).not.toMatch(/reload/i);
+    expect(state.retry).toBeUndefined();
   });
+
+  // Break caught: a way to ask again offered where it cannot help, or withheld where it can: only a failure that may pass (no answer, a fault, a wait) has one.
+  it.each([
+    ['no answer', () => Promise.reject(new TypeError('Failed to fetch')), true],
+    ['a fault of the server', () => Promise.reject(failure(503, 'SETTING_MISSING')), true],
+    ['a wait', () => Promise.reject(failure(429, 'RATE_LIMITED')), true],
+    ['a refused Origin', () => Promise.reject(failure(403, 'CSRF_VALIDATION_FAILED')), false],
+    [
+      'a body the API does not accept',
+      () => Promise.reject(failure(400, 'VALIDATION_FAILED')),
+      false,
+    ],
+  ])(
+    'offers a way to ask again only for a failure that may pass: %s',
+    async (_name, rejection, offered) => {
+      const ask = vi.fn<Ask>(rejection);
+
+      const { result } = setup(ask);
+
+      await waitFor(() => {
+        expect(result.current?.phase).toBe('unconfirmed');
+      });
+      const state = result.current as Extract<LinkCheck, { phase: 'unconfirmed' }>;
+      expect(state.retry !== undefined).toBe(offered);
+      expect(state.notice.message).not.toBe('');
+    },
+  );
 
   // Break caught: a question left open when the page lets go of the link (or goes away), whose late answer then changes a page that has moved on.
   it('calls the question off when the token goes away, and ignores a late answer', async () => {
@@ -210,7 +243,7 @@ describe('useLinkCheck', () => {
       .mockImplementationOnce(() => second.promise);
     const { result, rerender } = setup(ask);
     await waitFor(() => {
-      expect(result.current).toEqual({ phase: 'usable' });
+      expect(result.current).toEqual({ phase: 'usable', retried: false });
     });
 
     rerender({ held: OTHER });
@@ -239,14 +272,14 @@ describe('useLinkCheck', () => {
       second.resolve();
       await second.promise;
     });
-    expect(result.current).toEqual({ phase: 'usable' });
+    expect(result.current).toEqual({ phase: 'usable', retried: false });
 
     await act(async () => {
       first.resolve();
       await first.promise;
     });
 
-    expect(result.current).toEqual({ phase: 'usable' });
+    expect(result.current).toEqual({ phase: 'usable', retried: false });
   });
 
   // Break caught: development's strict mode (an effect run, undone and run again) leaving two questions in flight and taking the answer of the
@@ -257,7 +290,7 @@ describe('useLinkCheck', () => {
     const { result } = setup(ask, { strict: true });
 
     await waitFor(() => {
-      expect(result.current).toEqual({ phase: 'usable' });
+      expect(result.current).toEqual({ phase: 'usable', retried: false });
     });
     const signals = ask.mock.calls.map((call) => call[1]);
     expect(signals.length).toBeGreaterThanOrEqual(1);

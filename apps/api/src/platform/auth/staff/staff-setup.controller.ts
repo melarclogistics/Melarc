@@ -109,6 +109,7 @@ export class StaffSetupController {
   @ApiResponse({
     status: 204,
     description: 'The link can be used now. Nothing was changed or spent.',
+    headers: NO_STORE_HEADERS,
   })
   @DescribeErrors(
     ErrorCode.CsrfValidationFailed,
@@ -174,6 +175,7 @@ export class StaffSetupController {
   @ApiResponse({
     status: 204,
     description: 'The link can be used now. Nothing was changed or spent.',
+    headers: NO_STORE_HEADERS,
   })
   @DescribeErrors(
     ErrorCode.CsrfValidationFailed,

@@ -100,7 +100,7 @@ export interface CopyRule {
 const TOO_MANY_ATTEMPTS = 'Too many attempts. Wait a minute, then try again.';
 const CHALLENGE_FINISHED = 'This attempt is finished. Sign in again.';
 export const GRANT_CANNOT_BE_USED =
-  'This link cannot be used. It may have expired, or it may already have been used.';
+  'This link cannot be used. Open the original email again. If it still doesn’t work, ask the administrator who arranged your setup for a new link.';
 const SIX_DIGITS = 'Enter the six digits shown in your authenticator app.';
 /** The one error of a recovery link (ops-portal.md section 7, `/recovery/complete`): it never says which way the link was dead. */
 export const RECOVERY_LINK_CANNOT_BE_USED =
@@ -115,7 +115,14 @@ const LINK_CHECK_OPERATIONS = [
   'checkMfaReenrolmentLink',
   'checkCredentialRecoveryLink',
 ] as const;
-const LINK_NOT_CHECKED = 'We could not check your link. Try again.';
+/** A check that got no answer (the Product Owner's wording, 6 December 2026): the button beside it is "Try again". */
+const LINK_NOT_CHECKED = 'We couldn’t check your link.';
+/**
+ * A check whose `Origin` was refused. The generic wording of this code says to reload the page, which for a link page loses the link (it is taken out of the
+ * address and held in memory alone), so the person is told to open the link in the original email again instead.
+ */
+const LINK_NOT_VERIFIED =
+  'The request could not be verified. Open the link in your original email again.';
 
 /** The operations a person reaches with no session. Each one answers a too-fast request with the same plain wait. */
 const PRE_SIGN_IN_OPERATIONS = [
@@ -244,6 +251,11 @@ export const PROBLEM_COPY: readonly CopyRule[] = [
     operation,
     context: 'unknown-outcome',
     text: LINK_NOT_CHECKED,
+  })),
+  ...LINK_CHECK_OPERATIONS.map((operation): CopyRule => ({
+    operation,
+    code: 'CSRF_VALIDATION_FAILED',
+    text: LINK_NOT_VERIFIED,
   })),
   {
     operation: 'completeCredentialRecovery',

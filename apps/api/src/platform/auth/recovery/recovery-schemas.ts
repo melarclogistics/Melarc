@@ -40,6 +40,15 @@ export const RECOVERY_LINK_CHECK_BODY = described({
   properties: { token: { type: 'string' } },
 });
 
+/** The header of the check's `204` (`checkCredentialRecoveryLink`): no caching, and no cookie of any kind. */
+export const RECOVERY_LINK_CHECKED_HEADERS = {
+  'Cache-Control': {
+    description: 'no-store',
+    required: true,
+    schema: { type: 'string', const: 'no-store' },
+  },
+} as unknown as Record<string, never>;
+
 /** The headers of the completion's `204`: the device cookie of a vendor's browser, and no caching. */
 export const RECOVERY_COMPLETED_HEADERS = {
   'Set-Cookie': {

@@ -45,8 +45,14 @@ export interface Answer {
   readonly json?: unknown;
 }
 
-/** An answer, or `no-connection` for a request that gets none. A function is given the number of this request to this operation. */
-export type Handler = Answer | 'no-connection' | ((attempt: number) => Answer | 'no-connection');
+/**
+ * An answer, or `no-connection` for a request that gets none. A function is given the number of this request to this operation and the request as it was
+ * recorded, so that a test can answer by what the request carries (a check that refuses one link and accepts another).
+ */
+export type Handler =
+  | Answer
+  | 'no-connection'
+  | ((attempt: number, request: RecordedRequest) => Answer | 'no-connection');
 
 export interface RecordedRequest {
   readonly operation: OperationName;
@@ -138,7 +144,7 @@ export async function stubPreSignInApi(
       return;
     }
     const headers = request.headers();
-    api.requests.push({
+    const recorded: RecordedRequest = {
       operation,
       method: request.method(),
       path: url.pathname,
@@ -149,7 +155,8 @@ export async function stubPreSignInApi(
       authorization: headers.authorization,
       cookie: headers.cookie,
       body: parsed(request.postData()),
-    });
+    };
+    api.requests.push(recorded);
     const attempt = (attempts.get(operation) ?? 0) + 1;
     attempts.set(operation, attempt);
     const handler = table[operation];
@@ -158,7 +165,7 @@ export async function stubPreSignInApi(
       await route.abort('failed');
       return;
     }
-    await fulfil(route, typeof handler === 'function' ? handler(attempt) : handler);
+    await fulfil(route, typeof handler === 'function' ? handler(attempt, recorded) : handler);
   });
   return api;
 }

@@ -12,7 +12,7 @@ import { useApiClient } from '../../../platform/api/api-client';
 import { answerOf, unexpectedResponse } from '../../../platform/api/api-response';
 import { passwordFault } from '../../../platform/auth/password-rule';
 import { parseCredentialSetupResult } from '../../../platform/auth/pre-sign-in-shape';
-import { useGrantToken } from '../../../platform/auth/use-grant-token';
+import { useGrantToken, type GrantToken } from '../../../platform/auth/use-grant-token';
 import { copyFor, problemOf } from '../../../platform/problem/problem-copy';
 import { MAX_HOLD_MS } from '../../../platform/secrets/use-transient-secret';
 import { SETUP_MFA_PATH, SIGN_IN_PATH } from '../../../platform/session/paths';
@@ -44,15 +44,26 @@ type Outcome = 'open' | 'refused' | 'done';
  *   changes nothing, asked before any form is drawn. While it is asked the page says it is checking; for a link that cannot be used it shows the
  *   one error and never the form; for a check that got no answer it says so and offers to ask again.
  * - **One error** for a link that carries no grant and for a grant that cannot be used, whichever way (`GrantProblem`); it does not re-open the form.
+ * - **Every link opened in the tab is a fresh attempt** (the review of 6 December 2026). A second link at this path keeps the page mounted, so the page is
+ *   keyed by the opening (`useGrantToken`): what the first link left (a refusal, the success screen, an error beside the field, a request on its way) is
+ *   not the second's, and a late answer of the first changes nothing for the second.
  * - **The rule is shown before it is broken**, in the field's help, and checked the way the contract counts (`passwordFault`); the server decides.
  *   The password is read from the form when it is sent, is never trimmed, and is not left in the field once the server has answered.
  * - **An ordinary employee** is told the next step is to sign in. **A privileged one** is taken on to set up an authenticator, with the material
  *   and the continuation grant handed over in memory; the password alone does not make them able to sign in.
  */
 export function SetupCredentialPage() {
+  const { enrolment } = usePreSignInFlow();
+  // An incoming link takes precedence over what the tab held for an earlier one: the requests of the earlier opening are called off as it arrives
+  // (`enrolment.clear` ends their flows), so a late answer cannot hold the material of the first link's account or take the person on to set it up.
+  const grant = useGrantToken({ onArrival: enrolment.clear });
+  return <SetupCredentialOpening key={grant.opening} grant={grant} />;
+}
+
+/** One opening of a link: everything the page keeps for it is in here, and a new opening begins it afresh. */
+function SetupCredentialOpening({ grant }: { readonly grant: GrantToken }) {
   const client = useApiClient();
   const navigate = useNavigate();
-  const grant = useGrantToken();
   const { enrolment } = usePreSignInFlow();
   const [outcome, setOutcome] = useState<Outcome>('open');
   const [passwordError, setPasswordError] = useState<string | undefined>(undefined);
@@ -189,10 +200,8 @@ export function SetupCredentialPage() {
     return <LinkNotChecked notice={check.notice} retry={check.retry} />;
   if (check?.phase !== 'usable') return <CheckingLink />;
 
-  return (
+  const form = (
     <>
-      <NoReferrer />
-      <title>Set your password · Melarc Ops Portal</title>
       <PageHeading>Set your password</PageHeading>
       <FormPage>
         {notice === undefined ? null : <FormNotice notice={notice} />}
@@ -207,6 +216,14 @@ export function SetupCredentialPage() {
           </div>
         </form>
       </FormPage>
+    </>
+  );
+  return (
+    <>
+      <NoReferrer />
+      <title>Set your password · Melarc Ops Portal</title>
+      {/* The button the person pressed to ask again is gone: focus goes to the page that took its place, as it does for an outcome. */}
+      {check.retried ? <FocusedRegion>{form}</FocusedRegion> : form}
     </>
   );
 }

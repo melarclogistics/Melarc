@@ -3,7 +3,7 @@
  *
  * Wire types for the Melarc API, generated from contracts/openapi.yaml:
  *   Melarc Platform API 5.140.0
- *   SHA-256 f1888eeb085d0ba8287d2a11ced801371f9eb7af39bbbea873f76475b85c5825 (of the contract, line endings normalized to LF)
+ *   SHA-256 c880770820bbc26a399c22daa4f24f5e6da5251792fea6b7af963dd52b419135 (of the contract, line endings normalized to LF)
  * Generator: openapi-typescript 7.13.0
  * Regenerate with: pnpm run api-client:generate
  */
@@ -4559,7 +4559,7 @@ export interface paths {
          *
          *     **It judges as `completeCredentialRecovery` does before it spends anything**, by the same look: a `RecoveryRequest` that is `PENDING` and not expired on the database's clock, of the principal type whose surface the request came from (a staff member's link from the Ops Portal, a vendor's from the Vendor PWA: a link presented from the other surface is the same invalid link), for an identity that is eligible now (`requestCredentialRecovery` says who is). **Every link that cannot be used is the one `RECOVERY_TOKEN_INVALID`**, whichever way it could not be (malformed, unknown, expired, used, replaced, presented from the other surface, or for an identity no longer eligible): the answer says nothing of which, and nothing of whom.
          *
-         *     **It changes nothing.** No request is consumed, no credential changes, no session is touched, no row is written, no audit event is recorded and no hash is made; the link that was checked is still good for `completeCredentialRecovery`. What it says is true at the moment it is asked: the completion reads everything again under the identity's lock, and a link that was spent or ended in between is refused there as ever. Opening the link redeems nothing, and neither does this.
+         *     **It changes nothing.** No request is consumed, no credential changes, no session is touched, no row is written, no audit event is recorded and no password is hashed; the link that was checked is still good for `completeCredentialRecovery`. What it says is true at the moment it is asked: the completion reads everything again under the identity's lock, and a link that was spent or ended in between is refused there as ever. Opening the link redeems nothing, and neither does this.
          *
          *     **It is limited as `completeCredentialRecovery` is**: in the `rate_limit_recovery` bucket, under the same purpose-qualified digest of the bounded submitted token, so a check and the completion share one budget for one link, a made-up token included. This is a browser pre-session request: the `Origin` must exactly match a configured allowlisted origin, and a missing, `null` or unlisted one is `403` `CSRF_VALIDATION_FAILED` before the token is examined. A malformed body is `VALIDATION_FAILED` (`400`). The answer is not to be stored (`Cache-Control: no-store`) and sets no cookie.
          */
@@ -6323,7 +6323,7 @@ export interface paths {
          *
          *     **It judges as `completeStaffCredentialSetup` does before it spends anything**, by the same look: a grant of purpose `STAFF_CREDENTIAL_SETUP`, or the bootstrap secret, that is `PENDING` and not expired on the database's clock, for a staff identity that is `ACTIVE` and has not set a password yet. **Every link that cannot be used is the one `SETUP_GRANT_INVALID`**, whichever way it could not be (unknown, malformed, expired, used, replaced, of another purpose, or for a person who cannot take it): the answer says nothing of which, and nothing of whom.
          *
-         *     **It changes nothing.** No grant is consumed, no row is written, no audit event is recorded, no message is queued and no hash is made; the link that was checked is still good for the operation that uses it. What it says is true at the moment it is asked: `completeStaffCredentialSetup` reads everything again under the lock, and a link that was spent in between is refused there as ever.
+         *     **It changes nothing.** No grant is consumed, no row is written, no audit event is recorded, no message is queued and no password is hashed; the link that was checked is still good for the operation that uses it. What it says is true at the moment it is asked: `completeStaffCredentialSetup` reads everything again under the lock, and a link that was spent in between is refused there as ever.
          *
          *     **It is limited as the operation it stands before is**: in the `rate_limit_recovery` bucket, under the same purpose-qualified digest of the bounded submitted token, so a check and the operation share one budget for one link and a check is no cheaper to repeat. This is a browser pre-session request: the `Origin` must exactly match a configured allowlisted origin of the Ops Portal, and a missing, `null` or unlisted one is `403` `CSRF_VALIDATION_FAILED` before the token is examined. A malformed body is `VALIDATION_FAILED` (`400`). The answer is not to be stored (`Cache-Control: no-store`).
          */
@@ -21870,6 +21870,7 @@ export interface operations {
             /** @description The link can be used now. Nothing was changed or spent */
             204: {
                 headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -23985,6 +23986,7 @@ export interface operations {
             /** @description The link can be used now. Nothing was changed or spent */
             204: {
                 headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -24772,6 +24774,7 @@ export interface operations {
             /** @description The link can be used now. Nothing was changed or spent */
             204: {
                 headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
                     [name: string]: unknown;
                 };
                 content?: never;

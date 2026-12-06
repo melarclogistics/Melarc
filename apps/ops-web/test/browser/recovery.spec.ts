@@ -136,6 +136,39 @@ test.describe('completing a recovery link (GBT-W16, the page’s half)', () => {
     expect(api.unexpected).toEqual([]);
   });
 
+  // Break caught (the review of 6 December 2026): a second recovery link opened in the tab of a first. The path is the same and only the fragment differs, so the
+  // browser does not reload and the page stays; the refusal of the first, and its token, must not be the second's.
+  test('asks about a second link and draws its form, after the first was refused, and sends the second link’s token', async ({
+    page,
+  }) => {
+    const SECOND = 'Zz9yY8xX7wW6vV5uU4tT3sS2rR1qQ0pPoOnNmMlLkKj';
+    const api = await stubPreSignInApi(page, {
+      recoveryCompleteCheck: (_attempt, request) =>
+        (request.body as { token?: string }).token === SECOND
+          ? { status: 204 }
+          : errorAnswer(422, 'RECOVERY_TOKEN_INVALID'),
+      recoveryComplete: { status: 204 },
+    });
+    await page.goto(`/recovery/complete#token=${TOKEN}`);
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'This link cannot be used' }),
+    ).toBeVisible();
+
+    await page.goto(`/recovery/complete#token=${SECOND}`);
+
+    await expect(page.getByRole('heading', { level: 1, name: 'Set a new password' })).toBeVisible();
+    await expect(field(page, 'New password (required)')).toBeVisible();
+    await field(page, 'New password (required)').fill(PASSWORD);
+    await page.getByRole('button', { name: 'Set new password' }).click();
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Your password is changed' }),
+    ).toBeVisible();
+    expect(api.acts.map((request) => request.body)).toEqual([
+      { token: SECOND, new_credential: PASSWORD },
+    ]);
+    expect(page.url()).not.toContain(SECOND);
+  });
+
   // Break caught (AC-SLICE-000-103): an error that says which way the link failed, or re-opens the form.
   test('shows the one error for a refused link, without the form, and offers a new link', async ({
     page,

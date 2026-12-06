@@ -27,6 +27,7 @@ const PASSWORD = 'a long enough passphrase';
 const COMPLETE = 'POST /auth/recovery/complete';
 const CHECK = 'POST /auth/recovery/complete/check';
 const COMPLETE_PATH = '/auth/recovery/complete';
+const SECOND = 'Zz9yY8xX7wW6vV5uU4tT3sS2rR1qQ0pPoOnNmMlLkKj';
 const THE_ONE_ERROR =
   'This link cannot be used. It may have expired, it may already have been used, or a newer recovery may have replaced it.';
 const done = (): Response =>
@@ -112,7 +113,7 @@ describe('the recovery completion screen', () => {
       expect(
         await screen.findByRole('heading', { level: 1, name: 'Checking your link' }),
       ).toBeVisible();
-      expect(screen.getByText('Checking that your link can be used…')).toBeVisible();
+      expect(screen.getByText('Checking your link…')).toBeVisible();
       expect(screen.queryByRole('heading', { name: 'Set a new password' })).toBeNull();
       expect(screen.queryByLabelText('New password (required)')).toBeNull();
       expect(routesOf(api.requests)).toEqual([CHECK]);
@@ -168,17 +169,22 @@ describe('the recovery completion screen', () => {
       });
 
       expect(
-        await screen.findByRole('heading', { level: 1, name: 'We could not check your link' }),
+        await screen.findByRole('heading', { level: 1, name: 'We couldn’t check your link' }),
       ).toBeVisible();
-      expect(await screen.findByRole('alert')).toHaveTextContent(
-        'We could not check your link. Try again.',
-      );
+      expect(await screen.findByRole('alert')).toHaveTextContent('We couldn’t check your link.');
       expect(screen.queryByLabelText('New password (required)')).toBeNull();
       expect(screen.queryByText('This link cannot be used')).toBeNull();
 
       await view.user.click(screen.getByRole('button', { name: 'Try again' }));
 
-      expect(await screen.findByRole('heading', { name: 'Set a new password' })).toBeVisible();
+      const heading = await screen.findByRole('heading', { name: 'Set a new password' });
+      expect(heading).toBeVisible();
+      // The button the person pressed is gone: focus goes to the page that took its place (the review of 6 December 2026).
+      await waitFor(() => {
+        expect(heading.closest('div[tabindex="-1"]')).toHaveFocus();
+      });
+      await view.user.tab();
+      expect(screen.getByLabelText('New password (required)')).toHaveFocus();
       const checks = requestsTo(api, `${COMPLETE_PATH}/check`);
       expect(checks).toHaveLength(2);
       for (const check of checks) expect(await check.clone().json()).toEqual({ token: TOKEN });
@@ -283,6 +289,119 @@ describe('the recovery completion screen', () => {
     );
     expect(acts()).toHaveLength(0);
     expect(document.body.textContent).not.toContain(password);
+  });
+});
+
+/**
+ * A second link opened in a tab that already has one (the review of 6 December 2026): the tab keeps the page, because the path is the same and only the
+ * fragment differs, so each link is a fresh attempt, and what the page kept for the first (a refusal, the success screen, a field, a request on its
+ * way) is not the second's.
+ */
+describe('a second recovery link opened in the tab of a first', () => {
+  /** A check that answers by the link it is asked about. */
+  const answeringBy =
+    (good: readonly string[]): Handler =>
+    async (request) => {
+      const { token } = (await request.clone().json()) as { token: string };
+      return good.includes(token)
+        ? new Response(null, { status: 204 })
+        : errorResponse(422, 'RECOVERY_TOKEN_INVALID');
+    };
+
+  const openSecond = (view: ReturnType<typeof open>, fragment = `#token=${SECOND}`) =>
+    act(async () => {
+      await view.router.navigate(`/recovery/complete${fragment}`);
+    });
+
+  // Break caught (the review's finding 1): a link that cannot be read leaving the page with the first link's token, so that its form is drawn again.
+  it.each([
+    ['an empty token', '#token='],
+    ['two tokens', '#token=a&token=b'],
+  ])(
+    'shows the one error, and no form, for %s opened over a good link',
+    async (_name, fragment) => {
+      const view = open();
+      await screen.findByRole('heading', { name: 'Set a new password' });
+
+      await openSecond(view, fragment);
+
+      expect(
+        await screen.findByRole('heading', { level: 1, name: 'This link cannot be used' }),
+      ).toBeVisible();
+      expect(screen.queryByLabelText('New password (required)')).toBeNull();
+      expect(acts()).toHaveLength(0);
+    },
+  );
+
+  // Break caught (finding 3): a refusal kept for the next link, so that a replacement the API would accept still shows the error.
+  it('asks about the second link and draws its form, after the first was refused', async () => {
+    const view = open(undefined, undefined, answeringBy([SECOND]));
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'This link cannot be used' }),
+    ).toBeVisible();
+
+    await openSecond(view);
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Set a new password' }),
+    ).toBeVisible();
+    const checks = requestsTo(api, `${COMPLETE_PATH}/check`);
+    expect(await Promise.all(checks.map((check) => check.clone().json()))).toEqual([
+      { token: TOKEN },
+      { token: SECOND },
+    ]);
+    expect(screen.queryByText(THE_ONE_ERROR)).toBeNull();
+  });
+
+  // Break caught (finding 3): the success screen of the first link shown for the second.
+  it('draws the form again for the second link, after the first one’s success screen, and sends the second link’s token', async () => {
+    const view = open(undefined, done);
+    await setPassword(view);
+    await screen.findByRole('heading', { name: 'Your password is changed' });
+
+    await openSecond(view);
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Set a new password' }),
+    ).toBeVisible();
+    expect(screen.queryByRole('heading', { name: 'Your password is changed' })).toBeNull();
+    expect(screen.getByLabelText('New password (required)')).toHaveValue('');
+    await setPassword(view);
+    await screen.findByRole('heading', { name: 'Your password is changed' });
+    expect(await acts()[1]?.clone().json()).toEqual({ token: SECOND, new_credential: PASSWORD });
+  });
+
+  // Break caught (finding 3): the late answer of the first link's request letting go of the second link or showing the first link's success.
+  it('is not touched by the late answer of the first link’s request: its token and its form stay', async () => {
+    let release: (response: Response) => void = () => undefined;
+    const gate = new Promise<Response>((resolve) => {
+      release = resolve;
+    });
+    let calls = 0;
+    const view = open(undefined, () => {
+      calls += 1;
+      return calls === 1 ? gate : done();
+    });
+    await setPassword(view);
+    await waitFor(() => {
+      expect(acts()).toHaveLength(1);
+    });
+    await openSecond(view);
+    await screen.findByRole('heading', { level: 1, name: 'Set a new password' });
+
+    await act(async () => {
+      release(done());
+      await gate;
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+
+    expect(screen.getByRole('heading', { level: 1, name: 'Set a new password' })).toBeVisible();
+    expect(screen.queryByRole('heading', { name: 'Your password is changed' })).toBeNull();
+    await setPassword(view);
+    await screen.findByRole('heading', { name: 'Your password is changed' });
+    expect(await acts()[1]?.clone().json()).toEqual({ token: SECOND, new_credential: PASSWORD });
   });
 });
 

@@ -15,7 +15,7 @@ import {
   parseMfaEnrolmentResult,
   parseMfaReenrolmentBegun,
 } from '../../../platform/auth/pre-sign-in-shape';
-import { useGrantToken } from '../../../platform/auth/use-grant-token';
+import { useGrantToken, type GrantToken } from '../../../platform/auth/use-grant-token';
 import { copyFor, problemOf } from '../../../platform/problem/problem-copy';
 import { manualKeyOf } from '../../../platform/secrets/otpauth';
 import { MAX_HOLD_MS } from '../../../platform/secrets/use-transient-secret';
@@ -23,7 +23,7 @@ import { SETUP_MFA_COMPLETE_PATH, SETUP_MFA_PATH } from '../../../platform/sessi
 import { GrantProblem } from './GrantProblem';
 import { CheckingLink, LinkNotChecked } from './LinkCheckStatus';
 import { NoReferrer } from './NoReferrer';
-import { FormNotice, noticeOf, type Notice } from './notice';
+import { FocusedRegion, FormNotice, noticeOf, type Notice } from './notice';
 import {
   ENROLLED_STATE,
   ENROLLING_STATE,
@@ -52,15 +52,28 @@ const SIX_DIGITS_WORDS =
  *   the button is drawn. While it is asked the page says it is checking; for a link that cannot be used it shows the one error and never the
  *   button; for a check that got no answer it says so and offers to ask again.
  *
+ * **An incoming email link takes precedence over what the tab held, and every link opened in the tab is a fresh attempt** (the review of 6 December
+ * 2026). A second link at this path keeps the page mounted, so the page is keyed by the opening (`useGrantToken`), and a link that arrives lets go of
+ * the material of an authenticator that was shown for the first password (`onArrival`), calls off the requests that were on their way for it, and is
+ * checked before anything is drawn for it. With no link arriving, the handoff from the first password stands: the material is shown and nothing is asked.
+ *
  * The QR code and the key to type by hand are shown together, once; the key is the accessible alternative to the picture. Both are
  * transient credentials (OB-23): in memory only, never a link, never a copy button, and gone when the screen is left, finished, hidden or
  * timed out. A wrong code leaves the authenticator not set up, and says so; only a proven code makes it one. No session is issued here.
  */
 export function SetupMfaPage() {
+  const { enrolment } = usePreSignInFlow();
+  // A link that arrives is judged on its own: the material of an earlier authenticator is let go of, and the requests on their way for it are called off,
+  // before the link is read (`enrolment.clear`). A person who comes from the first password has no link arriving, and keeps what they were handed.
+  const grant = useGrantToken({ onArrival: enrolment.clear });
+  return <SetupMfaOpening key={grant.opening} grant={grant} />;
+}
+
+/** One opening of a link, or the visit of a person who came from the first password: everything the page keeps for it is in here. */
+function SetupMfaOpening({ grant }: { readonly grant: GrantToken }) {
   const client = useApiClient();
   const navigate = useNavigate();
   const location = useLocation();
-  const grant = useGrantToken();
   const { enrolment } = usePreSignInFlow();
   const [refused, setRefused] = useState(false);
   const [codeError, setCodeError] = useState<string | undefined>(undefined);
@@ -262,10 +275,8 @@ export function SetupMfaPage() {
       return <LinkNotChecked notice={check.notice} retry={check.retry} />;
     }
     if (check?.phase !== 'usable') return <CheckingLink />;
-    return (
+    const begin = (
       <>
-        <NoReferrer />
-        <title>Set up your authenticator · Melarc Ops Portal</title>
         <PageHeading>Set up your authenticator</PageHeading>
         <FormPage>
           {notice === undefined ? null : <FormNotice notice={notice} />}
@@ -281,6 +292,14 @@ export function SetupMfaPage() {
             </div>
           </form>
         </FormPage>
+      </>
+    );
+    return (
+      <>
+        <NoReferrer />
+        <title>Set up your authenticator · Melarc Ops Portal</title>
+        {/* The button the person pressed to ask again is gone: focus goes to the page that took its place, as it does for an outcome. */}
+        {check.retried ? <FocusedRegion>{begin}</FocusedRegion> : begin}
       </>
     );
   }

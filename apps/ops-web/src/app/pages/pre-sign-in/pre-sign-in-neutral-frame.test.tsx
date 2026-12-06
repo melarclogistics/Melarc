@@ -166,7 +166,7 @@ describe('the setup screens, which are reached by a grant', () => {
       release(errorResponse(503, 'SETTING_MISSING'));
       await gate;
     });
-    await screen.findByRole('heading', { level: 1, name: 'We could not check your link' });
+    await screen.findByRole('heading', { level: 1, name: 'We couldn’t check your link' });
     expectNeutral();
   });
 

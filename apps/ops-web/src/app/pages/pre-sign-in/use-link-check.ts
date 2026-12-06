@@ -9,15 +9,22 @@ import { noticeOf, type Notice } from './notice';
  * cannot be used).
  *
  * - `checking`: the question is on its way. The page draws neither its form nor the link's error.
- * - `usable`: the API said the link can be used now. The page draws its form. (The act that follows judges the link again, as ever.)
+ * - `usable`: the API said the link can be used now. The page draws its form. (The act that follows judges the link again, as ever.) `retried` says
+ *   the person got here by asking again: the button they pressed is gone, and the page puts focus on what it draws in its place.
  * - `unusable`: the API gave the operation's one refusal. The page draws the link's one error and lets go of the link.
- * - `unconfirmed`: no answer that says either (the network, a wait, a fault). The link is still held; the page says so and offers `retry`.
+ * - `unconfirmed`: no answer that says either. The link is still held and the page says so. `retry` is there **only for a failure that may pass**
+ *   (no answer, a fault, a wait): a refusal of the `Origin` or of the request would be the same refusal the next time, so the page offers the person
+ *   no button for it, and its words say what to do instead (open the link in the original email again).
  */
 export type LinkCheck =
   | { readonly phase: 'checking' }
-  | { readonly phase: 'usable' }
+  | { readonly phase: 'usable'; readonly retried: boolean }
   | { readonly phase: 'unusable' }
-  | { readonly phase: 'unconfirmed'; readonly notice: Notice; readonly retry: () => void };
+  | {
+      readonly phase: 'unconfirmed';
+      readonly notice: Notice;
+      readonly retry: (() => void) | undefined;
+    };
 
 export interface LinkCheckOptions {
   /** The link's token while the page holds it. Nothing is asked while it holds none, and the hook gives back `undefined`. */
@@ -38,10 +45,16 @@ export interface LinkCheckOptions {
   readonly onUnusable?: () => void;
 }
 
+interface Unconfirmed {
+  readonly notice: Notice;
+  /** Whether asking again can help: a failure that may pass (no answer, a fault, a wait), and not a refusal. */
+  readonly temporary: boolean;
+}
+
 interface Verdict {
   /** The token the verdict is for: a verdict of one link is never read for another that took its place on the page. */
   readonly token: string;
-  readonly result: 'usable' | 'unusable' | Notice;
+  readonly result: 'usable' | 'unusable' | Unconfirmed;
 }
 
 /** The words for a failure to check. A kind that shows nothing (an answer for a session that has gone) is still told as a check that got no answer. */
@@ -50,6 +63,16 @@ function unconfirmedNotice(problem: Problem, operation: string): Notice {
   if (notice.message !== '') return notice;
   return { message: copyFor({ operation, context: 'unknown-outcome' }) ?? '' };
 }
+
+/**
+ * Whether asking again can help. A failure that may pass can: no answer, a fault, a wait (and an answer for a session that has gone, which a page
+ * with no session cannot get). A refusal cannot: the same link from the same page is refused the same way, so it is not offered.
+ */
+const mayPass = (problem: Problem): boolean =>
+  problem.kind === 'unavailable' ||
+  problem.kind === 'rate-limited' ||
+  problem.kind === 'stale' ||
+  problem.kind === 'session-ended';
 
 /**
  * Asks, when a link page has its token, whether the link can be used, and says how the question stands. It reads nothing and spends nothing:
@@ -89,7 +112,10 @@ export function useLinkCheck({
           setVerdict({ token, result: 'unusable' });
           return;
         }
-        setVerdict({ token, result: unconfirmedNotice(problem, operation) });
+        setVerdict({
+          token,
+          result: { notice: unconfirmedNotice(problem, operation), temporary: mayPass(problem) },
+        });
       },
     );
     return () => {
@@ -100,8 +126,11 @@ export function useLinkCheck({
 
   if (token === undefined) return undefined;
   if (verdict?.token !== token) return { phase: 'checking' };
-  if (verdict.result === 'usable' || verdict.result === 'unusable') {
-    return { phase: verdict.result };
-  }
-  return { phase: 'unconfirmed', notice: verdict.result, retry };
+  if (verdict.result === 'usable') return { phase: 'usable', retried: round > 0 };
+  if (verdict.result === 'unusable') return { phase: 'unusable' };
+  return {
+    phase: 'unconfirmed',
+    notice: verdict.result.notice,
+    retry: verdict.result.temporary ? retry : undefined,
+  };
 }

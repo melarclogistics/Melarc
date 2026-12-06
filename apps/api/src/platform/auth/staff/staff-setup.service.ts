@@ -348,8 +348,8 @@ export class StaffSetupService {
    * `checkStaffCredentialSetupLink` (`AC-SLICE-000-140`): whether the link a page was opened with can set a first password **now**, asked when
    * the page opens so that no form is drawn for a link that cannot be used. It is the act's own cheap look and nothing more (`#precheck`, with
    * the purposes and the rule of `completeCredentialSetup`): a live grant of the ordinary purpose or the bootstrap secret, for an `ACTIVE`
-   * identity with no password yet. **It reads and changes nothing**: no grant is consumed, no row is written, no event is recorded, no hash
-   * is made. Every refusal is the act's one `SETUP_GRANT_INVALID`. What it says is true at the moment it is asked; the act reads everything
+   * identity with no password yet. **It reads and changes nothing**: no grant is consumed, no row is written, no event is recorded, and no
+   * password is hashed (the token is digested to find the grant, as the act does). Every refusal is the act's one `SETUP_GRANT_INVALID`. What it says is true at the moment it is asked; the act reads everything
    * again under the lock, and a link spent in between is refused there.
    */
   async checkCredentialSetupLink(request: { readonly setupToken: string }): Promise<void> {

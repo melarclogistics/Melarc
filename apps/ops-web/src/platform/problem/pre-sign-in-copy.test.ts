@@ -2,7 +2,7 @@ import { ApiError } from '@melarc/api-client/browser';
 import { describe, expect, it } from 'vitest';
 
 import { OperationFailure } from '../api/api-response';
-import { copyFor, PROBLEM_COPY, problemOf } from './problem-copy';
+import { copyFor, PROBLEM_COPY, problemOf, RECOVERY_LINK_CANNOT_BE_USED } from './problem-copy';
 
 /**
  * The words of the pre-sign-in screens (S0.43), in the one table the Ops Portal keeps, keyed by operation, context and code
@@ -136,19 +136,76 @@ describe('the words of the second step of sign-in: four refusals, four states, n
 });
 
 describe('the words of the link pages', () => {
+  // The Product Owner's wording of 6 December 2026: it tells the person what to do and says nothing of which way the link failed.
   const GRANT_INVALID =
-    'This link cannot be used. It may have expired, or it may already have been used.';
+    'This link cannot be used. Open the original email again. If it still doesn’t work, ask the administrator who arranged your setup for a new link.';
 
   // Break caught (ops-portal.md section 7: one error for an unknown, expired, consumed or superseded grant): wording that says which, on any
-  // of the three operations a link reaches.
-  it.each(['completeStaffCredentialSetup', 'beginMfaReenrolment', 'completeMfaEnrolment'])(
-    'words a grant that cannot be used the same way for %s, and says no more than that it may have expired or been used',
+  // of the operations a link reaches, or that differs between them.
+  it.each([
+    'completeStaffCredentialSetup',
+    'beginMfaReenrolment',
+    'completeMfaEnrolment',
+    'checkStaffCredentialSetupLink',
+    'checkMfaReenrolmentLink',
+  ])(
+    'words a grant that cannot be used the same way for %s, and says nothing of which way it failed',
     (operation) => {
       const message = problemOf(refused('SETUP_GRANT_INVALID'), { operation }).message;
       expect(message).toBe(GRANT_INVALID);
-      expect(message).not.toMatch(/consumed|superseded|unknown|no such|reissue|new link/i);
+      expect(message).not.toMatch(
+        /consumed|superseded|unknown|no such|reissue|expired|already been used/i,
+      );
     },
   );
+
+  // Break caught: the check of a recovery link worded otherwise than the completion's one error.
+  it('words a recovery link that cannot be used the same way for its check and its completion', () => {
+    const asked = problemOf(refused('RECOVERY_TOKEN_INVALID', 422), {
+      operation: 'completeCredentialRecovery',
+    }).message;
+    const checked = problemOf(refused('RECOVERY_TOKEN_INVALID', 422), {
+      operation: 'checkCredentialRecoveryLink',
+    }).message;
+    expect(checked).toBe(asked);
+    expect(checked).toBe(RECOVERY_LINK_CANNOT_BE_USED);
+  });
+
+  // The three checks (the Product Owner's wording, 6 December 2026).
+  const CHECKS = [
+    'checkStaffCredentialSetupLink',
+    'checkMfaReenrolmentLink',
+    'checkCredentialRecoveryLink',
+  ];
+
+  // Break caught: a check that got no answer worded as a verdict on the link, or as a success.
+  it.each(CHECKS)(
+    'words a check of a link that got no answer, for %s, as a check that did not happen',
+    (operation) => {
+      expect(copyFor({ operation, context: 'unknown-outcome' })).toBe(
+        'We couldn’t check your link.',
+      );
+    },
+  );
+
+  // Break caught (the review of 6 December 2026): "Reload the page and try again" for a check, which would lose a link that was taken out of the address
+  // and is held in memory alone, and then tell the person the link cannot be used, which nobody has said.
+  it.each(CHECKS)(
+    'tells the person to open the link in the original email again, and not to reload, for a refused Origin on %s',
+    (operation) => {
+      const message = problemOf(refused('CSRF_VALIDATION_FAILED', 403), { operation }).message;
+      expect(message).toBe(
+        'The request could not be verified. Open the link in your original email again.',
+      );
+      expect(message).not.toMatch(/reload/i);
+    },
+  );
+
+  it.each(CHECKS)('asks the person to wait when too many attempts were made at %s', (operation) => {
+    expect(problemOf(refused('RATE_LIMITED', 429), { operation }).message).toBe(
+      'Too many attempts. Wait a minute, then try again.',
+    );
+  });
 
   it('states the rule of a new password when the server refuses the field', () => {
     expect(

@@ -33,6 +33,7 @@ import {
   RECOVERY_COMPLETE_BODY,
   RECOVERY_COMPLETED_HEADERS,
   RECOVERY_LINK_CHECK_BODY,
+  RECOVERY_LINK_CHECKED_HEADERS,
   RECOVERY_REQUEST_BODY,
 } from './recovery-schemas.js';
 import type { RecoveryPrincipalType } from './recovery-vocabulary.js';
@@ -148,6 +149,7 @@ export class CredentialRecoveryController {
   @ApiResponse({
     status: 204,
     description: 'The link can be used now. Nothing was changed or spent.',
+    headers: RECOVERY_LINK_CHECKED_HEADERS,
   })
   @DescribeErrors(
     ErrorCode.CsrfValidationFailed,

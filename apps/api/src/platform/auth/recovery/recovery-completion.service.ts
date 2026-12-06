@@ -88,7 +88,8 @@ export class RecoveryCompletionService {
    * `checkCredentialRecoveryLink` (`AC-SLICE-000-142`): whether the link a page was opened with can complete a recovery **now**, asked when
    * the page opens so that no form is drawn for a link that cannot be used. It is the completion's own cheap look and nothing more
    * (`#look`): a live request of the surface's principal type, for an identity that is eligible. **It reads and changes nothing**: no
-   * request is consumed, no row is written, no event is recorded, no hash is made. Every refusal is the completion's one
+   * request is consumed, no row is written, no event is recorded, and no password is hashed (the token is digested to find the request, as the
+   * completion does). Every refusal is the completion's one
    * `RECOVERY_TOKEN_INVALID`.
    */
   async check(request: {

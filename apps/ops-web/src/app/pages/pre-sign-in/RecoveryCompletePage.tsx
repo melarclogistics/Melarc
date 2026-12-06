@@ -10,7 +10,7 @@ import { PasswordInput } from '../../../components/ui/password-input/PasswordInp
 import { useApiClient } from '../../../platform/api/api-client';
 import { answerOf, unexpectedResponse } from '../../../platform/api/api-response';
 import { passwordFault } from '../../../platform/auth/password-rule';
-import { useGrantToken } from '../../../platform/auth/use-grant-token';
+import { useGrantToken, type GrantToken } from '../../../platform/auth/use-grant-token';
 import {
   copyFor,
   problemOf,
@@ -69,6 +69,9 @@ function RecoveryLinkProblem({ focus }: { readonly focus: boolean }) {
  * - **The link is checked when the page opens** (`checkCredentialRecoveryLink`; the Product Owner's order of 6 December 2026): a read that
  *   changes nothing, asked before any form is drawn. While it is asked the page says it is checking; for a link that cannot be used it shows the
  *   one error and never the form; for a check that got no answer it says so and offers to ask again.
+ * - **Every link opened in the tab is a fresh attempt** (the review of 6 December 2026). A second link at this path keeps the page mounted, so the page is
+ *   keyed by the opening (`useGrantToken`): what the first link left (a refusal, the success screen, a field, a request on its way) is not the
+ *   second's, and a late answer of the first changes nothing for the second.
  * - **One error** for a malformed, expired, reused or superseded link (`RECOVERY_TOKEN_INVALID`), and for a link that carried none: it never
  *   says which and does not re-open the form.
  * - **The rule is stated before it is broken**, checked as the contract counts (`passwordFault`), and never echoed; the server decides.
@@ -76,8 +79,13 @@ function RecoveryLinkProblem({ focus }: { readonly focus: boolean }) {
  *   browser's included), the authenticator is unchanged, and the next step is to sign in.
  */
 export function RecoveryCompletePage() {
-  const client = useApiClient();
   const grant = useGrantToken();
+  return <RecoveryCompleteOpening key={grant.opening} grant={grant} />;
+}
+
+/** One opening of a link: everything the page keeps for it is in here, and a new opening begins it afresh. */
+function RecoveryCompleteOpening({ grant }: { readonly grant: GrantToken }) {
+  const client = useApiClient();
   const [outcome, setOutcome] = useState<Outcome>('open');
   const [passwordError, setPasswordError] = useState<string | undefined>(undefined);
   const [notice, setNotice] = useState<Notice | undefined>(undefined);
@@ -184,10 +192,8 @@ export function RecoveryCompletePage() {
     return <LinkNotChecked notice={check.notice} retry={check.retry} />;
   if (check?.phase !== 'usable') return <CheckingLink />;
 
-  return (
+  const form = (
     <>
-      <NoReferrer />
-      <title>Set a new password · Melarc Ops Portal</title>
       <PageHeading>Set a new password</PageHeading>
       <FormPage>
         <p>
@@ -206,6 +212,14 @@ export function RecoveryCompletePage() {
           </div>
         </form>
       </FormPage>
+    </>
+  );
+  return (
+    <>
+      <NoReferrer />
+      <title>Set a new password · Melarc Ops Portal</title>
+      {/* The button the person pressed to ask again is gone: focus goes to the page that took its place, as it does for an outcome. */}
+      {check.retried ? <FocusedRegion>{form}</FocusedRegion> : form}
     </>
   );
 }

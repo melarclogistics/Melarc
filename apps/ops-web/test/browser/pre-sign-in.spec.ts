@@ -188,7 +188,7 @@ test.describe('a link page: the grant in the fragment (GBT-W16, the page’s hal
       ).toBeVisible();
       await expect(
         page.getByText(
-          'This link cannot be used. It may have expired, or it may already have been used.',
+          'This link cannot be used. Open the original email again. If it still doesn’t work, ask the administrator who arranged your setup for a new link.',
         ),
       ).toBeVisible();
       await expect(field(page, 'New password (required)')).toHaveCount(0);
@@ -547,7 +547,7 @@ test.describe('the authenticator in a browser', () => {
       await page.goto(`/setup/credential#token=${GRANT}`);
 
       await expect(
-        page.getByRole('heading', { level: 1, name: 'We could not check your link' }),
+        page.getByRole('heading', { level: 1, name: 'We couldn’t check your link' }),
       ).toBeVisible();
       await expect(field(page, 'New password (required)')).toHaveCount(0);
       expect(await wcagViolations(page)).toEqual([]);
@@ -557,8 +557,96 @@ test.describe('the authenticator in a browser', () => {
       await expect(
         page.getByRole('heading', { level: 1, name: 'Set your password' }),
       ).toBeVisible();
+      // The button the person pressed is gone: focus is on the page that took its place (the review of 6 December 2026), and the next Tab is the field.
+      await expect(page.locator('main [tabindex="-1"]').first()).toBeFocused();
+      await page.keyboard.press('Tab');
+      await expect(field(page, 'New password (required)')).toBeFocused();
       expect(api.acts).toEqual([]);
       expect(page.url()).not.toContain(GRANT);
+    });
+  });
+
+  // Break caught (the review of 6 December 2026): a second link opened in the tab of a first. The path is the same and only the fragment differs, so the
+  // browser does not reload and the page stays: each link is a fresh attempt, and an incoming email link takes precedence over what the tab held.
+  test.describe('a second link opened in the tab of a first', () => {
+    const SECOND = 'Zz9yY8xX7wW6vV5uU4tT3sS2rR1qQ0pPoOnNmMlLkKj';
+    const tokenOf = (body: unknown): string | undefined =>
+      typeof body === 'object' && body !== null
+        ? (body as { setup_token?: string }).setup_token
+        : undefined;
+
+    test('draws no form for a link that cannot be read, opened over a good link', async ({
+      page,
+    }) => {
+      const api = await stubPreSignInApi(page, {});
+      await page.goto(`/setup/credential#token=${GRANT}`);
+      await expect(
+        page.getByRole('heading', { level: 1, name: 'Set your password' }),
+      ).toBeVisible();
+
+      await page.goto('/setup/credential#token=a&token=b');
+
+      await expect(
+        page.getByRole('heading', { level: 1, name: 'This link cannot be used' }),
+      ).toBeVisible();
+      await expect(field(page, 'New password (required)')).toHaveCount(0);
+      expect(api.acts).toEqual([]);
+      expect(page.url()).not.toContain(GRANT);
+    });
+
+    test('asks about the second link and draws its form, after the first was refused, and sends the second link’s grant', async ({
+      page,
+    }) => {
+      const api = await stubPreSignInApi(page, {
+        credentialSetupCheck: (_attempt, request) =>
+          tokenOf(request.body) === SECOND
+            ? { status: 204 }
+            : errorAnswer(422, 'SETUP_GRANT_INVALID'),
+        credentialSetup: { status: 200, json: { authentication_ready: true } },
+      });
+      await page.goto(`/setup/credential#token=${GRANT}`);
+      await expect(
+        page.getByRole('heading', { level: 1, name: 'This link cannot be used' }),
+      ).toBeVisible();
+
+      await page.goto(`/setup/credential#token=${SECOND}`);
+
+      await expect(
+        page.getByRole('heading', { level: 1, name: 'Set your password' }),
+      ).toBeVisible();
+      await expect(page.getByText(/This link cannot be used/)).toHaveCount(0);
+      await field(page, 'New password (required)').fill(PASSWORD);
+      await page.getByRole('button', { name: 'Set password' }).click();
+      await expect(
+        page.getByRole('heading', { level: 1, name: 'Your password is set' }),
+      ).toBeVisible();
+      expect(api.acts.map((request) => request.body)).toEqual([
+        { setup_token: SECOND, password: PASSWORD },
+      ]);
+    });
+
+    test('lets go of the authenticator shown for the first password when a re-enrolment link arrives, and checks the link before it draws anything', async ({
+      page,
+    }) => {
+      const api = await stubPreSignInApi(page, {
+        credentialSetup: { status: 200, json: PRIVILEGED },
+      });
+      await page.goto(`/setup/credential#token=${GRANT}`);
+      await field(page, 'New password (required)').fill(PASSWORD);
+      await page.getByRole('button', { name: 'Set password' }).click();
+      await expect(page.getByRole('region', { name: 'Authenticator set-up' })).toBeVisible();
+
+      await page.goto(`/setup/mfa#token=${SECOND}`);
+
+      await expect(page.getByRole('button', { name: 'Begin set-up' })).toBeVisible();
+      await expect(page.getByRole('region', { name: 'Authenticator set-up' })).toHaveCount(0);
+      expect(await page.evaluate(() => document.documentElement.outerHTML)).not.toContain(SEED);
+      const checks = api.requests.filter(
+        (request) => request.operation === 'beginReenrolmentCheck',
+      );
+      expect(checks.length).toBeGreaterThanOrEqual(1);
+      for (const check of checks) expect(check.body).toEqual({ setup_token: SECOND });
+      expect(page.url()).not.toContain(SECOND);
     });
   });
 
