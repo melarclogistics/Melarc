@@ -1198,7 +1198,7 @@ Governed by §24, §20.2, §36.8, §36.9. §6.9 names these entities and defers 
 | Field| Type| Null| Notes|
 |---|---|---|---|
 | `id`| uuid| no||
-| `order_id`| uuid| no| One per order|
+| `order_id`| uuid| no| One per doorstep order, **made at itemization close** (so Ops may call before any run exists)|
 | `state`| enum| no| Seven states at [state-machines.md](state-machines.md) §11. §36.8 warns the complete model is **not approved**|
 | `confirmation_attempts`| embedded[]| no| **Every contact attempt, persisted — and uncapped**. A call count is **audit history, never a gate**; clearance is decided by outcome.|
 | `outcome`| enum| yes| `confirmed` · `reschedule` · `address_correction` · `unreachable` — the four §20.2 fixes|
@@ -1207,9 +1207,11 @@ Governed by §24, §20.2, §36.8, §36.9. §6.9 names these entities and defers 
 
 **Invariants.**
 
-- **Confirmation is mandatory before a doorstep parcel enters a run, regardless of payer** (§20.2, §24.3). Not "where the recipient pays" — **regardless of payer**. A fully vendor-paid parcel still requires the call, and this is the rule most likely to be optimised away by someone reasoning that a prepaid parcel needs no recipient contact.
+- **The assigned Rider makes the first call; Ops may call, and need not** (the Product Owner's ruling of 6 December 2026). The rider calls from the calls of a run assigned to it, a `DRAFT` run included; both write this one record.
+- **A confirmation stands until something it confirmed changes** (the committed delivery date, the destination, the recipient's contact), which returns it to `AWAITING_ATTEMPT` and the order to `AWAITING_RECIPIENT_CONFIRMATION`. It never expires with time.
+- **Confirmation is mandatory before a doorstep parcel leaves the hub, regardless of payer** (§20.2, §24.3). Since the Product Owner's ruling of 6 December 2026 it gates **dispatch**, not planning: an order may be on a draft run before it is called. Not "where the recipient pays" — **regardless of payer**. A fully vendor-paid parcel still requires the call, and this is the rule most likely to be optimised away by someone reasoning that a prepaid parcel needs no recipient contact.
 - **Each attempt is a row, not a counter.** §24.2 requires attempts logged; a bare count cannot answer *when* or *what happened*.
-- `confirmed` alone makes an order run-eligible. **Reschedule, address correction and unreachable all hold it** (§24.2) — three different outcomes, one effect, and none of them is a failure.
+- `confirmed` alone clears an order for dispatch. **Reschedule, address correction and unreachable all hold it** (§24.2) — three different outcomes, one effect, and none of them is a failure. **One exception: an unreachable call with `NO_ANSWER` on an order already on a stop of a run** leaves with the run unless Ops takes the stop off, and the `NEXT_STOP` call is its second chance (the Product Owner's ruling of 6 December 2026: most recipients call back). **A parcel taken off returns to the ready pool only when Ops has resolved whatever holds it**, and the checkpoint closes at dispatch ([state-machines.md](state-machines.md) §11.2).
 - **Ops judging the contact avenues exhausted** enters a **senior decision queue**, not a terminal state. The order is held, not lost — and **no call count triggers it**.
 - An address correction that resolves to a different **service area** after price freeze triggers the §35.6.8 repricing path — Ops requests, hub Senior Ops approves, **both price versions preserved** (§24.2, `MSC-DEC-207`).
 
@@ -1230,6 +1232,8 @@ Governed by §24, §20.2, §36.8, §36.9. §6.9 names these entities and defers 
 - **A run may freely mix carrier identities and commercial modes** (§24.3, §24.7, `MSC-DEC-154–155`). Registered-courier and informal stops, `STATION_DROP` and `MELARC_COVERED_THIRD_PARTY_DELIVERY`, may share one run. **Ops is not required to build separate runs per mode** — and an implementation that enforces separation invents a constraint the specification explicitly removes.
 - **Dispatch is atomic** (§24.5). Rider activity, courier activity, and every order's payment gate and readiness are revalidated at commit; **one failure rolls back all of it**. One run-level rider notification follows success — not one per stop.
 - Completion requires **every stop to reach a terminal state** (§24.6).
+- **One order, one path** (§35.7.5): an order is held by at most one stop that is not terminal. A `DRAFT` run gains stops (`addDeliveryStops`, eligibility judged again) and loses them (`removeDeliveryStop`), and a draft can be cancelled (`cancelDeliveryRun`); a stop taken off or cancelled is `SKIPPED` with the system's reason and its order's claim is released (the Product Owner's decision of 6 December 2026).
+- **Planning changes no order's state; dispatch does** (the Product Owner's ruling of 6 December 2026): every order of the run moves to `ASSIGNED` at dispatch, and to `OUT_FOR_DELIVERY` when the rider starts the run ([state-machines.md](state-machines.md) §9, §12).
 
 #### `DeliveryStop`
 
@@ -1240,9 +1244,10 @@ Governed by §24, §20.2, §36.8, §36.9. §6.9 names these entities and defers 
 | `order_id`| uuid| no||
 | `sequence`| int| no| Manual. A **plan, not a constraint** — a rider may work stops out of order|
 | `state`| enum| no| **Seven states** at [state-machines.md](state-machines.md) §12.1 — `PENDING` · `ARRIVED` · `AWAITING_RECIPIENT` · `DELIVERED` · `FAILED` · `SKIPPED` · `HANDED_OVER` (`MSC-DEC-229`; `AWAITING_RECIPIENT` added by `MSC-DEC-349`; `HANDED_OVER` by `MSC-DEC-417`, the outbound stop's end).|
-| `refined_location_note`| text| yes| Copied from the confirmation call (§24.4)|
+| `refined_location_note`| text| yes| Copied from the confirmation call (§24.4): when the stop is made, or, where the call comes after planning (the rider calls from a draft), onto the stop that holds the order when the note is captured|
 | `arrived_at` / `closed_at`| timestamptz| yes||
 | `failure_reason_code`| text| yes| **Mandatory on `FAILED`**|
+| `skip_reason_code`| text| yes| Why a `SKIPPED` stop was skipped: a `NEXT_STOP` reason, an Ops skip's reason, or the system's `STOP_REMOVED` (taken off a draft run) or `RUN_CANCELLED` (its draft was cancelled). A stop is never deleted|
 | `payment_taken`| bool| no| **The field the state machine cannot express** — see below|
 
 **Invariants.**
@@ -1250,6 +1255,7 @@ Governed by §24, §20.2, §36.8, §36.9. §6.9 names these entities and defers 
 - **`payment_taken` may be true on a `FAILED` stop, and that is the whole reason the field exists**. A rider takes payment, the OTP will not validate, §36.9 forbids handover, and the stop fails carrying cash. The money is **held for hub reconciliation, not refunded at the door**.
 - **Nothing may read stop state to decide what a rider is holding.** A `FAILED` delivery stop and a `FAILED` pickup stop are identical in their machines and are not identical in fact. Consult the payment record.
 - Payment settles **before** OTP validation, in that order (§36.9). Validating identity first and then asking for money creates the worse failure: a recipient who has proved who they are, seen the parcel, and cannot pay.
+- **The rider's call card is a view of the order, never a copy on the stop** (the Product Owner's ruling of 6 December 2026): the same on the `PRE_DISPATCH` call and at the door, read from the authoritative order at the moment of the read (§35.7.10), so a corrected address, date or amount shows at once. It carries the amount to collect and **never the fee** (`DeliveryCard` in [openapi.yaml](openapi.yaml)).
 - `failure_reason_code` is mandatory on `FAILED` — an attempt with no reason cannot be adjudicated. It is an **active Delivery Failure Reason Catalog code**, and whether it consumed a physical attempt is snapshotted with it; **no attempt ceiling applies**.
 
 #### `ThirdPartyHandoff`

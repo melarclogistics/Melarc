@@ -18,7 +18,7 @@ Ad-hoc senders share it. `CONFLICT-020` resolved them into one document because 
 
 It has no UI, so it is tempting to treat it as notification plumbing. It is not. It carries **two hard gates in the delivery path**:
 
-- **The delivery-day confirmation call is mandatory before a doorstep parcel enters a delivery run, regardless of payer** (§20.2). It *is* the dispatch gate.
+- **The delivery-day confirmation call is mandatory before a doorstep parcel leaves the hub, regardless of payer** (§20.2). It *is* the dispatch gate: since the Product Owner's rulings of 6 December 2026 a parcel may be planned onto a draft run before the call, and the run is not dispatched while it has not been called or its call awaits an Ops decision. **A call that got no answer may still go with the run**, because most recipients call back: the `NEXT_STOP` call is its second chance.
 - **A valid OTP is the ordinary mandated proof of delivery** (§20.2, §19.6). No name, no relationship, no signature, no photograph. **One exception exists and it is not the recipient's to invoke**: where verification genuinely fails and the recipient is present, the Rider may request an **Ops-assisted fallback**, which **authorised Ops** grants.
 
 A channel that gates dispatch and closes custody is a surface.
@@ -37,9 +37,9 @@ A channel that gates dispatch and closes custody is a surface.
 
 ### 3.2 Delivery-day confirmation call
 
-Worked by **the assigned Rider or authorised Ops on one canonical record** — the pre-dispatch confirmation queue in the Ops Portal, or the rider's own assigned-parcel queue; where Ops has confirmed, the rider does not call again. The recipient's side is a phone call. **It is checkpoint one of three**: `NEXT_STOP` and `DOORSTEP` follow, each a call to the same recorded number.
+Worked by **the assigned Rider or authorised Ops on one canonical record** — **the rider makes the first call**, from the calls of a run assigned to it, a draft included, and Ops may call too from the pre-dispatch confirmation queue in the Ops Portal, and need not (the Product Owner's ruling of 6 December 2026); where Ops has confirmed, the rider does not call again. The recipient's side is a phone call. **It is checkpoint one of three**: `NEXT_STOP` and `DOORSTEP` follow, each a call to the same recorded number.
 
-- **Mandatory before a doorstep parcel enters a delivery run, regardless of payer.**
+- **Mandatory before a doorstep parcel leaves the hub, regardless of payer.**
 - Records one of: **confirmed**, **reschedule**, **address correction**, **unreachable**.
 - May capture a **refined-location note** — which reaches the rider's stop detail (§19.3).
 - **Each attempt is logged.**
@@ -103,7 +103,7 @@ The nine states apply oddly to a channel with no screen, and forcing them would 
 
 | Control| What it does| Authority|
 |---|---|---|
-| **Pre-dispatch confirmation call**| **Mandatory before a doorstep parcel enters a delivery run, regardless of payer.** A live voice on the recorded number, recording confirmed / reschedule / address correction / unreachable| §3.2, `MSC-DEC-346`|
+| **Pre-dispatch confirmation call**| **Mandatory before a doorstep parcel leaves the hub, regardless of payer.** A live voice on the recorded number, recording confirmed / reschedule / address correction / unreachable| §3.2, `MSC-DEC-346`|
 | **`NEXT_STOP` checkpoint**| Second live call to the same recorded number| `MSC-DEC-346`|
 | **`DOORSTEP` checkpoint**| Third live call to the same recorded number| `MSC-DEC-346`|
 | **Exhausted-contact path**| Order enters a **senior decision queue**; where a Vendor can help, the Vendor is notified with the recipient's name and asked| §3.2, `MSC-DEC-348`, `MSC-DEC-351`|
@@ -128,7 +128,7 @@ The nine states apply oddly to a channel with no screen, and forcing them would 
 - **Never send an OTP anywhere but the recorded number** for that parcel.
 - **Never log or display an OTP value** in an internal view, an audit event, or a provider log.
 - **Never repeat the heads-up SMS** because a date changed.
-- **Never let a doorstep parcel enter a run without confirmation**, regardless of payer.
+- **Never let a doorstep parcel leave the hub without its call**, regardless of payer. Planning it onto a draft run before the call is allowed (the Product Owner's ruling of 6 December 2026); dispatching it uncalled, or with its call awaiting an Ops decision, is not. A call that got no answer may go with its run (the Product Owner's ruling of the same day).
 - **Never require more than the OTP as proof.** §19.6 rules out name, relationship, signature and photograph — adding them is not extra safety, it is a departure from an approved decision.
 - **Never expose another party's context** — a recipient sees their own delivery, nothing about the vendor's other parcels.
 

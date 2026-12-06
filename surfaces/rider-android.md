@@ -201,14 +201,15 @@ shipped dead buttons.
 | `acceptRunCustodyHandover` · `listRunCustodyHandovers`| `AC-SLICE-001-67`, `AC-SLICE-001-68` (`listRunCustodyHandovers` the read that finds the handover)|
 | `openParcelCustodyReturn` · `getParcelCustodyReturn`| `AC-SLICE-003-44`, `AC-SLICE-003-46`, `AC-SLICE-003-48` (`getParcelCustodyReturn` the read of the return and its variance)|
 | `listDeliveryRuns` · `getDeliveryRun`| **Reads** — the run list and detail; verified through `startDeliveryRun` and the doorstep writes they feed|
-| `startDeliveryRun`| `AC-SLICE-002-16`|
+| `startDeliveryRun`| `AC-SLICE-002-16`, `AC-SLICE-002-19` (its orders `OUT_FOR_DELIVERY` at the start)|
 | `arriveAtDeliveryStop`| `AC-SLICE-003-25` opens the `DOORSTEP` checkpoint the wait runs from; the bare arrival transition is otherwise a flagged gap below|
 | `requestDeliveryOtp`| `AC-SLICE-003-02`, `AC-SLICE-003-03`, `AC-SLICE-003-04`|
 | `closeDeliveryStopDelivered`| `AC-SLICE-003-01`, `AC-SLICE-003-06`, `AC-SLICE-003-07`|
 | `failDeliveryStop`| `AC-SLICE-003-08`, `AC-SLICE-003-26`; `AC-HANDOFF-12` (the outbound counter)|
 | `recordDoorstepContact`| `AC-SLICE-003-25`, `AC-SLICE-003-49`|
 | `recordNextStopContact`| `AC-SLICE-003-24`|
-| `recordConfirmationAttempt`| `AC-SLICE-002-02`, `AC-SLICE-002-21`|
+| `listRecipientConfirmations`| **Read** (L) — the rider's calls, of a run assigned to it, a draft included, each with its call card; verified through `AC-SLICE-002-25`|
+| `recordConfirmationAttempt`| `AC-SLICE-002-02`, `AC-SLICE-002-21`, `AC-SLICE-002-25` (the rider's first call, from a draft's calls)|
 | `requestDeliveryLocationChange`| `AC-SLICE-003-29`; `AC-SLICE-002-05`|
 | `getRecipientConfirmation`| **Read** (L) — verified through `AC-SLICE-002-06`, the refined-location note it surfaces|
 | `requestVerificationFallback`| `AC-SLICE-003-28`|
@@ -345,6 +346,8 @@ the receiver may act and **no operation exposed any of them**.
 **Two screens, and both are `SLICE-002`'s boundary.** Arrival, OTP and payment at the door are `SLICE-003` — **inventoried below at §5's doorstep section**, added at Gate C R1.2.
 
 **A draft run must be invisible, not merely disabled.** Ops assigns a rider before dispatching, and the instinct is to show the rider what is coming. **Assignment is not a commitment** — Ops may swap riders before dispatch (§24.4), and a rider who saw tomorrow's run and then lost it has been told something Melarc did not mean to say.
+
+**The draft's calls are not the run.** Since the Product Owner's ruling of 6 December 2026 the rider makes the first `PRE_DISPATCH` call before dispatch, from the calls of a draft assigned to it (family L, `listRecipientConfirmations`): it sees each recipient and the call card, never the run, its sequence or its other stops' details, and a rider swapped off the draft sees those calls no more. The swap rule above holds: the calls are work the rider does now; the run is not yet the rider's.
 
 **HIGH-17 audit remediation (13 September 2026) — how a rider learns a run was dispatched.** By opening the app and finding it on the delivery run list, above — this is a **pull** model: nothing here actively alerts a rider the moment Ops dispatches a run to them, or reassigns one away, or records an urgent recall. No push mechanism is established anywhere in this corpus for this or any other native-app event, and none is invented here. Whether Melarc should build one — and for which events, since not every state change deserves an interrupt — is `OQ-117`, the same undecided question raised from [recipient-channel.md](recipient-channel.md) §6.2 and equally this surface's to answer, not resolved here.
 
@@ -524,7 +527,7 @@ been told something the platform does not know yet. **`DECLARED` reads as *waiti
 `DECLARATION_CORRECTED` are Senior Ops' words on the Ops Portal; the rider sees which parcels the
 hub has and which it does not.
 
-#### L. Recipient-contact checkpoints — `SLICE-003`
+#### L. Recipient-contact checkpoints — `SLICE-002` (`PRE_DISPATCH`) and `SLICE-003`
 
 **Terminology, and it is not cosmetic** *(Gate C C1.3)*. **No screen shows `Attempt 2 of 3`.** That label meant a contact checkpoint, a call retry and a physical trip interchangeably, and a rider deciding whether to wait or move on needs to know which. Screens show:
 
@@ -541,9 +544,9 @@ hub has and which it does not.
 
 | Entry condition| Action| Actor · permission| Operation| Next| Error / fallback|
 |---|---|---|---|---|---|
-| **`PRE_DISPATCH`** — assigned parcels awaiting confirmation| Read the queue: awaiting · **confirmed by Ops** · confirmed by me · **held at hub**| Rider · `dispatch.read`| **Melarc operation** `getRecipientConfirmation`| —| **Where Ops confirmed, the rider does not call again**. The result is shown, not the task|
+| **`PRE_DISPATCH`** — the calls of a run assigned to the rider, **a draft included** (the Product Owner's ruling of 6 December 2026: **the rider makes the first call**; Ops may call too, and need not)| Read the calls: awaiting · **confirmed by Ops** · confirmed by me · **held at hub**, each with its **call card** — the delivery stop's own view, read live from the order: who to call and where, the landmark note, whose parcel, the committed date, **the payer, the amount to collect and whether anything is due**, the size, the handling flags and the photo; **never the fee or its composition**| Rider · `dispatch.read`| **Melarc operation** `listRecipientConfirmations` (one record's attempts: `getRecipientConfirmation`)| —| **Where Ops confirmed, the rider does not call again**. The result is shown, not the task. **The run itself stays invisible until dispatch**, and a rider taken off the draft sees its calls no more|
 | `PRE_DISPATCH`, unconfirmed| **Select an active `PRE_DISPATCH` reason**, call the recipient and record the outcome| Rider · `dispatch.recipient_confirmation.work` · `settings.reason.read`| **Melarc operations** `listReasonDefinitions?checkpoint=PRE_DISPATCH` → `recordConfirmationAttempt`| Cleared, or **held at hub**| The same record Ops writes. **The picker filters server-side** so `REASON_NOT_VALID_FOR_CHECKPOINT` is avoidable rather than discoverable by being refused — **and the set it filters is seeded: four of the five `RECIPIENT_CONTACT` codes are valid at this checkpoint** (`MSC-DEC-409`, closing `OQ-142`).|
-| Cleared / held| Read which parcels may be loaded| Rider · `dispatch.read`| **Melarc operation** `getDeliveryRun`| —| **Held parcels are not loaded**. Assigned to a run is not permitted to leave|
+| Dispatched| Read the run: every parcel on it was called before dispatch — confirmed, or **not answered and kept on the run by Ops**, which the calls show (the Product Owner's ruling of 6 December 2026: most recipients call back)| Rider · `dispatch.read`| **Melarc operations** `getDeliveryRun`, `listRecipientConfirmations`| `NEXT_STOP`| **Held parcels are not loaded**: a parcel whose call awaits an Ops decision was resolved or taken off the draft before dispatch. **For a parcel not answered, the `NEXT_STOP` call is the second chance**; still no answer, the stop is skipped and the parcel stays aboard. The `PRE_DISPATCH` call is closed: a callback after dispatch is taken at `NEXT_STOP`|
 | **`NEXT_STOP`** — recipient is the next planned stop| Prompt: call ahead for directions and arrival notice, **selecting an active `NEXT_STOP` reason where the outcome needs one**| Rider · `delivery.stop.execute` · `settings.reason.read`| **Melarc operations** `listReasonDefinitions?checkpoint=NEXT_STOP` → `recordNextStopContact`| **B**, or skip| **Filterable and enforceable**; **four of the five seeded codes are valid at this checkpoint** (`MSC-DEC-409`, closing `OQ-142`).|
 | `NEXT_STOP` failed| **Skip and continue the route**| Rider · `delivery.stop.execute`| **Melarc operation** `recordNextStopContact`| **A**, next stop| **The parcel stays with the rider.** No screen may show it as returned to hub while it is in the pannier. **No physical attempt consumed**|
 | **`DOORSTEP`** — arrived| Call the recipient| Rider · `delivery.stop.execute`| **Melarc operation** `recordDoorstepContact`| **C** on success| —|

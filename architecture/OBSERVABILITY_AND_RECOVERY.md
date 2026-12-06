@@ -425,7 +425,7 @@ An operation is **`CRITICAL_WRITE`** when it changes or confirms **custody · mo
 
 **Every operation in [openapi.yaml](../contracts/openapi.yaml) carries exactly one class, and the implementation must verify it** — every catalogued id exists in the contract, every contract id is catalogued, and none is classified twice. **A new critical operation cannot be added without a performance classification.**
 
-**245 operations: 134 `CRITICAL_WRITE` · 0 `ASYNC` · 111 `NORMAL`.**
+**252 operations: 134 `CRITICAL_WRITE` · 0 `ASYNC` · 118 `NORMAL`.**
 
 | `operationId`| Class| Why|
 |---|---|---|
@@ -671,6 +671,13 @@ An operation is **`CRITICAL_WRITE`** when it changes or confirms **custody · mo
 | `upsertReasonDefinition`| `CRITICAL_WRITE`| governs the Reason Catalogue every failure path cites|
 | `vendorSignIn`| `CRITICAL_WRITE`| authentication authority|
 | `verifyHandshake`| `CRITICAL_WRITE`| verification decides whether custody may pass|
+| `addDeliveryStops`| `NORMAL`| — Adds orders to a DRAFT run (SLICE-002, Stage A); no money moves and no custody changes|
+| `addPickupStops`| `NORMAL`| — Adds requests to a DRAFT manifest (SLICE-002, Stage A); no money moves and no custody changes|
+| `cancelDeliveryRun`| `NORMAL`| — A DRAFT run only (SLICE-002, Stage A); its orders are released in the state they had, and no money moves|
+| `listReadyPool`| `NORMAL`| — A read: the orders a delivery run may be built from (SLICE-002, Stage A; `dispatch.read`)|
+| `listRecipientConfirmations`| `NORMAL`| — A read: the confirmations to work, the escalations and a rider's calls (SLICE-002, Stage A; `dispatch.read`)|
+| `removeDeliveryStop`| `NORMAL`| — A DRAFT run only (SLICE-002, Stage A); the stop is skipped as `STOP_REMOVED`, never deleted|
+| `removePickupStop`| `NORMAL`| — A DRAFT manifest only (SLICE-002, Stage A); the stop is skipped as `STOP_REMOVED`, never deleted|
 | `terminateVendor`| `CRITICAL_WRITE`| ends the relationship; obligations survive and no balance is closed|
 | `waiveCancellationCharge`| `CRITICAL_WRITE`| money, by privileged waiver|
 | `withdrawAgentApproval`| `CRITICAL_WRITE`| withdraws an agent's approval to take custody|

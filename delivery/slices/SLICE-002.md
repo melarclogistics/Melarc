@@ -1,23 +1,24 @@
 # `SLICE-002` — Recipient confirmation and dispatch
 
 > **Status:** ACTIVE SPECIFICATION — implementation status is stated separately
-> **Version:** 0.16 (cleaned edition)
-> **Date:** 4 October 2026
+> **Version:** 0.17 (Stage A: the Product Owner's rulings of 6 December 2026 — the rider makes the first call from a draft's calls, the call gates dispatch and a no-answer may go with its run, a draft gains and loses stops)
+> **Date:** 4 October 2026; revised 6 December 2026
 > **Owns:** the scope, readiness verdict and demonstration script for the dispatch slice
 > **Governed by:** [PROJECT_MASTER_SPECIFICATION.md](../../PROJECT_MASTER_SPECIFICATION.md) §24, §20.2, §35.7, §44, §45
 
 ## 1. Scope
 
-**From a priced order to a dispatched run.** The `PRE_DISPATCH` recipient-contact checkpoint — made by **the assigned Rider or by Ops on one canonical record**, with the Vendor's assistance where contact fails — the ready pool, run assembly, the dispatch gate and the atomic commit.
+**From a priced order to a dispatched run.** The `PRE_DISPATCH` recipient-contact checkpoint — **made first by the assigned Rider, from the calls of a draft run assigned to it, and by Ops where it chooses, on one canonical record**, with the Vendor's assistance where contact fails — the ready pool, run assembly, **adding and taking off stops of a draft run or a draft pickup manifest, and cancelling a draft run**, the dispatch gate and the atomic commit (the Product Owner's rulings of 6 December 2026).
 
 | Feature| Criteria|
 |---|---|
-| [recipient-confirmation](../../features/dispatch/recipient-confirmation.md)| 6|
-| [delivery-run-build](../../features/dispatch/delivery-run-build.md)| 6|
-| [atomic-dispatch](../../features/dispatch/atomic-dispatch.md)| 8|
-| **Total**| **20**|
+| [recipient-confirmation](../../features/dispatch/recipient-confirmation.md)| 11 — `AC-SLICE-002-01` to `-06`, `-21` to `-25`|
+| [delivery-run-build](../../features/dispatch/delivery-run-build.md)| 9 — `-07` to `-12`, `-26` to `-28`|
+| [atomic-dispatch](../../features/dispatch/atomic-dispatch.md)| 10 — `-13` to `-20`, `-29`, `-32`|
+| [pickup-manifest](../../features/pickup/pickup-manifest.md)| 2 — `-30`, `-31`: adding and taking off a stop of a draft manifest|
+| **Total**| **32**|
 
-**Surfaces:** [Ops Portal](../../surfaces/ops-portal.md) throughout; [Rider Android](../../surfaces/rider-android.md) for the rider's own `PRE_DISPATCH` calls on assigned parcels (family L), the dispatch notification and run start; the [recipient channel](../../surfaces/recipient-channel.md) for the confirmation call; and the [Vendor PWA](../../surfaces/vendor-pwa.md) **for the recipient-contact exception** — a Vendor sees why their parcel is held, with the recipient's name, and may supply a corrected or alternative contact, **which Ops applies**. A run itself spans vendors and is never vendor-visible.
+**Surfaces:** [Ops Portal](../../surfaces/ops-portal.md) throughout; [Rider Android](../../surfaces/rider-android.md) for the rider's first `PRE_DISPATCH` calls, from the calls of a draft assigned to it (family L), the dispatch notification and run start; the [recipient channel](../../surfaces/recipient-channel.md) for the confirmation call; and the [Vendor PWA](../../surfaces/vendor-pwa.md) **for the recipient-contact exception** — a Vendor sees why their parcel is held, with the recipient's name, and may supply a corrected or alternative contact, **which Ops applies**. A run itself spans vendors and is never vendor-visible.
 
 **Out of scope:** everything past the rider starting the run. §24.8 draws the line: *"for doorstep work, dispatch does not equal delivery."* The `NEXT_STOP` and `DOORSTEP` checkpoints, OTP, payment at the door and proof belong to `SLICE-003`.
 
@@ -49,22 +50,28 @@ Specification scope is retained; implementation and verification remain to be pe
 
 **Normal path**
 
-1. A priced, payment-cleared doorstep order enters the confirmation queue at itemization close.
-2. **The assigned rider, working their own assigned-parcel queue, calls; no answer.** The attempt is a `RecipientContactAttempt` row — `checkpoint = PRE_DISPATCH`, actor type `RIDER` — **not a counter increment.** The parcel is `HOLD_AT_HUB`, and **the Vendor is notified with the recipient's name and order reference.**
-3. **The Vendor submits a corrected number; Ops applies it.** Ops calls on the corrected number; the recipient confirms and gives a landmark. **The refined-location note is captured**, and the rider's queue now shows *confirmed by Ops* — **the rider does not call again.**
-4. The order is `CLEARED_FOR_DISPATCH` and joins the doorstep ready pool.
-5. Ops opens a draft run and adds it, **alongside a `STATION_DROP` stop and an informal-carrier stop.** All three are accepted on one run.
-6. Ops orders the stops manually and assigns an active rider. **The run stays `DRAFT` and the rider sees nothing of it.**
-7. Ops dispatches. Everything revalidates and commits together. **One run-level notification reaches the rider.**
-8. The rider starts the run. **The rider — not Ops.**
-9. The rider opens the first stop and sees the landmark note from step 3.
+1. A priced, payment-cleared doorstep order enters the confirmation queue at itemization close, and the ready pool. **No call has been made, and none is needed to plan it.**
+2. Ops opens a draft run with it, **alongside a `STATION_DROP` stop and an informal-carrier stop.** All three are accepted on one run, and no order changes state.
+3. Ops orders the stops manually and assigns an active rider. **The run stays `DRAFT` and the rider sees nothing of it — only its calls.**
+4. **The rider makes the first call, from its calls; no answer.** The attempt is a `RecipientContactAttempt` row — `checkpoint = PRE_DISPATCH`, actor type `RIDER` — **not a counter increment.** The order is not cleared, and its stop stays on the draft — **a no-answer may go with the run** (the Product Owner's ruling of 6 December 2026) — and **the Vendor is notified with the recipient's name and order reference.** The call card showed the rider the payer and the amount to collect, never the fee.
+5. **The Vendor submits a corrected number; Ops applies it.** Ops calls on the corrected number — Ops may call, and need not; the recipient confirms and gives a landmark. **The refined-location note is captured** and reaches the stop, and the rider's calls now show *confirmed by Ops* — **the rider does not call again.**
+6. The order is `READY_FOR_DISPATCH`: cleared.
+7. Ops dispatches. Everything revalidates, confirmation included, and commits together: **the orders become `ASSIGNED`. One run-level notification reaches the rider.**
+8. The rider starts the run. **The rider — not Ops.** The orders are `OUT_FOR_DELIVERY`.
+9. The rider opens the first stop and sees the landmark note from step 5.
 
 **Exception paths, each of which must be demonstrated**
 
 | Path| What must be seen|
 |---|---|
-| Fully vendor-paid doorstep order, no call made| **Not run-eligible.** Regardless of payer|
-| Outcome recorded as `unreachable`| Order held. **Not an error, not terminal**|
+| Fully vendor-paid doorstep order on a draft, no call made| **Dispatch refused, `DISPATCH_NOT_CLEARED`.** Regardless of payer|
+| One stop of a draft of twenty never called, or whose call awaits an Ops decision, at dispatch| **The whole run is refused.** Ops resolves it, or takes that stop off with a note; the order is released, held at the hub until Ops resolves it, and the other nineteen dispatch|
+| One stop of a draft whose call got no answer, at dispatch| **Dispatches with the run**, unless Ops takes it off; the calls show it not reached. A callback after dispatch is refused as `PRE_DISPATCH` and taken at `NEXT_STOP`, where still no answer skips the stop with the parcel aboard (`SLICE-003`)|
+| A confirmed order's date, destination or recipient contact changes| **The confirmation resets** to awaiting a call, and dispatch is refused until the recipient has been called again. **No confirmation expires with time**|
+| The rider is swapped off a draft| **Its calls leave that rider's list** and appear on the new rider's|
+| A draft no longer wanted| **Cancelled with a note.** Its stops are skipped, not deleted, and its orders released|
+| A draft pickup manifest gains a request and loses a stop| The request added is judged as at creation and committed to the rider; the stop taken off is skipped as `STOP_REMOVED`, its request back in the pool and its rider commitment ended|
+| Outcome recorded as `unreachable`| Order not cleared, and held unless it is a `NO_ANSWER` on a stop Ops keeps. **Not an error, not terminal**|
 | Fourth, fifth call on a corrected number| **Accepted and recorded.** No force-extension, no approval, no ceiling|
 | No new avenue after Vendor help| **Ops escalates by judgement** with a reason — `escalateRecipientConfirmation`. `escalated_at` set, senior queue, **held, not lost**. No count did it, and **a rider holding the shared key is refused**|
 | Recipient asks to move the date or the address on the call| The rider records the request; **Ops decides** — a `CUSTOMER`-attributed commitment revision, the original destination preserved|
@@ -72,7 +79,7 @@ Specification scope is retained; implementation and verification remain to be pe
 | A recipient-pays order with a zero vendor portion| **Dispatches.** `NO_VENDOR_CHARGE` satisfies the commercial gate|
 | Address corrected within the same service area| Corrected, **no repricing workflow fires**|
 | Address corrected into a different service area| Controlled repricing; **both price versions preserved**|
-| Stop added after its confirmation lapsed| **Refused on re-check.** Earlier eligibility does not carry|
+| Stop added after its payment gate closed| **Refused on re-check.** Earlier eligibility does not carry|
 | Same order added to a second run| Refused. One parcel, one path|
 | **One order's credit gate closed at dispatch**| **The whole run rolls back.** Twenty stops untouched, run stays `DRAFT`, nothing silently dropped|
 | That rollback| `dispatch.run.rollback` emitted. **Ops can tell an attempted dispatch from an unattempted one**|
@@ -89,7 +96,7 @@ Check the predecessor capability, the feature criteria and the contract paths ex
 
 ## 8. Related
 
-- **Features:** [recipient-confirmation](../../features/dispatch/recipient-confirmation.md) · [delivery-run-build](../../features/dispatch/delivery-run-build.md) · [atomic-dispatch](../../features/dispatch/atomic-dispatch.md)
+- **Features:** [recipient-confirmation](../../features/dispatch/recipient-confirmation.md) · [delivery-run-build](../../features/dispatch/delivery-run-build.md) · [atomic-dispatch](../../features/dispatch/atomic-dispatch.md) · [pickup-manifest](../../features/pickup/pickup-manifest.md) (adding and taking off a stop of a draft)
 - **Depends on:** [SLICE-001](SLICE-001.md) for a priced order · [SLICE-000](SLICE-000.md) for authentication
 - **Gates:** [definition-of-ready.md](../../standards/definition-of-ready.md) · [definition-of-done.md](../../standards/definition-of-done.md)
 
@@ -105,6 +112,7 @@ Check the predecessor capability, the feature criteria and the contract paths ex
 | `feature`| `features/dispatch/recipient-confirmation.md`| implementation input|
 | `feature`| `features/dispatch/delivery-run-build.md`| implementation input|
 | `feature`| `features/dispatch/atomic-dispatch.md`| implementation input|
+| `feature`| `features/pickup/pickup-manifest.md`| implementation input — adding and taking off a stop of a draft manifest only|
 | `surface`| `surfaces/ops-portal.md`| interaction contract|
 | `surface`| `surfaces/rider-android.md`| interaction contract|
 | `surface`| `surfaces/recipient-channel.md`| interaction contract|
