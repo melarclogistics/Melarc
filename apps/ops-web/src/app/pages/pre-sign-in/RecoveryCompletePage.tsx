@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 
 import { FormPage } from '../../../components/FormPage';
 import { PageHeading } from '../../../components/PageHeading';
@@ -10,17 +10,20 @@ import { PasswordInput } from '../../../components/ui/password-input/PasswordInp
 import { useApiClient } from '../../../platform/api/api-client';
 import { answerOf, unexpectedResponse } from '../../../platform/api/api-response';
 import { passwordFault } from '../../../platform/auth/password-rule';
-import { useGrantToken } from '../../../platform/auth/use-grant-token';
+import { useGrantToken, type GrantToken } from '../../../platform/auth/use-grant-token';
 import {
   copyFor,
   problemOf,
   RECOVERY_LINK_CANNOT_BE_USED,
 } from '../../../platform/problem/problem-copy';
 import { RECOVERY_PATH, SIGN_IN_PATH } from '../../../platform/session/paths';
+import { CheckingLink, LinkNotChecked } from './LinkCheckStatus';
 import { NoReferrer } from './NoReferrer';
 import { FocusedRegion, FormNotice, noticeOf, refusesField, type Notice } from './notice';
+import { useLinkCheck } from './use-link-check';
 
 const OPERATION = 'completeCredentialRecovery';
+const CHECK_OPERATION = 'checkCredentialRecoveryLink';
 
 const RULE_HELP = '12 to 128 characters. Spaces are allowed. Nothing else is required.';
 const RULE_ERROR =
@@ -63,6 +66,12 @@ function RecoveryLinkProblem({ focus }: { readonly focus: boolean }) {
  *
  * - **Opening the page redeems nothing.** The token is read from the fragment once, removed from the address, and sent in the body of the one
  *   request the person makes (`useGrantToken`).
+ * - **The link is checked when the page opens** (`checkCredentialRecoveryLink`; the Product Owner's order of 6 December 2026): a read that
+ *   changes nothing, asked before any form is drawn. While it is asked the page says it is checking; for a link that cannot be used it shows the
+ *   one error and never the form; for a check that got no answer it says so and offers to ask again.
+ * - **Every link opened in the tab is a fresh attempt** (the review of 6 December 2026). A second link at this path keeps the page mounted, so the page is
+ *   keyed by the opening (`useGrantToken`): what the first link left (a refusal, the success screen, a field, a request on its way) is not the
+ *   second's, and a late answer of the first changes nothing for the second.
  * - **One error** for a malformed, expired, reused or superseded link (`RECOVERY_TOKEN_INVALID`), and for a link that carried none: it never
  *   says which and does not re-open the form.
  * - **The rule is stated before it is broken**, checked as the contract counts (`passwordFault`), and never echoed; the server decides.
@@ -70,11 +79,39 @@ function RecoveryLinkProblem({ focus }: { readonly focus: boolean }) {
  *   browser's included), the authenticator is unchanged, and the next step is to sign in.
  */
 export function RecoveryCompletePage() {
-  const client = useApiClient();
   const grant = useGrantToken();
+  return <RecoveryCompleteOpening key={grant.opening} grant={grant} />;
+}
+
+/** One opening of a link: everything the page keeps for it is in here, and a new opening begins it afresh. */
+function RecoveryCompleteOpening({ grant }: { readonly grant: GrantToken }) {
+  const client = useApiClient();
   const [outcome, setOutcome] = useState<Outcome>('open');
   const [passwordError, setPasswordError] = useState<string | undefined>(undefined);
   const [notice, setNotice] = useState<Notice | undefined>(undefined);
+
+  // The question asked when the page has its token: can the link be used now? The page that asks for a new password is drawn only for one that can.
+  const ask = useCallback(
+    async (token: string, signal: AbortSignal) => {
+      const answer = answerOf(
+        await client.POST('/auth/recovery/complete/check', { body: { token }, signal }),
+      );
+      if (answer.status !== 204) throw unexpectedResponse(answer.status);
+    },
+    [client],
+  );
+  const { clear: clearGrant } = grant;
+  const onUnusable = useCallback(() => {
+    clearGrant();
+    setOutcome('refused');
+  }, [clearGrant]);
+  const check = useLinkCheck({
+    token: grant.token,
+    ask,
+    operation: CHECK_OPERATION,
+    refusal: 'RECOVERY_TOKEN_INVALID',
+    onUnusable,
+  });
 
   const submission = useSubmission(async (form) => {
     const token = grant.token;
@@ -150,10 +187,13 @@ export function RecoveryCompletePage() {
     );
   }
 
-  return (
+  // The link has not been judged yet, or could not be: no form, and not the link's error either, until somebody has said which it is.
+  if (check?.phase === 'unconfirmed')
+    return <LinkNotChecked notice={check.notice} retry={check.retry} />;
+  if (check?.phase !== 'usable') return <CheckingLink />;
+
+  const form = (
     <>
-      <NoReferrer />
-      <title>Set a new password · Melarc Ops Portal</title>
       <PageHeading>Set a new password</PageHeading>
       <FormPage>
         <p>
@@ -172,6 +212,14 @@ export function RecoveryCompletePage() {
           </div>
         </form>
       </FormPage>
+    </>
+  );
+  return (
+    <>
+      <NoReferrer />
+      <title>Set a new password · Melarc Ops Portal</title>
+      {/* The button the person pressed to ask again is gone: focus goes to the page that took its place, as it does for an outcome. */}
+      {check.retried ? <FocusedRegion>{form}</FocusedRegion> : form}
     </>
   );
 }

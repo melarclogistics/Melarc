@@ -6,6 +6,9 @@ import {
   errorResponse,
   installFakeApi,
   json,
+  linkCanBeUsed,
+  requestsTo,
+  routesOf,
   type FakeApi,
   type Handler,
 } from '../../../test-support/fake-api';
@@ -17,12 +20,15 @@ import { renderApp } from '../../../test-support/render-app';
 
 /**
  * `/setup/credential` (`completeStaffCredentialSetup`; AC-SLICE-000-87, -88, -92, -33). An employee sets their own first password from the grant a
- * message carries in the fragment of its link. A grant is not a session: no shell, no navigation. Opening the page redeems nothing.
+ * message carries in the fragment of its link. A grant is not a session: no shell, no navigation. Opening the page redeems nothing, and checks the
+ * link (`checkStaffCredentialSetupLink`, AC-SLICE-000-140; the Product Owner's order of 6 December 2026) before any form is drawn.
  */
 
 const GRANT = 'kJ3x9Qm2-Zt7_VbN4wYc8LdR1pHs5GfXaUe6OiTjA0E';
 const PASSWORD = 'a long enough passphrase';
 const SETUP = 'POST /auth/staff/setup/credential';
+const CHECK = 'POST /auth/staff/setup/credential/check';
+const SETUP_PATH = '/auth/staff/setup/credential';
 const URI = 'otpauth://totp/Melarc:synthetic.officer?secret=ABCDEFGHIJKLMNOP234567&issuer=Melarc';
 const PRIVILEGED = {
   authentication_ready: false,
@@ -31,7 +37,8 @@ const PRIVILEGED = {
   mfa_setup_token: 'synthetic-continuation-grant',
 };
 const THE_ONE_ERROR =
-  'This link cannot be used. It may have expired, or it may already have been used.';
+  'This link cannot be used. Open the original email again. If it still doesn’t work, ask the administrator who arranged your setup for a new link.';
+const SECOND = 'Zz9yY8xX7wW6vV5uU4tT3sS2rR1qQ0pPoOnNmMlLkKj';
 
 let api: FakeApi;
 
@@ -41,8 +48,12 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-function open(entry = `/setup/credential#token=${GRANT}`, handler?: Handler) {
-  api = installFakeApi(handler === undefined ? {} : { [SETUP]: handler });
+/** The link is good unless a test says the check answers otherwise. */
+function open(entry = `/setup/credential#token=${GRANT}`, handler?: Handler, check?: Handler) {
+  api = installFakeApi({
+    [CHECK]: check ?? linkCanBeUsed,
+    ...(handler === undefined ? {} : { [SETUP]: handler }),
+  });
   return renderApp(entry);
 }
 
@@ -53,7 +64,9 @@ async function setPassword(view: View, password = PASSWORD) {
   await view.user.click(screen.getByRole('button', { name: 'Set password' }));
 }
 
-const bodyOf = async (): Promise<unknown> => api.requests[0]?.clone().json();
+/** The requests that set a password (the act), leaving out the check the page makes when it opens. */
+const acts = (): Request[] => requestsTo(api, SETUP_PATH);
+const bodyOf = async (): Promise<unknown> => acts()[0]?.clone().json();
 
 describe('the credential setup screen', () => {
   it('is a page of its own: a title, one level-one heading, a labelled new password stating the rule, one button', async () => {
@@ -96,16 +109,18 @@ describe('the credential setup screen', () => {
 
     expect(screen.queryByRole('navigation')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Sign out' })).toBeNull();
-    expect(api.requests).toHaveLength(0);
+    // The one request is the check of the link: no session is read, and none is asked for.
+    expect(routesOf(api.requests)).toEqual([CHECK]);
   });
 
   describe('the link (GBT-W16)', () => {
     // Break caught: a page that redeems the grant by being opened, which a mail scanner or a preview would do for the person.
-    it('redeems nothing by being opened: no request is sent until the person acts', async () => {
+    it('redeems nothing by being opened: the one request is the check, which changes nothing, and the act waits for the person', async () => {
       open();
       await screen.findByRole('heading', { name: 'Set your password' });
 
-      expect(api.requests).toHaveLength(0);
+      expect(routesOf(api.requests)).toEqual([CHECK]);
+      expect(acts()).toHaveLength(0);
     });
 
     // Break caught: the grant left in the address after it was read.
@@ -125,12 +140,24 @@ describe('the credential setup screen', () => {
       await setPassword(view);
 
       await screen.findByText('Your password is set');
-      expect(api.requests).toHaveLength(1);
-      const request = api.requests[0];
+      expect(acts()).toHaveLength(1);
+      const request = acts()[0];
       expect(request?.method).toBe('POST');
       expect(request?.url).not.toContain(GRANT);
       expect([...(request?.headers.values() ?? [])].join('\n')).not.toContain(GRANT);
       expect(await bodyOf()).toEqual({ setup_token: GRANT, password: PASSWORD });
+    });
+
+    // Break caught: the grant carried to the check in its address or a header (a log of addresses, or of headers, would then hold a live grant).
+    it('sends the grant in the body of the check, and not in its address or headers', async () => {
+      open();
+      await screen.findByRole('heading', { name: 'Set your password' });
+
+      const [check] = requestsTo(api, `${SETUP_PATH}/check`);
+      expect(check?.method).toBe('POST');
+      expect(check?.url).not.toContain(GRANT);
+      expect([...(check?.headers.values() ?? [])].join('\n')).not.toContain(GRANT);
+      expect(await check?.clone().json()).toEqual({ setup_token: GRANT });
     });
 
     // Break caught: a reload keeping the grant because it was kept for convenience.
@@ -206,6 +233,153 @@ describe('the credential setup screen', () => {
     });
   });
 
+  describe('the check of the link when the page opens (AC-SLICE-000-140)', () => {
+    // Break caught: the page that sets a password drawn before anybody has said the link can be used (the form that fails only when it is sent).
+    it('says it is checking, and draws no form, until the API has answered', async () => {
+      let release: (response: Response) => void = () => undefined;
+      const gate = new Promise<Response>((resolve) => {
+        release = resolve;
+      });
+      open(undefined, undefined, () => gate);
+
+      expect(
+        await screen.findByRole('heading', { level: 1, name: 'Checking your link' }),
+      ).toBeVisible();
+      expect(screen.getByText('Checking your link…')).toBeVisible();
+      expect(document.title).toBe('Checking your link · Melarc Ops Portal');
+      expect(screen.queryByRole('heading', { name: 'Set your password' })).toBeNull();
+      expect(screen.queryByLabelText('New password (required)')).toBeNull();
+      expect(routesOf(api.requests)).toEqual([CHECK]);
+
+      await act(async () => {
+        release(new Response(null, { status: 204 }));
+        await gate;
+      });
+      expect(await screen.findByRole('heading', { name: 'Set your password' })).toBeVisible();
+      expect(screen.queryByText('Checking your link')).toBeNull();
+    });
+
+    // Break caught (the owner's order of 6 December 2026): a link that is expired, used or replaced still drawing the page that asks for a
+    // password, and failing only when the password is sent.
+    it('shows the one error for a link the check says cannot be used, and never draws the form', async () => {
+      // What was ever added to the page, from before the first render: the records of the changes keep a removed form, where the page
+      // afterwards shows only where it ended, and the application is drawn (and its first questions asked) inside `open`.
+      const seen: string[] = [];
+      const observer = new MutationObserver((records) => {
+        for (const record of records) {
+          for (const node of record.addedNodes) seen.push(node.textContent ?? '');
+        }
+      });
+      observer.observe(document.body, { childList: true, subtree: true });
+      open(undefined, undefined, () => errorResponse(422, 'SETUP_GRANT_INVALID'));
+
+      const heading = await screen.findByRole('heading', {
+        level: 1,
+        name: 'This link cannot be used',
+      });
+      observer.disconnect();
+
+      expect(screen.getByText(THE_ONE_ERROR)).toBeVisible();
+      expect(document.title).toBe('Link cannot be used · Melarc Ops Portal');
+      expect(
+        seen.some((text) => text.includes('Set your password') || text.includes('New password')),
+      ).toBe(false);
+      expect(screen.queryByLabelText('New password (required)')).toBeNull();
+      expect(screen.getByRole('link', { name: 'Go to sign-in' })).toHaveAttribute(
+        'href',
+        '/sign-in',
+      );
+      await waitFor(() => {
+        expect(heading.closest('div[tabindex="-1"]')).toHaveFocus();
+      });
+      expect(document.body.textContent).not.toMatch(/consumed|superseded|unknown|Diagnostic text/i);
+    });
+
+    // Break caught: a refused link kept in memory and asked about again and again, or an act sent for a link that is known to be dead.
+    it('forgets the link the check refused, and sends nothing more', async () => {
+      open(undefined, undefined, () => errorResponse(422, 'SETUP_GRANT_INVALID'));
+      await screen.findByRole('heading', { name: 'This link cannot be used' });
+
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 30));
+      });
+
+      expect(routesOf(api.requests)).toEqual([CHECK]);
+      expect(window.location.href).not.toContain(GRANT);
+    });
+
+    // Break caught: a check that did not come to an answer taken for a verdict, one way or the other: the person sent away from a good link
+    // because the network blinked, or shown a form for a link nobody judged.
+    it('says it could not check the link, does not call it bad, keeps it, and asks again when the person says so', async () => {
+      let asks = 0;
+      const view = open(undefined, undefined, (request) => {
+        asks += 1;
+        if (asks === 1) throw new TypeError('Failed to fetch');
+        return linkCanBeUsed(request);
+      });
+
+      expect(
+        await screen.findByRole('heading', { level: 1, name: 'We couldn’t check your link' }),
+      ).toBeVisible();
+      expect(await screen.findByRole('alert')).toHaveTextContent('We couldn’t check your link.');
+      expect(screen.queryByLabelText('New password (required)')).toBeNull();
+      expect(screen.queryByText('This link cannot be used')).toBeNull();
+
+      await view.user.click(screen.getByRole('button', { name: 'Try again' }));
+
+      const heading = await screen.findByRole('heading', { name: 'Set your password' });
+      expect(heading).toBeVisible();
+      // The button the person pressed is gone: focus goes to the page that took its place (the review of 6 December 2026), and a keyboard user's next Tab
+      // reaches the first field.
+      await waitFor(() => {
+        expect(heading.closest('div[tabindex="-1"]')).toHaveFocus();
+      });
+      await view.user.tab();
+      expect(screen.getByLabelText('New password (required)')).toHaveFocus();
+      const checks = requestsTo(api, `${SETUP_PATH}/check`);
+      expect(checks).toHaveLength(2);
+      for (const check of checks)
+        expect(await check.clone().json()).toEqual({ setup_token: GRANT });
+      expect(acts()).toHaveLength(0);
+    });
+
+    it('says only to wait when the check was too fast, and offers to ask again', async () => {
+      open(undefined, undefined, () => errorResponse(429, 'RATE_LIMITED'));
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'Too many attempts. Wait a minute, then try again.',
+      );
+      expect(screen.getByRole('button', { name: 'Try again' })).toBeVisible();
+      expect(screen.queryByLabelText('New password (required)')).toBeNull();
+    });
+
+    // Break caught: a check asked again whenever the page is drawn again (a keystroke, a notice): a request for every render.
+    it('asks once for the link however the page is drawn afterwards', async () => {
+      const view = open();
+      await screen.findByRole('heading', { name: 'Set your password' });
+
+      await view.user.type(screen.getByLabelText('New password (required)'), 'abc');
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 30));
+      });
+
+      expect(requestsTo(api, `${SETUP_PATH}/check`)).toHaveLength(1);
+    });
+
+    // Break caught: a link that was good when the page opened and was used elsewhere before the password was sent: the act still judges it, and
+    // says the one error as before.
+    it('still shows the one error when the act refuses a link the check had allowed', async () => {
+      const view = open(undefined, () => errorResponse(422, 'SETUP_GRANT_INVALID'));
+
+      await setPassword(view);
+
+      expect(
+        await screen.findByRole('heading', { level: 1, name: 'This link cannot be used' }),
+      ).toBeVisible();
+      expect(routesOf(api.requests)).toEqual([CHECK, SETUP]);
+    });
+  });
+
   describe('what the page checks before it asks (AC-SLICE-000-87)', () => {
     // Break caught: a password outside 12 to 128 sent to the server, or an error that echoes it.
     it.each([
@@ -223,7 +397,7 @@ describe('the credential setup screen', () => {
       );
       expect(field).toHaveAttribute('aria-invalid', 'true');
       expect(field).toHaveFocus();
-      expect(api.requests).toHaveLength(0);
+      expect(acts()).toHaveLength(0);
       expect(document.body.textContent).not.toContain(password);
     });
 
@@ -399,7 +573,7 @@ describe('the credential setup screen', () => {
       await view.user.click(screen.getByRole('button', { name: 'Set password' }));
       expect(await screen.findByText('Your password is set')).toBeVisible();
       expect(attempts).toBe(2);
-      expect(await api.requests[1]?.clone().json()).toEqual({
+      expect(await acts()[1]?.clone().json()).toEqual({
         setup_token: GRANT,
         password: PASSWORD,
       });
@@ -444,7 +618,7 @@ describe('the credential setup screen', () => {
       await view.user.type(screen.getByLabelText('New password (required)'), PASSWORD);
       await view.user.click(screen.getByRole('button', { name: 'Set password' }));
       expect(await screen.findByText('Your password is set')).toBeVisible();
-      expect(await api.requests[1]?.clone().json()).toEqual({
+      expect(await acts()[1]?.clone().json()).toEqual({
         setup_token: GRANT,
         password: PASSWORD,
       });
@@ -464,7 +638,7 @@ describe('the credential setup screen', () => {
       await view.user.click(button);
       await view.user.keyboard('{Enter}');
 
-      expect(api.requests).toHaveLength(1);
+      expect(acts()).toHaveLength(1);
       await act(async () => {
         release(json(200, { authentication_ready: true }));
         await gate;
@@ -513,6 +687,177 @@ describe('the credential setup screen', () => {
     expect(everywhere).not.toContain(PASSWORD);
     expect(everywhere).not.toContain(GRANT);
     vi.restoreAllMocks();
+  });
+});
+
+/**
+ * A second link opened in a tab that already has one (the review of 6 December 2026): the tab keeps the page, because the path is the same and only the
+ * fragment differs, so each link is a fresh attempt. What the page kept for the first (the token, a refusal, a success screen, an error beside the field,
+ * a request on its way) is not the second's.
+ */
+describe('a second link opened in the tab of a first', () => {
+  /** A check that answers by the link it is asked about. */
+  const answeringBy =
+    (good: readonly string[]): Handler =>
+    async (request) => {
+      const { setup_token: token } = (await request.clone().json()) as { setup_token: string };
+      return good.includes(token)
+        ? new Response(null, { status: 204 })
+        : errorResponse(422, 'SETUP_GRANT_INVALID');
+    };
+
+  const openSecond = (view: View, fragment = `#token=${SECOND}`) =>
+    act(async () => {
+      await view.router.navigate(`/setup/credential${fragment}`);
+    });
+
+  // Break caught (the review's finding 1): a link that cannot be read leaving the page with the first link's token, so that the form of the first link
+  // is drawn again for what looks like the second, and sends the first person's grant.
+  it.each([
+    ['an empty token', '#token='],
+    ['two tokens', '#token=a&token=b'],
+    ['a token with a control character', '#token=%00'],
+  ])(
+    'shows the one error, and no form, for %s opened over a good link',
+    async (_name, fragment) => {
+      const view = open();
+      await screen.findByRole('heading', { name: 'Set your password' });
+
+      await openSecond(view, fragment);
+
+      expect(
+        await screen.findByRole('heading', { level: 1, name: 'This link cannot be used' }),
+      ).toBeVisible();
+      expect(screen.queryByLabelText('New password (required)')).toBeNull();
+      expect(acts()).toHaveLength(0);
+    },
+  );
+
+  // Break caught (finding 3): a refusal kept for the next link, so that a replacement the API would accept still shows "This link cannot be used".
+  it('asks about the second link and draws its form, after the first was refused', async () => {
+    const view = open(undefined, undefined, answeringBy([SECOND]));
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'This link cannot be used' }),
+    ).toBeVisible();
+
+    await openSecond(view);
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Set your password' }),
+    ).toBeVisible();
+    const checks = requestsTo(api, `${SETUP_PATH}/check`);
+    expect(await Promise.all(checks.map((check) => check.clone().json()))).toEqual([
+      { setup_token: GRANT },
+      { setup_token: SECOND },
+    ]);
+    expect(screen.queryByText(THE_ONE_ERROR)).toBeNull();
+  });
+
+  // Break caught (finding 3): the success screen of the first link shown for the second.
+  it('draws the form again for the second link, after the first one’s success screen, and sends the second link’s grant', async () => {
+    const view = open(undefined, () => json(200, { authentication_ready: true }));
+    await setPassword(view);
+    await screen.findByRole('heading', { name: 'Your password is set' });
+
+    await openSecond(view);
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Set your password' }),
+    ).toBeVisible();
+    expect(screen.queryByRole('heading', { name: 'Your password is set' })).toBeNull();
+    expect(screen.getByLabelText('New password (required)')).toHaveValue('');
+    await setPassword(view);
+    await screen.findByRole('heading', { name: 'Your password is set' });
+    expect(await acts()[1]?.clone().json()).toEqual({ setup_token: SECOND, password: PASSWORD });
+  });
+
+  // Break caught (finding 3): an error beside the field, from the first link's attempt, kept for the second.
+  it('does not carry the first link’s refusal of a password to the second', async () => {
+    const view = open();
+    await setPassword(view, 'short');
+    expect(screen.getByLabelText('New password (required)')).toHaveAttribute(
+      'aria-invalid',
+      'true',
+    );
+
+    await openSecond(view);
+
+    await screen.findByRole('heading', { name: 'Set your password' });
+    expect(screen.getByLabelText('New password (required)')).not.toHaveAttribute(
+      'aria-invalid',
+      'true',
+    );
+    expect(screen.getByLabelText('New password (required)')).toHaveValue('');
+  });
+
+  // Break caught (finding 3): the late answer of the first link's submission letting go of the second link, showing the first link's success, or
+  // taking the person to an authenticator that was set up for the first link's account.
+  it('is not touched by the late answer of the first link’s request: its token, its form and its place stay', async () => {
+    let release: (response: Response) => void = () => undefined;
+    const gate = new Promise<Response>((resolve) => {
+      release = resolve;
+    });
+    let calls = 0;
+    const view = open(undefined, () => {
+      calls += 1;
+      return calls === 1 ? gate : json(200, { authentication_ready: true });
+    });
+    await setPassword(view);
+    await waitFor(() => {
+      expect(acts()).toHaveLength(1);
+    });
+    await openSecond(view);
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Set your password' }),
+    ).toBeVisible();
+
+    await act(async () => {
+      release(json(200, PRIVILEGED));
+      await gate;
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+
+    expect(view.router.state.location.pathname).toBe('/setup/credential');
+    expect(screen.queryByRole('region', { name: 'Authenticator set-up' })).toBeNull();
+    expect(screen.getByRole('heading', { level: 1, name: 'Set your password' })).toBeVisible();
+    // The second link is still held, and is the one that is sent.
+    await setPassword(view);
+    expect(await screen.findByRole('heading', { name: 'Your password is set' })).toBeVisible();
+    expect(await acts()[1]?.clone().json()).toEqual({ setup_token: SECOND, password: PASSWORD });
+  });
+
+  it('is not touched by the late success of the first link’s request either', async () => {
+    let release: (response: Response) => void = () => undefined;
+    const gate = new Promise<Response>((resolve) => {
+      release = resolve;
+    });
+    let calls = 0;
+    const view = open(undefined, () => {
+      calls += 1;
+      return calls === 1 ? gate : json(200, { authentication_ready: true });
+    });
+    await setPassword(view);
+    await waitFor(() => {
+      expect(acts()).toHaveLength(1);
+    });
+    await openSecond(view);
+    await screen.findByRole('heading', { level: 1, name: 'Set your password' });
+
+    await act(async () => {
+      release(json(200, { authentication_ready: true }));
+      await gate;
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+
+    expect(screen.getByRole('heading', { level: 1, name: 'Set your password' })).toBeVisible();
+    expect(screen.queryByRole('heading', { name: 'Your password is set' })).toBeNull();
+    await setPassword(view);
+    await screen.findByRole('heading', { name: 'Your password is set' });
+    expect(await acts()[1]?.clone().json()).toEqual({ setup_token: SECOND, password: PASSWORD });
   });
 });
 

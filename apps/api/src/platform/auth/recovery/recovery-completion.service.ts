@@ -1,6 +1,7 @@
 import { ApiException } from '../../http/api-exception.js';
 import { ErrorCode } from '../../http/error-codes.js';
 import { runAdmitted } from '../../limiter/run-admitted.js';
+import type { SecurityContext } from '../../database/transaction-context.js';
 import { normaliseNewCredential } from '../credentials/credential-rule.js';
 import type { AuditWriter } from '../ports/audit-writer.port.js';
 import type { HashAdmission } from '../ports/hash-admission.port.js';
@@ -83,6 +84,22 @@ export class RecoveryCompletionService {
     this.#options = options;
   }
 
+  /**
+   * `checkCredentialRecoveryLink` (`AC-SLICE-000-142`): whether the link a page was opened with can complete a recovery **now**, asked when
+   * the page opens so that no form is drawn for a link that cannot be used. It is the completion's own cheap look and nothing more
+   * (`#look`): a live request of the surface's principal type, for an identity that is eligible. **It reads and changes nothing**: no
+   * request is consumed, no row is written, no event is recorded, and no password is hashed (the token is digested to find the request, as the
+   * completion does). Every refusal is the completion's one
+   * `RECOVERY_TOKEN_INVALID`.
+   */
+  async check(request: {
+    readonly token: string;
+    /** The type whose surface the request came from: the Ops origin's is `STAFF`, the Vendor origin's `VENDOR`. */
+    readonly surfaceOf: RecoveryPrincipalType;
+  }): Promise<void> {
+    if ((await this.#look(authenticationContext(), request)) === null) throw invalidRecoveryLink();
+  }
+
   async complete(request: {
     readonly token: string;
     readonly newCredential: string;
@@ -91,14 +108,10 @@ export class RecoveryCompletionService {
   }): Promise<RecoveryCompleted> {
     const checked = normaliseNewCredential(request.newCredential);
     if (!checked.ok) throw secretRefusal(checked, '/new_credential');
-    const { unitOfWork, store, directory, hasher, hashAdmission } = this.#options;
+    const { unitOfWork, hasher, hashAdmission } = this.#options;
     const context = authenticationContext();
 
-    const found = await unitOfWork.run(context, async (transaction) => {
-      const live = await store.findLiveByToken(transaction, request.token);
-      if (live?.principalType !== request.surfaceOf) return null;
-      return (await directory.recoveryEligible(transaction, refOf(live))) ? live : null;
-    });
+    const found = await this.#look(context, request);
     if (found === null) throw invalidRecoveryLink();
 
     const hashed = await runAdmitted(hashAdmission, () =>
@@ -118,6 +131,24 @@ export class RecoveryCompletionService {
       if (error instanceof RecoveryRequestExpiredError) throw invalidRecoveryLink();
       throw error;
     }
+  }
+
+  /**
+   * The cheap look of the completion and of its check, one function so that they judge a link alike: the request is there, `PENDING` and
+   * unexpired on the database's clock, is of the type the surface the request came from serves, and its principal is eligible now. It
+   * decides nothing for good (the completion reads everything again under the identity's lock); what it spares is a hash for a link that
+   * was never going to work.
+   */
+  async #look(
+    context: SecurityContext,
+    request: { readonly token: string; readonly surfaceOf: RecoveryPrincipalType },
+  ): Promise<StoredRecovery | null> {
+    const { unitOfWork, store, directory } = this.#options;
+    return unitOfWork.run(context, async (transaction) => {
+      const live = await store.findLiveByToken(transaction, request.token);
+      if (live?.principalType !== request.surfaceOf) return null;
+      return (await directory.recoveryEligible(transaction, refOf(live))) ? live : null;
+    });
   }
 
   async #complete(

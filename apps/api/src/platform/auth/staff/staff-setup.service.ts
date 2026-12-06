@@ -35,6 +35,13 @@ const ENROLMENT_PURPOSES: readonly SetupGrantPurpose[] = ['MFA_ENROLMENT'];
 const REENROLMENT_PURPOSES: readonly SetupGrantPurpose[] = ['MFA_REENROLMENT'];
 
 /**
+ * Whether an identity is still to set its first password: the one rule of `completeStaffCredentialSetup` and of `checkStaffCredentialSetupLink`,
+ * so that the page that opens for a link and the act that follows it judge a person alike.
+ */
+const awaitsFirstPassword = (identity: PrincipalSummary): boolean =>
+  identity.credentialGeneration === 0;
+
+/**
  * The refusals the three operations share. Each is one fixed text: which way a grant was unusable (unknown, malformed, spent,
  * superseded, expired, another purpose's, for another principal, or for an identity that cannot take it) is not for a caller to learn
  * (state-machines.md §19), and what a proof got wrong is not either.
@@ -107,6 +114,8 @@ export interface MfaReenrolmentOutcome {
  * - **The audit events are the act's own and are written in its transaction**, naming the person whose credential it is as the actor
  *   (this is a pre-session act of a `SYSTEM` transaction, which may name whom it authenticated). No event holds a password, a
  *   token, a seed, a code or the provisioning URI.
+ * - **A link is checked when its page opens** (`checkCredentialSetupLink`, `checkMfaReenrolmentLink`; the Product Owner's order of 6 December
+ *   2026): the act's own look, alone, so that a link that cannot be used is met with a page that says so. A check reads and changes nothing.
  */
 export class StaffSetupService {
   readonly #options: StaffSetupOptions;
@@ -127,12 +136,7 @@ export class StaffSetupService {
     if (!checked.ok) throw passwordRefusal(checked);
     if (hash === null) throw invalidGrant();
 
-    await this.#precheck(
-      context,
-      hash,
-      CREDENTIAL_PURPOSES,
-      (identity) => identity.credentialGeneration === 0,
-    );
+    await this.#precheck(context, hash, CREDENTIAL_PURPOSES, awaitsFirstPassword);
 
     const hashed = await runAdmitted(this.#options.hashAdmission, () =>
       this.#options.hasher.hash('STAFF_PASSWORD', checked.credential),
@@ -338,6 +342,27 @@ export class StaffSetupService {
       const token = await this.#issueContinuation(transaction, ref, consumed);
       return { otpauthUri: await this.#uri(transaction, ref, seed), mfaSetupToken: token };
     });
+  }
+
+  /**
+   * `checkStaffCredentialSetupLink` (`AC-SLICE-000-140`): whether the link a page was opened with can set a first password **now**, asked when
+   * the page opens so that no form is drawn for a link that cannot be used. It is the act's own cheap look and nothing more (`#precheck`, with
+   * the purposes and the rule of `completeCredentialSetup`): a live grant of the ordinary purpose or the bootstrap secret, for an `ACTIVE`
+   * identity with no password yet. **It reads and changes nothing**: no grant is consumed, no row is written, no event is recorded, and no
+   * password is hashed (the token is digested to find the grant, as the act does). Every refusal is the act's one `SETUP_GRANT_INVALID`. What it says is true at the moment it is asked; the act reads everything
+   * again under the lock, and a link spent in between is refused there.
+   */
+  async checkCredentialSetupLink(request: { readonly setupToken: string }): Promise<void> {
+    const hash = this.#options.tokens.hash(request.setupToken);
+    if (hash === null) throw invalidGrant();
+    await this.#precheck(authenticationContext(), hash, CREDENTIAL_PURPOSES, awaitsFirstPassword);
+  }
+
+  /** `checkMfaReenrolmentLink` (`AC-SLICE-000-141`): the same look for the link of a re-enrolment, as `beginMfaReenrolment` takes it. */
+  async checkMfaReenrolmentLink(request: { readonly setupToken: string }): Promise<void> {
+    const hash = this.#options.tokens.hash(request.setupToken);
+    if (hash === null) throw invalidGrant();
+    await this.#precheck(authenticationContext(), hash, REENROLMENT_PURPOSES, () => true);
   }
 
   /**

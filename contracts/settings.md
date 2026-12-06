@@ -249,6 +249,8 @@ The specification distinguishes four conditions that a single "value" column wou
 | `completeRiderDeviceEnrolment`| The `RIDER_DEVICE_ENROLMENT` or `RIDER_DEVICE_REREGISTRATION` grant presented|
 | `requestAdditionalDeviceGrant`| The authenticated vendor account, because it presents no grant, being the act that creates one|
 
+**The three checks of a link** (`checkStaffCredentialSetupLink`, `checkMfaReenrolmentLink` and `checkCredentialRecoveryLink`; Product decision, 6 December 2026) are counted **under the key of the operation each stands before**, in the same bucket: the purpose-qualified digest of the grant or token presented. A check and its act therefore share one budget for one link. They add no operation to the table above, no bucket and no setting.
+
 **A caller chooses the grant or token it presents, so every made-up value is a fresh key.** A **per-address ceiling at the edge** bounds the cost of attacker-chosen keys. It is a deployment control and not a bucket, a key or a setting ([DEPLOYMENT_AND_ENVIRONMENTS.md](../architecture/DEPLOYMENT_AND_ENVIRONMENTS.md) §12.2), and its value is a measurement deliverable that has not been supplied (§9). **The rider challenge and sign-in bucket is keyed on the submitted phone number** (decided 6 October 2026), whether or not it matches a rider. **The transport ceilings and the hash admission are not settings either** (Product decision, 8 October 2026): body size, header and request deadlines, admission concurrency and hash slots are engineering configuration measured on a recorded machine ([DEPLOYMENT_AND_ENVIRONMENTS.md](../architecture/DEPLOYMENT_AND_ENVIRONMENTS.md) §12.5), and the six buckets and their figures above are untouched by them.
 
 ### 7.8 Platform — business text messages

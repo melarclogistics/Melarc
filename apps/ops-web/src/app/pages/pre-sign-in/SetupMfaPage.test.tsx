@@ -7,6 +7,9 @@ import {
   errorResponse,
   installFakeApi,
   json,
+  linkCanBeUsed,
+  requestsTo,
+  routesOf,
   type FakeApi,
   type Handler,
 } from '../../../test-support/fake-api';
@@ -21,7 +24,8 @@ import { renderApp } from '../../../test-support/render-app';
 /**
  * `/setup/mfa` (`completeMfaEnrolment`, `beginMfaReenrolment`; AC-SLICE-000-92, -94, -126). A privileged employee enrols an authenticator and
  * proves a code. The QR code and the key to type by hand are shown together, once, and are transient credentials (OB-23): in memory only, never
- * a link, never a copy button, and gone when the screen is left, finished, hidden or timed out.
+ * a link, never a copy button, and gone when the screen is left, finished, hidden or timed out. A re-enrolment link is checked when the page opens
+ * (`checkMfaReenrolmentLink`, AC-SLICE-000-141; the Product Owner's order of 6 December 2026) before the button that begins is drawn.
  */
 
 const GRANT = 'kJ3x9Qm2-Zt7_VbN4wYc8LdR1pHs5GfXaUe6OiTjA0E';
@@ -33,6 +37,9 @@ const SETUP = 'POST /auth/staff/setup/credential';
 /** The heading of a person who comes back after the code has gone (run 7, Stage 2.4). */
 const NOT_SET_UP = 'Your authenticator is not set up yet';
 const BEGIN = 'POST /auth/staff/setup/mfa/begin';
+const BEGIN_CHECK = 'POST /auth/staff/setup/mfa/begin/check';
+const BEGIN_PATH = '/auth/staff/setup/mfa/begin';
+const CREDENTIAL_CHECK = 'POST /auth/staff/setup/credential/check';
 const ENROL = 'POST /auth/staff/setup/mfa';
 const PRIVILEGED = {
   authentication_ready: false,
@@ -43,7 +50,8 @@ const PRIVILEGED = {
 const BEGUN = { mfa_provisioning: { otpauth_uri: URI }, mfa_setup_token: CONTINUATION };
 const CODE = '123456';
 const THE_ONE_ERROR =
-  'This link cannot be used. It may have expired, or it may already have been used.';
+  'This link cannot be used. Open the original email again. If it still doesn’t work, ask the administrator who arranged your setup for a new link.';
+const SECOND = 'Zz9yY8xX7wW6vV5uU4tT3sS2rR1qQ0pPoOnNmMlLkKj';
 
 let api: FakeApi;
 
@@ -60,7 +68,11 @@ async function viaCredential(
   handlers: Record<string, Handler> = {},
   routes: RouteObject[] = [],
 ): Promise<View> {
-  api = installFakeApi({ [SETUP]: () => json(200, PRIVILEGED), ...handlers });
+  api = installFakeApi({
+    [CREDENTIAL_CHECK]: linkCanBeUsed,
+    [SETUP]: () => json(200, PRIVILEGED),
+    ...handlers,
+  });
   const view = renderApp(`/setup/credential#token=${GRANT}`, routes);
   await view.user.type(await screen.findByLabelText('New password (required)'), PASSWORD);
   await view.user.click(screen.getByRole('button', { name: 'Set password' }));
@@ -68,11 +80,14 @@ async function viaCredential(
   return view;
 }
 
-/** The way in after a reset: a link that carries a re-enrolment grant. Nothing has been sent when this returns. */
+/** The way in after a reset: a link that carries a re-enrolment grant, which is good unless a test says the check answers otherwise. */
 function viaLink(handlers: Record<string, Handler> = {}): View {
-  api = installFakeApi(handlers);
+  api = installFakeApi({ [BEGIN_CHECK]: linkCanBeUsed, ...handlers });
   return renderApp(`/setup/mfa#token=${GRANT}`);
 }
+
+/** The requests that begin a re-enrolment (the act), leaving out the check the page makes when it opens. */
+const begins = (): Request[] => requestsTo(api, BEGIN_PATH);
 
 async function finish(view: View, code = CODE) {
   await view.user.type(screen.getByLabelText('Authenticator code (required)'), code);
@@ -170,7 +185,8 @@ describe('the authenticator screen, reached from a re-enrolment link', () => {
     ).toBeVisible();
     expect(screen.getByRole('button', { name: 'Begin set-up' })).toBeVisible();
     expect(screen.queryByRole('img', { name: 'QR code for your authenticator app' })).toBeNull();
-    expect(api.requests).toHaveLength(0);
+    // The one request is the check of the link, which changes nothing and provisions nothing; beginning waits for the person.
+    expect(routesOf(api.requests)).toEqual([BEGIN_CHECK]);
     expect(router.state.location.hash).toBe('');
     expect(router.state.historyAction).toBe('REPLACE');
   });
@@ -184,9 +200,9 @@ describe('the authenticator screen, reached from a re-enrolment link', () => {
     expect(
       within(region).getByRole('img', { name: 'QR code for your authenticator app' }),
     ).toBeVisible();
-    expect(api.requests).toHaveLength(1);
-    expect(api.requests[0]?.url).not.toContain(GRANT);
-    expect(await api.requests[0]?.clone().json()).toEqual({ setup_token: GRANT });
+    expect(begins()).toHaveLength(1);
+    expect(begins()[0]?.url).not.toContain(GRANT);
+    expect(await begins()[0]?.clone().json()).toEqual({ setup_token: GRANT });
     expect(screen.queryByRole('button', { name: 'Begin set-up' })).toBeNull();
   });
 
@@ -212,7 +228,7 @@ describe('the authenticator screen, reached from a re-enrolment link', () => {
     await view.user.click(button);
     expect(button).toHaveAttribute('aria-busy', 'true');
 
-    expect(api.requests).toHaveLength(1);
+    expect(begins()).toHaveLength(1);
     await act(async () => {
       release(json(200, BEGUN));
       await gate;
@@ -295,7 +311,7 @@ describe('the authenticator screen, reached from a re-enrolment link', () => {
       const view = viaLink({ [BEGIN]: () => gate });
       await view.user.click(await screen.findByRole('button', { name: 'Begin set-up' }));
       await waitFor(() => {
-        expect(api.requests).toHaveLength(1);
+        expect(begins()).toHaveLength(1);
       });
       return {
         view,
@@ -347,6 +363,311 @@ describe('the authenticator screen, reached from a re-enrolment link', () => {
 
       expect(await screen.findByRole('region', { name: 'Authenticator set-up' })).toBeVisible();
     });
+  });
+});
+
+describe('the check of a re-enrolment link when the page opens (AC-SLICE-000-141)', () => {
+  // Break caught: the page that begins a re-enrolment drawn before anybody has said the link can be used.
+  it('says it is checking, and offers no button, until the API has answered', async () => {
+    let release: (response: Response) => void = () => undefined;
+    const gate = new Promise<Response>((resolve) => {
+      release = resolve;
+    });
+    viaLink({ [BEGIN_CHECK]: () => gate });
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Checking your link' }),
+    ).toBeVisible();
+    expect(screen.getByText('Checking your link…')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Begin set-up' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Set up your authenticator' })).toBeNull();
+    expect(routesOf(api.requests)).toEqual([BEGIN_CHECK]);
+
+    await act(async () => {
+      release(new Response(null, { status: 204 }));
+      await gate;
+    });
+    expect(await screen.findByRole('button', { name: 'Begin set-up' })).toBeVisible();
+  });
+
+  // Break caught (the owner's order of 6 December 2026): a re-enrolment link that is expired, used or replaced still drawing the page that
+  // offers to begin, and failing only when the button is pressed.
+  it('shows the one error for a link the check says cannot be used, and never draws the button', async () => {
+    const seen: string[] = [];
+    const observer = new MutationObserver((records) => {
+      for (const record of records) {
+        for (const node of record.addedNodes) seen.push(node.textContent ?? '');
+      }
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    viaLink({ [BEGIN_CHECK]: () => errorResponse(422, 'SETUP_GRANT_INVALID') });
+
+    const heading = await screen.findByRole('heading', {
+      level: 1,
+      name: 'This link cannot be used',
+    });
+    observer.disconnect();
+
+    expect(screen.getByText(THE_ONE_ERROR)).toBeVisible();
+    expect(
+      seen.some(
+        (text) => text.includes('Begin set-up') || text.includes('Set up your authenticator'),
+      ),
+    ).toBe(false);
+    expect(screen.queryByRole('button', { name: 'Begin set-up' })).toBeNull();
+    await waitFor(() => {
+      expect(heading.closest('div[tabindex="-1"]')).toHaveFocus();
+    });
+    expect(routesOf(api.requests)).toEqual([BEGIN_CHECK]);
+    expect(window.location.href).not.toContain(GRANT);
+  });
+
+  // Break caught (GBT-W16): the grant carried to the check in its address or a header.
+  it('sends the grant in the body of the check, and not in its address or headers', async () => {
+    viaLink();
+    await screen.findByRole('button', { name: 'Begin set-up' });
+
+    const [check] = requestsTo(api, `${BEGIN_PATH}/check`);
+    expect(check?.url).not.toContain(GRANT);
+    expect([...(check?.headers.values() ?? [])].join('\n')).not.toContain(GRANT);
+    expect(await check?.clone().json()).toEqual({ setup_token: GRANT });
+  });
+
+  // Break caught: a check that did not come to an answer taken for a verdict, one way or the other.
+  it('says it could not check the link, does not call it bad, keeps it, and asks again when the person says so', async () => {
+    let asks = 0;
+    const view = viaLink({
+      [BEGIN_CHECK]: (request) => {
+        asks += 1;
+        if (asks === 1) throw new TypeError('Failed to fetch');
+        return linkCanBeUsed(request);
+      },
+    });
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'We couldn’t check your link' }),
+    ).toBeVisible();
+    expect(await screen.findByRole('alert')).toHaveTextContent('We couldn’t check your link.');
+    expect(screen.queryByRole('button', { name: 'Begin set-up' })).toBeNull();
+    expect(screen.queryByText('This link cannot be used')).toBeNull();
+
+    await view.user.click(screen.getByRole('button', { name: 'Try again' }));
+
+    expect(await screen.findByRole('button', { name: 'Begin set-up' })).toBeVisible();
+    // The button the person pressed is gone: focus goes to the page that took its place (the review of 6 December 2026), and the next Tab reaches the button.
+    const heading = screen.getByRole('heading', { name: 'Set up your authenticator' });
+    await waitFor(() => {
+      expect(heading.closest('div[tabindex="-1"]')).toHaveFocus();
+    });
+    await view.user.tab();
+    expect(screen.getByRole('button', { name: 'Begin set-up' })).toHaveFocus();
+    const checks = requestsTo(api, `${BEGIN_PATH}/check`);
+    expect(checks).toHaveLength(2);
+    for (const check of checks) expect(await check.clone().json()).toEqual({ setup_token: GRANT });
+    expect(begins()).toHaveLength(0);
+  });
+
+  it('says only to wait when the check was too fast, and offers to ask again', async () => {
+    viaLink({ [BEGIN_CHECK]: () => errorResponse(429, 'RATE_LIMITED') });
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Too many attempts. Wait a minute, then try again.',
+    );
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Begin set-up' })).toBeNull();
+  });
+
+  // Break caught: a person who comes from the first password (no link, the material in memory) asked about a link they do not hold.
+  it('asks nothing about a link for a person who comes from the first password', async () => {
+    await viaCredential();
+
+    expect(routesOf(api.requests)).toEqual([CREDENTIAL_CHECK, SETUP]);
+  });
+
+  // Break caught: a check asked again once the link has been exchanged for the material.
+  it('asks nothing more once the link has been exchanged', async () => {
+    const view = viaLink({ [BEGIN]: () => json(200, BEGUN) });
+    await view.user.click(await screen.findByRole('button', { name: 'Begin set-up' }));
+    await screen.findByRole('region', { name: 'Authenticator set-up' });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+
+    expect(routesOf(api.requests)).toEqual([BEGIN_CHECK, BEGIN]);
+  });
+
+  // Break caught: a link that was good when the page opened and was used elsewhere before the button was pressed: the act still judges it.
+  it('still shows the one error when beginning refuses a link the check had allowed', async () => {
+    const view = viaLink({ [BEGIN]: () => errorResponse(422, 'SETUP_GRANT_INVALID') });
+
+    await view.user.click(await screen.findByRole('button', { name: 'Begin set-up' }));
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'This link cannot be used' }),
+    ).toBeVisible();
+    expect(routesOf(api.requests)).toEqual([BEGIN_CHECK, BEGIN]);
+  });
+});
+
+/**
+ * A link opened in a tab that already has one, or has the material of an authenticator (the review of 6 December 2026): the tab keeps the page, because the
+ * path is the same and only the fragment differs. **An incoming email link takes precedence over what the tab held**: the material of an authenticator that
+ * was shown for the first password is let go of, the link is checked before anything is drawn for it, and what the first link left is not the second's.
+ */
+describe('a link opened in a tab that already holds something', () => {
+  /** A check that answers by the link it is asked about. */
+  const answeringBy =
+    (good: readonly string[]): Handler =>
+    async (request) => {
+      const { setup_token: token } = (await request.clone().json()) as { setup_token: string };
+      return good.includes(token)
+        ? new Response(null, { status: 204 })
+        : errorResponse(422, 'SETUP_GRANT_INVALID');
+    };
+
+  const openSecond = (view: View, fragment = `#token=${SECOND}`) =>
+    act(async () => {
+      await view.router.navigate(`/setup/mfa${fragment}`);
+    });
+
+  // Break caught (the review's finding 2): the page skipping the check because the material of an earlier authenticator is in memory, and drawing that
+  // material (the QR code and the setup key of the first password's account) for a link nobody has judged.
+  it('lets go of the authenticator shown for the first password, and checks the link before it draws anything for it', async () => {
+    const view = await viaCredential({ [BEGIN_CHECK]: linkCanBeUsed });
+    expect(whereIsTheSeed()).toEqual(['page']);
+
+    await openSecond(view);
+
+    // At once, and for good: no picture, no key, and nothing of the earlier account on the page.
+    expect(screen.queryByRole('region', { name: 'Authenticator set-up' })).toBeNull();
+    expect(whereIsTheSeed()).toEqual([]);
+    expect(await screen.findByRole('button', { name: 'Begin set-up' })).toBeVisible();
+    expect(screen.queryByRole('region', { name: 'Authenticator set-up' })).toBeNull();
+    expect(whereIsTheSeed()).toEqual([]);
+    const checks = requestsTo(api, `${BEGIN_PATH}/check`);
+    expect(await Promise.all(checks.map((check) => check.clone().json()))).toEqual([
+      { setup_token: SECOND },
+    ]);
+  });
+
+  it('says it is checking, and not the authenticator that was shown, while the new link is asked about', async () => {
+    let release: (response: Response) => void = () => undefined;
+    const gate = new Promise<Response>((resolve) => {
+      release = resolve;
+    });
+    const view = await viaCredential({ [BEGIN_CHECK]: () => gate });
+
+    await openSecond(view);
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Checking your link' }),
+    ).toBeVisible();
+    expect(screen.queryByRole('region', { name: 'Authenticator set-up' })).toBeNull();
+    expect(whereIsTheSeed()).toEqual([]);
+    await act(async () => {
+      release(new Response(null, { status: 204 }));
+      await gate;
+    });
+    expect(await screen.findByRole('button', { name: 'Begin set-up' })).toBeVisible();
+  });
+
+  it('shows the one error for a link the check refuses, over the authenticator that was shown, and none of the material', async () => {
+    const view = await viaCredential({
+      [BEGIN_CHECK]: () => errorResponse(422, 'SETUP_GRANT_INVALID'),
+    });
+
+    await openSecond(view);
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'This link cannot be used' }),
+    ).toBeVisible();
+    expect(screen.queryByRole('region', { name: 'Authenticator set-up' })).toBeNull();
+    expect(whereIsTheSeed()).toEqual([]);
+  });
+
+  // Break caught: the password-to-authenticator handoff lost to the rule above: with no link arriving, the material stays and is shown, and nothing is asked.
+  it('keeps the authenticator of the first password when no link arrives, and asks about no link', async () => {
+    await viaCredential();
+
+    expect(screen.getByRole('region', { name: 'Authenticator set-up' })).toBeVisible();
+    expect(whereIsTheSeed()).toEqual(['page']);
+    expect(routesOf(api.requests)).toEqual([CREDENTIAL_CHECK, SETUP]);
+  });
+
+  // Break caught (finding 1): a link that cannot be read leaving the page with the first link's token, so that its button is offered again.
+  it.each([
+    ['an empty token', '#token='],
+    ['two tokens', '#token=a&token=b'],
+  ])(
+    'shows the one error, and no button, for %s opened over a good re-enrolment link',
+    async (_name, fragment) => {
+      const view = viaLink();
+      await screen.findByRole('button', { name: 'Begin set-up' });
+
+      await openSecond(view, fragment);
+
+      expect(
+        await screen.findByRole('heading', { level: 1, name: 'This link cannot be used' }),
+      ).toBeVisible();
+      expect(screen.queryByRole('button', { name: 'Begin set-up' })).toBeNull();
+      expect(begins()).toHaveLength(0);
+    },
+  );
+
+  // Break caught (finding 3): a refusal kept for the next link.
+  it('asks about the second link and offers its button, after the first was refused', async () => {
+    const view = viaLink({ [BEGIN_CHECK]: answeringBy([SECOND]) });
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'This link cannot be used' }),
+    ).toBeVisible();
+
+    await openSecond(view);
+
+    expect(await screen.findByRole('button', { name: 'Begin set-up' })).toBeVisible();
+    expect(screen.queryByText(THE_ONE_ERROR)).toBeNull();
+    const checks = requestsTo(api, `${BEGIN_PATH}/check`);
+    expect(await Promise.all(checks.map((check) => check.clone().json()))).toEqual([
+      { setup_token: GRANT },
+      { setup_token: SECOND },
+    ]);
+  });
+
+  // Break caught (finding 3): the late answer of the first link's begin holding the material of the first link's authenticator, drawing it, or letting go
+  // of the second link.
+  it('is not touched by the late answer of the first link’s begin: no material, and the second link’s button stays', async () => {
+    let release: (response: Response) => void = () => undefined;
+    const gate = new Promise<Response>((resolve) => {
+      release = resolve;
+    });
+    let calls = 0;
+    const view = viaLink({
+      [BEGIN]: () => {
+        calls += 1;
+        return calls === 1 ? gate : json(200, BEGUN);
+      },
+    });
+    await view.user.click(await screen.findByRole('button', { name: 'Begin set-up' }));
+    await waitFor(() => {
+      expect(begins()).toHaveLength(1);
+    });
+    await openSecond(view);
+    expect(await screen.findByRole('button', { name: 'Begin set-up' })).toBeVisible();
+
+    await act(async () => {
+      release(json(200, BEGUN));
+      await gate;
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+
+    expect(screen.queryByRole('region', { name: 'Authenticator set-up' })).toBeNull();
+    expect(whereIsTheSeed()).toEqual([]);
+    expect(screen.getByRole('button', { name: 'Begin set-up' })).toBeVisible();
+    // The second link is still held, and is the one that begins.
+    await view.user.click(screen.getByRole('button', { name: 'Begin set-up' }));
+    expect(await screen.findByRole('region', { name: 'Authenticator set-up' })).toBeVisible();
+    expect(await begins()[1]?.clone().json()).toEqual({ setup_token: SECOND });
   });
 });
 

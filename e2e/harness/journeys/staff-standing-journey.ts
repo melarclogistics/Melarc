@@ -307,13 +307,17 @@ async function walk(journey: JourneyContext): Promise<void> {
   ).toMatchObject({ status: 'OFFBOARDED' });
   await clearBrowser(context);
 
-  // The link that was already in the inbox is dead. Opening the page redeems nothing, so the page still offers its form, and the one request that sending a new password makes is refused as a link that cannot be used.
+  // The link that was already in the inbox is dead. The page checks it when it opens (AC-SLICE-000-142) and says so: it never offers the form. The same token sent to the completion itself is refused as the one link that cannot be used.
   const attempted = `${mara.password} again`;
+  const dead = new URLSearchParams(new URL(link.link.reveal()).hash.slice(1)).get('token') ?? '';
   await openLink(page, link.link);
-  await expectHeading(page, 'Set a new password');
-  await page.getByLabel('New password').fill(attempted);
-  await page.getByRole('button', { name: 'Set new password' }).click();
   await expectHeading(page, 'This link cannot be used');
+  await expect(page.getByLabel('New password')).toHaveCount(0);
+  const refused = await fromPage(page, 'POST', '/api/v1/auth/recovery/complete', {
+    body: { token: dead, new_credential: attempted },
+  });
+  expect(refused.status).toBe(422);
+  expect(refused.body).toMatchObject({ code: 'RECOVERY_TOKEN_INVALID' });
   await clearBrowser(context);
   // Her sessions are over, and she cannot sign in: neither with the password she had nor with the one the dead link was given.
   await context.addCookies(maraSession);

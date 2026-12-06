@@ -106,6 +106,19 @@ export function exceptSummary(requests: readonly Request[]): Request[] {
   );
 }
 
+/**
+ * The answer of a link check for a link that can be used now: `204`, no body (the three checks the link pages make when they open, 6 December
+ * 2026). A test of a link that cannot be used, or of a check that gets no answer, gives its own handler.
+ */
+export const linkCanBeUsed: Handler = () => new Response(null, { status: 204 });
+
+/** What was sent, as `METHOD /path` (the path after `/api/v1`), in order: what a test of the calls a page makes reads. */
+export function routesOf(requests: readonly Request[]): string[] {
+  return requests.map(
+    (request) => `${request.method} ${new URL(request.url).pathname.replace(/^\/api\/v1/, '')}`,
+  );
+}
+
 /** The requests to one path of the API (the end of the pathname, so `/auth/session` and not `/auth/sessions`), in the order they were sent. */
 export function requestsTo(api: Pick<FakeApi, 'requests'>, path: string): Request[] {
   return api.requests.filter((request) => new URL(request.url).pathname === `/api/v1${path}`);

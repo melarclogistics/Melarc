@@ -52,7 +52,7 @@ The commands are [DEVELOPMENT.md](../../DEVELOPMENT.md)'s; this page names the s
 
 ## 2. What the tests cite, criterion by criterion
 
-The criteria of the five feature files and the tests that cite them: `scripts/slice-000-citations.ts` holds the inventory (133 criteria, every one cited by a test that runs; it prints the count and the problems, and a test holds it to the repository). **The Kinds and Files columns were written from that inventory's citations on 28 October 2026 by a one-off script that is not kept: they are an aid to reading, and nothing regenerates them.** **A citation is an inventory, not a proof**: whether a test proves what it cites is reviewed in each task's handoff. **The evidence state of each criterion** (fixture or platform verified, real-operation verified, or the owner's), which S0.70 asks of this record, **is owed and is not here**: the plan's [§6](SLICE-000-IMPLEMENTATION-PLAN.md#6-traceability) gives the task that completes each criterion and the handoffs the evidence, and joining them into one column for the owner to sign against is the work that remains. The kinds are: *route* (the real operation over HTTP on a real PostgreSQL), *journey* (the integrated harness: real screens, API, database and worker), *browser* (an Ops Portal page in a real browser against stubs), *screen* (a component test), *database* (a schema or policy test as the runtime login), *unit*.
+The criteria of the five feature files and the tests that cite them: `scripts/slice-000-citations.ts` holds the inventory (136 criteria, every one cited by a test that runs; it prints the count and the problems, and a test holds it to the repository). **The Kinds and Files columns were written from that inventory's citations on 28 October 2026 by a one-off script that is not kept: they are an aid to reading, and nothing regenerates them.** **A citation is an inventory, not a proof**: whether a test proves what it cites is reviewed in each task's handoff. **The evidence state of each criterion** (fixture or platform verified, real-operation verified, or the owner's), which S0.70 asks of this record, **is owed and is not here**: the plan's [§6](SLICE-000-IMPLEMENTATION-PLAN.md#6-traceability) gives the task that completes each criterion and the handoffs the evidence, and joining them into one column for the owner to sign against is the work that remains. The kinds are: *route* (the real operation over HTTP on a real PostgreSQL), *journey* (the integrated harness: real screens, API, database and worker), *browser* (an Ops Portal page in a real browser against stubs), *screen* (a component test), *database* (a schema or policy test as the runtime login), *unit*.
 
 | AC| Feature| Criterion| Kinds of test| Files|
 |---|---|---|---|---|
@@ -100,6 +100,8 @@ The criteria of the five feature files and the tests that cite them: `scripts/sl
 | `137`| staff| A Platform Admin removes another person's trusted browsers, with a reason| journey, screen, database| 4|
 | `138`| staff| The screens offer the choice, honour it and let the person manage it| journey, screen, database| 5|
 | `139`| staff| The credential is never kept where it can be read| journey, screen, database, unit| 5|
+| `140`| staff| A first-password link is checked when its page opens, and the form is drawn only for a link that can be used| route, database, screen, browser| 3|
+| `141`| staff| An authenticator re-enrolment link is checked when its page opens, and the button that begins is drawn only for a link that can be used| route, database, screen, browser| 3|
 | `08`| rider| Phone, PIN and registered device are all required| route, journey| 2|
 | `09`| rider| A caller who has not proved the PIN learns nothing about a rider's device| route| 1|
 | `10`| rider| One live session per rider| route, journey, database| 3|
@@ -178,6 +180,7 @@ The criteria of the five feature files and the tests that cite them: `scripts/sl
 | `120`| recovery| A bootstrap identity cannot be re-issued a setup grant, and the resume command is not a standing way in| journey, database| 3|
 | `121`| recovery| A repeated recovery request changes nothing it should not and reveals nothing| route| 3|
 | `125`| recovery| The credential setup operations share the recovery bucket| route, unit| 3|
+| `142`| recovery| A recovery link is checked when its page opens, and the form is drawn only for a link that can be used| route, database, screen, browser| 3|
 | `25`| permissions| A route with no declared permission is refused| unit| 1|
 | `26`| permissions| Both gates are independent| route, database| 3|
 | `29`| permissions| Authorization returns only its own codes, never an authentication code| route, database| 4|
