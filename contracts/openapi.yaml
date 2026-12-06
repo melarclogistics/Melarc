@@ -47,7 +47,7 @@
 #   5.126.0 N    SLICE-008, Milestone B (saved pickup locations, S8.14; the owner's order of 30 November 2026): `createVendorPickupLocation`, `updateVendorPickupLocation`, `setDefaultVendorPickupLocation` and `deactivateVendorPickupLocation` as built; `VendorPickupLocation` gains `version`, the value a change sends as `If-Match` (there was no read that gave a location's version), and each change answers it as its `ETag`; the four declare `NOT_FOUND` and `STATE_CONFLICT`, creation declares `HUB_SCOPE_VIOLATION` and an organisation that is not `ACTIVE` is `STATE_CONFLICT`; an officer of another hub is refused `PERMISSION_DENIED` on the three that name a location (`AC-VLOC-10`) and another vendor's location is `NOT_FOUND`, as an id that matches nothing (the existence rule; `AC-VLOC-09` says `PERMISSION_DENIED`: reported for the Product Owner)
 #   5.125.0 N    SLICE-008, Milestone A (vendor onboarding, S8.4; the Product Owner's approval of 29 November 2026, D-08-03 and D-08-04): `VendorOrganizationCreate` says what the database and the domain model require (at least one of `contact_phone` and `contact_email`, and, separately, at least one of `recovery_phone` and `recovery_email`, each in the shape the database holds); `createVendorOrganization` declares `HUB_SCOPE_VIOLATION`; **`listVendorOrganizations` and `getVendorOrganization`** (`vendor.read`, scoped to the grant; the record's own `ETag` is the `If-Match` of `decideVendorOrganization`, which now declares `NOT_FOUND`, and `PERMISSION_DENIED` for an application of another hub, `AC-VENDOR-13`); `VendorOrganization` gains the two actors' names, the account, which kinds of recovery channel exist and the kind the approver chose (never an address); **`VendorAccountSummary` gains `operational_status`**, the organisation's standing apart from the account's own; the stale text that called the organisation's machine untabled is replaced (state-machines.md 24)
 #   5.140.0 O    SLICE-000 (the Product Owner's order of 6 December 2026): the three checks a page of an e-mailed link makes when it opens, so that no form is drawn for a link that cannot be used: `checkStaffCredentialSetupLink`, `checkMfaReenrolmentLink` and `checkCredentialRecoveryLink` (`POST …/check`, `204`): reads that change nothing (they neither consume a link nor restart its clock: a link keeps the lifetime it was issued with), judge a link by the look of the operation it stands before, answer that operation's own one refusal for every link that cannot be used, and are limited under that operation's own key. The three operations that consume a link are unchanged
-#   5.141.0 P    SLICE-002, Stage A (the Product Owner's rulings of 6 December 2026): **the rider makes the first PRE_DISPATCH call, from the calls of a DRAFT run assigned to them; Ops may call and need not; the ready pool no longer requires confirmation; dispatch does.** New: `addDeliveryStops`, `removeDeliveryStop` and `cancelDeliveryRun` (a DRAFT run only, under `dispatch.run.create`), `addPickupStops` and `removePickupStop` (a DRAFT manifest only, under `pickup.manifest.create`), `listReadyPool` and `listRecipientConfirmations` (one read for the Ops queue, the escalation queue and a rider's calls). Changed: `dispatchDeliveryRun` refuses a doorstep order never called or awaiting an Ops decision (`DISPATCH_NOT_CLEARED`, the whole run rolls back), lets a NO_ANSWER that Ops keeps on the run leave with it (the NEXT_STOP call is its second chance), and moves every order to `ASSIGNED`; `startDeliveryRun` moves them to `OUT_FOR_DELIVERY`; `createDeliveryRun` declares `ORDER_NOT_COMMERCIALLY_CLEARED` and `STATE_CONFLICT`; `recordConfirmationAttempt` is a Rider act on the Rider host too, and closes at dispatch; `DeliveryStop` carries the rider's call card (`DeliveryCard`), the same view on the call and at the door, with the amount due and never the fee
+#   5.141.0 P    SLICE-002, Stage A (the Product Owner's rulings of 6 December 2026): **the rider makes the first PRE_DISPATCH call, from the calls of a DRAFT run assigned to them; Ops may call and need not; the ready pool no longer requires confirmation; dispatch does.** New: `addDeliveryStops`, `removeDeliveryStop` and `cancelDeliveryRun` (a DRAFT run only, under `dispatch.run.create`), `addPickupStops` and `removePickupStop` (a DRAFT manifest only, under `pickup.manifest.create`), `listReadyPool` and `listRecipientConfirmations` (one read for the Ops queue, the escalation queue and a rider's calls). Changed: `dispatchDeliveryRun` refuses a doorstep order never called or awaiting an Ops decision (`DISPATCH_NOT_CLEARED`, the whole run rolls back), lets a NO_ANSWER leave with it only when the request keeps it (`kept_unanswered_stop_ids`, a new required body: Ops must choose for every unanswered stop; the NEXT_STOP call is its second chance), and moves every order to `ASSIGNED`; `startDeliveryRun` moves them to `OUT_FOR_DELIVERY`; `createDeliveryRun` declares `ORDER_NOT_COMMERCIALLY_CLEARED` and `STATE_CONFLICT`; `recordConfirmationAttempt` is a Rider act on the Rider host too, and closes at dispatch; `DeliveryStop` carries the rider's call card (`DeliveryCard`), the same view on the call and at the door, with the amount due and never the fee
 # Owns:   the authoritative FE–BE contract for the pickup → hub receiving → itemization thread
 # Governed by: PROJECT_MASTER_SPECIFICATION.md §39.1, §42; contracts/* for every referenced code
 #
@@ -7525,11 +7525,13 @@ paths:
 
         **A NO_ANSWER is the one failed call that may still travel** (the Product Owner's ruling of
         6 December 2026: most recipients call back, and only a small fraction never do). Where the
-        order is already on a stop of a run, Ops may keep the stop: the parcel leaves with the run,
-        and the NEXT_STOP call is its second chance - still no answer there, the stop is skipped and
-        the parcel stays with the rider (`recordNextStopContact`). Ops may instead take the stop off
-        (`removeDeliveryStop`): the parcel is then held at the hub and returns to the pool only when
-        Ops has resolved the hold. Every other failed call holds the parcel until Ops resolves it:
+        order is already on a stop of a run, **Ops must choose** (the Product Owner's ruling of the
+        same day): keep the stop, naming it when it dispatches (`dispatchDeliveryRun`,
+        `kept_unanswered_stop_ids`) - the parcel leaves with the run, and the NEXT_STOP call is its
+        second chance; still no answer there, the stop is skipped and the parcel stays with the rider
+        (`recordNextStopContact`) - or take the stop off (`removeDeliveryStop`): the parcel is then
+        held at the hub and returns to the pool only when Ops has resolved the hold. A stop Ops has
+        not chosen for refuses the dispatch. Every other failed call holds the parcel until Ops resolves it:
         NUMBER_INCORRECT needs a corrected number, RECIPIENT_DECLINED a decision, and
         CONTACT_NOT_POSSIBLE_MELARC means no call was made at all.
 
@@ -8075,18 +8077,25 @@ paths:
             a zero vendor portion is a satisfied gate, not a missing one
           - EVERY order's readiness and availability
           - EVERY doorstep order called before dispatch: cleared by its PRE_DISPATCH confirmation
-            (READY_FOR_DISPATCH), or its latest call a NO_ANSWER, which leaves with the run unless
-            Ops takes the stop off (the Product Owner's ruling of 6 December 2026: most recipients
-            call back; the NEXT_STOP call is the second chance). An order never called, or whose
-            call awaits an Ops decision (a reschedule or location change, a refusal, a wrong number,
-            a call Melarc could not make, an escalation), is DISPATCH_NOT_CLEARED, naming the stop.
-            An order may be planned before it is called (the rider makes the first call on the
-            draft), so this is where the call gates: Ops resolves the order or takes the stop off
-            (`removeDeliveryStop`), and dispatches the rest
+            (READY_FOR_DISPATCH), or its latest call a NO_ANSWER **that this request keeps**
+            (`kept_unanswered_stop_ids`; the Product Owner's rulings of 6 December 2026: most
+            recipients call back, so an unanswered parcel may go, the NEXT_STOP call its second
+            chance - and **Ops must choose for each**, keep it here or take it off before). An
+            unanswered stop the request does not keep, an order never called, or one whose call
+            awaits an Ops decision (a reschedule or location change, a refusal, a wrong number, a
+            call Melarc could not make, an escalation) is DISPATCH_NOT_CLEARED, naming the stops. An
+            order may be planned before it is called (the rider makes the first call on the draft),
+            so this is where the call gates: Ops resolves the order, keeps it here, or takes the
+            stop off (`removeDeliveryStop`), and dispatches the rest
           - lane compatibility
 
+        **A kept stop must be an unanswered stop of this run**: a stop named in
+        `kept_unanswered_stop_ids` that is not on the run, or whose call was not a NO_ANSWER, is
+        VALIDATION_FAILED. The choice is recorded with the act: `dispatch.run.dispatched` names the
+        unanswered stops Ops kept, so who sent a parcel whose recipient had not answered is known.
+
         **On success every order of the run moves to ASSIGNED** in the same transaction, from
-        READY_FOR_DISPATCH or, for a NO_ANSWER kept on the run, from AWAITING_RECIPIENT_CONFIRMATION
+        READY_FOR_DISPATCH or, for a NO_ANSWER kept by this request, from AWAITING_RECIPIENT_CONFIRMATION
         (the Product Owner's rulings of 6 December 2026: planning changes no order's state; dispatch is
         the commitment), the PRE_DISPATCH checkpoint closes, and the run becomes visible to its rider.
 
@@ -8105,6 +8114,11 @@ paths:
         MELARC_COVERED_THIRD_PARTY_DELIVERY until the combined waybill-plus-Melarc charge is
         (35.7.7, 35.7.8).
       parameters: [{ $ref: '#/components/parameters/IfMatch' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DeliveryRunDispatch' }
       responses:
         '200':
           description: Dispatched. All state changes committed together
@@ -23732,6 +23746,24 @@ components:
       description: |
         One stop to take off a draft run or manifest (`removeDeliveryStop`, `removePickupStop`). The stop is never
         deleted: it is skipped with the system's reason `STOP_REMOVED` and stays in the run's history.
+
+    DeliveryRunDispatch:
+      type: object
+      required: [kept_unanswered_stop_ids]
+      additionalProperties: false
+      properties:
+        kept_unanswered_stop_ids:
+          type: array
+          uniqueItems: true
+          items: { type: string, format: uuid }
+          description: >-
+            The unanswered stops Ops sends with the run: each a stop of this run whose PRE_DISPATCH call got
+            NO_ANSWER. Ops must choose for every such stop (the Product Owner's ruling of 6 December 2026):
+            keep it here, or take it off before (`removeDeliveryStop`); an unanswered stop that is neither is
+            DISPATCH_NOT_CLEARED. Empty when the run has none.
+      description: |
+        What Ops decides when it dispatches a run (`dispatchDeliveryRun`): which parcels whose recipient has not
+        answered go with it. The choice is explicit, never a default, and `dispatch.run.dispatched` records it.
 
     DeliveryRunCancel:
       type: object

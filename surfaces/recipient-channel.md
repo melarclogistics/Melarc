@@ -18,7 +18,7 @@ Ad-hoc senders share it. `CONFLICT-020` resolved them into one document because 
 
 It has no UI, so it is tempting to treat it as notification plumbing. It is not. It carries **two hard gates in the delivery path**:
 
-- **The delivery-day confirmation call is mandatory before a doorstep parcel leaves the hub, regardless of payer** (§20.2). It *is* the dispatch gate: since the Product Owner's rulings of 6 December 2026 a parcel may be planned onto a draft run before the call, and the run is not dispatched while it has not been called or its call awaits an Ops decision. **A call that got no answer may still go with the run**, because most recipients call back: the `NEXT_STOP` call is its second chance.
+- **The delivery-day confirmation call is mandatory before a doorstep parcel leaves the hub, regardless of payer** (§20.2). It *is* the dispatch gate: since the Product Owner's rulings of 6 December 2026 a parcel may be planned onto a draft run before the call, and the run is not dispatched while it has not been called or its call awaits an Ops decision. **A call that got no answer may still go with the run when Ops keeps it** (Ops must choose for each), because most recipients call back: the `NEXT_STOP` call is its second chance.
 - **A valid OTP is the ordinary mandated proof of delivery** (§20.2, §19.6). No name, no relationship, no signature, no photograph. **One exception exists and it is not the recipient's to invoke**: where verification genuinely fails and the recipient is present, the Rider may request an **Ops-assisted fallback**, which **authorised Ops** grants.
 
 A channel that gates dispatch and closes custody is a surface.
