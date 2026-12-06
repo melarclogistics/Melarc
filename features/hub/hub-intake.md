@@ -150,13 +150,13 @@ The `details.rule` of every `STATE_CONFLICT` below is in [errors-and-enums.md](.
 *Designed (Run D).*
 
 - **A missing parcel** is a door parcel not checked in when its vendor was finished. It is shown with its picture, the vendor and the run, and **is searched for first, inside the hub** (D-D4). If it is found, an officer holding `hub.intake.count` checks it in (`recordParcelArrival`, `MISSING → ARRIVED`) **while the case is open** (the intake is in `RECONCILIATION_REQUIRED`); the intake's count and variance are recomputed in the same change, `hub.parcel.found` is written, and the intake **stays in `RECONCILIATION_REQUIRED`**: a senior closes the case even when nothing is missing any more.
-- **An extra** is a parcel on the table that has no door photo, recorded with a stored photo taken at the hub (`addExtraParcel`, owner `PICKUP_INTAKE`, purpose `OSD`; allowed while the vendor is open and while the case is open, `hub.parcel.extra_added`). It is counted at once and the intake goes to the senior. **Provisional:** the senior's *Accept* accepts the extra; there is no "refuse an extra" in this run. A mistaken extra is `VOID` (§5.1 step 6) and counts nowhere; it stays in the history, shown struck through.
+- **An extra** is a parcel on the table that has no door photo, recorded with a stored photo taken at the hub (`addExtraParcel`, owner `PICKUP_INTAKE`, purpose `OSD`; allowed while the vendor is open and while the case is open, `hub.parcel.extra_added`). It is counted at once and the intake goes to the senior. **Confirmed by the Product Owner on 6 December 2026 (plan `D-CL39`):** the senior's *Accept* accepts the extra; there is no "refuse an extra". A mistaken extra is `VOID` (§5.1 step 6) and counts nowhere; it stays in the history, shown struck through.
 - **A damaged parcel** carries a finding of that parcel (`CONDITION`, `DAMAGED`, `TAMPERED` or `OTHER`), recorded once for the parcel, **after the parcel has arrived and before itemizing starts, whether or not its vendor is finished**; `DAMAGED` and `TAMPERED` carry stored evidence of the intake, and the case goes to the senior (a vendor not yet finished is routed at its finish, because a non-`OK` condition stands in the routing rule). `OK` is a finding that changes nothing. Only a senior officer changes a condition after deciding: the adjudication may set it, as built.
 - **No finding changes a count.** The expected number, the received number and the variance survive every finding; a finding explains a discrepancy, it does not erase one.
 
 ### 5.7 The senior's decision
 
-*D-D4. The wire values of `adjudicateDiscrepancy` stay; the words are the floor's. **Provisional reading C1:** `ESCALATED` is the outcome the officers call "Still searching".*
+*D-D4. The wire values of `adjudicateDiscrepancy` stay; the words are the floor's. **Reading C1, confirmed by the Product Owner on 6 December 2026 (plan `D-CL37`):** `ESCALATED` is the outcome the officers call "Still searching".*
 
 - **The outcomes, in the order they are offered:** *Still searching* (`ESCALATED`: records the act and **leaves the case open**), *Accept the count* (`ACCEPTED`: the intake is received as checked in; missing parcels stay recorded as missing, the extras stand), *Write off* (`WRITTEN_OFF`: the search is closed as **not found**) and *Vendor told* (`VENDOR_NOTIFIED`). `ACCEPTED` and `WRITTEN_OFF` resolve the case (`RECONCILIATION_REQUIRED → READY_FOR_ITEMIZATION`). A reason in words is mandatory, as built.
 - **"Vendor told" is a record and nothing else.** It says that someone told the vendor; **the system sends nothing**. It is offered **only after the search is closed as not found** (an earlier `WRITTEN_OFF` finding of that intake) and **once**, it may be recorded when the intake is past reconciliation, and it moves no state (`not_written_off`, `vendor_already_told`).
@@ -434,7 +434,7 @@ And the rider's handover number is shown as a recorded fact and is not withheld,
 And a vendor whose stop Ops let through without photos shows none and is counted blind (AC-98).
 ```
 
-**Governs:** D-D1, D-D2, [pickup-collection.md §5.5](../pickup/pickup-collection.md#55-the-photo-of-every-parcel) · **Surface:** Melarc Ops · **Test level:** API, browser · **Status:** designed (Run D)
+**Governs:** D-D1, D-D2, [pickup-collection.md §5.5](../pickup/pickup-collection.md#55-the-photo-of-every-parcel) · **Surface:** Melarc Ops · **Test level:** API, browser · **Status:** built (Run D, S1.35a to S1.35c): the API and the Ops pages; `hub-intakes.db.test.ts` and `hub-receiving-reads.db.test.ts` cite this criterion, and the pages' own tests do not.
 
 ### `AC-SLICE-001-93` — "All N here" is confirmed, and N must be the expected count
 
@@ -447,7 +447,7 @@ And the intake is counted at 12 with variance MATCH and moves to READY_FOR_ITEMI
 And a confirmation whose number is not the number of parcels the intake expects, or one made while an extra stands, is refused and nothing is recorded.
 ```
 
-**Governs:** D-D2, §22.4 (as revised) · **Surface:** Melarc Ops · **Test level:** API, browser · **Code:** `STATE_CONFLICT` · **Status:** designed (Run D)
+**Governs:** D-D2, §22.4 (as revised) · **Surface:** Melarc Ops · **Test level:** API, browser · **Code:** `STATE_CONFLICT` · **Status:** built (Run D, S1.35a to S1.35c): the API and the Ops pages; `hub-check-in.db.test.ts` and the order journey (`order-journeys.ts`) cite this criterion, and the pages' own tests do not.
 
 ### `AC-SLICE-001-94` — A photo check-in finds what is missing, and shows its picture
 
@@ -460,7 +460,7 @@ And a parcel tapped by mistake is taken back only while the vendor is open,
 And a missing parcel that is found is checked in while the case is open, the count and the variance are recomputed, and the intake stays in RECONCILIATION_REQUIRED.
 ```
 
-**Governs:** D-D2, D-D4 · **Surface:** Melarc Ops · **Test level:** API, browser · **Code:** `STATE_CONFLICT` · **Status:** designed (Run D)
+**Governs:** D-D2, D-D4 · **Surface:** Melarc Ops · **Test level:** API, browser · **Code:** `STATE_CONFLICT` · **Status:** built (Run D, S1.35a to S1.35c): the API and the Ops pages; `hub-check-in.db.test.ts` and `hub-missing-correction.db.test.ts` cite this criterion, and the pages' own tests do not.
 
 ### `AC-SLICE-001-95` — A parcel with no door photo is added as an extra
 
@@ -473,7 +473,7 @@ And an extra without a stored photo is refused,
 And an extra added by mistake is voided by the officer while the vendor is open and by a senior's correction after, and counts nowhere.
 ```
 
-**Governs:** D-D2 · **Surface:** Melarc Ops · **Test level:** API, browser · **Code:** `EVIDENCE_NOT_STORED` · **Status:** designed (Run D)
+**Governs:** D-D2 · **Surface:** Melarc Ops · **Test level:** API, browser · **Code:** `EVIDENCE_NOT_STORED` · **Status:** built (Run D, S1.35a to S1.35c): the API and the Ops pages; `hub-check-in.db.test.ts` cites this criterion, and the pages' own tests do not.
 
 ### `AC-SLICE-001-96` — Damage is a finding of one parcel, recorded once
 
@@ -487,7 +487,7 @@ And only a senior officer changes the condition after deciding,
 And a condition for the whole intake of a photographed stop is refused.
 ```
 
-**Governs:** D-D2, D-D7, §22.5 · **Surface:** Melarc Ops · **Test level:** API, database · **Code:** `REASON_REQUIRED`, `STATE_CONFLICT` · **Status:** designed (Run D)
+**Governs:** D-D2, D-D7, §22.5 · **Surface:** Melarc Ops · **Test level:** API, database · **Code:** `REASON_REQUIRED`, `STATE_CONFLICT` · **Status:** built (Run D, S1.35a to S1.35c): the API and the Ops pages; `hub-check-in.db.test.ts` cites this criterion, and the pages' own tests do not.
 
 ### `AC-SLICE-001-97` — Finishing the run says what is left to act on
 
@@ -499,7 +499,7 @@ And it says to check the rider's bag before they leave,
 And no figure of it was typed by the officer.
 ```
 
-**Governs:** D-D2 · **Surface:** Melarc Ops · **Test level:** API, browser · **Status:** designed (Run D)
+**Governs:** D-D2 · **Surface:** Melarc Ops · **Test level:** API, browser · **Status:** built (Run D, S1.35a to S1.35c): the API and the Ops pages; `hub-check-in.db.test.ts` cites this criterion, and the pages' own tests do not.
 
 ### `AC-SLICE-001-98` — A stop with no parcel photos is counted blind
 
@@ -512,7 +512,7 @@ And a mismatch moves the intake to RECONCILIATION_REQUIRED for the senior office
 And a blind count of an intake that has photos is refused with STATE_CONFLICT.
 ```
 
-**Governs:** D-D3, §22.4 · **Surface:** Melarc Ops · **Test level:** API, security · **Code:** `VALIDATION_FAILED`, `STATE_CONFLICT` · **Status:** built for the intake in Run C (AC-37 and AC-38); the refusal on a photo intake and the run page's words are designed (Run D)
+**Governs:** D-D3, §22.4 · **Surface:** Melarc Ops · **Test level:** API, security · **Code:** `VALIDATION_FAILED`, `STATE_CONFLICT` · **Status:** built: the blind count of Run C (AC-37 and AC-38), kept for the intakes whose stop has no photos, its refusal on a photo intake and the count page's one line (Run D, S1.35a to S1.35c); `hub-check-in.db.test.ts`, `hub-receiving-reads.db.test.ts` and the order journey (`order-journeys.ts`) cite this criterion.
 
 ### `AC-SLICE-001-99` — A missing parcel is searched for first, and the list shows it
 
@@ -525,7 +525,7 @@ And the case closes only when a senior officer accepts the count or writes the p
 And no decision changes a count.
 ```
 
-**Governs:** D-D4 · **Surface:** Melarc Ops · **Test level:** API, browser · **Status:** designed (Run D)
+**Governs:** D-D4 · **Surface:** Melarc Ops · **Test level:** API, browser · **Status:** built (Run D, S1.35a to S1.35c): the API and the Ops pages; `hub-missing-correction.db.test.ts` cites this criterion, and the pages' own tests do not.
 
 ### `AC-SLICE-001-100` — "Vendor told" is a record after a write-off, never a message
 
@@ -537,7 +537,7 @@ And nothing is sent to the vendor by the system,
 And before a write-off, or a second time, the record is refused with STATE_CONFLICT.
 ```
 
-**Governs:** D-D4 · **Surface:** Melarc Ops · **Test level:** API · **Code:** `STATE_CONFLICT` · **Status:** designed (Run D)
+**Governs:** D-D4 · **Surface:** Melarc Ops · **Test level:** API · **Code:** `STATE_CONFLICT` · **Status:** built (Run D, S1.35a to S1.35c): the API and the Ops pages; `hub-missing-correction.db.test.ts` cites this criterion, and the pages' own tests do not.
 
 ### `AC-SLICE-001-101` — A senior officer corrects a count or a check-in, with a reason, recorded
 
@@ -551,7 +551,7 @@ And an Ops Staff user is refused with PERMISSION_DENIED,
 And once itemizing has started the correction is refused with STATE_CONFLICT.
 ```
 
-**Governs:** D-D8 · **Surface:** Melarc Ops · **Test level:** API · **Code:** `REASON_REQUIRED`, `PERMISSION_DENIED`, `STATE_CONFLICT` · **Status:** designed (Run D)
+**Governs:** D-D8 · **Surface:** Melarc Ops · **Test level:** API · **Code:** `REASON_REQUIRED`, `PERMISSION_DENIED`, `STATE_CONFLICT` · **Status:** built (Run D, S1.35a to S1.35c): the API and the Ops pages; `hub-missing-correction.db.test.ts` cites this criterion, and the pages' own tests do not.
 
 ---
 
@@ -564,7 +564,7 @@ And once itemizing has started the correction is refused with STATE_CONFLICT.
 **`OQ-078` closed** 26 August 2026 by `MSC-DEC-256` — the four source-default keys were reviewed
 and confirmed (`intake_parcel_cap` among them, which the Product Owner has since removed: §9); the status
 disagreement this document raised resolved in `settings.md`'s favour. No `DECISION_NEEDED`
-question blocks this feature. **The readings of Run D that the Product Owner may correct** (C1 to C12) are listed in [the plan's §11](../../delivery/planning/SLICE-001-IMPLEMENTATION-PLAN.md#11-decisions-recorded).
+question blocks this feature. **The readings of Run D** (C1 to C12) are listed in [the plan's §11](../../delivery/planning/SLICE-001-IMPLEMENTATION-PLAN.md#11-decisions-recorded): the Product Owner confirmed C1 to C7 on 6 December 2026 (plan `D-CL37` to `D-CL41`) and may still correct C8 to C12.
 
 ## 15. What this feature still owes its slice
 
