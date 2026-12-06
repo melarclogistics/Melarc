@@ -183,6 +183,78 @@ describe('watchPage: a request that Firefox cancels of its own accord', () => {
 
     expect(seen.problems).toHaveLength(1);
   });
+
+  // The logo of the product, by the names of the two builds: as the production build serves it and as the development server does (the files of the probe of 6 December 2026, which held
+  // the logo back 700 ms and found Firefox cancelling it, and asking for it again, when the sidebar's image was put in the document).
+  const LOGOS = [
+    'http://127.0.0.1:4274/assets/melarc-logo-dark-DyRxUdI0.svg',
+    'http://127.0.0.1:4274/assets/melarc-logo-primary-CeBmo9wE.svg',
+    'http://127.0.0.1:4274/src/assets/brand/melarc-logo-dark.svg?no-inline',
+    'http://127.0.0.1:4274/src/assets/brand/melarc-logo-primary.svg?no-inline',
+  ];
+
+  // Break caught: a Firefox run failing the sign-in that lands on the shell on a logo that the engine itself cancelled and asked for again, when the sidebar's image was put in the document
+  // before the file had arrived (main's run on the merge of #76, pre-sign-in.spec.ts: a loaded runner is slower than the few tens of milliseconds between the two).
+  it.each(LOGOS)(
+    'does not count the cancelled request for the page’s own logo %s, on Firefox',
+    (logo) => {
+      const { page, fail } = pageOf('firefox');
+      const seen = watchPage(page);
+
+      fail(logo, 'NS_BINDING_ABORTED');
+
+      expect(seen.problems).toEqual([]);
+    },
+  );
+
+  // Break caught: a filter that has grown into "a logo that Firefox cancels is ignored": another variant, another folder, a query, another host, another error, are a request that failed.
+  it('still counts every other failed request for a logo on Firefox', () => {
+    const { page, fail } = pageOf('firefox');
+    const seen = watchPage(page);
+
+    const others: [string, string][] = [
+      ['http://127.0.0.1:4274/assets/melarc-logo-primary.svg', 'NS_BINDING_ABORTED'],
+      ['http://127.0.0.1:4274/assets/melarc-logo-light-DyRxUdI0.svg', 'NS_BINDING_ABORTED'],
+      ['http://127.0.0.1:4274/assets/brand/melarc-logo-dark-DyRxUdI0.svg', 'NS_BINDING_ABORTED'],
+      ['http://127.0.0.1:4274/assets/melarc-logo-dark-DyRxUdI0.svg?v=2', 'NS_BINDING_ABORTED'],
+      ['http://127.0.0.1:4274/src/assets/brand/melarc-logo-dark.svg', 'NS_BINDING_ABORTED'],
+      [
+        'http://127.0.0.1:4274/src/assets/brand/melarc-logo-dark.svg?import&no-inline',
+        'NS_BINDING_ABORTED',
+      ],
+      ['http://localhost:4274/assets/melarc-logo-dark-DyRxUdI0.svg', 'NS_BINDING_ABORTED'],
+      ['https://example.com/assets/melarc-logo-dark-DyRxUdI0.svg', 'NS_BINDING_ABORTED'],
+      [LOGOS[0] ?? '', 'NS_ERROR_NET_RESET'],
+      [LOGOS[2] ?? '', 'NS_ERROR_CONNECTION_REFUSED'],
+    ];
+    for (const [url, errorText] of others) fail(url, errorText);
+
+    expect(seen.problems).toEqual(
+      others.map(([url, errorText]) => `request failed: ${url} (${errorText})`),
+    );
+  });
+
+  // Break caught: the filter applied to every engine: a Chromium or a WebKit whose logo request failed would be reporting something of ours (the probe found neither engine reporting it).
+  it.each(['chromium', 'webkit'] as const)('still counts a cancelled logo on %s', (engine) => {
+    const { page, fail } = pageOf(engine);
+    const seen = watchPage(page);
+
+    for (const logo of LOGOS) fail(logo, 'NS_BINDING_ABORTED');
+
+    expect(seen.problems).toEqual(
+      LOGOS.map((logo) => `request failed: ${logo} (NS_BINDING_ABORTED)`),
+    );
+  });
+
+  // Break caught: a page whose engine is not known taken for Firefox.
+  it('counts a cancelled logo when the engine is not known', () => {
+    const { page, fail } = pageOf(null);
+    const seen = watchPage(page);
+
+    fail(LOGOS[0] ?? '', 'NS_BINDING_ABORTED');
+
+    expect(seen.problems).toHaveLength(1);
+  });
 });
 
 /** A browser context that is only what the guard asks of one: a console to be told things in, an init script to be handed, and pages that answer a round trip. */
