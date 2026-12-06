@@ -464,23 +464,36 @@ describe('the wording', () => {
         wording:
           'Melarc: what you pay for delivery of order {order} (pickup {code}) is now {amount}. Please contact us if you have a question.',
       },
+      // The three notices of an escalated held parcel (SLICE-008, S8.23), approved by the Product Owner on 6 December 2026 as written (D-08-04).
+      'HELD_PARCEL_ESCALATED_VENDOR_SMS@1': {
+        on: '2026-12-06',
+        digest: 'a3a19fcf4f2457539fc84b7525fe686744a05f825e53b5bc12d612dd3c9212b1',
+        wording:
+          'Melarc: our office has approved an exception for order {order}, which is held at our hub. Please contact us about it.',
+      },
+      'HELD_PARCEL_ESCALATED_VENDOR_EMAIL@1': {
+        on: '2026-12-06',
+        digest: '4cd9d35e2abc2c3e176aab45d0e57da432ee91fe9ffeffa13a144df3f447d23b',
+        wording:
+          'Melarc: our office has approved an exception for order {order}, which is held at our hub. Please contact us about it.',
+      },
+      'HELD_PARCEL_ESCALATED_RECIPIENT@1': {
+        on: '2026-12-06',
+        digest: '239d11e010a9c19b1c26a1a839a2c00857ae38352bca010b8bea1707fed19558',
+        wording:
+          'Melarc: order {order} will not be delivered for now. It is held at our hub and the sender has been told.',
+      },
     };
     const approved = TEMPLATES.filter(isApproved);
     expect(approved.map(keyOfTemplate).toSorted()).toEqual(Object.keys(APPROVED).toSorted());
     // The only drafts are the first words of the completion of an intake (version 1, superseded by the words of 20 November 2026 and never approved: they said that each parcel was listed for delivery, which a close
     // with the exception does not say). They stay so that a notification recorded under version 1 reads back as it was said; the lane holds an unapproved wording back, a text and a feed entry alike. Every other
-    // wording of the list is one the Product Owner has approved, **but the three notices of an escalated held parcel (SLICE-008, S8.23), which are drafts until the Product Owner approves exactly their words**.
+    // wording of the list is one the Product Owner has approved (the three notices of an escalated held parcel on 6 December 2026, D-08-04).
     expect(
       TEMPLATES.filter((template) => !isApproved(template))
         .map(keyOfTemplate)
         .toSorted(),
-    ).toEqual([
-      'HELD_PARCEL_ESCALATED_RECIPIENT@1',
-      'HELD_PARCEL_ESCALATED_VENDOR_EMAIL@1',
-      'HELD_PARCEL_ESCALATED_VENDOR_SMS@1',
-      'INTAKE_COMPLETED_SENDER@1',
-      'INTAKE_COMPLETED_VENDOR_FEED@1',
-    ]);
+    ).toEqual(['INTAKE_COMPLETED_SENDER@1', 'INTAKE_COMPLETED_VENDOR_FEED@1']);
     for (const template of approved) {
       const held = APPROVED[keyOfTemplate(template)];
       expect(template.approvedBy, template.kind).toBe('Mathias Elorm, Product Owner');
@@ -1042,14 +1055,15 @@ describe('the notices of an escalated held parcel (SLICE-008, S8.23)', () => {
   });
 
   // Break caught: words that give a vendor, or a recipient, what the notice must not: the reason, the grounds, a word of the suspension, who decided, an address or a link (D-08-07: the vendor reads nothing of its own
-  // suspension). The words name the order and nothing else, and are a DRAFT until the Product Owner approves exactly them.
-  it('names the order and nothing of the suspension, and holds its words back as a draft', () => {
+  // suspension). The words name the order and nothing else, and are the ones the Product Owner approved on 6 December 2026 (D-08-04): an edit of them is a draft again.
+  it('names the order and nothing of the suspension, in the words the Product Owner approved', () => {
     for (const kind of kinds) {
       const template = templateOf(kind, messageOfKind(kind)?.templateVersion ?? 0);
       expect(template, kind).toBeDefined();
       if (template === undefined) continue;
       expect(template.placeholders, kind).toEqual(['order']);
-      expect(isApproved(template), kind).toBe(false);
+      expect(isApproved(template), kind).toBe(true);
+      expect(isApproved({ ...template, wording: `${template.wording} ` }), kind).toBe(false);
       const words = `${template.title ?? ''} ${template.wording}`.toLowerCase();
       expect(words, kind).not.toMatch(
         /suspen|reason|ground|fraud|abuse|decided|platform admin|senior ops|security|claim|http|www/,

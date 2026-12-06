@@ -234,7 +234,11 @@ async function changesOfAddress(
 
   // (2) A repricing to another service area: the checker is shown the difference and who pays what, and approves; both notices are written with the decision.
   await asAma();
-  await askToSend(page, '9 Kasoa Main Road, near the junction', /The price will change\./);
+  await askToSend(
+    page,
+    '9 Kasoa Main Road, near the junction',
+    /The price will be worked out again\./,
+  );
   let repriced = '';
   await decide('Waiting', async (fact) => {
     await expect(fact('What changes')).toContainText('New price');

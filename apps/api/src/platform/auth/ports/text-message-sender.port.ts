@@ -15,7 +15,8 @@ export interface TextMessage {
   readonly text: string;
   /**
    * The channel of the message: a text (the default) or, for the notice to a vendor's business email (SLICE-008, S8.23), an email, whose `destination` is an address and whose `subject` is the subject line.
-   * **Only the capture adapter carries an email, until an email provider exists (gate G3)**: the lane holds an email back (`CHANNEL_NOT_AVAILABLE`) wherever no sender can carry one, and the provider adapter refuses one.
+   * **The capture adapter and the email provider (Resend, behind the channel routing) carry an email; the text provider (Hubtel) never does**: the lane holds an email back (`CHANNEL_NOT_AVAILABLE`) wherever no sender
+   * can carry one (real texts and no email provider), and the text provider's adapter refuses one.
    */
   readonly channel?: 'SMS' | 'EMAIL';
   /** The subject line of an email; absent for a text. */

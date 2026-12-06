@@ -822,7 +822,8 @@ export const ORDERS_WORDS = {
     kinds: { ROUTE_ONLY: 'Same price', REPRICE: 'New price' },
     kindHelp: {
       ROUTE_ONLY: 'The new address is in the same service area, so the price stays.',
-      REPRICE: 'The new address is in another service area, so the price changes.',
+      // On a corridor's batch day a move into the corridor keeps the price, so the words never promise that it changes (the Product Owner, 6 December 2026, D-08-15).
+      REPRICE: 'The new address is in another service area, so the price is worked out again.',
     },
     state: { REQUESTED: 'Waiting for a decision', APPROVED: 'Approved', REJECTED: 'Rejected' },
     facts: {
@@ -913,7 +914,7 @@ export const ORDERS_WORDS = {
       look: 'Look at the order',
       done: {
         ROUTE_ONLY: 'Asked. A senior officer will decide. The price stays the same.',
-        REPRICE: 'Asked. A senior officer will decide. The price will change.',
+        REPRICE: 'Asked. A senior officer will decide. The price will be worked out again.',
       },
       followUp: 'Open the request',
     },

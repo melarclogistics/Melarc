@@ -22,7 +22,7 @@ import { ActDialog } from '../manifests/ManifestActDialogs';
 const REASON_LIMIT = 1000;
 
 /**
- * What the allowance is and is not, in one place: **the Product Owner's decision of 30 November 2026 (D-08-10, option (b))**. The words are drafts for the Product Owner to approve. They say what turning it on
+ * What the allowance is and is not, in one place: **the Product Owner's decision of 30 November 2026 (D-08-10, option (b))**. The words were approved by the Product Owner on 30 November 2026, and the *Booking and payment* panel's on 6 December 2026 (D-08-04). They say what turning it on
  * or off changes and what it does not, and nothing in them promises credit.
  */
 export const ALLOWANCE_WORDS = {

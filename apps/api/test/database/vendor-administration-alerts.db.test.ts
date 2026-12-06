@@ -47,7 +47,8 @@ import {
  * - **A decision refused as stale**: each of the seven acts, by its own name, and the alert at the fifth refusal and not before; a refusal by a rule of the act is not counted.
  * - **A suspension that held nothing**, against one that held an item, and a refused suspension counted as neither.
  * - **An escalation refused for want of its notice**, by each of the three rules the database names, with the item still held and nobody told.
- * - **An email recorded and not delivered**, on the worker's registry: a real provider holds an email back as `CHANNEL_NOT_AVAILABLE` and the words nobody approved as `WORDING_NOT_APPROVED`; only the first is this alert.
+ * - **An email recorded and not delivered**, on the worker's registry: a real text provider with no email service holds an email back as `CHANNEL_NOT_AVAILABLE`, and is given the approved texts (the words of the
+ *   notices were approved on 6 December 2026, D-08-04); only the first is this alert. That no other reason a message is held back pages as this alert is the rule's own test (`alert-rules.test.ts`).
  * - **A setup link never delivered after an approval**, which is the *Credential delivery* alert and no alert of this row: the approval stands, the delivery job fails on a real worker whose provider refuses, and the link is re-issued
  *   as the runbook says.
  */
@@ -604,7 +605,7 @@ describe('an email recorded and not delivered, on the readings of the worker (th
 
   /**
    * One tick of the notification lane of the delivery worker over the same database, as the worker composes it (`delivery-worker-runtime.ts`): its own login, a sender that reaches nobody, and the policy it makes: a
-   * real provider holds back the words nobody approved and cannot carry an email. The lane counts into the registry given, as the worker's own does.
+   * real text provider is given approved words only and, with no email service, cannot carry an email. The lane counts into the registry given, as the worker's own does.
    */
   async function tick(realProvider: boolean, metrics: BoundedMetrics): Promise<void> {
     const lane = new NotificationLane({
@@ -643,8 +644,8 @@ describe('an email recorded and not delivered, on the readings of the worker (th
     return { request };
   }
 
-  // Break caught: the words nobody approved, which a real provider is held back from today, paging as an undelivered email; and the email that no service can carry going unsaid.
-  it('fires for the notice of an escalation to a vendor that registered no phone, and not for a text a real provider holds back for its wording', async () => {
+  // Break caught: a text a real provider is given paging as an undelivered email; and the email that no service can carry going unsaid.
+  it('fires for the notice of an escalation to a vendor that registered no phone, and not for the text a real provider is given', async () => {
     // What the tests above left waiting is relayed and sent first (a sender that reaches nobody), so that each reading below is of this test's notices.
     await tick(false, new BoundedMetrics({ policy: 'throw', clock }));
     const lane = new BoundedMetrics({ policy: 'throw', clock });
@@ -653,11 +654,8 @@ describe('an email recorded and not delivered, on the readings of the worker (th
     const texted = await escalated({ phone: PHONE, email: null });
     await tick(true, lane);
     readings.push(reading(lane, 2, 'worker-1'));
-    expect(grown(readings[0], readings[1], suppressed('WORDING_NOT_APPROVED'))).toBeGreaterThan(0);
     expect(grown(readings[0], readings[1], suppressed('CHANNEL_NOT_AVAILABLE'))).toBe(0);
-    expect(await noticesOf(texted.request)).toMatchObject([
-      { channel: 'SMS', state: 'SUPPRESSED', suppression_reason: 'WORDING_NOT_APPROVED' },
-    ]);
+    expect(await noticesOf(texted.request)).toMatchObject([{ channel: 'SMS', state: 'SENT' }]);
     expect(ids(readings)).toEqual([]);
 
     const mailed = await escalated({ phone: null, email: ADDRESS });
@@ -670,7 +668,7 @@ describe('an email recorded and not delivered, on the readings of the worker (th
     ]);
     expect(ids(readings)).toEqual(['vendor_notice_email_not_delivered']);
 
-    // With nothing sent to a provider, the text-message rules say nothing of it: the finding is this row's alone.
+    // The text the provider was given was sent, and the text-message rules say nothing of it: the finding is this row's alone.
     expect(ids([...readings, reading(lane, 40, 'worker-1')])).toEqual([]);
   }, 120_000);
 });

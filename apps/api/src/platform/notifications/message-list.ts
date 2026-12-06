@@ -449,8 +449,8 @@ export const MESSAGES: readonly MessageDefinition[] = [
     // SLICE-008, S8.23 (`escalateHeldParcel`; the Product Owner's decision of 3 December 2026: the notice goes to the vendor's BUSINESS CONTACT, by phone or by email, whichever the vendor registered).
     // `melarc.record_escalation_notices` writes this envelope in the transaction of the escalation, for a vendor that registered a business phone (a text); a vendor that registered only an email is sent the next
     // entry instead, and one that registered neither refuses the escalation (`NOTIFICATION_FAILED`, rule `vendor_no_contact`). **It names the order and nothing else**: no reason, no grounds, no word of the
-    // suspension, no name of who decided and no link (the vendor reads nothing of its own suspension, D-08-07). The words are a DRAFT: the lane holds them back for a real provider until the Product Owner approves
-    // exactly these words. The business contact is a place for a business notice and never for a code: the number of a fallback handshake code is still the credential's own (`HANDSHAKE_CODE_VENDOR_NUMBER`).
+    // suspension, no name of who decided and no link (the vendor reads nothing of its own suspension, D-08-07). The words were approved by the Product Owner on 6 December 2026 (D-08-04; `templates.ts`).
+    // The business contact is a place for a business notice and never for a code: the number of a fallback handshake code is still the credential's own (`HANDSHAKE_CODE_VENDOR_NUMBER`).
     kind: 'HELD_PARCEL_ESCALATED_VENDOR_SMS',
     event: 'vendor.held_parcel.escalated_sms',
     aggregateType: 'PICKUP_REQUEST',
@@ -463,8 +463,8 @@ export const MESSAGES: readonly MessageDefinition[] = [
     source: `${SPEC_31_2}: "Held-parcel escalation" (the vendor/sender contact is always notified of an escalation, section 29.6); the Product Owner's decision of 3 December 2026`,
   },
   {
-    // The same notice by email, for a vendor whose only business contact is an email. **Until an email provider exists (gate G3) an email is captured and never delivered**: the lane holds it back for a real provider
-    // (`CHANNEL_NOT_AVAILABLE`), and the capture adapter writes it to the capture folder, where the harness reads it. The title is the subject line.
+    // The same notice by email, for a vendor whose only business contact is an email. **An email reaches a real inbox where the worker has a real email provider (Resend)**; where the worker sends real texts and
+    // has no email provider the lane holds it back (`CHANNEL_NOT_AVAILABLE`), and where the worker captures, the capture adapter writes it to the capture folder, where the harness reads it. The title is the subject line.
     kind: 'HELD_PARCEL_ESCALATED_VENDOR_EMAIL',
     event: 'vendor.held_parcel.escalated_email',
     aggregateType: 'PICKUP_REQUEST',
@@ -478,8 +478,8 @@ export const MESSAGES: readonly MessageDefinition[] = [
   },
   {
     // The recipient's text, written in the same transaction **only where a delivery attempt had already started** (section 29.6: "the recipient is also notified if a delivery attempt had already started"): the order's
-    // state is past its assignment to a rider, or a doorstep was reached. It names the order and says it will not be delivered for now, and nothing of the vendor, the suspension or why. A DRAFT, held for a real provider
-    // until approved. The lane reads the recipient's number from the order for the one send (`melarc.notification_escalation_notice`).
+    // state is past its assignment to a rider, or a doorstep was reached. It names the order and says it will not be delivered for now, and nothing of the vendor, the suspension or why. Approved by the Product
+    // Owner on 6 December 2026 (D-08-04). The lane reads the recipient's number from the order for the one send (`melarc.notification_escalation_notice`).
     kind: 'HELD_PARCEL_ESCALATED_RECIPIENT',
     event: 'vendor.held_parcel.escalated_recipient',
     aggregateType: 'PICKUP_REQUEST',

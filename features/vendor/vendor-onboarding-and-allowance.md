@@ -394,11 +394,9 @@ than narrowed.
 | Owed| Blocks which DoR area| Owner|
 |---|---|---|
 | `SLICE-008` itself is unwritten — this is the first feature document under its eventual scope| F (acceptance and delivery)| Engineering — `SLICE-008`|
-| **`VendorAccountAllowance`'s transition table** — **written at `state-machines.md` §25 on 3 December 2026** (task S8.18), from the operations as built. `VendorOrganization`'s was written at §24 on 29 November 2026 and confirmed the same day| B (contract readiness)| `OQ-132`: the Product Owner's review of §25|
+| **`VendorAccountAllowance`'s transition table** — **written at `state-machines.md` §25 on 3 December 2026** (task S8.18), from the operations as built, and **approved by the Product Owner on 6 December 2026** with one correction to build: a Platform Admin may turn the allowance off while the vendor is suspended (`SLICE-008` D-08-03). `VendorOrganization`'s was written at §24 on 29 November 2026 and confirmed the same day| B (contract readiness)| `SLICE-008`'s build task (the correction)|
 | Vendor **suspension** and held-parcel disposition (§29.6) — confirmed by §29.6, `MSC-DEC-142`/`168`/`169`/`171` and specified at Pass 2 by [vendor-suspension.md](vendor-suspension.md), which owes the `VendorSuspensionHold` table at its §15| B, C| Engineering — `SLICE-008`|
 | Saved pickup locations (§29.4) — specified at Pass 3 by [vendor-pickup-locations.md](vendor-pickup-locations.md) — and the internal profile (§29.8), which Pass 3 **reports rather than builds**| B, C| Engineering — `SLICE-008`|
-| **The Product Owner's approval of the words** of the Ops screens `SLICE-008` built: vendor creation, the approvals queue, the application, and the allowance and eligibility panels. The allowance's words were approved on 30 November 2026; the others are drafts until approved as one table| D (frontend)| The Product Owner (D-08-04)|
-
 **This feature does not make `SLICE-008` `READY` and could not.** The machines the slice
 exercises remain in `state-machines.md` §14's deferred set, which is the list to read — no
 count of them is kept here — and §1.1 bars `READY` against a deferred machine. What this
@@ -409,7 +407,7 @@ closed on 21 September 2026 at `MSC-DEC-397`.
 
 | Surface| Status| Gap|
 |---|---|---|
-| Melarc Ops| 🟡 built, not yet walked (`SLICE-008`, Milestones A and C, 29 and 30 November 2026)| *New vendor*, the approvals queue and the application, the vendor's sign-in beside its application, and the allowance and eligibility panels exist: the API half is tested against a real PostgreSQL and the screens against the API's captured answers, and the integrated journey is written (its run on the real stack is the owner's walk and CI's). **The owner's walk of Gates A and C and the approval of the words are owed.** The allowance records a decision and changes no order: no code reads it (D-08-10)|
+| Melarc Ops| 🟡 built, not yet walked (`SLICE-008`, Milestones A and C, 29 and 30 November 2026)| *New vendor*, the approvals queue and the application, the vendor's sign-in beside its application, and the allowance and eligibility panels exist: the API half is tested against a real PostgreSQL and the screens against the API's captured answers, and the integrated journey is written (its run on the real stack is the owner's walk and CI's). The words were approved on 6 December 2026 (D-08-04), and **the owner's walk of Gates A and C is made during UAT** (D-08-14). The allowance records a decision and changes no order: no code reads it (D-08-10)|
 | Melarc Vendor| N/A| Deliberately not a party — §29.1 forbids exposing this as tenant administration|
 | Melarc Rider| N/A| Not a party to vendor administration|
 

@@ -193,8 +193,9 @@ writes in its own transaction, and the lane that sends it; `SLICE-010` owns only
 templates and preferences). The notice of an escalation is built with `escalateHeldParcel` (task S8.23 of
 [the `SLICE-008` plan](../../delivery/planning/SLICE-008-IMPLEMENTATION-PLAN.md), built on 3 December 2026: to the
 vendor's business contact, by text or by email, whichever the vendor registered, and to the recipient where a delivery attempt had started)
-and the notice of a return with the return (`SLICE-006`); the words are drafts until the Product Owner approves them, and an email is
-captured and not delivered until an email service is connected (gate G3). §15 carries what is still owed.
+and the notice of a return with the return (`SLICE-006`); the words of the escalation's notices were approved by the Product Owner on
+6 December 2026 (`SLICE-008` D-08-04), and an email reaches the vendor where an email service is set up (Resend, since that day), and
+is held back (`CHANNEL_NOT_AVAILABLE`) where a deployment sends real texts and has none. §15 carries what is still owed.
 
 ## 12. API operations — *pointer*
 
@@ -489,15 +490,14 @@ tracked this before this pass, which is why it is raised rather than answered.
 | **`VendorSuspensionHold`'s transition table** — **written at `state-machines.md` §26 on 3 December 2026** (task S8.20 of the `SLICE-008` plan), from the operations as built| B (contract readiness)| **`OQ-132`**, the Product Owner's review|
 | **`VendorOrganization`'s own transition table** — `suspendVendor`, `reactivateVendor` and `terminateVendor` move `operational_status`. **Written at `state-machines.md` §24 on 29 November 2026** (task S8.2 of the `SLICE-008` plan) and **confirmed by the Product Owner the same day**, with its three readings (D-08-03)| B (contract readiness)| **`OQ-132`**: done|
 | `SecurityRiskHold`'s write authority| B, C| **`OQ-128`**|
-| The notice of a **return** (built with the return); `SLICE-010` owns only the administration of templates and preferences. **The notice of an escalation is built** (task S8.23, 3 December 2026) and owes the Product Owner's approval of its words (drafts, so a real provider holds them back) and an email service for a vendor that registered only an email (gate G3; until then the email is captured)| C| `SLICE-006`; the Product Owner; gate G3|
+| The notice of a **return** (built with the return); `SLICE-010` owns only the administration of templates and preferences. **The notice of an escalation is built** (task S8.23, 3 December 2026) and its words were approved on 6 December 2026 (`SLICE-008` D-08-04); an email to a vendor that registered only an email reaches it where an email service is set up, and production delivery is gate G3's| C| `SLICE-006`; gate G3|
+| **Booking refuses a vendor with an open security hold**, without saying why: decided by the Product Owner on 6 December 2026 (`SLICE-008` D-08-13); today only the eligibility read says so, and the booking does not read the hold| C| `SLICE-008`'s build task|
 | The internal profile (§29.8), which [vendor-pickup-locations.md](vendor-pickup-locations.md) reports and does not build. The saved pickup locations (§29.4) are built (`SLICE-008`, Milestone B)| B, C| §29.8, `OQ-030`|
-| **The Product Owner's approval of the words of the Milestone D screens** (the *Standing* and *Security holds* panels and *Held items*), which **are built** (S8.27, 1 and 2 December 2026); the words of the notices of an escalation and of the screens that carry it are drafts| D (frontend)| The Product Owner (D-08-04)|
-
 ## 16. Build status — *honest, per surface*
 
 | Surface| Status| Gap|
 |---|---|---|
-| Melarc Ops| 🟡 built, not yet walked (`SLICE-008`, Milestone D, 30 November to 3 December 2026)| The operations (suspend, lift, terminate, the worklist, keep held, escalate, the security holds) and the *Standing*, *Security holds* and *Held items* screens exist: the API half is tested against a real PostgreSQL and the screens against the API's captured answers, and the integrated journey is written (its run on the real stack is the owner's walk and CI's); **the owner's walk of Gate D and the approval of the words are owed**. No screen offers a return of a held item (`SLICE-006`); an item out for delivery is verified on orders the test kit arranges, because no delivery run makes one before `SLICE-003`|
+| Melarc Ops| 🟡 built, not yet walked (`SLICE-008`, Milestone D, 30 November to 3 December 2026)| The operations (suspend, lift, terminate, the worklist, keep held, escalate, the security holds) and the *Standing*, *Security holds* and *Held items* screens exist: the API half is tested against a real PostgreSQL and the screens against the API's captured answers, and the integrated journey is written (its run on the real stack is the owner's walk and CI's); the words were approved on 6 December 2026 (D-08-04), and **the owner's walk of Gate D is made during UAT** (D-08-14). No screen offers a return of a held item (`SLICE-006`); an item out for delivery is verified on orders the test kit arranges, because no delivery run makes one before `SLICE-003`|
 | Melarc Vendor| N/A| The login is blocked by the act this feature performs, and a vendor reads nothing of its own suspension (D-08-07)|
 | Melarc Rider| ⚪ not built| A rider may carry a held parcel; no rider-facing behaviour is specified, and none is invented|
 

@@ -27,7 +27,7 @@ import './vendors.css';
 const REASON_LIMIT = 1000;
 
 /**
- * What the hub is asked, in words (SLICE-008, Milestone D, S8.27; D-08-11). **Drafts for the Product Owner to approve.** They say what the officer decides and what the decision does not do: a return is not offered,
+ * What the hub is asked, in words (SLICE-008, Milestone D, S8.27; D-08-11). **Approved by the Product Owner on 6 December 2026 (D-08-04).** They say what the officer decides and what the decision does not do: a return is not offered,
  * because the return record is a later slice's, and a held item has no end date. The escalation says who is told (the notices of 29.6) and that a notice names the order and nothing else; **it never says the
  * notices were sent**, because the answer does not say so: the message log does.
  */
@@ -42,8 +42,6 @@ export const HELD_WORDS = {
       'Use this for a case that neither keeping the item held nor a return settles. The item stays where it is, and what is owed does not change. The reason is kept with it.',
     notices:
       'Melarc tells the vendor’s business contact that the order is held at the hub, and tells the recipient too if a delivery attempt had already started. Each notice names the order and nothing else. If a notice cannot be recorded, nothing is changed.',
-    email:
-      'Where the vendor registered only an email address, the notice is recorded but not delivered until an email service is connected.',
     done: (order: string): string =>
       `${order} is now an approved exception. The notices it needs are recorded; the message log shows what became of them.`,
   },
@@ -281,7 +279,6 @@ export function VendorHeldItemsPage() {
             <>
               <p>{HELD_WORDS.escalate.dialog}</p>
               <p>{HELD_WORDS.escalate.notices}</p>
-              <p>{HELD_WORDS.escalate.email}</p>
             </>
           }
           confirmLabel="Escalate"
