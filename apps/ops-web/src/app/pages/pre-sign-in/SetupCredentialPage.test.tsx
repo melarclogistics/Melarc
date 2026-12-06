@@ -695,6 +695,45 @@ describe('the credential setup screen', () => {
  * fragment differs, so each link is a fresh attempt. What the page kept for the first (the token, a refusal, a success screen, an error beside the field,
  * a request on its way) is not the second's.
  */
+/**
+ * The one error of a link, for a person who has already finished (the Product Owner, 6 December 2026): someone who opens the same email after finishing
+ * setup has a clear next step. On this page the step they finished is setting the password.
+ */
+describe('the one error of a link, for a person who has already set their password', () => {
+  const FINISHED = 'If you have already set your password, sign in.';
+  const expectTheNextStep = () => {
+    expect(screen.getByText(FINISHED)).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Go to sign-in' })).toHaveAttribute('href', '/sign-in');
+    // The words of the other page, which is about another step, are not here.
+    expect(screen.queryByText(/already set up your authenticator/)).toBeNull();
+  };
+
+  it('is said for a link that carries no grant', async () => {
+    open('/setup/credential');
+
+    await screen.findByRole('heading', { level: 1, name: 'This link cannot be used' });
+
+    expectTheNextStep();
+  });
+
+  it('is said for a link the check says cannot be used', async () => {
+    open(undefined, undefined, () => errorResponse(422, 'SETUP_GRANT_INVALID'));
+
+    await screen.findByRole('heading', { level: 1, name: 'This link cannot be used' });
+
+    expectTheNextStep();
+  });
+
+  it('is said for a link the act refuses', async () => {
+    const view = open(undefined, () => errorResponse(422, 'SETUP_GRANT_INVALID'));
+
+    await setPassword(view);
+
+    await screen.findByRole('heading', { level: 1, name: 'This link cannot be used' });
+    expectTheNextStep();
+  });
+});
+
 describe('a second link opened in the tab of a first', () => {
   /** A check that answers by the link it is asked about. */
   const answeringBy =

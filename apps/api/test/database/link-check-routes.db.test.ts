@@ -50,7 +50,10 @@ const withoutRequest = (response: TestResponse) => ({
 
 const minutesFromNow = (minutes: number): Date => new Date(Date.now() + minutes * 60_000);
 
-/** What a check may not touch: the grants and the requests, the people, the sessions, the audit trail and the queue of messages. */
+/**
+ * What a check may not touch: the grants and the requests **and the clock of each** (when it was issued and when it ends: a check neither consumes a link
+ * nor restarts its 30 minutes, the Product Owner's rule of 6 December 2026), the people, the sessions, the audit trail and the queue of messages.
+ */
 async function worldCounts(): Promise<Record<string, string | null>> {
   const [counts] = await rows<Record<string, string | null>>(
     `select (select count(*) from audit_event)::text as audit,
@@ -58,6 +61,8 @@ async function worldCounts(): Promise<Record<string, string | null>> {
             (select count(*) from credential_delivery_job)::text as jobs,
             (select string_agg(state, ',' order by id) from setup_grant)::text as grants,
             (select string_agg(state, ',' order by id) from recovery_request)::text as requests,
+            (select string_agg(id::text || '/' || issued_at::text || '/' || coalesce(expires_at::text, '-'), ',' order by id) from setup_grant)::text as grant_clock,
+            (select string_agg(id::text || '/' || issued_at::text || '/' || expires_at::text, ',' order by id) from recovery_request)::text as request_clock,
             (select string_agg(credential_generation::text, ',' order by id) from staff_identity)::text as generations`,
   );
   return counts ?? {};
@@ -352,6 +357,43 @@ describe('the check of a recovery link (checkCredentialRecoveryLink, AC-SLICE-00
     client.post(RECOVERY_CHECK, { token });
   const complete = (token: string, newCredential = NEW_PASSWORD, client = routes.opsBrowser()) =>
     client.post(COMPLETE, { token, new_credential: newCredential });
+
+  // Break caught (the Product Owner's rule of 6 December 2026: a check neither consumes the link nor restarts the clock): a snapshot that does not see the
+  // lifetime of a link, so that a check that moved a link's 30 minutes would pass as one that changed nothing.
+  it('is held to a snapshot that sees the lifetime of a grant and of a recovery request move', async () => {
+    const grant = await arrangeGrant();
+    const staff = await routes.staffMember();
+    const link = await linkFor('STAFF', staff.row.workEmail, staff.row.id);
+    const before = await worldCounts();
+
+    // The administrator moves the end of a grant (a grant keeps everything but its state, so the table's own triggers are set aside for the one statement).
+    await routes.admin.query('alter table setup_grant disable trigger user');
+    try {
+      await routes.admin.query(
+        `update setup_grant set expires_at = expires_at + interval '1 minute' where id = $1`,
+        [grant.grantId],
+      );
+    } finally {
+      await routes.admin.query('alter table setup_grant enable trigger user');
+    }
+    const grantMoved = await worldCounts();
+    expect(grantMoved.grant_clock).not.toBe(before.grant_clock);
+    expect(grantMoved.request_clock).toBe(before.request_clock);
+
+    await routes.admin.query('begin');
+    try {
+      await routes.admin.query('set local session_replication_role = replica');
+      await routes.admin.query(
+        `update recovery_request set expires_at = expires_at + interval '1 minute' where id = $1`,
+        [link.id],
+      );
+      await routes.admin.query('commit');
+    } catch (error) {
+      await routes.admin.query('rollback');
+      throw error;
+    }
+    expect((await worldCounts()).request_clock).not.toBe(grantMoved.request_clock);
+  });
 
   it('answers 204 for a link that can be used now, changes nothing, and leaves it good for the completion', async () => {
     const staff = await routes.staffMember();

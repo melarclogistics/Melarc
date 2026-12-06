@@ -3,7 +3,7 @@
  *
  * Wire types for the Melarc API, generated from contracts/openapi.yaml:
  *   Melarc Platform API 5.140.0
- *   SHA-256 c880770820bbc26a399c22daa4f24f5e6da5251792fea6b7af963dd52b419135 (of the contract, line endings normalized to LF)
+ *   SHA-256 7ef4c7c8b9968377625d8e2b12340f2e6d480ccc9259e96472cbd4243de3892c (of the contract, line endings normalized to LF)
  * Generator: openapi-typescript 7.13.0
  * Regenerate with: pnpm run api-client:generate
  */
@@ -4561,6 +4561,8 @@ export interface paths {
          *
          *     **It changes nothing.** No request is consumed, no credential changes, no session is touched, no row is written, no audit event is recorded and no password is hashed; the link that was checked is still good for `completeCredentialRecovery`. What it says is true at the moment it is asked: the completion reads everything again under the identity's lock, and a link that was spent or ended in between is refused there as ever. Opening the link redeems nothing, and neither does this.
          *
+         *     **It does not restart the link's clock.** A link keeps the lifetime it was issued with (`recovery_link_ttl_minutes`, 30 minutes), and neither opening the page nor any number of checks extends it: the check neither consumes the link nor gives it more time.
+         *
          *     **It is limited as `completeCredentialRecovery` is**: in the `rate_limit_recovery` bucket, under the same purpose-qualified digest of the bounded submitted token, so a check and the completion share one budget for one link, a made-up token included. This is a browser pre-session request: the `Origin` must exactly match a configured allowlisted origin, and a missing, `null` or unlisted one is `403` `CSRF_VALIDATION_FAILED` before the token is examined. A malformed body is `VALIDATION_FAILED` (`400`). The answer is not to be stored (`Cache-Control: no-store`) and sets no cookie.
          */
         post: operations["checkCredentialRecoveryLink"];
@@ -6325,6 +6327,8 @@ export interface paths {
          *
          *     **It changes nothing.** No grant is consumed, no row is written, no audit event is recorded, no message is queued and no password is hashed; the link that was checked is still good for the operation that uses it. What it says is true at the moment it is asked: `completeStaffCredentialSetup` reads everything again under the lock, and a link that was spent in between is refused there as ever.
          *
+         *     **It does not restart the link's clock.** A link keeps the lifetime it was issued with (`recovery_link_ttl_minutes`, 30 minutes, for an ordinary emailed link; the bootstrap secret has none), and neither opening the page nor any number of checks extends it: the check neither consumes the link nor gives it more time.
+         *
          *     **It is limited as the operation it stands before is**: in the `rate_limit_recovery` bucket, under the same purpose-qualified digest of the bounded submitted token, so a check and the operation share one budget for one link and a check is no cheaper to repeat. This is a browser pre-session request: the `Origin` must exactly match a configured allowlisted origin of the Ops Portal, and a missing, `null` or unlisted one is `403` `CSRF_VALIDATION_FAILED` before the token is examined. A malformed body is `VALIDATION_FAILED` (`400`). The answer is not to be stored (`Cache-Control: no-store`).
          */
         post: operations["checkStaffCredentialSetupLink"];
@@ -7160,6 +7164,8 @@ export interface paths {
          *     **It judges as `beginMfaReenrolment` does before it spends anything**, by the same look: a grant of purpose `MFA_REENROLMENT` that is `PENDING` and not expired on the database's clock, for a staff identity that is `ACTIVE`. **Every link that cannot be used is the one `SETUP_GRANT_INVALID`**, whichever way it could not be (unknown, malformed, expired, used, replaced, of another purpose, or for a person who cannot take it): the answer says nothing of which, and nothing of whom.
          *
          *     **It changes nothing, and provisions nothing.** No grant is consumed, no factor is made, no seed is generated, no row is written, no audit event is recorded and no message is queued; the link that was checked is still good for `beginMfaReenrolment`. What it says is true at the moment it is asked: `beginMfaReenrolment` reads everything again under the lock, and a link that was spent in between is refused there as ever.
+         *
+         *     **It does not restart the link's clock.** A link keeps the lifetime it was issued with (`recovery_link_ttl_minutes`, 30 minutes), and neither opening the page nor any number of checks extends it: the check neither consumes the link nor gives it more time.
          *
          *     **It is limited as `beginMfaReenrolment` is**: in the `rate_limit_recovery` bucket, under the same purpose-qualified digest of the bounded submitted token, so a check and the operation share one budget for one link. This is a browser pre-session request: the `Origin` must exactly match a configured allowlisted origin of the Ops Portal, and a missing, `null` or unlisted one is `403` `CSRF_VALIDATION_FAILED` before the grant is examined. A malformed body is `VALIDATION_FAILED` (`400`). The answer is not to be stored (`Cache-Control: no-store`).
          */

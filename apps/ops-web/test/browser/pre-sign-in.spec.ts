@@ -513,6 +513,9 @@ test.describe('the authenticator in a browser', () => {
       await expect(field(page, 'New password (required)')).toHaveCount(0);
       await expect(page.getByRole('heading', { name: 'Set your password' })).toHaveCount(0);
       await expect(page.getByText(/Diagnostic text|SETUP_GRANT_INVALID/)).toHaveCount(0);
+      // Someone who opens the email again after finishing has a clear next step (the owner's decision of 6 December 2026).
+      await expect(page.getByText('If you have already set your password, sign in.')).toBeVisible();
+      await expect(page.getByRole('link', { name: 'Go to sign-in' })).toBeVisible();
       await expect(page.locator('main [tabindex="-1"]').first()).toBeFocused();
       expect(api.acts).toEqual([]);
       expect(page.url()).not.toContain(GRANT);
@@ -532,6 +535,14 @@ test.describe('the authenticator in a browser', () => {
         page.getByRole('heading', { level: 1, name: 'This link cannot be used' }),
       ).toBeVisible();
       await expect(page.getByRole('button', { name: 'Begin set-up' })).toHaveCount(0);
+      // A password alone does not say whether this step is finished, so the sentence is about the authenticator.
+      await expect(
+        page.getByText('If you have already set up your authenticator, sign in.'),
+      ).toBeVisible();
+      await expect(page.getByText('If you have already set your password, sign in.')).toHaveCount(
+        0,
+      );
+      await expect(page.getByRole('link', { name: 'Go to sign-in' })).toBeVisible();
       expect(api.acts).toEqual([]);
       expect(await wcagViolations(page)).toEqual([]);
       expect(api.unexpected).toEqual([]);

@@ -671,6 +671,55 @@ describe('a link opened in a tab that already holds something', () => {
   });
 });
 
+/**
+ * The one error of a link, for a person who has already finished (the Product Owner, 6 December 2026): someone who opens the same email after finishing
+ * has a clear next step. On this page the step they finished is setting up the authenticator, and having a password alone does not say whether they have.
+ */
+describe('the one error of a link, for a person who has already set up their authenticator', () => {
+  const FINISHED = 'If you have already set up your authenticator, sign in.';
+  const expectTheNextStep = () => {
+    expect(screen.getByText(FINISHED)).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Go to sign-in' })).toHaveAttribute('href', '/sign-in');
+    // The words of the first-password page, which is about another step, are not here.
+    expect(screen.queryByText(/already set your password/)).toBeNull();
+  };
+
+  it('is said for a visit with neither a link nor material', async () => {
+    api = installFakeApi();
+    renderApp('/setup/mfa');
+
+    await screen.findByRole('heading', { level: 1, name: 'This link cannot be used' });
+
+    expectTheNextStep();
+  });
+
+  it('is said for a link the check says cannot be used', async () => {
+    viaLink({ [BEGIN_CHECK]: () => errorResponse(422, 'SETUP_GRANT_INVALID') });
+
+    await screen.findByRole('heading', { level: 1, name: 'This link cannot be used' });
+
+    expectTheNextStep();
+  });
+
+  it('is said for a link that beginning refuses', async () => {
+    const view = viaLink({ [BEGIN]: () => errorResponse(422, 'SETUP_GRANT_INVALID') });
+
+    await view.user.click(await screen.findByRole('button', { name: 'Begin set-up' }));
+
+    await screen.findByRole('heading', { level: 1, name: 'This link cannot be used' });
+    expectTheNextStep();
+  });
+
+  it('is said for a grant that proving the code refuses', async () => {
+    const view = await viaCredential({ [ENROL]: () => errorResponse(422, 'SETUP_GRANT_INVALID') });
+
+    await finish(view);
+
+    await screen.findByRole('heading', { level: 1, name: 'This link cannot be used' });
+    expectTheNextStep();
+  });
+});
+
 describe('a visit that has nothing to set up', () => {
   // Break caught: an enrolment screen with no material to enrol, reached by typing its address.
   it('shows the one error, and no form, when there is neither a link nor material', async () => {

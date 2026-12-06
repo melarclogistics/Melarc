@@ -220,7 +220,7 @@ function SetupMfaOpening({ grant }: { readonly grant: GrantToken }) {
     return (
       <>
         <NoReferrer />
-        <GrantProblem focus />
+        <GrantProblem focus finished="authenticator" />
       </>
     );
   }
@@ -326,7 +326,7 @@ function SetupMfaOpening({ grant }: { readonly grant: GrantToken }) {
   return (
     <>
       <NoReferrer />
-      <GrantProblem focus={false} />
+      <GrantProblem focus={false} finished="authenticator" />
     </>
   );
 }
