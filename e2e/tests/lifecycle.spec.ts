@@ -11,7 +11,7 @@ import {
   withClient,
 } from '../harness/database.ts';
 import { repositoryPaths } from '../harness/paths.ts';
-import { startStack } from '../harness/stack.ts';
+import { startStack, startStacks, type Stack } from '../harness/stack.ts';
 
 /**
  * The harness proved against itself, with no browser: the guarantees that make it safe to run on a developer's
@@ -90,9 +90,9 @@ test.describe('the lifecycle of a stack', () => {
   // Break caught: two stacks sharing a database or a port, so that parallel runs, or a run and a developer's
   // own stack, corrupt each other's data. The first holds the two bootstrap administrators; the second is bare, and must hold nobody.
   test('two stacks at once share nothing', async () => {
-    const [first, second] = await Promise.all([
-      startStack({ runDirectory: directory('stack-first'), journeys: true }),
-      startStack({ runDirectory: directory('stack-second') }),
+    const [first, second] = await startStacks([
+      { runDirectory: directory('stack-first'), journeys: true },
+      { runDirectory: directory('stack-second') },
     ]);
     try {
       expect(second.database.name).not.toBe(first.database.name);
@@ -105,6 +105,45 @@ test.describe('the lifecycle of a stack', () => {
     } finally {
       await Promise.all([first.stop(), second.stop()]);
     }
+  });
+
+  // Break caught: stacks started together, one of which fails to start, leaving the other behind. `Promise.all` gives up at the first failure and lets go of the stack that was still starting, so its
+  // database stays on the server and its processes on the machine, and the run that did it (a killed run is not the only one) leaves them for the next. The stack that starts is the stack of the journeys
+  // (a worker, folders of secrets), which takes longer than the one whose API refuses its settings, so the failure comes while it is still starting.
+  test('when one of two stacks started at once fails to start, the other is stopped and its database dropped', async () => {
+    const before = await listDatabases();
+    const started: Stack[] = [];
+
+    await expect(
+      startStacks(
+        [
+          { runDirectory: directory('stack-together-started'), journeys: true },
+          {
+            runDirectory: directory('stack-together-failing'),
+            apiEnvironment: { LOG_LEVEL: 'not-a-level' },
+          },
+        ],
+        { started: (stack) => started.push(stack) },
+      ),
+    ).rejects.toThrow(/api exited before it was ready[\s\S]*LOG_LEVEL/);
+
+    // The one that started was up, and it is down: its processes ended, its folders removed, its database dropped. The one that failed left nothing.
+    expect(started).toHaveLength(1);
+    const other = started[0];
+    if (other === undefined) throw new Error('the stack that started was never seen');
+    expect(other.api.exited).toBe(true);
+    expect(other.ops.exited).toBe(true);
+    expect(other.worker?.exited).toBe(true);
+    expect(other.captureDirectory).toBeDefined();
+    expect(other.custodyDirectory).toBeDefined();
+    expect(existsSync(other.captureDirectory ?? '')).toBe(false);
+    expect(existsSync(other.custodyDirectory ?? '')).toBe(false);
+    await expect(
+      fetch(`${other.origin}/`, { signal: AbortSignal.timeout(2_000) }),
+    ).rejects.toBeDefined();
+    const after = await listDatabases();
+    expect(after).not.toContain(other.database.name);
+    expect(after).toEqual(before);
   });
 
   // Break caught (S0.45): a stack of the journeys leaving its worker running, its folders (which hold the administrators' one-time
