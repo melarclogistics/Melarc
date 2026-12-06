@@ -1198,6 +1198,13 @@
       "when": 1796517598976,
       "tag": "0170_bundle_change_integrity",
       "breakpoints": true
+    },
+    {
+      "idx": 171,
+      "version": "7",
+      "when": 1796580000425,
+      "tag": "0171_recipient_contact_reasons",
+      "breakpoints": true
     }
   ]
 }
