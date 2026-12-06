@@ -424,7 +424,7 @@ And no hold is placed and no inspection is ordered,
 And a count above the booking with no reason is rejected with REASON_REQUIRED, and one with a reason that is not an active reason of the over-count catalogue with REASON_NOT_ACTIVE.
 ```
 
-**Governs:** D-D5, §21.3, `MSC-DEC-194` · **Surface:** Melarc Rider · **Test level:** API, database · **Code:** `REASON_REQUIRED`, `REASON_NOT_ACTIVE` · **Status:** designed (Run D, S1.35a); until it is built a count above the booking is refused (`above_declared`).
+**Governs:** D-D5, §21.3, `MSC-DEC-194` · **Surface:** Melarc Rider · **Test level:** API, database · **Code:** `REASON_REQUIRED`, `REASON_NOT_ACTIVE` · **Status:** built in the API (Run D, S1.35a; `collection-record-policies.db.test.ts`, `pickup-messages.db.test.ts`); a count above the booking is no longer refused (`above_declared`).
 
 ### `AC-SLICE-001-103` — The office's list of count differences shows short and over counts together
 
@@ -436,7 +436,7 @@ And a variance filter narrows the list to one of the two,
 And a user without the key is refused with PERMISSION_DENIED and an item of another hub is not returned.
 ```
 
-**Governs:** D-D5, `OB-S1-51`, `OB-S1-70` · **Surface:** Melarc Ops · **Test level:** API, browser · **Code:** `PERMISSION_DENIED` · **Status:** designed (Run D, S1.35a and S1.35c)
+**Governs:** D-D5, `OB-S1-51`, `OB-S1-70` · **Surface:** Melarc Ops · **Test level:** API, browser · **Code:** `PERMISSION_DENIED` · **Status:** built (Run D): the API (S1.35a; `ops-work-lists-routes.db.test.ts`) and the screen Count differences (`ShortfallsPage.tsx`: S1.30, with the over counts added in Run D), which has its own component and browser tests; none of them cites this criterion.
 
 ### `AC-SLICE-001-105` — A collection of any size is staged in batches and counted by one small request
 
@@ -452,7 +452,7 @@ And a photo that is staged and also named is refused (rule duplicate),
 And a batch of none, of more than 500, of a value that is not an identifier or of the same photo twice is refused with VALIDATION_FAILED.
 ```
 
-**Governs:** D-E1 (17 November 2026), [§5.5](#a-collection-of-any-size-is-staged-run-e-d-e1) · **Surface:** Melarc Rider · **Test level:** API, database · **Code:** `VALIDATION_FAILED` · **Status:** built in the API (Run E, migration `0108`, contract 5.109.0), unit-tested; the database tests are **owed** (the database was down when this was built); the Rider app stages as it stores (SLICE-016).
+**Governs:** D-E1 (17 November 2026), [§5.5](#a-collection-of-any-size-is-staged-run-e-d-e1) · **Surface:** Melarc Rider · **Test level:** API, database · **Code:** `VALIDATION_FAILED` · **Status:** built in the API (Run E, migration `0108`, contract 5.109.0), unit-tested and database-tested (`staged-parcel-photos.db.test.ts`); the Rider app stages as it stores (SLICE-016).
 
 ### `AC-SLICE-001-106` — The count closes the staged set, and only stored photos of the rider's own stop are staged
 
@@ -466,7 +466,7 @@ And a batch and the count of the same stop never both succeed against each other
 And a staged photo is never changed or removed, and a direct insert, by any writer, is held to the same rules by the database.
 ```
 
-**Governs:** D-E1, [§5.5](#a-collection-of-any-size-is-staged-run-e-d-e1) · **Surface:** Melarc Rider · **Test level:** API, database · **Code:** `STATE_CONFLICT`, `MANIFEST_NOT_STARTED`, `NOT_ASSIGNED_RIDER`, `EVIDENCE_NOT_STORED` · **Status:** built in the API (Run E, migration `0108`), unit-tested; the database tests are **owed** (the database was down when this was built).
+**Governs:** D-E1, [§5.5](#a-collection-of-any-size-is-staged-run-e-d-e1) · **Surface:** Melarc Rider · **Test level:** API, database · **Code:** `STATE_CONFLICT`, `MANIFEST_NOT_STARTED`, `NOT_ASSIGNED_RIDER`, `EVIDENCE_NOT_STORED` · **Status:** built in the API (Run E, migration `0108`), unit-tested and database-tested (`staged-parcel-photos.db.test.ts`).
 
 ---
 
