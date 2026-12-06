@@ -3,7 +3,7 @@
  *
  * Wire types for the Melarc API, generated from contracts/openapi.yaml:
  *   Melarc Platform API 5.140.0
- *   SHA-256 805f2c3f9dbb65090b1ac19bee70c9a40a55d10a243d27bbdafdc7719cce3117 (of the contract, line endings normalized to LF)
+ *   SHA-256 b8ecafd497d825e5763b8932e36e205fb2a1a29be1bde7ddffd4914848ae48f7 (of the contract, line endings normalized to LF)
  * Generator: openapi-typescript 7.13.0
  * Regenerate with: pnpm run api-client:generate
  */
@@ -3823,8 +3823,8 @@ export interface paths {
          *
          *     **Run D (5.108.0; designed, built by S1.35b; D-D4).** The wire values stay and the officers'
          *     words change. `ESCALATED` is *Still searching*, offered first: it leaves the case open and keeps
-         *     the missing parcels in the list of those being searched for. `ACCEPTED` is *Accept the count*.
-         *     `WRITTEN_OFF` is *Write off*: the search is closed as **not found**. `ACCEPTED` and `WRITTEN_OFF`
+         *     the missing parcels in the list of those being searched for. `ACCEPTED` is *Accept what arrived*.
+         *     `WRITTEN_OFF` is *Write off what is missing*: the search is closed as **not found**. `ACCEPTED` and `WRITTEN_OFF`
          *     resolve the case. **`VENDOR_NOTIFIED` is *Vendor told*: a record only.** It says that someone
          *     told the vendor and **sends nothing**; it is accepted only after an earlier `WRITTEN_OFF` of the
          *     intake and once (`STATE_CONFLICT`, `details.rule` `not_written_off`, `vendor_already_told`), it may
@@ -12303,7 +12303,7 @@ export interface components {
             /** @enum {string|null} */
             condition: "OK" | "DAMAGED" | "TAMPERED" | "OTHER" | null;
             /**
-             * @description The senior officer's outcome of an adjudication. The wire values are stable and the words on the floor are *Accept the count*, *Still searching* (`ESCALATED`), *Write off* and *Vendor told* (`VENDOR_NOTIFIED`, a record only).
+             * @description The senior officer's outcome of an adjudication. The wire values are stable and the words on the floor are *Accept what arrived* (`ACCEPTED`), *Still searching* (`ESCALATED`), *Write off what is missing* (`WRITTEN_OFF`) and *Vendor told* (`VENDOR_NOTIFIED`, a record only).
              * @enum {string|null}
              */
             outcome: "ACCEPTED" | "ESCALATED" | "WRITTEN_OFF" | "VENDOR_NOTIFIED" | null;

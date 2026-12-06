@@ -6072,8 +6072,8 @@ paths:
 
         **Run D (5.108.0; designed, built by S1.35b; D-D4).** The wire values stay and the officers'
         words change. `ESCALATED` is *Still searching*, offered first: it leaves the case open and keeps
-        the missing parcels in the list of those being searched for. `ACCEPTED` is *Accept the count*.
-        `WRITTEN_OFF` is *Write off*: the search is closed as **not found**. `ACCEPTED` and `WRITTEN_OFF`
+        the missing parcels in the list of those being searched for. `ACCEPTED` is *Accept what arrived*.
+        `WRITTEN_OFF` is *Write off what is missing*: the search is closed as **not found**. `ACCEPTED` and `WRITTEN_OFF`
         resolve the case. **`VENDOR_NOTIFIED` is *Vendor told*: a record only.** It says that someone
         told the vendor and **sends nothing**; it is accepted only after an earlier `WRITTEN_OFF` of the
         intake and once (`STATE_CONFLICT`, `details.rule` `not_written_off`, `vendor_already_told`), it may
@@ -19033,8 +19033,9 @@ components:
           type: [string, 'null']
           enum: [ACCEPTED, ESCALATED, WRITTEN_OFF, VENDOR_NOTIFIED, null]
           description: >-
-            The senior officer's outcome of an adjudication. The wire values are stable and the words on the floor are *Accept the count*, *Still searching*
-            (`ESCALATED`), *Write off* and *Vendor told* (`VENDOR_NOTIFIED`, a record only).
+            The senior officer's outcome of an adjudication. The wire values are stable and the words on the floor are *Accept what arrived*
+            (`ACCEPTED`), *Still searching* (`ESCALATED`), *Write off what is missing* (`WRITTEN_OFF`) and *Vendor told* (`VENDOR_NOTIFIED`,
+            a record only).
         note: { type: [string, 'null'] }
         evidence_ids:
           type: array
