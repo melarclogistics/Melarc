@@ -20,6 +20,7 @@ import {
   parseOverCountReasons,
   parsePermissionCatalogue,
   parsePickupCatalogueReasons,
+  parseRecipientContactReasons,
   parseSettings,
   parseStopSkipReasons,
   statedGrantableKeys,
@@ -1026,6 +1027,101 @@ describe('the workflow reasons (domain-model.md section 3.9)', () => {
         failureCategory: null,
       });
     }
+  });
+
+  // Break caught (MSC-DEC-409): a recipient-contact code, checkpoint set, attribution or requirement that drifted from the table, which decides which reasons a picker offers at the
+  // checkpoint before dispatch, at the next stop and at the door.
+  it('are the five RECIPIENT_CONTACT rows of the document: code, checkpoints, attribution, note and Ops review', () => {
+    const rows = parseRecipientContactReasons(DOMAIN_MODEL);
+    const seeded = WORKFLOW_REASONS.filter((reason) => reason.domain === 'RECIPIENT_CONTACT');
+    expect(rows).toHaveLength(5);
+    expect(seeded.map((reason) => reason.code).toSorted()).toEqual(
+      rows.map((row) => row.code).toSorted(),
+    );
+    for (const row of rows) {
+      const reason = WORKFLOW_REASONS.find((each) => each.code === row.code);
+      expect(
+        [
+          reason?.domain,
+          reason?.validCheckpoints,
+          reason?.attribution,
+          reason?.requiresNote,
+          reason?.requiresOpsReview,
+        ],
+        row.code,
+      ).toEqual([
+        'RECIPIENT_CONTACT',
+        row.validCheckpoints,
+        row.attribution,
+        row.requiresNote,
+        row.requiresOpsReview,
+      ]);
+    }
+  });
+
+  // Break caught: the document and the seed drifting together from what was decided on 25 September 2026 (the comparison above cannot see it); a door-only reason offered before
+  // dispatch (it asserts physical presence, and the server refuses it there, so a picker that listed it would make the refusal discoverable only on submit); a flag that would make a
+  // contact reason do more than say why the call failed (a consumed delivery attempt, an escalation by being selected, a photo, a contact attempt, an approval); a label other than the
+  // words decided (the code's own words in sentence case, but for the one the Product Owner worded on 6 December 2026); and a code that another domain already holds (a code is the table's
+  // primary key).
+  it('are the five contact reasons decided on 25 September 2026, one of them offered at the door alone, none doing more than say why the call failed', () => {
+    const seeded = WORKFLOW_REASONS.filter((reason) => reason.domain === 'RECIPIENT_CONTACT');
+    const everywhere = ['PRE_DISPATCH', 'NEXT_STOP', 'DOORSTEP'];
+    expect(
+      seeded.map((reason) => [
+        reason.code,
+        reason.validCheckpoints,
+        reason.attribution,
+        reason.requiresNote,
+        reason.requiresOpsReview,
+      ]),
+    ).toEqual([
+      ['NO_ANSWER', everywhere, 'CUSTOMER', false, false],
+      ['NUMBER_INCORRECT', everywhere, 'EXTERNAL', false, false],
+      ['RECIPIENT_DECLINED', everywhere, 'CUSTOMER', true, true],
+      ['RECIPIENT_NOT_AT_LOCATION', ['DOORSTEP'], 'CUSTOMER', false, false],
+      ['CONTACT_NOT_POSSIBLE_MELARC', everywhere, 'MELARC', true, false],
+    ]);
+    // The document gives no label: four are the code's own words in sentence case (until the Product Owner words them), and the fifth is the Product Owner's, given on 6 December 2026.
+    expect(seeded.map((reason) => [reason.code, reason.label])).toEqual([
+      ['NO_ANSWER', 'No answer'],
+      ['NUMBER_INCORRECT', 'Number incorrect'],
+      ['RECIPIENT_DECLINED', 'Recipient declined'],
+      ['RECIPIENT_NOT_AT_LOCATION', 'Recipient not at location'],
+      ['CONTACT_NOT_POSSIBLE_MELARC', 'Melarc could not make the call'],
+    ]);
+    const others = new Set(
+      WORKFLOW_REASONS.filter((reason) => reason.domain !== 'RECIPIENT_CONTACT').map(
+        (reason) => reason.code,
+      ),
+    );
+    for (const reason of seeded) {
+      expect(others.has(reason.code), reason.code).toBe(false);
+      expect(reason, reason.code).toMatchObject({
+        active: true,
+        permittedOperations: null,
+        consumesDeliveryAttempt: false,
+        requiresPhoto: false,
+        requiresContactAttempt: false,
+        requiresApproval: false,
+        requiresEscalation: false,
+        failureCategory: null,
+      });
+    }
+  });
+
+  // Break caught: the label the Product Owner gave on 6 December 2026 living in the seed alone, so that the document which owns the catalogue says nothing of it and the officer's choice
+  // between "No answer" (the phone rang and nobody answered) and this reason (a problem on Melarc's side prevented the call) is written down nowhere.
+  it('states, in the document that owns the catalogue, the label of CONTACT_NOT_POSSIBLE_MELARC and the choice it gives the officer', () => {
+    const start = DOMAIN_MODEL.indexOf('**The `RECIPIENT_CONTACT` contents are seeded**');
+    const next = DOMAIN_MODEL.slice(start + 1).search(/\*\*The `[A-Z_]+` contents are seeded\*\*/);
+    const region = DOMAIN_MODEL.slice(start, next < 0 ? undefined : start + 1 + next);
+    const decided = 'Melarc could not make the call';
+    expect(
+      WORKFLOW_REASONS.find((reason) => reason.code === 'CONTACT_NOT_POSSIBLE_MELARC')?.label,
+    ).toBe(decided);
+    expect(region).toContain(`**The label of \`CONTACT_NOT_POSSIBLE_MELARC\` is "${decided}"**`);
+    expect(region).toContain('select `NO_ANSWER`');
   });
 
   // Break caught: a flag that would make a carry-over reason do more than explain (an approval, a review, an escalation, a consumed attempt),

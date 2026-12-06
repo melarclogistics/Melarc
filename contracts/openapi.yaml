@@ -1739,11 +1739,11 @@ paths:
         fewer were collected. **More than was declared is `VALIDATION_FAILED`** (`details.violations`
         `/collected_count`, rule `above_declared`) in 5.107.0 and before: neither section of the
         specification named a variance for it, and nothing was invented. **From 5.108.0 it is an `OVER`
-        count** (Run D, D-D5, the Product Owner's decision of 15 and 16 November 2026; *designed here and
-        built by S1.35a, so the schema and the answer follow with that code*). The record's `variance` is
-        then `OVER`, with a difference of `collected_count` minus `declared_count`; a reason of the
-        `PICKUP_OVER_COUNT` catalogue (draft codes `VENDOR_ADDED_PARCELS`, `BOOKED_NUMBER_WRONG` and
-        `OTHER`, the last with a note) is required (`REASON_REQUIRED`, `REASON_NOT_ACTIVE`) and kept as the
+        count** (Run D, D-D5, the Product Owner's decision of 15 and 16 November 2026, built by S1.35a).
+        The record's `variance` is then `OVER`, with a difference of `collected_count` minus
+        `declared_count`; a reason of the `PICKUP_OVER_COUNT` catalogue (codes `VENDOR_ADDED_PARCELS`,
+        `OVER_BOOKED_NUMBER_WRONG` and `OVER_OTHER`, the last with a note) is required
+        (`REASON_REQUIRED`, `REASON_NOT_ACTIVE`) and kept as the
         catalogue held it, as a short count's is; **the office is flagged and the Ops feed is told in the
         same transaction** (`office_notified_at`; the feed entry `COLLECTION_OVER_OPS_FEED`, titled
         *Pickup counted over* and reading *Pickup request {code} for {date} was counted {n} over the
@@ -1759,7 +1759,7 @@ paths:
         that for every writer: a catalogue that changes between the reading of the reason and the record
         (its label, its attribution, its being active) is `REASON_NOT_ACTIVE`, nothing is kept, the
         `Idempotency-Key` is free, and the same request is then a retry that reads the catalogue again.
-        A count that matches has no reason: one sent with it is `VALIDATION_FAILED` (rule `not_short`).
+        A count that matches has no reason: one sent with it is `VALIDATION_FAILED` (rule `count_matches`).
         **A short count raises the office flag in the same transaction** (`office_notified_at` is the
         database's own instant, the moment of the recording, and the event says that it was raised): it
         supplements the rider's phone call and does not replace it. **The office is told in the system
@@ -6195,8 +6195,8 @@ paths:
 
         **Run D (5.108.0; designed, built by S1.35b; D-D4).** The wire values stay and the officers'
         words change. `ESCALATED` is *Still searching*, offered first: it leaves the case open and keeps
-        the missing parcels in the list of those being searched for. `ACCEPTED` is *Accept the count*.
-        `WRITTEN_OFF` is *Write off*: the search is closed as **not found**. `ACCEPTED` and `WRITTEN_OFF`
+        the missing parcels in the list of those being searched for. `ACCEPTED` is *Accept what arrived*.
+        `WRITTEN_OFF` is *Write off what is missing*: the search is closed as **not found**. `ACCEPTED` and `WRITTEN_OFF`
         resolve the case. **`VENDOR_NOTIFIED` is *Vendor told*: a record only.** It says that someone
         told the vendor and **sends nothing**; it is accepted only after an earlier `WRITTEN_OFF` of the
         intake and once (`STATE_CONFLICT`, `details.rule` `not_written_off`, `vendor_already_told`), it may
@@ -19526,8 +19526,9 @@ components:
           type: [string, 'null']
           enum: [ACCEPTED, ESCALATED, WRITTEN_OFF, VENDOR_NOTIFIED, null]
           description: >-
-            The senior officer's outcome of an adjudication. The wire values are stable and the words on the floor are *Accept the count*, *Still searching*
-            (`ESCALATED`), *Write off* and *Vendor told* (`VENDOR_NOTIFIED`, a record only).
+            The senior officer's outcome of an adjudication. The wire values are stable and the words on the floor are *Accept what arrived*
+            (`ACCEPTED`), *Still searching* (`ESCALATED`), *Write off what is missing* (`WRITTEN_OFF`) and *Vendor told* (`VENDOR_NOTIFIED`,
+            a record only).
         note: { type: [string, 'null'] }
         evidence_ids:
           type: array
