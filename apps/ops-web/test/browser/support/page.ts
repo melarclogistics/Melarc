@@ -200,20 +200,50 @@ export function isFirefoxOwnWarning(
 }
 
 /**
- * The one failed request of a healthy page that is not told as a problem, on Firefox: the page's own favicon, cancelled (`NS_BINDING_ABORTED`). The tab and the brand mark both ask for
- * `/favicon.svg` (the trace of the hosted run of 18 November 2026 shows three requests for it within 50 ms) and Firefox drops one of them: a request that the engine cancels, that no
- * code of ours asked to cancel and that the page is not the worse for, which failed "is a healthy page" now and then (main's run on the merge of #60). It is matched whole, as the
- * two warnings above are: another file, another error, another host or another engine is a problem as before.
+ * The failed requests of a healthy page that are not told as a problem, on Firefox: a request for an image of the page's own that the engine cancels (`NS_BINDING_ABORTED`), that no code
+ * of ours asked to cancel and that the page is not the worse for. Two things are matched, each whole, as the two warnings above are:
+ *
+ * - **The favicon.** The tab and the brand mark both ask for `/favicon.svg` (the trace of the hosted run of 18 November 2026 shows three requests for it within 50 ms) and Firefox drops one
+ *   of them, which failed "is a healthy page" now and then (main's run on the merge of #60).
+ * - **The logo.** The page makes an image with its address already set and puts it in the document a few tens of milliseconds later (React builds a page's elements before it commits them).
+ *   Firefox starts the load when the address is set and, **when the element is put in the document, cancels a load that has not finished and starts it again** (a probe of 6 December 2026
+ *   that held the file back 700 ms: one element, asked for at 7454 ms, put in the document at 7514 ms, cancelled at 7516 ms, asked for again at 7526 ms and loaded; Chromium and WebKit report
+ *   nothing). When the logo has arrived within those milliseconds nothing shows, as on a quiet machine; on a loaded runner it has not, and the sign-in that lands on the shell, whose sidebar
+ *   draws the dark logo, failed (main's run on the merge of #76, `pre-sign-in.spec.ts`). A test cannot wait for it: the sidebar's image does not exist until the shell is drawn. The file is
+ *   matched as the production build names it (`/assets/melarc-logo-dark-<hash>.svg`) and as the development server does (`/src/assets/brand/melarc-logo-dark.svg?no-inline`), for the two
+ *   logos the page draws (`dark` and `primary`).
+ *
+ * **Of the page's own origin.** The file must be asked of the origin of the page that is open: the portal (4173), the showcase (4174), the development server (5199) and every stack of the integrated harness
+ * are different applications on different ports, and a page of one that is shown a file of another has not had its own request cancelled by the engine. A page with no origin yet (`about:blank`) has no own file.
+ *
+ * Another file, another error, another host, another port, another query or another engine is a problem as before.
  */
-export const FIREFOX_OWN_ABORT = /^http:\/\/127\.0\.0\.1:\d+\/favicon\.svg$/;
+export const FIREFOX_OWN_ABORT =
+  /^http:\/\/127\.0\.0\.1:\d+\/(?:favicon\.svg|assets\/melarc-logo-(?:dark|primary)-[\w-]+\.svg|src\/assets\/brand\/melarc-logo-(?:dark|primary)\.svg\?no-inline)$/;
 
-/** Whether a failed request is the one Firefox cancels of its own accord (see `FIREFOX_OWN_ABORT`): on Firefox, by that error, for that file on the test origin. */
+/** Whether a failed request is the one Firefox cancels of its own accord (see `FIREFOX_OWN_ABORT`): on Firefox, by that error, for those files, asked of the origin of the page that is open (`pageUrl`). */
 export function isFirefoxOwnAbort(
   engine: string | undefined,
+  pageUrl: string,
   url: string,
   errorText: string | undefined,
 ): boolean {
-  return engine === 'firefox' && errorText === 'NS_BINDING_ABORTED' && FIREFOX_OWN_ABORT.test(url);
+  return (
+    engine === 'firefox' &&
+    errorText === 'NS_BINDING_ABORTED' &&
+    FIREFOX_OWN_ABORT.test(url) &&
+    sameOrigin(pageUrl, url)
+  );
+}
+
+/** Whether two addresses are of one origin. A page with no origin (`about:blank`, whose origin is "null") and an address that cannot be read are of the same origin as nothing. */
+function sameOrigin(first: string, second: string): boolean {
+  try {
+    const origin = new URL(first).origin;
+    return origin !== 'null' && origin === new URL(second).origin;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -241,7 +271,7 @@ export function watchPage(page: Page) {
   });
   page.on('requestfailed', (request) => {
     const errorText = request.failure()?.errorText;
-    if (isFirefoxOwnAbort(engine, request.url(), errorText)) return;
+    if (isFirefoxOwnAbort(engine, page.url(), request.url(), errorText)) return;
     problems.push(`request failed: ${request.url()} (${errorText ?? 'no reason given'})`);
   });
   page.on('response', (response) => {
