@@ -9,8 +9,9 @@
  *     package extensions or pnpmfile, in package.json files, pnpm-workspace.yaml, the lockfile or on disk, with ONE recorded
  *     exception (OVERRIDE_EXCEPTIONS): an exact selector and an exact version, in pnpm-workspace.yaml and the lockfile alone,
  *     which is itself a finding once it is stale;
- *   - the audit's own settings are no way round it: `auditConfig` in pnpm-workspace.yaml may hold only the recorded, time-bounded audit exception
+ *   - the audit's own settings are no way round it: `auditConfig` in pnpm-workspace.yaml may hold only a recorded, time-bounded audit exception
  *     (AUDIT_EXCEPTIONS: the advisory, its reason, its owner and the day it lapses), which is itself a finding once it has lapsed or applies to nothing;
+ *     none is recorded today, so any `auditConfig` is a finding;
  *   - dependency build scripts run only when approved, and none is: `allowBuilds` may hold `false` values only;
  *   - the lockfile resolves every package from the registry, with an integrity hash: no git, tarball URL, `file:`
  *     or directory source, and a `link:` only to a package of this workspace.
@@ -52,6 +53,8 @@ export interface PolicyInputs {
   customisationFiles: readonly string[];
   /** The day the policy is judged on, `YYYY-MM-DD` (UTC), so that the lapse of an audit exception can be tested. */
   today: string;
+  /** The audit exceptions the policy allows: the recorded ones (AUDIT_EXCEPTIONS) when absent. Only a test names others, to keep the mechanism proved while none is recorded. */
+  auditExceptions?: Readonly<Record<string, AuditException>>;
 }
 
 /**
@@ -84,10 +87,10 @@ export const OVERRIDE_EXCEPTIONS: Readonly<Record<string, OverrideException>> = 
 };
 
 /**
- * The audit exception the policy allows, and why. The dependency audit (`pnpm audit --audit-level high`, a required job that runs on every run) fails on a high advisory, and the
+ * The audit exceptions the policy allows, and why; none is recorded today. The dependency audit (`pnpm audit --audit-level high`, a required job that runs on every run) fails on a high advisory, and the
  * engineering standards (section 3.3) let one through only as a fix or an explicit, time-bounded exception with its reason and owner. An advisory with no fixed release has no
  * fix, so the exception is the way: it is recorded here and in `pnpm-workspace.yaml` (`auditConfig.ignoreGhsas`), the exact advisory and nothing wider. `findPolicyProblems`
- * refuses any other audit setting, and refuses this one when it has lapsed (the day after `expires`) or applies to nothing (the lockfile resolves no version of the package
+ * refuses any other audit setting (every one while none is recorded), and refuses a recorded one when it has lapsed (the day after `expires`) or applies to nothing (the lockfile resolves no version of the package
  * at or below `affectedThrough`). What it cannot see is a fixed release being published: the audit says nothing of an advisory it ignores, so the date is the bound.
  */
 export interface AuditException {
@@ -103,18 +106,11 @@ export interface AuditException {
   readonly removeWhen: string;
 }
 
-export const AUDIT_EXCEPTIONS: Readonly<Record<string, AuditException>> = {
-  'GHSA-fc5q-39xc-vjpf': {
-    package: 'picomatch',
-    affectedThrough: '4.0.7',
-    why: "picomatch up to 4.0.7 has a denial of service through repeated extglob patterns (rated high on 17 November 2026), and no fixed release exists: the newest is 4.0.7 and the 4.0.8 the advisory names is not published. Only build and lint tools resolve it (typescript-eslint, tinyglobby, fdir, Vite), on the repository's own patterns, and the audit of the production dependencies finds nothing.",
-    owner: 'the Product Owner',
-    approved: '2026-11-17',
-    expires: '2026-12-17',
-    removeWhen:
-      'a fixed picomatch is published (4.0.8 or later): upgrade what resolves it, delete the auditConfig block from pnpm-workspace.yaml and the entry from AUDIT_EXCEPTIONS, and run pnpm install; and in any case after 17 December 2026, when the Product Owner decides again.',
-  },
-};
+/**
+ * None is recorded. The one there was (picomatch, GHSA-fc5q-39xc-vjpf: accepted on 17 November 2026, to lapse on 17 December) was removed on 5 December 2026 at the Product Owner's
+ * decision, because GitHub withdrew the advisory on 18 November as not a security issue and `pnpm audit --audit-level high` passes without the exception. Git has the entry.
+ */
+export const AUDIT_EXCEPTIONS: Readonly<Record<string, AuditException>> = {};
 
 /** pnpm's customisation files: code or patches that change what an install does. */
 export const CUSTOMISATION_FILES: readonly string[] = [
@@ -177,14 +173,18 @@ function isRecordedException(value: unknown): boolean {
 }
 
 /**
- * Whether `value` is the recorded audit exception and nothing else: `ignoreGhsas` alone, holding the advisories of AUDIT_EXCEPTIONS, no more and no fewer. Another list
- * (`ignoreCves`), a flag (`ignoreUnfixable`), another advisory, the same one beside another, or an empty list are not.
+ * Whether `value` is the recorded audit exception and nothing else: `ignoreGhsas` alone, holding the advisories of `exceptions` (AUDIT_EXCEPTIONS), no more and no fewer. Another list
+ * (`ignoreCves`), a flag (`ignoreUnfixable`), another advisory, the same one beside another, or an empty list are not. While none is recorded nothing is, the empty list included.
  */
-function isRecordedAuditConfig(value: unknown): boolean {
+function isRecordedAuditConfig(
+  value: unknown,
+  exceptions: Readonly<Record<string, AuditException>>,
+): boolean {
   if (!isRecord(value)) return false;
   const given = Object.keys(value);
   const ids = value.ignoreGhsas;
-  const recorded = Object.keys(AUDIT_EXCEPTIONS).toSorted();
+  const recorded = Object.keys(exceptions).toSorted();
+  if (recorded.length === 0) return false;
   if (given.length !== 1 || given[0] !== 'ignoreGhsas' || !Array.isArray(ids)) return false;
   const listed = ids.filter((id): id is string => typeof id === 'string').toSorted();
   return (
@@ -200,6 +200,14 @@ interface AllowedSettings {
   readonly auditConfig?: boolean;
 }
 
+/** What the refusal of an `auditConfig` in the workspace file adds: which audit setting would be allowed, or that none is. */
+function auditSettingAdvice(exceptions: Readonly<Record<string, AuditException>>): string {
+  const recorded = Object.keys(exceptions);
+  return recorded.length === 0
+    ? ' No audit exception is recorded (AUDIT_EXCEPTIONS is empty): fix the finding, or record the exception there first, with its advisory, reason, owner and last day.'
+    : ` The one audit setting allowed is ignoreGhsas holding the recorded exception (${recorded.join(', ')}), written exactly and alone.`;
+}
+
 /**
  * `allowed` is for the files that hold pnpm's settings, and for their top level only: `pnpm-workspace.yaml` may hold the recorded override and the recorded audit exception, and
  * the lockfile the recorded override. A manifest, `pnpm.overrides`, `config.overrides`, `pnpm.auditConfig` or the lockfile's `settings.overrides` may not hold even those.
@@ -208,6 +216,7 @@ function forbiddenSettings(
   where: string,
   document: unknown,
   allowed: AllowedSettings = {},
+  exceptions: Readonly<Record<string, AuditException>> = AUDIT_EXCEPTIONS,
 ): PolicyProblem[] {
   if (!isRecord(document)) return [];
   const maps: [prefix: string, map: unknown][] = [
@@ -228,7 +237,7 @@ function forbiddenSettings(
               isRecordedException(settings[key])) ||
               (key === 'auditConfig' &&
                 allowed.auditConfig === true &&
-                isRecordedAuditConfig(settings[key])))
+                isRecordedAuditConfig(settings[key], exceptions)))
           ),
       )
       .map((key) => ({
@@ -239,7 +248,7 @@ function forbiddenSettings(
             ? ` The one override allowed is the recorded exception (${Object.keys(OVERRIDE_EXCEPTIONS).join(', ')}), written exactly and alone.`
             : '') +
           (topLevel && key === 'auditConfig' && allowed.auditConfig === true
-            ? ` The one audit setting allowed is ignoreGhsas holding the recorded exception (${Object.keys(AUDIT_EXCEPTIONS).join(', ')}), written exactly and alone.`
+            ? auditSettingAdvice(exceptions)
             : ''),
       }));
   });
@@ -334,13 +343,14 @@ function auditExceptionProblems(
   workspaceYaml: string,
   lockfileText: string,
   today: string,
+  exceptions: Readonly<Record<string, AuditException>>,
 ): PolicyProblem[] {
   const workspace: unknown = parse(workspaceYaml);
-  if (!isRecord(workspace) || !isRecordedAuditConfig(workspace.auditConfig)) return [];
+  if (!isRecord(workspace) || !isRecordedAuditConfig(workspace.auditConfig, exceptions)) return [];
   const lock: unknown = parse(lockfileText);
   const packages = isRecord(lock) && isRecord(lock.packages) ? lock.packages : {};
   const problems: PolicyProblem[] = [];
-  for (const [advisory, exception] of Object.entries(AUDIT_EXCEPTIONS)) {
+  for (const [advisory, exception] of Object.entries(exceptions)) {
     if (today > exception.expires) {
       problems.push({
         code: 'STALE_EXCEPTION',
@@ -375,12 +385,17 @@ function specifierProblems(path: string, json: unknown): PolicyProblem[] {
   return problems;
 }
 
-function workspaceProblems(yaml: string): PolicyProblem[] {
+function workspaceProblems(
+  yaml: string,
+  exceptions: Readonly<Record<string, AuditException>>,
+): PolicyProblem[] {
   const workspace: unknown = parse(yaml);
-  const problems = forbiddenSettings('pnpm-workspace.yaml', workspace, {
-    overrides: true,
-    auditConfig: true,
-  });
+  const problems = forbiddenSettings(
+    'pnpm-workspace.yaml',
+    workspace,
+    { overrides: true, auditConfig: true },
+    exceptions,
+  );
   const settings = isRecord(workspace) ? workspace : {};
 
   const allowBuilds = settings.allowBuilds;
@@ -514,15 +529,16 @@ function lockProblems(text: string, directories: readonly string[]): PolicyProbl
 
 /** Every way the dependency policy is broken; empty means it holds. */
 export function findPolicyProblems(inputs: PolicyInputs): PolicyProblem[] {
+  const auditExceptions = inputs.auditExceptions ?? AUDIT_EXCEPTIONS;
   return [
     ...Object.entries(inputs.packageJsons).flatMap(([path, json]) => [
       ...specifierProblems(path, json),
       ...forbiddenSettings(path, json),
     ]),
-    ...workspaceProblems(inputs.workspaceYaml),
+    ...workspaceProblems(inputs.workspaceYaml, auditExceptions),
     ...lockProblems(inputs.lockfile, inputs.workspaceDirectories),
     ...exceptionProblems(inputs.workspaceYaml, inputs.lockfile),
-    ...auditExceptionProblems(inputs.workspaceYaml, inputs.lockfile, inputs.today),
+    ...auditExceptionProblems(inputs.workspaceYaml, inputs.lockfile, inputs.today, auditExceptions),
     ...inputs.customisationFiles.map((file) => ({
       code: 'CUSTOMISATION_FILE' as const,
       message: `${file} exists in the repository root: it changes what an install does.`,
