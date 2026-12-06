@@ -51,12 +51,10 @@ const NOT_SEEDED: Readonly<Record<string, string>> = {
 
 /**
  * The hub keys that are seeded although the document marks them `PROVISIONAL`: development values the Product Owner decided (D-13, 29 October 2026), which the document says are not
- * citable as product policy and which the launch values replace. Each is an entry that says why; no other status than `CONFIRMED` may be seeded.
+ * citable as product policy and which the launch values replace. Each is an entry that says why; no other status than `CONFIRMED` may be seeded. **None at present**: the idle time of the
+ * receive lock (`intake_lock_idle_ttl_minutes`), the one that was, was confirmed as the launch value by the Product Owner on 6 December 2026 (plan D-CL32).
  */
-const DEVELOPMENT_KEYS: Readonly<Record<string, string>> = {
-  intake_lock_idle_ttl_minutes:
-    'fifteen minutes, the Product Owner’s development value for the idle time of the receive lock (S1.32); the launch value stays the owner’s',
-};
+const DEVELOPMENT_KEYS: Readonly<Record<string, string>> = {};
 
 const seedKeys = new Set(HUB_SETTINGS.map((seed) => seed.key));
 const find = (key: string, scopeRef = ''): HubSettingSeed | undefined =>
