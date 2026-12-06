@@ -930,14 +930,23 @@ describe('the password and the address are bounded and judged first', () => {
     expect((await countOf(row)).failed_attempt_count).toBe(0);
   });
 
+  // Break caught: a refusal that echoes the password it refuses, in its message, its details or anywhere else in its body. Each password carries a marker of its own that no request id can hold (an id
+  // is hex digits and hyphens: the marker that was here, "abc", is one, and a random id held it now and then, which failed the run), so a marker found in an answer is the password echoed and nothing else.
   it('refuses a lone surrogate in the password without echoing it, and a short wrong password is only a wrong one', async () => {
+    const loneMarker = 'lone-password-zq';
+    const shortMarker = 'xyz';
+    expect(loneMarker).toMatch(/[^0-9a-f-]/);
+    expect(shortMarker).toMatch(/[^0-9a-f-]/);
+    expect(loneMarker).not.toContain(shortMarker);
+    expect(shortMarker).not.toContain(loneMarker);
     const row = await identity();
 
-    const lone = await signIn(row, `${'a'.repeat(12)}\uD800`);
-    const short = await signIn(row, 'abc');
+    const lone = await signIn(row, `${loneMarker}\uD800`);
+    const short = await signIn(row, shortMarker);
 
     expect(lone.status).toBe(400);
-    expect(lone.text).not.toContain('abc');
+    expect(lone.text).not.toContain(loneMarker);
+    expect(short.text).not.toContain(shortMarker);
     expect(answerOf(short)).toMatchObject(INVALID);
     expect((await countOf(row)).failed_attempt_count).toBe(1);
   });
