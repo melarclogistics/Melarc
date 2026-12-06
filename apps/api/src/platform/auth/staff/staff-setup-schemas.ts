@@ -66,6 +66,17 @@ export const MFA_REENROLMENT_BEGIN_BODY: SchemaObject = {
   properties: { setup_token: SETUP_TOKEN },
 };
 
+/**
+ * The body of `checkStaffCredentialSetupLink` and `checkMfaReenrolmentLink` (`SetupLinkCheck`): the token alone. Closed, so that a body that
+ * carries a password or a code (which a check has nothing to do with) is refused and never ignored.
+ */
+export const SETUP_LINK_CHECK_BODY: SchemaObject = {
+  type: 'object',
+  required: ['setup_token'],
+  additionalProperties: false,
+  properties: { setup_token: SETUP_TOKEN },
+};
+
 export const MFA_REENROLMENT_BEGUN: SchemaObject = {
   type: 'object',
   required: ['mfa_provisioning', 'mfa_setup_token'],

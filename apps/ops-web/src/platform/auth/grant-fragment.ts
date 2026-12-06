@@ -33,3 +33,22 @@ export function tokenFromHash(hash: string): string | undefined {
   if (decoded.length > MAX_GRANT_LENGTH || !PRINTABLE_ASCII.test(decoded)) return undefined;
   return decoded;
 }
+
+/** What an address has been seen to hold of links: whether a fragment was there at the last look, and how many links have arrived. Nothing of the fragment's text. */
+export interface Arrivals {
+  readonly present: boolean;
+  readonly count: number;
+}
+
+/**
+ * The links that arrive in an address, counted as the address is seen to change (the review of 6 December 2026): **a link arrives when a fragment appears
+ * where there was none**, a fragment that cannot be read as much as one that can, and the same link again after the page removed it. The page's own removal
+ * of the fragment (which follows each arrival) is not one. It is the fragment's own coming and going that is counted, and not the location's `key`: a link
+ * followed in a browser by its address is a navigation to a fragment, a location with no history state of its own, and every such location carries the
+ * same key, so two links opened one after the other in a tab would be one arrival by it. The fragment holds the token, so only that one was there is kept.
+ */
+export function arrivalsAfter(seen: Arrivals, hash: string): Arrivals {
+  const present = hash !== '';
+  if (present === seen.present) return seen;
+  return { present, count: present ? seen.count + 1 : seen.count };
+}

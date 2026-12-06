@@ -2,8 +2,8 @@
  * GENERATED FILE - DO NOT EDIT.
  *
  * Wire types for the Melarc API, generated from contracts/openapi.yaml:
- *   Melarc Platform API 5.139.0
- *   SHA-256 caa87d8392309264076aba5f4b596382f4afabd3b199096de7b0069abf22305c (of the contract, line endings normalized to LF)
+ *   Melarc Platform API 5.140.0
+ *   SHA-256 7ef4c7c8b9968377625d8e2b12340f2e6d480ccc9259e96472cbd4243de3892c (of the contract, line endings normalized to LF)
  * Generator: openapi-typescript 7.13.0
  * Regenerate with: pnpm run api-client:generate
  */
@@ -4544,6 +4544,34 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/recovery/complete/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask whether a recovery link can be used, when its page opens
+         * @description **The check a page makes when its link opens** (Product Owner's order, 6 December 2026). The page of a recovery link, on either surface, reads the token from the fragment, removes it from the address at once and asks here **before it asks for a new credential**, so that a link that cannot be used is met with a page that says so and not with a form that fails when it is sent. `204` means the link can be used now; `422` `RECOVERY_TOKEN_INVALID` means it cannot.
+         *
+         *     **It judges as `completeCredentialRecovery` does before it spends anything**, by the same look: a `RecoveryRequest` that is `PENDING` and not expired on the database's clock, of the principal type whose surface the request came from (a staff member's link from the Ops Portal, a vendor's from the Vendor PWA: a link presented from the other surface is the same invalid link), for an identity that is eligible now (`requestCredentialRecovery` says who is). **Every link that cannot be used is the one `RECOVERY_TOKEN_INVALID`**, whichever way it could not be (malformed, unknown, expired, used, replaced, presented from the other surface, or for an identity no longer eligible): the answer says nothing of which, and nothing of whom.
+         *
+         *     **It changes nothing.** No request is consumed, no credential changes, no session is touched, no row is written, no audit event is recorded and no password is hashed; the link that was checked is still good for `completeCredentialRecovery`. What it says is true at the moment it is asked: the completion reads everything again under the identity's lock, and a link that was spent or ended in between is refused there as ever. Opening the link redeems nothing, and neither does this.
+         *
+         *     **It does not restart the link's clock.** A link keeps the lifetime it was issued with (`recovery_link_ttl_minutes`, 30 minutes), and neither opening the page nor any number of checks extends it: the check neither consumes the link nor gives it more time.
+         *
+         *     **It is limited as `completeCredentialRecovery` is**: in the `rate_limit_recovery` bucket, under the same purpose-qualified digest of the bounded submitted token, so a check and the completion share one budget for one link, a made-up token included. This is a browser pre-session request: the `Origin` must exactly match a configured allowlisted origin, and a missing, `null` or unlisted one is `403` `CSRF_VALIDATION_FAILED` before the token is examined. A malformed body is `VALIDATION_FAILED` (`400`). The answer is not to be stored (`Cache-Control: no-store`) and sets no cookie.
+         */
+        post: operations["checkCredentialRecoveryLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/ops/riders/{riderId}/device/revoke": {
         parameters: {
             query?: never;
@@ -6282,6 +6310,34 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/staff/setup/credential/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask whether a first-password link can be used, when its page opens
+         * @description **The check a page makes when its link opens** (Product Owner's order, 6 December 2026). The page of a first-password link reads the token from the fragment, removes it from the address at once and asks here **before it draws a form**, so that a link that cannot be used is met with a page that says so and not with a form that fails when it is sent. `204` means the link can be used now; `422` `SETUP_GRANT_INVALID` means it cannot.
+         *
+         *     **It judges as `completeStaffCredentialSetup` does before it spends anything**, by the same look: a grant of purpose `STAFF_CREDENTIAL_SETUP`, or the bootstrap secret, that is `PENDING` and not expired on the database's clock, for a staff identity that is `ACTIVE` and has not set a password yet. **Every link that cannot be used is the one `SETUP_GRANT_INVALID`**, whichever way it could not be (unknown, malformed, expired, used, replaced, of another purpose, or for a person who cannot take it): the answer says nothing of which, and nothing of whom.
+         *
+         *     **It changes nothing.** No grant is consumed, no row is written, no audit event is recorded, no message is queued and no password is hashed; the link that was checked is still good for the operation that uses it. What it says is true at the moment it is asked: `completeStaffCredentialSetup` reads everything again under the lock, and a link that was spent in between is refused there as ever.
+         *
+         *     **It does not restart the link's clock.** A link keeps the lifetime it was issued with (`recovery_link_ttl_minutes`, 30 minutes, for an ordinary emailed link; the bootstrap secret has none), and neither opening the page nor any number of checks extends it: the check neither consumes the link nor gives it more time.
+         *
+         *     **It is limited as the operation it stands before is**: in the `rate_limit_recovery` bucket, under the same purpose-qualified digest of the bounded submitted token, so a check and the operation share one budget for one link and a check is no cheaper to repeat. This is a browser pre-session request: the `Origin` must exactly match a configured allowlisted origin of the Ops Portal, and a missing, `null` or unlisted one is `403` `CSRF_VALIDATION_FAILED` before the token is examined. A malformed body is `VALIDATION_FAILED` (`400`). The answer is not to be stored (`Cache-Control: no-store`).
+         */
+        post: operations["checkStaffCredentialSetupLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/staff/setup/mfa": {
         parameters: {
             query?: never;
@@ -7086,6 +7142,34 @@ export interface paths {
          *     The grant arrives in the fragment of `/setup/mfa` on the configured Ops origin (SECURITY_DESIGN 13.9a); the page reads it once, removes it from the address at once and posts it here. The rate limit is keyed on a purpose-qualified digest of the bounded submitted token. This is a browser pre-session mutation (Product decision, 8 October 2026): the `Origin` must exactly match a configured allowlisted origin of the Ops Portal, and a missing, `null` or unlisted one is `403` `CSRF_VALIDATION_FAILED` before the grant is examined. A malformed body is `VALIDATION_FAILED` (`400`).
          */
         post: operations["beginMfaReenrolment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/staff/setup/mfa/begin/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask whether an authenticator re-enrolment link can be used, when its page opens
+         * @description **The check a page makes when its link opens** (Product Owner's order, 6 December 2026). The page of an authenticator re-enrolment link (`/setup/mfa`) reads the grant from the fragment, removes it from the address at once and asks here **before it asks for anything**, so that a link that cannot be used is met with a page that says so. `204` means the link can be used now; `422` `SETUP_GRANT_INVALID` means it cannot.
+         *
+         *     **It judges as `beginMfaReenrolment` does before it spends anything**, by the same look: a grant of purpose `MFA_REENROLMENT` that is `PENDING` and not expired on the database's clock, for a staff identity that is `ACTIVE`. **Every link that cannot be used is the one `SETUP_GRANT_INVALID`**, whichever way it could not be (unknown, malformed, expired, used, replaced, of another purpose, or for a person who cannot take it): the answer says nothing of which, and nothing of whom.
+         *
+         *     **It changes nothing, and provisions nothing.** No grant is consumed, no factor is made, no seed is generated, no row is written, no audit event is recorded and no message is queued; the link that was checked is still good for `beginMfaReenrolment`. What it says is true at the moment it is asked: `beginMfaReenrolment` reads everything again under the lock, and a link that was spent in between is refused there as ever.
+         *
+         *     **It does not restart the link's clock.** A link keeps the lifetime it was issued with (`recovery_link_ttl_minutes`, 30 minutes), and neither opening the page nor any number of checks extends it: the check neither consumes the link nor gives it more time.
+         *
+         *     **It is limited as `beginMfaReenrolment` is**: in the `rate_limit_recovery` bucket, under the same purpose-qualified digest of the bounded submitted token, so a check and the operation share one budget for one link. This is a browser pre-session request: the `Origin` must exactly match a configured allowlisted origin of the Ops Portal, and a missing, `null` or unlisted one is `403` `CSRF_VALIDATION_FAILED` before the grant is examined. A malformed body is `VALIDATION_FAILED` (`400`). The answer is not to be stored (`Cache-Control: no-store`).
+         */
+        post: operations["checkMfaReenrolmentLink"];
         delete?: never;
         options?: never;
         head?: never;
@@ -13750,6 +13834,11 @@ export interface components {
              */
             new_credential: string;
         };
+        /** @description The token alone. **No new credential**: a check never receives one, and a body that carries one is refused (`VALIDATION_FAILED`), never ignored. */
+        RecoveryLinkCheck: {
+            /** @description The recovery token read from the fragment of the link. */
+            token: string;
+        };
         /**
          * @description Replaces the polymorphic `OpsRecovery` (Gate PD-3R1, `PDA-62`). **No `principal_type`, no
          *     `principal_id`**: the path already names the staff member or vendor account, so the body
@@ -16278,6 +16367,11 @@ export interface components {
          */
         MfaReenrolmentBegin: {
             /** @description The MFA_REENROLMENT grant issued by resetStaffMfa. */
+            setup_token: string;
+        };
+        /** @description The token alone. **No password and no code**: a check has nothing to set and nothing to prove, and a body that carries one is refused (`VALIDATION_FAILED`), never ignored. */
+        SetupLinkCheck: {
+            /** @description The token read from the fragment of the link: a first-password grant for `checkStaffCredentialSetupLink`, an `MFA_REENROLMENT` grant for `checkMfaReenrolmentLink`. */
             setup_token: string;
         };
         /**
@@ -21766,6 +21860,33 @@ export interface operations {
             429: components["responses"]["RateLimitedAnonymous"];
         };
     };
+    checkCredentialRecoveryLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecoveryLinkCheck"];
+            };
+        };
+        responses: {
+            /** @description The link can be used now. Nothing was changed or spent */
+            204: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["ValidationFailed"];
+            403: components["responses"]["OriginRefused"];
+            422: components["responses"]["RuleViolation"];
+            429: components["responses"]["RateLimitedAnonymous"];
+        };
+    };
     revokeRiderDevice: {
         parameters: {
             query?: never;
@@ -23855,6 +23976,33 @@ export interface operations {
             429: components["responses"]["RateLimitedAnonymous"];
         };
     };
+    checkStaffCredentialSetupLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetupLinkCheck"];
+            };
+        };
+        responses: {
+            /** @description The link can be used now. Nothing was changed or spent */
+            204: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["ValidationFailed"];
+            403: components["responses"]["OriginRefused"];
+            422: components["responses"]["RuleViolation"];
+            429: components["responses"]["RateLimitedAnonymous"];
+        };
+    };
     completeMfaEnrolment: {
         parameters: {
             query?: never;
@@ -24609,6 +24757,33 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["MfaReenrolmentBegun"];
                 };
+            };
+            400: components["responses"]["ValidationFailed"];
+            403: components["responses"]["OriginRefused"];
+            422: components["responses"]["RuleViolation"];
+            429: components["responses"]["RateLimitedAnonymous"];
+        };
+    };
+    checkMfaReenrolmentLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetupLinkCheck"];
+            };
+        };
+        responses: {
+            /** @description The link can be used now. Nothing was changed or spent */
+            204: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             400: components["responses"]["ValidationFailed"];
             403: components["responses"]["OriginRefused"];

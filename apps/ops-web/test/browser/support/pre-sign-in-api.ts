@@ -18,17 +18,41 @@ export const OPERATIONS = {
   // The two recovery screens of the same family (S0.52a).
   recoveryRequest: 'POST /api/v1/auth/recovery/request',
   recoveryComplete: 'POST /api/v1/auth/recovery/complete',
+  // The three checks a link page makes when it opens (the Product Owner's order of 6 December 2026): reads that change nothing.
+  credentialSetupCheck: 'POST /api/v1/auth/staff/setup/credential/check',
+  beginReenrolmentCheck: 'POST /api/v1/auth/staff/setup/mfa/begin/check',
+  recoveryCompleteCheck: 'POST /api/v1/auth/recovery/complete/check',
 } as const;
 
 export type OperationName = keyof typeof OPERATIONS;
+
+/** The checks of a link: what a page asks when it opens, before it draws a form. They spend nothing, so they are not "acts". */
+export const LINK_CHECKS: readonly OperationName[] = [
+  'credentialSetupCheck',
+  'beginReenrolmentCheck',
+  'recoveryCompleteCheck',
+];
+
+/** A link is good unless a test says the check answers otherwise: `204`, no body. */
+const LINK_IS_GOOD: Partial<Record<OperationName, Handler>> = {
+  credentialSetupCheck: { status: 204 },
+  beginReenrolmentCheck: { status: 204 },
+  recoveryCompleteCheck: { status: 204 },
+};
 
 export interface Answer {
   readonly status: number;
   readonly json?: unknown;
 }
 
-/** An answer, or `no-connection` for a request that gets none. A function is given the number of this request to this operation. */
-export type Handler = Answer | 'no-connection' | ((attempt: number) => Answer | 'no-connection');
+/**
+ * An answer, or `no-connection` for a request that gets none. A function is given the number of this request to this operation and the request as it was
+ * recorded, so that a test can answer by what the request carries (a check that refuses one link and accepts another).
+ */
+export type Handler =
+  | Answer
+  | 'no-connection'
+  | ((attempt: number, request: RecordedRequest) => Answer | 'no-connection');
 
 export interface RecordedRequest {
   readonly operation: OperationName;
@@ -45,7 +69,10 @@ export interface RecordedRequest {
 }
 
 export interface PreSignInApi {
+  /** Every request, in order, the checks of a link included. */
   readonly requests: RecordedRequest[];
+  /** The requests that are not a check of a link: the acts and the reads of the screens (a check changes nothing). */
+  readonly acts: RecordedRequest[];
   readonly unexpected: string[];
 }
 
@@ -67,11 +94,14 @@ async function fulfil(route: Route, answer: Answer | 'no-connection'): Promise<v
     await route.abort('connectionreset');
     return;
   }
-  await route.fulfill({
-    status: answer.status,
-    headers: JSON_HEADERS,
-    ...(answer.json === undefined ? {} : { json: answer.json }),
-  });
+  // A request the page called off (an aborted fetch: a check that was asked again) has no route left to answer, which is not a failure.
+  await route
+    .fulfill({
+      status: answer.status,
+      headers: JSON_HEADERS,
+      ...(answer.json === undefined ? {} : { json: answer.json }),
+    })
+    .catch(() => undefined);
 }
 
 function parsed(text: string | null): unknown {
@@ -88,7 +118,15 @@ export async function stubPreSignInApi(
   page: Page,
   answers: Partial<Record<OperationName, Handler>>,
 ): Promise<PreSignInApi> {
-  const api: PreSignInApi = { requests: [], unexpected: [] };
+  const requests: RecordedRequest[] = [];
+  const api: PreSignInApi = {
+    requests,
+    get acts() {
+      return requests.filter((request) => !LINK_CHECKS.includes(request.operation));
+    },
+    unexpected: [],
+  };
+  const table: Partial<Record<OperationName, Handler>> = { ...LINK_IS_GOOD, ...answers };
   const attempts = new Map<OperationName, number>();
 
   await page.route('**/api/v1/**', async (route) => {
@@ -106,7 +144,7 @@ export async function stubPreSignInApi(
       return;
     }
     const headers = request.headers();
-    api.requests.push({
+    const recorded: RecordedRequest = {
       operation,
       method: request.method(),
       path: url.pathname,
@@ -117,16 +155,17 @@ export async function stubPreSignInApi(
       authorization: headers.authorization,
       cookie: headers.cookie,
       body: parsed(request.postData()),
-    });
+    };
+    api.requests.push(recorded);
     const attempt = (attempts.get(operation) ?? 0) + 1;
     attempts.set(operation, attempt);
-    const handler = answers[operation];
+    const handler = table[operation];
     if (handler === undefined) {
       api.unexpected.push(`${line} (no answer given)`);
       await route.abort('failed');
       return;
     }
-    await fulfil(route, typeof handler === 'function' ? handler(attempt) : handler);
+    await fulfil(route, typeof handler === 'function' ? handler(attempt, recorded) : handler);
   });
   return api;
 }

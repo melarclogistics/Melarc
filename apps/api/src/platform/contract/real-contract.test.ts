@@ -43,7 +43,9 @@ describe('Cache-Control: no-store (audit C-cache)', () => {
   // the review of Run A), the two rider
   // enrolment grants, the three answers that put a secret in the body (an authenticator seed with its
   // continuation grant, twice, and the rider's bearer credential) and the six that issue a session or a device
-  // credential in Set-Cookie (decision C-03, 8 October 2026). The header is declared once in the shared
+  // credential in Set-Cookie (decision C-03, 8 October 2026), and the three checks a page of an e-mailed link makes when it opens (6 December
+  // 2026): their answers carry no secret, but say a link's standing and are kept like the acts they stand before, and the criteria
+  // (AC-SLICE-000-140 to -142) promise `no-store`, so the contract says so. The header is declared once in the shared
   // component and referenced from each. The status is the answer that carries the secret.
   const NO_STORE: readonly (readonly [string, number])[] = [
     ['createEvidence', 200],
@@ -60,6 +62,9 @@ describe('Cache-Control: no-store (audit C-cache)', () => {
     ['completeVendorCredentialSetup', 200],
     ['completeAdditionalDeviceEnrolment', 200],
     ['completeCredentialRecovery', 204],
+    ['checkStaffCredentialSetupLink', 204],
+    ['checkMfaReenrolmentLink', 204],
+    ['checkCredentialRecoveryLink', 204],
   ];
   const NO_STORE_OPERATIONS = NO_STORE.map(([operationId]) => operationId);
 
