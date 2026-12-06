@@ -32,6 +32,7 @@ import { RECOVERY_COMPLETION_SERVICE, RECOVERY_REQUEST_SERVICE } from './recover
 import {
   RECOVERY_COMPLETE_BODY,
   RECOVERY_COMPLETED_HEADERS,
+  RECOVERY_LINK_CHECK_BODY,
   RECOVERY_REQUEST_BODY,
 } from './recovery-schemas.js';
 import type { RecoveryPrincipalType } from './recovery-vocabulary.js';
@@ -44,6 +45,10 @@ interface RecoveryRequestBody {
 interface RecoveryCompleteBody {
   readonly token: string;
   readonly new_credential: string;
+}
+
+interface RecoveryLinkCheckBody {
+  readonly token: string;
 }
 
 /**
@@ -121,11 +126,45 @@ export class CredentialRecoveryController {
     const completed = await this.completions.complete({
       token: body.token,
       newCredential: body.new_credential,
-      surfaceOf: request.headers.origin === this.config.origins.vendor ? 'VENDOR' : 'STAFF',
+      surfaceOf: this.#surfaceOf(request),
     });
     declareAnswerPrincipal(request, completed.principalType);
     if (completed.principalType === 'VENDOR')
       issueVendorDeviceCookie(response, completed.deviceCredential);
+  }
+
+  /**
+   * `POST /auth/recovery/complete/check` (`AC-SLICE-000-142`; the Product Owner's order of 6 December 2026). The page of the link's surface asks
+   * it when the link opens, before it draws a form: `204` for a link that can complete a recovery now, the completion's own one
+   * `422 RECOVERY_TOKEN_INVALID` for every other. **A read that changes nothing**, held to the same two origins and limited under the
+   * completion's own key (the same digest in the same bucket), so the check and the completion share one budget for one link. The surface is
+   * judged as the completion judges it: a link of the other surface's principals is the same invalid link.
+   */
+  @Post('complete/check')
+  @HttpCode(204)
+  @Header('Cache-Control', 'no-store')
+  @ContractOperation('checkCredentialRecoveryLink')
+  @ApiBody({ schema: RECOVERY_LINK_CHECK_BODY })
+  @ApiResponse({
+    status: 204,
+    description: 'The link can be used now. Nothing was changed or spent.',
+  })
+  @DescribeErrors(
+    ErrorCode.CsrfValidationFailed,
+    ErrorCode.RateLimited,
+    ErrorCode.RecoveryTokenInvalid,
+    ErrorCode.ValidationFailed,
+  )
+  @Anonymous(RECOVERY_COMPLETION_LIMIT, BROWSER_ON_BOTH_SURFACES)
+  async checkLink(@Body() body: RecoveryLinkCheckBody, @Req() request: Request): Promise<void> {
+    if (this.completions === undefined)
+      throw new OperationUnavailableError('checkCredentialRecoveryLink');
+    await this.completions.check({ token: body.token, surfaceOf: this.#surfaceOf(request) });
+  }
+
+  /** The type whose surface the request came from: the Vendor origin's is `VENDOR`, any other admitted origin (the Ops Portal's) `STAFF`. */
+  #surfaceOf(request: Request): RecoveryPrincipalType {
+    return request.headers.origin === this.config.origins.vendor ? 'VENDOR' : 'STAFF';
   }
 
   /** The origin of the surface whose principal asks: Ops for staff, Vendor for vendors. The guard has already admitted one of the two. */

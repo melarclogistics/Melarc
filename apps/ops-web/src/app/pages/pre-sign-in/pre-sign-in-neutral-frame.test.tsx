@@ -1,7 +1,14 @@
-import { screen } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { errorResponse, installFakeApi, json, type FakeApi } from '../../../test-support/fake-api';
+import {
+  errorResponse,
+  installFakeApi,
+  json,
+  linkCanBeUsed,
+  routesOf,
+  type FakeApi,
+} from '../../../test-support/fake-api';
 import { renderApp } from '../../../test-support/render-app';
 
 /**
@@ -129,16 +136,43 @@ describe('the setup screens, which are reached by a grant', () => {
   ];
 
   it.each(entries)('are in the neutral frame: %s', async (_name, entry) => {
-    api = installFakeApi();
+    api = installFakeApi({
+      'POST /auth/staff/setup/credential/check': linkCanBeUsed,
+      'POST /auth/staff/setup/mfa/begin/check': linkCanBeUsed,
+    });
     renderApp(entry);
     await screen.findAllByRole('heading', { level: 1 });
+    // The page of a link is checked as it opens, and the answer draws the page it was meant for: the frame is the same all through.
+    await waitFor(() => {
+      expect(screen.queryByRole('heading', { level: 1, name: 'Checking your link' })).toBeNull();
+    });
 
     expectNeutral();
-    expect(api.requests).toHaveLength(0);
+    // The only requests are the checks of a link that holds a grant: no session is read.
+    expect(routesOf(api.requests).filter((route) => !route.endsWith('/check'))).toEqual([]);
+  });
+
+  it('is in the neutral frame while the link is being checked, and when it could not be', async () => {
+    let release: (response: Response) => void = () => undefined;
+    const gate = new Promise<Response>((resolve) => {
+      release = resolve;
+    });
+    api = installFakeApi({ 'POST /auth/staff/setup/credential/check': () => gate });
+    renderApp(`/setup/credential#token=${GRANT}`);
+    await screen.findByRole('heading', { level: 1, name: 'Checking your link' });
+    expectNeutral();
+
+    await act(async () => {
+      release(errorResponse(503, 'SETTING_MISSING'));
+      await gate;
+    });
+    await screen.findByRole('heading', { level: 1, name: 'We could not check your link' });
+    expectNeutral();
   });
 
   it('are in the neutral frame with the authenticator and with the confirmation', async () => {
     api = installFakeApi({
+      'POST /auth/staff/setup/credential/check': linkCanBeUsed,
       'POST /auth/staff/setup/credential': () => json(200, PRIVILEGED),
       'POST /auth/staff/setup/mfa': () => json(200, { authentication_ready: true }),
     });
@@ -160,6 +194,7 @@ describe('the setup screens, which are reached by a grant', () => {
 
   it('and the ordinary employee’s confirmation, are in the neutral frame', async () => {
     api = installFakeApi({
+      'POST /auth/staff/setup/credential/check': linkCanBeUsed,
       'POST /auth/staff/setup/credential': () => json(200, { authentication_ready: true }),
     });
     const view = renderApp(`/setup/credential#token=${GRANT}`);

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 
 import { FormPage } from '../../../components/FormPage';
 import { PageHeading } from '../../../components/PageHeading';
@@ -17,10 +17,13 @@ import {
   RECOVERY_LINK_CANNOT_BE_USED,
 } from '../../../platform/problem/problem-copy';
 import { RECOVERY_PATH, SIGN_IN_PATH } from '../../../platform/session/paths';
+import { CheckingLink, LinkNotChecked } from './LinkCheckStatus';
 import { NoReferrer } from './NoReferrer';
 import { FocusedRegion, FormNotice, noticeOf, refusesField, type Notice } from './notice';
+import { useLinkCheck } from './use-link-check';
 
 const OPERATION = 'completeCredentialRecovery';
+const CHECK_OPERATION = 'checkCredentialRecoveryLink';
 
 const RULE_HELP = '12 to 128 characters. Spaces are allowed. Nothing else is required.';
 const RULE_ERROR =
@@ -63,6 +66,9 @@ function RecoveryLinkProblem({ focus }: { readonly focus: boolean }) {
  *
  * - **Opening the page redeems nothing.** The token is read from the fragment once, removed from the address, and sent in the body of the one
  *   request the person makes (`useGrantToken`).
+ * - **The link is checked when the page opens** (`checkCredentialRecoveryLink`; the Product Owner's order of 6 December 2026): a read that
+ *   changes nothing, asked before any form is drawn. While it is asked the page says it is checking; for a link that cannot be used it shows the
+ *   one error and never the form; for a check that got no answer it says so and offers to ask again.
  * - **One error** for a malformed, expired, reused or superseded link (`RECOVERY_TOKEN_INVALID`), and for a link that carried none: it never
  *   says which and does not re-open the form.
  * - **The rule is stated before it is broken**, checked as the contract counts (`passwordFault`), and never echoed; the server decides.
@@ -75,6 +81,29 @@ export function RecoveryCompletePage() {
   const [outcome, setOutcome] = useState<Outcome>('open');
   const [passwordError, setPasswordError] = useState<string | undefined>(undefined);
   const [notice, setNotice] = useState<Notice | undefined>(undefined);
+
+  // The question asked when the page has its token: can the link be used now? The page that asks for a new password is drawn only for one that can.
+  const ask = useCallback(
+    async (token: string, signal: AbortSignal) => {
+      const answer = answerOf(
+        await client.POST('/auth/recovery/complete/check', { body: { token }, signal }),
+      );
+      if (answer.status !== 204) throw unexpectedResponse(answer.status);
+    },
+    [client],
+  );
+  const { clear: clearGrant } = grant;
+  const onUnusable = useCallback(() => {
+    clearGrant();
+    setOutcome('refused');
+  }, [clearGrant]);
+  const check = useLinkCheck({
+    token: grant.token,
+    ask,
+    operation: CHECK_OPERATION,
+    refusal: 'RECOVERY_TOKEN_INVALID',
+    onUnusable,
+  });
 
   const submission = useSubmission(async (form) => {
     const token = grant.token;
@@ -149,6 +178,11 @@ export function RecoveryCompletePage() {
       </>
     );
   }
+
+  // The link has not been judged yet, or could not be: no form, and not the link's error either, until somebody has said which it is.
+  if (check?.phase === 'unconfirmed')
+    return <LinkNotChecked notice={check.notice} retry={check.retry} />;
+  if (check?.phase !== 'usable') return <CheckingLink />;
 
   return (
     <>

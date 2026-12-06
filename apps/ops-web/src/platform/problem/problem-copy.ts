@@ -106,6 +106,17 @@ const SIX_DIGITS = 'Enter the six digits shown in your authenticator app.';
 export const RECOVERY_LINK_CANNOT_BE_USED =
   'This link cannot be used. It may have expired, it may already have been used, or a newer recovery may have replaced it.';
 
+/**
+ * The three checks a link page makes when it opens (the Product Owner's order of 6 December 2026): can the link be used now? Each is a read that
+ * changes nothing, and its words are those of the operation it stands before, plus one for a check that got no answer.
+ */
+const LINK_CHECK_OPERATIONS = [
+  'checkStaffCredentialSetupLink',
+  'checkMfaReenrolmentLink',
+  'checkCredentialRecoveryLink',
+] as const;
+const LINK_NOT_CHECKED = 'We could not check your link. Try again.';
+
 /** The operations a person reaches with no session. Each one answers a too-fast request with the same plain wait. */
 const PRE_SIGN_IN_OPERATIONS = [
   'staffSignIn',
@@ -115,12 +126,15 @@ const PRE_SIGN_IN_OPERATIONS = [
   'completeMfaEnrolment',
   'requestCredentialRecovery',
   'completeCredentialRecovery',
+  ...LINK_CHECK_OPERATIONS,
 ] as const;
 
 const GRANT_OPERATIONS = [
   'completeStaffCredentialSetup',
   'beginMfaReenrolment',
   'completeMfaEnrolment',
+  'checkStaffCredentialSetupLink',
+  'checkMfaReenrolmentLink',
 ] as const;
 
 /**
@@ -221,6 +235,16 @@ export const PROBLEM_COPY: readonly CopyRule[] = [
     code: 'RECOVERY_TOKEN_INVALID',
     text: RECOVERY_LINK_CANNOT_BE_USED,
   },
+  {
+    operation: 'checkCredentialRecoveryLink',
+    code: 'RECOVERY_TOKEN_INVALID',
+    text: RECOVERY_LINK_CANNOT_BE_USED,
+  },
+  ...LINK_CHECK_OPERATIONS.map((operation): CopyRule => ({
+    operation,
+    context: 'unknown-outcome',
+    text: LINK_NOT_CHECKED,
+  })),
   {
     operation: 'completeCredentialRecovery',
     context: 'password',

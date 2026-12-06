@@ -4,6 +4,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   errorResponse,
   installFakeApi,
+  linkCanBeUsed,
+  requestsTo,
+  routesOf,
   type FakeApi,
   type Handler,
 } from '../../../test-support/fake-api';
@@ -15,12 +18,15 @@ import { renderApp } from '../../../test-support/render-app';
 
 /**
  * `/recovery/complete` (`completeCredentialRecovery`; AC-SLICE-000-22, -36, -87, -103). A staff member sets a new password from the recovery link
- * a message carries in its fragment. A link is not a session: no shell, no session asked for, and the answer gives none.
+ * a message carries in its fragment. A link is not a session: no shell, no session asked for, and the answer gives none. The page checks the link
+ * when it opens (`checkCredentialRecoveryLink`, AC-SLICE-000-142; the Product Owner's order of 6 December 2026) before any form is drawn.
  */
 
 const TOKEN = 'Rq7x9Qm2-Zt7_VbN4wYc8LdR1pHs5GfXaUe6OiTjA0E';
 const PASSWORD = 'a long enough passphrase';
 const COMPLETE = 'POST /auth/recovery/complete';
+const CHECK = 'POST /auth/recovery/complete/check';
+const COMPLETE_PATH = '/auth/recovery/complete';
 const THE_ONE_ERROR =
   'This link cannot be used. It may have expired, it may already have been used, or a newer recovery may have replaced it.';
 const done = (): Response =>
@@ -33,10 +39,17 @@ afterEach(() => {
   api.restore();
 });
 
-function open(entry = `/recovery/complete#token=${TOKEN}`, handler?: Handler) {
-  api = installFakeApi(handler === undefined ? {} : { [COMPLETE]: handler });
+/** The link is good unless a test says the check answers otherwise. */
+function open(entry = `/recovery/complete#token=${TOKEN}`, handler?: Handler, check?: Handler) {
+  api = installFakeApi({
+    [CHECK]: check ?? linkCanBeUsed,
+    ...(handler === undefined ? {} : { [COMPLETE]: handler }),
+  });
   return renderApp(entry);
 }
+
+/** The requests that change a password (the completion), leaving out the check the page makes when it opens. */
+const acts = (): Request[] => requestsTo(api, COMPLETE_PATH);
 
 type View = ReturnType<typeof open>;
 
@@ -57,7 +70,8 @@ describe('the recovery completion screen', () => {
       '12 to 128 characters. Spaces are allowed. Nothing else is required.',
     );
     expect(screen.queryByRole('navigation')).toBeNull();
-    expect(api.requests).toHaveLength(0);
+    // The one request is the check of the link: no session is read, and none is asked for.
+    expect(routesOf(api.requests)).toEqual([CHECK]);
   });
 
   // Break caught (GBT-W16): a page that redeems the link by being opened, or keeps the token in the address or sends it anywhere but the body.
@@ -66,16 +80,131 @@ describe('the recovery completion screen', () => {
     await screen.findByRole('heading', { name: 'Set a new password' });
     expect(view.router.state.location.hash).toBe('');
     expect(window.location.href).not.toContain(TOKEN);
-    expect(api.requests).toHaveLength(0);
+    // The check changes nothing; the completion waits for the person.
+    expect(routesOf(api.requests)).toEqual([CHECK]);
+    expect(acts()).toHaveLength(0);
 
     await setPassword(view);
 
     await screen.findByRole('heading', { name: 'Your password is changed' });
-    expect(api.requests).toHaveLength(1);
-    expect(api.requests[0]?.url).not.toContain(TOKEN);
-    expect(await api.requests[0]?.clone().json()).toEqual({
+    expect(acts()).toHaveLength(1);
+    expect(acts()[0]?.url).not.toContain(TOKEN);
+    expect(await acts()[0]?.clone().json()).toEqual({
       token: TOKEN,
       new_credential: PASSWORD,
+    });
+    // Nor does the check carry the token anywhere but its body, or a password at all.
+    const [check] = requestsTo(api, `${COMPLETE_PATH}/check`);
+    expect(check?.url).not.toContain(TOKEN);
+    expect([...(check?.headers.values() ?? [])].join('\n')).not.toContain(TOKEN);
+    expect(await check?.clone().json()).toEqual({ token: TOKEN });
+  });
+
+  describe('the check of the link when the page opens (AC-SLICE-000-142)', () => {
+    // Break caught: the page that asks for a new password drawn before anybody has said the link can be used.
+    it('says it is checking, and draws no form, until the API has answered', async () => {
+      let release: (response: Response) => void = () => undefined;
+      const gate = new Promise<Response>((resolve) => {
+        release = resolve;
+      });
+      open(undefined, undefined, () => gate);
+
+      expect(
+        await screen.findByRole('heading', { level: 1, name: 'Checking your link' }),
+      ).toBeVisible();
+      expect(screen.getByText('Checking that your link can be used…')).toBeVisible();
+      expect(screen.queryByRole('heading', { name: 'Set a new password' })).toBeNull();
+      expect(screen.queryByLabelText('New password (required)')).toBeNull();
+      expect(routesOf(api.requests)).toEqual([CHECK]);
+
+      await act(async () => {
+        release(new Response(null, { status: 204 }));
+        await gate;
+      });
+      expect(await screen.findByRole('heading', { name: 'Set a new password' })).toBeVisible();
+    });
+
+    // Break caught (the owner's order of 6 December 2026): a recovery link that is expired, used or replaced still drawing the form that asks
+    // for a new password.
+    it('shows the one error for a link the check says cannot be used, with a way to ask for a new one, and never draws the form', async () => {
+      const seen: string[] = [];
+      const observer = new MutationObserver((records) => {
+        for (const record of records) {
+          for (const node of record.addedNodes) seen.push(node.textContent ?? '');
+        }
+      });
+      observer.observe(document.body, { childList: true, subtree: true });
+      open(undefined, undefined, () => errorResponse(422, 'RECOVERY_TOKEN_INVALID'));
+
+      const heading = await screen.findByRole('heading', {
+        level: 1,
+        name: 'This link cannot be used',
+      });
+      observer.disconnect();
+
+      expect(screen.getByText(THE_ONE_ERROR)).toBeVisible();
+      expect(
+        seen.some((text) => text.includes('Set a new password') || text.includes('New password')),
+      ).toBe(false);
+      expect(screen.queryByLabelText('New password (required)')).toBeNull();
+      expect(screen.getByRole('link', { name: 'Ask for a new link' })).toHaveAttribute(
+        'href',
+        '/recovery',
+      );
+      await waitFor(() => {
+        expect(heading.closest('div[tabindex="-1"]')).toHaveFocus();
+      });
+      expect(routesOf(api.requests)).toEqual([CHECK]);
+      expect(window.location.href).not.toContain(TOKEN);
+    });
+
+    // Break caught: a check that did not come to an answer taken for a verdict, one way or the other.
+    it('says it could not check the link, does not call it bad, keeps it, and asks again when the person says so', async () => {
+      let asks = 0;
+      const view = open(undefined, undefined, (request) => {
+        asks += 1;
+        if (asks === 1) throw new TypeError('Failed to fetch');
+        return linkCanBeUsed(request);
+      });
+
+      expect(
+        await screen.findByRole('heading', { level: 1, name: 'We could not check your link' }),
+      ).toBeVisible();
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'We could not check your link. Try again.',
+      );
+      expect(screen.queryByLabelText('New password (required)')).toBeNull();
+      expect(screen.queryByText('This link cannot be used')).toBeNull();
+
+      await view.user.click(screen.getByRole('button', { name: 'Try again' }));
+
+      expect(await screen.findByRole('heading', { name: 'Set a new password' })).toBeVisible();
+      const checks = requestsTo(api, `${COMPLETE_PATH}/check`);
+      expect(checks).toHaveLength(2);
+      for (const check of checks) expect(await check.clone().json()).toEqual({ token: TOKEN });
+      expect(acts()).toHaveLength(0);
+    });
+
+    it('says only to wait when the check was too fast, and offers to ask again', async () => {
+      open(undefined, undefined, () => errorResponse(429, 'RATE_LIMITED'));
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'Too many attempts. Wait a minute, then try again.',
+      );
+      expect(screen.getByRole('button', { name: 'Try again' })).toBeVisible();
+      expect(screen.queryByLabelText('New password (required)')).toBeNull();
+    });
+
+    // Break caught: a link that was good when the page opened and was used elsewhere before the password was sent: the completion still judges it.
+    it('still shows the one error when the completion refuses a link the check had allowed', async () => {
+      const view = open(undefined, () => errorResponse(422, 'RECOVERY_TOKEN_INVALID'));
+
+      await setPassword(view);
+
+      expect(
+        await screen.findByRole('heading', { level: 1, name: 'This link cannot be used' }),
+      ).toBeVisible();
+      expect(routesOf(api.requests)).toEqual([CHECK, COMPLETE]);
     });
   });
 
@@ -133,6 +262,7 @@ describe('the recovery completion screen', () => {
       await screen.findByRole('heading', { level: 1, name: 'This link cannot be used' }),
     ).toBeVisible();
     expect(screen.getByText(THE_ONE_ERROR)).toBeVisible();
+    // A link that carries no token has nothing to ask about: not even the check is sent.
     expect(api.requests).toHaveLength(0);
   });
 
@@ -151,7 +281,7 @@ describe('the recovery completion screen', () => {
     expect(field).toHaveAccessibleDescription(
       /Use 12 to 128 characters\. Spaces are allowed, and nothing else is required\./,
     );
-    expect(api.requests).toHaveLength(0);
+    expect(acts()).toHaveLength(0);
     expect(document.body.textContent).not.toContain(password);
   });
 });

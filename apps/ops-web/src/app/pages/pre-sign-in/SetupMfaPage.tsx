@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 
 import { FormPage } from '../../../components/FormPage';
@@ -21,6 +21,7 @@ import { manualKeyOf } from '../../../platform/secrets/otpauth';
 import { MAX_HOLD_MS } from '../../../platform/secrets/use-transient-secret';
 import { SETUP_MFA_COMPLETE_PATH, SETUP_MFA_PATH } from '../../../platform/session/paths';
 import { GrantProblem } from './GrantProblem';
+import { CheckingLink, LinkNotChecked } from './LinkCheckStatus';
 import { NoReferrer } from './NoReferrer';
 import { FormNotice, noticeOf, type Notice } from './notice';
 import {
@@ -29,8 +30,10 @@ import {
   usePreSignInFlow,
   wasEnrolling,
 } from './pre-sign-in-flow';
+import { useLinkCheck } from './use-link-check';
 
 const BEGIN_OPERATION = 'beginMfaReenrolment';
+const CHECK_OPERATION = 'checkMfaReenrolmentLink';
 const ENROL_OPERATION = 'completeMfaEnrolment';
 
 const SIX_DIGITS = /^[0-9]{6}$/;
@@ -44,7 +47,10 @@ const SIX_DIGITS_WORDS =
  *
  * - **from the first password** (`/setup/credential`): the material of the authenticator and the continuation grant were handed over in memory;
  * - **from a re-enrolment link** (after a reset): the grant is in the fragment, **opening the page redeems nothing**, and the person presses
- *   "Begin set-up" to exchange it for the material and the continuation grant.
+ *   "Begin set-up" to exchange it for the material and the continuation grant. **The link is checked when the page opens**
+ *   (`checkMfaReenrolmentLink`; the Product Owner's order of 6 December 2026): a read that changes nothing and provisions nothing, asked before
+ *   the button is drawn. While it is asked the page says it is checking; for a link that cannot be used it shows the one error and never the
+ *   button; for a check that got no answer it says so and offers to ask again.
  *
  * The QR code and the key to type by hand are shown together, once; the key is the accessible alternative to the picture. Both are
  * transient credentials (OB-23): in memory only, never a link, never a copy button, and gone when the screen is left, finished, hidden or
@@ -64,6 +70,33 @@ export function SetupMfaPage() {
 
   const material = enrolment.value;
   const key = material === undefined ? undefined : manualKeyOf(material.otpauthUri);
+
+  // The question asked when the page has a re-enrolment link and no material yet: can the link be used now? A person who came from the first
+  // password holds the material and no link, and is asked nothing.
+  const ask = useCallback(
+    async (token: string, signal: AbortSignal) => {
+      const answer = answerOf(
+        await client.POST('/auth/staff/setup/mfa/begin/check', {
+          body: { setup_token: token },
+          signal,
+        }),
+      );
+      if (answer.status !== 204) throw unexpectedResponse(answer.status);
+    },
+    [client],
+  );
+  const { clear: clearGrant } = grant;
+  const onUnusable = useCallback(() => {
+    clearGrant();
+    setRefused(true);
+  }, [clearGrant]);
+  const check = useLinkCheck({
+    token: material === undefined ? grant.token : undefined,
+    ask,
+    operation: CHECK_OPERATION,
+    refusal: 'SETUP_GRANT_INVALID',
+    onUnusable,
+  });
 
   const beginning = useSubmission(async () => {
     const token = grant.token;
@@ -224,6 +257,11 @@ export function SetupMfaPage() {
   }
 
   if (grant.status === 'held') {
+    // The link has not been judged yet, or could not be: no button, and not the link's error either, until somebody has said which it is.
+    if (check?.phase === 'unconfirmed') {
+      return <LinkNotChecked notice={check.notice} retry={check.retry} />;
+    }
+    if (check?.phase !== 'usable') return <CheckingLink />;
     return (
       <>
         <NoReferrer />

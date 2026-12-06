@@ -135,7 +135,7 @@ describe('diffRoutes', () => {
 describe('the generated description of the real application', () => {
   // Break caught: a business route documented that does not exist, or the technical probes leaking into
   // a description that is compared with the product contract.
-  it('documents the three credential setup operations, the two staff sign-in steps, the two operations on the caller’s own session, the four reads of S0.35, the three operations of S0.36, the three of S0.37, the four of the trusted browser (staff-authentication.md §5.8), the four of S0.47 (the vendor reads, the re-issue and the vendor’s setup), the vendor sign-in of S0.48, the four of S0.49 (the vendor’s own browsers), the recovery request of S0.50, its completion (S0.51a), the two administrator recoveries (S0.51b), the two reads of the rider roster (S0.53a), the three acts on a rider’s device (S0.53b, S0.53c, S0.58), the completion of its enrolment (S0.57) and the rider’s challenge and sign-in (S0.59), and nothing else', async () => {
+  it('documents the three credential setup operations, the three checks a page of an e-mailed link makes when it opens, the two staff sign-in steps, the two operations on the caller’s own session, the four reads of S0.35, the three operations of S0.36, the three of S0.37, the four of the trusted browser (staff-authentication.md §5.8), the four of S0.47 (the vendor reads, the re-issue and the vendor’s setup), the vendor sign-in of S0.48, the four of S0.49 (the vendor’s own browsers), the recovery request of S0.50, its completion (S0.51a), the two administrator recoveries (S0.51b), the two reads of the rider roster (S0.53a), the three acts on a rider’s device (S0.53b, S0.53c, S0.58), the completion of its enrolment (S0.57) and the rider’s challenge and sign-in (S0.59), and nothing else', async () => {
     const { app } = await start();
     const document = buildOpenApiDocument(app);
 
@@ -149,8 +149,11 @@ describe('the generated description of the real application', () => {
       ]),
     ).toEqual([
       ['/auth/staff/setup/credential', ['post'], ['completeStaffCredentialSetup']],
+      // The checks a page of an e-mailed link makes when it opens (6 December 2026), each beside the operation it stands before.
+      ['/auth/staff/setup/credential/check', ['post'], ['checkStaffCredentialSetupLink']],
       ['/auth/staff/setup/mfa', ['post'], ['completeMfaEnrolment']],
       ['/auth/staff/setup/mfa/begin', ['post'], ['beginMfaReenrolment']],
+      ['/auth/staff/setup/mfa/begin/check', ['post'], ['checkMfaReenrolmentLink']],
       // S0.47: the vendor's own setup, beside the staff's.
       ['/auth/vendor/setup/credential', ['post'], ['completeVendorCredentialSetup']],
       // S0.48: the vendor sign-in; S0.49: the vendor's own browsers, registered in the same platform module.
@@ -172,6 +175,7 @@ describe('the generated description of the real application', () => {
       // S0.50: the self-service recovery request.
       ['/auth/recovery/request', ['post'], ['requestCredentialRecovery']],
       ['/auth/recovery/complete', ['post'], ['completeCredentialRecovery']],
+      ['/auth/recovery/complete/check', ['post'], ['checkCredentialRecoveryLink']],
       // Task C1: the count of the work waiting in each queue the session may read.
       ['/ops/queue-summary', ['get'], ['getQueueSummary']],
       // Task C2: the lookup of a record by its code, a name or a phone number typed in full (a POST that changes nothing, since 6 November 2026).

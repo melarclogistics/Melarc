@@ -425,7 +425,7 @@ An operation is **`CRITICAL_WRITE`** when it changes or confirms **custody · mo
 
 **Every operation in [openapi.yaml](../contracts/openapi.yaml) carries exactly one class, and the implementation must verify it** — every catalogued id exists in the contract, every contract id is catalogued, and none is classified twice. **A new critical operation cannot be added without a performance classification.**
 
-**242 operations: 134 `CRITICAL_WRITE` · 0 `ASYNC` · 108 `NORMAL`.**
+**245 operations: 134 `CRITICAL_WRITE` · 0 `ASYNC` · 111 `NORMAL`.**
 
 | `operationId`| Class| Why|
 |---|---|---|
@@ -493,6 +493,9 @@ An operation is **`CRITICAL_WRITE`** when it changes or confirms **custody · mo
 | `beginMfaReenrolment`| `CRITICAL_WRITE`| security authority — begins re-enrolment|
 | `cancelPickupRequest`| `CRITICAL_WRITE`| may raise a cancellation charge|
 | `cancelRedelivery`| `CRITICAL_WRITE`| voids a redelivery obligation|
+| `checkCredentialRecoveryLink`| `NORMAL`| — A read that changes nothing: it judges a recovery link as the completion does, and writes no row, no event and no message|
+| `checkMfaReenrolmentLink`| `NORMAL`| — A read that changes nothing and provisions nothing: it judges a re-enrolment link as `beginMfaReenrolment` does|
+| `checkStaffCredentialSetupLink`| `NORMAL`| — A read that changes nothing: it judges a first-password link as `completeStaffCredentialSetup` does|
 | `clearOutboundForDispatch`| `CRITICAL_WRITE`| opens the handoff record that fixes the commercial mode; a re-dispatch is the outbound counterpart of `scheduleRedelivery`|
 | `closeDeliveryStopDelivered`| `CRITICAL_WRITE`| final handover; custody ends|
 | `closeHubIntake`| `CRITICAL_WRITE`| itemization closes and becomes authoritative|

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { useNavigate } from 'react-router';
 
 import { FormPage } from '../../../components/FormPage';
@@ -17,11 +17,14 @@ import { copyFor, problemOf } from '../../../platform/problem/problem-copy';
 import { MAX_HOLD_MS } from '../../../platform/secrets/use-transient-secret';
 import { SETUP_MFA_PATH, SIGN_IN_PATH } from '../../../platform/session/paths';
 import { GrantProblem } from './GrantProblem';
+import { CheckingLink, LinkNotChecked } from './LinkCheckStatus';
 import { NoReferrer } from './NoReferrer';
 import { FocusedRegion, FormNotice, noticeOf, refusesField, type Notice } from './notice';
 import { ENROLLING_STATE, usePreSignInFlow } from './pre-sign-in-flow';
+import { useLinkCheck } from './use-link-check';
 
 const OPERATION = 'completeStaffCredentialSetup';
+const CHECK_OPERATION = 'checkStaffCredentialSetupLink';
 
 const RULE_HELP = '12 to 128 characters. Spaces are allowed. Nothing else is required.';
 const RULE_ERROR =
@@ -35,8 +38,11 @@ type Outcome = 'open' | 'refused' | 'done';
  * a message carries in the fragment of its link. **A grant is not a session**: the page is in the neutral frame, draws no shell, and asks for no
  * session.
  *
- * - **Opening the page redeems nothing.** The grant is read from the fragment once, the fragment is removed from the address, and nothing is sent
- *   until the person submits (`useGrantToken`).
+ * - **Opening the page redeems nothing.** The grant is read from the fragment once, the fragment is removed from the address, and nothing is
+ *   spent until the person submits (`useGrantToken`).
+ * - **The link is checked when the page opens** (`checkStaffCredentialSetupLink`; the Product Owner's order of 6 December 2026): a read that
+ *   changes nothing, asked before any form is drawn. While it is asked the page says it is checking; for a link that cannot be used it shows the
+ *   one error and never the form; for a check that got no answer it says so and offers to ask again.
  * - **One error** for a link that carries no grant and for a grant that cannot be used, whichever way (`GrantProblem`); it does not re-open the form.
  * - **The rule is shown before it is broken**, in the field's help, and checked the way the contract counts (`passwordFault`); the server decides.
  *   The password is read from the form when it is sent, is never trimmed, and is not left in the field once the server has answered.
@@ -53,6 +59,32 @@ export function SetupCredentialPage() {
   const [notice, setNotice] = useState<Notice | undefined>(undefined);
   // On the way to the authenticator step. Using the grant up empties it, and a page that finds none would call the link bad.
   const [leaving, setLeaving] = useState(false);
+
+  // The question asked when the page has its grant: can it be used now? The page that sets a password is drawn only for a link that can.
+  const ask = useCallback(
+    async (token: string, signal: AbortSignal) => {
+      const answer = answerOf(
+        await client.POST('/auth/staff/setup/credential/check', {
+          body: { setup_token: token },
+          signal,
+        }),
+      );
+      if (answer.status !== 204) throw unexpectedResponse(answer.status);
+    },
+    [client],
+  );
+  const { clear: clearGrant } = grant;
+  const onUnusable = useCallback(() => {
+    clearGrant();
+    setOutcome('refused');
+  }, [clearGrant]);
+  const check = useLinkCheck({
+    token: grant.token,
+    ask,
+    operation: CHECK_OPERATION,
+    refusal: 'SETUP_GRANT_INVALID',
+    onUnusable,
+  });
 
   const submission = useSubmission(async (form) => {
     const token = grant.token;
@@ -151,6 +183,11 @@ export function SetupCredentialPage() {
       </>
     );
   }
+
+  // The link has not been judged yet, or could not be: no form, and not the link's error either, until somebody has said which it is.
+  if (check?.phase === 'unconfirmed')
+    return <LinkNotChecked notice={check.notice} retry={check.retry} />;
+  if (check?.phase !== 'usable') return <CheckingLink />;
 
   return (
     <>

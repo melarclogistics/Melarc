@@ -76,7 +76,17 @@ test.describe('completing a recovery link (GBT-W16, the page’s half)', () => {
 
     await expect(page.getByRole('heading', { level: 1, name: 'Set a new password' })).toBeVisible();
     await expect(page).toHaveURL('/recovery/complete');
-    expect(api.requests).toEqual([]);
+    // The link was checked, which spends nothing (once, or twice in development, where strict mode runs the effect again); the completion waits for the person.
+    expect(api.acts).toEqual([]);
+    const checks = api.requests.filter((request) => request.operation === 'recoveryCompleteCheck');
+    expect(checks.length).toBeGreaterThanOrEqual(1);
+    expect(checks.length).toBeLessThanOrEqual(2);
+    for (const check of checks) {
+      expect(check.origin).toBe(new URL(baseURL ?? '').origin);
+      expect(check.referer).toBeUndefined();
+      expect(check.search).toBe('');
+      expect(check.body).toEqual({ token: TOKEN });
+    }
     await expect(page.locator('meta[name="referrer"]')).toHaveAttribute('content', 'no-referrer');
 
     await field(page, 'New password (required)').fill(PASSWORD);
@@ -90,13 +100,39 @@ test.describe('completing a recovery link (GBT-W16, the page’s half)', () => {
         'Every session that was signed in with your account has ended, on this browser and on any other.',
       ),
     ).toBeVisible();
-    expect(api.requests).toHaveLength(1);
-    const [request] = api.requests;
+    expect(api.acts).toHaveLength(1);
+    const [request] = api.acts;
     expect(request?.origin).toBe(new URL(baseURL ?? '').origin);
     expect(request?.referer).toBeUndefined();
     expect(request?.search).toBe('');
     expect(request?.body).toEqual({ token: TOKEN, new_credential: PASSWORD });
     expect(await page.evaluate(() => document.documentElement.outerHTML)).not.toContain(PASSWORD);
+    expect(api.unexpected).toEqual([]);
+  });
+
+  // Break caught (the owner's order of 6 December 2026, AC-SLICE-000-142): a recovery link that is expired, used or replaced still drawing the
+  // form that asks for a new password, and failing only when it is sent.
+  test('shows the one error for a link the check refuses, with no form and no act, and offers a new link', async ({
+    page,
+  }) => {
+    const api = await stubPreSignInApi(page, {
+      recoveryCompleteCheck: errorAnswer(422, 'RECOVERY_TOKEN_INVALID'),
+    });
+    await page.goto(`/recovery/complete#token=${TOKEN}`);
+
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'This link cannot be used' }),
+    ).toBeVisible();
+    await expect(field(page, 'New password (required)')).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Set a new password' })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Ask for a new link' })).toHaveAttribute(
+      'href',
+      '/recovery',
+    );
+    await expect(page.getByText(/Diagnostic text|RECOVERY_TOKEN_INVALID/)).toHaveCount(0);
+    expect(api.acts).toEqual([]);
+    expect(page.url()).not.toContain(TOKEN);
+    expect(await wcagViolations(page)).toEqual([]);
     expect(api.unexpected).toEqual([]);
   });
 

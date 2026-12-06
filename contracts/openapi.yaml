@@ -46,6 +46,7 @@
 #   5.127.0 N    SLICE-008, Milestone C (S8.17; the owner's order of 30 November 2026): `getVendorOperationalEligibility` as built. It names the organisation in the path (`vendorOrganizationId`), is read by a staff browser session alone (a rider holds no `vendor.read`: `riderSession` is withdrawn from it) and declares `HUB_SCOPE_VIOLATION` and `NOT_FOUND` (the hub axis is informative on a read, as `getVendorOrganization`'s is). `mayCreatePickup` is true for an `ACTIVE` organisation; `requiresPrepayment` reports **what the commercial gate does** (state-machines.md section 8), never what the allowance flag says: it is true for every vendor until a credit reservation is built, so that no answer promises credit that no order can use. The optional members (`mayConfirmVendorPaidOrder`, `recipientPaidOrdersAllowed`, `restrictionCategory`) are left out until the suspension milestone gives them a source
 #   5.126.0 N    SLICE-008, Milestone B (saved pickup locations, S8.14; the owner's order of 30 November 2026): `createVendorPickupLocation`, `updateVendorPickupLocation`, `setDefaultVendorPickupLocation` and `deactivateVendorPickupLocation` as built; `VendorPickupLocation` gains `version`, the value a change sends as `If-Match` (there was no read that gave a location's version), and each change answers it as its `ETag`; the four declare `NOT_FOUND` and `STATE_CONFLICT`, creation declares `HUB_SCOPE_VIOLATION` and an organisation that is not `ACTIVE` is `STATE_CONFLICT`; an officer of another hub is refused `PERMISSION_DENIED` on the three that name a location (`AC-VLOC-10`) and another vendor's location is `NOT_FOUND`, as an id that matches nothing (the existence rule; `AC-VLOC-09` says `PERMISSION_DENIED`: reported for the Product Owner)
 #   5.125.0 N    SLICE-008, Milestone A (vendor onboarding, S8.4; the Product Owner's approval of 29 November 2026, D-08-03 and D-08-04): `VendorOrganizationCreate` says what the database and the domain model require (at least one of `contact_phone` and `contact_email`, and, separately, at least one of `recovery_phone` and `recovery_email`, each in the shape the database holds); `createVendorOrganization` declares `HUB_SCOPE_VIOLATION`; **`listVendorOrganizations` and `getVendorOrganization`** (`vendor.read`, scoped to the grant; the record's own `ETag` is the `If-Match` of `decideVendorOrganization`, which now declares `NOT_FOUND`, and `PERMISSION_DENIED` for an application of another hub, `AC-VENDOR-13`); `VendorOrganization` gains the two actors' names, the account, which kinds of recovery channel exist and the kind the approver chose (never an address); **`VendorAccountSummary` gains `operational_status`**, the organisation's standing apart from the account's own; the stale text that called the organisation's machine untabled is replaced (state-machines.md 24)
+#   5.140.0 O    SLICE-000 (the Product Owner's order of 6 December 2026): the three checks a page of an e-mailed link makes when it opens, so that no form is drawn for a link that cannot be used: `checkStaffCredentialSetupLink`, `checkMfaReenrolmentLink` and `checkCredentialRecoveryLink` (`POST …/check`, `204`): reads that change nothing, judge a link by the look of the operation it stands before, answer that operation's own one refusal for every link that cannot be used, and are limited under that operation's own key. The three operations that consume a link are unchanged
 # Owns:   the authoritative FE–BE contract for the pickup → hub receiving → itemization thread
 # Governed by: PROJECT_MASTER_SPECIFICATION.md §39.1, §42; contracts/* for every referenced code
 #
@@ -56,7 +57,7 @@ openapi: 3.1.0
 
 info:
   title: Melarc Platform API
-  version: 5.139.0
+  version: 5.140.0
   summary: Pickup request through hub itemization.
   description: |
     Authoritative FE–BE contract per §39.1. Neither frontend nor backend may independently
@@ -7099,6 +7100,37 @@ paths:
         '422': { $ref: '#/components/responses/RuleViolation' }
         '429': { $ref: '#/components/responses/RateLimitedAnonymous' }
 
+  /auth/recovery/complete/check:
+    post:
+      operationId: checkCredentialRecoveryLink
+      # PRE-AUTHENTICATION. A read: the page of a recovery link asks whether the link can be used, when the link opens.
+      security: []
+      x-permission: none
+      x-error-codes:
+        [CSRF_VALIDATION_FAILED, RATE_LIMITED, RECOVERY_TOKEN_INVALID, VALIDATION_FAILED]
+      tags: [auth]
+      summary: Ask whether a recovery link can be used, when its page opens
+      description: |
+        **The check a page makes when its link opens** (Product Owner's order, 6 December 2026). The page of a recovery link, on either surface, reads the token from the fragment, removes it from the address at once and asks here **before it asks for a new credential**, so that a link that cannot be used is met with a page that says so and not with a form that fails when it is sent. `204` means the link can be used now; `422` `RECOVERY_TOKEN_INVALID` means it cannot.
+
+        **It judges as `completeCredentialRecovery` does before it spends anything**, by the same look: a `RecoveryRequest` that is `PENDING` and not expired on the database's clock, of the principal type whose surface the request came from (a staff member's link from the Ops Portal, a vendor's from the Vendor PWA: a link presented from the other surface is the same invalid link), for an identity that is eligible now (`requestCredentialRecovery` says who is). **Every link that cannot be used is the one `RECOVERY_TOKEN_INVALID`**, whichever way it could not be (malformed, unknown, expired, used, replaced, presented from the other surface, or for an identity no longer eligible): the answer says nothing of which, and nothing of whom.
+
+        **It changes nothing.** No request is consumed, no credential changes, no session is touched, no row is written, no audit event is recorded and no hash is made; the link that was checked is still good for `completeCredentialRecovery`. What it says is true at the moment it is asked: the completion reads everything again under the identity's lock, and a link that was spent or ended in between is refused there as ever. Opening the link redeems nothing, and neither does this.
+
+        **It is limited as `completeCredentialRecovery` is**: in the `rate_limit_recovery` bucket, under the same purpose-qualified digest of the bounded submitted token, so a check and the completion share one budget for one link, a made-up token included. This is a browser pre-session request: the `Origin` must exactly match a configured allowlisted origin, and a missing, `null` or unlisted one is `403` `CSRF_VALIDATION_FAILED` before the token is examined. A malformed body is `VALIDATION_FAILED` (`400`). The answer is not to be stored (`Cache-Control: no-store`) and sets no cookie.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RecoveryLinkCheck' }
+      responses:
+        '204':
+          description: The link can be used now. Nothing was changed or spent
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '403': { $ref: '#/components/responses/OriginRefused' }
+        '422': { $ref: '#/components/responses/RuleViolation' }
+        '429': { $ref: '#/components/responses/RateLimitedAnonymous' }
+
   /ops/riders/{riderId}/device/revoke:
     parameters:
       - name: riderId
@@ -9733,6 +9765,37 @@ paths:
         '422': { $ref: '#/components/responses/RuleViolation' }
         '429': { $ref: '#/components/responses/RateLimitedAnonymous' }
 
+  /auth/staff/setup/credential/check:
+    post:
+      operationId: checkStaffCredentialSetupLink
+      # PRE-AUTHENTICATION. Overrides the global authenticated default.
+      # A read: the page of a first-password link asks whether the link can be used, when the link opens.
+      security: []
+      x-permission: none
+      x-error-codes: [CSRF_VALIDATION_FAILED, RATE_LIMITED, SETUP_GRANT_INVALID, VALIDATION_FAILED]
+      tags: [auth]
+      summary: Ask whether a first-password link can be used, when its page opens
+      description: |
+        **The check a page makes when its link opens** (Product Owner's order, 6 December 2026). The page of a first-password link reads the token from the fragment, removes it from the address at once and asks here **before it draws a form**, so that a link that cannot be used is met with a page that says so and not with a form that fails when it is sent. `204` means the link can be used now; `422` `SETUP_GRANT_INVALID` means it cannot.
+
+        **It judges as `completeStaffCredentialSetup` does before it spends anything**, by the same look: a grant of purpose `STAFF_CREDENTIAL_SETUP`, or the bootstrap secret, that is `PENDING` and not expired on the database's clock, for a staff identity that is `ACTIVE` and has not set a password yet. **Every link that cannot be used is the one `SETUP_GRANT_INVALID`**, whichever way it could not be (unknown, malformed, expired, used, replaced, of another purpose, or for a person who cannot take it): the answer says nothing of which, and nothing of whom.
+
+        **It changes nothing.** No grant is consumed, no row is written, no audit event is recorded, no message is queued and no hash is made; the link that was checked is still good for the operation that uses it. What it says is true at the moment it is asked: `completeStaffCredentialSetup` reads everything again under the lock, and a link that was spent in between is refused there as ever.
+
+        **It is limited as the operation it stands before is**: in the `rate_limit_recovery` bucket, under the same purpose-qualified digest of the bounded submitted token, so a check and the operation share one budget for one link and a check is no cheaper to repeat. This is a browser pre-session request: the `Origin` must exactly match a configured allowlisted origin of the Ops Portal, and a missing, `null` or unlisted one is `403` `CSRF_VALIDATION_FAILED` before the token is examined. A malformed body is `VALIDATION_FAILED` (`400`). The answer is not to be stored (`Cache-Control: no-store`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SetupLinkCheck' }
+      responses:
+        '204':
+          description: The link can be used now. Nothing was changed or spent
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '403': { $ref: '#/components/responses/OriginRefused' }
+        '422': { $ref: '#/components/responses/RuleViolation' }
+        '429': { $ref: '#/components/responses/RateLimitedAnonymous' }
+
   /auth/staff/setup/mfa:
     post:
       operationId: completeMfaEnrolment
@@ -10939,6 +11002,36 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/MfaReenrolmentBegun' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '403': { $ref: '#/components/responses/OriginRefused' }
+        '422': { $ref: '#/components/responses/RuleViolation' }
+        '429': { $ref: '#/components/responses/RateLimitedAnonymous' }
+
+  /auth/staff/setup/mfa/begin/check:
+    post:
+      operationId: checkMfaReenrolmentLink
+      # PRE-AUTHENTICATION. A read: the page of an authenticator re-enrolment link asks whether the link can be used, when the link opens.
+      security: []
+      x-permission: none
+      x-error-codes: [CSRF_VALIDATION_FAILED, RATE_LIMITED, SETUP_GRANT_INVALID, VALIDATION_FAILED]
+      tags: [auth]
+      summary: Ask whether an authenticator re-enrolment link can be used, when its page opens
+      description: |
+        **The check a page makes when its link opens** (Product Owner's order, 6 December 2026). The page of an authenticator re-enrolment link (`/setup/mfa`) reads the grant from the fragment, removes it from the address at once and asks here **before it asks for anything**, so that a link that cannot be used is met with a page that says so. `204` means the link can be used now; `422` `SETUP_GRANT_INVALID` means it cannot.
+
+        **It judges as `beginMfaReenrolment` does before it spends anything**, by the same look: a grant of purpose `MFA_REENROLMENT` that is `PENDING` and not expired on the database's clock, for a staff identity that is `ACTIVE`. **Every link that cannot be used is the one `SETUP_GRANT_INVALID`**, whichever way it could not be (unknown, malformed, expired, used, replaced, of another purpose, or for a person who cannot take it): the answer says nothing of which, and nothing of whom.
+
+        **It changes nothing, and provisions nothing.** No grant is consumed, no factor is made, no seed is generated, no row is written, no audit event is recorded and no message is queued; the link that was checked is still good for `beginMfaReenrolment`. What it says is true at the moment it is asked: `beginMfaReenrolment` reads everything again under the lock, and a link that was spent in between is refused there as ever.
+
+        **It is limited as `beginMfaReenrolment` is**: in the `rate_limit_recovery` bucket, under the same purpose-qualified digest of the bounded submitted token, so a check and the operation share one budget for one link. This is a browser pre-session request: the `Origin` must exactly match a configured allowlisted origin of the Ops Portal, and a missing, `null` or unlisted one is `403` `CSRF_VALIDATION_FAILED` before the grant is examined. A malformed body is `VALIDATION_FAILED` (`400`). The answer is not to be stored (`Cache-Control: no-store`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SetupLinkCheck' }
+      responses:
+        '204':
+          description: The link can be used now. Nothing was changed or spent
         '400': { $ref: '#/components/responses/ValidationFailed' }
         '403': { $ref: '#/components/responses/OriginRefused' }
         '422': { $ref: '#/components/responses/RuleViolation' }
@@ -21032,6 +21125,17 @@ components:
             sent and 12 once normalised, and are refused). A violation is `VALIDATION_FAILED` naming
             the field, never the value.
 
+    RecoveryLinkCheck:
+      type: object
+      required: [token]
+      additionalProperties: false
+      properties:
+        token:
+          type: string
+          description: 'The recovery token read from the fragment of the link.'
+      description: |
+        The token alone. **No new credential**: a check never receives one, and a body that carries one is refused (`VALIDATION_FAILED`), never ignored.
+
     CredentialRecoveryInitiation:
       type: object
       required: [reason_code]
@@ -24400,6 +24504,17 @@ components:
       description: |
         **No TOTP code.** This operation provisions a factor; it cannot activate one. Activation
         requires the continuation grant plus a proven code at completeMfaEnrolment.
+
+    SetupLinkCheck:
+      type: object
+      required: [setup_token]
+      additionalProperties: false
+      properties:
+        setup_token:
+          type: string
+          description: 'The token read from the fragment of the link: a first-password grant for `checkStaffCredentialSetupLink`, an `MFA_REENROLMENT` grant for `checkMfaReenrolmentLink`.'
+      description: |
+        The token alone. **No password and no code**: a check has nothing to set and nothing to prove, and a body that carries one is refused (`VALIDATION_FAILED`), never ignored.
 
     MfaReenrolmentBegun:
       type: object

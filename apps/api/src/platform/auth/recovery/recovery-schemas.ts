@@ -29,6 +29,17 @@ export const RECOVERY_COMPLETE_BODY = described({
   },
 });
 
+/**
+ * The body of `checkCredentialRecoveryLink` (`RecoveryLinkCheck`): the token alone. Closed, so that a body that carries a new credential
+ * (which a check has nothing to do with and must never receive) is refused and never ignored.
+ */
+export const RECOVERY_LINK_CHECK_BODY = described({
+  type: 'object',
+  required: ['token'],
+  additionalProperties: false,
+  properties: { token: { type: 'string' } },
+});
+
 /** The headers of the completion's `204`: the device cookie of a vendor's browser, and no caching. */
 export const RECOVERY_COMPLETED_HEADERS = {
   'Set-Cookie': {

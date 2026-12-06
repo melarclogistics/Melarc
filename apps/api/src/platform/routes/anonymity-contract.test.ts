@@ -131,6 +131,10 @@ describe('which anonymous operations are browser pre-session mutations (S0.25)',
   it('holds exactly the sign-in, setup, recovery and enrolment operations of the browser surfaces to the Origin rule', () => {
     expect(browser.map((op) => op.id).toSorted()).toEqual([
       'beginMfaReenrolment',
+      // The three checks a page of an e-mailed link makes when it opens (6 December 2026).
+      'checkCredentialRecoveryLink',
+      'checkMfaReenrolmentLink',
+      'checkStaffCredentialSetupLink',
       'completeAdditionalDeviceEnrolment',
       'completeCredentialRecovery',
       'completeMfaEnrolment',
