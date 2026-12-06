@@ -16,6 +16,7 @@ import {
   MFA_REENROLMENT_BEGIN_BODY,
   MFA_REENROLMENT_BEGUN,
   NO_STORE_HEADERS,
+  SETUP_LINK_CHECK_BODY,
 } from './staff-setup-schemas.js';
 import type { StaffSetupService } from './staff-setup.service.js';
 
@@ -31,6 +32,9 @@ interface MfaEnrolmentBody {
   readonly totp_code: string;
 }
 interface MfaReenrolmentBody {
+  readonly setup_token: string;
+}
+interface SetupLinkCheckBody {
   readonly setup_token: string;
 }
 
@@ -49,6 +53,11 @@ interface ProvisioningBody {
  * Each states what it takes and gives in the application's own description (`staff-setup-schemas.ts`, `DescribeErrors`), which the
  * conformance check compares with the contract. Where the application is composed without what the service needs, the three fail
  * closed (`503`), and nothing answers as if a credential had been set.
+ *
+ * **The two checks of a link** (`checkStaffCredentialSetupLink`, `checkMfaReenrolmentLink`; the Product Owner's order of 6 December 2026) are
+ * what the page of an e-mailed link asks when it opens, before it draws a form: `204` for a link that can be used now, the act's own one
+ * `SETUP_GRANT_INVALID` for every other. Each is a read that changes nothing, held to the Ops origin like the act and limited under **the
+ * act's own key** (the same purpose-qualified digest in the same bucket), so a check and the act it stands before share one budget.
  */
 @Controller('auth/staff/setup')
 export class StaffSetupController {
@@ -90,6 +99,27 @@ export class StaffSetupController {
       mfa_provisioning: { otpauth_uri: outcome.otpauthUri },
       mfa_setup_token: outcome.mfaSetupToken,
     };
+  }
+
+  @Post('credential/check')
+  @HttpCode(204)
+  @Header('Cache-Control', 'no-store')
+  @ContractOperation('checkStaffCredentialSetupLink')
+  @ApiBody({ schema: SETUP_LINK_CHECK_BODY })
+  @ApiResponse({
+    status: 204,
+    description: 'The link can be used now. Nothing was changed or spent.',
+    headers: NO_STORE_HEADERS,
+  })
+  @DescribeErrors(
+    ErrorCode.CsrfValidationFailed,
+    ErrorCode.RateLimited,
+    ErrorCode.SetupGrantInvalid,
+    ErrorCode.ValidationFailed,
+  )
+  @Anonymous(setupTokenLimit('STAFF_CREDENTIAL_SETUP'), OPS_BROWSER)
+  async checkCredentialSetupLink(@Body() body: SetupLinkCheckBody): Promise<void> {
+    await this.#service().checkCredentialSetupLink({ setupToken: body.setup_token });
   }
 
   @Post('mfa')
@@ -135,6 +165,27 @@ export class StaffSetupController {
       mfa_provisioning: { otpauth_uri: outcome.otpauthUri },
       mfa_setup_token: outcome.mfaSetupToken,
     };
+  }
+
+  @Post('mfa/begin/check')
+  @HttpCode(204)
+  @Header('Cache-Control', 'no-store')
+  @ContractOperation('checkMfaReenrolmentLink')
+  @ApiBody({ schema: SETUP_LINK_CHECK_BODY })
+  @ApiResponse({
+    status: 204,
+    description: 'The link can be used now. Nothing was changed or spent.',
+    headers: NO_STORE_HEADERS,
+  })
+  @DescribeErrors(
+    ErrorCode.CsrfValidationFailed,
+    ErrorCode.RateLimited,
+    ErrorCode.SetupGrantInvalid,
+    ErrorCode.ValidationFailed,
+  )
+  @Anonymous(setupTokenLimit('MFA_REENROLMENT'), OPS_BROWSER)
+  async checkMfaReenrolmentLink(@Body() body: SetupLinkCheckBody): Promise<void> {
+    await this.#service().checkMfaReenrolmentLink({ setupToken: body.setup_token });
   }
 
   #service(): StaffSetupService {

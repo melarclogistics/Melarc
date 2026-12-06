@@ -337,10 +337,13 @@ export const QUEUE_NEUTRAL_CALLS: readonly QueueNeutralCall[] = [
     ['POST', '/auth/staff/sign-in', 'staffSignIn'],
     ['POST', '/auth/staff/sign-in/mfa', 'completeStaffMfaSignIn'],
     ['POST', '/auth/staff/setup/credential', 'completeStaffCredentialSetup'],
+    ['POST', '/auth/staff/setup/credential/check', 'checkStaffCredentialSetupLink'],
     ['POST', '/auth/staff/setup/mfa/begin', 'beginMfaReenrolment'],
+    ['POST', '/auth/staff/setup/mfa/begin/check', 'checkMfaReenrolmentLink'],
     ['POST', '/auth/staff/setup/mfa', 'completeMfaEnrolment'],
     ['POST', '/auth/recovery/request', 'requestCredentialRecovery'],
     ['POST', '/auth/recovery/complete', 'completeCredentialRecovery'],
+    ['POST', '/auth/recovery/complete/check', 'checkCredentialRecoveryLink'],
   ]),
 ];
 

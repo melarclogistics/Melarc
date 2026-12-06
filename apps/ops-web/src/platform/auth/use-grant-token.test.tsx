@@ -13,8 +13,14 @@ const GRANT = 'kJ3x9Qm2-Zt7_VbN4wYc8LdR1pHs5GfXaUe6OiTjA0E';
 
 const firstRenders: boolean[] = [];
 
-function Page({ onReady }: { readonly onReady: (grant: GrantToken) => void }) {
-  const grant = useGrantToken();
+function Page({
+  onReady,
+  onArrival,
+}: {
+  readonly onReady: (grant: GrantToken) => void;
+  readonly onArrival?: (() => void) | undefined;
+}) {
+  const grant = useGrantToken(onArrival === undefined ? {} : { onArrival });
   onReady(grant);
   firstRenders.push(grant.reading);
   return (
@@ -24,7 +30,10 @@ function Page({ onReady }: { readonly onReady: (grant: GrantToken) => void }) {
   );
 }
 
-function setup(entries: string[], { strict = false }: { strict?: boolean } = {}) {
+function setup(
+  entries: string[],
+  { strict = false, onArrival }: { strict?: boolean; onArrival?: () => void } = {},
+) {
   let current: GrantToken | undefined;
   const store = new SessionStore();
   store.signedIn(sessionFixture());
@@ -37,6 +46,7 @@ function setup(entries: string[], { strict = false }: { strict?: boolean } = {})
             onReady={(grant) => {
               current = grant;
             }}
+            onArrival={onArrival}
           />
         ),
       },
@@ -271,5 +281,153 @@ describe('useGrantToken: nowhere else', () => {
     expect(JSON.stringify(window.history.state ?? null)).not.toContain(GRANT);
     expect(JSON.stringify(router.state)).not.toContain(GRANT);
     expect(document.title).not.toContain(GRANT);
+  });
+});
+
+/**
+ * A link opened in a tab that already has one (the review of 6 December 2026): the tab's page stays mounted, because the path is the same and only
+ * the fragment differs, so what the page held for the first link must not be taken for the second's. Every fragment that arrives is a new opening,
+ * whether it can be read or not; the page's own removal of the fragment from the address is not.
+ */
+describe('useGrantToken: a link opened in a tab that already has one', () => {
+  const SECOND = 'Zz9yY8xX7wW6vV5uU4tT3sS2rR1qQ0pPoOnNmMlLkKj';
+
+  // Break caught: a link that cannot be read leaving the page holding the first link's token, so that the form of the first link is drawn
+  // again, and acts on the first person's account or request, for what looks like the second link.
+  it.each([
+    ['an empty token', '#token='],
+    ['another name', '#id=abc'],
+    ['two tokens', '#token=a&token=b'],
+    ['a token with a control character', '#token=%00'],
+  ])('lets go of the first link when the second cannot be read: %s', async (_name, fragment) => {
+    const { grant, router } = setup([`/setup/credential#token=${GRANT}`]);
+    await screen.findByText(`held: ${GRANT}`);
+
+    await act(async () => {
+      await router.navigate(`/setup/credential${fragment}`);
+    });
+
+    expect(await screen.findByText('none: -')).toBeVisible();
+    expect(grant().token).toBeUndefined();
+    expect(router.state.location.hash).toBe('');
+    expect(document.body.textContent).not.toContain(GRANT);
+  });
+
+  it('holds the second link in place of the first', async () => {
+    const { grant, router } = setup([`/setup/credential#token=${GRANT}`]);
+    await screen.findByText(`held: ${GRANT}`);
+
+    await act(async () => {
+      await router.navigate(`/setup/credential#token=${SECOND}`);
+    });
+
+    expect(await screen.findByText(`held: ${SECOND}`)).toBeVisible();
+    expect(grant().token).toBe(SECOND);
+    expect(router.state.location.hash).toBe('');
+  });
+
+  // Break caught: a page that cannot tell one opening of a link from the next, and so keeps a refusal, a success screen or a typed field of the first.
+  it('counts every link that arrives as an opening of its own, a damaged one too, and the page’s own rewriting of the address as none', async () => {
+    const { grant, router } = setup([`/setup/credential#token=${GRANT}`]);
+    await screen.findByText(`held: ${GRANT}`);
+    const first = grant().opening;
+    expect(first).toBeGreaterThan(0);
+
+    await act(async () => {
+      await router.navigate('/setup/credential?again=1', { replace: true });
+    });
+    expect(grant().opening).toBe(first);
+
+    await act(async () => {
+      await router.navigate(`/setup/credential#token=${SECOND}`);
+    });
+    await screen.findByText(`held: ${SECOND}`);
+    expect(grant().opening).toBe(first + 1);
+
+    await act(async () => {
+      await router.navigate('/setup/credential#token=a&token=b');
+    });
+    await screen.findByText('none: -');
+    expect(grant().opening).toBe(first + 2);
+  });
+
+  it('counts the same link opened again as an opening of its own', async () => {
+    const { grant, router } = setup([`/setup/credential#token=${GRANT}`]);
+    await screen.findByText(`held: ${GRANT}`);
+    const first = grant().opening;
+    act(() => {
+      grant().clear();
+    });
+
+    await act(async () => {
+      await router.navigate(`/setup/credential#token=${GRANT}`);
+    });
+
+    expect(await screen.findByText(`held: ${GRANT}`)).toBeVisible();
+    expect(grant().opening).toBe(first + 1);
+  });
+
+  it('has no opening until a link arrives, and is quiet for a page opened with none', async () => {
+    const onArrival = vi.fn();
+    const { grant } = setup(['/setup/credential'], { onArrival });
+    await screen.findByText('none: -');
+
+    expect(grant().opening).toBe(0);
+    expect(onArrival).not.toHaveBeenCalled();
+  });
+
+  // Break caught: a page given no word that a link has arrived, so that what it keeps beside the token (the material of an authenticator) stays
+  // for the next link to find.
+  it('tells the page when a link arrives, once for each, a damaged one included, and never for its own rewriting', async () => {
+    const onArrival = vi.fn();
+    const { router } = setup([`/setup/credential#token=${GRANT}`], { onArrival });
+    await screen.findByText(`held: ${GRANT}`);
+    expect(onArrival).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      await router.navigate('/setup/credential#token=a&token=b');
+    });
+    await screen.findByText('none: -');
+    expect(onArrival).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      await router.navigate('/setup/credential?again=1', { replace: true });
+    });
+    expect(onArrival).toHaveBeenCalledTimes(2);
+  });
+
+  // Break caught: the late answer of the first link's page, which holds the `clear` it was given, letting go of the link that has taken its place.
+  it('ignores a clear that belongs to an earlier opening, and the current one still works', async () => {
+    const { grant, router } = setup([`/setup/credential#token=${GRANT}`]);
+    await screen.findByText(`held: ${GRANT}`);
+    const earlier = grant().clear;
+    await act(async () => {
+      await router.navigate(`/setup/credential#token=${SECOND}`);
+    });
+    await screen.findByText(`held: ${SECOND}`);
+
+    act(() => {
+      earlier();
+    });
+    expect(grant().token).toBe(SECOND);
+
+    act(() => {
+      grant().clear();
+    });
+    expect(grant().token).toBeUndefined();
+  });
+
+  // Break caught: development's strict mode counting one arrival twice, or running the page's word of it twice over a second link.
+  it('counts one arrival once when React runs the effects twice, as the development build does', async () => {
+    const { grant, router } = setup([`/setup/credential#token=${GRANT}`], { strict: true });
+    await screen.findByText(`held: ${GRANT}`);
+    expect(grant().opening).toBe(1);
+
+    await act(async () => {
+      await router.navigate(`/setup/credential#token=${SECOND}`);
+    });
+    await screen.findByText(`held: ${SECOND}`);
+
+    expect(grant().opening).toBe(2);
   });
 });

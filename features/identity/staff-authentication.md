@@ -813,6 +813,39 @@ And the cookie is sent only to the staff sign-in routes (Path=/api/v1/auth/staff
 
 **Governs:** [SECURITY_DESIGN.md](../../architecture/SECURITY_DESIGN.md) §13.5a · **Surface:** Melarc Ops · **Test level:** API and e2e
 
+### `AC-SLICE-000-140` — A first-password link is checked when its page opens, and the form is drawn only for a link that can be used
+
+```text
+Given a staff member's first-password link (a STAFF_CREDENTIAL_SETUP grant, or the bootstrap secret) opened in the Ops Portal,
+When the page has read the grant from the fragment and removed it from the address, it asks checkStaffCredentialSetupLink before it draws anything but a statement that it is checking,
+Then a link that can be used now (PENDING and not expired on the database's clock, of a staff identity that is ACTIVE and has no password yet) is answered 204 with no body, no cookie and no caching, and the page draws the form that sets the password,
+And the check changes nothing: no grant is consumed, no row moves, no audit event is written, no message is queued and no password is hashed, so the same link still sets the password afterwards,
+And the check neither consumes the link nor restarts its clock: a link keeps the lifetime it was issued with (the 30 minutes of recovery_link_ttl_minutes for an ordinary emailed link, none for the bootstrap secret), and neither opening the page nor any number of checks extends it,
+And a link that cannot be used, whichever way (unknown, malformed, expired, used, replaced, of another purpose, or of a person who is not ACTIVE or who already has a password), is answered with the one SETUP_GRANT_INVALID, the same in status and body for every case and the same as completeStaffCredentialSetup answers for that link, and the page shows the one error of a link that cannot be used, which tells the person what to do (open the original email again, and if that does not help ask the administrator who arranged the setup for a new link) and where to go if the setup is already finished ("If you have already set your password, sign in." with the link "Go to sign-in"), never the form, with focus moved to it and the grant let go of,
+And a check that got no answer (no connection, a wait, a fault) is taken for neither: the page says it could not check the link, keeps it, and offers to ask again (a button, and focus on the page that takes its place when it works), while a check whose request was refused (the Origin) says to open the link in the original email again and offers no button, because the same link from the same page would be refused the same way and a reload would lose it,
+And a link opened in a tab that already has one is a fresh attempt: a second link at the same path, one that cannot be read included, replaces what the page held, so the page forgets what it kept for the first (its token, a refusal, a success screen, an error beside a field, a request on its way), and a late answer of the first changes nothing for the second,
+And the check is a browser pre-session request held to the Ops origin (a missing, null or other origin is 403 CSRF_VALIDATION_FAILED before the token is examined), takes a closed body of the token alone (VALIDATION_FAILED otherwise), and is limited under the same purpose-qualified key and in the same bucket as completeStaffCredentialSetup, so a check and the act share one budget for one link.
+```
+
+**Governs:** Product decision, 6 December 2026 (a link is checked when its page opens), [surfaces/ops-portal.md](../../surfaces/ops-portal.md) section 7, [SECURITY_DESIGN.md](../../architecture/SECURITY_DESIGN.md) §13.9 · **Surface:** Melarc Ops · **Test level:** API (real PostgreSQL), screen and browser · **Code:** `SETUP_GRANT_INVALID`, `CSRF_VALIDATION_FAILED`, `RATE_LIMITED`, `VALIDATION_FAILED`
+
+### `AC-SLICE-000-141` — An authenticator re-enrolment link is checked when its page opens, and the button that begins is drawn only for a link that can be used
+
+```text
+Given a privileged staff member's re-enrolment link (an MFA_REENROLMENT grant, sent after an administrator reset their authenticator, or issued by the bootstrap-resume command) opened in the Ops Portal,
+When the page has read the grant from the fragment and removed it from the address, it asks checkMfaReenrolmentLink before it draws anything but a statement that it is checking,
+Then a link that can be used now (PENDING and not expired on the database's clock, of a staff identity that is ACTIVE) is answered 204 with no body, no cookie and no caching, and the page offers the button that begins the set-up,
+And the check changes nothing and provisions nothing: no grant is consumed, no factor is made, no seed is generated, no row moves and no audit event is written, so beginMfaReenrolment with the same link still succeeds afterwards,
+And the check neither consumes the link nor restarts its clock: a link keeps the lifetime it was issued with (the 30 minutes of recovery_link_ttl_minutes), and neither opening the page nor any number of checks extends it,
+And a link that cannot be used, whichever way (unknown, malformed, expired, used, replaced, of another purpose, or of a person who is not ACTIVE), is answered with the one SETUP_GRANT_INVALID, the same in status and body for every case and the same as beginMfaReenrolment answers for that link, and the page shows the one error of a link that cannot be used, which tells the person what to do (open the original email again, and if that does not help ask the administrator who arranged the setup for a new link) and where to go if the setup is already finished ("If you have already set up your authenticator, sign in." with the link "Go to sign-in", worded for the authenticator because holding a password alone does not say whether this step is finished), never the button, with focus moved to it and the grant let go of,
+And a check that got no answer is taken for neither: the page says it could not check the link, keeps it, and offers to ask again only for a failure that may pass (no answer, a fault, a wait), and for a refusal of the request says to open the link in the original email again,
+And a link opened in a tab that already has one is a fresh attempt: a second link at the same path, one that cannot be read included, replaces what the page held, so the page forgets what it kept for the first (its token, a refusal, a success screen, an error beside a field, a request on its way), and a late answer of the first changes nothing for the second,
+And an incoming link takes precedence over what the tab held: the material of an authenticator shown for the first password (its QR code and setup key) is let go of when the link arrives, the requests that were on their way for it are called off, and the link is checked before anything is drawn for it, while a person who comes to the page from their first password, holding the material of the authenticator and no link, is asked nothing and keeps what they were handed,
+And the check is a browser pre-session request held to the Ops origin, takes a closed body of the token alone, and is limited under the same purpose-qualified key and in the same bucket as beginMfaReenrolment.
+```
+
+**Governs:** Product decision, 6 December 2026 (a link is checked when its page opens), [surfaces/ops-portal.md](../../surfaces/ops-portal.md) section 7, [SECURITY_DESIGN.md](../../architecture/SECURITY_DESIGN.md) §13.9 · **Surface:** Melarc Ops · **Test level:** API (real PostgreSQL), screen and browser · **Code:** `SETUP_GRANT_INVALID`, `CSRF_VALIDATION_FAILED`, `RATE_LIMITED`, `VALIDATION_FAILED`
+
 ## 14. Open questions blocking this feature
 
 | ID| What it blocks here| Type|

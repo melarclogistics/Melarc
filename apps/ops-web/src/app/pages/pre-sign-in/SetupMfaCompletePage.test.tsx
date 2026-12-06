@@ -5,7 +5,7 @@ import {
   describeInterfaceStates,
   OFFLINE_NOT_APPLICABLE,
 } from '../../../test-support/interface-states';
-import { installFakeApi, json, type FakeApi } from '../../../test-support/fake-api';
+import { installFakeApi, json, linkCanBeUsed, type FakeApi } from '../../../test-support/fake-api';
 import { renderApp } from '../../../test-support/render-app';
 
 /**
@@ -26,6 +26,7 @@ afterEach(() => {
 /** The whole way a new privileged employee takes: the first password, the authenticator, the code. */
 async function allTheWay() {
   api = installFakeApi({
+    'POST /auth/staff/setup/credential/check': linkCanBeUsed,
     'POST /auth/staff/setup/credential': () =>
       json(200, {
         authentication_ready: false,

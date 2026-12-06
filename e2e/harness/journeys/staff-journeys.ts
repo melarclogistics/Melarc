@@ -504,13 +504,13 @@ async function lapsedGrantIsReissued({ page, context, stack }: JourneyContext): 
   esi.id = await approveProfile(page, esi.person.fullName, esi.person.workEmail);
   const first = await world.inbox.next({ to: esi.person.workEmail });
 
-  // The grant lapses unused. The employee, at another page, opens the link and is told it cannot be used.
+  // The grant lapses unused. The employee, at another page, opens the link and is told it cannot be used: the page checks the link when it
+  // opens (AC-SLICE-000-140) and never offers the form for one that cannot be used.
   await arrange(database, 'expire-setup-grant', esi.person.workEmail, 'STAFF_CREDENTIAL_SETUP');
   const employee = await context.newPage();
   await openLink(employee, first.link);
-  await employee.getByLabel('New password').fill(esi.password);
-  await employee.getByRole('button', { name: 'Set password' }).click();
   await expectHeading(employee, 'This link cannot be used');
+  await expect(employee.getByLabel('New password')).toHaveCount(0);
 
   // The approver re-issues it, with a reason.
   await openProfile(page, esi.person.fullName);
@@ -524,9 +524,8 @@ async function lapsedGrantIsReissued({ page, context, stack }: JourneyContext): 
   // The earlier grant is dead. (The page is taken away first: a link that differs from the address only by its fragment is no new page.)
   await employee.goto('/sign-in');
   await openLink(employee, first.link);
-  await employee.getByLabel('New password').fill(esi.password);
-  await employee.getByRole('button', { name: 'Set password' }).click();
   await expectHeading(employee, 'This link cannot be used');
+  await expect(employee.getByLabel('New password')).toHaveCount(0);
 
   // Two completions of the new grant, together: one winner.
   await employee.goto('/sign-in');

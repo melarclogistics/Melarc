@@ -105,14 +105,17 @@ describe('the real application', () => {
       { method: 'PATCH', path: '/api/v1/orders/:id' },
       { method: 'PATCH', path: '/api/v1/vendor-pickup-locations/:id' },
       { method: 'POST', path: '/api/v1/auth/recovery/complete' },
+      { method: 'POST', path: '/api/v1/auth/recovery/complete/check' },
       { method: 'POST', path: '/api/v1/auth/recovery/request' },
       { method: 'POST', path: '/api/v1/auth/rider/device/enrol' },
       { method: 'POST', path: '/api/v1/auth/rider/sign-in' },
       { method: 'POST', path: '/api/v1/auth/rider/sign-in/challenge' },
       { method: 'POST', path: '/api/v1/auth/sessions/:id/revoke' },
       { method: 'POST', path: '/api/v1/auth/staff/setup/credential' },
+      { method: 'POST', path: '/api/v1/auth/staff/setup/credential/check' },
       { method: 'POST', path: '/api/v1/auth/staff/setup/mfa' },
       { method: 'POST', path: '/api/v1/auth/staff/setup/mfa/begin' },
+      { method: 'POST', path: '/api/v1/auth/staff/setup/mfa/begin/check' },
       { method: 'POST', path: '/api/v1/auth/staff/sign-in' },
       { method: 'POST', path: '/api/v1/auth/staff/sign-in/mfa' },
       { method: 'POST', path: '/api/v1/auth/vendor/device/enrol' },
@@ -857,6 +860,14 @@ describe('the real application', () => {
         bucket: 'rate_limit_recovery',
         client: { kind: 'browser', surfaces: ['OPS_PORTAL', 'VENDOR_PWA'] },
       },
+      // The check a page of a recovery link makes when it opens (6 December 2026): a read, limited under the key of the completion it stands before.
+      {
+        method: 'POST',
+        path: '/api/v1/auth/recovery/complete/check',
+        access: 'anonymous',
+        bucket: 'rate_limit_recovery',
+        client: { kind: 'browser', surfaces: ['OPS_PORTAL', 'VENDOR_PWA'] },
+      },
       // S0.50: a self-service recovery request, a page of both surfaces, limited per principal type and identifier in the recovery bucket.
       {
         method: 'POST',
@@ -909,6 +920,14 @@ describe('the real application', () => {
         bucket: 'rate_limit_recovery',
         client: OPS_BROWSER,
       },
+      // The check a page of a first-password link makes when it opens (6 December 2026): a read, limited under the key of the act it stands before.
+      {
+        method: 'POST',
+        path: '/api/v1/auth/staff/setup/credential/check',
+        access: 'anonymous',
+        bucket: 'rate_limit_recovery',
+        client: OPS_BROWSER,
+      },
       {
         method: 'POST',
         path: '/api/v1/auth/staff/setup/mfa',
@@ -919,6 +938,14 @@ describe('the real application', () => {
       {
         method: 'POST',
         path: '/api/v1/auth/staff/setup/mfa/begin',
+        access: 'anonymous',
+        bucket: 'rate_limit_recovery',
+        client: OPS_BROWSER,
+      },
+      // The check a page of an authenticator re-enrolment link makes when it opens (6 December 2026): a read, limited under the key of the act it stands before.
+      {
+        method: 'POST',
+        path: '/api/v1/auth/staff/setup/mfa/begin/check',
         access: 'anonymous',
         bucket: 'rate_limit_recovery',
         client: OPS_BROWSER,
