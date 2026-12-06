@@ -36,7 +36,7 @@ export const STAFF_STANDING_ACT_STARTS: Readonly<Record<StaffStandingAct, readon
   };
 
 /**
- * **The words of a person's standing (SLICE-009, Milestone C, S9.24), in one place: drafts until the Product Owner approves them (D-09-17).** The *Standing* panel on `/admin/staff/{id}`, its three
+ * **The words of a person's standing (SLICE-009, Milestone C, S9.24), in one place: approved by the Product Owner on 6 December 2026 (D-09-17).** The *Standing* panel on `/admin/staff/{id}`, its three
  * dialogs and what each says once it is done. A refusal is not here: what the server says no to is the operation's (`platform/problem/staff-copy.ts`), and the words of what a key lets a person do are the
  * table's (`capability-words.ts`). **Nothing here names a role or a key.** What a status does and does not change is said once, in `status`; the four grounds of a suspension are the rider's
  * (`RIDER_GROUNDS_WORDS`, the same four: one table for both, so that a change of a word is made once). A suspension keeps the password and the authenticator and ends every session and trusted browser; a
@@ -114,7 +114,7 @@ export const STAFF_AUTHORITY_ACTS = ['propose', 'approve', 'refuse'] as const;
 export type StaffAuthorityAct = (typeof STAFF_AUTHORITY_ACTS)[number];
 
 /**
- * **The words of a change of a person's role (SLICE-009, Milestone D, S9.29), in one place: drafts until the Product Owner approves them (D-09-17).** The *Authority* panel on `/admin/staff/{id}`, its three
+ * **The words of a change of a person's role (SLICE-009, Milestone D, S9.29), in one place: approved by the Product Owner on 6 December 2026 (D-09-17).** The *Authority* panel on `/admin/staff/{id}`, its three
  * dialogs, the history and what each act says once it is done. A refusal is not here: what the server says no to is the operation's (`platform/problem/staff-copy.ts`). **Nothing here names a key**, and the
  * one authority it names is the one the contract makes decide a privileged change (a Platform Admin, as the profile's approval already says it); a role is otherwise the person's own, by the name the server
  * gave. **No note is ever drawn**: the API returns none, and the history carries a reason by its label. An approval signs the person out of every session; a proposal and a refusal change nothing.

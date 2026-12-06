@@ -20,10 +20,10 @@ const OPERATIONS = [
   'revokeRiderDevice',
 ];
 
-/** The two acts of rider onboarding (SLICE-009, S9.9), whose words are drafts until the Product Owner approves them (D-09-17). */
+/** The two acts of rider onboarding (SLICE-009, S9.9), whose words were approved by the Product Owner on 6 December 2026 (D-09-17). */
 const ONBOARDING = ['createRiderIdentity', 'approveRiderIdentity'];
 
-/** The four acts of a rider's standing (SLICE-009, Milestone B, S9.18), whose words are drafts until the Product Owner approves them (D-09-17). */
+/** The four acts of a rider's standing (SLICE-009, Milestone B, S9.18), whose words were approved by the Product Owner on 6 December 2026 (D-09-17). */
 const STANDING = ['setRiderAvailability', 'suspendRider', 'reactivateRider', 'offboardRider'];
 
 describe('the words of the table', () => {
@@ -167,7 +167,7 @@ describe('the words of the acts on a rider’s device', () => {
   });
 });
 
-describe('the words of rider onboarding (SLICE-009, drafts D-09-17)', () => {
+describe('the words of rider onboarding (SLICE-009, approved 6 December 2026, D-09-17)', () => {
   // Break caught (AC-RIDER-09): a phone held by another rider or by a sender told as who holds it, or not at the phone.
   it('tells a phone already held as in use, and no more', () => {
     expect(
@@ -213,7 +213,7 @@ describe('the words of rider onboarding (SLICE-009, drafts D-09-17)', () => {
   });
 });
 
-describe('the words of a rider’s standing (SLICE-009, Milestone B, drafts D-09-17)', () => {
+describe('the words of a rider’s standing (SLICE-009, Milestone B, approved 6 December 2026, D-09-17)', () => {
   const CHANGED = 'This rider changed. Nothing was changed: reload it, then choose again.';
 
   // Break caught (surfaces/ops-portal.md, the rider record): the three refusals of a standing act told as one, in another operation's words, or by a role or a key. The same three sentences for each of the four.

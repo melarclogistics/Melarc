@@ -20,7 +20,7 @@ const DELIVERY_OPERATIONS = [
 ] as const;
 
 /**
- * The words of a person's standing (SLICE-009, Milestone C, S9.24): suspension, reactivation and offboarding. **Drafts until the Product Owner approves them (D-09-17), in this one block.** The words of
+ * The words of a person's standing (SLICE-009, Milestone C, S9.24): suspension, reactivation and offboarding. **Approved by the Product Owner on 6 December 2026 (D-09-17), in this one block.** The words of
  * the panel itself are `STAFF_STANDING_WORDS` (`app/pages/staff/staff-presentation.ts`); these are what a refusal says. **None names a role or a key**: the account cannot do this, the person holds a
  * role that needs a higher authority (generic: which one is never said), the person is of another hub, the profile changed (a stale version, or a status the act does not start from: the officer meets
  * both the same way, the record is not as they read it, and nothing was written), or the platform refuses an act that would leave it without an administrator. A refusal that declares a `details.rule`
@@ -92,7 +92,7 @@ const standingPlatformRules = (operation: string): CopyRule[] => [
 ];
 
 /**
- * The words of a change of a person's role (SLICE-009, Milestone D, S9.29): its proposal, its decision and the history they are read from. **Drafts until the Product Owner approves them (D-09-17), in
+ * The words of a change of a person's role (SLICE-009, Milestone D, S9.29): its proposal, its decision and the history they are read from. **Approved by the Product Owner on 6 December 2026 (D-09-17), in
  * this one block**; the words of the *Authority* panel itself are `STAFF_AUTHORITY_WORDS` (`app/pages/staff/staff-presentation.ts`). **None names a key, and none names a role but the one authority the
  * contract makes decide a privileged change** (a Platform Admin, as the profile's own approval says it): the account cannot do this, the change involves a role a Platform Admin decides, the officer
  * proposed it, the person is of another hub, the profile or its open change moved (a stale version, a person no longer active, a proposal already open, decided or replaced: the officer meets them
@@ -103,7 +103,7 @@ const AUTHORITY_SELF_DECISION =
   'You proposed this change, so another officer decides it. Nothing was changed.';
 const AUTHORITY_LAST_ADMINISTRATOR =
   'This is the last active administrator. Someone else must hold that authority before this account is changed to a role without it.';
-/** The refusal `authenticator_required` (the review of 6 December 2026, finding 1; D-09-22, open): the role proposed needs an authenticator and the person has none set up. It says that nothing was changed and that the person's own session is as it was. */
+/** The refusal `authenticator_required` (the review of 6 December 2026, finding 1; D-09-22, decided 6 December 2026): the role proposed needs an authenticator and the person has none set up. It says that nothing was changed and that the person's own session is as it was. */
 const AUTHORITY_NEEDS_AUTHENTICATOR =
   'This person has no authenticator set up, so they can’t be given a role that needs one. Nothing was changed.';
 

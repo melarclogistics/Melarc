@@ -29,8 +29,8 @@ import { introduce, worldOf, type PersonState, type World } from './world.ts';
  * history, the proposal or the decision (*Olu Outside*, made with no primary hub: a profile made without choosing one is given the maker's hub when the maker has only one). **Another Senior Ops of the hub approves it**: the role changes, **every session of Lena ends as `AUTHORITY_CHANGED` in the act**, the event is written, the next page of her old browser is the sign-in page, a retry changes nothing more, and the
  * history names both officers, both roles and the reason. She signs in afresh.
  *
- * **Journey two, the privileged roles, both ways.** *Kwame Keeper* is a Senior Ops with an authenticator and a live session; *Nora Notes* is an Ops Staff member with a password, **no authenticator** and a live session. **A role that needs an authenticator is given only to a person who holds one** (the review of 6 December 2026, finding 1; D-09-22 is open: how a person with a
- * password and no authenticator would ever enrol one is not decided): a Senior Ops proposes to take Kwame down to Ops Staff, and **the raise of Nora to Senior Ops is refused in words and nothing is proposed** (no change, her role and her session as they were); the Senior Ops proposes Nora to Finance/Reconciliation instead, which needs no authenticator.
+ * **Journey two, the privileged roles, both ways.** *Kwame Keeper* is a Senior Ops with an authenticator and a live session; *Nora Notes* is an Ops Staff member with a password, **no authenticator** and a live session. **A role that needs an authenticator is given only to a person who holds one** (the review of 6 December 2026, finding 1; D-09-22 is decided, 6 December 2026: how a person with a
+ * password and no authenticator would ever enrol one is a later task, and until it exists the promotion is refused): a Senior Ops proposes to take Kwame down to Ops Staff, and **the raise of Nora to Senior Ops is refused in words and nothing is proposed** (no change, her role and her session as they were); the Senior Ops proposes Nora to Finance/Reconciliation instead, which needs no authenticator.
  * **Another Senior Ops is refused the demotion of Kwame, in words**, since a role that needs a Platform Admin is on its side, and nothing changes. A Platform Admin opens the decision on Kwame's change, **another tab of hers approves it**, and her confirmation is refused as a profile that changed: the page says so with *Reload*, offers no act until the record **and** the history are
  * read again, and shows Kwame down to Ops Staff, signed out of his privileged session once. **A change that moved under a decision is read again before anything is decided.** Kwame signs in as Ops Staff with his password alone, though his authenticator is still set up. **The way back**: a Senior Ops proposes Kwame's return to Senior Ops, the Platform Admin refuses it (nothing changes, the session stays, the proposal stays in the history
  * as refused), then **proposes it again and decides it herself** (the exception of the maker-checker rule: a Platform Admin may decide their own proposal), which **signs Kwame out of the session he held as Ops Staff**. His old browser is the sign-in page; **he signs in afresh with his password and the code of the authenticator he already holds**, and **acts in the new role**: he approves Nora's change to
@@ -39,7 +39,7 @@ import { introduce, worldOf, type PersonState, type World } from './world.ts';
  * **Where it stands in for the real path.** (1) The officers are made by the two Platform Admins through the real screens, as the standing journeys' are. (2) **"Another tab of hers" is a request the page itself makes** (`fromPage`, with the session's cookies and CSRF token), because one browser
  * holds one session and a second officer would need a second browser: the act is the real operation, on the version the page read. (3) The old session of a person is a browser's cookies kept and put back, as the standing journeys do it.
  *
- * **The day.** Nothing here needs a run, so it runs on a Sunday as on any day. **The words the screens use are drafts until the Product Owner approves them (D-09-17)**; they are named in one place below, so that approving or changing them is a change here, in `staff-presentation.ts` and in `staff-copy.ts`.
+ * **The day.** Nothing here needs a run, so it runs on a Sunday as on any day. **The words the screens use were approved by the Product Owner on 6 December 2026 (D-09-17)**; they are named in one place below, so that changing one is a change here, in `staff-presentation.ts` and in `staff-copy.ts`.
  */
 const HUB = 'Accra';
 const SAM = 'sam.senior';
@@ -53,7 +53,7 @@ const FINANCE = 'Finance/Reconciliation';
 const SENIOR = 'Senior Ops';
 
 /**
- * The words of the screens as they are drawn (`STAFF_AUTHORITY_WORDS` in `staff-presentation.ts` and `staff-copy.ts`; drafts until D-09-17): one table. A button of the panel and the button that confirms inside its dialog carry the same name, so the dialog's is looked for inside the
+ * The words of the screens as they are drawn (`STAFF_AUTHORITY_WORDS` in `staff-presentation.ts` and `staff-copy.ts`; approved 6 December 2026, D-09-17): one table. A button of the panel and the button that confirms inside its dialog carry the same name, so the dialog's is looked for inside the
  * dialog. A field is found by the start of its name, which the screen ends with *(required)*.
  */
 const WORDS = {
@@ -475,7 +475,7 @@ async function walkPrivilegedChanges(journey: JourneyContext): Promise<void> {
   await expect(awaiting(page)).toContainText(WORDS.platformAdmin);
 
   // The raise of Nora to Senior Ops is refused, in words, **before anything is written** (finding 1 of the review of 6 December 2026): she has a password and no authenticator, so the role would end her session and leave her a second step she cannot take, with
-  // nobody able to enrol it (D-09-22, open). No change is proposed, her role and her session are as they were, and the panel is as it was.
+  // nobody able to enrol it (D-09-22, decided 6 December 2026: a later task). No change is proposed, her role and her session are as they were, and the panel is as it was.
   await openRecord(page, nora);
   await expect(roleNow(page)).toHaveText(OPS_STAFF);
   await propose(page, nora, SENIOR, 'Role change', true);

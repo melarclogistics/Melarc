@@ -23,7 +23,7 @@ import { StaffStandingPanel } from './StaffStandingPanel';
  * The *Standing* panel of `/admin/staff/{id}` (`getStaffIdentity`, `suspendStaffIdentity`, `reactivateStaffIdentity`, `offboardStaffIdentity`; SLICE-009, Milestone C, S9.24). It is drawn for every
  * reader of the record: the status in words and one sentence of what the status does and does not change. The three acts are offered only to the holder of each one's key, only from the statuses each
  * starts from, never on the signed-in person's own record (one line says so) and not while the page is out of date; each is a dialog that says what it does and leaves, sends the version read
- * (`If-Match`, exactly as read) with no key, and says once it is done what it recorded and never more. **The words are drafts (D-09-17)**: the sentences here are the screen's own.
+ * (`If-Match`, exactly as read) with no key, and says once it is done what it recorded and never more. **The words were approved on 6 December 2026 (D-09-17)**: the sentences here are the screen's own.
  */
 const RECORD = `GET /staff-identities/${STAFF_ID}`;
 const ACT = (name: string) => `POST /staff-identities/${STAFF_ID}/${name}`;
@@ -107,7 +107,7 @@ function factIn(region: HTMLElement, label: string): string | null {
   return term?.nextElementSibling?.textContent ?? null;
 }
 
-/** What each status says of the standing, word for word (drafts, D-09-17). */
+/** What each status says of the standing, word for word (approved 6 December 2026, D-09-17). */
 const SENTENCES: Readonly<Record<StaffStatus, string>> = {
   PENDING_APPROVAL:
     'There is no standing to change until the profile is approved: suspension and offboarding start from an active person.',

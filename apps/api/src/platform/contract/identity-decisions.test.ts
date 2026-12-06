@@ -1357,7 +1357,7 @@ describe('I24: the reason catalogue reader and the reset-readiness projection (d
     const rows = [
       ...section.slice(start).matchAll(/^\| `([A-Z_]+)`\| `([A-Z_]+)`\| [^|]+\| ([^|]+)\|$/gm),
     ];
-    // Twelve rows were approved and seeded on 8 October 2026; `SLICE-009` (4 and 5 December 2026) adds the two codes of a rider's rejection and the three of a bundle change's proposal (D-09-04, drafts for the Product Owner's approval).
+    // Twelve rows were approved and seeded on 8 October 2026; `SLICE-009` (4 and 5 December 2026) adds the two codes of a rider's rejection and the three of a bundle change's proposal (D-09-04, approved by the Product Owner on 6 December 2026).
     expect(rows).toHaveLength(17);
 
     const entries = new Map<string, string[]>();

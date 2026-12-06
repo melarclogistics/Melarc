@@ -651,7 +651,7 @@ export const ALERT_RULES: readonly AlertRule[] = Object.freeze([
     id: 'identity_decisions_conflicting',
     alert: 'Identity administration',
     // OBSERVABILITY_AND_RECOVERY.md section 3.2 states the figure, five or more in 15 minutes, as it does for the vendors' acts. Two officers who act at once make one such refusal and nothing more (the record is decided once,
-    // and the other is told); a rate of them is what says a screen is showing an old record. SEV-3 and the figure are this task's reading (S9.33), recorded for the Product Owner.
+    // and the other is told); a rate of them is what says a screen is showing an old record. SEV-3 and the figure are this task's reading (S9.33), confirmed by the Product Owner on 6 December 2026.
     severity: 'SEV-3',
     summary:
       'Five or more decisions on riders, staff members or bundle changes were refused in 15 minutes because the record had changed since it was read: a screen may be showing an old record.',
@@ -668,7 +668,7 @@ export const ALERT_RULES: readonly AlertRule[] = Object.freeze([
     id: 'staff_offboarding_refused_for_successors',
     alert: 'Identity administration',
     // The retirement of a bootstrap administrator is a Platform Admin's act and the refusal is told to them at once; the alert is for the administrator who stays active because the two successors are not there yet, which is
-    // the condition the platform keeps on purpose. SEV-3 is this task's reading (S9.33), recorded for the Product Owner.
+    // the condition the platform keeps on purpose. SEV-3 is this task's reading (S9.33), confirmed by the Product Owner on 6 December 2026.
     severity: 'SEV-3',
     summary:
       'The offboarding of a bootstrap administrator was refused for want of two qualifying successors: the administrator stays active and nothing was changed.',
@@ -688,7 +688,7 @@ export const ALERT_RULES: readonly AlertRule[] = Object.freeze([
     id: 'identity_access_removal_failed',
     alert: 'Identity administration',
     // An act that exists to end someone's access failed and **is known to have rolled back**: a person who must lose access keeps it until the officer repeats the act, and nothing else tells anyone. That is a person who
-    // should not be working and is, so it is SEV-2 (a security fact that waits for a person), and not the SEV-3 of the two rules above. The severity and the window are this task's reading (S9.33), recorded for the Product Owner.
+    // should not be working and is, so it is SEV-2 (a security fact that waits for a person), and not the SEV-3 of the two rules above. The severity and the window are this task's reading (S9.33), confirmed by the Product Owner on 6 December 2026.
     // **What it claims is only what is known** (the review of 6 December 2026, finding 7): a failure whose commit was in flight is the next rule's, which does not say the person kept the access.
     severity: 'SEV-2',
     summary:
@@ -711,7 +711,7 @@ export const ALERT_RULES: readonly AlertRule[] = Object.freeze([
     alert: 'Identity administration',
     // The commit of an act that ends access was in flight when the connection ended or the request's budget ran out: **it may have committed**, so the person may already have lost the access, and an officer who repeats the act
     // blind meets a conflict, or ends a session twice. Nothing is claimed of the person's access; the person on call reads the person's standing and sessions (section 4.3f) and repeats the act only if the access is still there.
-    // SEV-2 for the same reason as the rule above: until it is read, a person who must not be working may be. The severity and the window are the same reading (S9.33, finding 7), recorded for the Product Owner.
+    // SEV-2 for the same reason as the rule above: until it is read, a person who must not be working may be. The severity and the window are the same reading (S9.33, finding 7), confirmed by the Product Owner on 6 December 2026.
     severity: 'SEV-2',
     summary:
       'An act that ends a person’s access (a suspension, an offboarding, a rider made unavailable, the approval of a bundle change) did not say whether it committed: the person may or may not have lost the access. Read the person’s standing and sessions before the act is repeated.',

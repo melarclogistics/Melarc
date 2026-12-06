@@ -469,7 +469,7 @@ describe('the rider: a record that cannot be shown', () => {
   });
 });
 
-/* Rider onboarding (SLICE-009, S9.9): the application, for a reader who may see it, and the decision, for a holder of the approve key. The words are drafts (D-09-17). */
+/* Rider onboarding (SLICE-009, S9.9): the application, for a reader who may see it, and the decision, for a holder of the approve key. The words were approved on 6 December 2026 (D-09-17). */
 
 const DECIDE = `POST /ops/riders/${RIDER_ID}/approve`;
 const REASONS = 'GET /reason-definitions';

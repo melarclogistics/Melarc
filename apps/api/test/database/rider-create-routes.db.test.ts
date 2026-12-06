@@ -19,8 +19,8 @@ import {
 /**
  * `createRiderIdentity` (SLICE-009 Milestone A, S9.6: `AC-RIDER-01` to `-04`, `-07`, `-09`) against the real application and a real PostgreSQL: the maker's act. It makes a rider that is `PENDING_APPROVAL`, made by the
  * caller, with no PIN and no device, in a hub of the caller's grant, and grants it nothing; it takes only a name, a phone and a hub, so that no status, PIN, device or approver can be named; it refuses a number that is
- * malformed, in the fixtures' range or held by a rider that is not rejected or by an ad-hoc sender, without saying who holds it; it audits the maker; and it is safe to retry. The user-facing words are drafts for the Product
- * Owner (D-09-17).
+ * malformed, in the fixtures' range or held by a rider that is not rejected or by an ad-hoc sender, without saying who holds it; it audits the maker; and it is safe to retry. The user-facing words were approved by the Product
+ * Owner on 6 December 2026 (D-09-17).
  */
 const PATH = `${API}/ops/riders`;
 

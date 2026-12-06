@@ -359,7 +359,7 @@ describe('a proposal (permission.bundle.assign)', () => {
     expect(await changesOf(person)).toBe(1);
   });
 
-  // Break caught (D-09-21, open: nobody proposes a change on their own account, for any writer).
+  // Break caught (D-09-21, decided 6 December 2026: nobody proposes a change on their own account, for any writer).
   it('is never made on the caller’s own account', async () => {
     const officer = await senior();
     const own = await propose(officer, officer, BUNDLE_IDS.finance, { from: BUNDLE_IDS.seniorOps });

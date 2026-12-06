@@ -279,7 +279,7 @@ export const MILESTONES: readonly Milestone[] = [
         criteria: ['AC-STAFFADM-15', 'AC-STAFFADM-19'],
       },
       {
-        path: 'An officer proposes or decides a change of their own role (a Platform Admin included): `STATE_CONFLICT`, the rule `act_on_oneself`: **not enabled** until the owner decides D-09-21',
+        path: 'An officer proposes or decides a change of their own role (a Platform Admin included): `STATE_CONFLICT`, the rule `act_on_oneself`: **not enabled** (the owner decided on 6 December 2026, D-09-21, that it stays refused)',
         criteria: ['AC-STAFFADM-18'],
       },
       {

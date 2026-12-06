@@ -146,7 +146,7 @@ const AUTHORITY_CHANGED_LABEL = 'Authority changed';
  * sign-in, a recovery and a standing act take) and **on the version the caller read** (`If-Match`); the history is a read.
  *
  * - **The order of refusal is the contract's** (permission-enforcement.md section 5.1): the guard has answered the key, the tier (for a decision: a Platform Admin where either bundle is privileged, `INSUFFICIENT_AUTHORITY`), the person's scope (`HUB_SCOPE_VIOLATION`, `NOT_FOUND`) and the schema before this
- *   runs. Here, for a proposal, before the person is read: the reason (`REASON_REQUIRED`, `REASON_NOT_ACTIVE`) and the bundle (`VALIDATION_FAILED`); then, under the person's lock, the live session, the version, the status, **the person is not the caller** (`act_on_oneself`, D-09-21, open), the one open proposal,
+ *   runs. Here, for a proposal, before the person is read: the reason (`REASON_REQUIRED`, `REASON_NOT_ACTIVE`) and the bundle (`VALIDATION_FAILED`); then, under the person's lock, the live session, the version, the status, **the person is not the caller** (`act_on_oneself`, D-09-21, decided 6 December 2026), the one open proposal,
  *   the bundle in force, **and an authenticator where the role proposed needs one** (`authenticator_required`, D-09-22: a role that needs an authenticator is given only to a person who holds a proven one). For a decision, under both locks: the live session, the tier again, the version, the status, **the person is not the caller**, **the proposal named is the person's open one** and the bundle in force is still the one it recorded (`STATE_CONFLICT`, nothing written), **the authenticator the role needs, as the person is now** (`authenticator_required`), the last active
  *   administrator, and **the maker-checker rule last** (`SELF_APPROVAL_FORBIDDEN`, unless the approving grant is at tier P).
  * - **A decision takes the lock on the set of administrators first**, before the identity's lock, as a suspension and an offboarding do (migration 0168): a demotion of one administrator and the suspension or offboarding of another are decided one way, and the officer's own session is judged again after the
@@ -377,7 +377,7 @@ export class BundleChanges {
   }
 
   /**
-   * Nobody proposes or decides a change on their own account (D-09-21, **open**: the specifications say nothing of a self-promotion, so it is not enabled). **The record is the one the identity's lock returned, so its identifier is the database's own** whatever spelling the route used; the signed-in
+   * Nobody proposes or decides a change on their own account (D-09-21, decided 6 December 2026: the specifications say nothing of a self-promotion, and the Product Owner kept it refused). **The record is the one the identity's lock returned, so its identifier is the database's own** whatever spelling the route used; the signed-in
    * person's is put in the same form, so that the rule is about the account and never about the text of the address. The table holds the same refusal for every other writer.
    */
   #refuseOneself(authorized: AuthorizedRequest, locked: LockedIdentity): void {
@@ -390,7 +390,7 @@ export class BundleChanges {
   }
 
   /**
-   * **A role that needs an authenticator is given only to a person who already holds a proven one** (the review of 6 December 2026, finding 1; D-09-22, open). A privileged bundle is signed in to with a second step, and the only ways a person comes to hold the factor of that step are the first
+   * **A role that needs an authenticator is given only to a person who already holds a proven one** (the review of 6 December 2026, finding 1; D-09-22, decided 6 December 2026: a later task enrols the first authenticator). A privileged bundle is signed in to with a second step, and the only ways a person comes to hold the factor of that step are the first
    * setup of their credential (which a person who has set a password in an ordinary role has passed), a reset of a factor they hold or were holding (the absence of one is never eligible, GBT-B14) and nothing else: a recovery leaves factors alone. A promotion of a person with no factor would assign the
    * role, end their sessions and leave them with a password that leads to a challenge they cannot complete, and **no administrator able to fix it**. Until the Product Owner decides how an already-credentialed person enrols one, the promotion is refused **before the role changes or a session ends**: at the proposal,
    * so that nobody is asked to decide it, and again at the decision, on the facts read under the identity's lock (the factor may have gone since the proposal). The factor is the one the identity's facts report as `ACTIVE`: a factor created and never proved is no proof. The flag is the bundle's own (never its name),

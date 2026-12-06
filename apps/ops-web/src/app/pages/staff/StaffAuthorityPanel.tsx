@@ -211,7 +211,7 @@ function History({
  *
  * **The acts follow the held keys, the status and the history, and decide nothing**: *Propose a new role* to a holder of the proposing key (who can read the roles it offers) for an active person with no
  * change awaiting a decision; *Approve change* and *Refuse change* to a holder of the deciding key for an active person with one. **None is offered on the signed-in person's own record** (one line says so:
- * the server refuses it, `act_on_oneself`, and the Product Owner has not enabled it, D-09-21), **none while the page is out of date**, and none on a history that was not read (a read that failed offers
+ * the server refuses it, `act_on_oneself`, and the Product Owner decided on 6 December 2026 to keep it refused, D-09-21), **none while the page is out of date**, and none on a history that was not read (a read that failed offers
  * nothing on what it last showed). The proposer of the open change is offered the decision too, as the maker of a profile is: the session lists keys and no tiers, so the server says whether they may.
  *
  * Each act is a dialog that says what it does before it is sent on the version read (`If-Match`, as read when the dialog was opened) with no key. **A decision restates the exact change and names it, and

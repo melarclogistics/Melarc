@@ -267,7 +267,7 @@ describe('what no wording of these screens may be', () => {
 
 /**
  * The words of a person's standing (SLICE-009, Milestone C, S9.24): suspension, reactivation and offboarding, in the one table, keyed by operation, context and code and, for a conflict, by the
- * **rule** the refusal declares. Drafts until the Product Owner approves them (D-09-17). None names a role or a key; a refusal of the platform says what is missing and, where the act would have ended
+ * **rule** the refusal declares. Approved by the Product Owner on 6 December 2026 (D-09-17). None names a role or a key; a refusal of the platform says what is missing and, where the act would have ended
  * access, that nothing was changed.
  */
 const STANDING = [
@@ -462,7 +462,7 @@ describe('the words of the platform’s own refusals, by the rule each declares'
 
 /**
  * The words of a change of a person's role (SLICE-009, Milestone D, S9.29): its proposal, its decision and the history they are read from, in the one table, keyed by operation, context and code and,
- * for a conflict, by the **rule** the refusal declares. Drafts until the Product Owner approves them (D-09-17). None names a key; the one authority named is the one the contract makes decide a
+ * for a conflict, by the **rule** the refusal declares. Approved by the Product Owner on 6 December 2026 (D-09-17). None names a key; the one authority named is the one the contract makes decide a
  * privileged change.
  */
 describe('the words of a change of role', () => {

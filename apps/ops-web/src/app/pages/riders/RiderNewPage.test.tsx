@@ -21,7 +21,7 @@ import { cannotText } from '../../../platform/problem/capability-words';
 
 /**
  * `/admin/riders/new` (`createRiderIdentity`; SLICE-009, S9.9; the task form template, adapted from *New vendor*): the maker's half of a rider's approval. A full name, a phone and a hub,
- * and nothing else: **no PIN, no handset, no status and no approver**. The rider is made waiting for approval, and a retry under the same key makes one rider. The words are drafts (D-09-17).
+ * and nothing else: **no PIN, no handset, no status and no approver**. The rider is made waiting for approval, and a retry under the same key makes one rider. The words were approved on 6 December 2026 (D-09-17).
  */
 const CREATE = 'POST /ops/riders';
 const MAKER = ['dispatch.read', 'staff.identity.create'];
