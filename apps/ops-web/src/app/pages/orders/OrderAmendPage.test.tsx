@@ -311,7 +311,9 @@ describe('a new address no zone matches (Run G1, Part 2, item 5; D-S7-5)', () =>
     );
     const group = await screen.findByRole('group', { name: /Which zone is it\?/ }, PRICE_WAIT);
     expect(within(group).getAllByRole('radio')).toHaveLength(7);
-    expect(within(group).getAllByRole('radio')[0]).toHaveFocus();
+    await waitFor(() => {
+      expect(within(group).getAllByRole('radio')[0]).toHaveFocus();
+    });
     expect(sent(ZONES)).toHaveLength(1);
     await user.click(within(group).getByRole('radio', { name: 'Tema' }));
     await user.type(screen.getByLabelText(/Why this zone/), 'It is next to the harbour');
