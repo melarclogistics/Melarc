@@ -1,8 +1,8 @@
 # Delivery failure and reattempt
 
 > **Status:** ACTIVE SPECIFICATION — implementation status is stated separately
-> **Version:** 0.21 (cleaned edition)
-> **Date:** 4 October 2026
+> **Version:** 0.22 (SLICE-002 Stage A: a `PRE_DISPATCH` `NO_ANSWER` may leave with its run, the `NEXT_STOP` call its second chance)
+> **Date:** 4 October 2026; revised 6 December 2026
 > **Owns:** the unsuccessful doorstep attempt — which checkpoint failed and whether a physical attempt was consumed, custody afterwards, the Ops disposition that follows (hold, Redelivery or formal Return), and the hub return that is mandatory rather than preferred
 > **Governed by:** [PROJECT_MASTER_SPECIFICATION.md](../../PROJECT_MASTER_SPECIFICATION.md) §25.3, §25.4, §34.5, §36.9, and cross-cutting §35.8, §16, §40
 > **Slice:** `SLICE-003`
@@ -65,7 +65,7 @@ An attempt at the door did not end in delivery. This feature owns what happens n
 
 **A skipped parcel's order now has somewhere to go** (`MSC-DEC-411`, closing `OQ-143`). A `NEXT_STOP` skip leaves the order `OUT_FOR_DELIVERY` with a terminal `SKIPPED` stop, and when the parcel reaches the hub on the end-of-run parcel return **Hub Ops' confirmation moves it to `AT_HUB_AFTER_FAILURE`** — **no attempt consumed**, and the skip is not rewritten as a physical attempt. Before that route existed the parcel was **stranded**: `OUT_FOR_DELIVERY`'s three exits each require something a hub-held parcel cannot supply, and a redelivery can only be scheduled from `AT_HUB_AFTER_FAILURE`. **Where a live `VendorSuspensionHold` covers the order the rule is the opposite** — the hold decides the fulfilment state and the return moves physical custody only.
 
-**`PRE_DISPATCH` failure holds the parcel at the hub** — it is not carried, and *assigned to a run* does not mean *cleared to leave*. **`NEXT_STOP` failure skips the stop**: the rider continues, and **the parcel stays in rider custody** until the ordinary end-of-run transfer. Nothing may record it at the hub while it is in a pannier.
+**`PRE_DISPATCH` failure holds the parcel at the hub** — it is not carried, and *assigned to a run* does not mean *cleared to leave*. **One exception, `SLICE-002`'s** (the Product Owner's ruling of 6 December 2026): a `NO_ANSWER` on a stop of a run may leave with the run when Ops keeps it, because most recipients call back; for that parcel the `NEXT_STOP` call below is the second chance ([state-machines.md](../../contracts/state-machines.md) §11.2). **`NEXT_STOP` failure skips the stop**: the rider continues, and **the parcel stays in rider custody** until the ordinary end-of-run transfer. Nothing may record it at the hub while it is in a pannier.
 
 **`DOORSTEP` failure waits.** A failed contact starts a **server-timed 10-minute** window; retries inside it are the same checkpoint; a recipient who appears is delivered to. Only after expiry, unrecovered, may the **physical delivery attempt** be marked failed — `DOORSTEP_WAIT_NOT_ELAPSED` refuses it early.
 
@@ -273,10 +273,12 @@ And the rider is not prompted to call the same recipient again.
 ### `AC-SLICE-003-23` — A failed pre-dispatch checkpoint keeps the parcel at the hub
 
 ```text
-Given an order whose PRE_DISPATCH contact failed with UNREACHABLE,
+Given an order whose PRE_DISPATCH contact failed with UNREACHABLE and a reason other than NO_ANSWER
+  (NUMBER_INCORRECT, RECIPIENT_DECLINED or CONTACT_NOT_POSSIBLE_MELARC),
 When a delivery run containing that order is finalised for physical departure,
 Then the parcel is HOLD_AT_HUB and is not included in the physical load,
 And DISPATCH_NOT_CLEARED is returned if it is submitted anyway,
+And a NO_ANSWER on a stop Ops keeps is the exception: it leaves with the run (AC-SLICE-002-32),
 And the Vendor has been notified with the recipient name and order reference,
 And Order.delivery_attempts is unchanged, because no rider travelled.
 ```
@@ -356,7 +358,8 @@ When an Ops user or the assigned rider attempts a fourth contact,
 Then the attempt is accepted and recorded,
 And no force-extension or Senior Ops approval was required,
 And no Return process was started by the call count alone,
-And the parcel remains HOLD_AT_HUB until a recipient is reached or Ops decides otherwise.
+And the parcel remains HOLD_AT_HUB, off any run, until a recipient is reached or Ops decides otherwise
+  (on a stop of a run, a NO_ANSWER Ops keeps leaves with it: AC-SLICE-002-32).
 ```
 
 ### `AC-SLICE-003-31` — A Vendor correction permits a retry before departure

@@ -1,8 +1,8 @@
 # Hub daily operating cycle
 
 > **Status:** ACTIVE SPECIFICATION — implementation status is stated separately
-> **Version:** 0.24 (cleaned edition)
-> **Date:** 4 October 2026
+> **Version:** 0.25 (SLICE-002 Stage A: the rider makes the first call from the draft's calls; a no-answer may go with its run)
+> **Date:** 4 October 2026; revised 6 December 2026
 > **Owns:** the canonical rhythm of one Melarc operating day — what is reviewed at start of day, what each period must produce, and what must be true before the day closes
 > **Governed by:** [PROJECT_MASTER_SPECIFICATION.md](../../PROJECT_MASTER_SPECIFICATION.md) §21.1, §22, §24, §25, §26.3, §26.5, and `MSC-DEC-301`–`MSC-DEC-339`
 > **Slice:** cross-slice
@@ -39,15 +39,15 @@ The hub is open, its settings are configured — `booking_cutoff_time`, the four
 
 | Step||
 |---|---|
-| 1| Ops works the **pre-dispatch confirmation queue** for every order planned onto today's runs|
-| 2| Where the assigned rider is available, **either may make the call** — the same canonical record either way|
-| 3| Each order resolves to **`CLEARED_FOR_DISPATCH`** or **`HOLD_AT_HUB`**|
+| 1| **The assigned rider makes the first call** on every order planned onto today's draft runs, from the run's calls; Ops works the **pre-dispatch confirmation queue** alongside, and may call (the Product Owner's ruling of 6 December 2026)|
+| 2| **Either may make the call** — the same canonical record either way; where one has confirmed, the other does not call again|
+| 3| Each order resolves to **`CLEARED_FOR_DISPATCH`**, to **`HOLD_AT_HUB`** where its call awaits an Ops decision, or — after **no answer** — to a stop Ops keeps on the run or takes off|
 | 4| Vendors are notified of exceptions needing their help, **with the recipient's name**|
-| 5| Run finalisation includes **only cleared parcels**; held parcels and unresolved exceptions stay at the hub|
+| 5| Run finalisation includes **cleared parcels and the no-answer parcels Ops keeps**, whose `NEXT_STOP` call is their second chance (the Product Owner's ruling of 6 December 2026: most recipients call back); held parcels and unresolved exceptions stay at the hub, and return to the pool only when Ops has resolved them|
 
 **Assigned to a run is not permitted to leave the hub**. A held parcel must be **visibly held** and never merely absent from a list — a parcel that quietly falls out of a load is one nobody chases.
 
-**A queue worked to empty is a run that can depart.** Treating recipient confirmation as something that begins after the rider leaves is how a morning gets spent delivering to people who were never going to be there.
+**A queue worked to empty is a run that can depart** — worked, not necessarily answered: a no-answer may go with its run, because most recipients call back and only a small fraction never do. Treating recipient confirmation as something that begins after the rider leaves is how a morning gets spent delivering to people who were never going to be there.
 
 
 ### 5.1 Start of day

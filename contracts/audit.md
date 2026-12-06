@@ -170,6 +170,8 @@ A rejected attempt uses the same code with `outcome = REJECTED` rather than a se
 | `pickup.request.single_package_fee_posted`| The GH₵20 single-package fee became due on acceptance and was posted to the Vendor's account or gated behind prepayment, per eligibility| **Enhanced**|
 | `pickup.request.single_package_approved`| A one-package exception was approved — by a holder of the permission rather than by role. **The approved fee becomes due on acceptance**| **Enhanced**|
 
+**SLICE-002, Stage A (6 December 2026): events designed for the change of a draft manifest, entered in the table above by the code that writes them** (the catalogue's tests compare the table with `audit-event-codes.ts` code for code). *`pickup.manifest.stops_added`*: `addPickupStops` added confirmed requests to a `DRAFT` manifest; `related_ids.pickup_request_ids` names them and `detail.carried_over` counts those carried over with a reason; where the manifest had an assigned rider, each request added was committed to that rider in the same transaction. *`pickup.manifest.stop_removed`*: `removePickupStop` took one stop off a `DRAFT` manifest, with the officer's note as the event's `note`; the stop moved to `SKIPPED` (one `pickup.stop.skipped`, with the system's reason `STOP_REMOVED`), its claim was released and the request's rider commitment ended in the same transaction. Neither is enhanced: planning a run is a routine act.
+
 ### 5.2 `hub`
 
 | Code| Emitted when|
@@ -198,7 +200,7 @@ A rejected attempt uses the same code with `outcome = REJECTED` rather than a se
 | Code| When|
 |---|---|
 | `dispatch.confirmation.attempted`| A **`PRE_DISPATCH`** recipient-contact attempt **by the assigned Rider or by Ops**, carrying `checkpoint`, `performed_by_actor_type`, the number dialled, outcome and reason. **Every attempt** — §24.2 requires attempts be persisted, *“not kept only in transient UI state”* — and **one event per attempt**: `PRE_DISPATCH` attempts do not also emit `delivery.recipient_contact.recorded`|
-| `dispatch.confirmation.confirmed`| The recipient confirmed. The order becomes run-eligible|
+| `dispatch.confirmation.confirmed`| The recipient confirmed. The order is cleared for dispatch (`READY_FOR_DISPATCH`); since the Product Owner's ruling of 6 December 2026 it may already be on a draft run|
 | `dispatch.confirmation.escalated`| **Ops judged the contact avenues exhausted**; the order entered the senior decision queue.|
 | `dispatch.run.created`| A draft run was opened|
 | `dispatch.run.rider_assigned`| A rider was set on the run|
@@ -257,6 +259,8 @@ A rejected attempt uses the same code with `outcome = REJECTED` rather than a se
 | `order.return.completed`| **`SLICE-006` Pass 1.** Return-fee gate satisfied where applicable, OTP validated against the recorded vendor/sender contact, physical custody closed (§28.4). The completion half of `order.return.initiated`, the same pairing `delivery.stop.arrived`/`delivery.stop.delivered` already uses||
 | `delivery.commitment.revised`| A committed delivery date or window changed. Carries **old value, new value, requester, approver and attribution reason**| **Enhanced**|
 | `delivery.commitment.breached`| **MED-04 audit remediation.** The current (non-superseded) `DeliveryCommitment`'s `committed_date` — and `committed_window_end` where set — passed with no `delivery.stop.delivered` yet recorded against the order. Raised by `sweep_missed_commitments` ([BACKGROUND_JOBS_AND_EVENTS.md](../architecture/BACKGROUND_JOBS_AND_EVENTS.md) §3.5), **SYSTEM**-actor, once per commitment — the sweep checks for a prior `delivery.commitment.breached` against the same `DeliveryCommitment.id` before emitting, since the row it reads can never itself carry a "already flagged" mark (§6.12's append-only invariant). Carries the commitment id, `order_id`, `committed_date` and `sla_start_at`. **Not enhanced** — a system-detected fact for reporting and the end-of-day review, none of §38.5's eight categories|
+
+**SLICE-002, Stage A (6 December 2026): events designed for the change of a draft run, entered in the table above by the code that writes them.** *`dispatch.run.stops_added`*: `addDeliveryStops` added orders to a `DRAFT` run; `related_ids.order_ids` names them; no order's state changed. *`dispatch.run.stop_removed`*: `removeDeliveryStop` took one stop off a `DRAFT` run, with the officer's note as the event's `note`; the stop moved to `SKIPPED` with the system's reason `STOP_REMOVED` and its order's claim was released, the order keeping its state. *`dispatch.run.cancelled`*: `cancelDeliveryRun` cancelled a `DRAFT` run, with the officer's note; its pending stops moved to `SKIPPED` with the system's reason `RUN_CANCELLED` and their orders' claims were released. None is enhanced: nothing has left the hub.
 
 **`dispatch.run.rollback` records a non-event, and that is the point.** §24.5 makes dispatch all-or-nothing: if one order's payment gate fails revalidation, *every* change rolls back. Without an event, a rollback leaves no trace at all — the run simply stays `DRAFT` and nobody can tell whether Ops never pressed the button or the system refused. **An atomic operation that fails silently is indistinguishable from one never attempted.**
 
