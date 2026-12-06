@@ -205,6 +205,46 @@ export function parseOverCountReasons(markdown: string): CarryoverReasonRow[] {
   return parseLabelledReasons(markdown, 'PICKUP_OVER_COUNT');
 }
 
+export interface RecipientContactReasonRow {
+  readonly code: string;
+  /** The recipient-contact checkpoints the table offers the reason at, in the table's order. */
+  readonly validCheckpoints: readonly string[];
+  readonly attribution: string;
+  readonly requiresNote: boolean;
+  readonly requiresOpsReview: boolean;
+}
+
+/**
+ * The five rows of the `RECIPIENT_CONTACT` table of domain-model.md section 3.9 (`MSC-DEC-409`, 25 September 2026): code, the checkpoints
+ * the reason is offered at, attribution, and the two requirements the "Routes to" cell names (`requires_note` and `requires_ops_review`).
+ * Read from the sentence that says the domain's contents are seeded up to the next such sentence, so the table of the next domain is never mixed in.
+ */
+export function parseRecipientContactReasons(markdown: string): RecipientContactReasonRow[] {
+  const start = markdown.indexOf('**The `RECIPIENT_CONTACT` contents are seeded**');
+  if (start < 0) return [];
+  const rest = markdown.slice(start + 1);
+  const next = rest.search(/\*\*The `[A-Z_]+` contents are seeded\*\*/);
+  const region = next < 0 ? rest : rest.slice(0, next);
+  const rows: RecipientContactReasonRow[] = [];
+  for (const line of region.split('\n')) {
+    const cells = cellsOf(line);
+    const code = /^`([A-Z][A-Z0-9_]*)`$/.exec(cells[0] ?? '')?.[1];
+    const attribution = /^`(CUSTOMER|MELARC|EXTERNAL)`$/.exec(cells[2] ?? '')?.[1];
+    if (code === undefined || attribution === undefined) continue;
+    const routes = cells[3] ?? '';
+    rows.push({
+      code,
+      validCheckpoints: [
+        ...strip(cells[1] ?? '').matchAll(/\b(PRE_DISPATCH|NEXT_STOP|DOORSTEP)\b/g),
+      ].map((match) => match[1] ?? ''),
+      attribution,
+      requiresNote: routes.includes('`requires_note`'),
+      requiresOpsReview: routes.includes('`requires_ops_review`'),
+    });
+  }
+  return rows;
+}
+
 /** A table of reasons that gives each code its label, read from the sentence that says the domain's contents are seeded up to the next such sentence. */
 function parseLabelledReasons(markdown: string, domain: string): CarryoverReasonRow[] {
   const start = markdown.indexOf(`**The \`${domain}\` contents are seeded**`);

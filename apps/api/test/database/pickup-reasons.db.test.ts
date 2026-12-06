@@ -33,12 +33,14 @@ import {
  */
 // 0044 widens the closed set of domains and adds the four of the stop skip; 0054 adds the 25 codes of the three pickup catalogues the Product
 // Owner approved on 29 October 2026; 0061 adds the eight carry-over codes decided on 2 November 2026 (the domain itself was admitted by 0059); 0100 adds the three over-count codes
-// drafted on 15 and 16 November 2026 (D-D5; the domain itself was admitted by 0099). A database seeded earlier gets them in order.
+// drafted on 15 and 16 November 2026 (D-D5; the domain itself was admitted by 0099); 0171 adds the five recipient-contact codes decided on 25 September 2026 (MSC-DEC-409; SLICE-002, task A0; the
+// domain itself has been in the table since 0003). A database seeded earlier gets them in order.
 const MIGRATIONS = [
   '0044_pickup_reason_domains.sql',
   '0054_pickup_reason_codes.sql',
   '0061_pickup_carryover_reasons.sql',
   '0100_over_count_reasons.sql',
+  '0171_recipient_contact_reasons.sql',
 ];
 const CATALOGUE_DOMAINS = ['PICKUP_CANCELLATION', 'PICKUP_FAILURE', 'PICKUP_SHORT_COUNT'];
 /**
@@ -176,7 +178,7 @@ describe('a database that has not been seeded', () => {
     expect(await reasons(w.observer)).toEqual([]);
   });
 
-  it('is seeded with the twelve identity reasons and the 37 workflow ones, and the migrations after the seed change nothing', async () => {
+  it('is seeded with every identity reason and every workflow one, and the migrations after the seed change nothing', async () => {
     await seedReferenceData(w.database);
     const seeded = await reasons(w.observer);
     expect(seeded).toHaveLength(IDENTITY_REASONS.length + WORKFLOW_REASONS.length);
@@ -211,7 +213,22 @@ describe('a database seeded before SLICE-001 (the owner’s)', () => {
     expect(before.some((row) => row.domain === 'PICKUP_STOP_SKIP')).toBe(false);
   });
 
-  describe('once migrations 0044, 0054, 0061 and 0100 are applied', () => {
+  // Break caught: a checkpoint set that the seed's one statement does not carry into the table as an array (no reason seeded before the contact reasons had one), which a picker filtered by a
+  // checkpoint would then never match.
+  it('is given the checkpoint set of each contact reason, as an array, by a new seed', async () => {
+    const rows = (await reasons(fresh.observer)).filter(
+      (row) => row.domain === 'RECIPIENT_CONTACT',
+    );
+    expect(rows.map((row) => [row.code, row.valid_checkpoints])).toEqual([
+      ['CONTACT_NOT_POSSIBLE_MELARC', ['PRE_DISPATCH', 'NEXT_STOP', 'DOORSTEP']],
+      ['NO_ANSWER', ['PRE_DISPATCH', 'NEXT_STOP', 'DOORSTEP']],
+      ['NUMBER_INCORRECT', ['PRE_DISPATCH', 'NEXT_STOP', 'DOORSTEP']],
+      ['RECIPIENT_DECLINED', ['PRE_DISPATCH', 'NEXT_STOP', 'DOORSTEP']],
+      ['RECIPIENT_NOT_AT_LOCATION', ['DOORSTEP']],
+    ]);
+  });
+
+  describe('once migrations 0044, 0054, 0061, 0100 and 0171 are applied', () => {
     beforeAll(async () => {
       await applyReasonMigrations(earlier);
     });
@@ -335,6 +352,59 @@ describe('a database seeded before SLICE-001 (the owner’s)', () => {
       expect(rows.find((row) => row.code === 'BOOKED_COUNT_WRONG')).toMatchObject({
         domain: 'PICKUP_SHORT_COUNT',
       });
+    });
+
+    // Break caught (MSC-DEC-409): a recipient-contact code, checkpoint set, attribution or requirement the migration wrote differently from the decision of 25 September 2026, a door-only reason
+    // offered before dispatch, a flag that would make a contact reason do more than say why the call failed (a consumed attempt, an escalation by being selected, a photo, a contact attempt,
+    // an approval), a label other than the words decided (the Product Owner's for CONTACT_NOT_POSSIBLE_MELARC, 6 December 2026), or a code taken from another domain: the five are the decision's,
+    // each with its checkpoints.
+    it('holds the five recipient-contact codes decided on 25 September 2026, with their labels and checkpoints, and no flag beyond a note and an Ops review', async () => {
+      const rows = (await reasons(earlier.observer)).filter(
+        (row) => row.domain === 'RECIPIENT_CONTACT',
+      );
+      const everywhere = ['PRE_DISPATCH', 'NEXT_STOP', 'DOORSTEP'];
+      expect(
+        rows.map((row) => [
+          row.code,
+          row.label,
+          row.valid_checkpoints,
+          row.attribution,
+          row.requires_note,
+          row.requires_ops_review,
+        ]),
+      ).toEqual([
+        [
+          'CONTACT_NOT_POSSIBLE_MELARC',
+          'Melarc could not make the call',
+          everywhere,
+          'MELARC',
+          true,
+          false,
+        ],
+        ['NO_ANSWER', 'No answer', everywhere, 'CUSTOMER', false, false],
+        ['NUMBER_INCORRECT', 'Number incorrect', everywhere, 'EXTERNAL', false, false],
+        ['RECIPIENT_DECLINED', 'Recipient declined', everywhere, 'CUSTOMER', true, true],
+        [
+          'RECIPIENT_NOT_AT_LOCATION',
+          'Recipient not at location',
+          ['DOORSTEP'],
+          'CUSTOMER',
+          false,
+          false,
+        ],
+      ]);
+      for (const row of rows) {
+        expect(row, String(row.code)).toMatchObject({
+          active: true,
+          requires_photo: false,
+          requires_contact_attempt: false,
+          requires_approval: false,
+          requires_escalation: false,
+          consumes_delivery_attempt: false,
+          permitted_operations: null,
+          failure_category: null,
+        });
+      }
     });
 
     // Break caught: a migration that cannot run twice, or that inserts the same code again.
