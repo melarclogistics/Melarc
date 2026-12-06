@@ -497,6 +497,8 @@ function answer(route: Route, state: ManifestApi, call: Call): Promise<void> {
             has_active_device: true,
           },
           devices: [],
+          // The record's standing is required of every answer (5.134.0): these riders are active or inactive, so no suspension and no grounds; no run is held.
+          standing: { holds_run_in_progress: false, suspension_grounds: null },
         },
         'rd1',
       ),

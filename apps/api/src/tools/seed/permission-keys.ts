@@ -80,6 +80,8 @@ export const PERMISSION_KEYS: readonly string[] = [
   'staff.device.register',
   'staff.identity.offboard',
   'staff.suspension.create',
+  'staff.suspension.lift',
+  'staff.rider_availability.set',
   'staff.assignment.request',
   'staff.assignment.approve',
   'payment.cash.collect',

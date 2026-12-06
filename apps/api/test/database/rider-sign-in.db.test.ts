@@ -1390,9 +1390,10 @@ describe('races: what the sign-in meets between the examination and the session'
   it('issues no session to a rider suspended while the PIN is being verified', async () => {
     const subject = await enrolledRider(routes, hasher);
     meanwhile(async () => {
-      await routes.admin.query(`update rider_identity set status = 'SUSPENDED' where id = $1`, [
-        subject.rider.id,
-      ]);
+      await routes.admin.query(
+        `update rider_identity set status = 'SUSPENDED', suspension_grounds = 'SAFETY_VIOLATION' where id = $1`,
+        [subject.rider.id],
+      );
     });
 
     const { response } = await attempt(routes, subjectOf(subject));

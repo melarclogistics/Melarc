@@ -90,13 +90,20 @@ async function bulkParcelPhotos(
   }
 }
 
-/** The run's collected stops are arranged as the rider's count leaves them (a collection record, the stop closed), and the rider hands the run over. */
-export async function handOver(
+/**
+ * A run **the rider has collected and has not handed over** (the review of 6 December 2026, finding 4): a run in progress of the hub, assigned to its rider, with a collected stop for each count given, arranged as the rider's count leaves it (a collection record, the stop closed). It is the arrangement
+ * of `handOver` before its act, so that a test of what a rider's standing does to a run that really holds collected parcels has a collection record to name, as the claim that goods are held needs one.
+ */
+export async function collectedRun(
   routes: VendorRoutes,
   vendor: ArrangedVendor,
   days: ManifestDays,
   options: HandOverOptions = {},
-): Promise<HandedOver> {
+): Promise<{
+  readonly run: ArrangedRun;
+  readonly photoIds: readonly string[];
+  readonly collected: readonly number[];
+}> {
   const collected = options.collected ?? [3, 3, 3];
   const hubId = options.hubId ?? HUB_A;
   const run = await arrangeRun(routes.kit, routes.admin, {
@@ -162,6 +169,17 @@ export async function handOver(
       [stop.id],
     );
   }
+  return { run, photoIds, collected };
+}
+
+/** The run's collected stops are arranged as the rider's count leaves them (a collection record, the stop closed), and the rider hands the run over. */
+export async function handOver(
+  routes: VendorRoutes,
+  vendor: ArrangedVendor,
+  days: ManifestDays,
+  options: HandOverOptions = {},
+): Promise<HandedOver> {
+  const { run, photoIds, collected } = await collectedRun(routes, vendor, days, options);
   const declared = run.stops.map((_, at) => options.declared?.[at] ?? collected[at] ?? 0);
   const intakes = await submitHandover(
     run,

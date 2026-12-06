@@ -64,6 +64,14 @@ export const TASK_CAPABILITIES = [
   // `vendor.suspension.create`, for the open suspension they have just made) and only then asserts this label for the two statements that read the vendor's orders and write their holds, as the system and as the owner.
   // No application context is opened under it, and every policy that admits the label names the owner too: a statement of any other login reaches nothing.
   'vendor_suspension',
+  // The question "is this phone number held by the other kind of person" (SLICE-009, Milestone A; migration 0159): a rider's number is never an ad-hoc sender's and the other way round (domain-model.md section 6.8). The two trigger
+  // functions `melarc.rider_identity_phone_guard` and `melarc.ad_hoc_sender_phone_guard` take a lock on the number and then assert this label for the one statement that asks the other table whether the number is held, as the owner,
+  // and read no column of any row. No application context is opened under it, no login may execute the functions, and the policies that admit the label name the owner too: a statement of any other login reaches nothing.
+  'identity_phone_check',
+  // Whether a rider holds a pickup run in progress (SLICE-009, Milestone B, D-09-06; migration 0162): a derived fact the record of a rider and the answer of each of its standing acts carry, which refuses nothing. The one function `melarc.rider_holds_run`
+  // judges the caller first (staff under a key under which the record of a rider is read and answered, for a rider the caller's own read shows) and only then asserts this label for the one statement that asks whether the rider holds the custody of a run that is `IN_PROGRESS` (the holder of `melarc.run_custody_holder`: the assigned rider, or the receiver of the latest completed handover), as the
+  // owner, and reads no column of any run. No application context is opened under it, and the policy that admits the label names the owner too and admits the runs in progress only: a statement of any other login reaches nothing.
+  'rider_standing_check',
 ] as const;
 
 export type TaskCapability = (typeof TASK_CAPABILITIES)[number];

@@ -46,8 +46,10 @@ export interface RecoveryRoutes extends VendorRoutes {
   >;
 }
 
-export async function startRecoveryRoutes(): Promise<RecoveryRoutes> {
-  const routes = await startVendorRoutes();
+export async function startRecoveryRoutes(
+  options: { readonly env?: Readonly<Record<string, string>> } = {},
+): Promise<RecoveryRoutes> {
+  const routes = await startVendorRoutes(options);
   const { kit, admin } = routes;
   const hasher = kit.app.app.get<Hasher>(HASHER, { strict: false });
   const { metrics } = routes;

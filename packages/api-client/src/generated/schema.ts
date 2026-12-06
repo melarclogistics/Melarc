@@ -2,8 +2,8 @@
  * GENERATED FILE - DO NOT EDIT.
  *
  * Wire types for the Melarc API, generated from contracts/openapi.yaml:
- *   Melarc Platform API 5.132.0
- *   SHA-256 9e69b5309bb4f1ce71595eaf976a2a3d8bd88425656b2c8f06a8da5b06e91b87 (of the contract, line endings normalized to LF)
+ *   Melarc Platform API 5.138.0
+ *   SHA-256 eb31f4255fcb9223106da714fd6595cb1f8263601e8dbdd72df7e11a0c08a634 (of the contract, line endings normalized to LF)
  * Generator: openapi-typescript 7.13.0
  * Regenerate with: pnpm run api-client:generate
  */
@@ -5038,8 +5038,8 @@ export interface paths {
         /**
          * Read one staff identity and the ETag a mutation takes
          * @description `staff.read`. **The read every staff-targeted mutation takes its `If-Match` from**:
-         *     `approveStaffIdentity`, `resetStaffMfa`, `reissueStaffCredentialSetup`, `recoverStaffCredential`
-         *     and `proposeBundleChange`.
+         *     `approveStaffIdentity`, `suspendStaffIdentity`, `reactivateStaffIdentity`, `offboardStaffIdentity` (5.135.0), `resetStaffMfa`,
+         *     `reissueStaffCredentialSetup`, `recoverStaffCredential` and `proposeBundleChange`.
          *
          *     **The ETag changes when the record changes** - status, bundle, name, email, phone, hub, credential
          *     established or changed, factor revoked - and **never because of a failed sign-in**: the failed-attempt
@@ -5111,6 +5111,105 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/staff-identities/{id}/suspend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Suspend a staff member, citing one of four grounds and a reason
+         * @description `staff.suspension.create` - hub Senior Ops at the person's hub for an Ops Staff member, or Platform Admin at every hub (30.9; permissions.md 7; state-machines.md 13.3). **Added by `SLICE-009`, Milestone C (5.135.0).** **Only a Platform Admin suspends a Senior Ops or a Platform
+         *     Admin**: the requirement is read from the target's bundle (a privileged bundle) and never from a name, and a lower tier is `INSUFFICIENT_AUTHORITY` (`403`). An existing record outside the actor's hubs is `HUB_SCOPE_VIOLATION`; one that does not exist is `NOT_FOUND`.
+         *
+         *     **One of FOUR grounds and a reason, both judged before the record is read**: a grounds value outside the four is `VALIDATION_FAILED` (`400`), a blank reason is `REASON_REQUIRED` (`422`).
+         *
+         *     **Effects.** The identity must be `ACTIVE` and the call is made on the version `getStaffIdentity` gave; any other status and a stale version are `STATE_CONFLICT`. The status becomes `SUSPENDED`, **every live session of the person ends with `SUSPENDED` and every valid
+         *     trusted browser ends with the cause `SUSPENDED`, in the same transaction**, and a later sign-in is refused as a wrong password is. The credential and the second factor are untouched, and a recovery of the credential stays possible and **lifts nothing**. What the person made stays (a profile
+         *     they made pending approval, a proposal). The grounds and the reason are kept on one enhanced audit event, not on the record.
+         *
+         *     **Two refusals of the platform, both `STATE_CONFLICT` with a rule that names them** (the Product Owner, 4 December 2026, D-09-08): **an officer's own record** (`act_on_oneself`: nobody suspends themselves, and a Platform Admin is no exception) and **the last active Platform Admin**
+         *     (`last_platform_admin`: no other `ACTIVE` identity holds a Platform Admin's authority, so suspending this one would leave the platform with nobody who can reset a factor or recover a credential). A Platform Admin is told by its grants (**both** `staff.mfa.reset` and `staff.credential.recover`, each at tier `P` and for all hubs), never by a bundle's name; two Platform Admins
+         *     who suspend each other at once are decided one way, and the loser is refused with the second rule.
+         */
+        post: operations["suspendStaffIdentity"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/staff-identities/{id}/reactivate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Lift a staff member's suspension, with a reason
+         * @description `staff.suspension.lift` - **the authority of the suspension's own act** (the Product Owner, 4 December 2026, D-09-07): hub Senior Ops at the person's hub for an Ops Staff member, or Platform Admin at every hub, **and a Platform Admin where the person holds a privileged bundle**
+         *     (`INSUFFICIENT_AUTHORITY` for a lower tier). **Added by `SLICE-009`, Milestone C (5.135.0).** An existing record outside the actor's hubs is `HUB_SCOPE_VIOLATION`; one that does not exist is `NOT_FOUND`.
+         *
+         *     The identity must be `SUSPENDED` and the call is made on the version `getStaffIdentity` gave; any other status and a stale version are `STATE_CONFLICT`. A blank reason is `REASON_REQUIRED` (`422`), judged before the record is read. The status becomes `ACTIVE`. **No session and no trusted
+         *     browser is restored and none is issued**: the person signs in afresh, with a code if the bundle is privileged, and a browser trusted before the suspension is not honoured. A recovery of the credential never lifts a suspension.
+         */
+        post: operations["reactivateStaffIdentity"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/staff-identities/{id}/offboard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Offboard a staff member, at once and for good
+         * @description `staff.identity.offboard` - hub Senior Ops at the person's hub for an Ops Staff member, or Platform Admin at every hub, **and a Platform Admin where the person holds a privileged bundle** (`INSUFFICIENT_AUTHORITY` for a lower tier; 30.10; permissions.md 7). **Added by `SLICE-009`,
+         *     Milestone C (5.135.0).** **It is not maker-checker**: a security dismissal cannot wait for a second person, and the control on the way out is that it is reasoned and audited. An existing record outside the actor's hubs is `HUB_SCOPE_VIOLATION`; one that does not exist is `NOT_FOUND`.
+         *
+         *     The identity must be `ACTIVE` or `SUSPENDED` and the call is made on the version `getStaffIdentity` gave; any other status (a profile awaiting approval or rejected, one already offboarded) and a stale version are `STATE_CONFLICT`. A blank reason is `REASON_REQUIRED` (`422`), judged before
+         *     the record is read.
+         *
+         *     **Access ends immediately and for good, in ONE transaction, the identity locked first**: the status becomes `OFFBOARDED` (terminal); every live session ends with `OFFBOARDED`; every valid trusted browser ends with the cause `OFFBOARDED`; **every outstanding recovery request and setup
+         *     grant of the identity ends `SUPERSEDED` and every delivery job that carries one is cancelled with its sealed payload erased**, so a message already in flight arrives as a dead link (`RECOVERY_TOKEN_INVALID`). **Nothing is deleted** (30.10): the record, its credential's history and its events stay,
+         *     and the credential is made unusable by the status and not by erasing it. A request for recovery that names an offboarded identity is answered as one for an unknown identifier, and `recoverStaffCredential` is `STATE_CONFLICT`. A completion of recovery racing this act is decided in one order or the other and never leaves a
+         *     usable link, a session or a pending job.
+         *
+         *     **Three refusals of the platform, each `STATE_CONFLICT` with a rule that names it.** **An officer's own record** (`act_on_oneself`, D-09-08). **The last active Platform Admin** (`last_platform_admin`, D-09-08), judged when the person is `ACTIVE` and holds both authorities of recovery (`staff.mfa.reset` and `staff.credential.recover`, each at tier `P` and for all hubs). **A bootstrap
+         *     administrator** (a seeded identity of origin `BOOTSTRAP`) **is offboarded only after two successors are proven** (migration and seeding 3.4): two other Platform Admins, not bootstrap, who were created through the maker-checker process and approved, hold a permanent credential and an `ACTIVE`
+         *     second factor, are authentication-ready (active, **not locked out at this moment**, with both) and have completed a password-and-code sign-in **on the credential and the authenticator they hold now** (a privileged session cannot say which credential or authenticator it was issued on). **The refusal names the first condition that fewer than two meet**: `bootstrap_successor_not_approved`, `bootstrap_successor_no_credential`, `bootstrap_successor_no_active_factor`,
+         *     `bootstrap_successor_not_ready` or `bootstrap_successor_no_sign_in` (with no candidate at all it is the first). **The condition is the two successors and is not multiplied by the number of bootstrap identities retired**; retiring one writes `auth.bootstrap.succeeded` once, in this transaction,
+         *     and neither bootstrap identity is ever deleted.
+         */
+        post: operations["offboardStaffIdentity"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/staff-identities/{id}/bundle": {
         parameters: {
             query?: never;
@@ -5125,17 +5224,27 @@ export interface paths {
         put?: never;
         /**
          * Propose a permission-bundle change on an active staff record
-         * @description `permission.bundle.assign` - MSC-DEC-248, CONFIRMED by the Product Owner 26 August.
+         * @description `permission.bundle.assign` - MSC-DEC-248, CONFIRMED by the Product Owner 26 August. **Built by `SLICE-009`, Milestone D (5.137.0), on the Product Owner's decision D-09-09 (5 December 2026).**
          *
          *
-         *     **Proposing changes nothing.** The bundle in force is unchanged until
+         *     **Proposing changes nothing.** The bundle in force, the person's sessions and their authority are unchanged until
          *     `approveBundleChange` ratifies, exactly as opening a custody handover moves no parcels.
          *
          *     30.8 covers the bundle assigned **at creation** - the checker approves the person and their
          *     authority in one act. This is the separate act 30.3 requires for "assignment **and
          *     changes**" on a record that is already active, and 30 names no authority for it.
          *
-         *     **Where `If-Match` comes from** (Gate PD-3R1, `PDA-47`): the ETag of `getStaffIdentity` on this record. A mismatch is `STATE_CONFLICT`. **One gap is recorded here, not closed** (Gate PD-3R2): `permission.bundle.assign` is held by Ops Staff, Senior Ops and Platform Admin, and `getStaffIdentity` needs `staff.read`, which only Senior Ops and Platform Admin hold, so an Ops Staff holder cannot read the version this operation requires. The operation belongs to `SLICE-009`, which decides whether the key's holders or the read's change.
+         *     **Who proposes, and for whom.** The key is held by **Senior Ops** (for a person of their own hub) and **Platform Admin** (every hub) and by nobody else; both hold `staff.read`, so every holder can read the version this operation takes (the reader gap of Gate PD-3R2 is closed by narrowing the holders, not by widening the read: D-09-09 (c)). A person outside the caller's hubs is `HUB_SCOPE_VIOLATION`; one that does not exist is `NOT_FOUND`. **The proposal has no tier rule of its own**: a Senior Ops may propose a change on either side of a privileged bundle, and the approval is the gate.
+         *
+         *     **Where `If-Match` comes from** (Gate PD-3R1, `PDA-47`): the ETag of `getStaffIdentity` on this record, read by the proposer. A mismatch is `STATE_CONFLICT`; a missing header is `VALIDATION_FAILED` before the act begins, as for every act on a staff record.
+         *
+         *     **What is refused, and with what.** The person must be `ACTIVE` (any other status is `STATE_CONFLICT`); **at most one proposal is open for a person** (a second is `STATE_CONFLICT`); the named bundle must be one `listAssignableStaffRoleBundles` returns - a bundle that does not exist, a fixed Rider or Vendor bundle, and **the bundle already in force** are `VALIDATION_FAILED`; the reason is a code of the `BUNDLE_CHANGE` domain (`REASON_REQUIRED` when absent, `REASON_NOT_ACTIVE` when unknown, retired or of another domain). **The bundle in force is read from the record and never sent** (the request has no origin field), so a proposal cannot be made against a bundle the person no longer holds. **Nobody proposes a change on their own account**: that is `STATE_CONFLICT` with the rule `act_on_oneself`, a refusal held until the Product Owner decides it (D-09-21, **open**: the specifications say nothing of an officer who proposes their own promotion).
+         *
+         *     **A role that needs an authenticator is proposed only for a person who holds one** (the review of 6 December 2026, finding 1; 5.138.0; **D-09-22, open**). Where the bundle proposed is privileged (the bundle's flag, never its name: a privileged bundle is signed in to with a second step, whose factor the person must hold) and the person has no `ACTIVE` factor, the proposal is `STATE_CONFLICT` with the rule `authenticator_required`, **before anything is written**. A factor that was created and never proved is no proof, and the bundle the person holds now does not stand for one. The reason is the platform's own: a person who set a password in an ordinary role has passed the one setup that issues a factor (it is the first setup of a credential, and only a privileged role is given one there), no act the platform has enrols one afterwards (a reset needs a factor or an unfinished reset, and the absence of a factor is never eligible; a recovery leaves factors alone), and a promotion would end their sessions and leave them a password that leads to a second step they cannot take, with nobody able to fix it. **How such a person would enrol is for the Product Owner (D-09-22); until it is decided the promotion is refused.** The rule is not a stale decision (it is not counted as one); a change into a role that needs no authenticator, and any change for a person who holds one, are not asked it. The decision is asked the same (`approveBundleChange`).
+         *
+         *     **The reason is held by the table as well as by the application** (the review of 6 December 2026, finding 8; 5.138.0). A proposal whose reason is not a row of the catalogue, is of another domain, is retired, or is not permitted for this operation is refused by the table for every writer (the application answers `REASON_REQUIRED` or `REASON_NOT_ACTIVE` first). Validity is judged **once, at the proposal**: a reason retired afterwards does not stop the change from being decided, and the history shows it by the catalogue's own label, never by the code as it was stored; the catalogue row of a reason a change was made with is never removed under it.
+         *
+         *     **What it writes.** One `BundleChange` in `PROPOSED`, naming the person, the bundle in force, the bundle proposed, the reason code, the proposer and the moment; and `permission.bundle.assign_requested` (ordinary). The optional `note` is kept on that event and nowhere else.
          */
         post: operations["proposeBundleChange"];
         delete?: never;
@@ -5157,22 +5266,52 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Ratify a proposed permission-bundle change
-         * @description `permission.bundle.approve` - MSC-DEC-248, CONFIRMED 26 August.
+         * Ratify or refuse a proposed permission-bundle change
+         * @description `permission.bundle.approve` - MSC-DEC-248, CONFIRMED 26 August. **Built by `SLICE-009`, Milestone D (5.137.0), on the Product Owner's decision D-09-09 (5 December 2026).** Senior Ops (for a person of their own hub) and Platform Admin (every hub).
          *
          *     **This is the moment authority changes hands**, which is why 38.5 category 6 makes the
          *     emitted `permission.bundle.assigned` event **enhanced** with `before_after` carrying both
          *     bundles by name.
          *
-         *     **The approver may not be the proposer, unless the approver is a Platform Admin** (permissions.md section 6) - otherwise `SELF_APPROVAL_FORBIDDEN`. A bundle grant is the
-         *     one act that can manufacture every other authority in the system.
+         *     **The checker decides the exact proposal and the version of the record they reviewed** (D-09-09 (e)). The call carries the `If-Match` of `getStaffIdentity` (the person's record as the checker read it) **and `bundle_change_id`, the proposal they reviewed** (`listStaffBundleChanges` returns it). A stale version, a proposal that is no longer the person's open one (it was decided, or another was proposed after it) and a person who is no longer `ACTIVE` are `STATE_CONFLICT`, and nothing is written: the checker reads again and decides again, on purpose. **The request has no bundle field**: the bundle that takes effect is the one the proposal recorded, never one the approver or a browser names - an approver who could alter what they approve would not be a checker.
          *
-         *     **A Platform Admin is required where the target bundle is privileged**, by analogy to 30.9,
-         *     where suspending a Senior Ops or Platform Admin requires Platform Admin. The analogy is
-         *     an analogy to 30.9 rather than a derivation, and it is the clause that was examined most
-         *     closely at signature: without it a Senior Ops could CREATE a peer they may not SUSPEND.
+         *     **The approver may not be the proposer, unless the approving grant is at tier P** (permissions.md section 6: the exception is the tier of the acting grant, never a role's name; it lifts the same-actor rule and nothing else) - otherwise `SELF_APPROVAL_FORBIDDEN`. A bundle grant is the
+         *     one act that can manufacture every other authority in the system. **That is the approval of one's own proposal. Changing one's own account is a different rule and is not lifted by it**: a decision on a change whose person is the acting officer is `STATE_CONFLICT` with the rule `act_on_oneself`, held until the Product Owner decides it (D-09-21, **open**).
+         *
+         *     **A Platform Admin is required where either bundle is privileged** - the one the person holds now and the one proposed - by analogy to 30.9, where suspending a Senior Ops or Platform Admin requires Platform Admin (`INSUFFICIENT_AUTHORITY` for a lower tier). **The flag is the bundle's and never its name.** The requirement is the same for a refusal (`approved: false`): it is asked of the operation, before the body is read, as `approveStaffIdentity` asks it of a profile.
+         *
+         *     **The same rule is asked of an approval, on the person as they are when it is made** (the review of 6 December 2026, finding 1; 5.138.0; **D-09-22, open**): where the bundle proposed is privileged and the person holds no `ACTIVE` factor now (the one they held when it was proposed may have gone since), an approval is `STATE_CONFLICT` with the rule `authenticator_required`, judged after the version, the status, the proposal and the person's own account and before the last-administrator rule, **before the bundle changes or any session ends**; the proposal stays open. A refusal (`approved: false`) assigns nothing and is never asked it. The table holds the same rule for the login that decides.
+         *
+         *     **`approved: true`**, in one transaction: the decision is recorded, **the person's assigned bundle becomes the proposed one, every live session of the person ends with `AUTHORITY_CHANGED`**, and `permission.bundle.assigned` (enhanced, both bundles by name) is written with one enhanced `auth.session.authority_revoked` for each session ended; if any part fails the old assignment stays in force. The next request of an ended session is `SESSION_INVALID`, and a fresh sign-in carries the new bundle's snapshot. A trusted browser, a credential and a second factor are not touched. **A change that takes administrator authority from the person** (from a bundle that holds both authorities of recovery, each at tier `P` for all hubs, to one that does not) **is refused as an offboarding of the last administrator is**: it takes the lock on the set of administrators before the person's lock and is `STATE_CONFLICT` with the rule `last_platform_admin` when no other `ACTIVE` administrator would remain.
+         *
+         *     **`approved: false`**: the proposal becomes `REJECTED`, with the decider and the moment; the bundle and the sessions are untouched, the record stays, and a new proposal may be made. `permission.bundle.change_refused` (enhanced) is written. The optional `note` is kept on the audit event only.
          */
         post: operations["approveBundleChange"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/staff-identities/{id}/bundle-changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The permission-review history of one staff member
+         * @description `staff.read`. **Added by `SLICE-009`, Milestone D (5.137.0).** The record 30.3 calls the *permission-review history*: **every proposal of a bundle change for one person**, newest first, with its proposer, its decider (null while it is proposed), both bundles **by name**, its reason code and its moments. It is the read an approver finds the person's open proposal through (the `id` of the one in `PROPOSED` is what `approveBundleChange` takes as `bundle_change_id`).
+         *
+         *     **Scoped to the person.** Read in the caller's own context under `staff.read`: a person outside the caller's hubs is `HUB_SCOPE_VIOLATION`, one that does not exist `NOT_FOUND`, and Ops Staff (who hold no `staff.read`), a Vendor and a Rider are `PERMISSION_DENIED`. **Not paged**: a row is one human decision on one person, made by a proposer and a checker. **It carries no free text and no credential**: the optional notes of a proposal and of a decision stay on their audit events, and a reason is its code with the label of the domain.
+         */
+        get: operations["listStaffBundleChanges"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -6328,10 +6467,34 @@ export interface paths {
          *     needs to assign a manifest (Gate PD-3R1, `PDA-47`).
          *
          *     The list is for discovery and carries no ETag; `getRider` on the chosen rider does.
+         *
+         *     **`status` takes the seven statuses, and `PENDING_APPROVAL` is the approver's queue** (`SLICE-009`, 5.133.0: the roster's existing
+         *     filter gains the two onboarding values, and no filter is added). **The roster names no officer**: who made a rider and who
+         *     decided it is `RiderDetail.application`'s, and only for a reader who may see it.
          */
         get: operations["listRiders"];
         put?: never;
-        post?: never;
+        /**
+         * Create a rider, awaiting approval
+         * @description `staff.identity.create` - Ops Staff and Senior Ops at own hub, Platform Admin at all hubs (30.8). **The key gates this
+         *     operation as well as `createStaffIdentity`** (the Product Owner, 4 December 2026, `SLICE-009`): a holder of the grant at a hub
+         *     may create a staff profile or a rider there.
+         *
+         *     A `primary_hub_id` outside the actor's hubs is `HUB_SCOPE_VIOLATION`; the maker cannot place a rider in a hub they do not act
+         *     in, and the scope is judged before anything of the hub is read.
+         *
+         *     **The record is created in `PENDING_APPROVAL` and grants nothing** (state-machines.md 27). It has no PIN, no device and no
+         *     session: it cannot be bound to a handset, assigned to a run or signed in, and it becomes `ACTIVE` only when
+         *     `approveRiderIdentity` approves it, by a different actor or by the maker when the maker is a Platform Admin
+         *     (permissions.md section 6). **The caller is recorded as the maker.**
+         *
+         *     **The phone is checked in its one canonical form** (E.164) and is `VALIDATION_FAILED` (`400`) when it is malformed, when a
+         *     rider that is not `REJECTED` or an ad-hoc sender already holds it (the rule holds in both directions: domain-model.md 6.8),
+         *     and when it is in the range the fixtures use. The refusal names the field and never says who holds the number.
+         *
+         *     **A retry under the same `Idempotency-Key` makes one rider**, and answers the record and `ETag` of the first answer **as far as the caller may be shown it now** (5.136.0): the application is shown only to a caller whose grant of `staff.identity.approve` reaches the rider's hub, so a caller who has since lost that grant is answered without it; a caller whose authority is unchanged is answered exactly as before; a different body under the key is `IDEMPOTENCY_KEY_CONFLICT`.
+         */
+        post: operations["createRiderIdentity"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6349,9 +6512,18 @@ export interface paths {
         };
         /**
          * Read one rider with every device the rider has held, and the ETag a replacement takes
-         * @description `dispatch.read`. **The read `reregisterRiderDevice` takes its `If-Match` from.** The ETag changes when
-         *     the rider's status or device set changes - a registration, a replacement, a revocation - and never
-         *     because of a failed sign-in.
+         * @description `dispatch.read`. **The read `reregisterRiderDevice`, `approveRiderIdentity` and the four standing acts take their `If-Match`
+         *     from.** The ETag changes when the rider's status, its application, the grounds of its suspension or its device set changes - an
+         *     approval, a suspension, a registration, a replacement, a revocation - and never because of a failed sign-in, **nor because a run
+         *     starts or ends** (`standing.holds_run_in_progress` is derived and no part of the version). **It is the digest of the whole
+         *     record, whoever reads it**: a reader who may not see the application still gets the version a decision takes.
+         *
+         *     **`standing`** (5.134.0, `SLICE-009` Milestone B) says whether the rider holds a pickup run in progress and the grounds of the
+         *     suspension in force, **to every reader of the record**.
+         *
+         *     **The `application` block** (who made the rider and who decided it) **is returned only to a caller whose grant of
+         *     `staff.identity.approve` reaches the rider's hub** (Senior Ops at their hub, Platform Admin at every hub), and is absent
+         *     for every other reader of the record (`SLICE-009`, 5.133.0).
          *
          *     The devices are returned in every status, because an officer verifying a report of a stolen handset
          *     needs to see what was `REVOKED` and what was `REPLACED`. Neither secret a device holds is represented.
@@ -6362,6 +6534,191 @@ export interface paths {
         get: operations["getRider"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ops/riders/{riderId}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                riderId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve or reject a pending rider
+         * @description `staff.identity.approve` - Senior Ops at own hub or Platform Admin at all hubs (30.8). **The key gates this operation as well
+         *     as `approveStaffIdentity`** (the Product Owner, 4 December 2026, `SLICE-009`).
+         *
+         *     An existing rider outside the actor's hubs is `HUB_SCOPE_VIOLATION`; one that does not exist is `NOT_FOUND`.
+         *
+         *     **The approver may not be the maker, unless the approver is a Platform Admin** (11.6; permissions.md section 6): a Platform
+         *     Admin, whose grant is at tier P, approves or rejects a rider they made and needs no second person. Any other maker is
+         *     refused with `SELF_APPROVAL_FORBIDDEN`. **A rider has no privileged tier**: its authority is the fixed Rider bundle's, so no
+         *     `INSUFFICIENT_AUTHORITY` is declared here.
+         *
+         *     **Approval makes the rider `ACTIVE` and issues nothing**: no PIN, device, session, setup grant, delivery job or message.
+         *     The rider is authentication-ready only when Senior Ops binds a handset in person (`registerRiderDevice`) and the rider
+         *     enrols and sets a PIN.
+         *
+         *     Rejection is the same call with `approved: false` and a mandatory reason. It is terminal, the record stays queryable by its
+         *     identifier, and **its phone is released**: a new rider may hold it (state-machines.md 27).
+         *
+         *     **A malformed body is `VALIDATION_FAILED` (`400`)**, decided after the authority and scope refusals and before the version
+         *     and state checks. The reason errors stay distinct: an empty reason is `REASON_REQUIRED` and an unknown, retired or foreign
+         *     one is `REASON_NOT_ACTIVE`, both `422`.
+         *
+         *     **Where `If-Match` comes from**: the ETag of `getRider` on this record. A mismatch is `STATE_CONFLICT`. The approver who is
+         *     not the maker finds the record with `listRiders` and its `status` filter.
+         */
+        post: operations["approveRiderIdentity"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ops/riders/{riderId}/availability": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                riderId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set a rider's availability among Active, Inactive and Temporarily unavailable
+         * @description `staff.rider_availability.set` - Ops Staff and Senior Ops at their own hub, Platform Admin at every hub (30.6, 30.4;
+         *     permissions.md 7). **Added by `SLICE-009`, Milestone B (5.134.0).** An existing rider outside the actor's hubs is
+         *     `HUB_SCOPE_VIOLATION`; one that does not exist is `NOT_FOUND`.
+         *
+         *     **Availability moves only among `ACTIVE`, `INACTIVE` and `TEMPORARILY_UNAVAILABLE`** (state-machines.md 27). A status outside
+         *     the three is `VALIDATION_FAILED` (`400`), decided before the record is read. A rider in any other status
+         *     (`PENDING_APPROVAL`, `REJECTED`, `SUSPENDED`, `OFFBOARDED`), a status the rider already holds and a stale version are
+         *     `STATE_CONFLICT`, and **nothing is written and no session is touched**.
+         *
+         *     **A move out of `ACTIVE` ends every live session of the rider in the same transaction** (`ADMIN_REVOKED`), so that no session
+         *     outlives a status the sign-in refuses (the Product Owner, 4 December 2026, D-09-05); a move back to `ACTIVE` restores none and
+         *     the rider signs in afresh. **The device binding and the PIN are kept.** The rider is not told.
+         *
+         *     **The act is never refused because the rider holds a run in progress** (D-09-06): the answer says so
+         *     (`standing.holds_run_in_progress`), and custody moves only by the existing run custody handover, which Ops opens.
+         *
+         *     **Where `If-Match` comes from**: the ETag of `getRider` on this record.
+         */
+        post: operations["setRiderAvailability"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ops/riders/{riderId}/suspend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                riderId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Suspend a rider, citing one of four grounds and a reason
+         * @description `staff.suspension.create` - hub Senior Ops at the rider's hub, or Platform Admin at every hub (30.9; permissions.md 7). **The key
+         *     gates this act for a rider as well as for staff** (the Product Owner, 4 December 2026, D-09-03); a rider is never a privileged
+         *     target, so the tier of a Senior Ops suffices. An existing rider outside the actor's hubs is `HUB_SCOPE_VIOLATION`; one that does
+         *     not exist is `NOT_FOUND`.
+         *
+         *     **One of FOUR grounds and a reason, both judged before the record is read**: a grounds value outside the four is
+         *     `VALIDATION_FAILED` (`400`), a blank reason is `REASON_REQUIRED` (`422`). 30.9 calls the categories "four starting categories,
+         *     the same structure as a vendor's" - starting, and still four.
+         *
+         *     **Effects.** The rider must be `ACTIVE`, `INACTIVE` or `TEMPORARILY_UNAVAILABLE` and the call is made on its version; any other
+         *     status and a stale version are `STATE_CONFLICT`. The status becomes `SUSPENDED` with its grounds on the record, **every live
+         *     session of the rider ends with `SUSPENDED` in the same transaction**, and **the device binding stays**, so that a reactivation
+         *     lets the rider sign in again on the same handset. One enhanced audit event carries the grounds and the reason.
+         *
+         *     **A rider that holds a run in progress is suspended all the same** (D-09-06): the answer and the event say so
+         *     (`standing.holds_run_in_progress`), nothing the rider holds is taken back, and custody moves only by the existing run custody
+         *     handover, which Ops opens. **No act of this operation opens it, assigns a replacement or tells anyone.**
+         */
+        post: operations["suspendRider"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ops/riders/{riderId}/reactivate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                riderId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Lift a rider's suspension, with a reason
+         * @description `staff.suspension.lift` - **the authority of the suspension's own act** (the Product Owner, 4 December 2026, D-09-07): hub
+         *     Senior Ops at the rider's hub, or Platform Admin at every hub. **Added by `SLICE-009`, Milestone B (5.134.0).** An existing
+         *     rider outside the actor's hubs is `HUB_SCOPE_VIOLATION`; one that does not exist is `NOT_FOUND`.
+         *
+         *     The rider must be `SUSPENDED` and the call is made on its version; any other status and a stale version are `STATE_CONFLICT`.
+         *     A blank reason is `REASON_REQUIRED` (`422`), judged before the record is read. The rider becomes `ACTIVE` and **the grounds
+         *     leave the record** (the audit event of the suspension keeps them). **No session is restored** and none is issued: the rider
+         *     signs in afresh on its bound handset. A rider never recovers a credential by a link (37.2), so no recovery lifts a suspension.
+         */
+        post: operations["reactivateRider"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ops/riders/{riderId}/offboard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                riderId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Offboard a rider, at once and for good
+         * @description `staff.identity.offboard` - hub Senior Ops at the rider's hub, or Platform Admin at every hub (30.10; permissions.md 7). **The
+         *     key gates this act for a rider as well as for staff** (the Product Owner, 4 December 2026, D-09-03). **It is not
+         *     maker-checker**: a security dismissal cannot wait for a second person. An existing rider outside the actor's hubs is
+         *     `HUB_SCOPE_VIOLATION`; one that does not exist is `NOT_FOUND`.
+         *
+         *     The rider must be `ACTIVE`, `INACTIVE`, `TEMPORARILY_UNAVAILABLE` or `SUSPENDED` and the call is made on its version; any other
+         *     status (a rider awaiting approval or rejected, one already offboarded) and a stale version are `STATE_CONFLICT`. A blank reason
+         *     is `REASON_REQUIRED` (`422`), judged before the record is read.
+         *
+         *     **Access ends immediately and for good, in one transaction**: the status becomes `OFFBOARDED` (terminal), every live session ends
+         *     with `OFFBOARDED`, the `ACTIVE` device ends `REVOKED` and a pending enrolment grant ends `SUPERSEDED`. **Nothing is deleted**
+         *     (30.10): the record, its devices, its PIN history and its runs stay, and a later `registerRiderDevice` or
+         *     `reregisterRiderDevice` is `STATE_CONFLICT`. **The rider's motorcycle goes through the formal transfer** (`SLICE-011`), not
+         *     through this act. **The act is never refused because the rider holds a run in progress** (D-09-06): the answer says so, and
+         *     custody moves only by the existing run custody handover, which Ops opens.
+         */
+        post: operations["offboardRider"];
         delete?: never;
         options?: never;
         head?: never;
@@ -10303,7 +10660,7 @@ export interface components {
             /** @description Identity domains only; **null for every other domain**. The operations - and, where a reason is narrower than its operation, the branch - that accept this reason, read from the authoritative reason registry (domain-model.md 3.9). Seeded and never writable through this contract, so it is absent from ReasonDefinitionWrite. A hint for the screen: the server decides at use, and a reason used outside its operation or branch is REASON_NOT_ACTIVE. */
             readonly permittedOperations: {
                 /** @enum {string} */
-                operationId: "revokeSession" | "approveStaffIdentity" | "resetStaffMfa" | "reissueStaffCredentialSetup" | "reissueVendorCredentialSetup" | "recoverStaffCredential" | "recoverVendorCredential" | "reregisterRiderDevice" | "revokeRiderDevice";
+                operationId: "revokeSession" | "approveStaffIdentity" | "approveRiderIdentity" | "resetStaffMfa" | "reissueStaffCredentialSetup" | "reissueVendorCredentialSetup" | "recoverStaffCredential" | "recoverVendorCredential" | "reregisterRiderDevice" | "revokeRiderDevice" | "proposeBundleChange";
                 /** @enum {string|null} */
                 branch: "APPROVAL_REJECTED" | "FACTOR_ACTIVE" | "ENROLMENT_UNFINISHED" | null;
             }[] | null;
@@ -13429,8 +13786,10 @@ export interface components {
          * @description Entity at domain-model.md 6.8 (`RiderIdentity`). **Identity and readiness only**: no PIN, no
          *     public key, no failed-attempt count and nothing about the rider's work. A rider is
          *     authentication-ready when `status` is `ACTIVE`, `pin_established` and `has_active_device` are both
-         *     true. Rider *administration* (onboarding, suspension, offboarding) is `SLICE-009`; this is the read
-         *     the device operations need to find their target.
+         *     true. Rider *onboarding* (`createRiderIdentity`, `approveRiderIdentity`) is `SLICE-009`'s Milestone A, and the standing acts
+         *     (`setRiderAvailability`, `suspendRider`, `reactivateRider`, `offboardRider`) are its Milestone B; this is the read the device
+         *     operations, the approver and the standing acts need to find their target. **The roster names no officer and carries no moment of a decision**: dispatch needs to find the riders awaiting
+         *     approval and not to see who approved each person, and `RiderDetail.application` is the authorized record's.
          */
         RiderSummary: {
             /** Format: uuid */
@@ -13439,7 +13798,7 @@ export interface components {
             /** @description E.164, normalised. */
             phone: string;
             /** @enum {string} */
-            status: "ACTIVE" | "INACTIVE" | "TEMPORARILY_UNAVAILABLE" | "SUSPENDED" | "OFFBOARDED";
+            status: "PENDING_APPROVAL" | "ACTIVE" | "INACTIVE" | "TEMPORARILY_UNAVAILABLE" | "SUSPENDED" | "OFFBOARDED" | "REJECTED";
             /** Format: uuid */
             primary_hub_id: string;
             /** @description Whether the rider has set a PIN. The PIN itself is never represented. */
@@ -13448,13 +13807,186 @@ export interface components {
             has_active_device: boolean;
         };
         /**
-         * @description The record `getRider` returns, with the `ETag` that `reregisterRiderDevice` takes as `If-Match`.
-         *     Neither secret a device holds is represented (see RegisteredDevice).
+         * @description **Who made a rider and who decided it** (`SLICE-009`, 5.133.0). It is read from the rider's record and **returned only to a
+         *     caller whose grant of `staff.identity.approve` reaches the rider's hub** (`RiderDetail.application`). The label a screen
+         *     draws is *decided by*, whatever the outcome. **No address, number or credential of an officer is represented**: a name and
+         *     an identifier.
+         */
+        RiderApplication: {
+            /**
+             * @description Where the application stands, **so that a rejection never reads as an approval**: `PENDING` while the rider is
+             *     `PENDING_APPROVAL`, `REJECTED` when it was refused, `APPROVED` for every other status (the rider's own standing
+             *     after that is `RiderSummary.status`'s).
+             * @enum {string}
+             */
+            outcome: "PENDING" | "APPROVED" | "REJECTED";
+            /**
+             * Format: uuid
+             * @description The maker (the officer who created the rider).
+             */
+            made_by: string;
+            /** @description The maker's name; null for a rider the seed made. */
+            made_by_name?: string | null;
+            /** Format: date-time */
+            made_at: string;
+            /**
+             * Format: uuid
+             * @description Who decided it; null while pending.
+             */
+            decided_by?: string | null;
+            /** @description The decider's name; null while pending. */
+            decided_by_name?: string | null;
+            /** Format: date-time */
+            decided_at?: string | null;
+            /** @description The reason code of a rejection (the rider-profile-rejection domain); null otherwise. */
+            rejection_reason_code?: string | null;
+        };
+        /**
+         * @description **No `status` property, and that is the guard.** A settable status would let a caller create a rider directly in `ACTIVE` and
+         *     bypass 30.8's independent approval, the whole control this operation exists to implement. Creation always lands in
+         *     `PENDING_APPROVAL`.
+         *
+         *     **No `pin`, no device and no `created_by` or `approved_by`.** The rider establishes the PIN privately at enrolment (the
+         *     registering officer never sees or chooses it); a device is bound by `registerRiderDevice`; the maker is the authenticated
+         *     caller, read from the session, because a settable creator would defeat the same-actor exclusion.
+         */
+        RiderIdentityCreate: {
+            full_name: string;
+            /**
+             * @description An international number. It is compared in its canonical E.164 form, which also decides uniqueness (a rider that is
+             *     not `REJECTED` and an ad-hoc sender never share one) and is stored as such. A number that is malformed, held by a rider
+             *     that is not `REJECTED` or by an ad-hoc sender, or in the range the fixtures use is `VALIDATION_FAILED` (`400`).
+             */
+            phone: string;
+            /** Format: uuid */
+            primary_hub_id: string;
+        };
+        /**
+         * @description `approved: false` rejects, and `reason_code` becomes mandatory - `REASON_REQUIRED`. **There is no status, field or approver
+         *     property**: an approver who could alter what they approve would not be a checker.
+         */
+        RiderIdentityApproval: {
+            approved: boolean;
+            /**
+             * @description Mandatory on rejection (`approved: false`). A code of the reason catalogue (`ReasonDefinition`), validated against the
+             *     catalogue's rider-profile-rejection domain for this operation: empty is `REASON_REQUIRED`, and a code that is unknown,
+             *     retired, in another domain or not permitted for this operation is `REASON_NOT_ACTIVE`.
+             */
+            reason_code?: string;
+            /**
+             * @description Free text that explains the act, kept on its audit event. **One line of at most 1000 characters** (counted in UTF-16
+             *     code units, as the audit counts them) with no control character, no email address and no international telephone
+             *     number: the audit screening of free text, applied before the act so that a note it would refuse is `VALIDATION_FAILED`
+             *     (`400`, naming `/note`) and never an error after the act has begun. A note that is blank is kept as none.
+             */
+            note?: string;
+        };
+        /**
+         * @description **The four grounds of a suspension, and the set is closed** (30.9: "four starting categories, the same structure as a
+         *     vendor's" - starting, and still four; `SLICE-009`, 5.134.0). One enum for staff and riders. **A drafted vocabulary until
+         *     the Product Owner approves it** (D-09-04).
+         * @enum {string}
+         */
+        RiderSuspensionGrounds: "SAFETY_VIOLATION" | "POLICY_OR_CONDUCT_VIOLATION" | "REPEATED_PERFORMANCE_OR_ATTENDANCE_FAILURE" | "SECURITY_BREACH";
+        /**
+         * @description What a rider's standing adds to its record (`SLICE-009`, Milestone B, 5.134.0; `runs`, 5.136.0). **Returned to every reader of the record**, except `runs`, which is named only to a reader of the runs concerned:
+         *     the roster (`RiderSummary`) carries neither fact.
+         */
+        RiderStanding: {
+            /**
+             * @description **Whether the rider is responsible for a pickup run that is `IN_PROGRESS`** (D-09-06; corrected by the review of 6 December 2026, finding 4, 5.138.0): the rider holds the **custody of the run**, which is accountability for it and **no statement that a parcel has been collected**: a run just started, with no stop worked, is the rider's to answer for as one with parcels collected is. Whether goods were collected is a fact of the run's stops and their collection records, read where those are, never from this field; and the count a receiver declares when a custody handover is accepted is the receiver's own declaration, which is no collection record and changes none. The field's name is kept (the contract is stable). Custody is the assigned rider's until a run custody handover of the run is completed and the receiver's after it, so a rider who has handed the run on no longer holds it. **A derived fact, read
+             *     as one boolean and never an act**: it refuses nothing, it is no part of the record's ETag (a run that starts changes no
+             *     row of the rider), and custody moves only by the existing run custody handover, which Ops opens.
+             */
+            holds_run_in_progress: boolean;
+            /**
+             * @description The grounds of the suspension in force: set exactly while `status` is `SUSPENDED`, null otherwise (the audit event of a lifted suspension keeps them).
+             * @enum {string|null}
+             */
+            suspension_grounds: "SAFETY_VIOLATION" | "POLICY_OR_CONDUCT_VIOLATION" | "REPEATED_PERFORMANCE_OR_ATTENDANCE_FAILURE" | "SECURITY_BREACH" | null;
+            /**
+             * @description **The runs the rider's standing leaves Ops to resolve, named only to a reader who holds `pickup.read` at each run's hub** (5.136.0): the application decides who is told, from the reader's own grant of the read of runs and its hubs (a reader who does not hold it, or whose hubs do not include
+             *     the run's, is told nothing of the run, not even that one exists), and the property is **absent** when there is none to name or the reader may be told none. At most ten, oldest service date first; a rider with more has the rest in the list of runs (`listPickupManifests`).
+             *     **A derived fact, read and never an act**: it refuses nothing, moves no run, stop or custody, is no part of the record's `ETag`, and gives no rider authority over a run. A run that is `DISPATCHED` is named only while its assigned rider is not active
+             *     (made inactive, made temporarily unavailable, suspended or offboarded): the rider cannot start it, and a dispatched run is not given to another rider (state-machines.md section 4: the way out is `cancelPickupManifest`, then planning its requests again; the reassignment before the start is `SLICE-011`'s).
+             *     A run that is `IN_PROGRESS` is named while the rider holds its custody, whatever the rider's status; custody moves only by the run custody handover.
+             */
+            runs?: components["schemas"]["RiderStandingRun"][];
+        };
+        /** @description `SLICE-009`, 5.136.0. A reference to a run that the standing of a rider leaves Ops to resolve, and nothing of its stops, parcels or vendors. */
+        RiderStandingRun: {
+            /**
+             * Format: uuid
+             * @description The run (`PickupManifest`): `getPickupManifest` opens it, and the custody handover of a run in progress and the cancellation of a dispatched one are made on it.
+             */
+            id: string;
+            /**
+             * @description `DISPATCHED`: sent to the rider and not started, and the rider can no longer start it. `IN_PROGRESS`: the rider is responsible for it (it holds the custody of the run; no parcel need have been collected).
+             * @enum {string}
+             */
+            state: "DISPATCHED" | "IN_PROGRESS";
+            /**
+             * Format: date
+             * @description The day the run is to be worked (`PickupManifest.service_date`).
+             */
+            service_date: string;
+            /** @description True when the run is assigned to this rider; false when the rider holds it because a run custody handover to them was completed (a run `DISPATCHED` is always assigned to its rider). */
+            assigned_to_rider: boolean;
+        };
+        /**
+         * @description `setRiderAvailability` takes a status among the three availability statuses and an optional note, and **nothing else**: no
+         *     reason code, no session, no device and no grounds.
+         */
+        RiderAvailabilityChange: {
+            /**
+             * @description The availability the rider moves to. A value outside the three is `VALIDATION_FAILED`.
+             * @enum {string}
+             */
+            status: "ACTIVE" | "INACTIVE" | "TEMPORARILY_UNAVAILABLE";
+            /**
+             * @description Optional free text kept on the audit event: **one line of at most 1000 characters** with no control character, no email
+             *     address and no international telephone number (the audit screening of free text, applied before the act). A blank note
+             *     is kept as none.
+             */
+            note?: string;
+        };
+        /**
+         * @description **Four grounds and a reason, and the enum is closed.** The category is what an auditor filters on; the reason is what a
+         *     reviewer reads. Both are required.
+         */
+        RiderSuspension: {
+            grounds: components["schemas"]["RiderSuspensionGrounds"];
+            /**
+             * @description Mandatory free text kept on the audit event: a blank reason is `REASON_REQUIRED` (`422`). **One line of at most 1000
+             *     characters** with no control character, no email address and no international telephone number, so that a reason the audit
+             *     screening would refuse is `VALIDATION_FAILED` (`400`, naming `/reason`) before the act begins.
+             */
+            reason: string;
+        };
+        /** @description **A reason and nothing else.** A reactivation restores no session and selects nothing. */
+        RiderReactivation: {
+            /** @description Mandatory free text kept on the audit event (see `RiderSuspension.reason`): blank is `REASON_REQUIRED`. */
+            reason: string;
+        };
+        /** @description **A reason and nothing else.** An offboarding is not maker-checker and names no second approver. */
+        RiderOffboarding: {
+            /** @description Mandatory free text kept on the audit event (see `RiderSuspension.reason`): blank is `REASON_REQUIRED`. */
+            reason: string;
+        };
+        /**
+         * @description The record `getRider` returns, with the `ETag` that `reregisterRiderDevice`, `approveRiderIdentity` and the four standing
+         *     acts (`setRiderAvailability`, `suspendRider`, `reactivateRider`, `offboardRider`) take as `If-Match`.
+         *     Neither secret a device holds is represented (see RegisteredDevice). **`application` is present only for a reader whose
+         *     grant of `staff.identity.approve` reaches the rider's hub** (`SLICE-009`, 5.133.0) and is absent for every other reader.
+         *     **`standing` is present for every reader** (5.134.0): the grounds of a suspension in force and whether the rider holds a run
+         *     in progress.
          */
         RiderDetail: {
             rider: components["schemas"]["RiderSummary"];
             /** @description Every device the rider has held, `ACTIVE`, `REPLACED` and `REVOKED`, newest first. */
             devices: components["schemas"]["RegisteredDevice"][];
+            application?: components["schemas"]["RiderApplication"];
+            standing: components["schemas"]["RiderStanding"];
         };
         /**
          * @description Entity at domain-model.md 6.8 (`VendorAccount` and `VendorCredential`). **Authentication
@@ -14861,6 +15393,30 @@ export interface components {
             note?: string;
         };
         /**
+         * @description `suspendStaffIdentity` (`SLICE-009`, Milestone C, 5.135.0). **Four grounds and a reason, and the enum is closed** (the same four as a rider's,
+         *     30.9): the category is what an auditor filters on, the reason is what a reviewer reads. Both are required. **There is no status, session,
+         *     browser or credential property**: the act decides what it ends.
+         */
+        StaffIdentitySuspension: {
+            grounds: components["schemas"]["RiderSuspensionGrounds"];
+            /**
+             * @description Mandatory free text kept on the audit event: a blank reason is `REASON_REQUIRED` (`422`). **One line of at most 1000
+             *     characters** with no control character, no email address and no international telephone number, so that a reason the audit
+             *     screening would refuse is `VALIDATION_FAILED` (`400`, naming `/reason`) before the act begins.
+             */
+            reason: string;
+        };
+        /** @description `reactivateStaffIdentity` (5.135.0). **A reason and nothing else.** A reactivation restores no session and no trusted browser and selects nothing. */
+        StaffIdentityReactivation: {
+            /** @description Mandatory free text kept on the audit event (see `StaffIdentitySuspension.reason`): blank is `REASON_REQUIRED`. */
+            reason: string;
+        };
+        /** @description `offboardStaffIdentity` (5.135.0). **A reason and nothing else.** An offboarding is not maker-checker and names no second approver, no successor and no recovery. */
+        StaffIdentityOffboarding: {
+            /** @description Mandatory free text kept on the audit event (see `StaffIdentitySuspension.reason`): blank is `REASON_REQUIRED`. */
+            reason: string;
+        };
+        /**
          * @description **No `from_role_bundle_id`.** The bundle in force is read from the record, never submitted.
          *     A client-supplied origin is the field that makes a stale proposal apply silently against a
          *     bundle that has since changed - the same reasoning that keeps an origin off
@@ -14871,24 +15427,35 @@ export interface components {
         BundleChangeProposal: {
             /** Format: uuid */
             to_role_bundle_id: string;
+            /** @description A code of the `BUNDLE_CHANGE` reason domain (`ROLE_CHANGE`, `ASSIGNMENT_CORRECTION`, `ACCESS_REDUCTION`: drafts for the Product Owner, D-09-04). A blank one is `REASON_REQUIRED`; an unknown or retired one, or one of another domain, is `REASON_NOT_ACTIVE`. */
             reason_code: string;
+            /** @description Optional free text, kept on the audit event of the proposal and nowhere else (never on the record, never in the history). */
             note?: string;
         };
         /**
          * @description Ratifies or refuses the proposal as made. **No bundle field**, for the reason
          *     `StaffIdentityApproval` carries none: an approver who can alter what they approve is not a
-         *     checker.
+         *     checker. **The proposal is named, and the version of the record is the `If-Match`**: the
+         *     checker decides what they read, or reads again.
          *
-         *     Confirmed 26 August 2026 - MSC-DEC-248, signed under MSC-DEC-253.
+         *     Confirmed 26 August 2026 - MSC-DEC-248, signed under MSC-DEC-253; the binding to the proposal is D-09-09 (e), 5 December 2026.
          */
         BundleChangeApproval: {
+            /**
+             * Format: uuid
+             * @description The proposal the checker reviewed (5.137.0, D-09-09 (e)): the `id` of the person's change in `PROPOSED`, as `listStaffBundleChanges` returned it. A proposal that is no longer the person's open one is `STATE_CONFLICT`. It names the proposal and carries no bundle.
+             */
+            bundle_change_id: string;
             approved: boolean;
+            /** @description Optional free text, kept on the audit event of the decision and nowhere else. */
             note?: string;
         };
         /**
          * @description The permission-review record 30.3 requires - "permission-review history" - carrying both
          *     actors so the same-actor exclusion is auditable after the fact rather than only enforced at
-         *     the call. It feeds `StaffIdentity.permission_review_history`.
+         *     the call. It feeds `StaffIdentity.permission_review_history`. **Names, not only identifiers** (5.137.0): both bundles and both
+         *     actors are returned by name, so that a reviewer reads the change without a second read of a bundle that may no longer be assignable or of an officer outside their hubs.
+         *     **No free text**: the notes live on the audit events.
          */
         BundleChange: {
             /** Format: uuid */
@@ -14897,19 +15464,31 @@ export interface components {
             staff_identity_id: string;
             /** Format: uuid */
             from_role_bundle_id: string;
+            from_role_bundle_name: string;
             /** Format: uuid */
             to_role_bundle_id: string;
+            to_role_bundle_name: string;
             /** @enum {string} */
             state: "PROPOSED" | "APPROVED" | "REJECTED";
             /** Format: uuid */
             proposed_by: string;
-            /** Format: uuid */
-            approved_by?: string | null;
-            reason_code?: string;
+            proposed_by_name: string;
+            /**
+             * Format: uuid
+             * @description The decider, for an approval and for a refusal alike (as `StaffIdentity.approved_by` names the checker of a rejected profile). Null while the change is proposed. **It may be the proposer** when the deciding grant is at tier P.
+             */
+            approved_by: string | null;
+            approved_by_name: string | null;
+            reason_code: string;
+            reason_label: string;
             /** Format: date-time */
-            proposed_at?: string;
+            proposed_at: string;
             /** Format: date-time */
-            decided_at?: string | null;
+            decided_at: string | null;
+        };
+        /** @description Every proposal of one person, newest first (`listStaffBundleChanges`, 5.137.0). Not paged. */
+        BundleChangeList: {
+            items: components["schemas"]["BundleChange"][];
         };
         /**
          * @description Entity at domain-model.md 6.8; machine at state-machines.md 13.3.
@@ -21833,6 +22412,129 @@ export interface operations {
             429: components["responses"]["RateLimited"];
         };
     };
+    suspendStaffIdentity: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description ETag from the last read. A mismatch returns 409 `STATE_CONFLICT`. Version-based rather
+                 *     than state-based, so a concurrent change that does not alter state is still caught.
+                 */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StaffIdentitySuspension"];
+            };
+        };
+        responses: {
+            /** @description Suspended; the record as it now stands */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffIdentity"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["RuleViolation"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    reactivateStaffIdentity: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description ETag from the last read. A mismatch returns 409 `STATE_CONFLICT`. Version-based rather
+                 *     than state-based, so a concurrent change that does not alter state is still caught.
+                 */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StaffIdentityReactivation"];
+            };
+        };
+        responses: {
+            /** @description Reactivated; the record as it now stands */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffIdentity"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["RuleViolation"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    offboardStaffIdentity: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description ETag from the last read. A mismatch returns 409 `STATE_CONFLICT`. Version-based rather
+                 *     than state-based, so a concurrent change that does not alter state is still caught.
+                 */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StaffIdentityOffboarding"];
+            };
+        };
+        responses: {
+            /** @description Offboarded; the record as it now stands */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffIdentity"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["RuleViolation"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
     proposeBundleChange: {
         parameters: {
             query?: never;
@@ -21876,7 +22578,13 @@ export interface operations {
     approveBundleChange: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /**
+                 * @description ETag from the last read. A mismatch returns 409 `STATE_CONFLICT`. Version-based rather
+                 *     than state-based, so a concurrent change that does not alter state is still caught.
+                 */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
             path: {
                 /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
                 id: components["parameters"]["Id"];
@@ -21889,7 +22597,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Bundle changed */
+            /** @description Decided; the change as it now stands */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -21898,11 +22606,39 @@ export interface operations {
                     "application/json": components["schemas"]["BundleChange"];
                 };
             };
+            400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["RuleViolation"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    listStaffBundleChanges: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BundleChangeList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -23234,7 +23970,7 @@ export interface operations {
     listRiders: {
         parameters: {
             query?: {
-                status?: "ACTIVE" | "INACTIVE" | "TEMPORARILY_UNAVAILABLE" | "SUSPENDED" | "OFFBOARDED";
+                status?: "PENDING_APPROVAL" | "ACTIVE" | "INACTIVE" | "TEMPORARILY_UNAVAILABLE" | "SUSPENDED" | "OFFBOARDED" | "REJECTED";
                 hub_id?: string;
                 /** @description Matches name or phone. */
                 q?: string;
@@ -23265,6 +24001,68 @@ export interface operations {
             429: components["responses"]["RateLimited"];
         };
     };
+    createRiderIdentity: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Client-generated. **Required for every operation whose contract declares this parameter**;
+                 *     **all rider mutation commands declare it** unless an operation states otherwise. Same key
+                 *     and same payload replays the original result; same key with a different payload returns
+                 *     409 `IDEMPOTENCY_KEY_CONFLICT`.
+                 *
+                 *     **Rider commands carry it for connection resilience, not because the command is
+                 *     offline-capable** (see rule 4). Ops commands carry it where a repeated submission would
+                 *     otherwise repeat a side effect - `reassignPickupRequestHub`, `cancelPickupRequest`,
+                 *     `escalatePickupRequest`, `extendPickupAttempts`, `submitBlindCount`, `closeHubIntake`
+                 *     and `setManifestStopOrder` are the current examples (the last two added for their new
+                 *     audit events under CRIT-05/CRIT-09, not a repeatable business effect) - and it is why
+                 *     this description no longer says *rider* alone: **a parameter description narrower than
+                 *     the parameter's declared use is a contract disagreeing with itself.**
+                 *
+                 *     **Not every Ops mutation carries it, and the omission is deliberate where a guarded
+                 *     state transition creates no second record and repeats no charge** -
+                 *     `confirmPickupRequest` is the current example: `If-Match` alone already makes a stale
+                 *     retry fail cleanly, and confirmation reserves no credit and moves no money (§5.2.1).
+                 *
+                 *     **The key is scoped to the calling principal and the operation**, so a
+                 *     key chosen by one caller can never match another's. Clients need no coordination and
+                 *     may reuse any value they like across operations.
+                 *
+                 *     **R0 scoped it globally, and the consequence was not a collision.** Two vendors
+                 *     choosing `retry-1` on the same operation is expected behaviour for two independent
+                 *     clients; the second did not get an error, it got a **replay of the first vendor's
+                 *     stored result** - one caller receiving another's response body, through the mechanism
+                 *     that exists to make retries safe.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RiderIdentityCreate"];
+            };
+        };
+        responses: {
+            /** @description Rider created in PENDING_APPROVAL */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiderDetail"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
     getRider: {
         parameters: {
             query?: never;
@@ -23289,6 +24087,205 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    approveRiderIdentity: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description ETag from the last read. A mismatch returns 409 `STATE_CONFLICT`. Version-based rather
+                 *     than state-based, so a concurrent change that does not alter state is still caught.
+                 */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                riderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RiderIdentityApproval"];
+            };
+        };
+        responses: {
+            /** @description Approved to ACTIVE, or REJECTED */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiderDetail"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["RuleViolation"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    setRiderAvailability: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description ETag from the last read. A mismatch returns 409 `STATE_CONFLICT`. Version-based rather
+                 *     than state-based, so a concurrent change that does not alter state is still caught.
+                 */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                riderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RiderAvailabilityChange"];
+            };
+        };
+        responses: {
+            /** @description The availability changed; the record as it now stands */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiderDetail"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    suspendRider: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description ETag from the last read. A mismatch returns 409 `STATE_CONFLICT`. Version-based rather
+                 *     than state-based, so a concurrent change that does not alter state is still caught.
+                 */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                riderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RiderSuspension"];
+            };
+        };
+        responses: {
+            /** @description Suspended; the record as it now stands */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiderDetail"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["RuleViolation"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    reactivateRider: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description ETag from the last read. A mismatch returns 409 `STATE_CONFLICT`. Version-based rather
+                 *     than state-based, so a concurrent change that does not alter state is still caught.
+                 */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                riderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RiderReactivation"];
+            };
+        };
+        responses: {
+            /** @description Reactivated; the record as it now stands */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiderDetail"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["RuleViolation"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    offboardRider: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description ETag from the last read. A mismatch returns 409 `STATE_CONFLICT`. Version-based rather
+                 *     than state-based, so a concurrent change that does not alter state is still caught.
+                 */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                riderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RiderOffboarding"];
+            };
+        };
+        responses: {
+            /** @description Offboarded; the record as it now stands */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiderDetail"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["RuleViolation"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -26721,7 +27718,7 @@ export interface operations {
                 /** @description Narrow to the reasons valid at one recipient-contact checkpoint - the codes whose validCheckpoints contains this value. **This is the filter that makes REASON_NOT_VALID_FOR_CHECKPOINT avoidable at the screen** rather than discoverable only by submitting and being refused. */
                 checkpoint?: "PRE_DISPATCH" | "NEXT_STOP" | "DOORSTEP";
                 /** @description Narrow to the ACTIVE reasons an identity operation accepts - the codes whose permittedOperations names this operationId. **This is the filter the reason picker of every Ops screen that acts on another principal uses**, so it offers only reasons the operation will not refuse as REASON_NOT_ACTIVE. */
-                operation?: "revokeSession" | "approveStaffIdentity" | "resetStaffMfa" | "reissueStaffCredentialSetup" | "reissueVendorCredentialSetup" | "recoverStaffCredential" | "recoverVendorCredential" | "reregisterRiderDevice" | "revokeRiderDevice";
+                operation?: "revokeSession" | "approveStaffIdentity" | "approveRiderIdentity" | "resetStaffMfa" | "reissueStaffCredentialSetup" | "reissueVendorCredentialSetup" | "recoverStaffCredential" | "recoverVendorCredential" | "reregisterRiderDevice" | "revokeRiderDevice" | "proposeBundleChange";
                 /** @description Valid only with `operation`. Keeps the reasons whose entry for that operation names this branch or names none. APPROVAL_REJECTED is the `approved: false` branch of approveStaffIdentity; FACTOR_ACTIVE and ENROLMENT_UNFINISHED are the branches of resetStaffMfa, chosen from `StaffIdentity.mfa_reset_state`. */
                 branch?: "APPROVAL_REJECTED" | "FACTOR_ACTIVE" | "ENROLMENT_UNFINISHED";
             };

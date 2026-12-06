@@ -7,6 +7,7 @@ import { AUDIT_WRITER, type AuditWriter } from '../ports/audit-writer.port.js';
 import { HASH_ADMISSION, type HashAdmission } from '../ports/hash-admission.port.js';
 import { HASHER, type Hasher } from '../ports/hasher.port.js';
 import { IDENTITY_DIRECTORY, type IdentityDirectory } from '../ports/identity-directory.port.js';
+import { METRICS, type Metrics } from '../ports/metrics.port.js';
 import { TOKEN_SERVICE, type TokenService } from '../ports/token-service.port.js';
 import { UNIT_OF_WORK, type UnitOfWork } from '../ports/unit-of-work.port.js';
 import { SESSION_ISSUER } from '../sessions/session-providers.js';
@@ -24,7 +25,8 @@ const optional = (token: symbol) => ({ token, optional: true });
  * The service, built from the ports the composition root bound and the stores and the issuer built from them, and `undefined` where
  * any one is missing: an application composed without a database, or without local key material (the pepper that hashes a password),
  * has no hasher, no challenge store or no session issuer, so it has no service, and the sign-in fails closed (`503`). Nothing here
- * falls back to a stand-in that signs somebody in.
+ * falls back to a stand-in that signs somebody in. The metrics registry is optional (S9.33): an application composed with none counts
+ * nothing and signs in as it always did.
  */
 export const staffSignInProviders: readonly FactoryProvider[] = [
   {
@@ -39,6 +41,7 @@ export const staffSignInProviders: readonly FactoryProvider[] = [
       audit: AuditWriter | undefined,
       trustedBrowsers: TrustedBrowserStore | undefined,
       tokens: TokenService | undefined,
+      metrics: Metrics | undefined,
     ): StaffSignInService | undefined =>
       unitOfWork === undefined ||
       directory === undefined ||
@@ -61,6 +64,7 @@ export const staffSignInProviders: readonly FactoryProvider[] = [
             settings: new SettingsReader(),
             trustedBrowsers,
             tokens,
+            ...(metrics === undefined ? {} : { metrics }),
           }),
     inject: [
       optional(UNIT_OF_WORK),
@@ -72,6 +76,7 @@ export const staffSignInProviders: readonly FactoryProvider[] = [
       optional(AUDIT_WRITER),
       optional(TRUSTED_BROWSER_STORE),
       optional(TOKEN_SERVICE),
+      optional(METRICS),
     ],
   },
 ];

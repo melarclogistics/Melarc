@@ -23,7 +23,8 @@ const MIGRATIONS = resolve(import.meta.dirname, '../../../migrations');
 
 /**
  * The seed plan of a database as it was seeded on 27 October 2026: the SLICE-000 grants, no `pickup.handshake.resolve`, the twelve
- * identity reasons only (the workflow reasons came with SLICE-001) and the fixed policy at revision 1.
+ * identity reasons only (the workflow reasons came with SLICE-001, and the two of a rider's rejection and the three of a bundle change's proposal, whose domains a schema of that day does not
+ * allow, with SLICE-009) and the fixed policy at revision 1.
  */
 export function earlierSeedPlan(): SeedPlan {
   const plan = referenceSeedPlan();
@@ -32,7 +33,12 @@ export function earlierSeedPlan(): SeedPlan {
     payload: {
       ...plan.payload,
       permission: (plan.payload.permission ?? []).filter((row) => row.key !== SLICE_001_PERMISSION),
-      reason_code: IDENTITY_REASONS.map((reason) => reasonCodeRow(reason)),
+      reason_code: IDENTITY_REASONS.filter(
+        (reason) =>
+          !(['RIDER_PROFILE_REJECTION', 'BUNDLE_CHANGE'] as readonly string[]).includes(
+            reason.domain,
+          ),
+      ).map((reason) => reasonCodeRow(reason)),
       // The old seed named no revision: a fixed policy started at 1, whatever the build declared (migration 0046 changed that).
       fixed_permission_policy: (plan.payload.fixed_permission_policy ?? []).map((row) => ({
         principal_type: row.principal_type,

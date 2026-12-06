@@ -46,6 +46,7 @@ import { RiderDetailPage } from '../pages/riders/RiderDetailPage';
 import { RiderDevicePage } from '../pages/riders/RiderDevicePage';
 import { RiderDeviceRegisterPage } from '../pages/riders/RiderDeviceRegisterPage';
 import { RiderListPage } from '../pages/riders/RiderListPage';
+import { RiderNewPage } from '../pages/riders/RiderNewPage';
 import { VendorApplicationPage } from '../pages/vendors/VendorApplicationPage';
 import { VendorHeldItemsPage } from '../pages/vendors/VendorHeldItemsPage';
 import { VendorApprovalsPage } from '../pages/vendors/VendorApprovalsPage';
@@ -567,6 +568,20 @@ export const SIGNED_IN_ROUTES: readonly SignedInRoute[] = [
       icon: 'riders',
       order: 1,
       description: 'Find a rider, register a device, or report a lost handset.',
+    },
+  },
+  // Rider onboarding (SLICE-009, Milestone A): *New rider*, offered by the New menu and the roster's header to a holder of the key that adds one. The key gates a staff profile's
+  // creation too, so a refusal says what this page does. No entry of the sidebar is added: the Riders entry is current on it.
+  {
+    path: '/admin/riders/new',
+    element: <RiderNewPage />,
+    access: { permission: 'staff.identity.create', capability: 'add a rider' },
+    menu: {
+      place: 'create',
+      label: 'New rider',
+      icon: 'add-rider',
+      order: 4,
+      description: 'Add a rider. Another officer approves them before a handset is bound.',
     },
   },
   {

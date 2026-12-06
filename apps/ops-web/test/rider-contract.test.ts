@@ -4,10 +4,13 @@ import { resolve } from 'node:path';
 import { parse } from 'yaml';
 import { describe, expect, it } from 'vitest';
 
+import { RIDER_REQUESTS, RIDER_STANDING_REQUESTS } from '../src/platform/rider/rider-commands';
 import {
   ENROLMENT_URI,
   ENROLMENT_URI_LENGTH,
+  RIDER_AVAILABILITY_STATUSES,
   RIDER_FIELDS,
+  RIDER_SUSPENSION_GROUNDS,
 } from '../src/platform/rider/rider-shape';
 
 /**
@@ -34,9 +37,37 @@ interface Schema {
   readonly maxLength?: number;
 }
 
+interface Operation {
+  readonly operationId?: string;
+  readonly parameters?: readonly { readonly $ref?: string }[];
+}
+
 const document = parse(readFileSync(CONTRACT, 'utf8')) as {
-  components: { schemas: Record<string, Schema>; parameters: Record<string, Schema> };
+  components: {
+    schemas: Record<string, Schema & { readonly additionalProperties?: boolean }>;
+    parameters: Record<string, Schema & { readonly name?: string; readonly in?: string }>;
+  };
+  paths: Record<string, Record<string, Operation>>;
 };
+
+/** The operation of the contract with this `operationId`. */
+function operationNamed(id: string): Operation {
+  for (const item of Object.values(document.paths)) {
+    for (const operation of Object.values(item)) {
+      if (typeof operation === 'object' && operation.operationId === id) return operation;
+    }
+  }
+  throw new Error(`The contract has no operation ${id}`);
+}
+
+/** The headers an operation declares, by the name the wire gives each. */
+function headersOf(id: string): string[] {
+  return (operationNamed(id).parameters ?? []).flatMap((parameter) => {
+    const name = parameter.$ref?.split('/').at(-1) ?? '';
+    const target = document.components.parameters[name];
+    return target?.in === 'header' && target.name !== undefined ? [target.name] : [];
+  });
+}
 
 /** The schema with its `$ref` and `allOf` resolved into one list of properties and one list of required names. */
 function flattened(schema: Schema): { properties: Record<string, Schema>; required: string[] } {
@@ -142,10 +173,110 @@ describe('the shapes the guards assume', () => {
     expect(uri?.maxLength).toBe(ENROLMENT_URI_LENGTH);
   });
 
+  // Break caught (SLICE-009): the application's guard taking an officer's identifier or a moment in a form the contract does not promise.
+  it('has uuids for the officers of an application and instants for its moments', () => {
+    const application = schemaNamed('RiderApplication').properties;
+    for (const field of ['made_by', 'decided_by']) {
+      expect(application[field]?.format, field).toBe('uuid');
+    }
+    for (const field of ['made_at', 'decided_at']) {
+      expect(application[field]?.format, field).toBe('date-time');
+    }
+  });
+
   it('has the page size the list guard assumes as its largest', () => {
     const pageSize = document.components.parameters.PageSize as unknown as {
       schema: { maximum: number };
     };
     expect(pageSize.schema.maximum).toBe(100);
   });
+
+  // Break caught (SLICE-009, Milestone B): the standing refused or drawn on a fact the contract does not give: grounds that are not one of the four, a run that is not a boolean, or a standing the contract
+  // makes optional that the guard requires (or the other way round).
+  it('has the run held as a boolean and the grounds as one of the four or nothing, both required', () => {
+    const standing = schemaNamed('RiderStanding');
+    expect(standing.properties.holds_run_in_progress?.type).toBe('boolean');
+    expect(standing.properties.suspension_grounds?.type).toEqual(['string', 'null']);
+    expect(standing.required.toSorted()).toEqual(['holds_run_in_progress', 'suspension_grounds']);
+    expect(schemaNamed('RiderDetail').required).toContain('standing');
+  });
+
+  // Break caught: the four grounds, or the three availability statuses, that a field offers differing from the contract's, so that a request the screen can make is one the schema refuses.
+  it('offers exactly the four grounds and the three availability statuses the contract has, in its order', () => {
+    expect([...RIDER_SUSPENSION_GROUNDS]).toEqual(
+      document.components.schemas.RiderSuspensionGrounds?.enum,
+    );
+    expect([...RIDER_AVAILABILITY_STATUSES]).toEqual(
+      schemaNamed('RiderAvailabilityChange').properties.status?.enum,
+    );
+  });
 });
+
+/**
+ * The four acts of a rider's standing (SLICE-009, Milestone B, S9.18): `rider-commands.ts` names what each sends (`RIDER_STANDING_REQUESTS`), and this holds it to the contract, so that a request never
+ * carries a field the schema refuses or a header the operation does not declare: **the version (`If-Match`) and no `Idempotency-Key`**. The availability names a status, and only among the three the
+ * contract lists; no other act names one, and none can name a PIN, a device, a session or an officer.
+ */
+describe.each(Object.entries(RIDER_STANDING_REQUESTS))(
+  'the request of %s and the contract',
+  (id, request) => {
+    const schema = document.components.schemas[request.schema];
+
+    // Break caught: the form sending a field the schema closes on purpose, which the server refuses, or leaving one out that it requires.
+    it('sends only the fields of its schema, and every field the schema requires', () => {
+      if (schema === undefined) throw new Error(`The contract has no schema ${request.schema}`);
+      expect(schema.additionalProperties).toBe(false);
+      const properties = Object.keys(schema.properties ?? {});
+      for (const field of request.fields) expect(properties, field).toContain(field);
+      for (const field of schema.required ?? []) expect(request.fields, field).toContain(field);
+      // Nothing the schema has is left unsent by a screen that has a field for it.
+      expect([...request.fields].toSorted()).toEqual(properties.toSorted());
+    });
+
+    // Break caught: a command that sends no version, or a key where the operation takes none (a standing act makes no record that a second send could make twice).
+    it('sends exactly the headers the operation declares: the version, and no key', () => {
+      expect([...request.headers].toSorted()).toEqual(headersOf(id).toSorted());
+      expect([...request.headers]).toEqual(['If-Match']);
+    });
+
+    // Break caught: a request that can carry a PIN, a device, a session, an officer or a status where the act does not move one.
+    it('has no field for a PIN, a device, a session or an officer, and names a status only when it sets one', () => {
+      for (const field of request.fields) {
+        expect(field).not.toMatch(/pin|device|session|created_by|approved_by|approver|maker/i);
+        if (id !== 'setRiderAvailability') expect(field).not.toMatch(/status/i);
+      }
+    });
+  },
+);
+
+/**
+ * The two acts of rider onboarding (SLICE-009, S9.9): `rider-commands.ts` names what each sends (`RIDER_REQUESTS`), and this holds it to the contract, so that a request never carries a field
+ * the schema refuses (a PIN, a status, an approver) or a header the operation does not declare.
+ */
+describe.each(Object.entries(RIDER_REQUESTS))(
+  'the request of %s and the contract',
+  (id, request) => {
+    const schema = document.components.schemas[request.schema];
+
+    // Break caught: the form sending a field the schema closes on purpose, which the server refuses, or leaving one out that it requires.
+    it('sends only the fields of its schema, and every field the schema requires', () => {
+      if (schema === undefined) throw new Error(`The contract has no schema ${request.schema}`);
+      expect(schema.additionalProperties).toBe(false);
+      const properties = Object.keys(schema.properties ?? {});
+      for (const field of request.fields) expect(properties, field).toContain(field);
+      for (const field of schema.required ?? []) expect(request.fields, field).toContain(field);
+    });
+
+    // Break caught: a command that sends a version where the operation takes a key, or a key where it takes a version.
+    it('sends exactly the headers the operation declares', () => {
+      expect([...request.headers].toSorted()).toEqual(headersOf(id).toSorted());
+    });
+
+    // Break caught (AC-RIDER-02): a request that can carry a PIN, a device, a status or the maker or approver of the record.
+    it('has no field for a PIN, a device, a status or an officer', () => {
+      for (const field of request.fields) {
+        expect(field).not.toMatch(/pin|device|status|created_by|approved_by|approver|maker/i);
+      }
+    });
+  },
+);

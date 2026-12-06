@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 
+import type { StaleRefusal } from '../platform/auth/identity-administration/identity-administration-metrics.js';
 import type { TransactionHandle } from '../platform/auth/ports/unit-of-work.port.js';
 import { transactionOf } from '../platform/database/transaction-handle.js';
 import { ApiException } from '../platform/http/api-exception.js';
@@ -8,15 +9,17 @@ import { riderEtagMatches, riderEtagOf } from './rider-etag.js';
 import {
   RIDER_COLUMNS,
   RIDER_SOURCE,
+  applicationFactsOf,
   devicesOfRider,
   generationOf,
+  standingFactsOf,
   viewOf,
   type RiderDeviceView,
   type RiderRow,
   type RiderView,
 } from './rider-view.js';
 
-/** What `melarc.rider_locked_facts` (migration 0040) answers for the rider an administrative act on a device has locked. */
+/** What `melarc.rider_locked_facts` (migration 0040, restated by 0162 for the four keys of a rider's standing) answers for the rider an administrative act on a device or on its standing has locked. */
 export interface LockedRiderFacts {
   readonly rider_id: string;
   readonly status: string;
@@ -41,7 +44,7 @@ export interface LockedRider {
 
 /**
  * Locks a rider for an administrative act on its device and reads it again under the lock (S0.53b, S0.53c, S0.58): the facts through
- * `melarc.rider_locked_facts`, which refuses any key but the three device keys, locks only a rider the caller's scope shows
+ * `melarc.rider_locked_facts`, which refuses any key but the three device keys and the four keys of a rider's standing, locks only a rider the caller's scope shows
  * (`FOR NO KEY UPDATE`, the identity lock the sign-in and the enrolment take, so every writer of the rider's PIN or devices is ordered
  * against it) and binds the transaction to it (the arms of the grant, the device and the session are bound to that rider); then the
  * rider and its devices in the caller's own context, and the view and the ETag **built as the read builds them**, so that `If-Match` is
@@ -61,12 +64,31 @@ export async function lockRider(handle: TransactionHandle, id: string): Promise<
   }
   const view = viewOf(row);
   const devices = await devicesOfRider(handle, id);
-  return { row, facts, view, devices, etag: riderEtagOf(view, devices, generationOf(row)) };
+  return {
+    row,
+    facts,
+    view,
+    devices,
+    etag: riderEtagOf(
+      view,
+      devices,
+      generationOf(row),
+      applicationFactsOf(row),
+      standingFactsOf(row),
+    ),
+  };
 }
 
-/** The version the caller acts on is the one it read; anything else, a missing header included, is `STATE_CONFLICT`. */
-export function requireRiderVersion(header: string | undefined, current: string): void {
+/**
+ * The version the caller acts on is the one it read; anything else, a missing header included, is `STATE_CONFLICT`. An act that counts its stale decisions (S9.33) gives the refusal it makes (`staleDecisionOf`), so that
+ * the refusal and its count are one; the others (the acts on a rider's device) are refused as they always were.
+ */
+export function requireRiderVersion(
+  header: string | undefined,
+  current: string,
+  stale: StaleRefusal = (message) => ApiException.of(ErrorCode.StateConflict, message),
+): void {
   if (!riderEtagMatches(header, current)) {
-    throw ApiException.of(ErrorCode.StateConflict, 'The rider has changed since it was read');
+    throw stale('The rider has changed since it was read');
   }
 }

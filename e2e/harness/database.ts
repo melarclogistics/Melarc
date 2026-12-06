@@ -284,6 +284,8 @@ export type Arrangement =
   | readonly ['lapse-rider-lock', phone: string]
   // The pool of a day's confirmed pickups of the demonstration vendor (at most eight; the codes are `fixturePickupCode` of the arrangements).
   | readonly ['add-confirmed-pickups', vendor: string, day: string, count: string]
+  // The one confirmed pickup of the rider onboarding journey (SLICE-009, S9.10), in a place of its own after the manifest journey's four (`ONBOARDING_PICKUP_PLACE`), so that the rider the journey made can be given a run.
+  | readonly ['add-onboarding-pickup', vendor: string, day: string]
   // A run its rider has finished collecting: two stops of the demonstration vendor, the first counted with the photo of every parcel and the second counted with the exception that lets a count through without them.
   | readonly ['add-collected-run', rider: string, vendor: string, day: string, ...counts: Counts]
   // A name by which an address is placed in a zone of the launch hub, by the zone's code (Run K): the seed holds no alias, so the checker's request for another address has nothing to place without one.

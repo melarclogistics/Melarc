@@ -187,7 +187,8 @@ describe('the generated description of the real application', () => {
       // S1.35b: the limits the evidence store holds a photo to, read by the page before it offers one.
       ['/evidence-limits', ['get'], ['getEvidenceLimits']],
       // S0.53a: the rider roster, the first routes of the `dispatch` module.
-      ['/ops/riders', ['get'], ['listRiders']],
+      // SLICE-009 (5.133.0): the creation of a rider beside the roster that lists them.
+      ['/ops/riders', ['get', 'post'], ['listRiders', 'createRiderIdentity']],
       ['/ops/riders/{riderId}', ['get'], ['getRider']],
       // S1.24: the custody of a run's parcels moving to another rider or to the hub (the `fleet` domain).
       ['/pickup-manifests/{id}/custody-handover', ['post'], ['initiateRunCustodyHandover']],
@@ -323,6 +324,21 @@ describe('the generated description of the real application', () => {
       ['/ops/riders/{riderId}/device/register', ['post'], ['registerRiderDevice']],
       ['/ops/riders/{riderId}/device/reregister', ['post'], ['reregisterRiderDevice']],
       ['/ops/riders/{riderId}/device/revoke', ['post'], ['revokeRiderDevice']],
+      // SLICE-009 (5.133.0): the decision on a rider, registered by the onboarding controller after the device controller.
+      ['/ops/riders/{riderId}/approve', ['post'], ['approveRiderIdentity']],
+      // SLICE-009 Milestone B (5.134.0): the four acts of a rider's standing, registered by the standing controller after the onboarding one.
+      ['/ops/riders/{riderId}/availability', ['post'], ['setRiderAvailability']],
+      ['/ops/riders/{riderId}/suspend', ['post'], ['suspendRider']],
+      ['/ops/riders/{riderId}/reactivate', ['post'], ['reactivateRider']],
+      ['/ops/riders/{riderId}/offboard', ['post'], ['offboardRider']],
+      // SLICE-009 Milestone C (5.135.0): the three acts of a staff member's standing, registered by the standing controller after the rider's.
+      ['/staff-identities/{id}/suspend', ['post'], ['suspendStaffIdentity']],
+      ['/staff-identities/{id}/reactivate', ['post'], ['reactivateStaffIdentity']],
+      ['/staff-identities/{id}/offboard', ['post'], ['offboardStaffIdentity']],
+      // SLICE-009 Milestone D (5.137.0): a staff member's bundle change, registered by the bundle change controller after the standing one.
+      ['/staff-identities/{id}/bundle', ['post'], ['proposeBundleChange']],
+      ['/staff-identities/{id}/bundle/approve', ['post'], ['approveBundleChange']],
+      ['/staff-identities/{id}/bundle-changes', ['get'], ['listStaffBundleChanges']],
       // S0.47: the vendor domain's reads and re-issue.
       ['/ops/vendors', ['get'], ['listVendorAccounts']],
       ['/ops/vendors/{id}', ['get'], ['getVendorAccount']],

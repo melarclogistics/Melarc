@@ -594,10 +594,10 @@ describe('completeRiderDeviceEnrolment: a grant that cannot be used is refused b
     'refuses a grant issued to a rider who has since become %s, calling nobody',
     async (status) => {
       const started = await startFirstBinding();
-      await routes.admin.query(`update rider_identity set status = $2 where id = $1`, [
-        started.rider.id,
-        status,
-      ]);
+      await routes.admin.query(
+        `update rider_identity set status = $2, suspension_grounds = case when $2 = 'SUSPENDED' then 'SAFETY_VIOLATION' end where id = $1`,
+        [started.rider.id, status],
+      );
 
       const response = await enrol(started);
 
@@ -1119,9 +1119,10 @@ describe('completeRiderDeviceEnrolment: one winner (AC-SLICE-000-73, -76)', () =
     const slow = enrol(started);
     await held.arrived;
 
-    await routes.admin.query(`update rider_identity set status = 'SUSPENDED' where id = $1`, [
-      started.rider.id,
-    ]);
+    await routes.admin.query(
+      `update rider_identity set status = 'SUSPENDED', suspension_grounds = 'SAFETY_VIOLATION' where id = $1`,
+      [started.rider.id],
+    );
     held.release();
     const late = await slow;
 

@@ -60,7 +60,16 @@ const CAPABILITY = {
   'staff.device.register': 'register a rider’s device',
   'staff.device.reregister': 'register a replacement handset',
   'staff.device.revoke': 'revoke a rider’s device',
+  // A person's standing (SLICE-009, Milestones B and C): the acts, each behind its own key. A rider's availability has a key of its own, and **the three others gate a rider's acts and a staff member's alike**
+  // (`staff.suspension.create`, `staff.suspension.lift`, `staff.identity.offboard`), so their words are true of both. Drafts (D-09-17).
+  'staff.rider_availability.set': 'set a rider’s availability',
+  'staff.suspension.create': 'suspend a rider or a staff member',
+  'staff.suspension.lift': 'lift the suspension of a rider or a staff member',
+  'staff.identity.offboard': 'offboard a rider or a staff member',
   'permission.assignable_bundle.read': 'see the roles a profile can be given',
+  // A change of a staff member's role (SLICE-009, Milestone D): the proposal and its decision, each behind its own key. Drafts (D-09-17).
+  'permission.bundle.assign': 'propose a change of a staff member’s role',
+  'permission.bundle.approve': 'decide a change of a staff member’s role',
   'vendor.read': 'see vendor accounts',
   'vendor.organization.create': 'add a vendor',
   'vendor.pickup_location.manage': 'choose another of a vendor’s saved locations',
@@ -88,6 +97,9 @@ const READ_WITH_THE_SAME_KEY = [
   'see vendor applications',
   'decide a vendor’s application',
   'manage a vendor’s saved locations',
+  // Rider onboarding (SLICE-009): `staff.identity.create` and `staff.identity.approve` gate the rider's creation and decision as well as a staff profile's. Drafts (D-09-17).
+  'add a rider',
+  'approve or reject a rider',
 ] as const;
 
 /** Words of the table: what holding a key lets a person do, or what a page reads with it. The one type a refusal component or `cannotText` takes for them. */

@@ -78,6 +78,23 @@ const VENDOR_STANDING_ADMIN_KEYS = [
 /** The two keys of a vendor's account allowance (SLICE-008, Milestone C; `VENDOR_ALLOWANCE_GRANTS` of the seed): the Platform Admin's alone. */
 const VENDOR_ALLOWANCE_KEYS = ['vendor.allowance.disable', 'vendor.allowance.enable'] as const;
 
+/**
+ * The keys of a rider's standing (SLICE-009, Milestone B; `RIDER_STANDING_GRANTS` of the seed, permissions.md section 7): Ops Staff hold the availability key alone, and Senior Ops and the Platform Admin hold
+ * all four (the other three are the staff keys of a suspension, of its lifting and of an offboarding, which a rider's acts reuse).
+ */
+const RIDER_AVAILABILITY_KEYS = ['staff.rider_availability.set'] as const;
+const RIDER_STANDING_KEYS = [
+  'staff.identity.offboard',
+  'staff.suspension.create',
+  'staff.suspension.lift',
+] as const;
+
+/**
+ * The two keys of a staff member's bundle change (SLICE-009, Milestone D; `BUNDLE_CHANGE_GRANTS` of the seed, permissions.md section 7): Senior Ops and the Platform Admin hold both, Ops Staff neither (D-09-09 (c)). No menu entry or route is behind
+ * them: they open the acts of the *Authority* panel of a staff record.
+ */
+const BUNDLE_CHANGE_KEYS = ['permission.bundle.approve', 'permission.bundle.assign'] as const;
+
 export const BUNDLE_KEY_SETS = {
   'Ops Staff': [
     'dispatch.read',
@@ -90,6 +107,7 @@ export const BUNDLE_KEY_SETS = {
     ...NOTIFICATION_KEYS,
     ...REPRICE_REQUEST_KEYS,
     ...OPS_STAFF_KEYS_001,
+    ...RIDER_AVAILABILITY_KEYS,
   ],
   'Senior Ops': [
     ...OPS_STAFF_KEYS_001,
@@ -98,6 +116,9 @@ export const BUNDLE_KEY_SETS = {
     ...REPRICE_REQUEST_KEYS,
     ...REPRICE_DECIDE_KEYS,
     ...VENDOR_STANDING_HUB_KEYS,
+    ...RIDER_AVAILABILITY_KEYS,
+    ...RIDER_STANDING_KEYS,
+    ...BUNDLE_CHANGE_KEYS,
     'dispatch.read',
     'permission.assignable_bundle.read',
     'settings.reason.read',
@@ -137,6 +158,9 @@ export const BUNDLE_KEY_SETS = {
     ...VENDOR_STANDING_HUB_KEYS,
     ...VENDOR_STANDING_ADMIN_KEYS,
     ...VENDOR_ALLOWANCE_KEYS,
+    ...RIDER_AVAILABILITY_KEYS,
+    ...RIDER_STANDING_KEYS,
+    ...BUNDLE_CHANGE_KEYS,
   ],
   'Finance/Reconciliation': ['pricing.read', 'vendor.read'],
 } as const satisfies Record<string, readonly string[]>;

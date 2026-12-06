@@ -57,6 +57,8 @@ export const AUDIT_OBJECT_TYPES = [
   'VendorSuspension',
   'VendorSuspensionHold',
   'SecurityRiskHold',
+  // SLICE-009, Milestone D (S9.27, migration 0167): a staff member's bundle change, the object of `permission.bundle.assign_requested`, `permission.bundle.assigned` and `permission.bundle.change_refused` (audit.md section 5.6; domain-model.md section 6.8.2).
+  'BundleChange',
 ] as const;
 
 export type AuditObjectType = (typeof AUDIT_OBJECT_TYPES)[number];

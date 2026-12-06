@@ -183,8 +183,21 @@ export const AUDIT_EVENT_CODES = [
   'staff.identity.rejected',
   'staff.identity.suspended',
   'staff.identity.offboarded',
+  // SLICE-009, Milestone C (S9.22; audit.md section 5.6): a staff member's suspension lifted (**Enhanced**, with its reason), the pair of `staff.identity.suspended`.
+  'staff.identity.reactivated',
+  // SLICE-009 (S9.6, S9.7; audit.md section 5.6): a rider made by an officer (ordinary), approved or rejected by another (enhanced, both actors; a rejection with its reason).
+  'staff.rider.created',
+  'staff.rider.approved',
+  'staff.rider.rejected',
+  // SLICE-009, Milestone B (S9.15 to S9.17; audit.md section 5.6): a rider's availability set, a rider suspended (with its grounds and reason), reactivated and offboarded (each with its reason), all enhanced: a status administration (section 38.5).
+  'staff.rider.availability_set',
+  'staff.rider.suspended',
+  'staff.rider.reactivated',
+  'staff.rider.offboarded',
   'permission.bundle.assign_requested',
   'permission.bundle.assigned',
+  // SLICE-009, Milestone D (D-09-04, a draft): the checker's refusal of a proposed bundle change; it changes nothing and stays on the record.
+  'permission.bundle.change_refused',
   'permission.bundle.widened',
   'permission.fixed_policy.widened',
   'vendor.organization.created',

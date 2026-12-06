@@ -23,13 +23,16 @@ import {
 
 describe('the closed sets and the shapes of the rider’s records', () => {
   // Break caught: a status added or dropped on one side of the table's CHECK and the code, which the CHECK is built from.
-  it('has the five statuses of a rider, and no others', () => {
+  // The five of 8 October 2026 and the two `SLICE-009` adds (4 December 2026, D-09-02 option (a)): a rider is made `PENDING_APPROVAL` and decided once, and a rejected application is `REJECTED`. The order is the contract's.
+  it('has the seven statuses of a rider, and no others', () => {
     expect([...RIDER_STATUSES]).toEqual([
+      'PENDING_APPROVAL',
       'ACTIVE',
       'INACTIVE',
       'TEMPORARILY_UNAVAILABLE',
       'SUSPENDED',
       'OFFBOARDED',
+      'REJECTED',
     ]);
   });
 

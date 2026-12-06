@@ -80,10 +80,13 @@ export function parseReasons(body: unknown): ReasonChoice[] | undefined {
 export function useReasonDefinitions(
   operation: ReasonOperation,
   branch?: ReasonBranch,
+  /** Whether to ask at all: a page that may not offer the act, or may not read the reasons, asks for nothing. */
+  enabled = true,
 ): UseQueryResult<ReasonChoice[]> {
   const client = useApiClient();
   return useQuery({
     queryKey: ['reason-definitions', operation, branch ?? null],
+    enabled,
     // The request is not tied to the query's abort signal: the answer is a few lines, and a dialog opened twice in quick succession (or
     // twice by the development build's strict mode) should share one request and not cancel and repeat it.
     queryFn: async () => {

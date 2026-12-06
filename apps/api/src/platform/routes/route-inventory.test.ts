@@ -89,6 +89,8 @@ describe('the real application', () => {
       { method: 'GET', path: '/api/v1/run-custody-handovers/:id' },
       { method: 'GET', path: '/api/v1/staff-identities' },
       { method: 'GET', path: '/api/v1/staff-identities/:id' },
+      // SLICE-009 Milestone D (S9.28): the permission-review history of a staff member.
+      { method: 'GET', path: '/api/v1/staff-identities/:id/bundle-changes' },
       { method: 'GET', path: '/api/v1/staff-role-bundles/assignable' },
       { method: 'GET', path: '/api/v1/vendor-organizations' },
       { method: 'GET', path: '/api/v1/vendor-organizations/:id' },
@@ -132,9 +134,17 @@ describe('the real application', () => {
       { method: 'POST', path: '/api/v1/hub-intakes/:id/orders' },
       { method: 'POST', path: '/api/v1/hub-intakes/:id/orders/preview' },
       { method: 'POST', path: '/api/v1/ops/lookup' },
+      // SLICE-009 Milestone A (S9.6, S9.7): the maker's act that makes a rider and the checker's that decides it.
+      { method: 'POST', path: '/api/v1/ops/riders' },
+      { method: 'POST', path: '/api/v1/ops/riders/:riderId/approve' },
+      // SLICE-009 Milestone B (S9.15 to S9.17): the four acts of a rider's standing.
+      { method: 'POST', path: '/api/v1/ops/riders/:riderId/availability' },
       { method: 'POST', path: '/api/v1/ops/riders/:riderId/device/register' },
       { method: 'POST', path: '/api/v1/ops/riders/:riderId/device/reregister' },
       { method: 'POST', path: '/api/v1/ops/riders/:riderId/device/revoke' },
+      { method: 'POST', path: '/api/v1/ops/riders/:riderId/offboard' },
+      { method: 'POST', path: '/api/v1/ops/riders/:riderId/reactivate' },
+      { method: 'POST', path: '/api/v1/ops/riders/:riderId/suspend' },
       { method: 'POST', path: '/api/v1/ops/staff/:id/credential/recover' },
       { method: 'POST', path: '/api/v1/ops/staff/:id/credential/setup/reissue' },
       { method: 'POST', path: '/api/v1/ops/staff/:id/mfa/reset' },
@@ -182,6 +192,13 @@ describe('the real application', () => {
       { method: 'POST', path: '/api/v1/security-holds/:id/clear' },
       { method: 'POST', path: '/api/v1/staff-identities' },
       { method: 'POST', path: '/api/v1/staff-identities/:id/approve' },
+      // SLICE-009 Milestone D (S9.28): a staff member's bundle change, proposed and decided.
+      { method: 'POST', path: '/api/v1/staff-identities/:id/bundle' },
+      { method: 'POST', path: '/api/v1/staff-identities/:id/bundle/approve' },
+      // SLICE-009 Milestone C (S9.22, S9.23): the three acts of a staff member's standing.
+      { method: 'POST', path: '/api/v1/staff-identities/:id/offboard' },
+      { method: 'POST', path: '/api/v1/staff-identities/:id/reactivate' },
+      { method: 'POST', path: '/api/v1/staff-identities/:id/suspend' },
       { method: 'POST', path: '/api/v1/vendor-organizations' },
       { method: 'POST', path: '/api/v1/vendor-organizations/:id/allowance/disable' },
       { method: 'POST', path: '/api/v1/vendor-organizations/:id/allowance/enable' },
@@ -706,6 +723,19 @@ describe('the real application', () => {
         },
         credentialModes: new Set(['COOKIE']),
       },
+      // SLICE-009 Milestone D (S9.28): the history of a person's bundle changes, a safe read under the same key as the record.
+      {
+        method: 'GET',
+        path: '/api/v1/staff-identities/:id/bundle-changes',
+        access: 'permission',
+        permission: 'staff.read',
+        authenticated: {
+          surfaces: ['OPS_PORTAL'],
+          activity: 'qualifying',
+          record: { entity: 'staff_identity', param: 'id' },
+        },
+        credentialModes: new Set(['COOKIE']),
+      },
       {
         method: 'GET',
         path: '/api/v1/staff-role-bundles/assignable',
@@ -1125,6 +1155,42 @@ describe('the real application', () => {
         authenticated: { surfaces: ['OPS_PORTAL'], activity: 'qualifying' },
         credentialModes: new Set(['COOKIE']),
       },
+      // SLICE-009 Milestone A (S9.6, S9.7): a rider is made by `staff.identity.create` (Ops Staff and Senior Ops at their own hub, Platform Admin at every hub) and decided by `staff.identity.approve` (Senior Ops at the rider's
+      // hub, Platform Admin at every hub), the two keys a staff profile uses (permissions.md section 6).
+      {
+        method: 'POST',
+        path: '/api/v1/ops/riders',
+        access: 'permission',
+        permission: 'staff.identity.create',
+        authenticated: { surfaces: ['OPS_PORTAL'], activity: 'qualifying' },
+        credentialModes: new Set(['COOKIE', 'BEARER']),
+      },
+      {
+        method: 'POST',
+        path: '/api/v1/ops/riders/:riderId/approve',
+        access: 'permission',
+        permission: 'staff.identity.approve',
+        authenticated: {
+          surfaces: ['OPS_PORTAL'],
+          activity: 'qualifying',
+          record: { entity: 'rider_identity', param: 'riderId' },
+        },
+        credentialModes: new Set(['COOKIE', 'BEARER']),
+      },
+      // SLICE-009 Milestone B (S9.15 to S9.17): the four acts of a rider's standing, each under its own key and on the record's version: the availability (`staff.rider_availability.set`: Ops Staff and Senior Ops at their hub, Platform Admin at every
+      // hub), the suspension and its lift (`staff.suspension.create`, `staff.suspension.lift`: the suspension's own authority) and the offboarding (`staff.identity.offboard`), the last three Senior Ops at the rider's hub and Platform Admin at every hub.
+      {
+        method: 'POST',
+        path: '/api/v1/ops/riders/:riderId/availability',
+        access: 'permission',
+        permission: 'staff.rider_availability.set',
+        authenticated: {
+          surfaces: ['OPS_PORTAL'],
+          activity: 'qualifying',
+          record: { entity: 'rider_identity', param: 'riderId' },
+        },
+        credentialModes: new Set(['COOKIE', 'BEARER']),
+      },
       // S0.53b, S0.53c: the in-person start of a rider's device binding. The first registration is `staff.device.register` (Senior Ops, or a
       // Platform Admin whose grant reaches the rider's hub) and the replacement `staff.device.reregister` (the same: Senior Ops at their own hub, a Platform Admin at every hub).
       {
@@ -1157,6 +1223,42 @@ describe('the real application', () => {
         path: '/api/v1/ops/riders/:riderId/device/revoke',
         access: 'permission',
         permission: 'staff.device.revoke',
+        authenticated: {
+          surfaces: ['OPS_PORTAL'],
+          activity: 'qualifying',
+          record: { entity: 'rider_identity', param: 'riderId' },
+        },
+        credentialModes: new Set(['COOKIE', 'BEARER']),
+      },
+      {
+        method: 'POST',
+        path: '/api/v1/ops/riders/:riderId/offboard',
+        access: 'permission',
+        permission: 'staff.identity.offboard',
+        authenticated: {
+          surfaces: ['OPS_PORTAL'],
+          activity: 'qualifying',
+          record: { entity: 'rider_identity', param: 'riderId' },
+        },
+        credentialModes: new Set(['COOKIE', 'BEARER']),
+      },
+      {
+        method: 'POST',
+        path: '/api/v1/ops/riders/:riderId/reactivate',
+        access: 'permission',
+        permission: 'staff.suspension.lift',
+        authenticated: {
+          surfaces: ['OPS_PORTAL'],
+          activity: 'qualifying',
+          record: { entity: 'rider_identity', param: 'riderId' },
+        },
+        credentialModes: new Set(['COOKIE', 'BEARER']),
+      },
+      {
+        method: 'POST',
+        path: '/api/v1/ops/riders/:riderId/suspend',
+        access: 'permission',
+        permission: 'staff.suspension.create',
         authenticated: {
           surfaces: ['OPS_PORTAL'],
           activity: 'qualifying',
@@ -1720,6 +1822,72 @@ describe('the real application', () => {
         path: '/api/v1/staff-identities/:id/approve',
         access: 'permission',
         permission: 'staff.identity.approve',
+        authenticated: {
+          surfaces: ['OPS_PORTAL'],
+          activity: 'qualifying',
+          record: { entity: 'staff_identity', param: 'id' },
+          tier: { rule: 'staff_identity_bundle' },
+        },
+        credentialModes: new Set(['COOKIE', 'BEARER']),
+      },
+      // SLICE-009 Milestone D (S9.28): a staff member's bundle change. The proposal has no tier rule (the approval is the gate); the decision needs a Platform Admin where either bundle is privileged.
+      {
+        method: 'POST',
+        path: '/api/v1/staff-identities/:id/bundle',
+        access: 'permission',
+        permission: 'permission.bundle.assign',
+        authenticated: {
+          surfaces: ['OPS_PORTAL'],
+          activity: 'qualifying',
+          record: { entity: 'staff_identity', param: 'id' },
+        },
+        credentialModes: new Set(['COOKIE', 'BEARER']),
+      },
+      {
+        method: 'POST',
+        path: '/api/v1/staff-identities/:id/bundle/approve',
+        access: 'permission',
+        permission: 'permission.bundle.approve',
+        authenticated: {
+          surfaces: ['OPS_PORTAL'],
+          activity: 'qualifying',
+          record: { entity: 'staff_identity', param: 'id' },
+          tier: { rule: 'bundle_change_either_side' },
+        },
+        credentialModes: new Set(['COOKIE', 'BEARER']),
+      },
+      // SLICE-009 Milestone C (S9.22, S9.23): the three acts of a staff member's standing, each at the tier the person's bundle needs.
+      {
+        method: 'POST',
+        path: '/api/v1/staff-identities/:id/offboard',
+        access: 'permission',
+        permission: 'staff.identity.offboard',
+        authenticated: {
+          surfaces: ['OPS_PORTAL'],
+          activity: 'qualifying',
+          record: { entity: 'staff_identity', param: 'id' },
+          tier: { rule: 'staff_identity_bundle' },
+        },
+        credentialModes: new Set(['COOKIE', 'BEARER']),
+      },
+      {
+        method: 'POST',
+        path: '/api/v1/staff-identities/:id/reactivate',
+        access: 'permission',
+        permission: 'staff.suspension.lift',
+        authenticated: {
+          surfaces: ['OPS_PORTAL'],
+          activity: 'qualifying',
+          record: { entity: 'staff_identity', param: 'id' },
+          tier: { rule: 'staff_identity_bundle' },
+        },
+        credentialModes: new Set(['COOKIE', 'BEARER']),
+      },
+      {
+        method: 'POST',
+        path: '/api/v1/staff-identities/:id/suspend',
+        access: 'permission',
+        permission: 'staff.suspension.create',
         authenticated: {
           surfaces: ['OPS_PORTAL'],
           activity: 'qualifying',

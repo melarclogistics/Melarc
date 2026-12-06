@@ -12,6 +12,7 @@ export const REASON_CHECKPOINTS = ['PRE_DISPATCH', 'NEXT_STOP', 'DOORSTEP'] as c
 export const REASON_OPERATIONS = [
   'revokeSession',
   'approveStaffIdentity',
+  'approveRiderIdentity',
   'resetStaffMfa',
   'reissueStaffCredentialSetup',
   'reissueVendorCredentialSetup',
@@ -19,6 +20,8 @@ export const REASON_OPERATIONS = [
   'recoverVendorCredential',
   'reregisterRiderDevice',
   'revokeRiderDevice',
+  // SLICE-009, Milestone D (contract 5.137.0): the proposal of a staff member's bundle change takes its reason from the BUNDLE_CHANGE domain.
+  'proposeBundleChange',
 ] as const;
 
 /** The branches of an operation that narrow which reasons it accepts. */

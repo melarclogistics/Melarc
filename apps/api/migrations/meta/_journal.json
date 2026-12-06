@@ -1100,6 +1100,104 @@
       "when": 1796320316580,
       "tag": "0156_session_policies_name_no_table",
       "breakpoints": true
+    },
+    {
+      "idx": 157,
+      "version": "7",
+      "when": 1796412556399,
+      "tag": "0157_rider_application_columns",
+      "breakpoints": true
+    },
+    {
+      "idx": 158,
+      "version": "7",
+      "when": 1796412646676,
+      "tag": "0158_rider_write_path",
+      "breakpoints": true
+    },
+    {
+      "idx": 159,
+      "version": "7",
+      "when": 1796412652735,
+      "tag": "0159_rider_phone_rule",
+      "breakpoints": true
+    },
+    {
+      "idx": 160,
+      "version": "7",
+      "when": 1796428214704,
+      "tag": "0160_rider_standing_grants",
+      "breakpoints": true
+    },
+    {
+      "idx": 161,
+      "version": "7",
+      "when": 1796429017371,
+      "tag": "0161_rider_suspension_grounds",
+      "breakpoints": true
+    },
+    {
+      "idx": 162,
+      "version": "7",
+      "when": 1796429503477,
+      "tag": "0162_rider_standing_write_path",
+      "breakpoints": true
+    },
+    {
+      "idx": 163,
+      "version": "7",
+      "when": 1796448677810,
+      "tag": "0163_staff_standing_trusted_browser_causes",
+      "breakpoints": true
+    },
+    {
+      "idx": 164,
+      "version": "7",
+      "when": 1796449046099,
+      "tag": "0164_staff_standing_write_path",
+      "breakpoints": true
+    },
+    {
+      "idx": 165,
+      "version": "7",
+      "when": 1796475519541,
+      "tag": "0165_staff_standing_successor_evidence",
+      "breakpoints": true
+    },
+    {
+      "idx": 166,
+      "version": "7",
+      "when": 1796476592638,
+      "tag": "0166_rider_standing_runs",
+      "breakpoints": true
+    },
+    {
+      "idx": 167,
+      "version": "7",
+      "when": 1796486154121,
+      "tag": "0167_bundle_change",
+      "breakpoints": true
+    },
+    {
+      "idx": 168,
+      "version": "7",
+      "when": 1796486157149,
+      "tag": "0168_bundle_change_write_path",
+      "breakpoints": true
+    },
+    {
+      "idx": 169,
+      "version": "7",
+      "when": 1796488268210,
+      "tag": "0169_bundle_change_grants",
+      "breakpoints": true
+    },
+    {
+      "idx": 170,
+      "version": "7",
+      "when": 1796517598976,
+      "tag": "0170_bundle_change_integrity",
+      "breakpoints": true
     }
   ]
 }

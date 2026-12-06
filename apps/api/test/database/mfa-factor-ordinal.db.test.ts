@@ -256,7 +256,13 @@ describe('the migration that adds the ordinal', () => {
         ...plan,
         payload: {
           ...plan.payload,
-          reason_code: IDENTITY_REASONS.map((each) => reasonCodeRow(each)),
+          // The two reasons of a rider's rejection and the three of a bundle change's proposal (SLICE-009) belong to domains that a history of this age does not allow.
+          reason_code: IDENTITY_REASONS.filter(
+            (each) =>
+              !(['RIDER_PROFILE_REJECTION', 'BUNDLE_CHANGE'] as readonly string[]).includes(
+                each.domain,
+              ),
+          ).map((each) => reasonCodeRow(each)),
         },
       });
     } finally {

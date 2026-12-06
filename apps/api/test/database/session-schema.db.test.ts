@@ -712,6 +712,8 @@ describe('what the API login reaches, by context', () => {
     expect(updatable(await columns('staff_identity'))).toEqual([
       // S0.36 (migration 0029): the decision of an approver, its status and its checker, held to the machine of state-machines.md 13.3.
       'status',
+      // S9.27 (migration 0168): the bundle in force, which only the approval of a bundle change moves. The column grant is the door; the lock is the policy (the key `permission.bundle.approve`) and the guard (an approved change, decided in this very transaction), proved by `bundle-change-write-path.db.test.ts`.
+      'role_bundle_id',
       'credential_hash',
       'credential_established_at',
       'credential_generation',
@@ -758,15 +760,23 @@ describe('what the API login reaches, by context', () => {
         sql`update session set token_hash = ${hashOf('x')} where id = ${ownerSession.id}`,
       ),
     ).toBe('42501');
-    // (The status and the checker have been updatable since S0.36, held by the table's machine; the bundle, the name and the origin are not.)
+    // (The status and the checker have been updatable since S0.36, held by the table's machine, and the bundle since S9.27, held by the policy and the guard of a bundle change; the name and the origin are not.)
     expect(
       await attempt(sql`update staff_identity set full_name = 'Renamed' where id = ${owner}`),
     ).toBe('42501');
-    expect(
-      await attempt(
-        sql`update staff_identity set role_bundle_id = role_bundle_id where id = ${owner}`,
-      ),
-    ).toBe('42501');
+    // The bundle is the one column of these that the login may update at the privilege level: what it may not do is move it without an approved change, which this context (no key of the approval, no change) cannot: the row is not touched.
+    const bundleOf = async (): Promise<string | undefined> =>
+      (
+        await admin.query<{ role_bundle_id: string }>(
+          `select role_bundle_id from staff_identity where id = $1`,
+          [owner],
+        )
+      ).rows[0]?.role_bundle_id;
+    const held = await bundleOf();
+    await attempt(
+      sql`update staff_identity set role_bundle_id = (select id from role_bundle where id <> ${held}::uuid limit 1) where id = ${owner}`,
+    );
+    expect(await bundleOf()).toBe(held);
     expect(
       await attempt(sql`update staff_identity set origin = 'BOOTSTRAP' where id = ${owner}`),
     ).toBe('42501');

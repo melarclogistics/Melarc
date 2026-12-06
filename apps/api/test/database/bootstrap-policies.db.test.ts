@@ -65,7 +65,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await admin.query(
-    'truncate trusted_browser, mfa_challenge, mfa_factor, setup_grant, session, staff_identity',
+    'truncate trusted_browser, mfa_challenge, mfa_factor, setup_grant, session, bundle_change, staff_identity',
   );
 });
 

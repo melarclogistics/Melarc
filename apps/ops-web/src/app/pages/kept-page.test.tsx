@@ -74,7 +74,7 @@ const CASES: readonly Case[] = [
       [`GET /pickup-requests/${REQUEST_THREE_ID}`]: () =>
         json(200, request(REQUEST_THREE_ID, 'ACC-PR-ZYU26H'), etag('r1')),
       [`GET /ops/riders/${RIDER_ID}`]: () =>
-        json(200, { rider: riderFixture(), devices: [] }, etag('rd1')),
+        json(200, riderDetailFixture(riderFixture(), []), etag('rd1')),
     },
   },
   {

@@ -1,0 +1,3 @@
+ALTER TABLE "rider_identity" ADD COLUMN "suspension_grounds" text;--> statement-breakpoint
+ALTER TABLE "rider_identity" ADD CONSTRAINT "rider_identity_grounds_closed" CHECK ("rider_identity"."suspension_grounds" IS NULL OR "rider_identity"."suspension_grounds" IN ('SAFETY_VIOLATION', 'POLICY_OR_CONDUCT_VIOLATION', 'REPEATED_PERFORMANCE_OR_ATTENDANCE_FAILURE', 'SECURITY_BREACH'));--> statement-breakpoint
+ALTER TABLE "rider_identity" ADD CONSTRAINT "rider_identity_grounds_while_suspended" CHECK ("rider_identity"."suspension_grounds" IS NULL OR "rider_identity"."status" = 'SUSPENDED');

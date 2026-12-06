@@ -38,6 +38,8 @@ export interface RiderState {
   readonly pin: string;
   /** The identifier the API gave the rider, once a journey has read it from the officer's page. */
   readonly id?: string;
+  /** The run the rider was given, once a journey has made one for it (the rider onboarding journey: the run the rider standing journey then starts). */
+  readonly runId?: string;
   readonly handset: RiderHandset;
 }
 

@@ -290,8 +290,25 @@ export const APPROVED_DEFINER_EXECUTE: Readonly<Record<string, readonly string[]
     // The names of the maker and the decider of the vendor applications the caller may see (migration `0140`, S8.9): for staff under `vendor.read`, `vendor.organization.create` or `vendor.organization.approve`, read-only; the identities are
     // read under the capability of `0106` for the one statement, and nothing but a name comes back.
     'melarc.vendor_organization_names',
+    // The names of the maker and the decider of the rider applications the caller may see (migration `0158`, SLICE-009, S9.5): for staff under `dispatch.read`, `staff.identity.create` or `staff.identity.approve` (and, from `0162`, the four keys of a rider's
+    // standing), read-only; the identities are read under the capability of `0106` for the one statement, and nothing but a name comes back. Which caller is shown an application is the use case's (`staff.identity.approve` reaching the rider's hub).
+    'melarc.rider_application_names',
+    // Whether a rider holds a pickup run in progress (migration `0162`, SLICE-009, S9.14; D-09-06): for staff under a key under which the record of a rider is read and answered (`dispatch.read`, `staff.identity.create`, `staff.identity.approve` and the four keys of a rider's standing), for a rider the caller's own read shows; one boolean, read under the capability
+    // `rider_standing_check` for the one existence test, and nothing of a run comes back.
+    'melarc.rider_holds_run',
+    // Which runs a rider's standing leaves Ops to resolve (migration `0166`, SLICE-009, S9.17): the same keys and the same guard as `rider_holds_run`, for the one rider the caller's own read shows, as `SYSTEM` under `rider_standing_check` for the one statement that reads the runs and their completed handovers; references only (the run, its state, its hub, its day), never a stop, a parcel or a vendor, and the application names a run only to a reader of it.
+    'melarc.rider_standing_runs',
     // The cleanup a rejection owes (migration `0142`, state-machines.md section 24): under `vendor.organization.approve`, for the one account the transaction has locked and an organisation that is rejected in it, the outstanding setup grants and recovery requests of the account end and the delivery jobs of its links are cancelled, as the authentication capability alone may.
     'melarc.end_vendor_outstanding_credentials',
+    // What a suspension and an offboarding of a staff member judge (migration `0164`, SLICE-009, Milestone C): under `staff.suspension.create` or `staff.identity.offboard`, for the one identity the transaction has locked, only counts come back: whether the target is a Platform Admin
+    // (a grant of `staff.mfa.reset` at tier `P`), how many others are active, and, for a bootstrap administrator, the successors that meet each of the five conditions of MIGRATION_AND_SEEDING 3.4 as a cumulative filter. Read as the authentication capability, as `melarc.staff_locked_facts` reads.
+    'melarc.staff_standing_facts',
+    // The cleanup an offboarding owes (migration `0164`, state-machines.md section 13.3): under `staff.identity.offboard`, for the one identity the transaction has locked and offboarded in it, the outstanding setup grants and recovery requests of the identity end and the messages that carry them are cancelled with their payload erased, as the authentication capability alone may.
+    'melarc.end_staff_outstanding_credentials',
+    // The permission-review history of a person's bundle changes with both bundles, both officers and the reason by name (migration `0168`, SLICE-009, Milestone D, state-machines.md section 28): read as the caller under `staff.read` or the key of either act, for the changes of a person the caller's scope shows, and the officers' names as the system under the capability of 0106 for the ids those changes name and no other column; no free text is in the answer.
+    'melarc.staff_bundle_changes',
+    // Whether a person holds a proven authenticator, for the guard of the bundle change (migration `0170`, the review of 6 December 2026, finding 1): under `permission.bundle.approve` and for the one identity the transaction has locked, one boolean, read as the authentication capability and nothing else.
+    'melarc.staff_has_active_factor',
   ],
   // The notification lane's grant set holds the one operation that tells a handshake its code was accepted by the provider (migration 0070, S1.27):
   // it moves a handshake from CODE_GENERATED to CODE_DELIVERED at the generation it was told and writes the event, and answers the notification

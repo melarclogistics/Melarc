@@ -89,7 +89,13 @@ describe('the real registry', () => {
         ['People and access', ['Staff', 'Riders', 'Vendors', 'Sessions']],
         ['System', ['Message log']],
       ],
-      create: ['Book a pickup', 'Build a pickup run', 'Add a staff profile', 'New vendor'],
+      create: [
+        'Book a pickup',
+        'Build a pickup run',
+        'Add a staff profile',
+        'New vendor',
+        'New rider',
+      ],
       account: ['Trusted browsers'],
     });
   });
@@ -298,7 +304,13 @@ describe('the real registry', () => {
           ['People and access', ['Riders', 'Vendors']],
           ['System', ['Message log']],
         ],
-        create: ['Book a pickup', 'Build a pickup run', 'Add a staff profile', 'New vendor'],
+        create: [
+          'Book a pickup',
+          'Build a pickup run',
+          'Add a staff profile',
+          'New vendor',
+          'New rider',
+        ],
         account: ['Trusted browsers'],
       },
     ],
@@ -325,7 +337,13 @@ describe('the real registry', () => {
           ['People and access', ['Staff', 'Riders', 'Vendors', 'Sessions']],
           ['System', ['Message log']],
         ],
-        create: ['Book a pickup', 'Build a pickup run', 'Add a staff profile', 'New vendor'],
+        create: [
+          'Book a pickup',
+          'Build a pickup run',
+          'Add a staff profile',
+          'New vendor',
+          'New rider',
+        ],
         account: ['Trusted browsers'],
       },
     ],
@@ -352,7 +370,13 @@ describe('the real registry', () => {
           ['People and access', ['Staff', 'Riders', 'Vendors', 'Sessions']],
           ['System', ['Message log']],
         ],
-        create: ['Book a pickup', 'Build a pickup run', 'Add a staff profile', 'New vendor'],
+        create: [
+          'Book a pickup',
+          'Build a pickup run',
+          'Add a staff profile',
+          'New vendor',
+          'New rider',
+        ],
         account: ['Trusted browsers'],
       },
     ],
@@ -387,6 +411,8 @@ describe('the real registry', () => {
     ['/admin/vendors/approvals/:id', 'getVendorOrganization'],
     ['/admin/vendors/:id', 'getVendorAccount'],
     ['/admin/riders', 'listRiders'],
+    // SLICE-009: New rider opens for the key of the creation, which a staff profile's creation shares.
+    ['/admin/riders/new', 'createRiderIdentity'],
     ['/admin/riders/:id', 'getRider'],
     ['/admin/riders/:id/device/register', 'registerRiderDevice'],
     // The page that revokes and replaces opens for the key of the first act; the second is offered inside it to a session that holds its own.

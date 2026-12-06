@@ -8,6 +8,7 @@ import { CLOCK, type Clock } from '../ports/clock.port.js';
 import { HASH_ADMISSION, type HashAdmission } from '../ports/hash-admission.port.js';
 import { HASHER, type Hasher } from '../ports/hasher.port.js';
 import { IDENTITY_DIRECTORY, type IdentityDirectory } from '../ports/identity-directory.port.js';
+import { METRICS, type Metrics } from '../ports/metrics.port.js';
 import { TOKEN_SERVICE, type TokenService } from '../ports/token-service.port.js';
 import { UNIT_OF_WORK, type UnitOfWork } from '../ports/unit-of-work.port.js';
 import type { SessionIssuer } from '../sessions/session-issuer.js';
@@ -31,7 +32,8 @@ const optional = (token: symbol) => ({ token, optional: true });
  * session-issue protocol and the store of the rider's devices; each is `undefined` where one is missing (an application without a database,
  * without local key material for the pepper that hashes a PIN, or without the issuer), and the operation fails closed (`503`). Nothing falls
  * back to a stand-in that pretends to have issued a challenge or a session. The rate limit of both (the number, in the guard) is composed with
- * the others.
+ * the others. The metrics registry of the sign-in is optional (S9.33): an application composed with none counts nothing and signs in as it
+ * always did.
  */
 export const riderSignInProviders: readonly FactoryProvider[] = [
   {
@@ -86,6 +88,7 @@ export const riderSignInProviders: readonly FactoryProvider[] = [
       hashAdmission: HashAdmission | undefined,
       issuer: SessionIssuer | undefined,
       audit: AuditWriter | undefined,
+      metrics: Metrics | undefined,
       config: AppConfig,
     ): RiderSignInService | undefined =>
       unitOfWork === undefined ||
@@ -110,6 +113,7 @@ export const riderSignInProviders: readonly FactoryProvider[] = [
             audit,
             settings: new SettingsReader(),
             audience: riderChallengeAudience(config.appEnv),
+            ...(metrics === undefined ? {} : { metrics }),
           }),
     inject: [
       optional(UNIT_OF_WORK),
@@ -121,6 +125,7 @@ export const riderSignInProviders: readonly FactoryProvider[] = [
       optional(HASH_ADMISSION),
       optional(SESSION_ISSUER),
       optional(AUDIT_WRITER),
+      optional(METRICS),
       APP_CONFIG,
     ],
   },

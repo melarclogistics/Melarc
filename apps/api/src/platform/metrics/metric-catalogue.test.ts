@@ -4,6 +4,14 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import {
+  IDENTITY_ACCESS_REMOVAL_ACTS,
+  IDENTITY_ACCESS_REMOVAL_OUTCOMES,
+  IDENTITY_DECISION_ACTS,
+  SIGN_IN_PRINCIPALS,
+  SIGN_IN_STANDINGS,
+  SUCCESSOR_REFUSAL_RULES,
+} from '../auth/identity-administration/identity-administration-vocabulary.js';
+import {
   ATTESTATION_INTEGRITY_CAUSES,
   ATTESTATION_UNAVAILABLE_CAUSES,
 } from '../auth/ports/attestation-verifier.port.js';
@@ -227,6 +235,98 @@ describe('the metric catalogue', () => {
       ...VENDOR_DECISION_ACTS,
       ...VENDOR_SUSPENSION_RESULTS,
       ...ESCALATION_NOTICE_RULES,
+    ]) {
+      expect(OBSERVABILITY, value).toContain(`\`${value}\``);
+    }
+  });
+
+  // Break caught (S9.33): the identity administration series missing, a label that is not the closed set the services count with (or one that identifies a rider, a staff member, a proposal or an officer), a value that drifts from the lists
+  // the document names, or a series the document does not name.
+  it('holds the identity administration series, by the closed acts, rules, principals and standings the services count with, and the document names them', () => {
+    expect([...IDENTITY_DECISION_ACTS]).toEqual([
+      'RIDER_DECISION',
+      'RIDER_AVAILABILITY',
+      'RIDER_SUSPENSION',
+      'RIDER_REACTIVATION',
+      'RIDER_OFFBOARDING',
+      'STAFF_SUSPENSION',
+      'STAFF_REACTIVATION',
+      'STAFF_OFFBOARDING',
+      'BUNDLE_PROPOSAL',
+      'BUNDLE_DECISION',
+    ]);
+    expect([...IDENTITY_ACCESS_REMOVAL_ACTS]).toEqual([
+      'RIDER_AVAILABILITY',
+      'RIDER_SUSPENSION',
+      'RIDER_OFFBOARDING',
+      'STAFF_SUSPENSION',
+      'STAFF_OFFBOARDING',
+      'BUNDLE_DECISION',
+    ]);
+    expect([...SUCCESSOR_REFUSAL_RULES]).toEqual([
+      'bootstrap_successor_not_approved',
+      'bootstrap_successor_no_credential',
+      'bootstrap_successor_no_active_factor',
+      'bootstrap_successor_not_ready',
+      'bootstrap_successor_no_sign_in',
+      'OTHER',
+    ]);
+    expect([...SIGN_IN_PRINCIPALS]).toEqual(['STAFF', 'RIDER']);
+    expect([...SIGN_IN_STANDINGS]).toEqual([
+      'PENDING_APPROVAL',
+      'REJECTED',
+      'INACTIVE',
+      'TEMPORARILY_UNAVAILABLE',
+      'SUSPENDED',
+      'OFFBOARDED',
+    ]);
+    expect(METRIC_DEFINITIONS.identity_decision_conflicts_total).toMatchObject({
+      kind: 'counter',
+      labels: { act: [...IDENTITY_DECISION_ACTS] },
+    });
+    expect(METRIC_DEFINITIONS.staff_offboarding_refused_total).toMatchObject({
+      kind: 'counter',
+      labels: { rule: [...SUCCESSOR_REFUSAL_RULES] },
+    });
+    expect(METRIC_DEFINITIONS.identity_access_removals_failed_total).toMatchObject({
+      kind: 'counter',
+      labels: {
+        act: [...IDENTITY_ACCESS_REMOVAL_ACTS],
+        outcome: [...IDENTITY_ACCESS_REMOVAL_OUTCOMES],
+      },
+    });
+    expect(METRIC_DEFINITIONS.identity_sign_in_refused_for_standing_total).toMatchObject({
+      kind: 'counter',
+      labels: { principal: [...SIGN_IN_PRINCIPALS], standing: [...SIGN_IN_STANDINGS] },
+    });
+    for (const name of [
+      'identity_decision_conflicts_total',
+      'staff_offboarding_refused_total',
+    ] as const) {
+      expect(Object.keys(METRIC_DEFINITIONS[name].labels), name).toHaveLength(1);
+    }
+    // The failed removals are told by the act and by what is known of the outcome (the review of 6 December 2026, finding 7).
+    expect(Object.keys(METRIC_DEFINITIONS.identity_access_removals_failed_total.labels)).toEqual([
+      'act',
+      'outcome',
+    ]);
+    expect(
+      Object.keys(METRIC_DEFINITIONS.identity_sign_in_refused_for_standing_total.labels),
+    ).toEqual(['principal', 'standing']);
+    for (const name of [
+      'identity_decision_conflicts_total{act}',
+      'staff_offboarding_refused_total{rule}',
+      'identity_access_removals_failed_total{act,outcome}',
+      'identity_sign_in_refused_for_standing_total{principal,standing}',
+    ]) {
+      expect(OBSERVABILITY, name).toContain(`\`${name}\``);
+    }
+    for (const value of [
+      ...IDENTITY_DECISION_ACTS,
+      ...IDENTITY_ACCESS_REMOVAL_OUTCOMES,
+      ...SUCCESSOR_REFUSAL_RULES,
+      ...SIGN_IN_PRINCIPALS,
+      ...SIGN_IN_STANDINGS,
     ]) {
       expect(OBSERVABILITY, value).toContain(`\`${value}\``);
     }

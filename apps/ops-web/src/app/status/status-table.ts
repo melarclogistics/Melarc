@@ -28,7 +28,7 @@ import {
 } from '../pages/pickup-work/pickup-work-presentation';
 import { PARCEL_STATE_MAP, VENDOR_STATE_MAP } from '../pages/receiving/receiving-presentation';
 import { RIDER_DEVICE_STATUS_MAP, RIDER_STATUS_MAP } from '../pages/riders/rider-presentation';
-import { STAFF_STATUS_MAP } from '../pages/staff/staff-presentation';
+import { BUNDLE_CHANGE_STATE_MAP, STAFF_STATUS_MAP } from '../pages/staff/staff-presentation';
 import {
   DEVICE_STATUS_MAP,
   VENDOR_APPLICATION_MAP,
@@ -52,6 +52,8 @@ export const STATUS_TABLE = {
   RIDER: RIDER_STATUS_MAP,
   RIDER_DEVICE: RIDER_DEVICE_STATUS_MAP,
   STAFF_IDENTITY: STAFF_STATUS_MAP,
+  // A change of a staff member's role (SLICE-009, Milestone D): proposed, then decided once.
+  BUNDLE_CHANGE: BUNDLE_CHANGE_STATE_MAP,
   VENDOR_ACCOUNT: VENDOR_STATUS_MAP,
   // The application of a vendor (SLICE-008): the organisation's own standing, told apart from its account's, which can be `ACTIVE` while the application waits.
   VENDOR_APPLICATION: VENDOR_APPLICATION_MAP,

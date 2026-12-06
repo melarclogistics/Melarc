@@ -19,7 +19,9 @@ These are specifications, not claims that code has been built. Read only the fea
 | hub | [Itemization and Pricing](hub/itemization.md) |
 | identity | [Credential recovery](identity/credential-recovery.md) |
 | identity | [Permission enforcement](identity/permission-enforcement.md) |
+| identity | [Rider administration](identity/rider-administration.md) |
 | identity | [Rider authentication](identity/rider-authentication.md) |
+| identity | [Staff administration](identity/staff-administration.md) |
 | identity | [Staff authentication](identity/staff-authentication.md) |
 | identity | [Vendor authentication](identity/vendor-authentication.md) |
 | operations | [Exception ownership matrix](operations/exception-ownership-matrix.md) |

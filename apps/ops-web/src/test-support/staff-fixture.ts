@@ -68,6 +68,50 @@ export function sessionRecordFixture(
   };
 }
 
+type BundleChangeBody = components['schemas']['BundleChange'];
+
+/** The officer who proposes a change in the tests: another person than the signed-in one of `sessionFixture`. */
+export const PROPOSER_ID = 'a1000000-0000-4000-8000-000000000001';
+/** The officer who decides a change in the tests. */
+export const DECIDER_ID = 'a1000000-0000-4000-8000-000000000002';
+export const CHANGE_ID = 'e1000000-0000-4000-8000-000000000001';
+
+/**
+ * A change of a person's role as the history and the two acts answer it (SLICE-009, Milestone D): by default **the open one**, of Kofi, from the ordinary bundle to the privileged one, proposed by
+ * another officer, with no decider and no moment of decision. A decided one is passed its decider, their name and the moment.
+ */
+export function bundleChangeFixture(overrides: Partial<BundleChangeBody> = {}): BundleChangeBody {
+  return {
+    id: CHANGE_ID,
+    staff_identity_id: STAFF_ID,
+    from_role_bundle_id: BUNDLE_ID,
+    from_role_bundle_name: 'Ops Staff',
+    to_role_bundle_id: PRIVILEGED_BUNDLE_ID,
+    to_role_bundle_name: 'Senior Ops',
+    state: 'PROPOSED',
+    proposed_by: PROPOSER_ID,
+    proposed_by_name: 'Abena Owusu',
+    approved_by: null,
+    approved_by_name: null,
+    reason_code: 'ROLE_CHANGE',
+    reason_label: 'Role change',
+    proposed_at: '2026-12-01T09:30:00.000Z',
+    decided_at: null,
+    ...overrides,
+  };
+}
+
+/** The same change, decided by another officer: approved, unless the test says refused. */
+export function decidedChangeFixture(overrides: Partial<BundleChangeBody> = {}): BundleChangeBody {
+  return bundleChangeFixture({
+    state: 'APPROVED',
+    approved_by: DECIDER_ID,
+    approved_by_name: 'Yaw Asante',
+    decided_at: '2026-12-02T14:05:00.000Z',
+    ...overrides,
+  });
+}
+
 export interface TrustedBrowserBody {
   id: string;
   label: string;

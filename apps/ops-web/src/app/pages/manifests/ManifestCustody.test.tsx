@@ -13,7 +13,12 @@ import {
 } from '../../../test-support/manifest-fixture';
 import { PICKUP_HUB_ID } from '../../../test-support/pickup-fixture';
 import { renderApp } from '../../../test-support/render-app';
-import { OTHER_RIDER_ID, RIDER_ID, riderFixture } from '../../../test-support/rider-fixture';
+import {
+  OTHER_RIDER_ID,
+  RIDER_ID,
+  riderDetailFixture,
+  riderFixture,
+} from '../../../test-support/rider-fixture';
 import { etag, refusal, sessionWith, staffApi } from '../../../test-support/staff-api';
 import { cannotText } from '../../../platform/problem/capability-words';
 
@@ -73,11 +78,11 @@ function open(
       {
         [READ]: () => json(200, manifest, etag('v1')),
         [`GET /ops/riders/${RIDER_ID}`]: () =>
-          json(200, { rider: riderFixture(), devices: [] }, etag('rd1')),
+          json(200, riderDetailFixture(riderFixture(), []), etag('rd1')),
         [`GET /ops/riders/${OTHER_RIDER_ID}`]: () =>
           json(
             200,
-            { rider: riderFixture({ id: OTHER_RIDER_ID, full_name: 'Esi Owusu' }), devices: [] },
+            riderDetailFixture(riderFixture({ id: OTHER_RIDER_ID, full_name: 'Esi Owusu' }), []),
             etag('rd1'),
           ),
         ...handlers,

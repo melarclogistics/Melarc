@@ -1162,10 +1162,17 @@ describe('the profile: the other things to do with it', () => {
     expect(page.queryByRole('link', { name: /sessions|authenticator/i })).toBeNull();
     // No row of acts at all: an empty one would leave a gap under the name.
     expect(headerActs()).toBeUndefined();
-    // It could fail: the same page for an active profile of a person with an authenticator has each of them (the next tests).
+    // It could fail: the same page for an active profile of a person with an authenticator has each of them (the next tests). The *Standing* panel (SLICE-009, Milestone C) and the *Authority* panel
+    // (Milestone D) are drawn for every reader of every profile, and hold no act here: they are the panels besides the facts.
     expect(page.getAllByRole('heading', { level: 2 }).map((each) => each.textContent)).toEqual([
+      'Standing',
+      'Authority',
       'Profile',
     ]);
+    expect(within(page.getByRole('region', { name: 'Standing' })).queryByRole('button')).toBeNull();
+    expect(
+      within(page.getByRole('region', { name: 'Authority' })).queryByRole('button'),
+    ).toBeNull();
   });
 
   // Break caught (Stage 4.4): the acts on the credentials in a panel that holds nothing but their buttons. Every act of the record is in its header, beside the name.
@@ -1186,9 +1193,12 @@ describe('the profile: the other things to do with it', () => {
 
     expect(headerActs()).toEqual(['Start password recovery', 'Reset authenticator']);
 
-    // The panels hold what the person reads: the facts, the browsers they chose to be remembered at, and what is related. None is a panel of acts.
+    // The panels hold what the person reads: the standing in words (SLICE-009, Milestone C: its acts, for the holders of their keys, are the panel's own and none is a credential's), the authority
+    // (Milestone D: the role and its changes, the same), the facts, the browsers they chose to be remembered at, and what is related. None is a panel of the credentials' acts.
     const page = within(screen.getByRole('main'));
     expect(page.getAllByRole('heading', { level: 2 }).map((each) => each.textContent)).toEqual([
+      'Standing',
+      'Authority',
       'Profile',
       'Trusted browsers',
       'Related',

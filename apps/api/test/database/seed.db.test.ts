@@ -577,7 +577,7 @@ describe('what was seeded, against the documents that own it (Family Z)', () => 
     expect(keys).toHaveLength(statedGrantableKeys(PERMISSIONS));
   });
 
-  it('holds the twelve identity reasons of domain-model.md, with their permitted operations', async () => {
+  it('holds the fourteen identity reasons of domain-model.md, with their permitted operations', async () => {
     const rows = await withClient(database.urlFor('postgres'), async (client) => {
       const result = await client.query<{
         code: string;
@@ -615,10 +615,10 @@ describe('what was seeded, against the documents that own it (Family Z)', () => 
         (row) => row.attribution === 'MELARC' && row.active && row.valid_checkpoints === null,
       ),
     ).toBe(true);
-    // Four of the twelve carry a branch-qualified operation (plan S0.9).
+    // Six of the fourteen carry a branch-qualified operation: the four of plan S0.9 and the two reasons of a rider's rejection (SLICE-009, `approveRiderIdentity#APPROVAL_REJECTED`).
     expect(
       rows.filter((row) => row.permitted_operations.some((entry) => entry.includes('#'))),
-    ).toHaveLength(4);
+    ).toHaveLength(6);
   });
 
   // The workflow reasons the launch seed carries (S1.7): the four of the stop skip and the 25 of the three pickup catalogues the Product

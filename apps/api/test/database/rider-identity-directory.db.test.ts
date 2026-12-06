@@ -16,7 +16,13 @@ import { BUNDLE_IDS } from '../../src/tools/seed/bundles.js';
 import { HUBS } from '../../src/tools/seed/hubs.js';
 import { PostgresVendorAccountDirectory } from '../../src/vendor/postgres.vendor-account-directory.adapter.js';
 import { waitUntilBlocked } from './support/policy-fixtures.js';
-import { insertRider, riderRow, SOME_PIN_HASH, type RiderRow } from './support/riders.js';
+import {
+  insertRider,
+  riderPhone,
+  riderRow,
+  SOME_PIN_HASH,
+  type RiderRow,
+} from './support/riders.js';
 import { systemContext } from './support/rls-fixture.js';
 import { seedReferenceData } from './support/seeded.js';
 import { buildService, type BuiltService } from './support/service.js';
@@ -89,6 +95,33 @@ describe('findRiderByCanonicalPhone', () => {
       bundleId: BUNDLE_IDS.rider,
       authorizedHubIds: [HUB],
     });
+  });
+
+  // Break caught (SLICE-009, the Product Owner's review of 4 December 2026, finding 1): a rejected application releases its number, so two rows may hold it, one of them rejected. A lookup by the number that
+  // answers whichever row the table returns first would sign the approved rider in as the rejected application, or refuse it, whenever the rejected row is the first one: the lookup resolves the one that is
+  // not rejected, in either physical order, and the rejected application is found by its identifier alone.
+  it('finds the one rider that is not rejected when a rejected application held the same number, whichever row was written first', async () => {
+    const rejectedFirst = riderPhone();
+    const first = await rider({ phone: rejectedFirst, status: 'REJECTED' });
+    const second = await rider({ phone: rejectedFirst, status: 'ACTIVE' });
+    expect(
+      await inside((handle) => directory.findRiderByCanonicalPhone(handle, rejectedFirst)),
+    ).toMatchObject({ ref: { type: 'RIDER', id: second.id }, status: 'ACTIVE' });
+
+    const currentFirst = riderPhone();
+    const kept = await rider({ phone: currentFirst, status: 'ACTIVE' });
+    await rider({ phone: currentFirst, status: 'REJECTED' });
+    expect(
+      await inside((handle) => directory.findRiderByCanonicalPhone(handle, currentFirst)),
+    ).toMatchObject({ ref: { type: 'RIDER', id: kept.id }, status: 'ACTIVE' });
+
+    // The rejected application stays readable by its own identifier, and is never found by the number once nobody else holds it.
+    expect(await inside((handle) => directory.readIdentity(handle, ref(first)))).toMatchObject({
+      status: 'REJECTED',
+    });
+    const alone = riderPhone();
+    await rider({ phone: alone, status: 'REJECTED' });
+    expect(await inside((handle) => directory.findRiderByCanonicalPhone(handle, alone))).toBeNull();
   });
 
   it('says a rider that holds no PIN yet holds generation 0 and no moment', async () => {
@@ -167,7 +200,7 @@ describe('lockIdentity', () => {
       const read = inside((handle) => directory.lockIdentity(handle, ref(row)));
       await waitUntilBlocked(admin, database.name, /rider_identity/);
       await holder.query(
-        `update rider_identity set status = 'SUSPENDED', pin_hash = $2, pin_established_at = clock_timestamp(), credential_generation = 2
+        `update rider_identity set status = 'SUSPENDED', suspension_grounds = 'SAFETY_VIOLATION', pin_hash = $2, pin_established_at = clock_timestamp(), credential_generation = 2
           where id = $1`,
         [row.id, `${SOME_PIN_HASH}v2`],
       );

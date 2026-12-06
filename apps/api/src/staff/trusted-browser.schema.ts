@@ -102,10 +102,10 @@ export const trustedBrowser = pgTable(
         `"trusted_browser"."revocation_cause" IS NULL OR "trusted_browser"."revocation_cause" IN (${quoted(TRUSTED_BROWSER_REVOCATION_CAUSES)})`,
       ),
     ),
-    // A person or an administrator who removes a browser is named; the system, replacing the oldest, names nobody.
+    // A person or an administrator who removes a browser is named (an officer who suspends or offboards the person included); the system, replacing the oldest, names nobody.
     check(
       'trusted_browser_revoker_follows_cause',
-      sql`(${table.revocationCause} IN ('SELF', 'ADMINISTRATOR') AND ${table.revokedBy} IS NOT NULL) OR (${table.revocationCause} = 'REPLACED' AND ${table.revokedBy} IS NULL) OR ${table.revocationCause} IN ('FACTOR_RESET', 'FACTOR_REPLACED', 'CREDENTIAL_CHANGED') OR ${table.revocationCause} IS NULL`,
+      sql`(${table.revocationCause} IN ('SELF', 'ADMINISTRATOR', 'SUSPENDED', 'OFFBOARDED') AND ${table.revokedBy} IS NOT NULL) OR (${table.revocationCause} = 'REPLACED' AND ${table.revokedBy} IS NULL) OR ${table.revocationCause} IN ('FACTOR_RESET', 'FACTOR_REPLACED', 'CREDENTIAL_CHANGED') OR ${table.revocationCause} IS NULL`,
     ),
   ],
 );

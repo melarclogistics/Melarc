@@ -9,6 +9,7 @@ import type { AuthorizedRequest } from '../platform/authorization/authorized-req
 import { scopeIncludesHub } from '../platform/authorization/effective-scope.js';
 import type { OperationRunner } from '../platform/authorization/operation-runner.js';
 import { transactionOf } from '../platform/database/transaction-handle.js';
+import { guardReasonIn, guardRuleIn } from '../platform/database/database-failures.js';
 import { ApiException } from '../platform/http/api-exception.js';
 import { ErrorCode } from '../platform/http/error-codes.js';
 import { isIdempotencyKey } from '../platform/idempotency/idempotency-scope.js';
@@ -484,13 +485,26 @@ export class PickupRequestCreation {
     if (phone === undefined) throw violation('/new_ad_hoc_sender/phone', 'format');
     if (fresh.name.trim() === '') throw violation('/new_ad_hoc_sender/name', 'required');
     const id = randomUUIDv7(this.#options.clock);
-    const inserted = await tx.execute(sql`
-      insert into ad_hoc_sender (id, name, phone, phone_as_entered, business_name, pickup_contact_name, pickup_location, created_by)
-      values (${id}::uuid, ${fresh.name.trim()}, ${phone}, ${fresh.phone}, ${fresh.business_name ?? null},
-              ${fresh.pickup_contact_name ?? null}, ${json(fresh.pickup_location ?? body.pickup_location)}::jsonb,
-              ${authorized.session.principalId}::uuid)
-      on conflict (phone) do nothing
-      returning id`);
+    let inserted;
+    try {
+      inserted = await tx.execute(sql`
+        insert into ad_hoc_sender (id, name, phone, phone_as_entered, business_name, pickup_contact_name, pickup_location, created_by)
+        values (${id}::uuid, ${fresh.name.trim()}, ${phone}, ${fresh.phone}, ${fresh.business_name ?? null},
+                ${fresh.pickup_contact_name ?? null}, ${json(fresh.pickup_location ?? body.pickup_location)}::jsonb,
+                ${authorized.session.principalId}::uuid)
+        on conflict (phone) do nothing
+        returning id`);
+    } catch (error) {
+      // A phone belongs to one kind of person (domain-model.md section 6.8; SLICE-009, migration 0159): a number a rider that is not rejected holds is not a walk-in's. The table holds the rule for every writer, under a lock on the
+      // number, so that this booking and the creation of a rider for the same number made at the same moment are made one at a time; the refusal names the field and, as the creation of a rider's does, never says who holds the number.
+      if (
+        guardReasonIn(error) === 'VALIDATION_FAILED' &&
+        guardRuleIn(error) === 'phone_is_a_rider'
+      ) {
+        throw violation('/new_ad_hoc_sender/phone', 'duplicate');
+      }
+      throw error;
+    }
     if (inserted.rows.length === 1) {
       return {
         organisationId: null,

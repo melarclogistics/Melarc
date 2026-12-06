@@ -40,6 +40,70 @@ export const EVERYTHING = [
   'settings.reason.read',
 ];
 
+/**
+ * The three keys of a person's standing (SLICE-009, Milestone C; `staff.suspension.create`, `staff.suspension.lift` and `staff.identity.offboard`): a hub's Senior Ops holds them for an Ops Staff
+ * member and a Platform Admin for everyone, and the stand-in's session holds them only where a test adds them to `permissions` (`[...EVERYTHING, ...STANDING]`), so that the older states of these
+ * screens are the ones they were.
+ */
+export const STANDING = [
+  'staff.suspension.create',
+  'staff.suspension.lift',
+  'staff.identity.offboard',
+];
+
+/**
+ * The two keys of a change of a person's role (SLICE-009, Milestone D; `permission.bundle.assign` and `permission.bundle.approve`): a hub's Senior Ops and a Platform Admin hold both, and the
+ * stand-in's session holds them only where a test adds them (`[...EVERYTHING, ...AUTHORITY]`), so that the older states of these screens are the ones they were.
+ */
+export const AUTHORITY = ['permission.bundle.assign', 'permission.bundle.approve'];
+
+/** The roles the stand-in assigns, by name: the names a change of role carries (the contract names both bundles of a change). */
+const ROLE_NAMES: Record<string, string> = {
+  'b0000000-0000-4000-8000-000000000001': 'Ops Staff',
+  'b0000000-0000-4000-8000-000000000002': 'Senior Ops',
+};
+
+/** A change of a person's role as `listStaffBundleChanges` answers it (SLICE-009, Milestone D). */
+export interface BundleChangeRow {
+  id: string;
+  staff_identity_id: string;
+  from_role_bundle_id: string;
+  from_role_bundle_name: string;
+  to_role_bundle_id: string;
+  to_role_bundle_name: string;
+  state: 'PROPOSED' | 'APPROVED' | 'REJECTED';
+  proposed_by: string;
+  proposed_by_name: string;
+  approved_by: string | null;
+  approved_by_name: string | null;
+  reason_code: string;
+  reason_label: string;
+  proposed_at: string;
+  decided_at: string | null;
+}
+
+/** A change of Kofi's role awaiting a decision, from the ordinary role to the privileged one, proposed by another officer. */
+export function openChange(overrides: Partial<BundleChangeRow> = {}): BundleChangeRow {
+  return {
+    id: 'e1000000-0000-4000-8000-000000000001',
+    staff_identity_id: '11111111-2222-4333-8444-555555555555',
+    from_role_bundle_id: 'b0000000-0000-4000-8000-000000000001',
+    from_role_bundle_name: 'Ops Staff',
+    to_role_bundle_id: 'b0000000-0000-4000-8000-000000000002',
+    to_role_bundle_name: 'Senior Ops',
+    state: 'PROPOSED',
+    proposed_by: '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d',
+    proposed_by_name: 'Abena Owusu',
+    approved_by: null,
+    approved_by_name: null,
+    reason_code: 'ROLE_CHANGE',
+    reason_label: 'Role change',
+    proposed_at: '2026-12-01T09:30:00.000Z',
+    decided_at: null,
+    ...overrides,
+  };
+}
+
 export interface Identity {
   id: string;
   work_email: string;
@@ -85,6 +149,25 @@ export function ama(overrides: Partial<Identity> = {}): Identity {
   });
 }
 
+/**
+ * The signed-in person's own profile, active and enrolled: the one the session's `principal_id` names, which a standing act is never offered on and the server refuses (`act_on_oneself`), and
+ * which a test adds to the stand-in's world (the default world has no profile for the person who is signed in).
+ */
+export function me(overrides: Partial<Identity> = {}): Identity {
+  return kofi({
+    id: IDS.me,
+    work_email: 'synthetic.officer@example.test',
+    full_name: 'Synthetic Officer',
+    phone: null,
+    status: 'ACTIVE',
+    role_bundle_id: IDS.senior,
+    mfa_enrolled: true,
+    mfa_reset_state: 'FACTOR_ACTIVE',
+    approved_by: IDS.maker,
+    ...overrides,
+  });
+}
+
 export interface SessionRow {
   id: string;
   issued_at: string;
@@ -107,10 +190,19 @@ export interface World {
   /** The trusted browsers of the signed-in person (the first is the browser asking) and of Ama, whom an administrator reads. */
   ownBrowsers: BrowserRow[];
   amaBrowsers: BrowserRow[];
-  /** How the next act on a profile is answered, once: a status and a code instead of the act being done. */
-  refuseNext?: { status: number; code: string };
+  /**
+   * How the next act on a profile is answered, once: a status and a code instead of the act being done, and the `rule` of the platform's own refusals of a person's standing (`details.rule`: the last
+   * administrator, a bootstrap administrator's succession) where the code is a `STATE_CONFLICT`.
+   */
+  refuseNext?: { status: number; code: string; rule?: string };
+  /** A lost connection on the way to the next act of a person's standing: nothing is done and the browser has no answer. */
+  dropNext?: boolean;
   /** The version a profile has when the browser next asks to act on it, as if somebody else had changed it in between. */
   moveVersionBeforeNextAct?: boolean;
+  /** Every change of a person's role (SLICE-009, Milestone D), newest first. */
+  bundleChanges: BundleChangeRow[];
+  /** The next read of a history of changes of role fails, once (a reload that does not mend). */
+  failNextHistory?: boolean;
 }
 
 export interface Call {
@@ -131,6 +223,7 @@ export interface StaffApi {
 export function world(overrides: Partial<World> = {}): World {
   return {
     permissions: EVERYTHING,
+    bundleChanges: [],
     identities: [
       kofi(),
       ama({
@@ -238,9 +331,15 @@ const REASONS: Record<string, { code: string; label: string; branch: string | nu
   ],
   resetStaffMfa: [{ code: 'PHONE_LOST', label: 'The phone was lost', branch: null }],
   revokeSession: [{ code: 'DEVICE_LOST', label: 'The device was lost', branch: null }],
+  // The three reasons of a change of role (D-09-04): the `BUNDLE_CHANGE` domain's, permitted for the proposal alone.
+  proposeBundleChange: [
+    { code: 'ROLE_CHANGE', label: 'Role change', branch: null },
+    { code: 'ASSIGNMENT_CORRECTION', label: 'Assignment correction', branch: null },
+    { code: 'ACCESS_REDUCTION', label: 'Access reduction', branch: null },
+  ],
 };
 
-function error(status: number, code: string) {
+function error(status: number, code: string, details?: unknown) {
   return {
     status,
     headers: JSON_HEADERS,
@@ -248,8 +347,59 @@ function error(status: number, code: string) {
       code,
       message: 'Diagnostic text that must never reach a screen.',
       request_id: 'req-browser-s044',
+      ...(details === undefined ? {} : { details }),
     },
   };
+}
+
+/**
+ * The three acts of a person's standing (SLICE-009, Milestone C, `suspendStaffIdentity`, `reactivateStaffIdentity`, `offboardStaffIdentity`): the key each takes, the statuses each starts from and the
+ * one it ends in (state-machines.md section 13.3), and the fields of its body.
+ */
+const STANDING_ACTS: Record<
+  string,
+  {
+    readonly key: string;
+    readonly starts: readonly Identity['status'][];
+    readonly becomes: Identity['status'];
+    readonly fields: readonly string[];
+  }
+> = {
+  suspend: {
+    key: 'staff.suspension.create',
+    starts: ['ACTIVE'],
+    becomes: 'SUSPENDED',
+    fields: ['grounds', 'reason'],
+  },
+  reactivate: {
+    key: 'staff.suspension.lift',
+    starts: ['SUSPENDED'],
+    becomes: 'ACTIVE',
+    fields: ['reason'],
+  },
+  offboard: {
+    key: 'staff.identity.offboard',
+    starts: ['ACTIVE', 'SUSPENDED'],
+    becomes: 'OFFBOARDED',
+    fields: ['reason'],
+  },
+};
+
+const GROUNDS = [
+  'SAFETY_VIOLATION',
+  'POLICY_OR_CONDUCT_VIOLATION',
+  'REPEATED_PERFORMANCE_OR_ATTENDANCE_FAILURE',
+  'SECURITY_BREACH',
+];
+
+/**
+ * A free text as the API takes it: one line of at most 1000 characters, with no control character, no email address and no international telephone number (the audit screening of free text,
+ * applied before the act).
+ */
+function acceptedText(text: unknown): boolean {
+  if (typeof text !== 'string' || text.length > 1000) return false;
+  if (Array.from(text).some((character) => (character.codePointAt(0) ?? 0) < 0x20)) return false;
+  return !/\S+@\S+/.test(text) && !/\+\d[\d\s-]{6,}/.test(text);
 }
 
 async function answer(route: Route, state: StaffApi, call: Call): Promise<void> {
@@ -365,6 +515,185 @@ async function answer(route: Route, state: StaffApi, call: Call): Promise<void> 
         // A credential a real server never sends on this read: a screen that could show one would show this.
         password_hash: PLANTED,
       },
+    });
+  }
+
+  // A change of a person's role (SLICE-009, Milestone D): the history, the proposal and the decision. The history plants a note in every change, which no real answer carries, so that a screen that
+  // could draw one would. The acts judge the key, then the body (closed: a field the schema does not have is `VALIDATION_FAILED`), then the version, the status, the person's own account, the one open
+  // proposal and the proposal named, as the API does; a test shapes the platform's other refusals with `refuseNext`. A proposal and a refusal move no version; an approval moves the role and the version.
+  const history = /^\/api\/v1\/staff-identities\/([^/]+)\/bundle-changes$/.exec(path);
+  if (method === 'GET' && history) {
+    if (find(history[1] ?? '') === undefined) return route.fulfill(error(404, 'NOT_FOUND'));
+    if (w.failNextHistory === true) {
+      w.failNextHistory = false;
+      return route.fulfill(error(500, 'INTERNAL'));
+    }
+    return route.fulfill({
+      status: 200,
+      headers: JSON_HEADERS,
+      json: {
+        items: w.bundleChanges
+          .filter((change) => change.staff_identity_id === history[1])
+          .map((change) => ({ ...change, note: PLANTED })),
+      },
+    });
+  }
+  const bundleAct = /^\/api\/v1\/staff-identities\/([^/]+)\/bundle(\/approve)?$/.exec(path);
+  if (method === 'POST' && bundleAct) {
+    if (w.dropNext === true) {
+      w.dropNext = false;
+      return route.abort('connectionreset');
+    }
+    const deciding = bundleAct[2] !== undefined;
+    const found = find(bundleAct[1] ?? '');
+    const key = deciding ? 'permission.bundle.approve' : 'permission.bundle.assign';
+    if (!w.permissions.includes(key)) return route.fulfill(error(403, 'PERMISSION_DENIED'));
+    if (found === undefined) return route.fulfill(error(404, 'NOT_FOUND'));
+    if (w.refuseNext !== undefined) {
+      const { status, code, rule } = w.refuseNext;
+      w.refuseNext = undefined;
+      return route.fulfill(error(status, code, rule === undefined ? undefined : { rule }));
+    }
+    if (call.idempotencyKey !== undefined) return route.fulfill(error(400, 'VALIDATION_FAILED'));
+    const body = (call.body ?? {}) as Record<string, unknown>;
+    const fields = deciding
+      ? ['bundle_change_id', 'approved', 'note']
+      : ['to_role_bundle_id', 'reason_code', 'note'];
+    if (Object.keys(body).some((field) => !fields.includes(field))) {
+      return route.fulfill(error(400, 'VALIDATION_FAILED', { violations: [] }));
+    }
+    if (body.note !== undefined && !acceptedText(body.note)) {
+      return route.fulfill(
+        error(400, 'VALIDATION_FAILED', {
+          violations: [{ in: 'body', pointer: '/note', rule: 'screening' }],
+        }),
+      );
+    }
+    const open = w.bundleChanges.find(
+      (change) => change.staff_identity_id === found.id && change.state === 'PROPOSED',
+    );
+    if (!deciding) {
+      const reason = (REASONS.proposeBundleChange ?? []).find(
+        (each) => each.code === body.reason_code,
+      );
+      if (typeof body.reason_code !== 'string' || body.reason_code === '') {
+        return route.fulfill(error(422, 'REASON_REQUIRED'));
+      }
+      if (reason === undefined) return route.fulfill(error(422, 'REASON_NOT_ACTIVE'));
+      const to = String(body.to_role_bundle_id);
+      const toName = ROLE_NAMES[to];
+      if (call.ifMatch !== `"v${String(found.version)}"` || found.status !== 'ACTIVE') {
+        return route.fulfill(error(409, 'STATE_CONFLICT'));
+      }
+      if (found.id === IDS.me) {
+        return route.fulfill(error(409, 'STATE_CONFLICT', { rule: 'act_on_oneself' }));
+      }
+      if (open !== undefined) return route.fulfill(error(409, 'STATE_CONFLICT'));
+      if (toName === undefined || to === found.role_bundle_id) {
+        return route.fulfill(
+          error(400, 'VALIDATION_FAILED', {
+            violations: [{ in: 'body', pointer: '/to_role_bundle_id', rule: 'assignable' }],
+          }),
+        );
+      }
+      const made: BundleChangeRow = {
+        id: `e2000000-0000-4000-8000-${String(w.bundleChanges.length + 1).padStart(12, '0')}`,
+        staff_identity_id: found.id,
+        from_role_bundle_id: found.role_bundle_id,
+        from_role_bundle_name: ROLE_NAMES[found.role_bundle_id] ?? 'Unlisted role',
+        to_role_bundle_id: to,
+        to_role_bundle_name: toName,
+        state: 'PROPOSED',
+        proposed_by: IDS.me,
+        proposed_by_name: 'Synthetic Officer',
+        approved_by: null,
+        approved_by_name: null,
+        reason_code: reason.code,
+        reason_label: reason.label,
+        proposed_at: '2026-12-05T10:00:00.000Z',
+        decided_at: null,
+      };
+      w.bundleChanges.unshift(made);
+      return route.fulfill({
+        status: 200,
+        headers: JSON_HEADERS,
+        json: { ...made, note: PLANTED },
+      });
+    }
+    if (typeof body.approved !== 'boolean' || typeof body.bundle_change_id !== 'string') {
+      return route.fulfill(error(400, 'VALIDATION_FAILED', { violations: [] }));
+    }
+    if (call.ifMatch !== `"v${String(found.version)}"` || found.status !== 'ACTIVE') {
+      return route.fulfill(error(409, 'STATE_CONFLICT'));
+    }
+    if (found.id === IDS.me) {
+      return route.fulfill(error(409, 'STATE_CONFLICT', { rule: 'act_on_oneself' }));
+    }
+    if (open?.id !== body.bundle_change_id) {
+      return route.fulfill(error(409, 'STATE_CONFLICT'));
+    }
+    open.state = body.approved ? 'APPROVED' : 'REJECTED';
+    open.approved_by = IDS.me;
+    open.approved_by_name = 'Synthetic Officer';
+    open.decided_at = '2026-12-05T11:00:00.000Z';
+    if (body.approved) {
+      found.role_bundle_id = open.to_role_bundle_id;
+      found.version += 1;
+    }
+    return route.fulfill({ status: 200, headers: JSON_HEADERS, json: { ...open, note: PLANTED } });
+  }
+
+  // A person's standing (SLICE-009, Milestone C): suspension, reactivation and offboarding, on the version read and with no key. The key of the act is judged first, then the body (grounds outside the
+  // four, a free text the audit refuses: `VALIDATION_FAILED`; a blank reason: `REASON_REQUIRED`), then the version and the status the act starts from (`STATE_CONFLICT`, and nothing is written), then
+  // the person's own account (`act_on_oneself`). A test shapes the platform's other refusals with `refuseNext`. Every answer is the record as it now stands, with its new `ETag`, and carries a
+  // credential no real answer carries.
+  const standing = /^\/api\/v1\/staff-identities\/([^/]+)\/(suspend|reactivate|offboard)$/.exec(
+    path,
+  );
+  if (method === 'POST' && standing) {
+    if (w.dropNext === true) {
+      w.dropNext = false;
+      return route.abort('connectionreset');
+    }
+    const kind = STANDING_ACTS[standing[2] ?? ''];
+    const found = find(standing[1] ?? '');
+    if (kind === undefined) return route.fulfill(error(404, 'NOT_FOUND'));
+    if (!w.permissions.includes(kind.key)) return route.fulfill(error(403, 'PERMISSION_DENIED'));
+    if (found === undefined) return route.fulfill(error(404, 'NOT_FOUND'));
+    if (w.refuseNext !== undefined) {
+      const { status, code, rule } = w.refuseNext;
+      w.refuseNext = undefined;
+      return route.fulfill(error(status, code, rule === undefined ? undefined : { rule }));
+    }
+    // None of the three takes a key: a request that carries one is not the operation's.
+    if (call.idempotencyKey !== undefined) return route.fulfill(error(400, 'VALIDATION_FAILED'));
+    const body = (call.body ?? {}) as Record<string, unknown>;
+    const violation = (pointer: string, rule: string) =>
+      route.fulfill(
+        error(400, 'VALIDATION_FAILED', { violations: [{ in: 'body', pointer, rule }] }),
+      );
+    if (Object.keys(body).some((field) => !kind.fields.includes(field))) {
+      return route.fulfill(error(400, 'VALIDATION_FAILED', { violations: [] }));
+    }
+    if (standing[2] === 'suspend' && !GROUNDS.includes(String(body.grounds))) {
+      return violation('/grounds', 'enum');
+    }
+    if (typeof body.reason !== 'string' || body.reason.trim() === '') {
+      return route.fulfill(error(422, 'REASON_REQUIRED'));
+    }
+    if (!acceptedText(body.reason)) return violation('/reason', 'screening');
+    if (call.ifMatch !== `"v${String(found.version)}"` || !kind.starts.includes(found.status)) {
+      return route.fulfill(error(409, 'STATE_CONFLICT'));
+    }
+    if (found.id === IDS.me) {
+      return route.fulfill(error(409, 'STATE_CONFLICT', { rule: 'act_on_oneself' }));
+    }
+    found.status = kind.becomes;
+    found.version += 1;
+    return route.fulfill({
+      status: 200,
+      headers: { ...JSON_HEADERS, etag: `"v${String(found.version)}"` },
+      json: { ...wire(found), password_hash: PLANTED },
     });
   }
 

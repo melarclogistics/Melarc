@@ -1958,7 +1958,7 @@ Rider and staff administration must govern internal identities, roles, employmen
 - Location/hub/team/shift assignment if applicable.
 - Activation, suspension (authority confirmed at 30.9), leave, termination, and archival (offboarding confirmed at 30.10).
 - Credential setup and recovery.
-- Device/session management. Device re-registration/loss/replacement authority beyond normal recovery remains open.
+- Device/session management. The authority over a rider's device (first binding, replacement, revocation on loss or theft) is decided: [contracts/permissions.md](contracts/permissions.md) §7 (`staff.device.register`, `staff.device.reregister`, `staff.device.revoke`), corrected on 4 December 2026 (`SLICE-009` S9.1, D-09-14).
 - Permission-review history.
 - Audit of privileged changes.
 
@@ -1994,11 +1994,11 @@ Creating and activating a new staff or rider profile uses a maker-checker patter
 
 Hub Senior Ops may suspend an Ops Staff member or Rider within their own hub, with mandatory reason and audit record. Suspending a Senior Ops or Platform Admin requires Platform Admin. When a suspended Rider has an active run in progress, the run transfers to a replacement rider using the confirmed breakdown custody-handover mechanism (Section 30.7) rather than a new mechanism. A suspended Ops Staff member's in-progress queue items simply become unavailable to them.
 
-Suspension grounds are confirmed: the reason must cite one of four starting categories — safety violation; policy/conduct violation (including fraud or theft); repeated performance/attendance failure; security breach (credential/device misuse) — same structure as vendor suspension grounds (Section 29.6). Who has authority to initiate or approve offboarding, and device re-registration/loss/replacement authority beyond normal recovery, remain open.
+Suspension grounds are confirmed: the reason must cite one of four starting categories — safety violation; policy/conduct violation (including fraud or theft); repeated performance/attendance failure; security breach (credential/device misuse) — same structure as vendor suspension grounds (Section 29.6). The authority to offboard, and the authority over a rider's device registration, replacement and revocation, are decided and no longer open: offboarding is by the hub Senior Ops at the person's hub or a Platform Admin (a Platform Admin where the target holds a privileged bundle) and is not maker-checker ([contracts/state-machines.md](contracts/state-machines.md) §13.3, [contracts/permissions.md](contracts/permissions.md) §7, `staff.identity.offboard`); corrected on 4 December 2026 (`SLICE-009` S9.1, D-09-14).
 
 ## 30.10 Offboarding
 
-Offboarding a staff member or rider immediately revokes system access and credentials. Any motorcycle assigned to an offboarded rider must go through the existing formal-transfer process (Section 30.7). All historical records — parcel history, audit trail, permission-review history — are preserved and never deleted. Who has authority to initiate or approve an offboarding decision remains open.
+Offboarding a staff member or rider immediately revokes system access and credentials. Any motorcycle assigned to an offboarded rider must go through the existing formal-transfer process (Section 30.7). All historical records — parcel history, audit trail, permission-review history — are preserved and never deleted. The authority to initiate an offboarding is decided and no longer open: the hub Senior Ops at the person's hub or a Platform Admin (a Platform Admin where the target holds a privileged bundle), and it is not maker-checker, because a security dismissal cannot wait for a second person ([contracts/state-machines.md](contracts/state-machines.md) §13.3, [contracts/permissions.md](contracts/permissions.md) §7, `staff.identity.offboard`); corrected on 4 December 2026 (`SLICE-009` S9.1, D-09-14).
 
 # 31. Notifications
 

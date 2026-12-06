@@ -251,6 +251,7 @@ test.describe('the New menu', () => {
       'Book a pickup',
       'Build a pickup run',
       'Add a staff profile',
+      'New rider',
     ]);
 
     await menu.getByRole('menuitem', { name: 'Add a staff profile' }).click();

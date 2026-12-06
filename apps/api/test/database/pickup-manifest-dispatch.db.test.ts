@@ -640,7 +640,10 @@ describe('what dispatch refuses, and what it leaves as it was', () => {
   // Break caught: a run sent to a rider who was suspended, offboarded or moved to another hub since the assignment (the assignment checked
   // them once; the dispatch is the moment the stops reach them).
   it.each([
-    ['suspended', `update rider_identity set status = 'SUSPENDED' where id = $1`],
+    [
+      'suspended',
+      `update rider_identity set status = 'SUSPENDED', suspension_grounds = 'SAFETY_VIOLATION' where id = $1`,
+    ],
     ['offboarded', `update rider_identity set status = 'OFFBOARDED' where id = $1`],
     [
       'temporarily unavailable',

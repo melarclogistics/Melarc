@@ -2,6 +2,14 @@ import {
   ATTESTATION_INTEGRITY_CAUSES,
   ATTESTATION_UNAVAILABLE_CAUSES,
 } from '../auth/ports/attestation-verifier.port.js';
+import {
+  IDENTITY_ACCESS_REMOVAL_ACTS,
+  IDENTITY_ACCESS_REMOVAL_OUTCOMES,
+  IDENTITY_DECISION_ACTS,
+  SIGN_IN_PRINCIPALS,
+  SIGN_IN_STANDINGS,
+  SUCCESSOR_REFUSAL_RULES,
+} from '../auth/identity-administration/identity-administration-vocabulary.js';
 import { RATE_LIMIT_COUNTERS } from '../auth/ports/rate-limiter.port.js';
 import {
   ESCALATION_NOTICE_RULES,
@@ -378,6 +386,54 @@ export const METRIC_DEFINITIONS = Object.freeze({
     kind: 'counter',
     labels: { rule: ESCALATION_NOTICE_RULES },
     description: 'Escalations of a held parcel refused for want of a required notice, by rule.',
+  }),
+  /**
+   * A decision on a rider's or a staff member's record, or on a bundle change, refused because the record was no longer as the officer read it (SLICE-009, S9.33): the version it was read at has moved, or it is no
+   * longer in the state the act needs (`STATE_CONFLICT` with no rule, which is how the contract answers both). One counter for the ten acts that decide on a record read first, by act. Two officers acting at once make
+   * one of these and nothing more: the refusal is the rule working, and **a rate of them is what says a screen is showing an old record**. A refusal by a rule of the act (an act on oneself, the last active Platform Admin,
+   * a bootstrap administrator's missing successors, the maker-checker rule, the authority the target needs) is not counted here. Served by the API's metrics endpoint. Closed acts, no identifier: which record is in the
+   * audit event of the act that moved it.
+   */
+  identity_decision_conflicts_total: define({
+    kind: 'counter',
+    labels: { act: IDENTITY_DECISION_ACTS },
+    description:
+      'Decisions on a rider, a staff member or a bundle change refused because the record had changed since it was read, by act.',
+  }),
+  /**
+   * The retirement of a bootstrap administrator refused for want of two qualifying successors (SLICE-009, S9.33; MIGRATION_AND_SEEDING.md section 3.4), by the first of the five conditions that fewer than two candidates
+   * meet (`OTHER` is any refusal given without one of them). Nothing was changed: the administrator stays active. Served by the API's metrics endpoint. No identifier: the administrator and the candidates are not named.
+   */
+  staff_offboarding_refused_total: define({
+    kind: 'counter',
+    labels: { rule: SUCCESSOR_REFUSAL_RULES },
+    description:
+      'Offboardings of a bootstrap administrator refused for want of two qualifying successors, by rule.',
+  }),
+  /**
+   * An act that exists to end someone's access, and **failed operationally** (SLICE-009, S9.33; the outcome is the review of 6 December 2026, finding 7): an unexpected error, a lock or transaction timeout, an audit write that could
+   * not commit, a commit whose outcome is not known. **By outcome**: `ROLLED_BACK` (the transaction is known to have rolled back, so **the person keeps the access the act was to end** until it is made again and succeeds) and
+   * `UNKNOWN` (the commit was in flight and its outcome is not known: **the act may have succeeded**, and the person's standing and sessions are read before it is repeated). One counter for the six acts that end access
+   * (availability only for a status other than `ACTIVE`, the decision on a bundle change only when it approves), by act and outcome; counted once for each failed call. A refusal by a rule of the act (a `4xx`) is not counted
+   * here, and **neither is an act that succeeded and left a session usable** (it raises nothing; the tests that present each session's credential after each act hold that, OBSERVABILITY_AND_RECOVERY.md section 4.3f). Served by
+   * the API's metrics endpoint. Closed acts and outcomes, no identifier.
+   */
+  identity_access_removals_failed_total: define({
+    kind: 'counter',
+    labels: { act: IDENTITY_ACCESS_REMOVAL_ACTS, outcome: IDENTITY_ACCESS_REMOVAL_OUTCOMES },
+    description:
+      'Acts that end a person’s access and failed operationally, by act and by what is known of the outcome (rolled back, or not known).',
+  }),
+  /**
+   * A sign-in refused because the person's standing forbids it (SLICE-009, S9.33): the person exists and is not `ACTIVE` (a staff member who is pending, rejected, suspended or offboarded; a rider who is also inactive or
+   * temporarily unavailable, **after a valid device signature**). The answer is the one for a wrong credential (`INVALID_CREDENTIALS`) and **nothing is told to the caller**; this is how the office learns why a person who says
+   * their credential is right is refused. It carries no alert (the refusal is the rule working, and the volume is a person's). Served by the API's metrics endpoint. Closed principals and standings, no identifier.
+   */
+  identity_sign_in_refused_for_standing_total: define({
+    kind: 'counter',
+    labels: { principal: SIGN_IN_PRINCIPALS, standing: SIGN_IN_STANDINGS },
+    description:
+      'Sign-ins refused because the person’s standing forbids them, by principal and standing.',
   }),
 }) satisfies Readonly<Record<string, MetricDefinition>>;
 

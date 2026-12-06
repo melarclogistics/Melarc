@@ -110,6 +110,8 @@ describe('what is scanned', () => {
         'app/pages/riders/RiderDetailPage.tsx',
         'app/pages/riders/RiderDevicePage.tsx',
         'app/pages/riders/RiderDeviceRegisterPage.tsx',
+        'app/pages/riders/RiderNewPage.tsx',
+        'app/pages/riders/RiderStandingPanel.tsx',
         DRAWS,
         HOLDS,
         JUDGES,
@@ -233,13 +235,29 @@ describe('the rider screens and a credential', () => {
   });
 
   // Break caught: a text field or a password field on a screen that is not a form for one. The roster search is a field of the filter bar since Stage 4.7 (the page hands the bar its search: a label,
-  // the text, what to do with it and the length it may have), so no rider screen draws an input of its own; the verification note is the one text area.
-  it('draw no text input of their own (the roster search is the filter bar’s, the note is a text area), and never a password or a PIN field', () => {
+  // the text, what to do with it and the length it may have), so no rider screen draws an input of its own but the New rider form (SLICE-009: the name and the phone, and nothing else, which its
+  // own test reads for the absence of a PIN, a handset, a status and an approver); the verification note, the note of a decision and the note or reason of a standing act (SLICE-009, Milestone B:
+  // `RiderStandingPanel`, one line of free text that the audit screens) are the text areas.
+  it('draw no text input of their own but the name and phone of a new rider (the roster search is the filter bar’s, the notes are text areas), and never a password or a PIN field', () => {
     const drawing = (element: string) =>
       files.filter((file) => file.code.elements.has(element)).map((file) => file.path);
 
-    expect(drawing('Input')).toEqual([]);
-    expect(drawing('Textarea')).toEqual(['app/pages/riders/RiderDevicePage.tsx']);
+    expect(drawing('Input')).toEqual(['app/pages/riders/RiderNewPage.tsx']);
+    expect(
+      fileNamed('app/pages/riders/RiderNewPage.tsx').code.attributes.has('Input.name=full_name'),
+    ).toBe(true);
+    expect(
+      [...fileNamed('app/pages/riders/RiderNewPage.tsx').code.attributes].filter((attribute) =>
+        attribute.startsWith('Input.name='),
+      ),
+    ).toEqual(['Input.name=full_name', 'Input.name=phone']);
+    expect(drawing('Textarea').toSorted()).toEqual(
+      [
+        'app/pages/riders/RiderDetailPage.tsx',
+        'app/pages/riders/RiderDevicePage.tsx',
+        'app/pages/riders/RiderStandingPanel.tsx',
+      ].toSorted(),
+    );
     for (const file of files) {
       for (const element of file.code.elements) {
         for (const forbidden of ['type=password', 'type=tel', 'name=password', 'name=pin']) {

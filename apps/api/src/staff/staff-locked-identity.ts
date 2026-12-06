@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 
+import type { StaleRefusal } from '../platform/auth/identity-administration/identity-administration-metrics.js';
 import {
   decideMfaResetState,
   loadLockedFacts,
@@ -49,9 +50,16 @@ export async function lockStaffIdentity(
   return { row, facts, view, etag: staffIdentityEtagOf(view, row.version) };
 }
 
-/** The version a mutation acts on: the `If-Match` it carries must be exactly the ETag of the locked identity, or the answer is `STATE_CONFLICT`. */
-export function requireVersion(header: string | undefined, current: string): void {
+/**
+ * The version a mutation acts on: the `If-Match` it carries must be exactly the ETag of the locked identity, or the answer is `STATE_CONFLICT`. An act that counts its stale decisions (S9.33) gives the refusal it makes
+ * (`staleDecisionOf`), so that the refusal and its count are one; the others are refused as they always were.
+ */
+export function requireVersion(
+  header: string | undefined,
+  current: string,
+  stale: StaleRefusal = (message) => ApiException.of(ErrorCode.StateConflict, message),
+): void {
   if (!staffIdentityEtagMatches(header, current)) {
-    throw ApiException.of(ErrorCode.StateConflict, 'The profile has changed since it was read');
+    throw stale('The profile has changed since it was read');
   }
 }

@@ -381,8 +381,8 @@ describe('the guard of a manifest', () => {
   ])('moves a manifest from %s to %s: %s', async (from, to, allowed) => {
     const rider = (
       await routes.admin.query<{ id: string }>(
-        `insert into rider_identity (id, phone, full_name, status, primary_hub_id)
-         values (gen_random_uuid(), $1, 'Rider', 'ACTIVE', $2) returning id`,
+        `insert into rider_identity (id, phone, full_name, status, primary_hub_id, created_by, approved_by, decided_at)
+         values (gen_random_uuid(), $1, 'Rider', 'ACTIVE', $2, melarc.reserved_system_actor_id(), melarc.reserved_system_actor_id(), now()) returning id`,
         [`+999${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`, HUB_A],
       )
     ).rows[0]?.id;
@@ -416,8 +416,8 @@ describe('the guard of a manifest', () => {
   it.each(['COMPLETED', 'CANCELLED'] as const)('is frozen once %s', async (state) => {
     const rider = (
       await routes.admin.query<{ id: string }>(
-        `insert into rider_identity (id, phone, full_name, status, primary_hub_id)
-         values (gen_random_uuid(), $1, 'Rider', 'ACTIVE', $2) returning id`,
+        `insert into rider_identity (id, phone, full_name, status, primary_hub_id, created_by, approved_by, decided_at)
+         values (gen_random_uuid(), $1, 'Rider', 'ACTIVE', $2, melarc.reserved_system_actor_id(), melarc.reserved_system_actor_id(), now()) returning id`,
         [`+999${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`, HUB_A],
       )
     ).rows[0]?.id;

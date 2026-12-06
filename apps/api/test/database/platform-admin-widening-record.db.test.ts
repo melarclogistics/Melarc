@@ -20,6 +20,8 @@ import {
   GRANTS,
   NOTIFICATION_READ_GRANTS,
   REPRICE_GRANTS,
+  BUNDLE_CHANGE_GRANTS,
+  RIDER_STANDING_GRANTS,
   SLICE_000_GRANTS,
   SLICE_001_GRANTS,
   VENDOR_ALLOWANCE_GRANTS,
@@ -92,6 +94,8 @@ const GRANTS_BEFORE_REPRICE: readonly GrantSeed[] = GRANTS.filter(
       ...VENDOR_CREATE_GRANTS,
       ...VENDOR_ALLOWANCE_GRANTS,
       ...VENDOR_SUSPENSION_GRANTS,
+      ...RIDER_STANDING_GRANTS,
+      ...BUNDLE_CHANGE_GRANTS,
     ].some(
       (added) => added.bundleId === grant.bundleId && added.permissionKey === grant.permissionKey,
     ),

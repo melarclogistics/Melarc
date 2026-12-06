@@ -235,13 +235,13 @@ test.describe('the pages and the actions', () => {
     ).toHaveText(['My work', 'Staff', 'Sessions', 'Trusted browsers']);
     await expect(
       palette(page).getByRole('group', { name: 'Create' }).getByRole('option'),
-    ).toHaveText(['Book a pickup', 'Build a pickup run', 'Add a staff profile']);
+    ).toHaveText(['Book a pickup', 'Build a pickup run', 'Add a staff profile', 'New rider']);
     // Records is the third group of the specification; before anything is typed it says what to do, and holds no option.
     await expect(palette(page).getByText('Records', { exact: true })).toBeVisible();
     await expect(
       palette(page).getByText('Type two letters or more to search records.'),
     ).toBeVisible();
-    await expect(palette(page).getByRole('option')).toHaveCount(7);
+    await expect(palette(page).getByRole('option')).toHaveCount(8);
   });
 
   // Break caught: pages found by their name only (the person who knows what they want, and not what it is called), or a filter that hides the pages

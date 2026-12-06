@@ -1,5 +1,6 @@
 import { NOTE_MAX_LENGTH } from './staff-note.js';
 import { described } from '../platform/openapi/described-schema.js';
+import { SUSPENSION_GROUNDS } from './suspension-grounds.js';
 
 /**
  * The shapes of the three operations that make and settle a staff identity (S0.36) as the application describes them: what each takes and
@@ -72,3 +73,35 @@ export const SETUP_GRANT_SCHEMA = described({
 /** The contract's `IdempotencyKey` and `IfMatch` parameters, which the application states for the operations that take them. */
 export const IDEMPOTENCY_KEY_SCHEMA = { type: 'string', maxLength: 128 } as const;
 export const IF_MATCH_SCHEMA = { type: 'string' } as const;
+
+/**
+ * The three acts of a staff member's standing (SLICE-009, Milestone C, contract 5.135.0): `StaffIdentitySuspension` takes one of four grounds and a reason, `StaffIdentityReactivation` and `StaffIdentityOffboarding` a reason and nothing else. A body is closed: there is no
+ * status, no session, no browser, no credential and no second approver to supply. The grounds are the four of a rider's, one set for staff and riders (30.9).
+ */
+export const STAFF_IDENTITY_SUSPENSION_BODY = described({
+  type: 'object',
+  required: ['grounds', 'reason'],
+  additionalProperties: false,
+  properties: {
+    grounds: { type: 'string', enum: [...SUSPENSION_GROUNDS] },
+    reason: { type: 'string', maxLength: NOTE_MAX_LENGTH },
+  },
+});
+
+export const STAFF_IDENTITY_REACTIVATION_BODY = described({
+  type: 'object',
+  required: ['reason'],
+  additionalProperties: false,
+  properties: {
+    reason: { type: 'string', maxLength: NOTE_MAX_LENGTH },
+  },
+});
+
+export const STAFF_IDENTITY_OFFBOARDING_BODY = described({
+  type: 'object',
+  required: ['reason'],
+  additionalProperties: false,
+  properties: {
+    reason: { type: 'string', maxLength: NOTE_MAX_LENGTH },
+  },
+});

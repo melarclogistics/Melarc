@@ -2143,11 +2143,13 @@ The status of a record in words (§18 is the pattern; this is its look and its t
 | `NOTIFICATION_FEED` | `FAILED` | danger | Failed |
 | `NOTIFICATION_FEED` | `SUPPRESSED` | waiting | Held back |
 | `NOTIFICATION_FEED` | `EXPIRED` | neutral | Too late to send |
+| `RIDER` | `PENDING_APPROVAL` | waiting | Awaiting approval |
 | `RIDER` | `ACTIVE` | success | Active |
 | `RIDER` | `INACTIVE` | neutral | Inactive |
 | `RIDER` | `TEMPORARILY_UNAVAILABLE` | waiting | Temporarily unavailable |
 | `RIDER` | `SUSPENDED` | waiting | Suspended |
 | `RIDER` | `OFFBOARDED` | neutral | Offboarded |
+| `RIDER` | `REJECTED` | danger | Rejected |
 | `RIDER_DEVICE` | `ACTIVE` | success | Active |
 | `RIDER_DEVICE` | `REVOKED` | neutral | Revoked |
 | `RIDER_DEVICE` | `REPLACED` | neutral | Replaced |
@@ -2156,6 +2158,9 @@ The status of a record in words (§18 is the pattern; this is its look and its t
 | `STAFF_IDENTITY` | `REJECTED` | danger | Rejected |
 | `STAFF_IDENTITY` | `SUSPENDED` | waiting | Suspended |
 | `STAFF_IDENTITY` | `OFFBOARDED` | neutral | Offboarded |
+| `BUNDLE_CHANGE` | `PROPOSED` | waiting | Awaiting a decision |
+| `BUNDLE_CHANGE` | `APPROVED` | success | Approved |
+| `BUNDLE_CHANGE` | `REJECTED` | neutral | Refused |
 | `VENDOR_ACCOUNT` | `ACTIVE` | success | Active |
 | `VENDOR_ACCOUNT` | `SUSPENDED` | waiting | Suspended |
 | `VENDOR_APPLICATION` | `CREATED_BY_OPS` | neutral | Just created |
