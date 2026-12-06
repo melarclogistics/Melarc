@@ -805,6 +805,8 @@ describe('the functions, as the catalogue and the posture check see them', () =>
       'melarc.staff_bundle_changes',
       // The review of 6 December 2026, finding 1 (migration 0170): whether the person holds a proven authenticator, asked by the guard of the bundle change for the identity the approval has locked.
       'melarc.staff_has_active_factor',
+      // SLICE-002, task A2 (migration 0172): whether the current rider holds the call of an order, one boolean, for the policies of the confirmation and the attempt.
+      'melarc.rider_holds_call',
     ]);
     // And the notification lane's, through its grant set and through the worker login that inherits it (the check asks both): the one operation that tells a
     // handshake its code was accepted by the provider (0070), and the one that gives the lane the number a fallback code is texted to (0073, F-23).

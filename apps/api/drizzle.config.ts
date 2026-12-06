@@ -68,6 +68,11 @@ export default defineConfig({
     './src/hub/intake-parcel-wait.schema.ts',
     // SLICE-001 (S1.39g, Run I): the maker-checker record of a change of where a confirmed order goes and of what it costs: a linked debit or credit beside the frozen price.
     './src/hub/order-terms-change.schema.ts',
+    // SLICE-002 (task A2): the delivery run and its stops, and the recipient confirmation of a doorstep order with its contact attempts.
+    './src/dispatch/delivery-run.schema.ts',
+    './src/dispatch/delivery-stop.schema.ts',
+    './src/dispatch/recipient-confirmation.schema.ts',
+    './src/dispatch/recipient-contact-attempt.schema.ts',
   ],
   out: './migrations',
   strict: true,

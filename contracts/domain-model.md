@@ -1203,7 +1203,7 @@ Governed by §24, §20.2, §36.8, §36.9. §6.9 names these entities and defers 
 | `order_id`| uuid| no| One per doorstep order, **made at itemization close** (so Ops may call before any run exists)|
 | `state`| enum| no| Seven states at [state-machines.md](state-machines.md) §11. §36.8 warns the complete model is **not approved**|
 | `confirmation_attempts`| embedded[]| no| **Every contact attempt, persisted — and uncapped**. A call count is **audit history, never a gate**; clearance is decided by outcome.|
-| `outcome`| enum| yes| `confirmed` · `reschedule` · `address_correction` · `unreachable` — the four §20.2 fixes|
+| `outcome`| enum| yes| `confirmed` · `reschedule` · `address_correction` · `unreachable` — the four §20.2 fixes. **As built (SLICE-002, task A2, migration `0172`): the outcome of the latest `PRE_DISPATCH` attempt, kept on the attempt row (`pre_dispatch_outcome`) and not stored twice; the attempts are the table `recipient_contact_attempt`**|
 | `refined_location_note`| text| yes| May be captured on the call and **copied onto the delivery stop** (§24.2, §24.4)|
 | `escalated_at`| timestamptz| yes| Set when **Ops judges the contact avenues exhausted** — not when a counter reaches a number. The escalation queue survives; what puts an order into it changed|
 

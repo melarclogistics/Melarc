@@ -372,6 +372,8 @@ describe('who can reach the bootstrap, and by what', () => {
       'melarc.staff_bundle_changes',
       // The review of 6 December 2026, finding 1 (migration 0170): whether the person holds a proven authenticator, asked by the guard of the bundle change for the identity the approval has locked.
       'melarc.staff_has_active_factor',
+      // SLICE-002, task A2 (migration 0172): whether the current rider holds the call of an order, one boolean, for the policies of the confirmation and the attempt.
+      'melarc.rider_holds_call',
     ]);
   });
 
