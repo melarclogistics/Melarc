@@ -97,6 +97,7 @@ const queryOf = () =>
   ).searchParams;
 
 describe('the short counts: what the list shows', () => {
+  // AC-SLICE-001-103: each difference shows what was declared and counted, its kind, the reason the rider gave with its note, and when the office was told.
   it('shows what was declared and counted, the reason and its note, and when the office was told', async () => {
     open();
 
@@ -114,6 +115,7 @@ describe('the short counts: what the list shows', () => {
     expect(other.getByText('Completed')).toBeVisible();
   });
 
+  // AC-SLICE-001-103: an over count and a short count are listed together, each told as its own kind.
   // Break caught (Run D, D-D5; fails before it: the page says `Short by` of every row, whichever side of the booking the count is on): a count over the booking drawn as a short one.
   it('says an over count is over, and by how many, as the server stated it', async () => {
     open(() => page([over, flagged]));
@@ -182,6 +184,7 @@ describe('the kind of difference', () => {
     expect(screen.getByText('Kind of difference: Short')).toBeVisible();
   });
 
+  // AC-SLICE-001-103: with no kind chosen the list asks for both, so that short and over come together.
   it('asks for no kind when the address holds none, so that short and over come together', async () => {
     open();
     await table();

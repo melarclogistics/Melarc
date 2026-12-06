@@ -380,6 +380,7 @@ describe('the correction of a count (D-D8)', () => {
     ).toBeVisible();
   });
 
+  // AC-SLICE-001-95: after the vendor is finished, a senior officer's correction takes back an extra added by mistake (that it then counts nowhere is the API's).
   it('takes back an extra that was added by mistake, as taken back and not as missing', async () => {
     const after = [MIXED[0], MIXED[1], MIXED[2], extraParcel(4, { state: 'VOID' })] as ReturnType<
       typeof parcelFixture
@@ -451,6 +452,7 @@ describe('a vendor counted without photos', () => {
     expect(screen.queryByRole('button', { name: 'Correct the count' })).toBeNull();
   });
 
+  // AC-SLICE-001-92: the rider's handover number is shown as a recorded fact, on the vendor's record (the run's page shows the door photos and their number).
   it('shows the rider’s number, the count and the comparison once it was counted, and what was found by who', async () => {
     open({
       id: INTAKE_ID,
