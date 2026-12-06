@@ -257,7 +257,9 @@ describe('the sign-in screen', () => {
       await screen.findByRole('alert');
 
       expect(screen.getByLabelText('Password (required)')).toHaveValue('');
-      expect(screen.getByLabelText('Password (required)')).toHaveFocus();
+      await waitFor(() => {
+        expect(screen.getByLabelText('Password (required)')).toHaveFocus();
+      });
       expect(document.body.textContent).not.toContain(PASSWORD);
     });
 
@@ -333,7 +335,9 @@ describe('the sign-in screen', () => {
       const email = screen.getByLabelText('Work email (required)');
       expect(email).toHaveAccessibleDescription('Enter your work email address.');
       expect(email).toHaveAttribute('aria-invalid', 'true');
-      expect(email).toHaveFocus();
+      await waitFor(() => {
+        expect(email).toHaveFocus();
+      });
       expect(screen.getByLabelText('Password (required)')).toHaveAccessibleDescription(
         'Enter your password.',
       );
@@ -346,7 +350,9 @@ describe('the sign-in screen', () => {
 
       await user.click(screen.getByRole('button', { name: 'Sign in' }));
 
-      expect(screen.getByLabelText('Password (required)')).toHaveFocus();
+      await waitFor(() => {
+        expect(screen.getByLabelText('Password (required)')).toHaveFocus();
+      });
       expect(api.requests).toHaveLength(0);
     });
 
@@ -387,7 +393,9 @@ describe('the sign-in screen', () => {
       await waitFor(() => {
         expect(email).toHaveAccessibleDescription('Enter your work email address.');
       });
-      expect(email).toHaveFocus();
+      await waitFor(() => {
+        expect(email).toHaveFocus();
+      });
     });
   });
 
@@ -505,7 +513,9 @@ describeInterfaceStates('The sign-in screen', {
         'aria-invalid',
         'true',
       );
-      expect(screen.getByLabelText('Work email (required)')).toHaveFocus();
+      await waitFor(() => {
+        expect(screen.getByLabelText('Work email (required)')).toHaveFocus();
+      });
     },
   },
   error: {
