@@ -1014,10 +1014,11 @@ describe('the composition root refuses what its environment refuses (S0.2)', () 
     ]);
   });
 
-  // Break caught (OB-127, closed by the owner's decision of 11 October 2026): a local run, and CI, which runs as one, reaching a real
-  // provider through a configuration built by hand, which the environment's loader refuses but a hand-built one would not. The API's
-  // composition judges the built configuration: capture is the only delivery adapter there, in the API as in the worker.
-  it('refuses a hand-built local configuration that selects a real delivery provider, whatever its endpoint', () => {
+  // The API never sends a credential message: the worker does, and it judges the controlled window that makes a real provider safe outside
+  // production. The owner's decision of 5 December 2026 (which replaced the rule of 11 October 2026, OB-127, that a local run used the capture
+  // adapter only) therefore leaves the API's composition accepting a local configuration, built by hand or by the loader, that selects a real
+  // provider for a credential channel: the settings file a local run shares with the worker must not stop the API.
+  it('accepts a hand-built local configuration that selects a real delivery provider: the API never sends', () => {
     const provider = (endpoint: string) =>
       ({
         kind: 'provider',
@@ -1040,21 +1041,16 @@ describe('the composition root refuses what its environment refuses (S0.2)', () 
         attestationVerifier: Object.freeze({ kind: 'substitute' }),
       }) as AppConfig['adapters'];
 
-    expect(
-      refused(inertConfig({ adapters: adapters('provider', 'capture') })).problems.map(
-        (problem) => problem.key,
-      ),
-    ).toEqual(['DELIVERY_EMAIL_ADAPTER']);
-    expect(
-      refused(inertConfig({ adapters: adapters('capture', 'provider') })).problems.map(
-        (problem) => problem.key,
-      ),
-    ).toEqual(['DELIVERY_SMS_ADAPTER']);
-    expect(
-      refused(inertConfig({ adapters: adapters('provider', 'provider') })).problems.map(
-        (problem) => problem.key,
-      ),
-    ).toEqual(['DELIVERY_EMAIL_ADAPTER', 'DELIVERY_SMS_ADAPTER']);
+    const logger = createLogger({ config: TEST_CONFIG });
+    for (const [email, sms] of [
+      ['provider', 'capture'],
+      ['capture', 'provider'],
+      ['provider', 'provider'],
+    ] as const) {
+      expect(() =>
+        AppModule.register({ config: inertConfig({ adapters: adapters(email, sms) }), logger }),
+      ).not.toThrow();
+    }
   });
 
   it('accepts the describe composition in a local run', () => {

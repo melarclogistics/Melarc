@@ -394,10 +394,12 @@ describe('the configuration table of DEPLOYMENT_AND_ENVIRONMENTS.md §12.5', () 
     });
 
     // Break caught: a limit described as applied that nothing reads, or an applied one still described as validation only.
-    it('says which are applied: the shutdown budget (B0.2), the database deadlines and pool bound (S0.6), the HTTP limits and the request budget (S0.20), the verifier call (S0.56) and the content scanner call (Run A2), and no other', () => {
+    it('says which are applied: the shutdown budget (B0.2), the database deadlines and pool bound (S0.6), the HTTP limits and the request budget (S0.20), the verifier call (S0.56), the content scanner call (Run A2) and the real delivery providers’ calls (5 December 2026), and no other', () => {
       const applied = (setting: string): boolean =>
         setting.includes('ATTESTATION_VERIFIER_TIMEOUT_MS') ||
         setting.includes('EVIDENCE_CLAMAV_TIMEOUT_MS') ||
+        setting.includes('DELIVERY_EMAIL_TIMEOUT_MS') ||
+        setting.includes('DELIVERY_SMS_TIMEOUT_MS') ||
         setting.includes('SHUTDOWN_TIMEOUT_MS') ||
         setting.includes('DATABASE_') ||
         setting.includes('HTTP_') ||
@@ -737,30 +739,83 @@ describe('the delivery worker in the deployment document (S0.18)', () => {
       expect(workerRow(key)?.[2], key).toBe('no');
       expect(refusedWithout(key), key).toBe(false);
     }
-    expect(workerRow('DELIVERY_CAPTURE_DIRECTORY')?.[2]).toBe('with capture');
+    expect(workerRow('DELIVERY_CAPTURE_DIRECTORY')?.[2]).toBe(
+      'with capture, and with a controlled window',
+    );
     expect(refusedWithout('DELIVERY_CAPTURE_DIRECTORY')).toBe(true);
-    for (const key of ['DELIVERY_PROVIDER_APPROVAL_REF', 'DELIVERY_PROVIDER_ALLOWLIST']) {
-      expect(workerRow(key)?.[2], key).toBe(
-        'in Staging with a real provider, and in a local run with the real notification provider',
-      );
+    // The controlled window (§4.1): required in Staging with a real provider (a credential channel's or the lane's), and in a local run optional, all four
+    // settings or none (the owner's orders of 5 December 2026; worker-config.test.ts holds the loader to the same rules).
+    const window = {
+      DELIVERY_PROVIDER_APPROVAL_REF: 'G3-2026-001',
+      DELIVERY_PROVIDER_ALLOWLIST: 'staff@example.test',
+      DELIVERY_PROVIDER_MESSAGE_CAP: '20',
+      DELIVERY_PROVIDER_WINDOW_ENDS_AT: new Date(Date.now() + 7 * 86_400_000).toISOString(),
+    };
+    const realChannels = {
+      DELIVERY_EMAIL_ADAPTER: 'provider',
+      DELIVERY_EMAIL_ENDPOINT: 'https://email.example.test/v1',
+      DELIVERY_EMAIL_TIMEOUT_MS: '5000',
+      DELIVERY_SMS_ADAPTER: 'provider',
+      DELIVERY_SMS_ENDPOINT: 'https://sms.example.test/v1',
+      DELIVERY_SMS_TIMEOUT_MS: '5000',
+      HUBTEL_SMS_CLIENT_ID: 'id',
+      HUBTEL_SMS_CLIENT_SECRET: 'secret',
+      HUBTEL_SMS_SENDER_ID: 'Melarc',
+      RESEND_API_KEY: 'key',
+      RESEND_FROM_ADDRESS: 'no-reply@mail.example.test',
+      DELIVERY_CREDENTIAL_MAX_PER_PERSON_PER_DAY: '10',
+      DELIVERY_CREDENTIAL_MAX_PER_DAY: '500',
+      ...window,
+    };
+    for (const key of Object.keys(window)) {
+      expect(workerRow(key)?.[2], key).toBe('in Staging with a real provider');
+      // Half a window is refused in a local run, and none of it is not.
+      expect(refusedWithout(key, realChannels), key).toBe(true);
     }
-    // The notification lane's settings (S1.12d): the table says when each is needed, and the loader agrees (worker-config.test.ts).
-    for (const key of ['DELIVERY_PROVIDER_MESSAGE_CAP', 'DELIVERY_PROVIDER_WINDOW_ENDS_AT']) {
-      expect(workerRow(key)?.[2], key).toBe(
-        'with the real notification provider outside production',
-      );
-    }
+    expect(
+      local({
+        ...realChannels,
+        ...Object.fromEntries(Object.keys(window).map((key) => [key, undefined])),
+      }),
+    ).toEqual([]);
     expect(workerRow('NOTIFICATION_SMS_ADAPTER')?.[2]).toBe('no');
     expect(workerRow('NOTIFICATION_SMS_ADAPTER')?.[3]).toBe('`capture`');
+    // The lane's endpoint and timeout, needed with the lane's own provider.
+    for (const key of ['NOTIFICATION_SMS_ENDPOINT', 'NOTIFICATION_SMS_TIMEOUT_MS']) {
+      expect(workerRow(key)?.[2], key).toBe('with `provider`');
+    }
+    // Hubtel's credentials, needed while any text channel is real, and Resend's, needed while the e-mail channel is, and the ceiling on the credential
+    // messages, which is optional (both limits or neither; the owner's orders of 5 December 2026): the table says when, and the loader agrees.
     for (const key of [
-      'NOTIFICATION_SMS_ENDPOINT',
-      'NOTIFICATION_SMS_TIMEOUT_MS',
       'HUBTEL_SMS_CLIENT_ID',
       'HUBTEL_SMS_CLIENT_SECRET',
       'HUBTEL_SMS_SENDER_ID',
     ]) {
-      expect(workerRow(key)?.[2], key).toBe('with `provider`');
+      expect(workerRow(key)?.[2], key).toBe('while a text channel uses `provider`');
+      expect(refusedWithout(key, realChannels), key).toBe(true);
     }
+    for (const key of ['RESEND_API_KEY', 'RESEND_FROM_ADDRESS']) {
+      expect(workerRow(key)?.[2], key).toBe('with `DELIVERY_EMAIL_ADAPTER=provider`');
+      expect(refusedWithout(key, realChannels), key).toBe(true);
+      expect(workerRow(key)?.[3], key).toBe('none');
+      expect(key in example, key).toBe(false);
+    }
+    for (const key of [
+      'DELIVERY_CREDENTIAL_MAX_PER_PERSON_PER_DAY',
+      'DELIVERY_CREDENTIAL_MAX_PER_DAY',
+    ]) {
+      expect(workerRow(key)?.[2], key).toBe('no');
+      // One limit alone is refused (a limit left out would read as none), and neither is not.
+      expect(refusedWithout(key, realChannels), key).toBe(true);
+      expect(workerRow(key)?.[3], key).toBe('none');
+    }
+    expect(
+      local({
+        ...realChannels,
+        DELIVERY_CREDENTIAL_MAX_PER_PERSON_PER_DAY: undefined,
+        DELIVERY_CREDENTIAL_MAX_PER_DAY: undefined,
+      }),
+    ).toEqual([]);
     // The failure backstop's cadence (S1.28, D-A1): configuration that is required and has no default in code, 15 minutes in the example every environment starts from.
     expect(workerRow('PICKUP_BACKSTOP_INTERVAL_MINUTES')?.[2]).toBe('yes');
     expect(workerRow('PICKUP_BACKSTOP_INTERVAL_MINUTES')?.[3]).toBe('none');
@@ -831,7 +886,7 @@ describe('the delivery worker in the deployment document (S0.18)', () => {
   // credentials, and the API's own refusal of the worker's login.
   it('states the refusals the loader makes', () => {
     expect(section).toMatch(
-      /Staging, and a local run with the real notification provider, refuse a real provider unless/,
+      /Staging refuses a real provider \(a credential channel's or the notification lane's\) unless the whole window is configured/,
     );
     expect(section).toMatch(
       /refuses an environment that carries the API's connection \(`DATABASE_URL`\)/,

@@ -33,7 +33,10 @@ import {
 export interface GuardedTextMessageSenderOptions {
   readonly inner: TextMessageSender;
   readonly clock: Pick<Clock, 'now'>;
-  /** The numbers the window may text, in E.164, exactly. */
+  /**
+   * The destinations the window may write to: numbers in E.164, exactly, and e-mail addresses **in lower case** (an address is compared without
+   * regard to case, as the credential channels' allow-list compares it: the guard lower-cases the address of an e-mail before it looks).
+   */
   readonly allowList: ReadonlySet<string>;
   /** The moment the window ends: no message is sent at or after it. */
   readonly endsAt: Date;
@@ -55,7 +58,9 @@ export class GuardedTextMessageSender implements TextMessageSender {
     if (clock.now().getTime() >= endsAt.getTime()) {
       return { outcome: 'REJECTED', outcomeClass: GUARD_REFUSALS.WINDOW_ENDED };
     }
-    if (!allowList.has(message.destination)) {
+    const destination =
+      message.channel === 'EMAIL' ? message.destination.toLowerCase() : message.destination;
+    if (!allowList.has(destination)) {
       return { outcome: 'REJECTED', outcomeClass: GUARD_REFUSALS.DESTINATION_NOT_ALLOWED };
     }
     try {

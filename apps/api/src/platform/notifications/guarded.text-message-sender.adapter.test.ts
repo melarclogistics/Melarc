@@ -118,6 +118,27 @@ describe('the guards of the controlled window', () => {
     expect(provider.calls).toBe(0);
   });
 
+  // Break caught (the owner's order of 5 December 2026, which put the e-mails behind the window): an address compared as a number is, exactly, so that
+  // the owner's own address written with another case is refused; or a number compared without case, which is harmless, and an address that is not the
+  // owner's reaching the provider.
+  it('reads an e-mail address without regard to case, and a number exactly', async () => {
+    const email = (destination: string): TextMessage => ({
+      ...message(destination),
+      channel: 'EMAIL',
+      subject: 'Melarc test',
+    });
+    const sender = guard({ allow: ['owner@example.test', OWNER] });
+
+    expect((await sender.send(email('owner@example.test'))).outcome).toBe('ACCEPTED');
+    expect((await sender.send(email('Owner@Example.TEST'))).outcome).toBe('ACCEPTED');
+    expect(provider.calls).toBe(2);
+    expect(await sender.send(email('someone.else@example.test'))).toEqual({
+      outcome: 'REJECTED',
+      outcomeClass: GUARD_REFUSALS.DESTINATION_NOT_ALLOWED,
+    });
+    expect(provider.calls).toBe(2);
+  });
+
   // Break caught: a window that stays open after its end.
   it('sends nothing at or after the end of the window, and sends up to the last moment before it', async () => {
     now = new Date(ENDS.getTime() - 1);

@@ -337,6 +337,8 @@ describe('a message from the queue to the provider and back (S0.18)', () => {
         channel: 'EMAIL',
         destination: SENTINEL_DESTINATION,
         link: issued.request.link,
+        // Whom it is for: what the ceiling on the credential messages counts by (the Product Owner's order of 5 December 2026).
+        principal: issued.request.principal,
       },
     ]);
     expect(await rowOf(issued.job.id)).toMatchObject({
@@ -850,6 +852,7 @@ describe('a worker that cannot open a payload another worker can (G2-03)', () =>
         channel: 'EMAIL',
         destination: SENTINEL_DESTINATION,
         link: issued.request.link,
+        principal: issued.request.principal,
       },
     ]);
     expect(await rowOf(issued.job.id)).toMatchObject({

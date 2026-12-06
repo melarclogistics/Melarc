@@ -35,9 +35,16 @@ import {
   SENDER_ID_PATTERN,
   UTC_INSTANT_PATTERN,
   windowEndRefusal,
+  type HubtelSettings,
   type NotificationSmsConfig,
   type ProviderWindowConfig,
 } from '../../notifications/notification-sms-config.js';
+import {
+  RESEND_API_KEY_PATTERN,
+  isSender,
+  type ResendSettings,
+} from '../../notifications/resend-settings.js';
+import type { DeliveryCeilingLimits } from '../delivery-ceiling.js';
 import { parseAllowList } from './delivery-allow-list.js';
 
 /**
@@ -53,10 +60,13 @@ import { parseAllowList } from './delivery-allow-list.js';
  * the compromise of the worker into the compromise of more. A local run shares one settings file with the API, so the refusal
  * applies to Staging and Production only. The migration and provisioning URLs are refused everywhere, as in the API.
  *
- * **Refusals.** As the API: production refuses the capture adapter (on either channel) and the local key custody. **Staging
- * refuses a real provider unless the approval reference and the recipient allow-list of the controlled window are configured**
- * (DEPLOYMENT_AND_ENVIRONMENTS.md §4.1), and production refuses the window's settings altogether (an allow-list in production
- * would silently drop real recipients). The capture adapter needs a directory for its sink.
+ * **Refusals.** As the API: production refuses the capture adapter (on either channel) and the local key custody. **Staging refuses a real
+ * provider, of the credential channels or of the notification lane, unless the whole controlled window is configured: the approval reference,
+ * the recipient allow-list, the most messages and the moment it ends** (DEPLOYMENT_AND_ENVIRONMENTS.md §4.1). **A local run has no window
+ * unless it sets one** (the owner's order of 5 December 2026: in development everything is open; any of the four set, all four are), and
+ * production refuses the window's settings altogether (an allow-list in production would silently drop real recipients). A real credential
+ * channel has the credentials it is built from and may be put under a ceiling on the credential messages (optional). The capture adapter
+ * needs a directory for its sink, and so does the window, whose count of what it has sent lives beside it.
  *
  * Pure: it reads only the keys listed here, and a problem names a key and what a valid value looks like, never a value. The
  * defaults the process applies to a local run (the sink's directory, the worker's login) are the entry point's, not this
@@ -102,6 +112,10 @@ export const WORKER_ONLY_KEYS = [
   'HUBTEL_SMS_CLIENT_ID',
   'HUBTEL_SMS_CLIENT_SECRET',
   'HUBTEL_SMS_SENDER_ID',
+  'RESEND_API_KEY',
+  'RESEND_FROM_ADDRESS',
+  'DELIVERY_CREDENTIAL_MAX_PER_PERSON_PER_DAY',
+  'DELIVERY_CREDENTIAL_MAX_PER_DAY',
   'DELIVERY_WORKER_METRICS_HOST',
   'DELIVERY_WORKER_METRICS_PORT',
   'DELIVERY_WORKER_METRICS_SECRET',
@@ -134,13 +148,13 @@ export const WORKER_EXPECTED: Readonly<Record<WorkerOnlyKey, string>> = {
   DELIVERY_CAPTURE_DIRECTORY:
     'an absolute path, outside the checkout, to a directory only this user can read, without a ".." segment; required when a channel uses the capture adapter',
   DELIVERY_PROVIDER_APPROVAL_REF:
-    'a reference of 4 to 64 letters, digits and . _ : - to the written approval of the controlled window; required in Staging with a real provider and in a local run with the real notification provider, absent with capture and in production',
+    'a reference of 4 to 64 letters, digits and . _ : - to the written approval of the controlled window; required in Staging with a real provider (a credential channel, the notification lane, or both), optional in a local run (all four settings of the window or none), absent with capture and in production',
   DELIVERY_PROVIDER_ALLOWLIST:
-    'one to 50 comma-separated email addresses or numbers in the form of E.164, none repeated; required in Staging with a real provider and in a local run with the real notification provider, absent with capture and in production',
+    'one to 50 comma-separated email addresses or numbers in the form of E.164, none repeated; required in Staging with a real provider (a credential channel, the notification lane, or both), optional in a local run (all four settings of the window or none), absent with capture and in production',
   DELIVERY_PROVIDER_MESSAGE_CAP:
-    'an integer from 1 to 1000: the most messages the controlled window may send in total; required with the real notification provider in a local run and in Staging, absent otherwise',
+    'an integer from 1 to 1000: the most messages the controlled window may send in total, every real channel together; required in Staging with a real provider, optional in a local run (all four settings of the window or none), absent otherwise',
   DELIVERY_PROVIDER_WINDOW_ENDS_AT:
-    'an instant in UTC, written with a Z (for example 2026-11-05T23:59:59Z), after the moment the worker starts and at most 14 days after it; required with the real notification provider in a local run and in Staging, absent otherwise',
+    'an instant in UTC, written with a Z (for example 2026-11-05T23:59:59Z), after the moment the worker starts and at most 14 days after it; required in Staging with a real provider, optional in a local run (all four settings of the window or none), absent otherwise',
   NOTIFICATION_SMS_ADAPTER:
     'one of: capture, provider; the lane that sends text messages (default capture); capture is refused when APP_ENV is production',
   NOTIFICATION_SMS_ENDPOINT:
@@ -148,11 +162,19 @@ export const WORKER_EXPECTED: Readonly<Record<WorkerOnlyKey, string>> = {
   NOTIFICATION_SMS_TIMEOUT_MS:
     'an integer from 100 to 60000: how long a send to the provider may take; required with the provider, absent with capture',
   HUBTEL_SMS_CLIENT_ID:
-    "Hubtel's SMS client id: 1 to 200 printable characters without spaces; a secret, held only by the worker; required with the provider, absent with capture",
+    "Hubtel's SMS client id: 1 to 200 printable characters without spaces; a secret, held only by the worker; required while a text channel (the notification lane's, or the credential channel's) uses the provider, absent with capture",
   HUBTEL_SMS_CLIENT_SECRET:
-    "Hubtel's SMS client secret: 1 to 200 printable characters without spaces; a secret, held only by the worker; required with the provider, absent with capture",
+    "Hubtel's SMS client secret: 1 to 200 printable characters without spaces; a secret, held only by the worker; required while a text channel (the notification lane's, or the credential channel's) uses the provider, absent with capture",
   HUBTEL_SMS_SENDER_ID:
-    'the sender ID registered with Hubtel: 3 to 11 letters or digits; required with the provider, absent with capture',
+    "the sender ID registered with Hubtel: 3 to 11 letters or digits; required while a text channel (the notification lane's, or the credential channel's) uses the provider, absent with capture",
+  RESEND_API_KEY:
+    "Resend's API key: 1 to 200 printable characters without spaces; a secret, held only by the worker, best a sending-only key limited to the one domain; required when DELIVERY_EMAIL_ADAPTER is provider, absent with capture",
+  RESEND_FROM_ADDRESS:
+    'what an e-mail shows as its sender: an address on a domain Resend has verified, alone or as Name <address> (for example Melarc <no-reply@example.com>); required when DELIVERY_EMAIL_ADAPTER is provider, absent with capture',
+  DELIVERY_CREDENTIAL_MAX_PER_PERSON_PER_DAY:
+    'an integer from 1 to 1000: the most credential messages (setup, recovery and re-enrolment links) one person is sent in a UTC day, by e-mail and by text together; optional (none set, none applies), both limits or neither, only while a credential channel uses the provider, and not above DELIVERY_CREDENTIAL_MAX_PER_DAY',
+  DELIVERY_CREDENTIAL_MAX_PER_DAY:
+    'an integer from 1 to 100000: the most credential messages the platform sends in a UTC day, to everyone; optional (none set, none applies), both limits or neither, only while a credential channel uses the provider',
   DELIVERY_WORKER_METRICS_HOST:
     'a host name or IP address without spaces; a loopback address unless DELIVERY_WORKER_METRICS_SECRET is set',
   DELIVERY_WORKER_METRICS_PORT:
@@ -200,6 +222,10 @@ const OPTIONAL_WORKER_KEYS: readonly string[] = [
   'HUBTEL_SMS_CLIENT_ID',
   'HUBTEL_SMS_CLIENT_SECRET',
   'HUBTEL_SMS_SENDER_ID',
+  'RESEND_API_KEY',
+  'RESEND_FROM_ADDRESS',
+  'DELIVERY_CREDENTIAL_MAX_PER_PERSON_PER_DAY',
+  'DELIVERY_CREDENTIAL_MAX_PER_DAY',
   'DELIVERY_WORKER_METRICS_PORT',
   'DELIVERY_WORKER_METRICS_SECRET',
   ...OPTIONAL_KEYS.filter((key) => (WORKER_SHARED_KEYS as readonly string[]).includes(key)),
@@ -256,6 +282,12 @@ const workerSchema = z.object({
     .regex(/^[\x21-\x7e]{1,200}$/)
     .optional(),
   HUBTEL_SMS_SENDER_ID: z.string().regex(SENDER_ID_PATTERN).optional(),
+  // Resend's key (the e-mail provider, the Product Owner's choice of 5 December 2026) and what an e-mail shows as its sender: they belong to the e-mail channel.
+  RESEND_API_KEY: z.string().regex(RESEND_API_KEY_PATTERN).optional(),
+  RESEND_FROM_ADDRESS: z.string().refine(isSender).optional(),
+  // The ceiling on the credential messages (OB-S1-71): what the providers may be asked for in a UTC day, to one person and in all.
+  DELIVERY_CREDENTIAL_MAX_PER_PERSON_PER_DAY: integerBetween(1, 1000).optional(),
+  DELIVERY_CREDENTIAL_MAX_PER_DAY: integerBetween(1, 100_000).optional(),
   // The worker's own private metrics endpoint (S0.68), by the rules of the API's (`METRICS_*`) and on a port of its own.
   DELIVERY_WORKER_METRICS_HOST: envShape.METRICS_HOST,
   DELIVERY_WORKER_METRICS_PORT: envShape.METRICS_PORT,
@@ -277,6 +309,12 @@ export interface WorkerDeliveryConfig {
   readonly captureDirectory?: string;
   /** How the notification lane sends its text messages: into the capture sink, or through Hubtel. */
   readonly notificationSms: NotificationSmsConfig;
+  /** Hubtel's credentials and sender ID: present while a text channel (the lane's, or the credential channel's) uses the provider. */
+  readonly hubtel?: HubtelSettings;
+  /** Resend's key and sender: present while the e-mail channel (the credential channel's, and with it the lane's e-mails) uses the provider. */
+  readonly resend?: ResendSettings;
+  /** The ceiling on the credential messages: present while a credential channel uses a provider (OB-S1-71). */
+  readonly credentialCeiling?: DeliveryCeilingLimits;
   /** The controlled real-provider window, when a real provider is selected and the window is configured. */
   readonly providerWindow?: ProviderWindowConfig;
 }
@@ -352,21 +390,35 @@ function relationProblems(env: ParsedEnv, now: Date): ConfigProblem[] {
   deliveryAdapterProblems(env, invalid, missing);
 
   const channels = [env.DELIVERY_EMAIL_ADAPTER, env.DELIVERY_SMS_ADAPTER];
-  if (channels.includes('capture') && env.DELIVERY_CAPTURE_DIRECTORY === undefined) {
+  // The credential channels' own provider and the notification lane's, together: a real provider anywhere is what the window guards.
+  const credentialProvider = channels.includes('provider');
+  const notificationProvider = env.NOTIFICATION_SMS_ADAPTER === 'provider';
+  const provider = credentialProvider || notificationProvider;
+  // The capture adapter writes into the capture folder, and so does the window's count of what it has sent: the folder is needed where a channel (the
+  // credential channels', or the lane's texts outside production, which refuses them) captures, or a window is configured (a local run is given a default
+  // by the entry point).
+  const windowGiven = [
+    env.DELIVERY_PROVIDER_APPROVAL_REF,
+    env.DELIVERY_PROVIDER_ALLOWLIST,
+    env.DELIVERY_PROVIDER_MESSAGE_CAP,
+    env.DELIVERY_PROVIDER_WINDOW_ENDS_AT,
+  ].some((value) => value !== undefined);
+  if (
+    (channels.includes('capture') ||
+      windowGiven ||
+      (!notificationProvider && env.APP_ENV !== 'production')) &&
+    env.DELIVERY_CAPTURE_DIRECTORY === undefined
+  ) {
     missing('DELIVERY_CAPTURE_DIRECTORY');
   }
 
   // The notification lane's text messages (S1.12): capture, or Hubtel. The provider needs its endpoint (https, or plain http to a
-  // loopback host in a local run), its timeout, its credentials and its sender ID; capture has none of them.
-  const notificationProvider = env.NOTIFICATION_SMS_ADAPTER === 'provider';
-  const hubtel = [
+  // loopback host in a local run) and its timeout; capture has neither.
+  const lane = [
     ['NOTIFICATION_SMS_ENDPOINT', env.NOTIFICATION_SMS_ENDPOINT],
     ['NOTIFICATION_SMS_TIMEOUT_MS', env.NOTIFICATION_SMS_TIMEOUT_MS],
-    ['HUBTEL_SMS_CLIENT_ID', env.HUBTEL_SMS_CLIENT_ID],
-    ['HUBTEL_SMS_CLIENT_SECRET', env.HUBTEL_SMS_CLIENT_SECRET],
-    ['HUBTEL_SMS_SENDER_ID', env.HUBTEL_SMS_SENDER_ID],
   ] as const;
-  for (const [key, value] of hubtel) {
+  for (const [key, value] of lane) {
     if (notificationProvider && value === undefined) missing(key);
     else if (!notificationProvider && value !== undefined) invalid(key);
   }
@@ -378,41 +430,74 @@ function relationProblems(env: ParsedEnv, now: Date): ConfigProblem[] {
     invalid('NOTIFICATION_SMS_ENDPOINT');
   }
 
-  // DEPLOYMENT_AND_ENVIRONMENTS.md §4.1: the window belongs to a real provider outside production. The worker refuses to start in
-  // Staging with a real provider (of the credential channels or the notification lane) unless the approval reference and the recipient
-  // allow-list are configured, and in a local run with the real notification provider unless they are; it refuses them with capture
-  // (there is nothing to allow-list) and in production. The real notification provider outside production also has the most messages the
-  // window may send and the moment it ends, which must lie after the start and no later than the controlled fortnight; they are refused
-  // everywhere else. A real provider for the credential channels is still refused in a local run, as the owner decided on 11 October 2026.
-  const provider = channels.includes('provider') || notificationProvider;
-  const window = [env.DELIVERY_PROVIDER_APPROVAL_REF, env.DELIVERY_PROVIDER_ALLOWLIST];
-  const windowKeys = ['DELIVERY_PROVIDER_APPROVAL_REF', 'DELIVERY_PROVIDER_ALLOWLIST'] as const;
-  if (
-    (env.APP_ENV === 'staging' && provider) ||
-    (env.APP_ENV === 'local' && notificationProvider)
-  ) {
-    windowKeys.forEach((key, index) => {
-      if (window[index] === undefined) missing(key);
-    });
-  } else if (!provider || env.APP_ENV === 'production') {
-    windowKeys.forEach((key, index) => {
-      if (window[index] !== undefined) invalid(key);
-    });
+  // Hubtel's credentials and sender ID belong to every text channel that is real: the lane's and the credential channel's share one account,
+  // so they are required while either is, and refused while neither is.
+  const hubtelInUse = notificationProvider || env.DELIVERY_SMS_ADAPTER === 'provider';
+  const hubtel = [
+    ['HUBTEL_SMS_CLIENT_ID', env.HUBTEL_SMS_CLIENT_ID],
+    ['HUBTEL_SMS_CLIENT_SECRET', env.HUBTEL_SMS_CLIENT_SECRET],
+    ['HUBTEL_SMS_SENDER_ID', env.HUBTEL_SMS_SENDER_ID],
+  ] as const;
+  for (const [key, value] of hubtel) {
+    if (hubtelInUse && value === undefined) missing(key);
+    else if (!hubtelInUse && value !== undefined) invalid(key);
   }
-  if (notificationProvider && env.APP_ENV !== 'production') {
-    if (env.DELIVERY_PROVIDER_MESSAGE_CAP === undefined) missing('DELIVERY_PROVIDER_MESSAGE_CAP');
-    if (env.DELIVERY_PROVIDER_WINDOW_ENDS_AT === undefined) {
-      missing('DELIVERY_PROVIDER_WINDOW_ENDS_AT');
-    } else if (
-      windowEndRefusal(new Date(env.DELIVERY_PROVIDER_WINDOW_ENDS_AT), now) !== undefined
-    ) {
-      invalid('DELIVERY_PROVIDER_WINDOW_ENDS_AT');
+
+  // Resend's key and sender belong to the e-mail channel when it is real: the credential channel's, and with it the lane's e-mails.
+  const resendInUse = env.DELIVERY_EMAIL_ADAPTER === 'provider';
+  const resend = [
+    ['RESEND_API_KEY', env.RESEND_API_KEY],
+    ['RESEND_FROM_ADDRESS', env.RESEND_FROM_ADDRESS],
+  ] as const;
+  for (const [key, value] of resend) {
+    if (resendInUse && value === undefined) missing(key);
+    else if (!resendInUse && value !== undefined) invalid(key);
+  }
+
+  // The ceiling on the credential messages (OB-S1-71) is OPTIONAL (the owner's order of 5 December 2026: in development everything is open): none set, none
+  // applies. It takes both limits or neither, only while a credential channel is real, and a person's limit is never above the day's.
+  const ceiling = [
+    ['DELIVERY_CREDENTIAL_MAX_PER_PERSON_PER_DAY', env.DELIVERY_CREDENTIAL_MAX_PER_PERSON_PER_DAY],
+    ['DELIVERY_CREDENTIAL_MAX_PER_DAY', env.DELIVERY_CREDENTIAL_MAX_PER_DAY],
+  ] as const;
+  const ceilingGiven = ceiling.filter(([, value]) => value !== undefined).length;
+  for (const [key, value] of ceiling) {
+    if (!credentialProvider && value !== undefined) invalid(key);
+    else if (credentialProvider && value === undefined && ceilingGiven === 1) missing(key);
+  }
+  if (
+    env.DELIVERY_CREDENTIAL_MAX_PER_PERSON_PER_DAY !== undefined &&
+    env.DELIVERY_CREDENTIAL_MAX_PER_DAY !== undefined &&
+    env.DELIVERY_CREDENTIAL_MAX_PER_PERSON_PER_DAY > env.DELIVERY_CREDENTIAL_MAX_PER_DAY
+  ) {
+    invalid('DELIVERY_CREDENTIAL_MAX_PER_PERSON_PER_DAY');
+  }
+
+  // DEPLOYMENT_AND_ENVIRONMENTS.md §4.1: the controlled window is a fence for a real provider outside production. **In Staging it is required** (a real provider
+  // without it is refused). **In a local run it is OPTIONAL** (the owner's order of 5 December 2026: in development everything is open, and a local run works as
+  // production will): none of the four set, a real provider writes to any address or number; any of them set, all four are, so that a half window is never a
+  // fence that looks closed. In production the four are refused (an allow-list there would silently drop real recipients), and with capture there is nothing to fence.
+  const windowSettings = [
+    ['DELIVERY_PROVIDER_APPROVAL_REF', env.DELIVERY_PROVIDER_APPROVAL_REF],
+    ['DELIVERY_PROVIDER_ALLOWLIST', env.DELIVERY_PROVIDER_ALLOWLIST],
+    ['DELIVERY_PROVIDER_MESSAGE_CAP', env.DELIVERY_PROVIDER_MESSAGE_CAP],
+    ['DELIVERY_PROVIDER_WINDOW_ENDS_AT', env.DELIVERY_PROVIDER_WINDOW_ENDS_AT],
+  ] as const;
+  const windowAllowed = provider && env.APP_ENV !== 'production';
+  const windowRequired = provider && env.APP_ENV === 'staging';
+  for (const [key, value] of windowSettings) {
+    if (!windowAllowed) {
+      if (value !== undefined) invalid(key);
+    } else if (value === undefined && (windowRequired || windowGiven)) {
+      missing(key);
     }
-  } else {
-    if (env.DELIVERY_PROVIDER_MESSAGE_CAP !== undefined) invalid('DELIVERY_PROVIDER_MESSAGE_CAP');
-    if (env.DELIVERY_PROVIDER_WINDOW_ENDS_AT !== undefined) {
-      invalid('DELIVERY_PROVIDER_WINDOW_ENDS_AT');
-    }
+  }
+  if (
+    windowAllowed &&
+    env.DELIVERY_PROVIDER_WINDOW_ENDS_AT !== undefined &&
+    windowEndRefusal(new Date(env.DELIVERY_PROVIDER_WINDOW_ENDS_AT), now) !== undefined
+  ) {
+    invalid('DELIVERY_PROVIDER_WINDOW_ENDS_AT');
   }
 
   if (env.DELIVERY_WORKER_METRICS_PORT === undefined) {
@@ -457,24 +542,27 @@ function refusals(config: WorkerConfig): ConfigProblem[] {
     if (!notificationProvider) refuse('NOTIFICATION_SMS_ADAPTER');
     if (config.delivery.providerWindow !== undefined) guards();
   }
-  if (config.appEnv === 'staging' && provider && config.delivery.providerWindow === undefined) {
-    refuse('DELIVERY_PROVIDER_APPROVAL_REF');
-    refuse('DELIVERY_PROVIDER_ALLOWLIST');
-  }
-  // Outside production the real notification provider has the whole window: the two guards of the credential channels, the most
-  // messages it may send and the moment it ends. A configuration made by hand without one of them is refused as the environment is.
-  if (config.appEnv !== 'production' && notificationProvider) {
+  // In Staging a real provider, of the credential channels, of the notification lane or of both, has the whole window (the approval reference, the allow-list, the
+  // most messages and the moment it ends); in a local run it may have none (the owner's order of 5 December 2026), and a window that exists is whole. A
+  // configuration made by hand is refused as the environment is. The ceiling on the credential messages is optional everywhere.
+  if (config.appEnv === 'staging' && provider && config.delivery.providerWindow === undefined)
+    guards();
+  if (config.appEnv !== 'production' && provider && config.delivery.providerWindow !== undefined) {
     const window = config.delivery.providerWindow;
-    if (window === undefined) guards();
-    else {
-      if (window.messageCap === undefined) refuse('DELIVERY_PROVIDER_MESSAGE_CAP');
-      if (window.endsAt === undefined) refuse('DELIVERY_PROVIDER_WINDOW_ENDS_AT');
-    }
+    if (window.messageCap === undefined) refuse('DELIVERY_PROVIDER_MESSAGE_CAP');
+    if (window.endsAt === undefined) refuse('DELIVERY_PROVIDER_WINDOW_ENDS_AT');
   }
-  // A local run, and CI, which runs as one, uses the capture adapter only (OB-127, closed by the owner's decision of 11 October 2026).
-  if (config.appEnv === 'local') {
-    if (config.delivery.email.kind === 'provider') refuse('DELIVERY_EMAIL_ADAPTER');
-    if (config.delivery.sms.kind === 'provider') refuse('DELIVERY_SMS_ADAPTER');
+  if (config.delivery.email.kind === 'provider' && config.delivery.resend === undefined) {
+    refuse('RESEND_API_KEY');
+    refuse('RESEND_FROM_ADDRESS');
+  }
+  if (
+    (config.delivery.sms.kind === 'provider' || notificationProvider) &&
+    config.delivery.hubtel === undefined
+  ) {
+    refuse('HUBTEL_SMS_CLIENT_ID');
+    refuse('HUBTEL_SMS_CLIENT_SECRET');
+    refuse('HUBTEL_SMS_SENDER_ID');
   }
   return problems;
 }
@@ -587,6 +675,33 @@ export function loadWorkerConfig(
           }),
         })
       : Object.freeze({ kind: 'capture' });
+  // Hubtel's credentials, once for every text channel that is real, and Resend's key and sender, and the ceiling: each exactly when the relations
+  // above required it (the environment judged them present, and the built configuration is judged again by `refusals`).
+  const hubtel: HubtelSettings | undefined =
+    values.HUBTEL_SMS_CLIENT_ID !== undefined &&
+    values.HUBTEL_SMS_CLIENT_SECRET !== undefined &&
+    values.HUBTEL_SMS_SENDER_ID !== undefined
+      ? Object.freeze({
+          clientId: new Secret(values.HUBTEL_SMS_CLIENT_ID),
+          clientSecret: new Secret(values.HUBTEL_SMS_CLIENT_SECRET),
+          senderId: values.HUBTEL_SMS_SENDER_ID,
+        })
+      : undefined;
+  const resend: ResendSettings | undefined =
+    values.RESEND_API_KEY !== undefined && values.RESEND_FROM_ADDRESS !== undefined
+      ? Object.freeze({
+          apiKey: new Secret(values.RESEND_API_KEY),
+          from: values.RESEND_FROM_ADDRESS,
+        })
+      : undefined;
+  const credentialCeiling: DeliveryCeilingLimits | undefined =
+    values.DELIVERY_CREDENTIAL_MAX_PER_PERSON_PER_DAY !== undefined &&
+    values.DELIVERY_CREDENTIAL_MAX_PER_DAY !== undefined
+      ? Object.freeze({
+          perPersonPerDay: values.DELIVERY_CREDENTIAL_MAX_PER_PERSON_PER_DAY,
+          perDay: values.DELIVERY_CREDENTIAL_MAX_PER_DAY,
+        })
+      : undefined;
   const metricsPort = values.DELIVERY_WORKER_METRICS_PORT;
   const metricsSecret = values.DELIVERY_WORKER_METRICS_SECRET;
   const config: WorkerConfig = {
@@ -622,6 +737,9 @@ export function loadWorkerConfig(
         values.DELIVERY_SMS_TIMEOUT_MS,
       ),
       notificationSms,
+      ...(hubtel === undefined ? {} : { hubtel }),
+      ...(resend === undefined ? {} : { resend }),
+      ...(credentialCeiling === undefined ? {} : { credentialCeiling }),
       concurrency: values.DELIVERY_WORKER_CONCURRENCY,
       pollIntervalMs: values.DELIVERY_WORKER_POLL_INTERVAL_MS,
       ...(values.DELIVERY_CAPTURE_DIRECTORY === undefined

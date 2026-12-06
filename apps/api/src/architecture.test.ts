@@ -94,6 +94,8 @@ const ALLOWED_PORT_IMPLEMENTATIONS: readonly string[] = [
   'platform/delivery/postgres.delivery-queue.adapter.ts',
   'platform/delivery/worker/allow-listed.delivery-provider.adapter.ts',
   'platform/delivery/worker/capture.delivery-provider.adapter.ts',
+  'platform/delivery/worker/ceiling.delivery-provider.adapter.ts',
+  'platform/delivery/worker/credential.delivery-provider.adapter.ts',
   'platform/evidence/clamav.content-scanner.adapter.ts',
   'platform/evidence/in-process.content-scanner.adapter.ts',
   'platform/evidence/in-process.evidence-store.adapter.ts',
@@ -105,8 +107,10 @@ const ALLOWED_PORT_IMPLEMENTATIONS: readonly string[] = [
   'platform/limiter/postgres.rate-limiter.adapter.ts',
   'platform/metrics/bounded.metrics.adapter.ts',
   'platform/notifications/capture.text-message-sender.adapter.ts',
+  'platform/notifications/channel-routing.text-message-sender.adapter.ts',
   'platform/notifications/guarded.text-message-sender.adapter.ts',
   'platform/notifications/hubtel.text-message-sender.adapter.ts',
+  'platform/notifications/resend.text-message-sender.adapter.ts',
   'staff/postgres.rider-identity-directory.adapter.ts',
   'staff/postgres.staff-identity-directory.adapter.ts',
   'staff/staff-queue-counter.adapter.ts',
@@ -131,6 +135,8 @@ const ADAPTED_PORTS: readonly (readonly [file: string, port: string])[] = [
   ['platform/delivery/postgres.delivery-queue.adapter.ts', 'DeliveryQueue'],
   ['platform/delivery/worker/allow-listed.delivery-provider.adapter.ts', 'DeliveryProvider'],
   ['platform/delivery/worker/capture.delivery-provider.adapter.ts', 'DeliveryProvider'],
+  ['platform/delivery/worker/ceiling.delivery-provider.adapter.ts', 'DeliveryProvider'],
+  ['platform/delivery/worker/credential.delivery-provider.adapter.ts', 'DeliveryProvider'],
   ['platform/evidence/clamav.content-scanner.adapter.ts', 'ContentScanner'],
   ['platform/evidence/in-process.content-scanner.adapter.ts', 'ContentScanner'],
   ['platform/evidence/in-process.evidence-store.adapter.ts', 'EvidenceStore'],
@@ -142,8 +148,10 @@ const ADAPTED_PORTS: readonly (readonly [file: string, port: string])[] = [
   ['platform/limiter/postgres.rate-limiter.adapter.ts', 'RateLimiter'],
   ['platform/metrics/bounded.metrics.adapter.ts', 'Metrics'],
   ['platform/notifications/capture.text-message-sender.adapter.ts', 'TextMessageSender'],
+  ['platform/notifications/channel-routing.text-message-sender.adapter.ts', 'TextMessageSender'],
   ['platform/notifications/guarded.text-message-sender.adapter.ts', 'TextMessageSender'],
   ['platform/notifications/hubtel.text-message-sender.adapter.ts', 'TextMessageSender'],
+  ['platform/notifications/resend.text-message-sender.adapter.ts', 'TextMessageSender'],
 ];
 
 /**
@@ -183,6 +191,7 @@ const COMPOSITION_ROOT: readonly string[] = [
   'tools/seed/seed-runtime.ts',
   'tools/bootstrap/bootstrap-runtime.ts',
   'tools/sms-smoke.ts',
+  'tools/provider-smoke.ts',
   'tools/evidence-smoke.ts',
 ];
 
@@ -708,6 +717,7 @@ describe('the ports of platform/auth (S0.1)', () => {
     // S0.30 added the fourth: the bootstrap seed and the resume command are processes of their own, and bind the clock, the token
     // service and the custody adapters in a file of their own. S1.12 added `notification-sender.ts`, the one place the text-message
     // sender is composed, for the worker and for the owner's `sms:smoke` command, and `tools/sms-smoke.ts` binds the clock to that command.
+    // The real providers (5 December 2026) added `tools/provider-smoke.ts`: the owner's `email:smoke` and `credential:smoke` commands bind the clock to the lane's sender and to the worker's credential providers, composed as the worker is.
     // Run A2 added `tools/evidence-smoke.ts`: the owner's `evidence:smoke` command composes the store and the content scanner the API is configured with, to see them work once.
     // S1.24 added `domain-ports.module.ts`, the one place the two domains that meet over a run are joined: it binds the adapter of each (`pickup` and
     // `fleet`) to the port that `platform/domain-ports/` defines, so that neither imports the other.
@@ -720,6 +730,7 @@ describe('the ports of platform/auth (S0.1)', () => {
         'tools/seed/seed-runtime.ts',
         'tools/bootstrap/bootstrap-runtime.ts',
         'tools/sms-smoke.ts',
+        'tools/provider-smoke.ts',
         'tools/evidence-smoke.ts',
       ]);
     });
