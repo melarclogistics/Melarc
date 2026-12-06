@@ -3,7 +3,7 @@
  *
  * Wire types for the Melarc API, generated from contracts/openapi.yaml:
  *   Melarc Platform API 5.141.0
- *   SHA-256 f2b447ad57eabd7b0e11fb018f02eb59700036b123072ba1ed36cfc66b602393 (of the contract, line endings normalized to LF)
+ *   SHA-256 a530315f90929955b98f5edc635812fa67ba941e19b3d62a10003d278996642d (of the contract, line endings normalized to LF)
  * Generator: openapi-typescript 7.13.0
  * Regenerate with: pnpm run api-client:generate
  */
@@ -4822,11 +4822,13 @@ export interface paths {
          *
          *     **A NO_ANSWER is the one failed call that may still travel** (the Product Owner's ruling of
          *     6 December 2026: most recipients call back, and only a small fraction never do). Where the
-         *     order is already on a stop of a run, Ops may keep the stop: the parcel leaves with the run,
-         *     and the NEXT_STOP call is its second chance - still no answer there, the stop is skipped and
-         *     the parcel stays with the rider (`recordNextStopContact`). Ops may instead take the stop off
-         *     (`removeDeliveryStop`): the parcel is then held at the hub and returns to the pool only when
-         *     Ops has resolved the hold. Every other failed call holds the parcel until Ops resolves it:
+         *     order is already on a stop of a run, **Ops must choose** (the Product Owner's ruling of the
+         *     same day): keep the stop, naming it when it dispatches (`dispatchDeliveryRun`,
+         *     `kept_unanswered_stop_ids`) - the parcel leaves with the run, and the NEXT_STOP call is its
+         *     second chance; still no answer there, the stop is skipped and the parcel stays with the rider
+         *     (`recordNextStopContact`) - or take the stop off (`removeDeliveryStop`): the parcel is then
+         *     held at the hub and returns to the pool only when Ops has resolved the hold. A stop Ops has
+         *     not chosen for refuses the dispatch. Every other failed call holds the parcel until Ops resolves it:
          *     NUMBER_INCORRECT needs a corrected number, RECIPIENT_DECLINED a decision, and
          *     CONTACT_NOT_POSSIBLE_MELARC means no call was made at all.
          *
@@ -5194,18 +5196,25 @@ export interface paths {
          *         a zero vendor portion is a satisfied gate, not a missing one
          *       - EVERY order's readiness and availability
          *       - EVERY doorstep order called before dispatch: cleared by its PRE_DISPATCH confirmation
-         *         (READY_FOR_DISPATCH), or its latest call a NO_ANSWER, which leaves with the run unless
-         *         Ops takes the stop off (the Product Owner's ruling of 6 December 2026: most recipients
-         *         call back; the NEXT_STOP call is the second chance). An order never called, or whose
-         *         call awaits an Ops decision (a reschedule or location change, a refusal, a wrong number,
-         *         a call Melarc could not make, an escalation), is DISPATCH_NOT_CLEARED, naming the stop.
-         *         An order may be planned before it is called (the rider makes the first call on the
-         *         draft), so this is where the call gates: Ops resolves the order or takes the stop off
-         *         (`removeDeliveryStop`), and dispatches the rest
+         *         (READY_FOR_DISPATCH), or its latest call a NO_ANSWER **that this request keeps**
+         *         (`kept_unanswered_stop_ids`; the Product Owner's rulings of 6 December 2026: most
+         *         recipients call back, so an unanswered parcel may go, the NEXT_STOP call its second
+         *         chance - and **Ops must choose for each**, keep it here or take it off before). An
+         *         unanswered stop the request does not keep, an order never called, or one whose call
+         *         awaits an Ops decision (a reschedule or location change, a refusal, a wrong number, a
+         *         call Melarc could not make, an escalation) is DISPATCH_NOT_CLEARED, naming the stops. An
+         *         order may be planned before it is called (the rider makes the first call on the draft),
+         *         so this is where the call gates: Ops resolves the order, keeps it here, or takes the
+         *         stop off (`removeDeliveryStop`), and dispatches the rest
          *       - lane compatibility
          *
+         *     **A kept stop must be an unanswered stop of this run**: a stop named in
+         *     `kept_unanswered_stop_ids` that is not on the run, or whose call was not a NO_ANSWER, is
+         *     VALIDATION_FAILED. The choice is recorded with the act: `dispatch.run.dispatched` names the
+         *     unanswered stops Ops kept, so who sent a parcel whose recipient had not answered is known.
+         *
          *     **On success every order of the run moves to ASSIGNED** in the same transaction, from
-         *     READY_FOR_DISPATCH or, for a NO_ANSWER kept on the run, from AWAITING_RECIPIENT_CONFIRMATION
+         *     READY_FOR_DISPATCH or, for a NO_ANSWER kept by this request, from AWAITING_RECIPIENT_CONFIRMATION
          *     (the Product Owner's rulings of 6 December 2026: planning changes no order's state; dispatch is
          *     the commitment), the PRE_DISPATCH checkpoint closes, and the run becomes visible to its rider.
          *
@@ -15658,6 +15667,14 @@ export interface components {
             /** @description Mandatory (blank is REASON_REQUIRED). Why the stop is taken off. */
             note: string;
         };
+        /**
+         * @description What Ops decides when it dispatches a run (`dispatchDeliveryRun`): which parcels whose recipient has not
+         *     answered go with it. The choice is explicit, never a default, and `dispatch.run.dispatched` records it.
+         */
+        DeliveryRunDispatch: {
+            /** @description The unanswered stops Ops sends with the run: each a stop of this run whose PRE_DISPATCH call got NO_ANSWER. Ops must choose for every such stop (the Product Owner's ruling of 6 December 2026): keep it here, or take it off before (`removeDeliveryStop`); an unanswered stop that is neither is DISPATCH_NOT_CLEARED. Empty when the run has none. */
+            kept_unanswered_stop_ids: string[];
+        };
         DeliveryRunCancel: {
             /** @description Mandatory (blank is REASON_REQUIRED). */
             note: string;
@@ -23137,7 +23154,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeliveryRunDispatch"];
+            };
+        };
         responses: {
             /** @description Dispatched. All state changes committed together */
             200: {

@@ -1101,7 +1101,7 @@ Recipients are not Melarc account holders in the current product baseline. Recip
 
 - Worked by authorized Ops users. The assigned Rider makes the first call, from the calls of a run assigned to it, a draft run included, and Ops may call too and need not (the Product Owner, 6 December 2026).
 - Is mandatory before a doorstep parcel leaves the hub, regardless of payer; a parcel may be planned onto a draft run before the call, and the run is not dispatched while it has not been called or its call awaits an Ops decision (the Product Owner, 6 December 2026; amends "enters a delivery run").
-- A call that got no answer may still go with its run unless Ops takes it off, because most recipients call back; the next-stop call is its second chance, and a parcel taken off returns to the ready pool only when Ops has resolved whatever holds it (the Product Owner, 6 December 2026).
+- A call that got no answer may still go with its run when Ops keeps it, because most recipients call back; the next-stop call is its second chance. Ops must choose for each unanswered parcel, keep it or take it off, before the run is dispatched, and a parcel taken off returns to the ready pool only when Ops has resolved whatever holds it (the Product Owner, 6 December 2026).
 - Acts as the dispatch gate; authorized Ops handles unreachable exceptions.
 - Records confirmed, reschedule, address correction, or unreachable.
 - May capture a refined-location note.
@@ -1501,7 +1501,7 @@ Dispatch management prepares a priced, hub-held order to leave Melarc custody on
 - The assigned Rider makes the first call, from the calls of a run assigned to it, a draft run included; Ops may call too, and need not. Both record a fixed outcome on one record (the Product Owner, 6 December 2026; amends "Ops works call attempts").
 - `confirmed` clears the order for dispatch (the Product Owner, 6 December 2026: confirmation gates dispatch, not planning).
 - A confirmation stands until something it confirmed changes (the committed delivery date, the destination or the recipient's contact), which returns it to pending; it never expires with time (the Product Owner, 6 December 2026).
-- Reschedule, address correction, and unreachable hold the order; an unreachable with no answer on a stop of a run may go with the run unless Ops takes it off, the next-stop call being its second chance, and a held order taken off a run returns to the pool only when Ops has resolved it (the Product Owner, 6 December 2026).
+- Reschedule, address correction, and unreachable hold the order; an unreachable with no answer on a stop of a run may go with the run when Ops keeps it (Ops must choose for each, keep or take off), the next-stop call being its second chance, and a held order taken off a run returns to the pool only when Ops has resolved it (the Product Owner, 6 December 2026).
 - Attempts are logged.
 - Unreachable after the approved cap enters a senior decision queue.
 - A refined-location note may be saved and copied onto the delivery stop.
@@ -1536,7 +1536,7 @@ Dispatch must be all-or-nothing:
 
 - Revalidate rider activity.
 - Revalidate courier activity where applicable.
-- Revalidate every order’s credit/payment gate, readiness, and availability, and every doorstep order's recipient call: confirmed, or no answer on a stop Ops keeps; never uncalled or awaiting an Ops decision (the Product Owner, 6 December 2026).
+- Revalidate every order’s credit/payment gate, readiness, and availability, and every doorstep order's recipient call: confirmed, or no answer on a stop the dispatch keeps; never an unanswered stop Ops has not chosen for, uncalled, or awaiting an Ops decision (the Product Owner, 6 December 2026).
 - Commit run/order/stop state changes together: the orders become assigned at dispatch and out for delivery when the rider starts the run (the Product Owner, 6 December 2026).
 - Roll back all changes if one validation fails.
 - Send one run-level rider notification after success.

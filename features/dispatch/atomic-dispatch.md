@@ -99,7 +99,9 @@ A failed dispatch changes nothing. The run stays `DRAFT`, every order is untouch
 | Courier inactive, mode requires one| Whole run rolls back| `VALIDATION_FAILED`|
 | One order's credit gate closed| **Whole run rolls back.** Not "drop that stop"| `ORDER_NOT_COMMERCIALLY_CLEARED`|
 | One doorstep order not cleared — never called (its confirmation reset since included), or its call awaiting an Ops decision: a reschedule or location change, a refusal, a wrong number, a call Melarc could not make, an escalation| **Whole run rolls back.** Ops resolves it, or takes that stop off and dispatches the rest; a stop taken off returns to the pool only when Ops has resolved whatever holds it| `DISPATCH_NOT_CLEARED`|
-| One doorstep order whose call got `NO_ANSWER`, its stop kept by Ops| **Dispatches with the run** (the Product Owner's ruling of 6 December 2026: most recipients call back). The `NEXT_STOP` call is its second chance; still no answer there, the stop is skipped and the parcel stays with the rider (`AC-SLICE-003-24`)| —|
+| One doorstep order whose call got `NO_ANSWER`, kept by the dispatch (`kept_unanswered_stop_ids`)| **Dispatches with the run** (the Product Owner's ruling of 6 December 2026: most recipients call back). The `NEXT_STOP` call is its second chance; still no answer there, the stop is skipped and the parcel stays with the rider (`AC-SLICE-003-24`). `dispatch.run.dispatched` names it| —|
+| One doorstep order whose call got `NO_ANSWER`, neither kept by the dispatch nor taken off| **Whole run rolls back.** Ops must choose for each unanswered stop (the Product Owner's ruling of 6 December 2026)| `DISPATCH_NOT_CLEARED`|
+| A stop named as kept that is not an unanswered stop of this run| Refused| `VALIDATION_FAILED`|
 | Outbound charge unpaid| Whole run rolls back (§35.7.7–8)| `OUTBOUND_CHARGE_UNPAID`|
 | Concurrent dispatch of one run| One wins; the other sees the conflict| `STATE_CONFLICT`|
 | Ops attempts to start the run| **Refused. Only the rider starts** (§24.6)| `INSUFFICIENT_AUTHORITY`|
@@ -283,13 +285,17 @@ And the order taken off is on no run, held at the hub and out of the ready pool 
 
 **Governs:** §24.5, §35.7.5, the Product Owner's rulings of 6 December 2026 (the call gates dispatch; add and remove stops; a parcel taken off returns only when Ops has resolved what holds it) · **Surface:** Melarc Ops · **Test level:** integration · **Code:** `DISPATCH_NOT_CLEARED`
 
-### `AC-SLICE-002-32` — A no-answer may leave with its run, and the next-stop call is its second chance
+### `AC-SLICE-002-32` — A no-answer leaves with its run only when Ops keeps it, and the next-stop call is its second chance
 
 ```text
 Given a draft run whose rider called a recipient before dispatch and got no answer (NO_ANSWER),
 And the stop is still on the run,
-When Ops dispatches,
+When Ops dispatches without keeping that stop,
+Then the dispatch is refused with DISPATCH_NOT_CLEARED, naming the stop, and nothing changes,
+And when Ops dispatches keeping that stop (kept_unanswered_stop_ids),
 Then the run is DISPATCHED with that order ASSIGNED, from AWAITING_RECIPIENT_CONFIRMATION,
+And dispatch.run.dispatched names the stop Ops kept,
+And a stop named as kept that is not an unanswered stop of the run is refused with VALIDATION_FAILED,
 And the run's confirmations read by Ops and by its rider show that order ATTEMPTED_NO_ANSWER, the recipient not yet reached,
 And a PRE_DISPATCH attempt recorded for it afterwards is refused with STATE_CONFLICT, because contact continues at NEXT_STOP,
 And the same order called with NUMBER_INCORRECT, or with no call made, is refused with DISPATCH_NOT_CLEARED instead,
@@ -297,7 +303,7 @@ And when Ops takes a no-answer stop off before dispatch, the order is held at th
   until Ops has resolved it.
 ```
 
-**Governs:** §24.5, the Product Owner's ruling of 6 December 2026 (*most recipients call back; only a small fraction never do*), state-machines.md §9, §11.2 · **Surface:** Melarc Ops, Melarc Rider · **Test level:** integration · **Code:** `DISPATCH_NOT_CLEARED`, `STATE_CONFLICT` · **Continues in `SLICE-003`:** the `NEXT_STOP` call and its skip, `AC-SLICE-003-24`
+**Governs:** §24.5, the Product Owner's rulings of 6 December 2026 (*most recipients call back; only a small fraction never do*; Ops must choose for each unanswered stop), state-machines.md §9, §11.2 · **Surface:** Melarc Ops, Melarc Rider · **Test level:** integration · **Code:** `DISPATCH_NOT_CLEARED`, `STATE_CONFLICT`, `VALIDATION_FAILED` · **Continues in `SLICE-003`:** the `NEXT_STOP` call and its skip, `AC-SLICE-003-24`
 
 ## 14. Open questions blocking this feature
 

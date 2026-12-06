@@ -66,7 +66,7 @@ Specification scope is retained; implementation and verification remain to be pe
 |---|---|
 | Fully vendor-paid doorstep order on a draft, no call made| **Dispatch refused, `DISPATCH_NOT_CLEARED`.** Regardless of payer|
 | One stop of a draft of twenty never called, or whose call awaits an Ops decision, at dispatch| **The whole run is refused.** Ops resolves it, or takes that stop off with a note; the order is released, held at the hub until Ops resolves it, and the other nineteen dispatch|
-| One stop of a draft whose call got no answer, at dispatch| **Dispatches with the run**, unless Ops takes it off; the calls show it not reached. A callback after dispatch is refused as `PRE_DISPATCH` and taken at `NEXT_STOP`, where still no answer skips the stop with the parcel aboard (`SLICE-003`)|
+| One stop of a draft whose call got no answer, at dispatch| **Ops must choose.** Not chosen for: the whole run is refused, `DISPATCH_NOT_CLEARED`. Kept in the dispatch: it **dispatches with the run**, the event names it, and the calls show it not reached. Taken off: held at the hub. A callback after dispatch is refused as `PRE_DISPATCH` and taken at `NEXT_STOP`, where still no answer skips the stop with the parcel aboard (`SLICE-003`)|
 | A confirmed order's date, destination or recipient contact changes| **The confirmation resets** to awaiting a call, and dispatch is refused until the recipient has been called again. **No confirmation expires with time**|
 | The rider is swapped off a draft| **Its calls leave that rider's list** and appear on the new rider's|
 | A draft no longer wanted| **Cancelled with a note.** Its stops are skipped, not deleted, and its orders released|
