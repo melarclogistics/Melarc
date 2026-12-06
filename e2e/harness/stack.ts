@@ -267,3 +267,55 @@ export async function startStack(options: StartStackOptions = {}): Promise<Stack
     return failWithCleanup(error, stop);
   }
 }
+
+/**
+ * Starts several stacks at once and returns them, in the order given. When any of them fails to start, the others are not left behind: the call
+ * waits for each of them to finish starting, stops each one that did start (its processes ended, its folders removed, its database dropped) and
+ * only then fails, with the failure that came first. `Promise.all` gives up at that first failure and lets go of a stack that was still starting,
+ * or had started, with nothing left to stop it: its database stays on the server and its processes on the machine. A stack that fails to start
+ * has already cleaned up after itself (`startStack`).
+ *
+ * `observer.started` is told of each stack the moment it is up, for the caller that has to see one of a call that fails (the stacks of a failed
+ * call are not returned): the harness's own test of exactly that uses it.
+ */
+export async function startStacks<const Options extends readonly StartStackOptions[]>(
+  options: Options,
+  observer: { readonly started?: (stack: Stack) => void } = {},
+): Promise<{ -readonly [Index in keyof Options]: Stack }> {
+  // In the order they happened, not the order given: the first is the failure a person needs.
+  const failures: unknown[] = [];
+  const settled = await Promise.allSettled(
+    options.map(async (one) => {
+      let stack: Stack;
+      try {
+        stack = await startStack(one);
+      } catch (reason) {
+        failures.push(reason);
+        throw reason;
+      }
+      observer.started?.(stack);
+      return stack;
+    }),
+  );
+  const started = settled.flatMap((result) =>
+    result.status === 'fulfilled' ? [result.value] : [],
+  );
+  const rejected = settled.flatMap((result) =>
+    result.status === 'rejected' ? [result.reason as unknown] : [],
+  );
+  if (rejected.length > 0) {
+    // `failures` is in the order the failures happened; `rejected` is in the order given, and holds what `failures` does not (an observer that threw).
+    return failWithCleanup(failures[0] ?? rejected[0], async () => {
+      const stopped = await Promise.allSettled(started.map((stack) => stack.stop()));
+      const unstopped = stopped.flatMap((result) =>
+        result.status === 'rejected'
+          ? [result.reason instanceof Error ? result.reason.message : String(result.reason)]
+          : [],
+      );
+      if (unstopped.length > 0) {
+        throw new Error(`a stack that had started could not be stopped:\n${unstopped.join('\n')}`);
+      }
+    });
+  }
+  return started as unknown as { -readonly [Index in keyof Options]: Stack };
+}
