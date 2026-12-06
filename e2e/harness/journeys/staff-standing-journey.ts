@@ -37,7 +37,7 @@ import { introduce, worldOf, type PersonState, type World } from './world.ts';
  * 5. **A bootstrap administrator is retired only against two proven successors.** With no successor the other bootstrap administrator's attempt is refused, naming the first condition; two Platform Admins are made by the real flows (created, approved, a password set from the link, an authenticator
  *    enrolled) and, **until each has signed in**, the refusal names that condition; once both have, the first bootstrap administrator is offboarded, then the second **against the same two successors**, `auth.bootstrap.succeeded` is written once for each, and both records stay readable.
  *
- * **The day.** Nothing here needs a run, so it runs on a Sunday as on any day. **The words the screens use are drafts until the Product Owner approves them (D-09-17)**; they are named in one place below, so that approving or changing them is a change here and in `staff-copy.ts` and `capability-words.ts`.
+ * **The day.** Nothing here needs a run, so it runs on a Sunday as on any day. **The words the screens use were approved by the Product Owner on 6 December 2026 (D-09-17)**; they are named in one place below, so that changing one is a change here and in `staff-copy.ts` and `capability-words.ts`.
  */
 const MARA = 'mara.maker';
 const SAM = 'sam.senior';
@@ -46,7 +46,7 @@ const SENA = 'sena.senior';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /**
- * The words of the screens as they are drawn (`STAFF_STANDING_WORDS` in `staff-presentation.ts`; drafts until D-09-17): one table. A button of the panel is named for what it acts on (*Suspend staff member*); the button that confirms
+ * The words of the screens as they are drawn (`STAFF_STANDING_WORDS` in `staff-presentation.ts`; approved 6 December 2026, D-09-17): one table. A button of the panel is named for what it acts on (*Suspend staff member*); the button that confirms
  * inside the dialog is the act alone (*Suspend*), so that the two are never taken for each other: the dialog's is looked for inside the dialog, by its exact name. A field is found by the start of its name, which the screen ends with *(required)*.
  */
 const WORDS = {

@@ -34,8 +34,8 @@ import type { StaffStatus } from '../../../platform/staff/staff-shape';
  * The *Authority* panel of `/admin/staff/{id}` (`getStaffIdentity`, `listStaffBundleChanges`, `proposeBundleChange`, `approveBundleChange`; SLICE-009, Milestone D, S9.29), the sibling of *Standing*. It
  * is drawn for every reader of the record: the role the person holds now by name, the one change awaiting a decision with what approving it does, and the history of every change, newest first, with
  * no note ever. The acts are offered by the held keys, the status and the history, never on the signed-in person's own record and not while the page is out of date; each sends the version read and
- * no key, **a decision names the open change it restates and no bundle**, and a conflict makes the page out of date until the record **and** the history have both been read again. **The words are
- * drafts (D-09-17)**: the sentences here are the screen's own.
+ * no key, **a decision names the open change it restates and no bundle**, and a conflict makes the page out of date until the record **and** the history have both been read again. **The words were
+ * approved on 6 December 2026 (D-09-17)**: the sentences here are the screen's own.
  */
 const RECORD = `GET /staff-identities/${STAFF_ID}`;
 const HISTORY = `GET /staff-identities/${STAFF_ID}/bundle-changes`;
@@ -900,7 +900,7 @@ describe('approve or refuse the change awaiting a decision', () => {
       'This is the last active administrator. Someone else must hold that authority before this account is changed to a role without it.',
     ],
     ['act_on_oneself', 'You can’t do this to your own account.'],
-    // The review of 6 December 2026, finding 1 (D-09-22, open): the role needs an authenticator the person has not set up; the profile did not change, so the page does not ask the officer to reload it.
+    // The review of 6 December 2026, finding 1 (D-09-22, decided 6 December 2026): the role needs an authenticator the person has not set up; the profile did not change, so the page does not ask the officer to reload it.
     [
       'authenticator_required',
       'This person has no authenticator set up, so they can’t be given a role that needs one. Nothing was changed.',

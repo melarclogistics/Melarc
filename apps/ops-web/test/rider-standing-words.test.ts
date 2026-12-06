@@ -10,8 +10,8 @@ import { RIDER_STATUSES, RIDER_SUSPENSION_GROUNDS } from '../src/platform/rider/
 import { catalogueKeys } from './support/permission-catalogue';
 
 /**
- * **The words of a rider's standing (SLICE-009, Milestone B, S9.18) are one table, read here sentence by sentence** (`RIDER_STANDING_WORDS` and the four grounds in words): they are drafts for the
- * Product Owner (D-09-17), and this holds each to what a draft of these screens may say. None names a role or a key (a refusal names the capability in plain words, PRODUCT_DESIGN_DIRECTION section 6.5),
+ * **The words of a rider's standing (SLICE-009, Milestone B, S9.18) are one table, read here sentence by sentence** (`RIDER_STANDING_WORDS` and the four grounds in words): they were approved by the
+ * Product Owner on 6 December 2026 (D-09-17), and this holds each to what these screens may say. None names a role or a key (a refusal names the capability in plain words, PRODUCT_DESIGN_DIRECTION section 6.5),
  * none says more than an act does (the rider is not told, no run is moved, nobody is signed in by a move back), the offboarding names no second approver (it has none), and every status and every
  * ground of the contract has its words.
  */

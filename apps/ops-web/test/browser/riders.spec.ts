@@ -53,7 +53,7 @@ const KWAME = `/admin/riders/${IDS.kwame}`;
 const AMA = `/admin/riders/${IDS.ama}`;
 /** The panel of a rider's standing (a region named by its heading): the status in words, the notice of a run in progress and the acts. */
 const standingPanel = (page: Page) => page.getByRole('region', { name: 'Standing' });
-/** What the officer is told when a rider changed under an act (SLICE-009, Milestone B; a draft, D-09-17). */
+/** What the officer is told when a rider changed under an act (SLICE-009, Milestone B; approved 6 December 2026, D-09-17). */
 const CHANGED = 'This rider changed. Nothing was changed: reload it, then choose again.';
 
 /**
@@ -1333,7 +1333,7 @@ test.describe('the keyboard', () => {
 });
 
 /*
- * Rider onboarding (SLICE-009, S9.9): New rider, the roster's awaiting-approval view and the decision on the record, against the stand-in's creation and decision. The words are drafts
+ * Rider onboarding (SLICE-009, S9.9): New rider, the roster's awaiting-approval view and the decision on the record, against the stand-in's creation and decision. The words were approved on 6 December 2026
  * (D-09-17); the labels here are the screens' own, so that a change of a word is a change of this file too.
  */
 test.describe('rider onboarding', () => {
@@ -1611,7 +1611,7 @@ test.describe('rider onboarding', () => {
 
 /*
  * A rider's standing (SLICE-009, Milestone B, S9.18): the *Standing* panel on the record and its four acts, against the stand-in's availability, suspension, reactivation and offboarding. The
- * words are drafts (D-09-17); the labels here are the screens' own, so that a change of a word is a change of this file too. **Written, and not run on the machine that wrote it**: the hosted
+ * words were approved on 6 December 2026 (D-09-17); the labels here are the screens' own, so that a change of a word is a change of this file too. **Written, and not run on the machine that wrote it**: the hosted
  * run is the verdict. The axe scans of its states are in `STATES` above, one test for each state at each width.
  */
 test.describe('rider standing', () => {

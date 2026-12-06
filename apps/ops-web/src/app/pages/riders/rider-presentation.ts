@@ -23,7 +23,7 @@ export const ROSTER_CRUMB: BreadcrumbEntry = { label: 'Riders', to: '/admin/ride
 
 /**
  * How the rider screens (S0.60) name what a rider is, in words and never by a code or an id. Typed over the whole enumeration, so a status the contract adds is a compile error here
- * until someone decides how it reads. The two statuses of onboarding (SLICE-009) are drafts until the Product Owner approves them (D-09-17).
+ * until someone decides how it reads. The two statuses of onboarding (SLICE-009) are approved by the Product Owner on 6 December 2026 (D-09-17).
  */
 export const RIDER_STATUS_MAP: StatusMap<RiderStatus> = {
   PENDING_APPROVAL: { tone: 'warning', label: 'Awaiting approval' },
@@ -125,13 +125,13 @@ export function noBindingSentence(status: RiderStatus): string | undefined {
 }
 
 /**
- * **The words of rider onboarding (SLICE-009, S9.9), in one place: drafts until the Product Owner approves them (D-09-17).** The New rider form (`/admin/riders/new`), the roster's
+ * **The words of rider onboarding (SLICE-009, S9.9), in one place: approved by the Product Owner on 6 December 2026 (D-09-17).** The New rider form (`/admin/riders/new`), the roster's
  * awaiting-approval view (`/admin/riders`) and the application and decision on the record (`/admin/riders/{id}`). A refusal of authority is not here: it is the table's
  * (`platform/problem/capability-words.ts`), and a refusal of an act is the operation's (`platform/problem/rider-copy.ts`). Nothing here names a PIN's value, a key, a code or a token; a
  * role is named only where the maker-checker exception is told plainly (PRODUCT_DESIGN_DIRECTION section 6.2), never as a refusal.
  */
 export const RIDER_ONBOARDING_WORDS = {
-  // draft (D-09-17)
+  // approved 6 December 2026 (D-09-17)
   form: {
     title: 'New rider',
     description:
@@ -159,13 +159,13 @@ export const RIDER_ONBOARDING_WORDS = {
     added: (name: string): string => `${name} was added and is waiting for approval.`,
     another: 'Add another',
   },
-  // draft (D-09-17)
+  // approved 6 December 2026 (D-09-17)
   roster: {
     newRider: 'New rider',
     noneWaitingTitle: 'No rider is waiting for approval',
     noneWaiting: 'A rider appears here as soon as someone adds one.',
   },
-  // draft (D-09-17)
+  // approved 6 December 2026 (D-09-17)
   record: {
     pendingSentence:
       'This rider is waiting for approval and cannot sign in, be bound to a handset or be given a run.',
@@ -230,7 +230,7 @@ export const STANDING_ACT_STARTS: Readonly<Record<StandingAct, readonly RiderSta
 
 /**
  * The four grounds of a suspension in words, in the order the contract lists them. Typed over the whole enumeration, so a ground the contract adds is a compile error here until someone decides
- * how it reads. **Drafts until the Product Owner approves the vocabulary (D-09-04, D-09-17).**
+ * how it reads. **Approved by the Product Owner on 6 December 2026 (D-09-04, D-09-17).**
  */
 export const RIDER_GROUNDS_WORDS: Readonly<Record<RiderGrounds, string>> = {
   SAFETY_VIOLATION: 'Safety violation',
@@ -240,7 +240,7 @@ export const RIDER_GROUNDS_WORDS: Readonly<Record<RiderGrounds, string>> = {
 };
 
 /**
- * **The words of a rider's standing (SLICE-009, Milestone B, S9.18), in one place: drafts until the Product Owner approves them (D-09-17).** The *Standing* panel on `/admin/riders/{id}`, its four
+ * **The words of a rider's standing (SLICE-009, Milestone B, S9.18), in one place: approved by the Product Owner on 6 December 2026 (D-09-17).** The *Standing* panel on `/admin/riders/{id}`, its four
  * dialogs and what each says once it is done. A refusal is not here: the three of authority, hub and change, and the words of a field, are the operation's (`platform/problem/rider-copy.ts`), and the words
  * of what a key lets a person do are the table's (`capability-words.ts`). **Nothing here names a role or a key.** What a status does and does not change is said once, in `status`: a suspension keeps the
  * handset and the PIN, moves no run and takes nothing back; every move out of Active ends the rider's session and a move back signs nobody in.

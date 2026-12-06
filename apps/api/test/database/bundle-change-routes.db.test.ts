@@ -45,7 +45,7 @@ import {
 /**
  * `proposeBundleChange`, `approveBundleChange` and `listStaffBundleChanges` (SLICE-009 Milestone D, S9.28: `AC-STAFFADM-16` to `-24`; the Product Owner's decision D-09-09) against the real application and a real PostgreSQL, with staff who have **really signed in** over HTTP. The claims: a proposal changes nothing and takes its origin from
  * the record; one change is open for a person; the checker decides **the exact proposal and the exact version they reviewed** and the browser names no bundle; the proposer does not decide unless the grant is at tier P; a privileged bundle on either side needs a Platform Admin; **an approval changes the bundle, ends every session of
- * the person with `AUTHORITY_CHANGED` and writes the audit events in one transaction, and a retry cannot apply it twice**; a refusal changes nothing and stays on the record; the history names both bundles and both officers; **nobody changes their own account** (D-09-21, open: not enabled); a hub's officer reaches only their hubs; and a Vendor, a
+ * the person with `AUTHORITY_CHANGED` and writes the audit events in one transaction, and a retry cannot apply it twice**; a refusal changes nothing and stays on the record; the history names both bundles and both officers; **nobody changes their own account** (D-09-21, decided 6 December 2026: refused); a hub's officer reaches only their hubs; and a Vendor, a
  * Rider and Ops Staff reach nothing.
  */
 let routes: RecoveryRoutes;
@@ -321,7 +321,7 @@ describe('proposeBundleChange (AC-STAFFADM-16, -17, -22, -24)', () => {
     ]);
   });
 
-  // Break caught (D-09-21, open): an officer who proposes a change of their own account, in any spelling of their identifier, a Platform Admin included.
+  // Break caught (D-09-21, decided 6 December 2026): an officer who proposes a change of their own account, in any spelling of their identifier, a Platform Admin included.
   it('is never made on the proposer’s own account, whatever spelling of the identifier the address carries', async () => {
     const { senior, admin } = await team();
     for (const officer of [senior, admin]) {
@@ -779,7 +779,7 @@ describe('the exact proposal and the exact version (D-09-09 (e))', () => {
   });
 });
 
-describe('nobody changes their own account (D-09-21, open: not enabled)', () => {
+describe('nobody changes their own account (D-09-21, decided 6 December 2026: refused)', () => {
   // Break caught: a decision on a change whose person is the deciding officer (a Platform Admin included), for either decision, in any spelling of their identifier.
   it('refuses a decision on one’s own change and leaves it open, the account and its sessions as they were', async () => {
     const { senior, admin } = await team();

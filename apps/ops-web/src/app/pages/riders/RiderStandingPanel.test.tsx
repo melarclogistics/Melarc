@@ -26,7 +26,7 @@ import { RiderStandingPanel } from './RiderStandingPanel';
  * The *Standing* panel of `/admin/riders/{id}` (`getRider`, `setRiderAvailability`, `suspendRider`, `reactivateRider`, `offboardRider`; SLICE-009, Milestone B, S9.18; AC-RIDER-14 to AC-RIDER-27).
  * It is drawn for every reader of the record: the status in words, the grounds of a suspension, one sentence of what the status does and does not change and, only when the read says so, the notice of
  * a run in progress. The four acts are offered only to the holder of each one's key and only from the statuses each starts from; each is a dialog that says what it does and leaves, sends the
- * version read (`If-Match`, exactly as read) with no key, and says once it is done what it recorded and never more. **The words are drafts (D-09-17)**: the sentences here are the screen's own.
+ * version read (`If-Match`, exactly as read) with no key, and says once it is done what it recorded and never more. **The words were approved on 6 December 2026 (D-09-17)**: the sentences here are the screen's own.
  */
 const RECORD = `GET /ops/riders/${RIDER_ID}`;
 const ACT = (name: string) => `POST /ops/riders/${RIDER_ID}/${name}`;
@@ -112,7 +112,7 @@ function factIn(region: HTMLElement, label: string): string | null {
   return term?.nextElementSibling?.textContent ?? null;
 }
 
-/** What each status says of the standing, word for word (drafts, D-09-17). */
+/** What each status says of the standing, word for word (approved 6 December 2026, D-09-17). */
 const SENTENCES: Readonly<Record<RiderStatus, string>> = {
   PENDING_APPROVAL:
     'There is no standing to change until the rider is approved: availability, suspension and offboarding start from an approved rider.',

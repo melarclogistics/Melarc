@@ -9,8 +9,8 @@ import { BUNDLE_CHANGE_STATES } from '../src/platform/staff/staff-shape';
 import { catalogueKeys } from './support/permission-catalogue';
 
 /**
- * **The words of a change of a person's role (SLICE-009, Milestone D, S9.29) are one table, read here sentence by sentence** (`STAFF_AUTHORITY_WORDS`, and the states of a change in words): drafts for
- * the Product Owner (D-09-17). None names a key; **the one role named is the authority the contract makes decide a privileged change** (a Platform Admin), never the person's role by a fixed name (that
+ * **The words of a change of a person's role (SLICE-009, Milestone D, S9.29) are one table, read here sentence by sentence** (`STAFF_AUTHORITY_WORDS`, and the states of a change in words): approved by
+ * the Product Owner on 6 December 2026 (D-09-17). None names a key; **the one role named is the authority the contract makes decide a privileged change** (a Platform Admin), never the person's role by a fixed name (that
  * is the server's data); none says more than an act does (a proposal and a refusal change nothing, an approval signs the person out of every session); and none speaks of a note, which no read returns.
  */
 const NAME = 'Kofi Boateng';

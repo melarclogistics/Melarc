@@ -291,7 +291,7 @@ Any workflow that hardcodes "this reason needs a photo" contradicts §35.9.2. Th
 
 **The identity operations take a `reason_code` from this catalogue** (Product decision, 6 October 2026). Every identity operation that records why — `revokeSession`, the rejection call of `approveStaffIdentity` and of `approveRiderIdentity` (`SLICE-009`, 4 December 2026), `resetStaffMfa`, `reissueStaffCredentialSetup`, `reissueVendorCredentialSetup`, `recoverStaffCredential`, `recoverVendorCredential`, `reregisterRiderDevice`, `revokeRiderDevice` and **`proposeBundleChange` (`SLICE-009`, 5 December 2026)** — validates it exactly as any other reason is validated: **an empty one is `REASON_REQUIRED`, and one that is unknown, retired or from another domain is `REASON_NOT_ACTIVE`**. `DeviceRevocation.reason`, a free-text string until now, becomes a `reason_code` like the others. `valid_checkpoints` is null for these domains, and `consumes_delivery_attempt` is `false` and inert, as for the other non-delivery domains.
 
-**Eight domains, one per operation family, named after the act as the four above are** (six approved and seeded on 8 October 2026; `RIDER_PROFILE_REJECTION` added on 4 December 2026 and `BUNDLE_CHANGE` on 5 December 2026 by `SLICE-009`, whose codes are drafts for the Product Owner's approval, D-09-04):
+**Eight domains, one per operation family, named after the act as the four above are** (six approved and seeded on 8 October 2026; `RIDER_PROFILE_REJECTION` added on 4 December 2026 and `BUNDLE_CHANGE` on 5 December 2026 by `SLICE-009`, whose codes the Product Owner approved on 6 December 2026, D-09-04):
 
 | `domain`| Taken by|
 |---|---|
@@ -1133,7 +1133,7 @@ Written by `MSC-DEC-246` for `CONFLICT-034`. §36.14, §43.4.
 - **At most one `PROPOSED` change per person** (a partial unique index). A person who is not `ACTIVE` has none proposed.
 - **A change is decided once and never edited**: its person, its two bundles, its reason and its proposer never change; its decider and moment are written with the decision and with nothing else.
 - **`StaffIdentity.role_bundle_id` moves only with the approval of a change**, in the transaction that approves it, to the bundle that change recorded and from the bundle it recorded (the guard of the table refuses every other writer, the API's login included).
-- **A role that needs an authenticator is approved only for a person who holds a proven one** (5.138.0; the review of 6 December 2026, finding 1; D-09-22, open): the application refuses it at the proposal and at the decision (`authenticator_required`), and the guard holds it for the login that decides. A factor never proved is no proof.
+- **A role that needs an authenticator is approved only for a person who holds a proven one** (5.138.0; the review of 6 December 2026, finding 1; D-09-22, decided 6 December 2026: a later task enrols the first authenticator, and this refusal stands until it exists): the application refuses it at the proposal and at the decision (`authenticator_required`), and the guard holds it for the login that decides. A factor never proved is no proof.
 - **The record is forced row-level security**: a hub's officer reads and writes it through the person's hub and the key of the act (`permission.bundle.assign`, `permission.bundle.approve`, `staff.read`).
 
 ### 6.9 Remaining entities

@@ -28,7 +28,7 @@ import { worldOf, type RiderState } from './world.ts';
  * (whether a rider's session is live, and why it ended) are read through the closed observation `rider-sessions`.
  *
  * **The day.** The run is Milestone A's, for today, and the hub works Monday to Saturday (`hub-calendar.ts`): on a Sunday there is no run to start, so the journey is **skipped with the reason and not passed**, as that journey is. **The words the screens use are
- * drafts until the Product Owner approves them (D-09-17)**; they are named in one place below, so that approving or changing them is a change here and in `capability-words.ts` and `rider-copy.ts`.
+ * approved by the Product Owner on 6 December 2026 (D-09-17)**; they are named in one place below, so that approving or changing them is a change here and in `capability-words.ts` and `rider-copy.ts`.
  */
 const A_DAY_FOR_THE_JOURNEY_MS = 6 * 60 * 1000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -39,7 +39,7 @@ const SENIOR = 'sam.senior';
 const OTHER_SENIOR = 'ama.accra';
 
 /**
- * The draft words of the screens (D-09-17): one table. The panel's buttons name the act (`Suspend rider`); each act opens an alert dialog named by its title, and **its confirm button is found inside
+ * The approved words of the screens (D-09-17): one table. The panel's buttons name the act (`Suspend rider`); each act opens an alert dialog named by its title, and **its confirm button is found inside
  * that dialog and by its exact name** (`Suspend`, `Reactivate` and `Offboard` are prefixes of the panel's buttons, and `Active` is the end of `Inactive`).
  */
 const WORDS = {

@@ -638,7 +638,7 @@ describe('the identity reasons (domain-model.md section 3.9)', () => {
   const doc = parseIdentityReasons(DOMAIN_MODEL);
 
   // Break caught: a reason the document does not list, a label that drifted, or a permitted operation that is not the document's.
-  // Twelve rows were approved and seeded on 8 October 2026; `SLICE-009` (4 December 2026) adds the two codes of a rider's rejection and (5 December 2026, Milestone D) the three of a bundle change's proposal, drafts for the Product Owner's approval (D-09-04).
+  // Twelve rows were approved and seeded on 8 October 2026; `SLICE-009` (4 December 2026) adds the two codes of a rider's rejection and (5 December 2026, Milestone D) the three of a bundle change's proposal, approved by the Product Owner on 6 December 2026 (D-09-04).
   it('are the seventeen rows of the document: code, domain, label, permitted operations', () => {
     expect(doc).toHaveLength(17);
     expect(IDENTITY_REASONS.map((reason) => reason.code).toSorted()).toEqual(

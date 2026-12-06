@@ -10,7 +10,7 @@ const OTHER_HUB = 'This rider belongs to a hub your account does not work in.';
 const NOT_FOUND = 'This rider could not be found.';
 
 /**
- * The words of a rider's standing (SLICE-009, Milestone B, S9.18): availability, suspension, reactivation and offboarding. **Drafts until the Product Owner approves them (D-09-17), in this one block.**
+ * The words of a rider's standing (SLICE-009, Milestone B, S9.18): availability, suspension, reactivation and offboarding. **Approved by the Product Owner on 6 December 2026 (D-09-17), in this one block.**
  * **Three refusals, three sentences, none naming a role or a key**: the account cannot do this, the rider is of another hub, and the rider changed (a stale version, or a status the act does not start
  * from: the officer meets both the same way, the record is not as they read it, and nothing was written). A reason left blank is told at the reason, and a free text the audit would refuse at the field
  * it is in.
@@ -136,7 +136,7 @@ export const RIDER_COPY: readonly CopyRule[] = [
   { operation: 'revokeRiderDevice', code: 'HUB_SCOPE_VIOLATION', text: OTHER_HUB },
   { operation: 'revokeRiderDevice', code: 'NOT_FOUND', text: NOT_FOUND },
 
-  // Rider onboarding (SLICE-009, S9.9): adding a rider, the maker's act. Drafts until the Product Owner approves them (D-09-17). A phone that is already held is told at the phone,
+  // Rider onboarding (SLICE-009, S9.9): adding a rider, the maker's act. Approved by the Product Owner on 6 December 2026 (D-09-17). A phone that is already held is told at the phone,
   // and never by whom.
   { operation: 'createRiderIdentity', text: 'The rider could not be added. Nothing was changed.' },
   {
@@ -201,7 +201,7 @@ export const RIDER_COPY: readonly CopyRule[] = [
     text: 'The answer did not arrive, so it is not known whether the rider was added. Try again: sending it again cannot add the rider twice.',
   },
 
-  // Deciding a rider, the checker's act (SLICE-009). Drafts (D-09-17). Approval issues nothing, and no word here says it does.
+  // Deciding a rider, the checker's act (SLICE-009). Approved 6 December 2026 (D-09-17). Approval issues nothing, and no word here says it does.
   {
     operation: 'approveRiderIdentity',
     text: 'The decision could not be recorded. Nothing was changed.',

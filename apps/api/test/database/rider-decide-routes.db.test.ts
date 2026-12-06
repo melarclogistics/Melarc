@@ -18,7 +18,7 @@ import {
 /**
  * `approveRiderIdentity` (SLICE-009 Milestone A, S9.7: `AC-RIDER-05`, `-06`, `-08`, `-10`, `-11`, `-12`) against the real application and a real PostgreSQL: the checker's act. It approves or rejects a pending rider of the caller's
  * hubs once, on the version the caller read, and records both actors; a rejection carries a reason of its own domain and releases the number; the maker cannot decide the rider they made unless the grant that authorizes the
- * decision is at tier P; and it issues nothing (no PIN, grant, message, session or handset). The record of the application, with a decider named *decided by* whatever the outcome, is the approver's alone. The words are drafts (D-09-17).
+ * decision is at tier P; and it issues nothing (no PIN, grant, message, session or handset). The record of the application, with a decider named *decided by* whatever the outcome, is the approver's alone. The words were approved on 6 December 2026 (D-09-17).
  */
 const PATH = `${API}/ops/riders`;
 const REJECTION_REASON = 'RIDER_DETAILS_INCORRECT';

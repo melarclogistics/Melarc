@@ -92,7 +92,7 @@ export const bundleChange = pgTable(
       sql`(${table.approvedBy} IS NOT NULL) = (${table.state} <> 'PROPOSED') AND (${table.decidedAt} IS NOT NULL) = (${table.approvedBy} IS NOT NULL)`,
     ),
     check('bundle_change_reason_not_blank', sql`length(btrim(${table.reasonCode})) > 0`),
-    // Nobody proposes or decides a change on their own account (state-machines.md section 28; D-09-21, **open**: the specifications say nothing of a self-promotion, so it is not enabled, for any writer). The application refuses it first (`act_on_oneself`);
+    // Nobody proposes or decides a change on their own account (state-machines.md section 28; D-09-21, decided 6 December 2026: the specifications say nothing of a self-promotion, so it stays refused, for any writer). The application refuses it first (`act_on_oneself`);
     // the table holds it for every other. When the Product Owner decides it, this constraint is the one thing to drop or to narrow.
     check(
       'bundle_change_not_on_oneself',

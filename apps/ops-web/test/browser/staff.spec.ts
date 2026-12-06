@@ -77,7 +77,7 @@ const OWN = `/admin/staff/${IDS.me}`;
 /** The keys of an officer who works the standing of a person: the identity screens' own, and the three of the acts. */
 const SENIOR = [...EVERYTHING, ...STANDING];
 const standingPanel = (page: Page) => page.getByRole('region', { name: 'Standing' });
-/** What the officer is told when a profile changed under an act of the standing (a draft, D-09-17). */
+/** What the officer is told when a profile changed under an act of the standing (approved 6 December 2026, D-09-17). */
 const CHANGED = 'This profile changed. Nothing was changed: reload it, then choose again.';
 /** An Ops Staff member whose profile is active: the person the acts of the standing are worked on. */
 const working = (overrides: Partial<Identity> = {}): Identity =>
@@ -1257,7 +1257,7 @@ test.describe('every screen and state, at the verified widths', () => {
 });
 
 /*
- * A person's standing (SLICE-009, Milestone C, S9.24): the *Standing* panel on the record and its three acts, against the stand-in's suspension, reactivation and offboarding. The words are drafts
+ * A person's standing (SLICE-009, Milestone C, S9.24): the *Standing* panel on the record and its three acts, against the stand-in's suspension, reactivation and offboarding. The words were approved on 6 December 2026
  * (D-09-17); the labels here are the screens' own, so that a change of a word is a change of this file too. The axe scans of its states are in `STATES` above, one test for each state at each width.
  */
 test.describe('staff standing', () => {
@@ -1740,7 +1740,7 @@ test.describe('staff standing', () => {
 
 /*
  * A person's authority (SLICE-009, Milestone D, S9.29): the *Authority* panel on the record, its proposal and its decision, against the stand-in's history, proposal and decision (which plant a note
- * in every change, which no real answer carries). The words are drafts (D-09-17). The axe scans of its states are in `STATES` above.
+ * in every change, which no real answer carries). The words were approved on 6 December 2026 (D-09-17). The axe scans of its states are in `STATES` above.
  */
 test.describe('staff authority', () => {
   const roleActs = (api: StaffApi) =>

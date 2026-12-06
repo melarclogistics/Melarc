@@ -29,7 +29,7 @@ import { worldOf } from './world.ts';
  * `add-onboarding-pickup`, as the manifest journey's pool is made, because a booking depends on what the seed does not hold and on the hour.
  *
  * **The day.** The assignment gives the rider a run for today at the hub, and the hub works Monday to Saturday (`hub-calendar.ts`), so on a Sunday there is no day on which this story can be told: the journey is then **skipped, with that
- * reason, and not passed**, as the pickup journeys are. **The words the screens use are drafts until the Product Owner approves them (D-09-17)**; they are named in one place below, so that approving a change is a change of one table.
+ * reason, and not passed**, as the pickup journeys are. **The words the screens use were approved by the Product Owner on 6 December 2026 (D-09-17)**; they are named in one place below, so that changing one is a change of one table.
  */
 const A_DAY_FOR_THE_JOURNEY_MS = 5 * 60 * 1000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -47,7 +47,7 @@ const SECOND_CORRECTED = {
   pin: '264093',
 } as const;
 
-/** The draft words of the screens (D-09-17): one table, so that the owner's approval of the words is a change here and in `capability-words.ts` and nowhere else. */
+/** The approved words of the screens (D-09-17, 6 December 2026): one table, so that a change of a word is made here and in `capability-words.ts` and nowhere else. */
 const WORDS = {
   newRiderHeading: 'New rider',
   newRiderLink: 'New rider',

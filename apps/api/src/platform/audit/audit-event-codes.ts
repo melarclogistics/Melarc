@@ -196,7 +196,7 @@ export const AUDIT_EVENT_CODES = [
   'staff.rider.offboarded',
   'permission.bundle.assign_requested',
   'permission.bundle.assigned',
-  // SLICE-009, Milestone D (D-09-04, a draft): the checker's refusal of a proposed bundle change; it changes nothing and stays on the record.
+  // SLICE-009, Milestone D (D-09-04, approved 6 December 2026): the checker's refusal of a proposed bundle change; it changes nothing and stays on the record.
   'permission.bundle.change_refused',
   'permission.bundle.widened',
   'permission.fixed_policy.widened',
