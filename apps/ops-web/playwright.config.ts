@@ -452,8 +452,9 @@ export default defineConfig({
     },
     {
       // The showcase as a production build, for the strict-policy project only. It is built into a folder below node_modules (never dist, which
-      // the shell's build empties at the same moment), and no deployed build contains it.
-      command: `pnpm exec vite build --mode showcase --outDir ${SHOWCASE_BUILD} --emptyOutDir && pnpm exec vite preview --outDir ${SHOWCASE_BUILD} --host 127.0.0.1 --port ${String(SHOWCASE_PORT)} --strictPort`,
+      // the shell's build empties at the same moment), and no deployed build contains it. Its preview takes the mode it was built in: from Vite 8.4 a second `vite preview` of this project in the same mode
+      // and config as the shell's is refused (the check of its process locks), and the mode is what tells the two apart.
+      command: `pnpm exec vite build --mode showcase --outDir ${SHOWCASE_BUILD} --emptyOutDir && pnpm exec vite preview --mode showcase --outDir ${SHOWCASE_BUILD} --host 127.0.0.1 --port ${String(SHOWCASE_PORT)} --strictPort`,
       url: SHOWCASE_ORIGIN,
       reuseExistingServer: false,
       timeout: 120_000,

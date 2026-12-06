@@ -199,6 +199,9 @@ export async function startStack(options: StartStackOptions = {}): Promise<Stack
         '--port',
         String(opsPort),
         '--strictPort',
+        // Independent copies of this preview run at once, each on a port and an API of its own (the run's shared stack, and the two stacks of the lifecycle test). From Vite 8.4 a second preview of one project, in the same
+        // mode and config, is refused unless the check of its process locks is bypassed: it is bypassed here, for these processes, and nowhere else.
+        '--bypass-lock',
       ],
       cwd: paths.opsRoot,
       // Where the dev and preview servers forward /api/v1: the same-origin arrangement the edge provides.
