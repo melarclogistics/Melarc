@@ -94,7 +94,7 @@ Per §34.7, all persisted timestamps are timezone-aware.
 |---|---|---|---|
 | `id`| uuid| no||
 | `owner_type` / `owner_id`| enum + uuid| no| The record this evidences|
-| `purpose`| enum| no| `COLLECTION_PROOF`, `PARCEL_PHOTO`, `CONDITION`, `OSD`, `HANDOFF_RECEIPT`, `DELIVERY_PROOF`, `RETURN_PROOF`, `MAINTENANCE`, `FUEL`, `COMPLIANCE_DOCUMENT`. **`PARCEL_PHOTO` was added on 12 November 2026 (D-A10)**, below|
+| `purpose`| enum| no| `COLLECTION_PROOF`, `PARCEL_PHOTO`, `CONDITION`, `OSD`, `ITEMIZATION`, `HANDOFF_RECEIPT`, `DELIVERY_PROOF`, `RETURN_PROOF`, `MAINTENANCE`, `FUEL`, `COMPLIANCE_DOCUMENT`. **`PARCEL_PHOTO` was added on 12 November 2026 (D-A10)**, below. **`ITEMIZATION`** (contract 5.110.0, S1.36) is the evidence an officer attaches when itemizing (the verification a high-value parcel needs and the photograph of a carrier's waybill): evidence of the intake, because the order does not exist yet when it is declared (confirmed on 6 December 2026, D-CL52 of the SLICE-001 plan)|
 | `captured_at`| timestamptz| no| When captured in the field, **not** when uploaded|
 | `captured_by_actor`| uuid| no||
 | `device_context`| jsonb| yes| The registered rider device (its `RegisteredDevice.id`) where applicable|
