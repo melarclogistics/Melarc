@@ -229,6 +229,25 @@ describe('the real message, against the stand-in', () => {
     expect(standIn.requests).toHaveLength(0);
   });
 
+  // Break caught (the owner's order of 5 December 2026: in development everything is open): a number refused, or a window demanded, where none is set.
+  it('sends to any number when no window is set, and says so', async () => {
+    standIn = await startHubtelStandIn({ clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
+    standIn.queueSend(accepted('MSG-7'));
+    standIn.scriptStatus('MSG-7', statusIs('Delivered'));
+    const open = realEnv(standIn.endpoint, {
+      DELIVERY_PROVIDER_APPROVAL_REF: undefined,
+      DELIVERY_PROVIDER_ALLOWLIST: undefined,
+      DELIVERY_PROVIDER_MESSAGE_CAP: undefined,
+      DELIVERY_PROVIDER_WINDOW_ENDS_AT: undefined,
+    });
+
+    const result = await ran(['--to', '+233244000222'], open);
+
+    expect(result.code).toBe(0);
+    expect(result.text).toContain('with no controlled window');
+    expect(standIn.requests.filter((request) => request.method === 'POST')).toHaveLength(1);
+  });
+
   it('stops at the cap of the window, across runs of the command', async () => {
     standIn = await startHubtelStandIn({ clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
     standIn.scriptStatus('MSG-1', statusIs('Delivered'));

@@ -663,6 +663,41 @@ test.describe('the parcel’s photo on the order’s page (Run G1, Part 2, item 
     expect(api.unexpected).toEqual([]);
     expect(watch.problems).toEqual([]);
   });
+
+  // Break caught: a press on the tile that lands as the picture arrives opens nothing. The placeholder the press began on is replaced by the picture before the press ends, and a browser makes a click only when the element a press began
+  // on is still there when it ends (a hosted run on Firefox, 4 December 2026, lost the press in three of the six runs of the screen, at the narrower widths, where the page scrolls to the tile). The link is held until the mouse is down, so that the press is always
+  // the one that meets the replacement, whatever the speed of the machine.
+  test('a press that is on the tile while its picture arrives still opens the photo whole', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    const watch = watchPage(page);
+    const api = await stubOrdersApi(page, world(firstMade()));
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    // Registered after the stand-in's, so that it is asked first: the link goes on to the stand-in once the mouse is down.
+    await page.route('**/retrieval-authorization', async (route) => {
+      await held;
+      await route.fallback();
+    });
+    await page.goto(`/orders/${FIRST.id}`);
+    const tile = page.getByRole('button', { name: 'Photo of the parcel' });
+    await expect(tile).toBeVisible();
+    await tile.scrollIntoViewIfNeeded();
+    const box = await tile.boundingBox();
+    if (box === null) throw new Error('The tile has no box.');
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    release();
+    // The picture arrives while the button is held down.
+    await expect(tile.locator('img')).toBeAttached();
+    await page.mouse.up();
+    await expect(page.getByRole('dialog', { name: 'Photo of the parcel' })).toBeVisible();
+    expect(api.unexpected).toEqual([]);
+    expect(watch.problems).toEqual([]);
+  });
 });
 
 /**
@@ -950,6 +985,23 @@ test.describe('the early orders as a loop (Run G2, Part 2, item 1; D-D6, D-S7-4,
     const rows = page.getByRole('table', { name: 'Parcels and orders' });
     await expect(rows.getByText('Confirmed — price fixed')).toHaveCount(2);
     await expect(rows.getByText('Missing', { exact: true })).toBeVisible();
+
+    // The page is left when the pictures of the table have been drawn, as the test of the picture beside the form leaves its own: leaving it with a load in flight is an engine's cancelled request, which the test caused and
+    // the page did not (hosted runs of 4 December 2026, on WebKit and on Firefox, found two thumbnails cancelled by the next line).
+    await linksSettled(api);
+    await expect
+      .poll(() =>
+        rows
+          .locator('img')
+          .evaluateAll((images) =>
+            images.every(
+              (image) =>
+                image instanceof HTMLImageElement && image.complete && image.naturalWidth > 0,
+            ),
+          ),
+      )
+      .toBe(true);
+    await page.waitForLoadState('networkidle');
 
     // The order of the parcel that is missing is told as one that will not go out unless the parcel is found.
     await page.goto(`/orders/${third.id}`);

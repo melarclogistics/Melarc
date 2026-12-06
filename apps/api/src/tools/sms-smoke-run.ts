@@ -111,7 +111,9 @@ export async function runSmoke(
     );
   } else {
     io.out(
-      `Mode: REAL. Hubtel, under the controlled window of ${window?.approvalRef ?? '(no approval)'}: ${String(window?.allowList.length ?? 0)} number(s) on the allow-list, at most ${String(window?.messageCap ?? 0)} message(s), ends ${window?.endsAt?.toISOString() ?? '(no end)'}.`,
+      window === undefined
+        ? 'Mode: REAL. Hubtel, with no controlled window: the message goes to any number you name.'
+        : `Mode: REAL. Hubtel, under the controlled window of ${window.approvalRef}: ${String(window.allowList.length)} number(s) on the allow-list, at most ${String(window.messageCap ?? 0)} message(s), ends ${window.endsAt?.toISOString() ?? '(no end)'}.`,
     );
   }
   io.out(`To: ${destinationHint(options.to)}`);

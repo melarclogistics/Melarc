@@ -796,30 +796,47 @@ describe('loadConfig: origins and the other settings that relate keys', () => {
       ).toEqual([`DELIVERY_${channel}_ENDPOINT`, `DELIVERY_${channel}_TIMEOUT_MS`]);
     });
 
-    // Break caught (OB-127, closed by the owner's decision of 11 October 2026): a local run, and CI, which runs as one, accepting a
-    // real provider: with a good endpoint, with plain http to a loopback stand-in, or with neither. There is no local exception.
+    // Break caught (the owner's decision of 5 December 2026, which replaced the rule of 11 October 2026, OB-127): the API's loader refusing a
+    // real provider in a local run, so that the API would not start from the shared settings file of a local run in which the worker may send
+    // inside its controlled window. The API never sends; the window is the worker's to judge. A provider still needs its endpoint (https, or
+    // plain http to this machine in a local run) and its timeout, and nothing of the endpoint is printed when it is refused.
     it.each([
       ['EMAIL', 'https://provider.example/v1'],
       ['EMAIL', 'http://127.0.0.1:9000/v1'],
       ['SMS', 'https://provider.example/v1'],
       ['SMS', 'http://127.0.0.1:9000/v1'],
-    ])(
-      'refuses a real %s provider in a local run, whatever its endpoint (%s)',
-      (channel, endpoint) => {
-        const problems = problemsFor(
-          validEnv({
-            [`DELIVERY_${channel}_ADAPTER`]: 'provider',
-            [`DELIVERY_${channel}_ENDPOINT`]: endpoint,
-            [`DELIVERY_${channel}_TIMEOUT_MS`]: '5000',
-          }),
-        );
+    ])('accepts a real %s provider in a local run on %s', (channel, endpoint) => {
+      const config = configFor(
+        validEnv({
+          [`DELIVERY_${channel}_ADAPTER`]: 'provider',
+          [`DELIVERY_${channel}_ENDPOINT`]: endpoint,
+          [`DELIVERY_${channel}_TIMEOUT_MS`]: '5000',
+        }),
+      );
 
-        expect(problems).toEqual([
-          expect.objectContaining({ key: `DELIVERY_${channel}_ADAPTER`, problem: 'invalid' }),
-        ]);
-        expect(JSON.stringify(problems)).not.toContain(endpoint);
-      },
-    );
+      const chosen =
+        channel === 'EMAIL' ? config.adapters.delivery.email : config.adapters.delivery.sms;
+      expect(chosen).toMatchObject({ kind: 'provider', timeoutMs: 5000 });
+    });
+
+    it.each([
+      ['EMAIL', 'http://provider.example/v1'],
+      ['SMS', 'http://provider.example/v1'],
+      ['EMAIL', 'https://user:pw@provider.example/v1'],
+    ])('refuses a real %s provider in a local run on %s', (channel, endpoint) => {
+      const problems = problemsFor(
+        validEnv({
+          [`DELIVERY_${channel}_ADAPTER`]: 'provider',
+          [`DELIVERY_${channel}_ENDPOINT`]: endpoint,
+          [`DELIVERY_${channel}_TIMEOUT_MS`]: '5000',
+        }),
+      );
+
+      expect(problems).toEqual([
+        expect.objectContaining({ key: `DELIVERY_${channel}_ENDPOINT`, problem: 'invalid' }),
+      ]);
+      expect(JSON.stringify(problems)).not.toContain(endpoint);
+    });
 
     // Break caught: an operator who sets a provider endpoint and leaves the adapter on capture, so messages go nowhere.
     it.each(['EMAIL', 'SMS'])(

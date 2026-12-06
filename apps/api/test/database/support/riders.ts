@@ -33,9 +33,17 @@ export interface RiderRow {
   readonly suspensionGrounds?: string;
 }
 
+/** The phones handed out in this file. A file has a database of its own and the table keeps a phone once, so none is handed out twice: a draw of one in 10^8 that came up twice failed a hosted run (4 December 2026). */
+const issued = new Set<string>();
+
 /** A phone of the ITU-reserved +999 range, which no operator assigns: no real person holds one. */
 export function riderPhone(): string {
-  return `+999${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`;
+  for (;;) {
+    const phone = `+999${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`;
+    if (issued.has(phone)) continue;
+    issued.add(phone);
+    return phone;
+  }
 }
 
 /** An `ACTIVE` rider of the seeded hub with no PIN and no device, as the fixture leaves one. */

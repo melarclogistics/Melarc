@@ -280,10 +280,12 @@ pnpm --filter @melarc/api run start:worker:local
 
 It reads the same `apps/api/.env` and connects as `melarc_worker_runtime`; a local run derives that login's password from
 the local cluster's settings, as `db:seed` does, so `DATABASE_WORKER_URL` stays unset (the API refuses to start with it
-set). It sends through the capture adapter only: each message is written, in clear and with its link, to a folder of
+set). By default it sends through the capture adapter: each message is written, in clear and with its link, to a folder of
 yours outside the repository (`DELIVERY_CAPTURE_DIRECTORY`, by default `~/.melarc/capture`), where you follow the link
-by hand. The worker refuses a folder inside the checkout and refuses to select a real provider for these credential
-messages in a local run (the decision of 11 October 2026 stands for them).
+by hand. The worker refuses a folder inside the checkout. A real provider for these credential messages (Resend for an
+e-mail, Hubtel for a text) is possible in a local run, to any address or number you name, with no window and no ceiling to set
+(your orders of 5 December 2026, which replaced the rule of 11 October 2026: in development everything is open), once the
+words of the messages are approved, as they are.
 It reads the standing of a setup grant (SLICE-000 S0.29) or of a recovery request (S0.50) before each send, and sends nothing
 for a record it cannot confirm. Stop it with Ctrl+C: it stops claiming, finishes or gives back what it holds, and exits 0.
 
@@ -301,14 +303,16 @@ before it; a session already open keeps the keys it was issued with, so **sign o
 
 #### Real text messages: the controlled window (S1.12d)
 
-The lane can send real text messages through Hubtel, on this machine, only inside a window you open and that closes by itself
-(DEPLOYMENT_AND_ENVIRONMENTS.md §4.1, your decision of 29 October 2026). Nothing is sent for real until you do the following,
-and nobody else can do it for you:
+The lane can send real text messages through Hubtel, on this machine, to any number you name (your order of 5 December 2026:
+in development everything is open). The window of your decision of 29 October 2026, which keeps a run to the numbers you list,
+a count and a day, is an optional fence you may still put up (DEPLOYMENT_AND_ENVIRONMENTS.md §4.1). Nothing is sent for real
+until you do the following, and nobody else can do it for you:
 
 1. Copy `apps/api/.env.sms.example` to `apps/api/.env.sms` (git-ignored; the API never loads it) and fill it in yourself: your
-   Hubtel client id and secret, the sender ID, the numbers you control (`DELIVERY_PROVIDER_ALLOWLIST`, in the form
-   `+233XXXXXXXXX`), the most messages the window may send, the moment it ends (UTC, within 14 days of the worker's start) and an
-   approval reference. **Never paste a credential in a chat, a log or a commit.** Renew a window with a new approval reference.
+   Hubtel client id and secret and the sender ID. **Never paste a credential in a chat, a log or a commit.** To fence the run,
+   also uncomment the window (`DELIVERY_PROVIDER_*`, all four settings or none: the numbers you control in the form
+   `+233XXXXXXXXX`, the most messages, the moment it ends (UTC, within 14 days of the worker's start) and an approval
+   reference; renew a window with a new approval reference). Without it, any number you name receives the text.
 2. Run `pnpm run build`, then `pnpm --filter @melarc/api run db:bootstrap` and `db:migrate` (the lane has a capability role of
    its own, and the migration grants to it).
 3. Send yourself one message and read what happened:
@@ -317,14 +321,15 @@ and nobody else can do it for you:
    pnpm --filter @melarc/api run sms:smoke -- --to +233XXXXXXXXX
    ```
 
-   It reads the settings as the worker does, refuses what the worker would refuse (an incomplete window, a number off the
-   allow-list, a window that has ended, a spent cap), sends your number one test text through the guards, and waits up to a
+   It reads the settings as the worker does, refuses what the worker would refuse (half a window and, with a window, a number
+   off its allow-list, a window that has ended, a spent cap), sends your number one test text through the guards, and waits up to a
    minute for the network's word. It prints what happened in words, a masked form of the number, and never a credential. With
    `NOTIFICATION_SMS_ADAPTER` unset it is a dry run into the capture folder.
 
 4. Start the worker with `start:worker:local` (it loads `.env.sms` after `.env`). The lane then sends a real text for an
-   event only if the number is on the allow-list, the window is open and has a free place, the day's limits allow it (10 for a
-   number and 500 in all, settings you can change) and **the wording of that message is approved**. You approved the wordings
+   event if the day's limits of the business settings allow it (10 for a number and 500 in all: `sms_per_number_daily_limit`
+   and `sms_daily_limit`, which you can change), **the wording of that message is approved**, and, only if you put up a
+   window, the number is on its allow-list and the window is open and has a free place. You approved the wordings
    built so far, for exactly those words: the confirmation text and the vendor's feed entry on 30 October 2026, the rider's run
    text on 2 November 2026 and the seven drafts of the handshake codes, the failures and the short count on 12 November 2026
    (with the second wording of the vendor's feed entry for a skip that asks nothing); the wording of every later message is a
@@ -334,6 +339,49 @@ and nobody else can do it for you:
 
 Hubtel's request and answer forms are built from what is known of its API and marked unverified in
 `hubtel-sms-client.ts`; the first message you send confirms them or shows what to correct.
+
+#### Real e-mails and real credential messages (your order of 5 December 2026)
+
+The credential messages (the setup link of a profile or of a vendor, a recovery link, the new set-up of a sign-in code) and the
+lane's e-mails can be sent for real, by e-mail through Resend and by text through Hubtel, on this machine, to any address or
+number you name (your order of 5 December 2026: in development everything is open, so no window and no ceiling is needed; both
+stay available as optional fences, DEPLOYMENT_AND_ENVIRONMENTS.md §4.1). Nothing is sent for real until you do the following,
+and nobody else can do it for you:
+
+1. In Resend, verify the domain you send from (add the DNS records it shows: SPF, DKIM and, for the best delivery, DMARC), switch
+   click and open tracking **off** for it (a tracked link would pass a single-use credential through a third party), and create an
+   API key that can only send, limited to that domain.
+2. Copy `apps/api/.env.email.example` to `apps/api/.env.email` (git-ignored; the API never loads it) and fill it in yourself: the
+   key and the sender (`RESEND_FROM_ADDRESS`). Any address then receives the e-mail; to fence the run, uncomment the window block
+   (all four settings; if you also use Hubtel in `.env.sms`, keep the window in one of the two files). To send the credential
+   texts for real too, uncomment the credential block of `.env.sms.example` in your `.env.sms`. **Never paste a key in a chat, a
+   log or a commit.**
+3. **The words of the six credential messages are approved** (your approval of 5 December 2026, recorded in
+   `apps/api/src/platform/delivery/credential-message-words.ts` with the digest of the exact words). A changed word is a draft
+   again, and the worker refuses to start with a real credential channel while any message that channel carries is a draft.
+4. Run `pnpm run build`, then send yourself one e-mail and one credential message and read what happened:
+
+   ```text
+   pnpm --filter @melarc/api run email:smoke -- --to you@example.com
+   pnpm --filter @melarc/api run credential:smoke -- --channel EMAIL --to you@example.com
+   pnpm --filter @melarc/api run credential:smoke -- --channel SMS --to +233XXXXXXXXX
+   ```
+
+   They read the settings as the worker does, refuse what the worker would refuse (half a window and, with a window, an address
+   off its allow-list, a window that has ended or a spent cap; and words that are not approved) and print what happened in words,
+   a masked form of the destination, and never a key. `credential:smoke` sends the real words of a setup, recovery or
+   re-enrolment message (`--kind`, and `--account` for a vendor's) with a link that opens nothing, and does not count a ceiling
+   if you set one (that reads the database). With the channel on capture each is a dry run into the capture folder.
+
+5. Start the worker with `start:worker:local` (it loads `.env.sms` and `.env.email` after `.env`). A credential message is
+   then sent for real to any destination, unless you fenced the run: with a window, only to a destination on its allow-list while
+   it is open with a free place; with a ceiling (both limits or neither), only while the person has been sent fewer than
+   `DELIVERY_CREDENTIAL_MAX_PER_PERSON_PER_DAY` and the platform fewer than `DELIVERY_CREDENTIAL_MAX_PER_DAY` that UTC day
+   (counted from the job table: the ceiling of OB-S1-71, none unless you set it).
+
+Resend's request and answer forms are built from its public reference (read on 5 December 2026) and marked as such in
+`resend-email-client.ts`; the first e-mail you send confirms them or shows what to correct. Production still refuses to start
+until managed key custody exists (OB-36).
 
 #### The evidence store and the content scanner: your first contact with a bucket
 

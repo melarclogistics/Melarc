@@ -11,6 +11,7 @@ import {
   findPolicyProblems,
   OVERRIDE_EXCEPTIONS,
   readPolicyInputs,
+  type AuditException,
   type PolicyInputs,
 } from './dependency-policy.ts';
 
@@ -800,21 +801,36 @@ describe('the one recorded exception: multer under @nestjs/platform-express (dec
   });
 });
 
-describe('the recorded audit exception: picomatch (accepted by the Product Owner on 17 November 2026)', () => {
-  const ADVISORY = 'GHSA-fc5q-39xc-vjpf';
+// No audit exception is recorded today: AUDIT_EXCEPTIONS is empty (the one there was, picomatch, was removed on 5 December 2026, its advisory having been withdrawn). The mechanism stays,
+// for the next advisory with no fix, and is proved here with a recorded exception of the test's own, handed to the policy through `inputs.auditExceptions`.
+describe('the audit exception mechanism (none is recorded today)', () => {
+  const ADVISORY = 'GHSA-aaaa-bbbb-dddd';
+  const PACKAGE = 'example-lib';
+  const FIXTURE_EXCEPTIONS: Readonly<Record<string, AuditException>> = {
+    [ADVISORY]: {
+      package: PACKAGE,
+      affectedThrough: '4.0.7',
+      why: 'A fixture: an advisory with no fixed release.',
+      owner: 'the Product Owner',
+      approved: '2030-01-01',
+      expires: '2030-01-31',
+      removeWhen: `a fixed ${PACKAGE} is published (4.0.8 or later): upgrade what resolves it and delete the entry; and in any case after 31 January 2030, when the Product Owner decides again.`,
+    },
+  };
 
-  /** Puts the exception in place the way pnpm records it (`auditConfig.ignoreGhsas` in the workspace file), with the package it is about resolved in the lockfile. */
+  /** Puts the fixture exception in place the way pnpm records it (`auditConfig.ignoreGhsas` in the workspace file), with the package it is about resolved in the lockfile. */
   function withAuditException(
     inputs: PolicyInputs,
     lock: Json,
     options: { ids?: readonly string[]; resolved?: readonly string[]; today?: string } = {},
   ): void {
-    const { ids = [ADVISORY], resolved = ['2.3.2', '4.0.7'], today = '2026-11-18' } = options;
+    const { ids = [ADVISORY], resolved = ['2.3.2', '4.0.7'], today = '2030-01-02' } = options;
+    inputs.auditExceptions = FIXTURE_EXCEPTIONS;
     inputs.workspaceYaml = `${GOOD_WORKSPACE}\nauditConfig:\n  ignoreGhsas:\n${ids.map((id) => `    - ${id}`).join('\n')}\n`;
     inputs.today = today;
     for (const version of resolved) {
-      lockOf(lock, 'packages')[`picomatch@${version}`] = { resolution: { integrity: INTEGRITY } };
-      lockOf(lock, 'snapshots')[`picomatch@${version}`] = {};
+      lockOf(lock, 'packages')[`${PACKAGE}@${version}`] = { resolution: { integrity: INTEGRITY } };
+      lockOf(lock, 'snapshots')[`${PACKAGE}@${version}`] = {};
     }
   }
 
@@ -838,25 +854,48 @@ describe('the recorded audit exception: picomatch (accepted by the Product Owner
     );
   });
 
-  it('is recorded with the advisory it answers, the package, its owner, its dates and the condition on which it goes', () => {
-    // `find`, not an index: the compiler (noUncheckedIndexedAccess) and the linter disagree about whether an indexed entry may be absent.
-    const recorded = Object.entries(AUDIT_EXCEPTIONS).find(([id]) => id === ADVISORY)?.[1];
-    assert.ok(recorded, 'the recorded exception is present');
-    assert.equal(recorded.package, 'picomatch');
-    assert.equal(recorded.affectedThrough, '4.0.7');
-    assert.equal(recorded.owner, 'the Product Owner');
-    assert.equal(recorded.approved, '2026-11-17');
-    assert.equal(recorded.expires, '2026-12-17');
-    assert.match(recorded.removeWhen, /picomatch/);
-    assert.match(recorded.removeWhen, /17 December 2026/);
-    assert.deepEqual(Object.keys(AUDIT_EXCEPTIONS), [ADVISORY]);
+  /** What every recorded exception must be: the advisory it answers, its package, an owner, two ISO dates in order and the condition on which it goes. */
+  function assertWellFormed(advisory: string, recorded: AuditException): void {
+    assert.match(advisory, /^GHSA(-[0-9a-z]{4}){3}$/);
+    assert.match(recorded.affectedThrough, /^\d+\.\d+\.\d+$/);
+    for (const text of [recorded.package, recorded.owner, recorded.why, recorded.removeWhen])
+      assert.ok(text.length > 0, advisory);
     for (const day of [recorded.approved, recorded.expires])
       assert.match(day, /^\d{4}-\d{2}-\d{2}$/);
     assert.ok(
       recorded.expires.localeCompare(recorded.approved) > 0,
       'it holds for some days after it is accepted',
     );
+  }
+
+  // Break caught: an entry recorded with a date that is no date, no owner, or a last day that is not after the day it was accepted. The real record has nothing to judge today, so the shape is held on
+  // the fixture too, and the record's emptiness is stated and not assumed.
+  it('records none today, and holds the shape of an entry for the day one is recorded', () => {
+    assert.deepEqual(Object.keys(AUDIT_EXCEPTIONS), []);
+    for (const [id, recorded] of [
+      ...Object.entries(AUDIT_EXCEPTIONS),
+      ...Object.entries(FIXTURE_EXCEPTIONS),
+    ])
+      assertWellFormed(id, recorded);
   });
+
+  // Break caught: an audit setting accepted while nothing is recorded: the empty list read as "the recorded exception", or any list at all.
+  const whileNoneIsRecorded: [label: string, yaml: string][] = [
+    ['an advisory', `auditConfig:\n  ignoreGhsas:\n    - ${ADVISORY}\n`],
+    ['an empty list', 'auditConfig:\n  ignoreGhsas: []\n'],
+    ['an empty map', 'auditConfig: {}\n'],
+    ['a flag', 'auditConfig:\n  ignoreUnfixable: true\n'],
+  ];
+  for (const [label, yaml] of whileNoneIsRecorded) {
+    it(`refuses ${label} while none is recorded, and says so`, () => {
+      const messages = messagesWith((inputs) => {
+        inputs.workspaceYaml = `${GOOD_WORKSPACE}\n${yaml}`;
+      });
+      assert.equal(messages.length, 1, label);
+      assert.match(messages[0] ?? '', /pnpm-workspace\.yaml sets auditConfig/);
+      assert.match(messages[0] ?? '', /No audit exception is recorded/);
+    });
+  }
 
   // Break caught: the policy loosened for the audit in general. Each of these is something other than the recorded exception.
   const notTheException: [label: string, yaml: string][] = [
@@ -927,20 +966,20 @@ describe('the recorded audit exception: picomatch (accepted by the Product Owner
   it('holds through its last day and has lapsed the day after, and says so', () => {
     assert.deepEqual(
       codesWith((inputs, lock) => {
-        withAuditException(inputs, lock, { today: '2026-12-17' });
+        withAuditException(inputs, lock, { today: '2030-01-31' });
       }),
       [],
     );
     const messages = messagesWith((inputs, lock) => {
-      withAuditException(inputs, lock, { today: '2026-12-18' });
+      withAuditException(inputs, lock, { today: '2030-02-01' });
     });
     assert.equal(messages.length, 1);
     assert.match(messages[0] ?? '', new RegExp(`audit exception for ${ADVISORY}`));
-    assert.match(messages[0] ?? '', /lapsed after 2026-12-17/);
-    assert.match(messages[0] ?? '', /accepted by the Product Owner on 2026-11-17/);
+    assert.match(messages[0] ?? '', /lapsed after 2030-01-31/);
+    assert.match(messages[0] ?? '', /accepted by the Product Owner on 2030-01-01/);
     assert.deepEqual(
       codesWith((inputs, lock) => {
-        withAuditException(inputs, lock, { today: '2027-06-01' });
+        withAuditException(inputs, lock, { today: '2031-06-01' });
       }),
       ['STALE_EXCEPTION'],
     );
@@ -953,7 +992,7 @@ describe('the recorded audit exception: picomatch (accepted by the Product Owner
         withAuditException(inputs, lock, { resolved });
       });
       assert.equal(messages.length, 1, JSON.stringify(resolved));
-      assert.match(messages[0] ?? '', /picomatch up to 4\.0\.7/);
+      assert.match(messages[0] ?? '', new RegExp(`${PACKAGE} up to 4\\.0\\.7`));
       assert.match(messages[0] ?? '', /applies to nothing/);
     }
     assert.match(
@@ -979,7 +1018,8 @@ describe('the recorded audit exception: picomatch (accepted by the Product Owner
   it('is judged only when the workspace file records it', () => {
     assert.deepEqual(
       codesWith((inputs) => {
-        inputs.today = '2030-01-01';
+        inputs.auditExceptions = FIXTURE_EXCEPTIONS;
+        inputs.today = '2040-01-01';
       }),
       [],
     );

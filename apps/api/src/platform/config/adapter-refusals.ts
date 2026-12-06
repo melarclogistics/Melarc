@@ -36,14 +36,8 @@ export function adapterRefusals(config: AppConfig): ConfigProblem[] {
 
   if (config.keys.custody === 'describe' && deployed) refuse('KEY_CUSTODY', EXPECTED.KEY_CUSTODY);
   if (config.keys.custody === 'local' && production) refuse('KEY_CUSTODY', EXPECTED.KEY_CUSTODY);
-  // A local run, and CI, which runs as one, uses the capture adapter only: no local real-provider exception (OB-127, closed by the
-  // owner's decision of 11 October 2026). The same rule is on the environment, in the loader, so the two agree.
-  if (config.appEnv === 'local' && config.adapters.delivery.email.kind === 'provider') {
-    refuse('DELIVERY_EMAIL_ADAPTER', EXPECTED.DELIVERY_EMAIL_ADAPTER);
-  }
-  if (config.appEnv === 'local' && config.adapters.delivery.sms.kind === 'provider') {
-    refuse('DELIVERY_SMS_ADAPTER', EXPECTED.DELIVERY_SMS_ADAPTER);
-  }
+  // A local run may select a real provider for the credential channels, as the worker may (the owner's decision of 5 December 2026,
+  // replacing the rule of 11 October 2026): the API never sends, and the worker judges the controlled window that makes it safe.
   if (production && config.adapters.delivery.email.kind === 'capture') {
     refuse('DELIVERY_EMAIL_ADAPTER', EXPECTED.DELIVERY_EMAIL_ADAPTER);
   }

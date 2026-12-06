@@ -26,11 +26,13 @@ export function endpointNeedsHttps(
  * endpoint (https, or plain http to a loopback host in a local run) and its timeout, and the capture adapter has neither. Shared by
  * the API's loader and the delivery worker's, so that the two cannot disagree about what a channel's settings mean.
  *
- * **A local run, and CI, which runs as one, selects the capture adapter and nothing else** (SECURITY_DESIGN.md §13.9a; the owner's
- * decision of 11 October 2026, closing plan obligation OB-127): a real provider is refused there, whatever its endpoint, and there
- * is no local exception for a loopback stand-in. A real provider belongs to staging, inside the controlled window of
- * DEPLOYMENT_AND_ENVIRONMENTS.md §4.1, and to production. The composition judges the same rule again on the built configuration
- * (`adapterRefusals`, `WorkerConfig`'s refusals), so that a configuration made by hand meets it too.
+ * **A real provider belongs to a local run and to staging only inside the controlled window of DEPLOYMENT_AND_ENVIRONMENTS.md §4.1,
+ * and to production** (SECURITY_DESIGN.md §13.9a). The owner's decision of 11 October 2026 (OB-127) that a local run, and CI, which runs
+ * as one, selects the capture adapter and nothing else for the credential channels was replaced by the owner's decision of 5 December 2026:
+ * a local run may select a real provider for them inside the complete window (approval reference, allow-list, cap and end), as the notification
+ * lane's texts may since 29 October 2026. The window is the worker's to judge (it alone reads its settings): this function judges what the API
+ * and the worker both read, the endpoint and the timeout, and CI, which sets no window, still cannot send. The composition judges the same
+ * rules again on the built configuration (`adapterRefusals`, `WorkerConfig`'s refusals), so that a configuration made by hand meets them too.
  */
 export function deliveryAdapterProblems(
   env: DeliveryAdapterSettings,
@@ -49,9 +51,6 @@ export function deliveryAdapterProblems(
   for (const [channel, adapter, endpoint, timeout] of channels) {
     const endpointKey = `DELIVERY_${channel}_ENDPOINT` as const;
     const timeoutKey = `DELIVERY_${channel}_TIMEOUT_MS` as const;
-    if (adapter === 'provider' && env.APP_ENV === 'local') {
-      invalid(`DELIVERY_${channel}_ADAPTER` as const);
-    }
     if (adapter === 'provider') {
       if (endpoint === undefined) missing(endpointKey);
       else if (endpointNeedsHttps(endpoint, env.APP_ENV)) invalid(endpointKey);

@@ -11,7 +11,11 @@ import type { Clock } from './platform/auth/ports/clock.port.js';
 import type { DeliveryProvider } from './platform/auth/ports/delivery-provider.port.js';
 import type { DeliveryChannel } from './platform/auth/ports/delivery-queue.port.js';
 import type { DeliveryAdapterConfig } from './platform/config/load-config.js';
-import { composeNotificationSender } from './notification-sender.js';
+import {
+  NotificationSenderConfigurationError,
+  composeCredentialSender,
+  composeNotificationSender,
+} from './notification-sender.js';
 import { HandshakeCodes } from './platform/auth/crypto/handshake-codes.js';
 import type { TextMessageSender } from './platform/auth/ports/text-message-sender.port.js';
 import { createPool } from './platform/database/database.module.js';
@@ -28,11 +32,21 @@ import {
   FailureBackstop,
   failureBackstopTask,
 } from './platform/delivery/backstop/failure-backstop.js';
+import {
+  unapprovedCredentialWordings,
+  type CredentialWording,
+} from './platform/delivery/credential-message-words.js';
+import type {
+  CeilingReached,
+  DeliveryCeilingCounts,
+} from './platform/delivery/delivery-ceiling.js';
 import { PostgresDeliveryQueue } from './platform/delivery/postgres.delivery-queue.adapter.js';
 import { RetentionCleanup } from './platform/delivery/retention/retention-cleanup.js';
 import { retentionTask } from './platform/delivery/retention/retention-task.js';
 import { AllowListedDeliveryProvider } from './platform/delivery/worker/allow-listed.delivery-provider.adapter.js';
 import { CaptureDeliveryProvider } from './platform/delivery/worker/capture.delivery-provider.adapter.js';
+import { CeilingDeliveryProvider } from './platform/delivery/worker/ceiling.delivery-provider.adapter.js';
+import { CredentialDeliveryProvider } from './platform/delivery/worker/credential.delivery-provider.adapter.js';
 import { FileCaptureSink } from './platform/delivery/worker/capture-sink.js';
 import { parseAllowList } from './platform/delivery/worker/delivery-allow-list.js';
 import {
@@ -89,26 +103,41 @@ import { startProcessMetrics } from './platform/metrics/process-metrics.js';
  *
  * The worker is its own process, and its only inbound listener is the optional private metrics endpoint (S0.68, off unless its port is
  * set). It holds the `credential_delivery` key and no other, connects as
- * `melarc_worker_runtime` and nothing else, and sends only through the capture adapter: **no real provider is built** (the
- * providers are external deployment inputs no document has selected; release gate G3 builds the first), so selecting one is
- * refused at composition, with the setting named, rather than stubbed.
+ * `melarc_worker_runtime` and nothing else, and sends through the capture adapter or, since the Product Owner's order of 5 December 2026,
+ * through the real providers: Hubtel for a text and Resend for an e-mail, for the credential channels and for the notification lane. A real
+ * credential channel stands behind the words the owner approved, and, where they are configured, the guards of the controlled window (required in
+ * Staging, optional in a local run: the owner's order of 5 December 2026, in development everything is open) and the ceiling on the credential messages
+ * (optional); a worker whose configuration selects one without the words or the credentials does not start, with the setting named.
  */
 
 export const WORKER_APPLICATION_NAME = 'melarc-delivery-worker';
 
-/** A real provider was selected, and no provider adapter exists. The message names the setting and never the endpoint. */
-export class DeliveryProviderNotBuiltError extends Error {
-  constructor(readonly key: string) {
+/**
+ * A credential channel selects a real provider, and the Product Owner has not approved the words of every message it carries: the worker does not
+ * start. The message names the channel and the kinds and never a word of them. A real provider carries only approved words; approving them is the
+ * owner's act (`credential-message-words.ts`).
+ */
+export class CredentialWordingNotApprovedError extends Error {
+  constructor(
+    readonly channel: DeliveryChannel,
+    readonly kinds: readonly string[],
+  ) {
     super(
-      `${key} selects a real delivery provider, and no provider adapter is built: the first is a prerequisite of release gate G3.`,
+      `DELIVERY_${channel}_ADAPTER selects a real provider, and the words of ${kinds.join(', ')} are not approved: the Product Owner approves them first.`,
     );
-    this.name = 'DeliveryProviderNotBuiltError';
+    this.name = 'CredentialWordingNotApprovedError';
   }
 }
 
 export interface ProviderDependencies {
   readonly clock: Clock;
   readonly captureDirectory: string | undefined;
+  /** What a real provider is built from: its credentials, endpoint, time-out and the controlled window. */
+  readonly config: WorkerConfig;
+  /** The transport of the providers' clients; the platform's `fetch` by default. A test points it at a stand-in. */
+  readonly fetch?: typeof fetch;
+  /** The wordings a real credential provider may use: the platform's own by default. A test gives wordings the owner has approved, to see a message sent. */
+  readonly wordings?: readonly CredentialWording[];
 }
 
 /** Builds the provider of one channel from its configuration. */
@@ -118,38 +147,78 @@ export type ProviderFactory = (
   dependencies: ProviderDependencies,
 ) => DeliveryProvider;
 
-/** The capture adapter over the configured sink; a real provider is refused, because none is built. */
-export const defaultProviderFactory: ProviderFactory = (
-  channel,
-  adapter,
-  { clock, captureDirectory },
-) => {
-  if (adapter.kind === 'provider' || captureDirectory === undefined) {
-    throw new DeliveryProviderNotBuiltError(`DELIVERY_${channel}_ADAPTER`);
+/**
+ * The capture adapter over the configured sink, or the real provider of the channel, made into a credential provider: Hubtel for a text and
+ * Resend for an e-mail, behind the guards of the controlled window outside production, that composes the message from the words the owner approved
+ * and the link the job holds. **A real provider is refused here until every message the channel carries has approved words**: the worker does not
+ * start, rather than sending nothing for ever or sending a draft.
+ */
+export const defaultProviderFactory: ProviderFactory = (channel, adapter, dependencies) => {
+  if (adapter.kind === 'provider') {
+    const drafts = unapprovedCredentialWordings([channel], dependencies.wordings);
+    if (drafts.length > 0) {
+      throw new CredentialWordingNotApprovedError(channel, [
+        ...new Set(drafts.map((wording) => wording.kind)),
+      ]);
+    }
+    return new CredentialDeliveryProvider({
+      channel,
+      sender: composeCredentialSender(
+        dependencies.config,
+        dependencies.clock,
+        channel,
+        dependencies.fetch === undefined ? {} : { fetch: dependencies.fetch },
+      ),
+      ...(dependencies.wordings === undefined ? {} : { wordings: dependencies.wordings }),
+    });
   }
-  return new CaptureDeliveryProvider({ sink: new FileCaptureSink(captureDirectory), clock });
+  if (dependencies.captureDirectory === undefined) {
+    throw new NotificationSenderConfigurationError('DELIVERY_CAPTURE_DIRECTORY');
+  }
+  return new CaptureDeliveryProvider({
+    sink: new FileCaptureSink(dependencies.captureDirectory),
+    clock: dependencies.clock,
+  });
 };
 
+/** What counts the credential messages of the day, and what is told when a message meets a ceiling. */
+export interface ProviderCeiling {
+  readonly counts: DeliveryCeilingCounts;
+  readonly onReached?: (reached: CeilingReached) => void;
+}
+
 /**
- * One provider for each channel. A real provider is put behind the recipient allow-list when the controlled window is configured
- * (DEPLOYMENT_AND_ENVIRONMENTS.md §4.1: "enforced by the delivery adapter before any provider call"); the capture adapter reaches
- * nobody and is never put behind it.
+ * One provider for each channel. A real provider is put behind the ceiling on the credential messages (OB-S1-71; the Product Owner's order of
+ * 5 December 2026) when one is given, and behind the recipient allow-list when the controlled window is configured (DEPLOYMENT_AND_ENVIRONMENTS.md
+ * §4.1: "enforced by the delivery adapter before any provider call"), the allow-list first: it is the cheaper refusal. The capture adapter reaches
+ * nobody and is never put behind either. A caller that gives no ceiling (the smoke commands, which touch no database) sends through no ceiling.
  */
 export function composeProviders(
   config: WorkerConfig,
   clock: Clock,
   factory: ProviderFactory = defaultProviderFactory,
+  ceiling?: ProviderCeiling,
 ): Record<DeliveryChannel, DeliveryProvider> {
   const window = config.delivery.providerWindow;
   const allowed = window === undefined ? undefined : parseAllowList(window.allowList.join(','));
+  const limits = config.delivery.credentialCeiling;
   const build = (channel: DeliveryChannel, adapter: DeliveryAdapterConfig): DeliveryProvider => {
     const provider = factory(channel, adapter, {
       clock,
       captureDirectory: config.delivery.captureDirectory,
+      config,
     });
-    return adapter.kind === 'provider' && allowed !== undefined
-      ? new AllowListedDeliveryProvider(provider, allowed)
-      : provider;
+    if (adapter.kind !== 'provider') return provider;
+    const counted =
+      ceiling === undefined || limits === undefined
+        ? provider
+        : new CeilingDeliveryProvider({
+            inner: provider,
+            counts: ceiling.counts,
+            limits,
+            ...(ceiling.onReached === undefined ? {} : { onReached: ceiling.onReached }),
+          });
+    return allowed === undefined ? counted : new AllowListedDeliveryProvider(counted, allowed);
   };
   return { EMAIL: build('EMAIL', config.delivery.email), SMS: build('SMS', config.delivery.sms) };
 }
@@ -252,7 +321,6 @@ export function createDeliveryWorkerRuntime(
     appEnv: config.appEnv,
     ...(options.destination === undefined ? {} : { destination: options.destination }),
   });
-  const providers = composeProviders(config, clock, options.providerFactory);
   const timeouts = providerTimeouts(config);
   const { leaseMs, jobBudgetMs } = leaseFor(timeouts);
 
@@ -273,6 +341,18 @@ export function createDeliveryWorkerRuntime(
       }),
     },
   );
+  // The providers of the two credential channels: the capture adapter, or the real provider under the allow-list of the controlled window and the
+  // ceiling on the credential messages (OB-S1-71), which counts what the providers took today in the job table, through the worker's own login. The
+  // log says which ceiling was met and nothing else: no person, no address, no link.
+  const providers = composeProviders(config, clock, options.providerFactory, {
+    counts: new WorkerJobStore({ database, cipher: workerCipher(config), clock }),
+    onReached: (reached) => {
+      logger.warn(
+        { ceiling: reached },
+        'a credential message was not sent: a ceiling on the credential messages was reached',
+      );
+    },
+  });
   // The worker reads a setup grant's standing (S0.29) and a recovery request's (S0.50) through its own database and its own capability.
   // A kind of record it does not know is not confirmed, so nothing is sent for it.
   const redemptionReader =
@@ -297,9 +377,16 @@ export function createDeliveryWorkerRuntime(
   const notificationSms = config.delivery.notificationSms;
   // One answer for the two uses: a real provider is put behind the wording gate (only wording the owner approved is sent to it), and the
   // worker says so when it starts, so that an operator can read which mode the lane is in and a test can see the gate was composed.
-  const realProvider = notificationSms.kind === 'provider';
-  const notificationTimeoutMs =
-    notificationSms.kind === 'provider' ? notificationSms.timeoutMs : CAPTURE_CALL_TIMEOUT_MS;
+  const smsReal = notificationSms.kind === 'provider';
+  const emailReal = config.delivery.email.kind === 'provider';
+  // The wording gate stands in front of a real provider on either of the lane's channels: the texts' (Hubtel) and the e-mails' (Resend).
+  const realProvider = smsReal || emailReal;
+  const notificationTimeoutMs = Math.max(
+    notificationSms.kind === 'provider' ? notificationSms.timeoutMs : CAPTURE_CALL_TIMEOUT_MS,
+    config.delivery.email.kind === 'provider'
+      ? config.delivery.email.timeoutMs
+      : CAPTURE_CALL_TIMEOUT_MS,
+  );
   const notificationStore = new NotificationStore({ database, clock, workerId });
   // The same store answers the gauge of the metrics endpoint: the age of the oldest work that is due and not done.
   const notificationBacklog = notificationStore;
@@ -311,8 +398,9 @@ export function createDeliveryWorkerRuntime(
         ...(options.startingPoints === undefined ? {} : { startingPoints: options.startingPoints }),
         ...(options.privacyProbe === undefined ? {} : { privacyProbe: options.privacyProbe }),
       }),
-    // No email provider exists until gate G3 (SLICE-008, S8.23): an email is carried only by the sender that reaches nobody (capture), and is held back for a real text provider.
-    emailAvailable: !realProvider,
+    // An e-mail (SLICE-008, S8.23) is carried by the sender of its channel: the capture sender that reaches nobody, or Resend when the e-mail channel is
+    // real. It is held back only where the lane's texts are real and no e-mail provider stands beside them.
+    emailAvailable: !smsReal || emailReal,
     metrics,
     policy: createLanePolicy({
       realProvider,

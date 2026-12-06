@@ -276,8 +276,8 @@ async function until(condition: () => boolean, ms = 3_000): Promise<void> {
 
 describe('the delivery worker, one job at a time (S0.18)', () => {
   // Break caught: a message sent without its stable identity (a retry would be a second message to the provider), with another
-  // job's content, or recorded as anything but what the provider said.
-  it('reads the record, sends the message with the job’s stable identity, and records it accepted', async () => {
+  // job's content, without the principal the ceiling on the credential messages counts by, or recorded as anything but what the provider said.
+  it('reads the record, sends the message with the job’s stable identity and the principal it is for, and records it accepted', async () => {
     const r = rig();
 
     const worked = await r.worker.runOnce();
@@ -291,6 +291,7 @@ describe('the delivery worker, one job at a time (S0.18)', () => {
         channel: 'EMAIL',
         destination: DESTINATION,
         link: LINK,
+        principal: claimed().request.principal,
       },
     ]);
     expect(r.queue.recorded.map((entry) => entry.outcome)).toEqual([
@@ -347,6 +348,7 @@ describe('the delivery worker, one job at a time (S0.18)', () => {
         destination: DESTINATION,
         link: LINK,
         accountIdentifier: 'ABCD2345',
+        principal: { type: 'VENDOR', id: claimed().request.principal.id },
       },
     ]);
   });
