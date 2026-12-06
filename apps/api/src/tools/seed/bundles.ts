@@ -360,6 +360,43 @@ export const VENDOR_SUSPENSION_GRANTS: readonly GrantSeed[] = [
   ]),
 ];
 
+/**
+ * The four keys of a rider's standing (SLICE-009, Milestone B, S9.13; permissions.md section 7; the Product Owner's decision of 4 December 2026, D-09-03). Two were in the catalogue and in no bundle (`staff.suspension.create`,
+ * `staff.identity.offboard`: their rows already said *Ops Staff member or Rider*), and two are new (`staff.suspension.lift`, `staff.rider_availability.set`). Senior Ops holds the three that are a hub's decision, each at its own hub;
+ * Ops Staff hold only the availability, which is routine and reversible; the Platform Admin holds all four at every hub, as GRANTS gives it. Nobody else is given them, and the staff acts that share three of the keys (the
+ * suspension, its lift and the offboarding of a staff member) are Milestone C's, which finds the keys held. Exported for the migration test: migration 0160 carries these rows, as written, for a database seeded before them.
+ */
+export const RIDER_STANDING_GRANTS: readonly GrantSeed[] = [
+  ...staff(BUNDLE_IDS.opsStaff, 'A', [['staff.rider_availability.set', 'own']]),
+  ...staff(BUNDLE_IDS.seniorOps, 'S', [
+    ['staff.suspension.create', 'own'],
+    ['staff.suspension.lift', 'own'],
+    ['staff.identity.offboard', 'own'],
+    ['staff.rider_availability.set', 'own'],
+  ]),
+  ...staff(BUNDLE_IDS.platformAdmin, 'P', [
+    ['staff.suspension.create', 'own'],
+    ['staff.suspension.lift', 'own'],
+    ['staff.identity.offboard', 'own'],
+    ['staff.rider_availability.set', 'own'],
+  ]),
+];
+
+/**
+ * The two keys of a bundle change (SLICE-009, Milestone D, S9.27; permissions.md sections 6 and 7; the Product Owner's decision of 5 December 2026, D-09-09). Both were in the catalogue and in no bundle. Senior Ops holds them at its own hub (tier S) and the Platform Admin at every hub (tier P, as GRANTS gives
+ * it); **Ops Staff do not hold `permission.bundle.assign`** (D-09-09 (c): the key is narrowed to the two bundles that hold `staff.read`, which closes the reader gap of Gate PD-3R2). Nobody else is given them. Exported for the migration test: migration 0168 carries these rows, as written, for a database seeded before them.
+ */
+export const BUNDLE_CHANGE_GRANTS: readonly GrantSeed[] = [
+  ...staff(BUNDLE_IDS.seniorOps, 'S', [
+    ['permission.bundle.assign', 'own'],
+    ['permission.bundle.approve', 'own'],
+  ]),
+  ...staff(BUNDLE_IDS.platformAdmin, 'P', [
+    ['permission.bundle.assign', 'own'],
+    ['permission.bundle.approve', 'own'],
+  ]),
+];
+
 /** What a new database is seeded with. */
 export const GRANTS: readonly GrantSeed[] = platformAdminAtEveryHub([
   ...SLICE_000_GRANTS,
@@ -369,6 +406,8 @@ export const GRANTS: readonly GrantSeed[] = platformAdminAtEveryHub([
   ...VENDOR_CREATE_GRANTS,
   ...VENDOR_ALLOWANCE_GRANTS,
   ...VENDOR_SUSPENSION_GRANTS,
+  ...RIDER_STANDING_GRANTS,
+  ...BUNDLE_CHANGE_GRANTS,
 ]);
 
 export interface FixedPolicySeed {

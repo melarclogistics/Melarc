@@ -2,13 +2,18 @@ import { describe, expect, it } from 'vitest';
 
 import {
   BUNDLES,
+  bundleChangeFixture,
   bundleFixture,
+  decidedChangeFixture,
+  STAFF_ID,
   sessionRecordFixture,
   staffIdentityFixture,
   trustedBrowserFixture,
 } from '../../test-support/staff-fixture';
 import {
   parseAssignableBundles,
+  parseBundleChange,
+  parseBundleChangeList,
   parseMfaResetResult,
   parseSessionRecord,
   parseSessionRecords,
@@ -594,5 +599,205 @@ describe('uuidListOf: a list of identifiers, each once, in any number', () => {
     const start = performance.now();
     expect(uuidListOf(ids)).toHaveLength(20_000);
     expect(performance.now() - start).toBeLessThan(1000);
+  });
+});
+
+/**
+ * A change of a person's role (SLICE-009, Milestone D): one change, and the history of them. What the screens believe of it is what was judged: the fifteen fields of the contract, a decider only on a
+ * decided change, and **no free text** (a note a server sent anyway has nowhere to go).
+ */
+describe('parseBundleChange: one change of role', () => {
+  const change = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
+    ...bundleChangeFixture(),
+    ...overrides,
+  });
+
+  it('accepts an open change, with no decider and no moment of decision', () => {
+    expect(parseBundleChange(change())).toEqual(bundleChangeFixture());
+  });
+
+  it('accepts an approved and a refused change, each with its decider, their name and the moment', () => {
+    expect(parseBundleChange(decidedChangeFixture())).toEqual(decidedChangeFixture());
+    const refused = decidedChangeFixture({ state: 'REJECTED' });
+    expect(parseBundleChange(refused)).toEqual(refused);
+  });
+
+  // Break caught: the guard copying the server's object through, so that a note (which the API keeps on the audit only) or any field it did not judge reaches a screen.
+  it('returns only the fields it has judged: a note, a free text or any other field goes nowhere', () => {
+    const found = parseBundleChange(
+      change({
+        note: 'Promoted after the review',
+        proposal_note: 'x',
+        decision_note: 'y',
+        extra: 1,
+      }),
+    );
+
+    expect(found).toBeDefined();
+    expect(Object.keys(found ?? {}).toSorted()).toEqual(
+      Object.keys(bundleChangeFixture()).toSorted(),
+    );
+    for (const name of ['note', 'proposal_note', 'decision_note', 'extra']) {
+      expect(found, name).not.toHaveProperty(name);
+    }
+  });
+
+  // Break caught: a 200 with a body that is not a change shown as one, or a change whose fields are of the wrong kind.
+  it.each([
+    ['null', null],
+    ['a list', []],
+    ['an id that is not one', change({ id: 'change-1' })],
+    ['a person that is not an id', change({ staff_identity_id: 7 })],
+    ['a bundle with no name', change({ to_role_bundle_name: '' })],
+    ['a name on two lines', change({ from_role_bundle_name: 'Ops\nStaff' })],
+    ['a state the contract does not have', change({ state: 'CANCELLED' })],
+    ['a proposer with no name', change({ proposed_by_name: '   ' })],
+    ['a reason code with spaces', change({ reason_code: 'ROLE CHANGE' })],
+    ['a reason with no label', change({ reason_label: '' })],
+    ['a moment that is not one', change({ proposed_at: 'yesterday' })],
+  ])('refuses %s', (_label, body) => {
+    expect(parseBundleChange(body)).toBeUndefined();
+  });
+
+  // Break caught (the contract makes the decider required and nullable): a field left out read as null, so that an answer with no place for a decider passes.
+  it.each(['approved_by', 'approved_by_name', 'decided_at'])(
+    'refuses a change with no %s at all, even while proposed',
+    (field) => {
+      const body = Object.fromEntries(Object.entries(change()).filter(([name]) => name !== field));
+      expect(parseBundleChange(body)).toBeUndefined();
+    },
+  );
+
+  // Break caught: a proposed change that names a decider (the history would say who decided what nobody has), or a decided one that does not.
+  it.each([
+    ['a proposed change with a decider', change({ approved_by: STAFF_ID })],
+    ['a proposed change with a decider’s name', change({ approved_by_name: 'Yaw Asante' })],
+    [
+      'a proposed change with a moment of decision',
+      change({ decided_at: '2026-12-02T14:05:00.000Z' }),
+    ],
+    ['an approved change with no decider', decidedChangeFixture({ approved_by: null })],
+    [
+      'a refused change with no moment',
+      decidedChangeFixture({ state: 'REJECTED', decided_at: null }),
+    ],
+    ['a decided change with no decider’s name', decidedChangeFixture({ approved_by_name: null })],
+  ])('refuses %s', (_label, body) => {
+    expect(parseBundleChange(body)).toBeUndefined();
+  });
+});
+
+describe('parseBundleChangeList: the history of one person', () => {
+  const OTHER_CHANGE = 'e1000000-0000-4000-8000-000000000002';
+
+  it('accepts the history newest first, as the server ordered it, and an empty one', () => {
+    const older = decidedChangeFixture({
+      id: OTHER_CHANGE,
+      proposed_at: '2026-11-01T09:00:00.000Z',
+    });
+    expect(parseBundleChangeList({ items: [bundleChangeFixture(), older] }, STAFF_ID)).toEqual([
+      bundleChangeFixture(),
+      older,
+    ]);
+    expect(parseBundleChangeList({ items: [] }, STAFF_ID)).toEqual([]);
+  });
+
+  it('takes the person asked for whatever the case of either', () => {
+    expect(
+      parseBundleChangeList({ items: [bundleChangeFixture()] }, STAFF_ID.toUpperCase()),
+    ).toHaveLength(1);
+  });
+
+  // Break caught: a list from another version or another person read as this person's history, or a list a decision cannot name its proposal from.
+  it.each([
+    ['a body that is not an object', []],
+    ['no items', {}],
+    ['items that are not a list', { items: 'x' }],
+    // The envelope is closed (`additionalProperties: false`).
+    ['a field beside the items', { items: [], next_page_token: null }],
+    ['an entry that is not a change', { items: [bundleChangeFixture(), { id: OTHER_CHANGE }] }],
+    [
+      'a change of another person',
+      {
+        items: [bundleChangeFixture({ staff_identity_id: '66666666-7777-4888-9999-aaaaaaaaaaaa' })],
+      },
+    ],
+    ['the same change twice', { items: [decidedChangeFixture(), decidedChangeFixture()] }],
+    [
+      'two changes awaiting a decision',
+      { items: [bundleChangeFixture(), bundleChangeFixture({ id: OTHER_CHANGE })] },
+    ],
+  ])('refuses %s', (_label, body) => {
+    expect(parseBundleChangeList(body, STAFF_ID)).toBeUndefined();
+  });
+});
+
+/**
+ * **The history has no ceiling of the portal's own** (the external review, finding 6). The API promises every proposal of a person and does not page the list (`listStaffBundleChanges`, "Not paged"), so
+ * a count the portal chose would throw away a whole valid history at one entry too many, and the new proposal that made it so long could not be found, or decided, through the panel. What the guard
+ * judges is each entry and the list as a whole (one person, no change twice, at most one awaiting a decision), however long it is.
+ */
+describe('parseBundleChangeList: a long history', () => {
+  const idOf = (position: number): string =>
+    `e2000000-0000-4000-8000-${String(position).padStart(12, '0')}`;
+  /** `count` valid changes of the person, newest first: all decided, but the one at `open` (the person's open proposal), when there is one. */
+  const history = (count: number, open?: number): Record<string, unknown>[] =>
+    Array.from({ length: count }, (_, position) =>
+      position === open
+        ? bundleChangeFixture({ id: idOf(position) })
+        : decidedChangeFixture({ id: idOf(position) }),
+    );
+
+  // Break caught: a history of exactly the ceiling taken for one, and one entry more refused, so that the person's open proposal is lost with the rest.
+  it.each([
+    ['of 500 changes, the open proposal the 500th', 500, 499],
+    ['of 501 changes, the open proposal the 501st', 501, 500],
+    ['of 501 changes, the open proposal the first', 501, 0],
+    ['of 501 changes, none awaiting a decision', 501, undefined],
+    ['of 1000 changes, the open proposal in the middle', 1000, 500],
+    ['of 5000 changes, the open proposal the 5000th', 5000, 4999],
+  ] as const)('accepts a valid history %s', (_label, count, open) => {
+    const changes = parseBundleChangeList({ items: history(count, open) }, STAFF_ID);
+
+    expect(changes).toHaveLength(count);
+    expect(changes?.map((change) => change.id)).toEqual(
+      Array.from({ length: count }, (_, position) => idOf(position)),
+    );
+    // The open one is found wherever it sits in the list, and it is the one that was sent.
+    const awaiting = changes?.filter((change) => change.state === 'PROPOSED');
+    expect(awaiting?.map((change) => change.id)).toEqual(open === undefined ? [] : [idOf(open)]);
+  });
+
+  // Break caught: the judgement of each entry given up for a long list, as if a count could stand for it.
+  it.each([
+    ['an entry that is not a change', [...history(500), {}]],
+    ['an entry that is not a change, in the middle', [...history(250), {}, ...history(250)]],
+    [
+      'a change of another person',
+      [
+        ...history(500),
+        decidedChangeFixture({
+          id: idOf(900),
+          staff_identity_id: '66666666-7777-4888-9999-aaaaaaaaaaaa',
+        }),
+      ],
+    ],
+    ['a change listed twice', [...history(500), decidedChangeFixture({ id: idOf(7) })]],
+    [
+      'two changes awaiting a decision',
+      [...history(500, 100), bundleChangeFixture({ id: idOf(900) })],
+    ],
+    [
+      'a decided change with no decider',
+      [...history(500), decidedChangeFixture({ id: idOf(900), approved_by: null })],
+    ],
+  ])('still refuses a long history with %s', (_label, items) => {
+    expect(parseBundleChangeList({ items }, STAFF_ID)).toBeUndefined();
+  });
+
+  it('still takes the envelope for what it is, however long the list: no field beside the items', () => {
+    expect(
+      parseBundleChangeList({ items: history(501, 500), next_page_token: null }, STAFF_ID),
+    ).toBeUndefined();
   });
 });

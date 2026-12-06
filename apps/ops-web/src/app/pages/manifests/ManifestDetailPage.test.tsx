@@ -26,7 +26,7 @@ import {
   pickupRequestFixture,
 } from '../../../test-support/pickup-fixture';
 import { renderApp } from '../../../test-support/render-app';
-import { RIDER_ID, riderFixture } from '../../../test-support/rider-fixture';
+import { RIDER_ID, riderDetailFixture, riderFixture } from '../../../test-support/rider-fixture';
 import { etag, refusal, sessionWith, staffApi } from '../../../test-support/staff-api';
 import { narrowRoom, restoreRoom } from '../../../test-support/narrow-room';
 import { cannotAllText } from '../../../platform/problem/capability-words';
@@ -88,7 +88,7 @@ function open(
         [`GET /pickup-requests/${REQUEST_TWO_ID}`]: () => answer(TWO, 'r1'),
         [`GET /pickup-requests/${REQUEST_THREE_ID}`]: () => answer(THREE, 'r1'),
         [`GET /ops/riders/${RIDER_ID}`]: () =>
-          answer({ rider: riderFixture(), devices: [] }, 'rd1'),
+          answer(riderDetailFixture(riderFixture(), []), 'rd1'),
         ...handlers,
       },
     ),

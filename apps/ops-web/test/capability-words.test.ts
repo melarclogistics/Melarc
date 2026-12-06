@@ -87,6 +87,20 @@ describe('the words of a refusal', () => {
     );
   });
 
+  // Break caught (SLICE-009, Milestone C): the three keys that gate a rider's acts and a staff member's alike worded for the rider alone, so that an officer refused on a staff profile is told they cannot
+  // suspend a rider. The availability key gates a rider's act only, and keeps its own words.
+  it('tell the three keys of a person’s standing as they are, for a rider and a staff member alike', () => {
+    expect(capabilityOf('staff.suspension.create')).toBe('suspend a rider or a staff member');
+    expect(capabilityOf('staff.suspension.lift')).toBe(
+      'lift the suspension of a rider or a staff member',
+    );
+    expect(capabilityOf('staff.identity.offboard')).toBe('offboard a rider or a staff member');
+    expect(capabilityOf('staff.rider_availability.set')).toBe('set a rider’s availability');
+    expect(cannotText('staff.suspension.create')).toBe(
+      `Your account can’t suspend a rider or a staff member. ${ASK_FOR_ACCESS}`,
+    );
+  });
+
   // Break caught (the review of 499399c): the list of pickup runs refused in the words of the pickup requests it is not about. The sentence is the table's, and a page that reads another
   // thing with the same key says what it is ("see pickup runs"), without making a sentence of its own.
   it('make the same sentence of a page’s own words for what the key reads there', () => {

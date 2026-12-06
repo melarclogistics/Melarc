@@ -40,6 +40,7 @@ import {
   Monitor,
   MonitorSmartphone,
   Moon,
+  Motorbike,
   Package,
   PackagePlus,
   Plus,
@@ -113,6 +114,8 @@ export const ICONS = {
   // A business being added as a vendor (SLICE-008, the New menu's *New vendor*): the store of the sidebar is the vendors' place; a building says the business that is being added.
   'add-vendor': Building2,
   riders: Bike,
+  // A rider being added (SLICE-009, the New menu's *New rider*): the bicycle of the sidebar is the roster's place; a motorbike says the rider who is being added.
+  'add-rider': Motorbike,
   account: User,
   menu: Menu,
   close: X,

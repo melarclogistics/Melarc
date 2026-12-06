@@ -6,12 +6,19 @@ import { reachableNames, watchPage, wcagViolations } from './support/page';
 import { expectShellAround, signOutFromMenu } from './support/shell';
 import { expectNoTableScrollsSideways } from './support/tables';
 import {
+  APPROVER,
   CODE_FORMS,
   CODES,
+  device,
+  HELD_RUN,
   IDS,
+  MAKER,
+  OPS_STAFF,
   PLANTED,
   rider,
+  SENIOR_OPS,
   stubRiderApi,
+  waiting,
   world,
   type RiderApi,
   type World,
@@ -41,6 +48,13 @@ const QR_NAME = 'QR code for the rider’s handset';
 const LONG_NAME = 'Kwabena Owusu-Ansah Boateng Mensah-Darko the Third of Kumasi and Accra Central';
 const REGISTER = `/admin/riders/${IDS.esi}/device/register`;
 const DEVICE = `/admin/riders/${IDS.kwame}/device`;
+/** The record of an active rider and of a suspended one (the stand-in's world has both), where the *Standing* panel of SLICE-009 Milestone B is. */
+const KWAME = `/admin/riders/${IDS.kwame}`;
+const AMA = `/admin/riders/${IDS.ama}`;
+/** The panel of a rider's standing (a region named by its heading): the status in words, the notice of a run in progress and the acts. */
+const standingPanel = (page: Page) => page.getByRole('region', { name: 'Standing' });
+/** What the officer is told when a rider changed under an act (SLICE-009, Milestone B; a draft, D-09-17). */
+const CHANGED = 'This rider changed. Nothing was changed: reload it, then choose again.';
 
 /**
  * Every cell of the table asks for 9.5rem and is kept on one line, as a long name, a long phone or a long status would ask: five columns ask for more than a box of 768 px has, and the lesser columns
@@ -1148,6 +1162,101 @@ const STATES: { name: string; reach: (page: Page) => Promise<void>; setup?: Part
       await expect(dialog.getByRole('combobox', { name: 'Reason (required)' })).toBeVisible();
     },
   },
+  // A rider's standing (SLICE-009, Milestone B): the *Standing* panel in each of its states, and each dialog, one scan for each at each width (one scan per test).
+  {
+    name: 'the Standing panel of a rider who is active, with its acts',
+    reach: async (page) => {
+      await open(page, KWAME, { permissions: SENIOR_OPS });
+      await expect(
+        standingPanel(page).getByRole('button', { name: 'Suspend rider' }),
+      ).toBeVisible();
+    },
+  },
+  {
+    name: 'the Standing panel of a rider who is suspended, with its grounds',
+    reach: async (page) => {
+      await open(page, AMA, { permissions: SENIOR_OPS });
+      await expect(
+        standingPanel(page).getByText('Policy or conduct violation', { exact: true }),
+      ).toBeVisible();
+      await expect(
+        standingPanel(page).getByRole('button', { name: 'Reactivate rider' }),
+      ).toBeVisible();
+    },
+  },
+  {
+    name: 'the Standing panel of a rider who holds a run in progress',
+    reach: async (page) => {
+      await open(page, KWAME, { permissions: SENIOR_OPS, riders: [rider({ holdsRun: true })] });
+      await expect(standingPanel(page).getByText(/has a pickup run in progress/)).toBeVisible();
+      await expect(
+        standingPanel(page).getByRole('link', { name: 'Open the run of Sat 5 Dec 2026' }),
+      ).toBeVisible();
+    },
+  },
+  {
+    name: 'the Standing panel of a rider who has left, with no act',
+    reach: async (page) => {
+      await open(page, KWAME, {
+        permissions: SENIOR_OPS,
+        riders: [rider({ status: 'OFFBOARDED', has_active_device: false })],
+        devices: { [IDS.kwame]: [device({ status: 'REVOKED' })] },
+      });
+      await expect(standingPanel(page).getByText('Offboarded', { exact: true })).toBeVisible();
+      await expect(standingPanel(page).getByRole('button')).toHaveCount(0);
+    },
+  },
+  {
+    name: 'the availability dialog',
+    reach: async (page) => {
+      await open(page, KWAME, { permissions: OPS_STAFF });
+      await standingPanel(page).getByRole('button', { name: 'Set availability' }).click();
+      const dialog = page.getByRole('alertdialog', { name: 'Set Kwame Mensah’s availability?' });
+      await expect(dialog.getByRole('radio', { name: 'Inactive' })).toBeVisible();
+    },
+  },
+  {
+    name: 'the suspension dialog with its fields marked',
+    reach: async (page) => {
+      await open(page, KWAME, { permissions: SENIOR_OPS });
+      await standingPanel(page).getByRole('button', { name: 'Suspend rider' }).click();
+      const dialog = page.getByRole('alertdialog', { name: 'Suspend Kwame Mensah?' });
+      await dialog.getByRole('button', { name: 'Suspend', exact: true }).click();
+      await expect(dialog.getByText('Choose the grounds of the suspension.')).toBeVisible();
+      await expect(dialog.getByText('Say why this rider is suspended.')).toBeVisible();
+    },
+  },
+  {
+    name: 'the offboarding dialog',
+    reach: async (page) => {
+      await open(page, KWAME, { permissions: SENIOR_OPS });
+      await standingPanel(page).getByRole('button', { name: 'Offboard rider' }).click();
+      const dialog = page.getByRole('alertdialog', { name: 'Offboard Kwame Mensah?' });
+      await expect(dialog.getByText(/Offboarding cannot be undone/)).toBeVisible();
+    },
+  },
+  {
+    name: 'a rider that changed, with the banner and its Reload',
+    reach: async (page) => {
+      const { api } = await open(page, KWAME, { permissions: SENIOR_OPS });
+      await expect(
+        standingPanel(page).getByRole('button', { name: 'Suspend rider' }),
+      ).toBeVisible();
+      // Another officer changed the rider after this one read it.
+      const found = api.world.riders.find((each) => each.id === IDS.kwame);
+      if (found === undefined) throw new Error('The stand-in has no Kwame');
+      found.version += 1;
+      await standingPanel(page).getByRole('button', { name: 'Suspend rider' }).click();
+      const dialog = page.getByRole('alertdialog', { name: 'Suspend Kwame Mensah?' });
+      await dialog.getByRole('combobox', { name: /Grounds/ }).selectOption('SAFETY_VIOLATION');
+      await dialog.getByRole('textbox', { name: /Reason/ }).fill('No helmet');
+      await dialog.getByRole('button', { name: 'Suspend', exact: true }).click();
+      await expect(dialog.getByText(CHANGED)).toBeVisible();
+      await dialog.getByRole('button', { name: 'Cancel' }).click();
+      await expect(page.getByText(CHANGED)).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Reload', exact: true })).toBeVisible();
+    },
+  },
 ];
 
 test.describe('every screen and state, at the verified widths', () => {
@@ -1220,5 +1329,642 @@ test.describe('the keyboard', () => {
       ]),
     );
     expect(names.indexOf('Revoke the device')).toBeLessThan(names.indexOf('Show the QR code'));
+  });
+});
+
+/*
+ * Rider onboarding (SLICE-009, S9.9): New rider, the roster's awaiting-approval view and the decision on the record, against the stand-in's creation and decision. The words are drafts
+ * (D-09-17); the labels here are the screens' own, so that a change of a word is a change of this file too.
+ */
+test.describe('rider onboarding', () => {
+  const NEW = '/admin/riders/new';
+  const YAW = `/admin/riders/${IDS.yaw}`;
+  const decisions = (api: RiderApi) => acts(api).filter((call) => call.path.endsWith('/approve'));
+  const creations = (api: RiderApi) =>
+    acts(api).filter((call) => call.path === '/api/v1/ops/riders');
+
+  async function fillNewRider(page: Page, name: string, phone: string): Promise<void> {
+    await page.getByRole('textbox', { name: /Full name/ }).fill(name);
+    await page.getByRole('textbox', { name: /Phone/ }).fill(phone);
+  }
+
+  // Break caught (AC-RIDER-01, AC-RIDER-02): a rider made with a PIN, a handset, a status or an approver, made without a key, or told as able to work.
+  test('New rider is reached from the roster, asks for a name, a phone and a hub, reviews, and makes one rider waiting for approval', async ({
+    page,
+  }) => {
+    const { api, watch } = await open(page, '/admin/riders', { permissions: MAKER });
+
+    await page.getByRole('link', { name: 'New rider' }).click();
+    await expect(page).toHaveURL(NEW);
+    await focusedIs(page, 'New rider');
+    await expect(page.getByLabel(/PIN|handset|status|approver/i)).toHaveCount(0);
+    await expect(page.getByRole('combobox', { name: /Hub/ })).toHaveValue(IDS.hub);
+
+    await fillNewRider(page, 'Abena Sarpong', '+233 20 999 1111');
+    await page.getByRole('button', { name: 'Review' }).click();
+    await expect(
+      page.getByRole('heading', { name: 'Check before you add the rider' }),
+    ).toBeVisible();
+    await expect(
+      page.getByText(/cannot sign in, cannot be bound to a handset and cannot be given a run/),
+    ).toBeVisible();
+    await expect(
+      page.getByText(/A different approver is needed, unless you are a Platform Admin/),
+    ).toBeVisible();
+    await page.getByRole('button', { name: 'Add the rider' }).click();
+
+    await expect(
+      page.getByText('Abena Sarpong was added and is waiting for approval.'),
+    ).toBeVisible();
+    const [made] = creations(api);
+    expect(made?.idempotencyKey).toMatch(/^[0-9a-f-]{36}$/);
+    expect(made?.ifMatch).toBeUndefined();
+    expect(made?.body).toEqual({
+      full_name: 'Abena Sarpong',
+      phone: '+233209991111',
+      primary_hub_id: IDS.hub,
+    });
+    // The form is cleared, so that a second press cannot make a second rider.
+    await expect(page.getByRole('textbox', { name: /Full name/ })).toHaveValue('');
+
+    await page.getByRole('button', { name: 'Open' }).click();
+    await focusedIs(page, 'Abena Sarpong');
+    await expect(page.getByText('Awaiting approval').first()).toBeVisible();
+    expect(await page.content()).not.toContain(PLANTED);
+    expect(api.unexpected).toEqual([]);
+    expect(watch.problems).toEqual([]);
+  });
+
+  // Break caught (AC-RIDER-09): a phone already held told by whom, or anywhere but at the phone.
+  test('a phone already in use is told at the phone, and no more', async ({ page }) => {
+    const { api } = await open(page, NEW, { permissions: MAKER });
+
+    await fillNewRider(page, 'Kofi Asante', '+233 20 123 4567');
+    await page.getByRole('button', { name: 'Review' }).click();
+    await page.getByRole('button', { name: 'Add the rider' }).click();
+
+    const phone = page.getByRole('textbox', { name: /Phone/ });
+    await expect(phone).toHaveAttribute('aria-invalid', 'true');
+    await expect(page.getByText('That number is already in use.')).toBeVisible();
+    await expect(page.getByRole('main')).not.toContainText('Kwame Mensah');
+    await expect(phone).toHaveValue('+233 20 123 4567');
+    expect(api.unexpected).toEqual([]);
+  });
+
+  // Break caught (AC-RIDER-11): a lost answer sent again as a new request, which would make a second rider.
+  test('a lost answer is sent again under the same key, and one rider is made', async ({
+    page,
+  }) => {
+    const { api } = await open(page, NEW, { permissions: MAKER, dropNext: true });
+
+    await fillNewRider(page, 'Abena Sarpong', '+233 20 999 1111');
+    await page.getByRole('button', { name: 'Review' }).click();
+    await page.getByRole('button', { name: 'Add the rider' }).click();
+    await expect(page.getByText(/it is not known whether the rider was added/)).toBeVisible();
+    await expect(
+      page.getByRole('link', { name: 'Look at the riders awaiting approval' }),
+    ).toBeVisible();
+
+    await page.getByRole('button', { name: 'Try again' }).click();
+
+    await expect(
+      page.getByText('Abena Sarpong was added and is waiting for approval.'),
+    ).toBeVisible();
+    const [first, second] = creations(api);
+    expect(second?.idempotencyKey).toBe(first?.idempotencyKey);
+    expect(api.world.riders.filter((held) => held.full_name === 'Abena Sarpong')).toHaveLength(1);
+  });
+
+  // Break caught (AC-RIDER-12): the awaiting-approval view as anything but the status filter, a count drawn that the read does not state, or an officer named on the roster.
+  test('the awaiting-approval view is the status filter, in the address, with no count and no officer', async ({
+    page,
+  }) => {
+    const { api, watch } = await open(page, '/admin/riders', {
+      permissions: APPROVER,
+      riders: [rider(), waiting()],
+    });
+
+    await page.getByRole('tab', { name: 'Awaiting approval' }).click();
+    await expect(page).toHaveURL('/admin/riders?status=PENDING_APPROVAL');
+    const table = page.getByRole('table', { name: 'Riders' });
+    await expect(table.getByRole('row')).toHaveCount(2);
+    await expect(table.getByRole('row', { name: /Yaw Darko/ })).toContainText('Awaiting approval');
+    await expect(page.getByRole('tab', { name: 'Awaiting approval' })).toHaveText(
+      'Awaiting approval',
+    );
+    await expect(page.getByRole('main')).not.toContainText('Ama Owusu');
+    expect(api.unexpected).toEqual([]);
+    expect(watch.problems).toEqual([]);
+  });
+
+  test('no rider waiting is said as a success, apart from a search that finds nothing', async ({
+    page,
+  }) => {
+    await open(page, '/admin/riders?status=PENDING_APPROVAL', { permissions: APPROVER });
+    await expect(
+      page.getByRole('heading', { name: 'No rider is waiting for approval' }),
+    ).toBeVisible();
+
+    await page.goto('/admin/riders?status=PENDING_APPROVAL&q=nobody');
+    await expect(page.getByRole('heading', { name: 'No riders match' })).toBeVisible();
+  });
+
+  // Break caught (AC-RIDER-06): an approval sent with a key or without the version read, or told as the rider being able to sign in.
+  test('an approver sees the application and approves on the version read, and the rider is active with no handset', async ({
+    page,
+  }) => {
+    const { api, watch } = await open(page, YAW, {
+      permissions: APPROVER,
+      riders: [rider(), waiting()],
+    });
+
+    const application = page.getByRole('region', { name: 'Application' });
+    await expect(application).toContainText('Made by');
+    await expect(application).toContainText('Ama Owusu · 1 Dec, 09:00');
+    await expect(application).toContainText('Decided by');
+    await expect(application).toContainText('Not decided yet');
+
+    await page.getByRole('button', { name: 'Approve rider' }).click();
+    const dialog = page.getByRole('alertdialog', { name: 'Approve Yaw Darko?' });
+    await expect(dialog).toContainText('Nothing is issued: no PIN, no handset and no sign-in.');
+    await dialog.getByRole('button', { name: 'Approve' }).click();
+
+    await expect(
+      page.getByText(
+        'Yaw Darko is approved and active. They have no handset yet: register the first device to bind one.',
+      ),
+    ).toBeVisible();
+    const [decision] = decisions(api);
+    expect(decision?.ifMatch).toBe('"v1"');
+    expect(decision?.idempotencyKey).toBeUndefined();
+    expect(decision?.body).toEqual({ approved: true });
+    await expect(page.getByRole('link', { name: 'Register the first device' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Decision' })).toHaveCount(0);
+    await expect(application).toContainText('Decided by');
+    expect(await page.content()).not.toContain(PLANTED);
+    expect(api.unexpected).toEqual([]);
+    expect(watch.problems).toEqual([]);
+  });
+
+  // Break caught (AC-RIDER-07): a rejection with no reason, a reason shown as its code, or a rejection that reads as an approval.
+  test('a rejection takes a reason of the catalogue and a note, says it is final, and shows the reason in words', async ({
+    page,
+  }) => {
+    const { api } = await open(page, YAW, { permissions: APPROVER, riders: [waiting()] });
+
+    const panel = page.getByRole('region', { name: 'Decision' });
+    await panel.getByRole('radio', { name: /Reject/ }).check();
+    await panel
+      .getByRole('combobox', { name: /Reason/ })
+      .selectOption({ label: 'Rider details require correction' });
+    await panel.getByRole('textbox', { name: /Note/ }).fill('Surname spelt wrong');
+    await panel.getByRole('button', { name: 'Review the decision' }).click();
+    const dialog = page.getByRole('alertdialog', { name: 'Reject Yaw Darko?' });
+    await expect(dialog).toContainText('The rejection is final');
+    await expect(dialog).toContainText('Reason: Rider details require correction');
+    await dialog.getByRole('button', { name: 'Reject' }).click();
+
+    await expect(page.getByText('Yaw Darko is rejected.')).toBeVisible();
+    expect(decisions(api)[0]?.body).toEqual({
+      approved: false,
+      reason_code: 'RIDER_DETAILS_INCORRECT',
+      note: 'Surname spelt wrong',
+    });
+    const application = page.getByRole('region', { name: 'Application' });
+    await expect(application).toContainText('Decided by');
+    await expect(application).toContainText('Rider details require correction');
+    await expect(page.getByRole('main')).not.toContainText('RIDER_DETAILS_INCORRECT');
+    await expect(page.getByRole('main')).not.toContainText(/Approved by|Rejected by/);
+  });
+
+  // Break caught (surfaces/ops-portal.md, `stale/conflict`): a decision kept after the rider moved, or the words typed lost with it.
+  test('a rider that changed is told with Reload, the choice is cleared and the note is kept', async ({
+    page,
+  }) => {
+    const { api } = await open(page, YAW, {
+      permissions: APPROVER,
+      riders: [waiting()],
+      refuseNext: { status: 409, code: 'STATE_CONFLICT' },
+    });
+
+    const panel = page.getByRole('region', { name: 'Decision' });
+    await panel.getByRole('radio', { name: /Approve/ }).check();
+    await panel.getByRole('textbox', { name: /Note/ }).fill('Seen in person');
+    await panel.getByRole('button', { name: 'Review the decision' }).click();
+    const dialog = page.getByRole('alertdialog', { name: 'Approve Yaw Darko?' });
+    await dialog.getByRole('button', { name: 'Approve' }).click();
+    await expect(dialog).toContainText('This rider changed');
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+
+    await expect(page.getByText(/^This rider changed after you opened it/)).toBeVisible();
+    await expect(panel.getByRole('radio', { name: /Approve/ })).not.toBeChecked();
+    await expect(panel.getByRole('textbox', { name: /Note/ })).toHaveValue('Seen in person');
+    await page.getByRole('button', { name: 'Reload', exact: true }).click();
+    await expect(page.getByText(/^This rider changed after you opened it/)).toHaveCount(0);
+    expect(decisions(api)).toHaveLength(1);
+  });
+
+  // Break caught (AC-RIDER-12): an officer named to a reader who holds no approve key, or a decision offered to one.
+  test('a reader without the approve key sees the status and no officer, and is offered no decision', async ({
+    page,
+  }) => {
+    await open(page, YAW, { permissions: ['dispatch.read'], riders: [waiting()] });
+
+    await expect(page.getByRole('heading', { level: 1, name: 'Yaw Darko' })).toBeVisible();
+    await expect(page.getByText('Awaiting approval').first()).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Application' })).toHaveCount(0);
+    await expect(page.getByRole('main')).not.toContainText('Ama Owusu');
+    await expect(page.getByRole('button', { name: 'Approve rider' })).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'Decision' })).toHaveCount(0);
+    await expect(page.getByRole('main')).not.toContainText('staff.identity.approve');
+  });
+
+  for (const size of VIEWPORTS) {
+    // Break caught: a screen of onboarding that fails WCAG 2.2 or scrolls sideways at a verified width.
+    test(`the three screens of onboarding pass axe at ${String(size.width)} px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(size);
+      const { api } = await open(page, NEW, {
+        permissions: [...MAKER, ...APPROVER],
+        riders: [rider(), waiting()],
+      });
+      await page.getByRole('textbox', { name: /Full name/ }).waitFor();
+      expect(await wcagViolations(page)).toEqual([]);
+      expect(await overflowOf(page)).toBeLessThanOrEqual(0);
+
+      await page.goto('/admin/riders?status=PENDING_APPROVAL');
+      await page
+        .getByRole('table', { name: 'Riders' })
+        .or(page.getByRole('list', { name: 'Riders' }))
+        .waitFor();
+      expect(await wcagViolations(page)).toEqual([]);
+
+      await page.goto(YAW);
+      await page.getByRole('region', { name: 'Decision' }).waitFor();
+      expect(await wcagViolations(page)).toEqual([]);
+      expect(await overflowOf(page)).toBeLessThanOrEqual(0);
+      expect(api.unexpected).toEqual([]);
+    });
+  }
+});
+
+/*
+ * A rider's standing (SLICE-009, Milestone B, S9.18): the *Standing* panel on the record and its four acts, against the stand-in's availability, suspension, reactivation and offboarding. The
+ * words are drafts (D-09-17); the labels here are the screens' own, so that a change of a word is a change of this file too. **Written, and not run on the machine that wrote it**: the hosted
+ * run is the verdict. The axe scans of its states are in `STATES` above, one test for each state at each width.
+ */
+test.describe('rider standing', () => {
+  const standingActs = (api: RiderApi) =>
+    acts(api).filter((call) => /\/(availability|suspend|reactivate|offboard)$/.test(call.path));
+  const riderNamed = (api: RiderApi, id: string) => {
+    const found = api.world.riders.find((each) => each.id === id);
+    if (found === undefined) throw new Error(`The stand-in has no rider ${id}`);
+    return found;
+  };
+  /** Presses an act of the panel and gives the dialog it opens. */
+  async function begin(page: Page, button: string, title: string) {
+    await standingPanel(page).getByRole('button', { name: button }).click();
+    const dialog = page.getByRole('alertdialog', { name: title });
+    await expect(dialog).toBeVisible();
+    return dialog;
+  }
+
+  // Break caught (surfaces/ops-portal.md, the rider record): a status told only by the header, or an act offered to a reader who holds none of the four keys.
+  test('the panel tells a reader who holds none of the four keys the status in words and what it does and does not change, and offers no act', async ({
+    page,
+  }) => {
+    const { api, watch } = await open(page, KWAME);
+
+    const panel = standingPanel(page);
+    await expect(panel.getByText('Active', { exact: true })).toBeVisible();
+    await expect(panel.getByText(/An active rider is available for runs\./)).toBeVisible();
+    await expect(panel.getByRole('button')).toHaveCount(0);
+    await expect(panel.getByText(/pickup run in progress/)).toHaveCount(0);
+    expect(await page.content()).not.toContain(PLANTED);
+    expect(api.unexpected).toEqual([]);
+    expect(watch.problems).toEqual([]);
+  });
+
+  // Break caught (AC-RIDER-15): an availability sent with a key, on another version than the one read, or one that restores a session; the move out ending no session.
+  test('an Ops Staff sets a rider temporarily unavailable and back: the session ends with the first and none is restored by the second', async ({
+    page,
+  }) => {
+    const { api, watch } = await open(page, KWAME, {
+      permissions: OPS_STAFF,
+      riders: [rider({ sessionLive: true })],
+    });
+    // Ops Staff holds the key of availability and no other: that is the one act the panel offers.
+    await expect(
+      standingPanel(page).getByRole('button', { name: 'Set availability' }),
+    ).toBeVisible();
+    await expect(standingPanel(page).getByRole('button')).toHaveCount(1);
+
+    const dialog = await begin(page, 'Set availability', 'Set Kwame Mensah’s availability?');
+    await expect(dialog).toContainText('A move out of Active signs the rider out');
+    await dialog.getByRole('radio', { name: 'Temporarily unavailable' }).check();
+    await dialog.getByRole('textbox', { name: /Note/ }).fill('Away this week');
+    await dialog.getByRole('button', { name: 'Set availability', exact: true }).click();
+
+    await expect(
+      page.getByText(
+        'Kwame Mensah is now temporarily unavailable. They cannot sign in or be given a run, and any session they had has ended.',
+      ),
+    ).toBeVisible();
+    const [first] = standingActs(api);
+    expect(first?.path).toBe(`/api/v1/ops/riders/${IDS.kwame}/availability`);
+    expect(first?.ifMatch).toBe('"v1"');
+    expect(first?.idempotencyKey).toBeUndefined();
+    expect(first?.body).toEqual({ status: 'TEMPORARILY_UNAVAILABLE', note: 'Away this week' });
+    expect(riderNamed(api, IDS.kwame).sessionLive).toBe(false);
+    await expect(
+      standingPanel(page).getByText('Temporarily unavailable', { exact: true }),
+    ).toBeVisible();
+
+    // The record is the answer's, and its version is the next act's: back to Active, which restores no session.
+    const again = await begin(page, 'Set availability', 'Set Kwame Mensah’s availability?');
+    await again.getByRole('radio', { name: 'Active', exact: true }).check();
+    await again.getByRole('button', { name: 'Set availability', exact: true }).click();
+    await expect(
+      page.getByText(
+        'Kwame Mensah is active again. This signs nobody in: the rider signs in on their handset.',
+      ),
+    ).toBeVisible();
+    const [, second] = standingActs(api);
+    expect(second?.ifMatch).toBe('"v2"');
+    expect(second?.body).toEqual({ status: 'ACTIVE' });
+    expect(riderNamed(api, IDS.kwame).sessionLive).toBe(false);
+    expect(await page.content()).not.toContain(PLANTED);
+    expect(api.unexpected).toEqual([]);
+    expect(watch.problems).toEqual([]);
+  });
+
+  // Break caught (AC-RIDER-18, AC-RIDER-19): a suspension refused or hidden because the rider holds a run, the grounds lost on the way, the handset taken, or the run told as moved.
+  test('a Senior Ops suspends a rider that holds a run: the grounds are kept, the handset stays, the session ends and the notice of the run stays', async ({
+    page,
+  }) => {
+    const { api, watch } = await open(page, KWAME, {
+      permissions: SENIOR_OPS,
+      riders: [rider({ holdsRun: true, sessionLive: true })],
+    });
+    const panel = standingPanel(page);
+    await expect(panel.getByText(/Kwame Mensah has a pickup run in progress\./)).toBeVisible();
+    // The link is to the run itself, and is not followed here: the run is another screen's.
+    await expect(
+      panel.getByRole('link', { name: 'Open the run of Sat 5 Dec 2026' }),
+    ).toHaveAttribute('href', `/manifests/${HELD_RUN}`);
+
+    const dialog = await begin(page, 'Suspend rider', 'Suspend Kwame Mensah?');
+    await expect(dialog).toContainText('It keeps their handset and PIN');
+    await dialog.getByRole('combobox', { name: /Grounds/ }).selectOption('SAFETY_VIOLATION');
+    await dialog.getByRole('textbox', { name: /Reason/ }).fill('No helmet on the Spintex road');
+    await dialog.getByRole('button', { name: 'Suspend', exact: true }).click();
+
+    await expect(
+      page.getByText(
+        'Kwame Mensah is suspended. They cannot sign in or be given a run, any session they had has ended, and their handset and PIN are kept.',
+      ),
+    ).toBeVisible();
+    const [request] = standingActs(api);
+    expect(request?.path).toBe(`/api/v1/ops/riders/${IDS.kwame}/suspend`);
+    expect(request?.ifMatch).toBe('"v1"');
+    expect(request?.idempotencyKey).toBeUndefined();
+    expect(request?.body).toEqual({
+      grounds: 'SAFETY_VIOLATION',
+      reason: 'No helmet on the Spintex road',
+    });
+    const found = riderNamed(api, IDS.kwame);
+    expect(found.status).toBe('SUSPENDED');
+    expect(found.sessionLive).toBe(false);
+    expect(found.has_active_device).toBe(true);
+    expect(api.world.devices[IDS.kwame]?.[0]?.status).toBe('ACTIVE');
+    // The panel is the answer's: the grounds in words, the acts that follow a suspension, and the run, which nothing here moved.
+    await expect(panel.getByText('Safety violation', { exact: true })).toBeVisible();
+    await expect(panel.getByRole('button', { name: 'Reactivate rider' })).toBeVisible();
+    await expect(panel.getByText(/has a pickup run in progress/)).toBeVisible();
+    expect(await page.content()).not.toContain(PLANTED);
+    expect(api.unexpected).toEqual([]);
+    expect(watch.problems).toEqual([]);
+  });
+
+  // Break caught (AC-RIDER-20): a reactivation that restores a session, leaves the grounds on the record, or can be made by a session that holds no lift key.
+  test('a Senior Ops reactivates a suspended rider with a reason: the rider is active, the grounds are gone and no session is restored', async ({
+    page,
+  }) => {
+    const { api } = await open(page, AMA, { permissions: SENIOR_OPS });
+    const panel = standingPanel(page);
+    await expect(panel.getByText('Policy or conduct violation', { exact: true })).toBeVisible();
+    await expect(panel.getByRole('button')).toHaveText(['Reactivate rider', 'Offboard rider']);
+
+    const dialog = await begin(page, 'Reactivate rider', 'Reactivate Ama Boateng?');
+    await expect(dialog).toContainText('It does not sign them in');
+    await dialog.getByRole('textbox', { name: /Reason/ }).fill('Retrained and returned the bag');
+    await dialog.getByRole('button', { name: 'Reactivate', exact: true }).click();
+
+    await expect(
+      page.getByText(
+        'Ama Boateng is active again. This signs nobody in: the rider signs in on their handset.',
+      ),
+    ).toBeVisible();
+    const [request] = standingActs(api);
+    expect(request?.path).toBe(`/api/v1/ops/riders/${IDS.ama}/reactivate`);
+    expect(request?.ifMatch).toBe('"v1"');
+    expect(request?.idempotencyKey).toBeUndefined();
+    expect(request?.body).toEqual({ reason: 'Retrained and returned the bag' });
+    expect(riderNamed(api, IDS.ama).sessionLive).not.toBe(true);
+    await expect(panel.getByText('Policy or conduct violation')).toHaveCount(0);
+    await expect(panel.getByRole('button', { name: 'Reactivate rider' })).toHaveCount(0);
+    await expect(panel.getByRole('button', { name: 'Set availability' })).toBeVisible();
+  });
+
+  // Break caught (AC-RIDER-21, AC-RIDER-22): an offboarding that names a second approver it does not have, leaves the handset bound, or offers an act to a rider who has left.
+  test('a Senior Ops offboards a rider: it says what cannot be undone, names no second approver, ends the handset and offers no act after', async ({
+    page,
+  }) => {
+    const { api, watch } = await open(page, KWAME, {
+      permissions: SENIOR_OPS,
+      riders: [rider({ sessionLive: true })],
+    });
+
+    const dialog = await begin(page, 'Offboard rider', 'Offboard Kwame Mensah?');
+    await expect(dialog).toContainText('Offboarding cannot be undone.');
+    await expect(dialog).toContainText('any handset bound to them is revoked');
+    await expect(dialog).toContainText('Nothing is deleted');
+    await expect(dialog).not.toContainText(/approv|second|another officer/i);
+    await dialog.getByRole('textbox', { name: /Reason/ }).fill('Left the company');
+    await dialog.getByRole('button', { name: 'Offboard', exact: true }).click();
+
+    await expect(
+      page.getByText(
+        'Kwame Mensah is offboarded, for good. Any session has ended and any handset is revoked. Nothing was deleted.',
+      ),
+    ).toBeVisible();
+    const [request] = standingActs(api);
+    expect(request?.path).toBe(`/api/v1/ops/riders/${IDS.kwame}/offboard`);
+    expect(request?.ifMatch).toBe('"v1"');
+    expect(request?.idempotencyKey).toBeUndefined();
+    expect(request?.body).toEqual({ reason: 'Left the company' });
+    const found = riderNamed(api, IDS.kwame);
+    expect(found.status).toBe('OFFBOARDED');
+    expect(found.sessionLive).toBe(false);
+    // Nothing is deleted: the device is kept as history, revoked.
+    expect(api.world.devices[IDS.kwame]?.[0]?.status).toBe('REVOKED');
+    await expect(standingPanel(page).getByRole('button')).toHaveCount(0);
+    await expect(
+      page
+        .getByRole('table', { name: 'Devices of the rider' })
+        .or(page.getByRole('list', { name: 'Devices of the rider' })),
+    ).toContainText('Revoked');
+    expect(api.unexpected).toEqual([]);
+    expect(watch.problems).toEqual([]);
+  });
+
+  // Break caught: a request that leaves the browser with the grounds or the reason missing, so that a refusal is learned from the server after a round trip.
+  test('the grounds and the reason are asked for at their fields before anything is sent, and focus goes to the first', async ({
+    page,
+  }) => {
+    const { api } = await open(page, KWAME, { permissions: SENIOR_OPS });
+    const dialog = await begin(page, 'Suspend rider', 'Suspend Kwame Mensah?');
+
+    await dialog.getByRole('button', { name: 'Suspend', exact: true }).click();
+
+    await expect(dialog.getByText('Choose the grounds of the suspension.')).toBeVisible();
+    await expect(dialog.getByText('Say why this rider is suspended.')).toBeVisible();
+    await expect(dialog.getByRole('combobox', { name: /Grounds/ })).toHaveAttribute(
+      'aria-invalid',
+      'true',
+    );
+    await expect(dialog.getByRole('combobox', { name: /Grounds/ })).toBeFocused();
+    expect(standingActs(api)).toEqual([]);
+  });
+
+  // Break caught: a free text the API refuses (an address in it) told in a banner nobody can connect to the field, or the words typed lost with it.
+  test('a reason the server refuses is told at the reason, with the words kept', async ({
+    page,
+  }) => {
+    const { api } = await open(page, KWAME, { permissions: SENIOR_OPS });
+    const dialog = await begin(page, 'Offboard rider', 'Offboard Kwame Mensah?');
+    const reason = dialog.getByRole('textbox', { name: /Reason/ });
+    await reason.fill('Write to ama@example.test about it');
+    await dialog.getByRole('button', { name: 'Offboard', exact: true }).click();
+
+    await expect(reason).toHaveAttribute('aria-invalid', 'true');
+    await expect(dialog.getByText(/The reason was not accepted\./).first()).toBeVisible();
+    await expect(reason).toHaveValue('Write to ama@example.test about it');
+    expect(riderNamed(api, IDS.kwame).status).toBe('ACTIVE');
+  });
+
+  // Break caught (surfaces/ops-portal.md, the rider record): the three refusals told as one, with a diagnostic, a role or a key.
+  for (const [code, status, words] of [
+    ['PERMISSION_DENIED', 403, 'Your account can’t do this.'],
+    ['HUB_SCOPE_VIOLATION', 403, 'You can’t act on a rider of another hub.'],
+  ] as const) {
+    test(`a refusal as ${code} is told in plain words and the dialog stays`, async ({ page }) => {
+      const { api } = await open(page, KWAME, {
+        permissions: SENIOR_OPS,
+        refuseNext: { status, code },
+      });
+      const dialog = await begin(page, 'Suspend rider', 'Suspend Kwame Mensah?');
+      await dialog.getByRole('combobox', { name: /Grounds/ }).selectOption('SECURITY_BREACH');
+      await dialog.getByRole('textbox', { name: /Reason/ }).fill('Shared a handset');
+      await dialog.getByRole('button', { name: 'Suspend', exact: true }).click();
+
+      await expect(dialog.getByText(words)).toBeVisible();
+      await expect(dialog).not.toContainText(
+        /Diagnostic text|Senior Ops|Ops Staff|Platform Admin|staff\./,
+      );
+      await expect(dialog.getByRole('textbox', { name: /Reason/ })).toHaveValue('Shared a handset');
+      expect(riderNamed(api, IDS.kwame).status).toBe('ACTIVE');
+    });
+  }
+
+  // Break caught: an act sent by a session whose key was withdrawn since the page was read, which the server refuses and the page tells without a role or a key.
+  test('a session whose key was withdrawn meanwhile is refused in plain words', async ({
+    page,
+  }) => {
+    const { api } = await open(page, KWAME, { permissions: SENIOR_OPS });
+    const dialog = await begin(page, 'Offboard rider', 'Offboard Kwame Mensah?');
+    api.world.permissions = OPS_STAFF;
+    await dialog.getByRole('textbox', { name: /Reason/ }).fill('Left the company');
+    await dialog.getByRole('button', { name: 'Offboard', exact: true }).click();
+
+    await expect(dialog.getByText('Your account can’t do this.')).toBeVisible();
+    expect(riderNamed(api, IDS.kwame).status).toBe('ACTIVE');
+  });
+
+  // Break caught (surfaces/ops-portal.md, `stale/conflict`): an act kept after another officer changed the rider, so that it is sent again on what was not read again, or the words typed lost with it.
+  test('a rider that changed under the officer is told with Reload, the choice is cleared and the words are kept', async ({
+    page,
+  }) => {
+    const { api } = await open(page, KWAME, { permissions: SENIOR_OPS });
+    const panel = standingPanel(page);
+    await expect(panel.getByRole('button', { name: 'Suspend rider' })).toBeVisible();
+    // Another officer changed the rider after this one read it: its version moved.
+    riderNamed(api, IDS.kwame).version += 1;
+
+    const dialog = await begin(page, 'Suspend rider', 'Suspend Kwame Mensah?');
+    await dialog.getByRole('combobox', { name: /Grounds/ }).selectOption('SECURITY_BREACH');
+    await dialog.getByRole('textbox', { name: /Reason/ }).fill('Shared a handset');
+    await dialog.getByRole('button', { name: 'Suspend', exact: true }).click();
+    await expect(dialog.getByText(CHANGED)).toBeVisible();
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+
+    // The record says so too, with Reload; nothing is offered on what was not read again, and the stale version was sent once.
+    await expect(page.getByText(CHANGED)).toBeVisible();
+    await expect(panel.getByRole('button')).toHaveCount(0);
+    expect(standingActs(api)).toHaveLength(1);
+    await page.getByRole('button', { name: 'Reload', exact: true }).click();
+    await expect(page.getByText(CHANGED)).toHaveCount(0);
+
+    const again = await begin(page, 'Suspend rider', 'Suspend Kwame Mensah?');
+    await expect(again.getByRole('combobox', { name: /Grounds/ })).toHaveValue('');
+    await expect(again.getByRole('textbox', { name: /Reason/ })).toHaveValue('Shared a handset');
+    await again.getByRole('combobox', { name: /Grounds/ }).selectOption('SECURITY_BREACH');
+    await again.getByRole('button', { name: 'Suspend', exact: true }).click();
+    await expect(page.getByText(/^Kwame Mensah is suspended\./)).toBeVisible();
+    // The second send carries the version read after the reload.
+    expect(standingActs(api)[1]?.ifMatch).toBe('"v2"');
+  });
+
+  // Break caught: an answer that never arrived told as a refusal, or with a retry for an act that takes no key (sent again after it was done it would meet a record that has moved).
+  test('a lost answer says it is not known whether the act was done, offers the record and no retry', async ({
+    page,
+  }) => {
+    const { api } = await open(page, KWAME, { permissions: SENIOR_OPS, dropNext: true });
+    const dialog = await begin(page, 'Offboard rider', 'Offboard Kwame Mensah?');
+    await dialog.getByRole('textbox', { name: /Reason/ }).fill('Left the company');
+    await dialog.getByRole('button', { name: 'Offboard', exact: true }).click();
+
+    await expect(dialog).toContainText('We could not confirm whether this was done.');
+    await expect(dialog.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+    await expect(dialog.getByRole('button', { name: 'Cancel' })).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Check the record' }).click();
+
+    await expect(page.getByRole('alertdialog')).toHaveCount(0);
+    expect(riderNamed(api, IDS.kwame).status).toBe('ACTIVE');
+    expect(standingActs(api)).toHaveLength(1);
+  });
+
+  // Break caught: an act a keyboard cannot reach, a dialog that does not take focus, or one that does not give it back to the act that opened it.
+  test('the acts are reached by Tab in the order of the panel, and the dialog gives focus back to the act that opened it', async ({
+    page,
+  }) => {
+    await open(page, KWAME, { permissions: SENIOR_OPS });
+    await expect(standingPanel(page).getByRole('button', { name: 'Offboard rider' })).toBeVisible();
+
+    const names = await reachableNames(page, false);
+    expect(names.indexOf('Set availability')).toBeGreaterThanOrEqual(0);
+    expect(names.indexOf('Set availability')).toBeLessThan(names.indexOf('Suspend rider'));
+    expect(names.indexOf('Suspend rider')).toBeLessThan(names.indexOf('Offboard rider'));
+
+    const suspend = standingPanel(page).getByRole('button', { name: 'Suspend rider' });
+    await suspend.focus();
+    await page.keyboard.press('Enter');
+    const dialog = page.getByRole('alertdialog', { name: 'Suspend Kwame Mensah?' });
+    await expect(dialog).toBeVisible();
+    expect(await focusPlace(page)).toBe('dialog');
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('alertdialog')).toHaveCount(0);
+    await expect(suspend).toBeFocused();
   });
 });

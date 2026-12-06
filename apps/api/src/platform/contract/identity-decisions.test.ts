@@ -1290,6 +1290,7 @@ describe('I24: the reason catalogue reader and the reset-readiness projection (d
   const IDENTITY_OPERATIONS = [
     'revokeSession',
     'approveStaffIdentity',
+    'approveRiderIdentity',
     'resetStaffMfa',
     'reissueStaffCredentialSetup',
     'reissueVendorCredentialSetup',
@@ -1297,6 +1298,7 @@ describe('I24: the reason catalogue reader and the reset-readiness projection (d
     'recoverVendorCredential',
     'reregisterRiderDevice',
     'revokeRiderDevice',
+    'proposeBundleChange',
   ];
   const BRANCHES = ['APPROVAL_REJECTED', 'FACTOR_ACTIVE', 'ENROLMENT_UNFINISHED'];
   const WRITABLE = ['code', 'domain', 'label', 'attribution', 'active', 'consumesDeliveryAttempt'];
@@ -1348,14 +1350,15 @@ describe('I24: the reason catalogue reader and the reset-readiness projection (d
 
   // Break caught: a filter enumeration that drifts from the registry it filters, or a seed row that is branch-qualified
   // by accident or not at all.
-  it('keeps the enumerations equal to the seed table of domain-model §3.9, with exactly four qualified rows', () => {
+  it('keeps the enumerations equal to the seed table of domain-model §3.9, with exactly six qualified rows', () => {
     const section = lines('contracts', 'domain-model.md');
     const start = section.indexOf('| `code`| `domain`| `label`| `permitted_operations`|');
     expect(start).toBeGreaterThan(0);
     const rows = [
       ...section.slice(start).matchAll(/^\| `([A-Z_]+)`\| `([A-Z_]+)`\| [^|]+\| ([^|]+)\|$/gm),
     ];
-    expect(rows).toHaveLength(12);
+    // Twelve rows were approved and seeded on 8 October 2026; `SLICE-009` (4 and 5 December 2026) adds the two codes of a rider's rejection and the three of a bundle change's proposal (D-09-04, drafts for the Product Owner's approval).
+    expect(rows).toHaveLength(17);
 
     const entries = new Map<string, string[]>();
     for (const [, code = '', , raw = ''] of rows) {
@@ -1382,6 +1385,8 @@ describe('I24: the reason catalogue reader and the reset-readiness projection (d
       STAFF_CREATION_NOT_AUTHORISED: ['approveStaffIdentity#APPROVAL_REJECTED'],
       MFA_AUTHENTICATOR_UNAVAILABLE: ['resetStaffMfa#FACTOR_ACTIVE'],
       MFA_ENROLMENT_EXPIRED: ['resetStaffMfa#ENROLMENT_UNFINISHED'],
+      RIDER_DETAILS_INCORRECT: ['approveRiderIdentity#APPROVAL_REJECTED'],
+      RIDER_CREATION_NOT_AUTHORISED: ['approveRiderIdentity#APPROVAL_REJECTED'],
     });
   });
 

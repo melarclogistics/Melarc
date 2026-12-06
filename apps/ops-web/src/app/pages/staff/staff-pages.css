@@ -95,6 +95,110 @@
   margin-bottom: var(--space-4);
 }
 
+/* A person's standing (SLICE-009, Milestone C): what the status is and does, the one line that says why no act is offered on the signed-in person's own account, and the acts, one under another. */
+.staff-standing {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.staff-standing__sentence,
+.staff-standing__own {
+  margin: 0;
+  max-width: 40rem;
+}
+
+/* Why no act is offered: a muted line set apart by a rule and not by a colour alone, like the page's other statements about a record. */
+.staff-standing__own {
+  padding-inline-start: var(--space-3);
+  border-inline-start: 2px solid var(--color-border-strong);
+  color: var(--color-text-secondary);
+}
+
+/* The acts of the standing: side by side where there is room, wrapping where there is not (nothing is clipped at 320 px or at enlarged text). */
+.staff-standing__acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+/* The news of an act of the standing: it takes focus when it appears, because it replaces what the person was looking at. The global focus rule draws the ring for a keyboard and not for a mouse. */
+.staff-standing__notice {
+  margin-bottom: var(--space-1);
+}
+
+/* A person's authority (SLICE-009, Milestone D): the role now, the change awaiting a decision, the acts and the history, one under another, in the Standing panel's rhythm. */
+.staff-authority,
+.staff-authority__open,
+.staff-authority__history {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.staff-authority__heading {
+  margin: 0;
+  font-size: var(--text-heading-sm-size);
+  line-height: var(--text-heading-sm-line-height);
+  font-weight: var(--text-heading-sm-weight);
+}
+
+.staff-authority__sentence,
+.staff-authority__line,
+.staff-authority__change-title {
+  margin: 0;
+  max-width: 40rem;
+}
+
+/* What decides or withholds an act (a Platform Admin decides, the officer proposed it, the person's own account): a muted line set apart by a rule and not by a colour alone, as the Standing panel's is. */
+.staff-authority__line {
+  padding-inline-start: var(--space-3);
+  border-inline-start: 2px solid var(--color-border-strong);
+  color: var(--color-text-secondary);
+}
+
+/* The acts: side by side where there is room, wrapping where there is not (nothing is clipped at 320 px or at enlarged text). */
+.staff-authority__acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.staff-authority__notice {
+  margin-bottom: var(--space-1);
+}
+
+/* The history: a list of changes, newest first, each its state and what it changed, then its facts, set apart by a rule. */
+.staff-authority__changes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.staff-authority__change {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-block-start: var(--space-4);
+  border-block-start: 1px solid var(--color-border-subtle);
+}
+
+.staff-authority__change:first-child {
+  padding-block-start: 0;
+  border-block-start: 0;
+}
+
+.staff-authority__change-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  overflow-wrap: anywhere;
+}
+
 /* The status as a badge and a sentence, on one line where there is room. */
 .staff-status {
   margin: 0 0 var(--space-4);

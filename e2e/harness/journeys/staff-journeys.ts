@@ -56,6 +56,10 @@ import {
 } from './recovery-journeys.ts';
 import { manifestsAndCustody } from './manifest-journeys.ts';
 import { ordersAndClose } from './order-journeys.ts';
+import { riderOnboarding } from './rider-onboarding-journey.ts';
+import { riderStanding } from './rider-standing-journey.ts';
+import { staffBundleChange, staffPrivilegedBundleChange } from './staff-bundle-change-journey.ts';
+import { staffStanding } from './staff-standing-journey.ts';
 import { vendorOnboarding } from './vendor-onboarding-journey.ts';
 import { countingRequests } from './request-count.ts';
 import { riderHandsets, vendorBrowsersAndSessions } from './rider-journeys.ts';
@@ -983,6 +987,31 @@ const JOURNEYS: readonly Journey[] = [
     title:
       'SLICE-008, Milestone A: an officer adds a vendor, another approves it with a channel, the vendor sets its secret from the link and signs in, Ops books it, and a rejection is final',
     run: vendorOnboarding,
+  },
+  {
+    title:
+      'SLICE-009, Milestone A: Ops Staff makes a rider in the portal, another officer approves it, a handset is bound and the rider signs in and is given a run; a self-approval is refused, a rejection is final, and a second application with the same phone signs in as the new rider',
+    run: riderOnboarding,
+  },
+  {
+    title:
+      'SLICE-009, Milestone B: a rider who holds a run in progress is made unavailable by Ops Staff, suspended by a Senior Ops and offboarded, with the session ended in each act, the run left where it was, custody moved only by the existing handover, and a lifted suspension restoring no session',
+    run: riderStanding,
+  },
+  {
+    title:
+      'SLICE-009, Milestone C: a Senior Ops suspends an Ops Staff member and reactivates her, only a Platform Admin suspends a Senior Ops, a remembered browser does not survive a suspension, an offboarding ends a session and a recovery link in one act, and a bootstrap administrator is retired only against two proven successors',
+    run: staffStanding,
+  },
+  {
+    title:
+      'SLICE-009, Milestone D (1): a Senior Ops proposes a change of an Ops Staff member’s role and nothing changes, the proposer cannot decide it, another Senior Ops of the hub approves it, the person is signed out and signs in afresh, and the history names both officers',
+    run: staffBundleChange,
+  },
+  {
+    title:
+      'SLICE-009, Milestone D (2): a change that involves a privileged role is decided by a Platform Admin only, in either direction, a Platform Admin may decide their own proposal, a refusal changes nothing, and a decision on a change that moved is read again before anything is decided',
+    run: staffPrivilegedBundleChange,
   },
 ];
 

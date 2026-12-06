@@ -8,6 +8,7 @@ import { runAdmitted } from '../../limiter/run-admitted.js';
 import type { SettingsReader } from '../../settings/settings-reader.js';
 import { normalisePresentedCredential } from '../credentials/credential-rule.js';
 import { canonicalWorkEmail, isEmailShape } from '../credentials/work-email.js';
+import { countSignInRefusedForStanding } from '../identity-administration/identity-administration-metrics.js';
 import { MfaChallengeStore } from '../mfa/mfa-challenge-store.js';
 import type { AuditEventInput, AuditWriter } from '../ports/audit-writer.port.js';
 import type { HashAdmission } from '../ports/hash-admission.port.js';
@@ -18,6 +19,7 @@ import type {
   PrincipalRef,
   SignInCandidate,
 } from '../ports/identity-directory.port.js';
+import type { Metrics } from '../ports/metrics.port.js';
 import type { TokenService } from '../ports/token-service.port.js';
 import type { TransactionHandle, UnitOfWork } from '../ports/unit-of-work.port.js';
 import { bundleIsPrivileged } from '../sessions/bundle-reader.js';
@@ -92,6 +94,11 @@ export interface StaffSignInOptions {
   readonly trustedBrowsers: Pick<TrustedBrowserStore, 'use'>;
   /** Hashes a presented trusted-browser credential, or says it is not a well-formed one. */
   readonly tokens: Pick<TokenService, 'hash'>;
+  /**
+   * Counts a sign-in refused because the person's standing forbids it (`identity_sign_in_refused_for_standing_total`, SLICE-009, S9.33): counted where the standing is judged, and answering nothing differently. An application composed
+   * with no registry counts nothing.
+   */
+  readonly metrics?: Metrics;
 }
 
 export type StaffSignInOutcome =
@@ -300,6 +307,9 @@ export class StaffSignInService {
     }
     const summary = candidate.summary;
     if (summary.status !== 'ACTIVE' || summary.credentialGeneration === 0) {
+      // A person whose standing forbids the sign-in (not `ACTIVE`) is counted by that standing and **answered exactly as before**: the same dummy derivation, no other statement, the one `INVALID_CREDENTIALS`. An `ACTIVE`
+      // identity that holds no credential yet is not a standing and counts nothing (S9.33).
+      countSignInRefusedForStanding(this.#options.metrics, 'STAFF', summary.status);
       if (credential !== null) await hasher.verifyAgainstDummy('STAFF_PASSWORD', credential);
       return none('INELIGIBLE');
     }

@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 
-import type { AuditEventInput, AuditWriter } from '../auth/ports/audit-writer.port.js';
+import type { AuditBatchWriter, AuditEventInput } from '../auth/ports/audit-writer.port.js';
 import type { Clock } from '../auth/ports/clock.port.js';
 import type { Metrics } from '../auth/ports/metrics.port.js';
 import type { TransactionHandle } from '../auth/ports/unit-of-work.port.js';
@@ -32,7 +32,41 @@ import { buildAuditRecord, type AuditRecord } from './audit-record.js';
  * keeps for them is stable identifiers, the canonical serialisation version of every row, fields that never change, and a table
  * that is insert-only.
  */
-export class PostgresAuditWriter implements AuditWriter {
+/** The rows of one statement of `writeAll`: twenty-five columns each, far under the protocol's limit of parameters. */
+const BATCH_ROWS = 100;
+
+/** The row of `audit_event` an event is stored as: one function, so that `write` and `writeAll` can never store the same event differently. */
+function rowOf(record: AuditRecord) {
+  return {
+    id: record.id,
+    eventCode: record.eventCode,
+    occurredAt: record.occurredAt,
+    actorType: record.actorType,
+    actorId: record.actorId,
+    actorBundle: record.actorBundle,
+    surfaceContext: record.surfaceContext,
+    deviceContext: record.deviceContext,
+    vendorOrganizationId: record.vendorOrganizationId,
+    responsibleHubId: record.responsibleHubId,
+    objectType: record.objectType,
+    objectId: record.objectId,
+    correlationId: record.correlationId,
+    previousState: record.previousState,
+    resultingState: record.resultingState,
+    reasonCode: record.reasonCode,
+    reasonLabel: record.reasonLabel,
+    note: record.note,
+    approvalId: record.approvalId,
+    beforeAfter: record.beforeAfter,
+    relatedIds: record.relatedIds,
+    detail: record.detail,
+    outcome: record.outcome,
+    enhanced: record.enhanced,
+    serialisationVersion: record.serialisationVersion,
+  };
+}
+
+export class PostgresAuditWriter implements AuditBatchWriter {
   readonly #clock: Pick<Clock, 'now'>;
   readonly #metrics: Metrics | undefined;
 
@@ -69,33 +103,43 @@ export class PostgresAuditWriter implements AuditWriter {
       await this.#abort(transaction);
       throw error;
     }
-    await transactionOf(transaction).insert(auditEvent).values({
-      id: record.id,
-      eventCode: record.eventCode,
-      occurredAt: record.occurredAt,
-      actorType: record.actorType,
-      actorId: record.actorId,
-      actorBundle: record.actorBundle,
-      surfaceContext: record.surfaceContext,
-      deviceContext: record.deviceContext,
-      vendorOrganizationId: record.vendorOrganizationId,
-      responsibleHubId: record.responsibleHubId,
-      objectType: record.objectType,
-      objectId: record.objectId,
-      correlationId: record.correlationId,
-      previousState: record.previousState,
-      resultingState: record.resultingState,
-      reasonCode: record.reasonCode,
-      reasonLabel: record.reasonLabel,
-      note: record.note,
-      approvalId: record.approvalId,
-      beforeAfter: record.beforeAfter,
-      relatedIds: record.relatedIds,
-      detail: record.detail,
-      outcome: record.outcome,
-      enhanced: record.enhanced,
-      serialisationVersion: record.serialisationVersion,
-    });
+    await transactionOf(transaction).insert(auditEvent).values(rowOf(record));
+  }
+
+  /**
+   * Many events in the caller's transaction, **one statement for each hundred** (`AuditBatchWriter`): each is built and screened exactly as `write` builds and screens one (the same record, the same refusals, the actor, surface and correlation id of the transaction), in
+   * the order given, so that a refused event refuses the batch before any statement is sent and the transaction is aborted as for one event. The cost of an event is almost all the round trip of its statement, which is what a person with hundreds of sessions to end cannot afford a statement
+   * for each of.
+   */
+  async writeAll(
+    transaction: TransactionHandle,
+    events: readonly AuditEventInput[],
+  ): Promise<void> {
+    if (events.length === 0) return;
+    try {
+      const records: AuditRecord[] = [];
+      try {
+        const context = securityContextOf(transaction);
+        for (const event of events) {
+          records.push(
+            buildAuditRecord(event, context, this.#clock.now(), randomUUIDv7(this.#clock)),
+          );
+        }
+      } catch (error) {
+        await this.#abort(transaction);
+        throw error;
+      }
+      for (let at = 0; at < records.length; at += BATCH_ROWS) {
+        await transactionOf(transaction)
+          .insert(auditEvent)
+          .values(records.slice(at, at + BATCH_ROWS).map(rowOf));
+      }
+    } catch (error) {
+      if (events.some((event) => event.enhanced)) {
+        this.#metrics?.increment('audit_enhanced_write_failed_total');
+      }
+      throw error;
+    }
   }
 
   /**

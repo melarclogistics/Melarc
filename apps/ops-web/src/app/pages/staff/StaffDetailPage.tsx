@@ -24,9 +24,15 @@ import {
   reissueSetupLink,
 } from '../../../platform/staff/staff-commands';
 import type { StaffIdentityView } from '../../../platform/staff/staff-shape';
-import { useAssignableBundles, type StaffRecord } from '../../../platform/staff/use-staff-queries';
+import {
+  useAssignableBundles,
+  useStaffBundleChanges,
+  type StaffRecord,
+} from '../../../platform/staff/use-staff-queries';
 import { formatInstant } from '../../../platform/time/format-time';
 import { hubNameOf, roleNameOf, STAFF_STATUS_MAP } from './staff-presentation';
+import { StaffAuthorityPanel } from './StaffAuthorityPanel';
+import { StaffStandingPanel } from './StaffStandingPanel';
 import { TrustedBrowsersSection } from './TrustedBrowsersSection';
 import { useFocusFallenToHeading, WithProfile } from './WithProfile';
 import './staff-pages.css';
@@ -67,8 +73,21 @@ function Profile({
   const client = useApiClient();
   const me = useSignedInSession();
   const bundles = useAssignableBundles(me?.holds(BUNDLE_READ) === true);
+  // The person's changes of role (SLICE-009, Milestone D): read for every reader of the record, under the same key the record is read with.
+  const history = useStaffBundleChanges(id);
   const [act, setAct] = useState<Act | undefined>(undefined);
   const [notice, setNotice] = useState<string | undefined>(undefined);
+  /**
+   * The profile changed under an act of the person's standing (SLICE-009, Milestone C) or of their authority (Milestone D): the words the act's refusal said, for the banner, **and the version the act was sent on**. The panel clears its own choice and keeps the words typed; here the page
+   * is told that it is out of date, and nothing of the standing or the authority is offered on what was not read again: **the two panels go out of date together**. **The warning lasts until a read of this profile has succeeded**: while the page still draws the version the refused act was
+   * sent on, the profile is as the server has already refused it, so a reload that is merely started, or that fails (the page then keeps drawing the record it has, with a line that says so), lifts nothing. A read that succeeds lifts it: the page's own Reload once **the record and the
+   * history** have both been read, or any other read of the record whose version is another. **A change of role moves no version until it is approved** (a proposal and a refusal write nothing of the
+   * person), so a conflict of the authority also keeps the moment of the history it was refused on (`history`, the `dataUpdatedAt` of that read): the warning lasts until the history too has been read
+   * again, whatever the record's version.
+   */
+  const [standingChanged, setStandingChanged] = useState<
+    { readonly message: string; readonly version: string; readonly history?: number } | undefined
+  >(undefined);
   const noticeBox = useRef<HTMLDivElement>(null);
   // The record page draws the person's name as the heading (the one the wrapper drew while the profile loaded is gone): focus is put on it if the old one's has fallen.
   useFocusFallenToHeading();
@@ -80,6 +99,16 @@ function Profile({
 
   if (me === undefined) return null;
   const { identity, etag } = record;
+  /**
+   * The warning in force: the refused act was sent on the version the page still draws, and no read of the profile has succeeded since; or the refused act was a change of role, and the history the page
+   * draws is still the one it was refused on.
+   */
+  const outOfDate =
+    standingChanged !== undefined &&
+    (standingChanged.version === etag ||
+      (standingChanged.history !== undefined && standingChanged.history === history.dataUpdatedAt))
+      ? standingChanged
+      : undefined;
   const name = identity.full_name;
   const roles = bundles.data;
   const role = roles === undefined ? undefined : roleNameOf(identity.role_bundle_id, roles);
@@ -110,9 +139,17 @@ function Profile({
     setNotice(message);
     void query.refetch();
   }
-  function reload(): Promise<unknown> {
+  async function reload(): Promise<unknown> {
     setAct(undefined);
-    return query.refetch();
+    const [read, past] = await Promise.all([query.refetch(), history.refetch()]);
+    // The warning goes with a read of this profile that succeeded, the record and its history both, and with nothing less: not with the start of one, and not with one that failed.
+    if (!read.isError && !past.isError) setStandingChanged(undefined);
+    return read;
+  }
+  /** A change of role was done: the record (an approval moves the role and the version) and the history are read again. It lifts no warning: none is in force while an act is offered. */
+  function refresh(): void {
+    void query.refetch();
+    void history.refetch();
   }
 
   const shows = identity.mfa_enrolled || identity.mfa_reset_state !== 'NOT_ELIGIBLE';
@@ -231,6 +268,17 @@ function Profile({
                 ...(lines.length === 0 ? {} : { note: lines.join(' ') }),
               },
             })}
+        // One banner serves a conflict of the standing: a stale version or a status an act does not start from says the profile changed, with Reload (the older acts say it in their dialogs).
+        {...(outOfDate === undefined
+          ? {}
+          : {
+              conflict: {
+                message: outOfDate.message,
+                onReload: () => {
+                  void reload();
+                },
+              },
+            })}
         {...(notice === undefined
           ? {}
           : {
@@ -244,6 +292,32 @@ function Profile({
             })}
         main={
           <>
+            <StaffStandingPanel
+              id={id}
+              identity={identity}
+              version={etag}
+              outOfDate={outOfDate !== undefined}
+              onChanged={(message) => {
+                setStandingChanged({ message, version: etag });
+              }}
+              onReload={reload}
+            />
+
+            <StaffAuthorityPanel
+              id={id}
+              identity={identity}
+              version={etag}
+              outOfDate={outOfDate !== undefined}
+              busy={refreshing || history.isFetching}
+              bundles={bundles}
+              history={history}
+              onChanged={(message) => {
+                setStandingChanged({ message, version: etag, history: history.dataUpdatedAt });
+              }}
+              onReload={reload}
+              onDone={refresh}
+            />
+
             <Panel title="Profile">
               <DescriptionList items={facts} />
             </Panel>
@@ -394,6 +468,15 @@ function Profile({
  * that waits, the decision (approve it, which is the primary act, or reject it: the checker's half of the maker-checker rule); for a person who has a credential, the acts on it (a new first
  * setup link, a recovery of the password, and the reset of an authenticator, which is a page of its own), beside the name and not in a panel of buttons. The body holds the facts and the browsers the person chose to
  * be remembered at (staff-authentication.md section 5.8), each in a panel, and the side column the sessions (a page of their own) as a link in the panel of what is related.
+ *
+ * A person's standing (SLICE-009, Milestone C, S9.24; the *Standing* panel adapted from a rider's, `/admin/riders/{id}`): **the panel is drawn for every reader of the profile** (`StaffStandingPanel`): the
+ * status in words and what it does and does not change; the three acts (*Suspend staff member*, *Reactivate staff member*, *Offboard staff member*) are drawn only to the holder of each one's key, only from
+ * the statuses it starts from, never on the signed-in person's own account (one line says so) and not while the page is out of date. A stale version says the profile changed in a banner with *Reload*.
+ *
+ * A person's authority (SLICE-009, Milestone D, S9.29; the *Authority* panel, the sibling of *Standing*, `StaffAuthorityPanel`): **drawn for every reader of the profile**, the role the person holds now,
+ * the one change of role awaiting a decision and the history of every change (`listStaffBundleChanges`, read beside the record); *Propose a new role*, *Approve change* and *Refuse change* to the
+ * holders of their keys, for an active person, never on the signed-in person's own account and not while the page is out of date, which a conflict of either panel makes it until the record and the
+ * history have both been read again.
  *
  * Every act sends the version the page read (`If-Match`, the `ETag` exactly as the server gave it), so a record that moved is a conflict that
  * is explained and read again, never a silent overwrite. The page can show nothing that opens an account: no credential, no link and no

@@ -8,6 +8,7 @@ import {
 
 import type pg from 'pg';
 
+import { RESERVED_SYSTEM_ACTOR_ID } from '../../../src/staff/reserved-system-actor.js';
 import { HUBS } from '../../../src/tools/seed/hubs.js';
 
 /**
@@ -19,6 +20,8 @@ import { HUBS } from '../../../src/tools/seed/hubs.js';
 type Query = Pick<pg.Client, 'query'>;
 
 export interface RiderRow {
+  /** The maker of the application. The seed's riders hold the reserved system actor as both actors, and so do these rows unless a test says otherwise (SLICE-009, migration 0157). */
+  readonly createdBy?: string;
   readonly id: string;
   readonly phone: string;
   readonly fullName: string;
@@ -26,6 +29,8 @@ export interface RiderRow {
   readonly hubId: string;
   readonly pinHash: string | null;
   readonly credentialGeneration: number;
+  /** The grounds of a suspension in force (migration 0161): the row of a `SUSPENDED` rider carries one (`SAFETY_VIOLATION` unless a test says otherwise), and no other rider does. */
+  readonly suspensionGrounds?: string;
 }
 
 /** A phone of the ITU-reserved +999 range, which no operator assigns: no real person holds one. */
@@ -55,9 +60,12 @@ export function riderRow(overrides: Partial<RiderRow> = {}): RiderRow {
 export const SOME_PIN_HASH = '$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHQ$aGFzaA';
 
 export async function insertRider(client: Query, row: RiderRow): Promise<RiderRow> {
+  // The application the row carries (migration 0157): a decided rider has its checker and its moment (the reserved system actor, as the fixture's), a rejected one its reason, a pending one none of them.
+  const pending = row.status === 'PENDING_APPROVAL';
   await client.query(
-    `insert into rider_identity (id, phone, full_name, status, primary_hub_id, pin_hash, pin_established_at, credential_generation)
-     values ($1, $2, $3, $4, $5, $6, $7, $8)`,
+    `insert into rider_identity (id, phone, full_name, status, primary_hub_id, pin_hash, pin_established_at, credential_generation,
+                                 created_by, approved_by, decided_at, decision_reason_code, suspension_grounds)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
     [
       row.id,
       row.phone,
@@ -67,6 +75,11 @@ export async function insertRider(client: Query, row: RiderRow): Promise<RiderRo
       row.pinHash,
       row.pinHash === null ? null : new Date('2026-10-01T09:00:00Z'),
       row.credentialGeneration,
+      row.createdBy ?? RESERVED_SYSTEM_ACTOR_ID,
+      pending ? null : RESERVED_SYSTEM_ACTOR_ID,
+      pending ? null : new Date('2026-10-01T09:00:00Z'),
+      row.status === 'REJECTED' ? 'RIDER_DETAILS_INCORRECT' : null,
+      row.status === 'SUSPENDED' ? (row.suspensionGrounds ?? 'SAFETY_VIOLATION') : null,
     ],
   );
   return row;

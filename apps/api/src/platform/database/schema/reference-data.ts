@@ -95,6 +95,10 @@ export const IDENTITY_REASON_DOMAINS = [
   'CREDENTIAL_ADMINISTRATION',
   'RIDER_DEVICE_REPLACEMENT',
   'RIDER_DEVICE_REVOCATION',
+  // Added on 4 December 2026 by SLICE-009 (D-09-04): the reason of the `approved: false` branch of `approveRiderIdentity`; its two codes are drafts for the Product Owner's approval.
+  'RIDER_PROFILE_REJECTION',
+  // Added on 5 December 2026 by SLICE-009, Milestone D (D-09-04): the reason of a bundle change's proposal; its three codes are drafts for the Product Owner's approval.
+  'BUNDLE_CHANGE',
 ] as const;
 export const REASON_DOMAINS = [...WORKFLOW_REASON_DOMAINS, ...IDENTITY_REASON_DOMAINS] as const;
 export const REASON_ATTRIBUTIONS = ['CUSTOMER', 'MELARC', 'EXTERNAL'] as const;

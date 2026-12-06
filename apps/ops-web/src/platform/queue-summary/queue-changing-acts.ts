@@ -281,6 +281,37 @@ export const QUEUE_NEUTRAL_CALLS: readonly QueueNeutralCall[] = [
       ['POST', '/security-holds/{id}/clear', 'clearSecurityRiskHold'],
     ],
   ),
+  ...neutral(
+    'Rider onboarding (SLICE-009): a rider made and the decision on it. The riders awaiting approval are not a queue the summary counts (D-09-18: My work does not list them in this milestone), and a rider approved enters no queue by being approved: a run waits for an assignment, not for a rider to exist.',
+    [
+      ['POST', '/ops/riders', 'createRiderIdentity'],
+      ['POST', '/ops/riders/{riderId}/approve', 'approveRiderIdentity'],
+    ],
+  ),
+  ...neutral(
+    'A rider’s standing (SLICE-009, Milestone B): availability, suspension, reactivation and offboarding. None moves a run, which only the custody handover Ops opens does (state-machines.md section 27, goods in hand): a run in progress stays one whatever its rider’s status, and no queue of the summary counts a rider, in any status.',
+    [
+      ['POST', '/ops/riders/{riderId}/availability', 'setRiderAvailability'],
+      ['POST', '/ops/riders/{riderId}/suspend', 'suspendRider'],
+      ['POST', '/ops/riders/{riderId}/reactivate', 'reactivateRider'],
+      ['POST', '/ops/riders/{riderId}/offboard', 'offboardRider'],
+    ],
+  ),
+  ...neutral(
+    'A staff member’s standing (SLICE-009, Milestone C): suspension, its lifting and offboarding. Each starts from an `ACTIVE` or `SUSPENDED` profile, so none enters or leaves the approvers’ queue (which counts the profiles awaiting approval), and no other queue of the summary counts a staff member in any status; what the person made stays where it was (state-machines.md section 13.3).',
+    [
+      ['POST', '/staff-identities/{id}/suspend', 'suspendStaffIdentity'],
+      ['POST', '/staff-identities/{id}/reactivate', 'reactivateStaffIdentity'],
+      ['POST', '/staff-identities/{id}/offboard', 'offboardStaffIdentity'],
+    ],
+  ),
+  ...neutral(
+    'A change of a staff member’s role (SLICE-009, Milestone D): its proposal and its decision. Both are acts on an `ACTIVE` profile, so neither enters or leaves the approvers’ queue (the profiles awaiting approval), and no queue of the summary counts a change of role.',
+    [
+      ['POST', '/staff-identities/{id}/bundle', 'proposeBundleChange'],
+      ['POST', '/staff-identities/{id}/bundle/approve', 'approveBundleChange'],
+    ],
+  ),
   ...neutral('Acts on a rider’s device, which no queue counts.', [
     ['POST', '/ops/riders/{riderId}/device/register', 'registerRiderDevice'],
     ['POST', '/ops/riders/{riderId}/device/reregister', 'reregisterRiderDevice'],

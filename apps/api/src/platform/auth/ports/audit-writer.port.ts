@@ -77,6 +77,19 @@ export interface AuditWriter {
   write(transaction: TransactionHandle, event: AuditEventInput): Promise<void>;
 }
 
+/**
+ * A writer that can also write **many events in one statement** (`writeAll`), for the act whose events are as many as the rows it changes: a suspension or an offboarding ends every session a person holds, a staff member's sessions have no cap and end lazily, and the cost of
+ * an event is almost all the round trip of its statement (thirty events one by one took 2,558 ms and as one statement 89 ms), so a person with hundreds of sessions would otherwise run the act past the transaction's time and keep their access. **Every event is built and screened exactly as `write`
+ * does, in the order given**; one that is refused refuses the whole batch and aborts the transaction, and nothing is written. The port stays `AuditWriter`: a caller asks `writesInBatches` and falls back to `write` for a writer that has only that.
+ */
+export interface AuditBatchWriter extends AuditWriter {
+  writeAll(transaction: TransactionHandle, events: readonly AuditEventInput[]): Promise<void>;
+}
+
+/** Whether a writer writes in batches: the real one does, a double that has only `write` is written to one event at a time. */
+export const writesInBatches = (writer: AuditWriter): writer is AuditBatchWriter =>
+  typeof (writer as Partial<AuditBatchWriter>).writeAll === 'function';
+
 export const AUDIT_WRITER = Symbol('AUDIT_WRITER');
 
 export const AUDIT_WRITER_DESCRIPTOR: PortDescriptor<AuditWriter> = {

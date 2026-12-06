@@ -11,13 +11,12 @@ import { isUuid } from '../platform/database/transaction-context.js';
 import { transactionOf } from '../platform/database/transaction-handle.js';
 import { ApiException } from '../platform/http/api-exception.js';
 import { ErrorCode } from '../platform/http/error-codes.js';
-import { riderEtagOf } from '../staff/rider-etag.js';
+import { detailOfRow, type RiderDetailView } from '../staff/rider-detail.js';
 import {
   RIDER_COLUMNS,
   RIDER_SOURCE,
-  devicesOfRider,
-  generationOf,
   viewOf,
+  type RiderApplicationView,
   type RiderDeviceView,
   type RiderRow,
   type RiderView,
@@ -29,7 +28,7 @@ import {
   MAX_SEARCH_LENGTH,
 } from '../staff/staff-identity-schemas.js';
 
-export type { RiderDeviceView, RiderView };
+export type { RiderApplicationView, RiderDetailView, RiderDeviceView, RiderView };
 
 export interface RiderListFilter {
   readonly status?: string;
@@ -67,6 +66,8 @@ const literal = (text: string): string => text.replace(/[\\%_]/g, (character) =>
  *   holds `dispatch.read`, is not one the operation takes (`401 SESSION_INVALID`), and a Vendor's session is refused `PERMISSION_DENIED`.
  * - **Identity and readiness only.** No response holds a PIN, a hash, a key, a failed-attempt count, a lock or an attestation; `pin_established`
  *   and `has_active_device` are the whole of the rider's authentication state, derived by the query and never stored.
+ * - **The roster names no officer** (SLICE-009): `RiderSummary` has the two new statuses (`PENDING_APPROVAL`, `REJECTED`) and nothing else new, and the existing `status` filter is the approver's queue. **The record's
+ *   `application`** (who made the rider and who decided it) is returned only to a reader whose grant of `staff.identity.approve` reaches the rider's hub.
  * - **An authorised read outside the actor's own hub is audited, without contents** (audit.md sections 5.4 and 6), as for the staff and
  *   vendor reads: one `auth.hub_boundary.crossed` for the read of a rider of another hub, and one for each foreign hub a list represents.
  *   The baseline is the actor's primary hub; an actor with none has none of its own.
@@ -89,10 +90,7 @@ export class RidersService {
     authorized: AuthorizedRequest,
     correlationId: string,
     id: string,
-  ): Promise<{
-    readonly detail: { readonly rider: RiderView; readonly devices: readonly RiderDeviceView[] };
-    readonly etag: string;
-  }> {
+  ): Promise<{ readonly detail: RiderDetailView; readonly etag: string }> {
     return this.#options.runner.read(
       authorized,
       correlationId,
@@ -111,12 +109,9 @@ export class RidersService {
             responsibleHubId: read.primary_hub_id,
           });
         }
-        const rider = viewOf(read);
-        const devices = await devicesOfRider(handle, read.id);
-        return {
-          detail: { rider, devices },
-          etag: riderEtagOf(rider, devices, generationOf(read)),
-        };
+        // The application is returned to a reader whose grant of `staff.identity.approve` reaches the rider's hub, and to no other (SLICE-009); the ETag is the digest of the whole record for every reader.
+        const { detail, etag } = await detailOfRow(handle, authorized, read);
+        return { detail, etag };
       },
       ONE_SNAPSHOT,
     );

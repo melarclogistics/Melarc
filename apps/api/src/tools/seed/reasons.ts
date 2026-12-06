@@ -130,6 +130,25 @@ export const IDENTITY_REASONS: readonly ReasonSeed[] = [
   identity('RIDER_HANDSET_CHANGED', 'RIDER_DEVICE_REPLACEMENT', 'Rider handset changed', [
     'reregisterRiderDevice',
   ]),
+  // SLICE-009 (D-09-04): the two reasons of a rider application's rejection, drafts whose words the Product Owner approves. They narrow to the `approved: false` branch, as the staff pair does.
+  identity(
+    'RIDER_DETAILS_INCORRECT',
+    'RIDER_PROFILE_REJECTION',
+    'Rider details require correction',
+    ['approveRiderIdentity#APPROVAL_REJECTED'],
+  ),
+  identity(
+    'RIDER_CREATION_NOT_AUTHORISED',
+    'RIDER_PROFILE_REJECTION',
+    'Rider creation not authorised',
+    ['approveRiderIdentity#APPROVAL_REJECTED'],
+  ),
+  // SLICE-009, Milestone D (D-09-04): the three reasons of a bundle change's proposal, drafts whose words the Product Owner approves. They are the proposal's own: a refusal by the checker carries only an optional note.
+  identity('ROLE_CHANGE', 'BUNDLE_CHANGE', 'Role change', ['proposeBundleChange']),
+  identity('ASSIGNMENT_CORRECTION', 'BUNDLE_CHANGE', 'Assignment correction', [
+    'proposeBundleChange',
+  ]),
+  identity('ACCESS_REDUCTION', 'BUNDLE_CHANGE', 'Access reduction', ['proposeBundleChange']),
   identity('RIDER_DEVICE_SECURITY_CONCERN', 'RIDER_DEVICE_REVOCATION', 'Device security concern', [
     'revokeRiderDevice',
   ]),

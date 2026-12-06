@@ -301,19 +301,26 @@ export const ARRANGEMENTS: Readonly<Record<string, Arrangement>> = {
         throw new Error('count is a whole number from 1 to 8');
       }
       const codes = Array.from({ length: count }, (_, at) => fixturePickupCode(at));
-      const result = await client.query(
-        `insert into pickup_request (id, code, vendor_organization_id, sender_name, responsible_hub_id, pickup_intent, state,
-                                     declared_package_count, resolved_pickup_location, primary_phone, scheduled_service_date,
-                                     default_payer_intent, created_by, confirmed_at, confirmed_by)
-         select gen_random_uuid(), c.code, o.id, 'Demonstration Sender (fixture)', o.responsible_hub_id, 'OWN_PACKAGES', 'CONFIRMED',
-                3, '{"address":"Demonstration shop (fixture)"}'::jsonb, '+99900000011', $2::date, 'RECIPIENT_PAYS', $3,
-                clock_timestamp(), $3
-           from unnest($4::text[]) as c(code)
-           join vendor_account a on a.account_identifier = $1
-           join vendor_organization o on o.id = a.vendor_organization_id`,
-        [identifier, day, ARRANGED_ACTOR, codes],
-      );
-      return result.rowCount ?? 0;
+      return confirmedPickups(client, identifier, day, codes);
+    },
+  },
+
+  /**
+   * One confirmed pickup for the rider onboarding journey (SLICE-009, S9.10), so that the rider the journey made through the Ops Portal can be given a run through the real screens: the
+   * request of the place after the four the manifest journey's pool holds (`ACC-PR-HXE6MN`), `CONFIRMED` and on no manifest, for the hub the vendor belongs to and for the service date given.
+   * The same rows as `add-confirmed-pickups` writes, in a place of their own so that the two never meet on a code. It fails when the vendor is not there, and a second call is refused by the table.
+   */
+  'add-onboarding-pickup': {
+    arguments: ['account identifier', 'service date'],
+    sample: ['ABCDEFGH', '2026-11-03'],
+    async run(client, args) {
+      const identifier = accountIdentifier(args[0]);
+      const day = args[1] ?? '';
+      if (!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(day))
+        throw new Error('the service date is YYYY-MM-DD');
+      return confirmedPickups(client, identifier, day, [
+        fixturePickupCode(ONBOARDING_PICKUP_PLACE),
+      ]);
     },
   },
 
@@ -365,7 +372,7 @@ export const ARRANGEMENTS: Readonly<Record<string, Arrangement>> = {
                   clock_timestamp() - interval '1 hour', $3
              from vendor_account a
              join vendor_organization o on o.id = a.vendor_organization_id
-             join rider_identity r on r.phone = $4
+             join rider_identity r on r.phone = $4 and r.status <> 'REJECTED'
             where a.account_identifier = $5`,
           [manifest, day, ARRANGED_ACTOR, number, identifier],
         );
@@ -513,6 +520,31 @@ export const ARRANGEMENTS: Readonly<Record<string, Arrangement>> = {
 /** The actor of arranged rows, as the database kit's is: nobody a journey signs in as. */
 const ARRANGED_ACTOR = '5eed0000-0000-4000-8000-0000000000e1';
 
+/** The place of the onboarding journey's one pickup request among the arranged codes: after the four of the manifest journey's pool. */
+export const ONBOARDING_PICKUP_PLACE = 4;
+
+/** Confirmed pickups of the demonstration vendor with the codes given, on no manifest, for the day (the rows of `add-confirmed-pickups` and `add-onboarding-pickup`). */
+async function confirmedPickups(
+  client: ArrangementClient,
+  identifier: string,
+  day: string,
+  codes: readonly string[],
+): Promise<number> {
+  const result = await client.query(
+    `insert into pickup_request (id, code, vendor_organization_id, sender_name, responsible_hub_id, pickup_intent, state,
+                                 declared_package_count, resolved_pickup_location, primary_phone, scheduled_service_date,
+                                 default_payer_intent, created_by, confirmed_at, confirmed_by)
+     select gen_random_uuid(), c.code, o.id, 'Demonstration Sender (fixture)', o.responsible_hub_id, 'OWN_PACKAGES', 'CONFIRMED',
+            3, '{"address":"Demonstration shop (fixture)"}'::jsonb, '+99900000011', $2::date, 'RECIPIENT_PAYS', $3,
+            clock_timestamp(), $3
+       from unnest($4::text[]) as c(code)
+       join vendor_account a on a.account_identifier = $1
+       join vendor_organization o on o.id = a.vendor_organization_id`,
+    [identifier, day, ARRANGED_ACTOR, codes],
+  );
+  return result.rowCount ?? 0;
+}
+
 /** The code of the nth arranged pickup request (from 0), in the alphabet of an operational code (no 0, O, 1, I or L). */
 export function fixturePickupCode(at: number): string {
   return `ACC-PR-HX${'ABCDEFGH'.charAt(at)}${String(at + 2)}MN`;
@@ -612,7 +644,7 @@ export const OBSERVATIONS: Readonly<Record<string, Observation>> = {
     key: 'phone',
     text: `select failed_attempt_count as failures,
                   (locked_until is not null and locked_until > clock_timestamp()) as locked
-             from rider_identity where phone = $1`,
+             from rider_identity where phone = $1 and status <> 'REJECTED'`,
   },
   /** The audit events that name an identity as their actor or their object, oldest first. */
   'audit-codes': {

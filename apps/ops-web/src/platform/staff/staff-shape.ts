@@ -89,15 +89,58 @@ export const STAFF_FIELDS = {
     optional: [],
     enums: {},
   },
+  // A change of a person's role (SLICE-009, Milestone D): one proposal and its decision, and the history of them. Every field is required (the decider and the moment are null while proposed).
+  BundleChange: {
+    required: [
+      'id',
+      'staff_identity_id',
+      'from_role_bundle_id',
+      'from_role_bundle_name',
+      'to_role_bundle_id',
+      'to_role_bundle_name',
+      'state',
+      'proposed_by',
+      'proposed_by_name',
+      'approved_by',
+      'approved_by_name',
+      'reason_code',
+      'reason_label',
+      'proposed_at',
+      'decided_at',
+    ],
+    optional: [],
+    enums: { state: ['PROPOSED', 'APPROVED', 'REJECTED'] },
+  },
+  BundleChangeList: {
+    required: ['items'],
+    optional: [],
+    enums: {},
+  },
 } as const;
 
+/** The states of a change of role (state-machines.md section 28): the one awaiting a decision, and the two decisions. */
+export const BUNDLE_CHANGE_STATES = STAFF_FIELDS.BundleChange.enums.state;
+
 export type StaffIdentityView = components['schemas']['StaffIdentity'];
+
+/**
+ * A profile and the version the next act on it takes: the `ETag` of the read that gave it, or of the act that last answered with it, exactly as the server sent it. It is read by `useStaffIdentity`
+ * and written by the acts of a person's standing (`useStaffStandingActs`), so it lives with the judges and not with either.
+ */
+export interface StaffRecord {
+  readonly identity: StaffIdentityView;
+  readonly etag: string;
+}
+
 export type StaffStatus = StaffIdentityView['status'];
 export type MfaResetState = StaffIdentityView['mfa_reset_state'];
 export type AssignableBundleView = components['schemas']['AssignableStaffRoleBundle'];
 export type SessionRecordView = components['schemas']['SessionRecord'];
 export type PrincipalType = SessionRecordView['principal_type'];
 export type TrustedBrowserView = components['schemas']['TrustedBrowser'];
+/** A change of a person's role, as the history and the two acts answer it: both bundles and both officers by name, the reason by its label, **and no free text** (the notes stay on the audit). */
+export type BundleChangeView = components['schemas']['BundleChange'];
+export type BundleChangeState = BundleChangeView['state'];
 
 export interface StaffIdentityPageView {
   readonly items: readonly StaffIdentityView[];
@@ -471,6 +514,114 @@ export function parseTrustedBrowsers(body: unknown): TrustedBrowserView[] | unde
     browsers.push(browser);
   }
   return browsers.filter((browser) => browser.current).length <= 1 ? browsers : undefined;
+}
+
+/** A reason code as the catalogue writes one (`reason-definitions.ts` judges the same shape): never drawn, only carried. */
+const REASON_CODE = /^[A-Za-z0-9_.-]{1,64}$/;
+
+/**
+ * A change of a person's role (`BundleChange`; SLICE-009, Milestone D), or nothing when the answer is not one. **What it returns is what it judged**: the fifteen fields of the contract and nothing
+ * else, so that a note or any other free text a server sent anyway has nowhere to go. Every field is required, the decider's three included (null while the change is proposed): **a proposed change
+ * has no decider and no moment of decision, and a decided one has all three**, or the history would say who decided what nobody has.
+ */
+export function parseBundleChange(body: unknown): BundleChangeView | undefined {
+  if (!isRecord(body)) return undefined;
+  const id = uuidOf(body.id);
+  const person = uuidOf(body.staff_identity_id);
+  const from = uuidOf(body.from_role_bundle_id);
+  const fromName = lineOf(body.from_role_bundle_name);
+  const to = uuidOf(body.to_role_bundle_id);
+  const toName = lineOf(body.to_role_bundle_name);
+  const proposedBy = uuidOf(body.proposed_by);
+  const proposedByName = lineOf(body.proposed_by_name);
+  const label = lineOf(body.reason_label);
+  const proposedAt = instantOf(body.proposed_at);
+  const code = body.reason_code;
+  // Required and nullable: the field is there, null or a value.
+  if (
+    body.approved_by === undefined ||
+    body.approved_by_name === undefined ||
+    body.decided_at === undefined
+  ) {
+    return undefined;
+  }
+  const decider = optional(body.approved_by, uuidOf);
+  const deciderName = optional(body.approved_by_name, lineOf);
+  const decidedAt = optional(body.decided_at, instantOf);
+  if (
+    id === undefined ||
+    person === undefined ||
+    from === undefined ||
+    fromName === undefined ||
+    to === undefined ||
+    toName === undefined ||
+    proposedBy === undefined ||
+    proposedByName === undefined ||
+    label === undefined ||
+    proposedAt === undefined ||
+    typeof code !== 'string' ||
+    !REASON_CODE.test(code) ||
+    decider === undefined ||
+    deciderName === undefined ||
+    decidedAt === undefined ||
+    !isOneOf(BUNDLE_CHANGE_STATES, body.state)
+  ) {
+    return undefined;
+  }
+  const decided = decider !== null && deciderName !== null && decidedAt !== null;
+  const open = decider === null && deciderName === null && decidedAt === null;
+  if (body.state === 'PROPOSED' ? !open : !decided) return undefined;
+  return {
+    id,
+    staff_identity_id: person,
+    from_role_bundle_id: from,
+    from_role_bundle_name: fromName,
+    to_role_bundle_id: to,
+    to_role_bundle_name: toName,
+    state: body.state,
+    proposed_by: proposedBy,
+    proposed_by_name: proposedByName,
+    approved_by: decider,
+    approved_by_name: deciderName,
+    reason_code: code,
+    reason_label: label,
+    proposed_at: proposedAt,
+    decided_at: decidedAt,
+  };
+}
+
+/**
+ * The permission-review history of one person (`listStaffBundleChanges`), newest first as the server ordered it, or nothing when the answer is not that list. **The envelope is closed** (the contract's
+ * `additionalProperties: false`: a list with a field beside `items` is not the API's), one entry that is not a change makes the whole list unusable, **every change is of the person asked for**, none is
+ * listed twice, and **at most one awaits a decision** (the table holds one open proposal for a person): a list with two would leave the page to guess which one a decision names. **There is no ceiling
+ * on how many entries a history has**: the contract does not page the list ("every proposal", `listStaffBundleChanges`), so a count the portal chose would discard a whole valid history at one entry too
+ * many, and with it the open proposal, which could then be neither found nor decided. Each entry is judged, however long the list is.
+ */
+export function parseBundleChangeList(
+  body: unknown,
+  personId: string,
+): BundleChangeView[] | undefined {
+  if (
+    !isRecord(body) ||
+    Object.keys(body).some((field) => field !== 'items') ||
+    !Array.isArray(body.items)
+  ) {
+    return undefined;
+  }
+  const changes: BundleChangeView[] = [];
+  const seen = new Set<string>();
+  for (const entry of body.items as unknown[]) {
+    const change = parseBundleChange(entry);
+    if (
+      change?.staff_identity_id.toLowerCase() !== personId.toLowerCase() ||
+      seen.has(change.id.toLowerCase())
+    ) {
+      return undefined;
+    }
+    seen.add(change.id.toLowerCase());
+    changes.push(change);
+  }
+  return changes.filter((change) => change.state === 'PROPOSED').length <= 1 ? changes : undefined;
 }
 
 /** How many trusted browsers an administrator's removal ended, or nothing when the answer is not a count. */

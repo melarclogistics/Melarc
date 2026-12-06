@@ -21,7 +21,20 @@ export const IMPLEMENTED_OPERATIONS: readonly string[] = [
   'acquireIntakeLock',
   'adjudicateDiscrepancy',
   'approveOnePackageException',
+  'approveRiderIdentity',
+  'setRiderAvailability',
+  'suspendRider',
+  'reactivateRider',
+  'offboardRider',
   'approveStaffIdentity',
+  // SLICE-009, Milestone C: the three acts of a staff member's standing.
+  'suspendStaffIdentity',
+  'reactivateStaffIdentity',
+  'offboardStaffIdentity',
+  // SLICE-009, Milestone D: a staff member's bundle change (propose, decide, and the permission-review history).
+  'proposeBundleChange',
+  'approveBundleChange',
+  'listStaffBundleChanges',
   'arriveAtPickupStop',
   'recordCollection',
   'stageParcelPhotos',
@@ -44,6 +57,7 @@ export const IMPLEMENTED_OPERATIONS: readonly string[] = [
   'completeAdditionalDeviceEnrolment',
   'completeVendorCredentialSetup',
   'confirmPickupRequest',
+  'createRiderIdentity',
   'createStaffIdentity',
   // SLICE-008, Milestone A: the maker's act (S8.9), the two reads of an application (S8.10) and the checker's act (S8.11).
   'clearSecurityRiskHold',

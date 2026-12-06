@@ -1,21 +1,37 @@
-import { useQuery, type UseQueryResult } from '@tanstack/react-query';
+import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
+import { useMemo } from 'react';
 
 import { useApiClient } from '../api/api-client';
 import { answerOf, unexpectedResponse } from '../api/api-response';
+import { writeAnswer } from '../query/write-answer';
+import {
+  decideBundleChange,
+  offboardStaffIdentity,
+  proposeBundleChange,
+  reactivateStaffIdentity,
+  suspendStaffIdentity,
+  type BundleChangeDecisionRequest,
+  type BundleChangeProposalRequest,
+  type StaffSuspensionRequest,
+} from './staff-commands';
 import {
   parseAssignableBundles,
+  parseBundleChangeList,
   parseSessionRecords,
   parseStaffIdentity,
   parseTrustedBrowsers,
   parseStaffIdentityPage,
   type AssignableBundleView,
+  type BundleChangeView,
   type PrincipalType,
   type SessionRecordView,
   type StaffIdentityPageView,
-  type StaffIdentityView,
+  type StaffRecord,
   type StaffStatus,
   type TrustedBrowserView,
 } from './staff-shape';
+
+export type { StaffRecord };
 
 /**
  * The reads of the identity screens. Each one is judged before it is believed (`staff-shape.ts`), and an answer that is not what the
@@ -75,11 +91,11 @@ export function useStaffList(params: StaffListParams): UseQueryResult<StaffIdent
   });
 }
 
-/** A profile and the version the next act on it takes: the `ETag` of this read, exactly as the server sent it. */
-export interface StaffRecord {
-  readonly identity: StaffIdentityView;
-  readonly etag: string;
-}
+/**
+ * The key of a profile in the cache: read by `useStaffIdentity` under the identifier the address gave, and written by the acts of the person's standing with the record each answers
+ * (`useStaffStandingActs`), under the same identifier, so that what the page shows and what the next act takes are the answer's.
+ */
+const identityKey = (id: string) => ['staff', 'identity', id] as const;
 
 /**
  * `getStaffIdentity`. A profile with no version cannot be acted on, and the profile of another person than the one asked for is not
@@ -88,7 +104,7 @@ export interface StaffRecord {
 export function useStaffIdentity(id: string, enabled = true): UseQueryResult<StaffRecord> {
   const client = useApiClient();
   return useQuery({
-    queryKey: ['staff', 'identity', id],
+    queryKey: identityKey(id),
     enabled,
     ...NOT_KEPT,
     queryFn: async () => {
@@ -103,6 +119,111 @@ export function useStaffIdentity(id: string, enabled = true): UseQueryResult<Sta
       return { identity, etag: answer.etag };
     },
   });
+}
+
+/**
+ * The three acts of a person's standing (SLICE-009, Milestone C, S9.24), for the page that takes them. Each is sent on the version the page read and answers with **the record as it now stands, and
+ * its version**: the answer is **written into the profile's record** (what the page shows and the next act takes are then what the server said, and no second read can fail and leave a page that is
+ * out of date), and **the staff list is marked out of date**, so that a list read before the act (its status views, *Suspended* and *Offboarded* among them) is read again when it is next shown.
+ */
+export interface StaffStandingActs {
+  /** `suspendStaffIdentity`. */
+  readonly suspend: (
+    id: string,
+    version: string,
+    suspension: StaffSuspensionRequest,
+  ) => Promise<StaffRecord>;
+  /** `reactivateStaffIdentity`. */
+  readonly reactivate: (id: string, version: string, reason: string) => Promise<StaffRecord>;
+  /** `offboardStaffIdentity`. */
+  readonly offboard: (id: string, version: string, reason: string) => Promise<StaffRecord>;
+}
+
+export function useStaffStandingActs(): StaffStandingActs {
+  const client = useApiClient();
+  const queries = useQueryClient();
+  return useMemo(() => {
+    /**
+     * What follows an act that was done: its answer is the profile's record now, written through the one door that lets go of a read of it already on its way first (`writeAnswer`: a read sent before
+     * the act and answered after it would put the version before the act back, and the next act would be refused), and the list is read again when it is next shown.
+     */
+    const done = async (id: string, record: StaffRecord): Promise<StaffRecord> => {
+      await writeAnswer(queries, identityKey(id), record);
+      void queries.invalidateQueries({ queryKey: ['staff', 'list'] });
+      return record;
+    };
+    return {
+      suspend: async (id, version, suspension) =>
+        done(id, await suspendStaffIdentity(client, id, version, suspension)),
+      reactivate: async (id, version, reason) =>
+        done(id, await reactivateStaffIdentity(client, id, version, reason)),
+      offboard: async (id, version, reason) =>
+        done(id, await offboardStaffIdentity(client, id, version, reason)),
+    };
+  }, [client, queries]);
+}
+
+/** The key of a person's history of changes of role in the cache: read by `useStaffBundleChanges` under the identifier the address gave. */
+const bundleChangesKey = (id: string) => ['staff', 'bundle-changes', id] as const;
+
+/**
+ * `listStaffBundleChanges` (SLICE-009, Milestone D): every change of the person's role, newest first, the one awaiting a decision among them. It is the read a decision names its proposal from, so it is
+ * judged as the record is (`parseBundleChangeList`: every change of the person asked for, at most one open) and kept no longer than the screen holds it.
+ */
+export function useStaffBundleChanges(
+  id: string,
+  enabled = true,
+): UseQueryResult<BundleChangeView[]> {
+  const client = useApiClient();
+  return useQuery({
+    queryKey: bundleChangesKey(id),
+    enabled,
+    ...NOT_KEPT,
+    queryFn: async () => {
+      const answer = answerOf(
+        await client.GET('/staff-identities/{id}/bundle-changes', { params: { path: { id } } }),
+      );
+      const changes = parseBundleChangeList(answer.data, id);
+      if (changes === undefined) throw unexpectedResponse(answer.status);
+      return changes;
+    },
+  });
+}
+
+/**
+ * The two acts of a change of role (SLICE-009, Milestone D, S9.29), for the page that takes them. Each is sent on the version the page read and answers with **the change**, not the record: the page
+ * reads the record and the history again once one is done (an approval moves the person's role and version, which only a read can give), and **the staff list is marked out of date**.
+ */
+export interface BundleChangeActs {
+  /** `proposeBundleChange`. */
+  readonly propose: (
+    id: string,
+    version: string,
+    proposal: BundleChangeProposalRequest,
+  ) => Promise<BundleChangeView>;
+  /** `approveBundleChange`, for an approval and for a refusal. */
+  readonly decide: (
+    id: string,
+    version: string,
+    decision: BundleChangeDecisionRequest,
+  ) => Promise<BundleChangeView>;
+}
+
+export function useBundleChangeActs(): BundleChangeActs {
+  const client = useApiClient();
+  const queries = useQueryClient();
+  return useMemo(() => {
+    const done = (change: BundleChangeView): BundleChangeView => {
+      void queries.invalidateQueries({ queryKey: ['staff', 'list'] });
+      return change;
+    };
+    return {
+      propose: async (id, version, proposal) =>
+        done(await proposeBundleChange(client, id, version, proposal)),
+      decide: async (id, version, decision) =>
+        done(await decideBundleChange(client, id, version, decision)),
+    };
+  }, [client, queries]);
 }
 
 /**

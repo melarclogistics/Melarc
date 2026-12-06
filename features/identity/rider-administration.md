@@ -39,12 +39,13 @@ A hub needs real riders without a database edit. Until this feature a rider is a
 |---|---|---|---|
 | Melarc Ops | **Ops Staff, Senior Ops** at their hub; **Platform Admin** at every hub | **Create** a rider, `PENDING_APPROVAL` | `staff.identity.create` |
 | Melarc Ops | **Senior Ops** at the rider's hub, **not its creator** unless a Platform Admin; **Platform Admin** at every hub | **Approve or reject** a pending rider | `staff.identity.approve` |
-| Melarc Ops | **Ops Staff, Senior Ops, Platform Admin** | Set a rider **available, inactive or temporarily unavailable** | a key for availability (D-09-03; proposed `staff.rider.availability.set`: A S P, own hub · P all hubs) |
-| Melarc Ops | **Senior Ops** at the rider's hub; **Platform Admin** at every hub | **Suspend** a rider, with one of the four grounds and a reason | `staff.suspension.create` |
-| Melarc Ops | **Senior Ops** at the rider's hub; **Platform Admin** | **Reactivate** a suspended rider | a key for the lift (D-09-03; proposed `staff.suspension.lift`); who may lift is D-09-07's |
+| Melarc Ops | **Ops Staff, Senior Ops, Platform Admin** | Set a rider **available, inactive or temporarily unavailable** | `staff.rider_availability.set` (added by D-09-03, decided on 4 December 2026: A S P, own hub · P all hubs) |
+| Melarc Ops | **Senior Ops** at the rider's hub; **Platform Admin** at every hub | **Suspend** a rider, with one of the four grounds and a reason | `staff.suspension.create` (reused for riders, D-09-03) |
+| Melarc Ops | **Senior Ops** at the rider's hub; **Platform Admin** | **Reactivate** a suspended rider | `staff.suspension.lift` (added by D-09-03); **the authority of the suspension's own act** (D-09-07, decided on 4 December 2026) |
 | Melarc Ops | **Senior Ops** at the rider's hub; **Platform Admin** | **Offboard** a rider, with a reason | `staff.identity.offboard` |
-| Melarc Ops | Holders of `dispatch.read` | Read the roster and a rider's record, with the version an act takes | `dispatch.read` |
-| Melarc Rider | the rider | **Nothing here.** A rider with a status that forbids it is refused at sign-in as any wrong credential is, and its live session ends with the act | — |
+| Melarc Ops | Holders of `dispatch.read` | Read the roster (**the awaiting-approval view is its existing status filter**, and the roster names no officer) and a rider's status and the version an act takes | `dispatch.read` |
+| Melarc Ops | **Senior Ops** at the rider's hub; **Platform Admin** at every hub | Read, on the rider's record, **who made the rider and who decided it** (the application) | `staff.identity.approve`, at the rider's hub. **Ops Staff and every other reader of the record do not see it** |
+| Melarc Rider | the rider | **Nothing here.** A rider with a status that forbids it is refused at sign-in (as a wrong credential while it keeps its handset; as any rider with no `ACTIVE` device once offboarded), and its live session ends with the act | — |
 | Melarc Vendor | Vendor account | **N/A**, and refused every operation | — |
 
 ## 4. Preconditions
@@ -60,9 +61,9 @@ The acting staff member holds the key of the act **at the rider's hub**. A decis
 ### 5.1 Onboarding
 
 1. **An officer creates the rider** (`createRiderIdentity`): a full name, a phone in E.164 and the hub. The request has **no field for a PIN, a device, a status or an approver**, and none can be sent. The rider is `PENDING_APPROVAL`, **grants nothing**, and holds no PIN, no device and no session. `created_by` is the caller.
-2. **The phone is checked at creation**: it must be held by no rider that is not `REJECTED` and by no ad-hoc sender (§30.2), in the one canonical form (§3.4 of the domain model), and it must not be in the range the fixtures use. A refusal is `VALIDATION_FAILED` ([rider-authentication.md](rider-authentication.md) §5.3) and writes nothing.
+2. **The phone is checked at creation**: it must be held by no rider that is not `REJECTED` and by no ad-hoc sender (§30.2), in the one canonical form (§3.4 of the domain model), and it must not be in the range the fixtures use. A refusal is `VALIDATION_FAILED` ([rider-authentication.md](rider-authentication.md) §5.3) and writes nothing. **The rule holds in both directions** (the Product Owner, 4 December 2026): the booking's creation of an ad-hoc sender refuses a phone a live rider holds, with the same code, so that the outcome never depends on which officer entered their record first, and the database holds the rule for every writer, serialised for each phone, so that two entries at once leave one.
 3. **Another officer approves** (`approveRiderIdentity`, `approved: true`), on the version they read. The decider is not the creator **unless the acting grant is at tier P** (permissions §6). The rider is `ACTIVE`. **Nothing is issued**: no setup grant, no message, no PIN. The rider becomes authentication-ready only when Senior Ops binds a handset in person and the rider enrols and sets a PIN (the existing flow, [rider-authentication.md](rider-authentication.md) §4), so *approved* and *able to sign in* are two conditions, as for a staff profile.
-4. **Or the officer rejects** (`approved: false`) **with a reason** of the rider-profile-rejection domain. The rider is `REJECTED`, terminal, queryable, and **its phone is free again**. A wrongly entered pending rider is rejected and made again: no edit of a name, a phone or a hub exists (D-09-12).
+4. **Or the officer rejects** (`approved: false`) **with a reason** of the rider-profile-rejection domain. The rider is `REJECTED`, terminal, queryable, and **its phone is free again**. **Everything that finds a rider by its phone, the sign-in first, resolves the one that is not rejected**, and the rejected application stays readable by its own identifier. A wrongly entered pending rider is rejected and made again: no edit of a name, a phone or a hub exists (D-09-12).
 
 ### 5.2 Standing
 
@@ -80,7 +81,7 @@ The acting staff member holds the key of the act **at the rider's hub**. A decis
 | A hub outside the caller's grant | Refused — `HUB_SCOPE_VIOLATION` |
 | The creator decides their own record, below tier P | Refused — `SELF_APPROVAL_FORBIDDEN`; an Ops Staff creator holds no approval and is `PERMISSION_DENIED` |
 | Rejection without a reason; a reason of another domain or an unknown one | Refused — `REASON_REQUIRED`; `REASON_NOT_ACTIVE` |
-| A decision on a record not pending, on a stale or missing version, or by a second approver | Refused — `STATE_CONFLICT`; the record is decided once |
+| A decision on a record not pending, on a stale version (a missing `If-Match` is `VALIDATION_FAILED`), or by a second approver | Refused — `STATE_CONFLICT`; the record is decided once |
 | A grounds value outside the four; no reason | Refused — `VALIDATION_FAILED`; `REASON_REQUIRED`, checked before the record is read |
 | An act the status refuses (suspend a suspended rider, offboard a pending one, set a suspended rider available) | Refused — `STATE_CONFLICT`; **nothing is written and no session is touched** |
 | An officer without the key, or of another hub | Refused — `PERMISSION_DENIED`; `HUB_SCOPE_VIOLATION` |
@@ -98,7 +99,7 @@ The acting staff member holds the key of the act **at the rider's hub**. A decis
 - **Never let the creator and the approver be one person below tier P, and never decide it by a role's name.** The tier is the acting grant's.
 - **Never treat approval as the ability to sign in**, and never issue anything at approval.
 - **Never delete or rewrite history**; a correction is a forward act.
-- **Never say more than the platform does**: the sign-in of a rider whose status forbids it is answered as a wrong credential, and no screen tells a rider, a vendor or another officer a status they may not read.
+- **Never say more than the platform does**: the sign-in of a rider whose status forbids it is refused without saying why (as a wrong credential while the rider keeps its handset, as for any rider with no `ACTIVE` device once offboarded), and no screen tells a rider, a vendor or another officer a status they may not read.
 
 ## 6. Entities — *pointer*
 
@@ -110,7 +111,7 @@ The acting staff member holds the key of the act **at the rider's hub**. A decis
 
 ## 8. Permissions — *pointer*
 
-[permissions.md](../../contracts/permissions.md) §7 and §6. **Proposed, for the Product Owner's approval (D-09-03):** `staff.identity.create` and `staff.identity.approve` also gate the rider's creation and decision, their notes corrected (they say they gate the staff operation *and nothing else*); `staff.suspension.create` and `staff.identity.offboard` already cover *an Ops Staff member or Rider* (§30.9, §30.10) and are **in no seeded bundle** (a migration grants them: Senior Ops at their hub, Platform Admin at every hub); **two keys are new**, one for availability and one for the lift. The data scope of `RiderIdentity` is [data-scope-registry.md](../../contracts/data-scope-registry.md), whose row gains the new writes. Negative access at the five surfaces is each criterion's.
+[permissions.md](../../contracts/permissions.md) §7 and §6. **Decided for Milestone A (the Product Owner, 4 December 2026, D-09-03):** `staff.identity.create` and `staff.identity.approve` also gate the rider's creation and decision, **and their rows are rewritten to say so**. They said they gate the staff operation *and nothing else*, so **every holder of either grant at a hub gains that capability there**: Ops Staff and Senior Ops create at their hub, Senior Ops approve at their hub, a Platform Admin does both at every hub, and the exception of §6 follows the tier of the grant being exercised. **Decided for Milestone B (the Product Owner, 4 December 2026, D-09-03):** `staff.suspension.create` and `staff.identity.offboard` already cover *an Ops Staff member or Rider* (§30.9, §30.10), are **reused** and are **in no seeded bundle** (a migration grants them: Senior Ops at their hub, Platform Admin at every hub); **two keys are new**, `staff.rider_availability.set` (Ops Staff and Senior Ops at their hub, Platform Admin at every hub) and `staff.suspension.lift` (hub Senior Ops at the person's hub and Platform Admin: the authority of the suspension's own act, D-09-07). The data scope of `RiderIdentity` is [data-scope-registry.md](../../contracts/data-scope-registry.md), whose row gains the new writes. Negative access at the five surfaces is each criterion's.
 
 ## 9. Settings — *pointer*
 
@@ -122,7 +123,7 @@ The acting staff member holds the key of the act **at the rider's hub**. A decis
 
 ## 11. Audit and side effects — *pointer*
 
-[audit.md](../../contracts/audit.md) §5.6 and §5.6's own note: *rider onboarding emits nothing here (`OQ-089`)*. **Proposed codes (D-09-04):** `staff.rider.created` (ordinary: the maker half), `staff.rider.approved` and `staff.rider.rejected` (**enhanced**, both actors), `staff.rider.availability_set` (ordinary, the states either side), `staff.rider.suspended`, `staff.rider.reactivated` and `staff.rider.offboarded` (**enhanced**, §38.5 category 6), and one `auth.session.terminated` for each session an act ends. **No message is sent to a rider or to a vendor by any act here** (a rider is told nothing beyond a refused sign-in), and **no credential-delivery job is involved**, since a rider's enrolment grant is shown as a QR and never sent.
+[audit.md](../../contracts/audit.md) §5.6 and §5.6's own note: *rider onboarding emits nothing here (`OQ-089`)*. **Proposed codes (D-09-04):** `staff.rider.created` (ordinary: the maker half), `staff.rider.approved` and `staff.rider.rejected` (**enhanced**, both actors), `staff.rider.availability_set`, `staff.rider.suspended`, `staff.rider.reactivated` and `staff.rider.offboarded` (**all four enhanced**, §38.5 category 6: **a change from this proposal, which had `availability_set` ordinary** (4 December 2026, S9.12): it is status administration, it ends the rider's session and it is the act a status the sign-in refuses comes from, so it is enhanced like its three siblings, and the Product Owner may say otherwise), and one `auth.session.terminated` for each session an act ends. **No message is sent to a rider or to a vendor by any act here** (a rider is told nothing beyond a refused sign-in), and **no credential-delivery job is involved**, since a rider's enrolment grant is shown as a QR and never sent.
 
 ## 12. API operations — *pointer*
 
@@ -156,6 +157,7 @@ And the request schema declares additionalProperties false and has no such prope
 And a phone in the range the fixtures use is refused with VALIDATION_FAILED.
 ```
 **Governs:** §11.2 (the registering officer never chooses the PIN), engineering-standards §2.1 · **Surface:** API, contract · **Test level:** contract, integration
+*A retry is a read as well as a creation (corrected after the owner's review, 5 December 2026):* the same `Idempotency-Key` and body make one rider and answer the first record and ETag again, **as far as the caller may be shown it now**: an officer who still makes riders at the hub and no longer holds the approval there is not shown the application (who made it, who decided it, why) by the retry, as no read would show it them; a caller whose authority is unchanged is answered exactly as before, and nothing is made or written either way (`rider-create-routes.db.test.ts`).
 
 ### `AC-RIDER-03` — creation is own-hub for Ops Staff and Senior Ops and every hub for a Platform Admin
 
@@ -210,7 +212,8 @@ When approveRiderIdentity is called with approved false and no reason,
 Then the call is refused with REASON_REQUIRED and the rider stays pending,
 And when it is called with a reason_code of the rider-profile-rejection domain, status reads REJECTED (terminal), staff.rider.rejected is written as an enhanced event with the reason, and getRider still returns the record,
 And an unknown, retired or foreign-domain code is refused with REASON_NOT_ACTIVE,
-And createRiderIdentity with the same phone then succeeds.
+And createRiderIdentity with the same phone then succeeds, the new rider is approved, a handset is bound and enrolled, and a sign-in with that phone is answered for the new rider and never for the rejected one,
+And the rejected record is unchanged and is still read by its own identifier.
 ```
 **Governs:** §30.8, domain-model §3.9, staff-authentication §5.7 (the same rule for staff) · **Surface:** API · **Test level:** integration
 
@@ -228,9 +231,10 @@ And the record has been decided once.
 
 ```text
 Given a rider whose status is not REJECTED holding a phone, and an ad-hoc sender holding another,
-When createRiderIdentity is called with either phone in any spelling that normalises to the same E.164 number,
-Then each call is refused with VALIDATION_FAILED and nothing is written,
-And two creations of one phone made at once make one rider.
+When createRiderIdentity is called with either phone in any spelling that normalises to the same E.164 number, and, in the other direction, a booking creates an ad-hoc sender with the phone of a live rider,
+Then each call is refused with VALIDATION_FAILED, the rule named, and nothing is written,
+And the outcome is the same whichever of the two records was entered first,
+And two entries of one phone made at once, one as a rider and one as an ad-hoc sender, leave exactly one of them.
 ```
 **Governs:** §30.2, rider-authentication §5.3, domain-model §6.8 · **Surface:** API, database · **Test level:** integration
 
@@ -259,8 +263,9 @@ And the different body is refused with IDEMPOTENCY_KEY_CONFLICT.
 ```text
 Given a RiderIdentity in PENDING_APPROVAL made by another officer,
 When Senior Ops, in a new session, calls listRiders with the status PENDING_APPROVAL and then getRider,
-Then the list returns it among the riders of the officer's hubs only,
-And getRider returns the status, created_by with its name and an ETag, which is the If-Match approveRiderIdentity takes and which moves when the status moves,
+Then the list returns it among the riders of the officer's hubs only, and names no officer,
+And getRider returns the status, the application (who made the rider, with the name, and when; who decided it, null while pending; the outcome PENDING, APPROVED or REJECTED; the reason code of a rejection) and an ETag, which is the If-Match approveRiderIdentity takes and which moves when the status moves,
+And the same call by Ops Staff of the hub returns the status and the ETag and no application,
 And no PIN, key or credential is represented.
 ```
 **Governs:** staff-authentication §5.6, domain-model §6.8, §30.8 · **Surface:** API, Melarc Ops · **Test level:** integration
@@ -325,7 +330,7 @@ Given an ACTIVE rider of H1 and a Senior Ops of H1,
 When suspendRider is called with a grounds value among the four of §30.9 and a reason,
 Then status reads SUSPENDED, the session ends with SUSPENDED, the device binding is kept,
 And staff.rider.suspended is written as an enhanced event with the grounds category and the reason,
-And a grounds value outside the four is refused with VALIDATION_FAILED and a missing reason with REASON_REQUIRED, before the record is read,
+And a grounds value outside the four is refused with VALIDATION_FAILED and a blank reason with REASON_REQUIRED (a reason that is absent from the body is refused by the schema as VALIDATION_FAILED), before the record is read,
 And a Platform Admin may suspend at any hub and Ops Staff are refused with PERMISSION_DENIED.
 ```
 **Governs:** §30.9, §29.6 (the same structure), permissions §7 · **Surface:** API, Melarc Ops · **Test level:** integration
@@ -333,19 +338,20 @@ And a Platform Admin may suspend at any hub and Ops Staff are refused with PERMI
 ### `AC-RIDER-19` — a suspension never refuses the recording of what the rider holds
 
 ```text
-Given a rider with a pickup run in progress holding collected parcels,
+Given a rider responsible for a pickup run in progress, once with a stop collected (a collection record holds its parcels) and once with no stop worked yet,
 When Senior Ops suspends the rider, and, on another such rider, offboards them,
-Then each act is accepted and the record says that the rider holds a run in progress,
-And Ops opens a run custody handover on that run and a replacement rider accepts it with the existing operations, and custody moves only then,
+Then each act is accepted and the record says that the rider is responsible for a run in progress (the holder of the run: the assigned rider until a handover of it is completed, then its receiver) and **never that goods are held**: whether parcels were collected is read from the run's stops and collection records,
+And Ops opens a run custody handover on that run and a replacement rider accepts it with the existing operations, declaring **the parcels taken, a count of the receiver's own that is kept apart from the collection records (which no handover changes)**, and custody moves only on acceptance, after which the first rider is responsible for nothing and the receiver is responsible for the run,
 And no source of the pickup, fleet or hub domains reads the rider's standing to refuse a record of goods Melarc holds (a tripwire names the file that does).
 ```
 **Governs:** §30.9, §30.7, state-machines §4.1 · **Surface:** API · **Test level:** integration, tripwire
+*What Ops is told and shown (corrected after the owner's review, 5 December 2026; contract 5.136.0, migration `0166`):* the record of the rider **names the runs its standing leaves Ops to resolve**, only to a reader who holds `pickup.read` at the run's hub (decided on the server from the reader's own grant; a reader who may read none is told nothing of them, and is still told that the rider holds a run in progress). **Runs the rider is responsible for:** the `IN_PROGRESS` runs whose custody the rider holds (the run is the rider's from the day it starts, with a stop collected or with none; nothing here says that goods are held), with whether each is assigned to the rider or was handed to them (a completed handover can make the assigned rider and the holder different people); the officer is directed to the run, where the existing custody handover is opened. **A dispatched run that cannot start:** a run that was dispatched to the rider, has not started, and whose rider is no longer active (made inactive, made temporarily unavailable, suspended or offboarded) is named; **the supported way out is `cancelPickupManifest` on that run and planning its requests again** (state-machines §4: a dispatched run is not given to another rider; *the reassignment before the start that a breakdown needs is `SLICE-011`'s*, the exact operation missing, and until then the stops return to the pool and the rider commitment ends). The screen links to **the run itself**, one link for each run named (ten at most; at ten it also offers the list of the runs in that state), never to the general list. **A status moves nothing:** no custody, no run, no stop, no authority over a run (`rider-standing-run.db.test.ts`).
 
 ### `AC-RIDER-20` — reactivation restores no session and needs a reason
 
 ```text
 Given a SUSPENDED rider,
-When reactivateRider is called without a reason, and then with one by the authority D-09-07 settles,
+When reactivateRider is called without a reason, and then with one by Senior Ops of the rider's hub or a Platform Admin (the suspension's own authority, D-09-07),
 Then the first is refused with REASON_REQUIRED, and the second makes the rider ACTIVE, issues no session and writes staff.rider.reactivated,
 And the rider signs in afresh on its bound handset,
 And a caller without the authority is refused and an ACTIVE rider is refused with STATE_CONFLICT.
@@ -369,7 +375,7 @@ And no record is deleted and no history is lost.
 Given a rider with a live session, an ACTIVE device and a PENDING enrolment grant,
 When offboardRider is accepted,
 Then in the same transaction every live session ends with OFFBOARDED, the ACTIVE device ends REVOKED and the PENDING grant ends SUPERSEDED,
-And a later registerRiderDevice or reregisterRiderDevice is refused with STATE_CONFLICT and a sign-in is answered as for a wrong credential,
+And a later registerRiderDevice or reregisterRiderDevice is refused with STATE_CONFLICT and a sign-in is answered as for any rider with no ACTIVE device (DEVICE_NOT_ENROLLED for the right PIN, DEVICE_PROOF_INVALID for a wrong one, nothing counted) and never succeeds,
 And the device and PIN records are kept as history.
 ```
 **Governs:** §30.10, domain-model §6.8 (`RegisteredDevice`) · **Surface:** API, database · **Test level:** integration
@@ -432,12 +438,13 @@ And a Vendor or Rider session reads no event of these acts.
 
 | ID | What is missing | What it blocks |
 |---|---|---|
-| **D-09-02** | **How a rider's approval is represented.** The status has five values and none is pending (`OQ-089`). The plan recommends adding `PENDING_APPROVAL` and `REJECTED` to the one status, as a staff profile has, and replacing the unique index of the phone so that a rejection releases it | Milestone A |
-| **D-09-03**, **D-09-04** | The keys of the availability and the lift, the grants, and the vocabularies (the rejection reason domain, the suspension grounds, the termination reason of an inactive rider, the audit codes) | Milestones A and B |
-| **D-09-05** | **Whether `TEMPORARILY_UNAVAILABLE` ends a live session.** The sign-in refuses it, [§5.4](rider-authentication.md) names `INACTIVE` and `SUSPENDED` only, and a session otherwise outlives a status the sign-in refuses. The plan recommends that every move out of `ACTIVE` ends it | Milestone B |
-| **D-09-06** | **Goods in a rider's hands when a status changes.** The plan recommends that no act is refused for them and that the existing custody handover stays Ops's act | Milestone B |
-| **D-09-07** | **Who may lift a suspension.** The state machine says *the same authority* (hub Senior Ops, a Platform Admin where privileged); the vendor's lift is *symmetric or higher* | Milestone B |
-| **D-09-13** | The ad-hoc sender's side of the phone rule: a sender created with a rider's phone. Refused at the rider's creation only, in this slice | Milestone A |
+| **D-09-02** | **How a rider's approval is represented: decided 4 December 2026, option (a).** `PENDING_APPROVAL` and `REJECTED` are added to the one status, as a staff profile has, and the unique index of the phone is replaced so that a rejection releases it; the sign-in then resolves the one rider of a phone that is not rejected | decided |
+| **D-09-03** | **The keys: decided 4 December 2026.** `staff.suspension.create` and `staff.identity.offboard` are reused for riders (their rows already said *Ops Staff member or Rider*), `staff.suspension.lift` and `staff.rider_availability.set` are added, and the four keys no bundle held are granted by migration 0160 (Senior Ops at its hub, Platform Admin at every hub; availability also to Ops Staff). The key is `staff.rider_availability.set` and not four segments because the catalogue's key grammar allows two or three | decided |
+| **D-09-04** | **The vocabularies are drafts until the owner approves them**: the rejection reason domain (Milestone A), the four suspension grounds, the termination reasons (`ADMIN_REVOKED`, `SUSPENDED`, `OFFBOARDED`), the audit codes | Gate A, Gate B |
+| **D-09-05** | **What ends a rider's live session: decided 4 December 2026.** Every move out of `ACTIVE` ends it in the same transaction (`ADMIN_REVOKED` for the two unavailable statuses, `SUSPENDED`, `OFFBOARDED`) and none is restored on the way back | decided |
+| **D-09-06** | **Goods in a rider's hands when a status changes: decided 4 December 2026.** No act is refused for a run in progress; the record and the answers say that the rider holds the custody of one; custody moves only by the existing run custody handover, which Ops opens (the fact is read from the holder of the run, not from its assignment, because a handover never rewrites the assignment) | decided |
+| **D-09-07** | **Who may lift a suspension: decided 4 December 2026.** The suspension's own authority: hub Senior Ops at the rider's hub and a Platform Admin (`staff.suspension.lift`) | decided |
+| **D-09-13** | **The phone rule between a rider and an ad-hoc sender: decided 4 December 2026, both directions** (§5.1), held by the database for every writer | decided |
 | — | **An offboarded rider's phone stays reserved**, and no document says how a person who returns is taken on again. Not specified, not built | — |
 | — | **The offboarded rider's device ends `REVOKED`.** §30.10 says *access and credentials are revoked immediately*; a PIN and a key cannot be erased (the generation never moves back), so this feature reads it as the status, the ended sessions and the ended device. **A reading for the owner to confirm with the table** (S9.12) | Milestone B |
 | — | **What distinguishes `INACTIVE` from `TEMPORARILY_UNAVAILABLE`** is stated nowhere: §30.6 names *active, available, unavailable* and the contract five values. The plan gives them the same effects and a different label on the roster | Milestone B |
@@ -456,7 +463,7 @@ And a Vendor or Rider session reads no event of these acts.
 
 | Surface | Status | Gap |
 |---|---|---|
-| Backend and database | ⚪ not built | No operation, no write path, no machine and no grant exists for any act here; the roster, the device acts and the sign-in are built (`SLICE-000`) |
-| Melarc Ops | ⚪ not built | The roster and a rider's record exist; no page for a new rider, a decision, an availability change, a suspension, a reactivation or an offboarding |
+| Backend and database | 🟡 built, not yet walked (`SLICE-009`, Milestones A and B, 4 and 5 December 2026) | The six acts are built with the machine, the write path and the grants (migrations 0157 to 0162), tested at the database, the routes and a real run, **locally and uncommitted**; hosted CI has not run them and the owner has not walked Gates A and B |
+| Melarc Ops | 🟡 built, not yet walked (`SLICE-009`, Milestones A and B) | The *New rider* form, the roster's awaiting-approval view, the application and its decision (A), and the *Standing* panel with its four acts and the run notice (B) are built and tested by the screens' unit tests, the riders browser spec (Chromium, on the production build and the development server) and the two rider journeys against the real API and database, **locally and uncommitted**; the words are drafts (D-09-17); Firefox, WebKit and the HTTPS journeys are hosted CI's, and the owner has not walked Gates A and B |
 | Melarc Rider | ⚪ not built | The enrolment and sign-in are built at API level (`SLICE-000`); the screens are `SLICE-016`'s |
 | Melarc Vendor | N/A | A vendor is a party to nothing here |

@@ -32,6 +32,8 @@ import {
   GRANTS,
   NOTIFICATION_READ_GRANTS,
   REPRICE_GRANTS,
+  BUNDLE_CHANGE_GRANTS,
+  RIDER_STANDING_GRANTS,
   SLICE_000_GRANTS,
   SLICE_001_GRANTS,
   VENDOR_ALLOWANCE_GRANTS,
@@ -212,6 +214,15 @@ describe('the bundles', () => {
       'vendor.suspension.create',
       'vendor.suspension.lift',
     ];
+    // S9.13 (SLICE-009, Milestone B): the four keys of a rider's standing, granted by migration 0160 and the list RIDER_STANDING_GRANTS. The staff acts that share three of them are Milestone C's.
+    const SLICE_009_STANDING_KEYS = [
+      'staff.identity.offboard',
+      'staff.rider_availability.set',
+      'staff.suspension.create',
+      'staff.suspension.lift',
+    ];
+    // S9.27 (SLICE-009, Milestone D): the two keys of a bundle change, granted by migration 0168 and the list BUNDLE_CHANGE_GRANTS: Senior Ops at its hub and the Platform Admin at every hub, and not Ops Staff (D-09-09 (c)).
+    const SLICE_009_BUNDLE_CHANGE_KEYS = ['permission.bundle.approve', 'permission.bundle.assign'];
     const SLICE_KEYS = [
       ...SLICE_000_KEYS,
       ...SLICE_001_KEYS,
@@ -220,6 +231,8 @@ describe('the bundles', () => {
       ...SLICE_008_ONBOARDING_KEYS,
       ...SLICE_008_ALLOWANCE_KEYS,
       ...SLICE_008_SUSPENSION_KEYS,
+      ...SLICE_009_STANDING_KEYS,
+      ...SLICE_009_BUNDLE_CHANGE_KEYS,
     ];
 
     it('name only keys of the catalogue, once per bundle', () => {
@@ -334,6 +347,33 @@ describe('the bundles', () => {
       expect(scopeOf('finance', 'vendor.organization.create')).toBeUndefined();
       expect(scopeOf('rider', 'vendor.organization.create')).toBeUndefined();
       expect(scopeOf('vendor', 'vendor.organization.create')).toBeUndefined();
+      // staff.rider_availability.set: "A S P · A S: own hub · P: all hubs": routine and reversible, so Ops Staff hold it; the suspension, its lift and the offboarding are a hub's Senior Ops's and the Platform Admin's, never Ops Staff's.
+      expect(scopeOf('opsStaff', 'staff.rider_availability.set')).toBe('own');
+      expect(scopeOf('seniorOps', 'staff.rider_availability.set')).toBe('own');
+      expect(scopeOf('platformAdmin', 'staff.rider_availability.set')).toBe('all');
+      for (const key of [
+        'staff.suspension.create',
+        'staff.suspension.lift',
+        'staff.identity.offboard',
+      ]) {
+        expect(scopeOf('opsStaff', key), key).toBeUndefined();
+        expect(scopeOf('seniorOps', key), key).toBe('own');
+        expect(scopeOf('platformAdmin', key), key).toBe('all');
+      }
+      for (const key of SLICE_009_STANDING_KEYS) {
+        for (const bundle of ['finance', 'rider', 'vendor'] as const) {
+          expect(scopeOf(bundle, key), `${bundle} ${key}`).toBeUndefined();
+        }
+      }
+      // The two keys of a bundle change (D-09-09 (c)): Senior Ops at its hub and the Platform Admin at every hub; **Ops Staff hold neither** (they hold no `staff.read`, so they could not read the version a proposal takes).
+      for (const key of SLICE_009_BUNDLE_CHANGE_KEYS) {
+        expect(scopeOf('opsStaff', key), key).toBeUndefined();
+        expect(scopeOf('seniorOps', key), key).toBe('own');
+        expect(scopeOf('platformAdmin', key), key).toBe('all');
+        for (const bundle of ['finance', 'rider', 'vendor'] as const) {
+          expect(scopeOf(bundle, key), `${bundle} ${key}`).toBeUndefined();
+        }
+      }
       // vendor.organization.approve stays Senior Ops's and Platform Admin's: Ops Staff create and never decide.
       expect(scopeOf('opsStaff', 'vendor.organization.approve')).toBeUndefined();
       expect(scopeOf('seniorOps', 'vendor.organization.approve')).toBe('own');
@@ -383,6 +423,8 @@ describe('the bundles', () => {
         ...VENDOR_CREATE_GRANTS,
         ...VENDOR_ALLOWANCE_GRANTS,
         ...VENDOR_SUSPENSION_GRANTS,
+        ...RIDER_STANDING_GRANTS,
+        ...BUNDLE_CHANGE_GRANTS,
       ];
       expect(GRANTS.map((grant) => `${grant.bundleId}|${grant.permissionKey}`)).toEqual(
         before.map((grant) => `${grant.bundleId}|${grant.permissionKey}`),
@@ -596,8 +638,9 @@ describe('the identity reasons (domain-model.md section 3.9)', () => {
   const doc = parseIdentityReasons(DOMAIN_MODEL);
 
   // Break caught: a reason the document does not list, a label that drifted, or a permitted operation that is not the document's.
-  it('are the twelve rows of the document: code, domain, label, permitted operations', () => {
-    expect(doc).toHaveLength(12);
+  // Twelve rows were approved and seeded on 8 October 2026; `SLICE-009` (4 December 2026) adds the two codes of a rider's rejection and (5 December 2026, Milestone D) the three of a bundle change's proposal, drafts for the Product Owner's approval (D-09-04).
+  it('are the seventeen rows of the document: code, domain, label, permitted operations', () => {
+    expect(doc).toHaveLength(17);
     expect(IDENTITY_REASONS.map((reason) => reason.code).toSorted()).toEqual(
       doc.map((row) => row.code).toSorted(),
     );
@@ -611,14 +654,14 @@ describe('the identity reasons (domain-model.md section 3.9)', () => {
     }
   });
 
-  it('cover the six identity domains, and no workflow domain', () => {
+  it('cover the eight identity domains, and no workflow domain', () => {
     expect(new Set(IDENTITY_REASONS.map((reason) => reason.domain))).toEqual(
       new Set(IDENTITY_REASON_DOMAINS),
     );
   });
 
-  // Break caught: the flags "For all twelve" gives, written wrong (a note required where none is, an attribution other than MELARC).
-  it('carry the flags the document gives all twelve', () => {
+  // Break caught: the flags "For all seventeen" gives, written wrong (a note required where none is, an attribution other than MELARC).
+  it('carry the flags the document gives all seventeen', () => {
     for (const reason of IDENTITY_REASONS) {
       expect(reason, reason.code).toMatchObject({
         active: true,

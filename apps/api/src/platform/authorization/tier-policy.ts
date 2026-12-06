@@ -70,6 +70,23 @@ export const staffIdentityBundleTier: TierRule = async (transaction, id) => {
   return row?.privileged === true ? 'P' : null;
 };
 
+/**
+ * What the decision of a bundle change needs of the person it is about (SLICE-009, Milestone D, S9.28; state-machines.md section 28; permissions.md section 7; the Product Owner's decision D-09-09 (d), 5 December 2026): **a Platform Admin where either bundle is privileged**, the one the
+ * person holds now and the one their open proposal names (the flag is the bundle's, never its name). It is asked of the operation and so of a refusal as of an approval, before the body is read, as the profile's rule is (`staffIdentityBundleTier`); a person with no proposal open is asked
+ * of their own bundle alone, and the use case answers the absent proposal itself. Read through the transaction it is given, under the caller's own row-level security (the person and the change are shown to the key of the decision by the person's hub): it reads two flags and returns no row.
+ */
+export const bundleChangeEitherSideTier: TierRule = async (transaction, id) => {
+  const result = await transactionOf(transaction).execute(sql`
+    select (held.privileged or coalesce(proposed.privileged, false)) as privileged
+      from staff_identity i
+      join role_bundle held on held.id = i.role_bundle_id
+      left join bundle_change c on c.staff_identity_id = i.id and c.state = 'PROPOSED'
+      left join role_bundle proposed on proposed.id = c.to_role_bundle_id
+     where i.id = ${id}::uuid`);
+  const row = result.rows[0] as { privileged: boolean } | undefined;
+  return row?.privileged === true ? 'P' : null;
+};
+
 export type SessionPrincipalKind = 'STAFF' | 'RIDER' | 'VENDOR';
 
 /**
@@ -136,6 +153,7 @@ export function queryTierRequirement(
 
 export const TIER_RULES: TierRules = Object.freeze({
   staff_identity_bundle: staffIdentityBundleTier,
+  bundle_change_either_side: bundleChangeEitherSideTier,
   session_principal: sessionPrincipalTier,
 });
 export const TIER_RULES_TOKEN = Symbol('TIER_RULES');

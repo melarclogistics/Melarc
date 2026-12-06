@@ -92,7 +92,7 @@ afterAll(async () => {
 let run = 0;
 beforeEach(async () => {
   await adminClient.query(
-    'truncate trusted_browser, mfa_challenge, mfa_factor, setup_grant, session, staff_identity',
+    'truncate trusted_browser, mfa_challenge, mfa_factor, setup_grant, session, bundle_change, staff_identity',
   );
   run += 1;
   directory = join(folder, `run-${String(run)}`);

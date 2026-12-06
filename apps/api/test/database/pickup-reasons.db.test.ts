@@ -199,7 +199,15 @@ describe('a database seeded before SLICE-001 (the owner’s)', () => {
 
   it('starts with the twelve identity reasons and none of the workflow ones', async () => {
     const before = await reasons(earlier.observer);
-    expect(before).toHaveLength(IDENTITY_REASONS.length);
+    // The two reasons of a rider's rejection and the three of a bundle change's proposal (SLICE-009) belong to domains that a schema of that day does not allow: a seed of that day did not write them.
+    expect(before).toHaveLength(
+      IDENTITY_REASONS.filter(
+        (reason) =>
+          !(['RIDER_PROFILE_REJECTION', 'BUNDLE_CHANGE'] as readonly string[]).includes(
+            reason.domain,
+          ),
+      ).length,
+    );
     expect(before.some((row) => row.domain === 'PICKUP_STOP_SKIP')).toBe(false);
   });
 
@@ -211,7 +219,15 @@ describe('a database seeded before SLICE-001 (the owner’s)', () => {
     // Break caught: a row that differs from the seed's in a flag, a label or an attribution, which the two ways to a database would
     // then hand to different people.
     it('holds exactly the reasons a new seed writes, row for row', async () => {
-      expect(await reasons(earlier.observer)).toEqual(await reasons(fresh.observer));
+      // But for the two reasons of a rider's rejection (SLICE-009): the migrations give their domain to the table's check and write no reason (a reason is the seed's), so a database seeded earlier holds them only once it is seeded again.
+      expect(await reasons(earlier.observer)).toEqual(
+        (await reasons(fresh.observer)).filter(
+          (row) =>
+            !(['RIDER_PROFILE_REJECTION', 'BUNDLE_CHANGE'] as readonly string[]).includes(
+              String(row.domain),
+            ),
+        ),
+      );
     });
 
     // Break caught (D-A4, OB-S1-73): the backfill of migration 0083 leaving a failure reason of a database seeded earlier with no category, or with another one than the seed gives

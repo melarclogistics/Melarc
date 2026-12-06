@@ -21,6 +21,8 @@ export default defineConfig({
     './src/staff/trusted-browser.schema.ts',
     './src/staff/rider-identity.schema.ts',
     './src/staff/rider-sign-in-challenge.schema.ts',
+    // SLICE-009 (S9.27, Milestone D): the bundle change, one human decision on one staff member's assigned bundle.
+    './src/staff/bundle-change.schema.ts',
     './src/vendor/vendor-organization.schema.ts',
     './src/vendor/vendor-account.schema.ts',
     './src/vendor/registered-device.schema.ts',

@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 
+import { ButtonLink } from '../../../components/ui/button/ButtonLink';
 import { CardFacts } from '../../../components/ui/card-facts/CardFacts';
 import { RowTitle, type DataColumn } from '../../../components/ui/data-table/DataTable';
+import { EmptyStateV2 } from '../../../components/ui/empty-state/EmptyStateV2';
 import { Link } from '../../../components/ui/link/Link';
 import { useQueuePaging } from '../../../components/ui/queue-table/use-queue-paging';
 import { StatusBadge } from '../../../components/ui/status-badge/StatusBadge';
@@ -28,6 +30,7 @@ import { hubNameOf } from '../staff/staff-presentation';
 import {
   deviceSentence,
   pinSentence,
+  RIDER_ONBOARDING_WORDS,
   RIDER_STATUS_MAP,
   RIDER_STATUS_ORDER,
 } from './rider-presentation';
@@ -128,6 +131,10 @@ function refusalWords(problem: Problem): string {
  * status, the hub, whether a PIN is set and whether a device is active. Never a PIN, a hash or a key: the screen has nowhere to show any. Which riders the session may see is the
  * server's decision (each rider's primary hub); **the server filters** (the status, the views of the page, and the search, a field in the filter row, always there, that shows as a chip,
  * both in the address) **and pages** (by token, for the filters it was made with): the screen draws what comes back, whole.
+ *
+ * Rider onboarding (SLICE-009, S9.9): **the awaiting-approval view is the status filter's value `PENDING_APPROVAL`**, a view beside *All* kept in the address, with no count (the read states
+ * none); a rider awaiting approval and a rejected one are badges like the other statuses, with the readiness beside them as facts; no rider waiting is said as the success it is, apart from
+ * a filter that hides everything; and *New rider* is offered in the header to a holder of the key that adds one. The roster names no officer: the answer carries none.
  */
 export function RiderListPage() {
   const me = useSignedInSession();
@@ -219,6 +226,20 @@ export function RiderListPage() {
     return { status: 'ready', rows };
   })();
 
+  const words = RIDER_ONBOARDING_WORDS.roster;
+  // No rider waiting is the goal of the awaiting-approval view (SLICE-009), said as the success it is; a search of it, a hub or a later page is not, and is told as the filter it is.
+  const allClear =
+    status === 'PENDING_APPROVAL' && q === '' && hub === undefined && paging.page === 1 ? (
+      <EmptyStateV2
+        variant="all-clear"
+        title={words.noneWaitingTitle}
+        headingLevel={3}
+        announce={interacted}
+      >
+        {words.noneWaiting}
+      </EmptyStateV2>
+    ) : undefined;
+
   const filtering = q !== '' || status !== undefined;
   const emptiness = {
     noun: 'riders',
@@ -256,6 +277,10 @@ export function RiderListPage() {
               void list.refetch({ cancelRefetch: false });
             },
           },
+          // Adding a rider (SLICE-009) is offered to a session that holds the key that adds one; the server judges the hub.
+          ...(me.holds('staff.identity.create')
+            ? { actions: <ButtonLink to="/admin/riders/new">{words.newRider}</ButtonLink> }
+            : {}),
         }}
         views={{
           label: 'Views of the riders',
@@ -286,6 +311,7 @@ export function RiderListPage() {
         }}
         result={result}
         empty={empty}
+        {...(allClear === undefined ? {} : { emptyState: allClear })}
         table={{
           label: 'Riders',
           columns: COLUMNS,

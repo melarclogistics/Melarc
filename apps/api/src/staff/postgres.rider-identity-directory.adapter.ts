@@ -98,7 +98,13 @@ export class PostgresRiderIdentityDirectory implements IdentityDirectory {
     transaction: TransactionHandle,
     canonicalPhone: string,
   ): Promise<PrincipalSummary | null> {
-    return this.#one(transaction, sql`${SELECT} where r.phone = ${canonicalPhone}`);
+    // The one rider that holds the number: a rejected application releases its number (state-machines.md section 27; migration 0157's partial unique index), so two rows may hold it, one of them
+    // rejected, and a lookup with no order would answer either (SLICE-009, the Product Owner's review of 4 December 2026, finding 1). The sign-in resolves the rider that is not rejected, of which
+    // the table holds at most one; the rejected application is read by its identifier alone (`readIdentity`).
+    return this.#one(
+      transaction,
+      sql`${SELECT} where r.phone = ${canonicalPhone} and r.status <> 'REJECTED'`,
+    );
   }
 
   async readIdentity(

@@ -4,6 +4,10 @@ import { resolve } from 'node:path';
 import { parse } from 'yaml';
 import { describe, expect, it } from 'vitest';
 
+import {
+  BUNDLE_CHANGE_REQUESTS,
+  STAFF_STANDING_REQUESTS,
+} from '../src/platform/staff/staff-commands';
 import { STAFF_FIELDS } from '../src/platform/staff/staff-shape';
 
 /**
@@ -25,11 +29,41 @@ interface Schema {
   readonly allOf?: readonly Schema[];
   readonly $ref?: string;
   readonly maxItems?: number;
+  readonly maxLength?: number;
+  readonly additionalProperties?: boolean;
+}
+
+interface Operation {
+  readonly operationId?: string;
+  readonly parameters?: readonly { readonly $ref?: string }[];
 }
 
 const document = parse(readFileSync(CONTRACT, 'utf8')) as {
-  components: { schemas: Record<string, Schema>; parameters: Record<string, Schema> };
+  components: {
+    schemas: Record<string, Schema>;
+    parameters: Record<string, Schema & { readonly name?: string; readonly in?: string }>;
+  };
+  paths: Record<string, Record<string, Operation>>;
 };
+
+/** The operation of the contract with this `operationId`. */
+function operationNamed(id: string): Operation {
+  for (const item of Object.values(document.paths)) {
+    for (const operation of Object.values(item)) {
+      if (typeof operation === 'object' && operation.operationId === id) return operation;
+    }
+  }
+  throw new Error(`The contract has no operation ${id}`);
+}
+
+/** The headers an operation declares, by the name the wire gives each. */
+function headersOf(id: string): string[] {
+  return (operationNamed(id).parameters ?? []).flatMap((parameter) => {
+    const name = parameter.$ref?.split('/').at(-1) ?? '';
+    const target = document.components.parameters[name];
+    return target?.in === 'header' && target.name !== undefined ? [target.name] : [];
+  });
+}
 
 /** The schema with its `$ref` and `allOf` resolved into one list of properties and one list of required names. */
 function flattened(schema: Schema): { properties: Record<string, Schema>; required: string[] } {
@@ -119,5 +153,119 @@ describe('the shapes the guards assume', () => {
       schema: { maximum: number };
     };
     expect(pageSize.schema.maximum).toBe(100);
+  });
+});
+
+/**
+ * The three acts of a person's standing (SLICE-009, Milestone C, S9.24): `staff-commands.ts` names what each sends (`STAFF_STANDING_REQUESTS`), and this holds it to the contract, as
+ * `rider-contract.test.ts` does for a rider's four, so that a request never carries a field the schema closes or a header the operation does not declare: **the version (`If-Match`) and no
+ * `Idempotency-Key`**. A suspension names its grounds and a reason, the two others a reason alone; none can name a status, a session, a browser, a credential or an officer.
+ */
+describe.each(Object.entries(STAFF_STANDING_REQUESTS))(
+  'the request of %s and the contract',
+  (id, request) => {
+    const schema = document.components.schemas[request.schema];
+
+    // Break caught: the form sending a field the schema closes on purpose, which the server refuses, or leaving one out that it requires.
+    it('sends only the fields of its schema, and every field the schema requires', () => {
+      if (schema === undefined) throw new Error(`The contract has no schema ${request.schema}`);
+      expect(schema.additionalProperties).toBe(false);
+      const properties = Object.keys(schemaNamed(request.schema).properties);
+      for (const field of request.fields) expect(properties, field).toContain(field);
+      for (const field of schema.required ?? []) expect(request.fields, field).toContain(field);
+      // Nothing the schema has is left unsent by a screen that has a field for it.
+      expect([...request.fields].toSorted()).toEqual(properties.toSorted());
+    });
+
+    // Break caught: a command that sends no version, or a key where the operation takes none (a standing act makes no record that a second send could make twice).
+    it('sends exactly the headers the operation declares: the version, and no key', () => {
+      expect([...request.headers].toSorted()).toEqual(headersOf(id).toSorted());
+      expect([...request.headers]).toEqual(['If-Match']);
+    });
+
+    // Break caught: a request that can carry a status, a session, a browser, a credential or an officer where the act decides what it ends.
+    it('has no field for a status, a session, a browser, a credential or an officer', () => {
+      for (const field of request.fields) {
+        expect(field).not.toMatch(
+          /status|session|browser|password|credential|factor|created_by|approved_by|approver|maker|successor/i,
+        );
+      }
+    });
+
+    // Break caught: a reason the screen limits differently from the contract, so that a text the server would keep is refused at the field or one it would refuse is sent.
+    it('takes a reason of at most the 1000 characters the screens allow', () => {
+      expect(schemaNamed(request.schema).properties.reason?.maxLength).toBe(1000);
+    });
+  },
+);
+
+describe('the grounds of a suspension and the contract', () => {
+  // Break caught: a suspension whose grounds are not the four a rider's are, so that the screen offers a value the server refuses or leaves one out.
+  it('are the rider’s four, one closed enumeration shared by both', () => {
+    expect(schemaNamed('StaffIdentitySuspension').properties.grounds?.$ref).toBe(
+      '#/components/schemas/RiderSuspensionGrounds',
+    );
+    expect(document.components.schemas.RiderSuspensionGrounds?.enum).toHaveLength(4);
+  });
+});
+
+/**
+ * The two acts of a change of role (SLICE-009, Milestone D, S9.29): `staff-commands.ts` names what each sends (`BUNDLE_CHANGE_REQUESTS`), and this holds it to the contract: **the version and no key**,
+ * the fields of each closed schema and no other, **no bundle a proposal changes from** (the bundle in force is the record's) and **no bundle at all on a decision** (D-09-09 (e)).
+ */
+describe.each(Object.entries(BUNDLE_CHANGE_REQUESTS))(
+  'the request of %s and the contract',
+  (id, request) => {
+    const schema = document.components.schemas[request.schema];
+
+    it('sends only the fields of its schema, and every field the schema requires', () => {
+      if (schema === undefined) throw new Error(`The contract has no schema ${request.schema}`);
+      expect(schema.additionalProperties).toBe(false);
+      const properties = Object.keys(schemaNamed(request.schema).properties);
+      for (const field of schema.required ?? []) expect(request.fields, field).toContain(field);
+      expect([...request.fields].toSorted()).toEqual(properties.toSorted());
+    });
+
+    it('sends exactly the headers the operation declares: the version, and no key', () => {
+      expect([...request.headers].toSorted()).toEqual(headersOf(id).toSorted());
+      expect([...request.headers]).toEqual(['If-Match']);
+    });
+
+    // Break caught: a request that can name the bundle it changes from (a stale proposal applied silently), or a decision that can name a bundle (an approver altering what they approve).
+    it('has no field for a bundle it changes from, and a decision none for a bundle at all', () => {
+      for (const field of request.fields) expect(field).not.toMatch(/from|origin|status|session/i);
+      if (id === 'approveBundleChange') {
+        for (const field of request.fields) expect(field).not.toMatch(/role|bundle_id/i);
+      }
+    });
+
+    it('takes a note of at most the 1000 characters the screen allows', () => {
+      expect(schemaNamed(request.schema).properties.note?.maxLength).toBe(1000);
+    });
+  },
+);
+
+describe('the history of a person’s changes of role and the contract', () => {
+  // Break caught: a history that can carry a note or any free text, which the screen would then have a place to draw.
+  it('carries no note and no free text', () => {
+    const fields = Object.keys(schemaNamed('BundleChange').properties);
+    expect(fields.filter((field) => /note|comment|text|message/i.test(field))).toEqual([]);
+  });
+
+  it('has uuids for every identifier and instants for every moment', () => {
+    const change = schemaNamed('BundleChange').properties;
+    for (const field of [
+      'id',
+      'staff_identity_id',
+      'from_role_bundle_id',
+      'to_role_bundle_id',
+      'proposed_by',
+      'approved_by',
+    ]) {
+      expect(change[field]?.format, field).toBe('uuid');
+    }
+    for (const field of ['proposed_at', 'decided_at']) {
+      expect(change[field]?.format, field).toBe('date-time');
+    }
   });
 });

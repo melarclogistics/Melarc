@@ -1,6 +1,6 @@
 # `SLICE-009` — Rider and staff administration
 
-> **Status:** DRAFT SPECIFICATION — written 4 December 2026 for the Product Owner's review; **nothing is built** ([the plan's current position](../planning/SLICE-009-IMPLEMENTATION-PLAN.md#10-current-position)). The scope and the order of its milestones were confirmed by the Product Owner on 4 December 2026.
+> **Status:** DRAFT SPECIFICATION — written 4 December 2026 for the Product Owner's review and corrected the same day after it; **Milestones A, B, C and D and the close (Milestone E: the citation inventory, the negative access and races, the metrics and alerts, the acceptance record) are built locally and uncommitted (authorized 4 to 6 December 2026), to be walked by the owner at Gates A to E; [the acceptance record](../planning/SLICE-009-ACCEPTANCE.md) is prepared and not signed** ([the plan's current position](../planning/SLICE-009-IMPLEMENTATION-PLAN.md#10-current-position)). Hosted CI has not run any of it. The scope and the order of its milestones were confirmed by the Product Owner on 4 December 2026.
 > **Version:** 0.1
 > **Date:** 4 December 2026
 > **Owns:** the scope, readiness verdict and demonstration scripts of rider and staff administration
@@ -56,14 +56,14 @@ Apply [definition-of-ready.md](../../standards/definition-of-ready.md) to the bo
 
 ## 4. Verdict
 
-Specification scope is retained; implementation and verification remain to be performed. **The slice as a whole is not `READY`**: three answers of the Product Owner govern its milestones — how a rider's approval is represented (D-09-02, before A), what ends a rider's session and what happens to goods a rider holds (D-09-05 and D-09-06, before B) and the meaning of a bundle change and the reader it needs (D-09-09, before D) — and the rider's machine, the staff machine's new rows and the page inventory are written milestone by milestone. **Milestone A is blocked only by D-09-02.** It becomes `READY` when the owner has answered D-09-02, reviewed the `RiderIdentity` table (S9.2), approved the page rows and the contract additions of S9.3 and S9.4, and said when it starts (D-09-20). [The plan](../planning/SLICE-009-IMPLEMENTATION-PLAN.md) stages the work, records every decision it needs and what is still awaited. Do not infer a passing build, integration or release from this document.
+Specification scope is retained; implementation and verification remain to be performed. **The slice as a whole is not `READY`**: the Product Owner answered on 4 December 2026 how a rider's approval is represented (D-09-02, before A), what ends a rider's session, what happens to goods a rider holds and who lifts a suspension (D-09-05 to D-09-07, before B) and what an officer may do to themselves (D-09-08, before C); **the meaning of a bundle change and the reader it needs (D-09-09, before D) is recorded (5 December 2026) and built in Milestone D; whether an officer may propose or decide a change of their own role is no source's and is not enabled (D-09-21, open)**, and the staff machine's new rows and the page inventory are written milestone by milestone. **Milestones A, B, C and D are built, locally and uncommitted**: they await the owner's walk (Gates A, B, C and D) and hosted CI once the owner authorizes a commit and a push. What is still the owner's: the approval of the words and of the drafted vocabularies (D-09-04, D-09-17), the walk of each gate, and the authorization to commit, push, open a pull request and merge (which cannot precede `SLICE-008`'s). [The plan](../planning/SLICE-009-IMPLEMENTATION-PLAN.md) stages the work, records every decision it needs and what is still awaited. Do not infer a passing build, integration or release from this document.
 
 ## 5. What would make it `READY`
 
-- **Milestone A:** the owner's answer to D-09-02, the review of the rider table (S9.2), the approval of the page rows (S9.3) and of the contract additions (S9.4), and the start (D-09-20). **Nothing else.**
-- **Milestone B:** the answers to D-09-05 and D-09-06, the keys and vocabularies of D-09-03 and D-09-04, and the review of the rider table's standing rows (S9.12). It needs A.
-- **Milestone C:** the keys and vocabularies of D-09-03 and D-09-04, the reading of who may lift a suspension (D-09-07), the answer to D-09-08 (an act on oneself, the last Platform Admin) and the review of the staff machine's additions. It does not need B.
-- **Milestone D:** the answers to D-09-09 (what a bundle change is, the reader gap, the privileged-bundle rule) and its reason codes (D-09-04). It does not need B or C.
+- **Milestone A:** *answered and built* (D-09-02, D-09-03 for A, D-09-13, D-09-15 for A, D-09-20: 4 December 2026). What remains is the owner's walk of Gate A and the approval of the words and of the reason codes.
+- **Milestone B:** *answered and built* (D-09-03 in full, D-09-05, D-09-06, D-09-07, D-09-20: 4 December 2026). What remains is the owner's walk of Gate B, the review of the rider table's standing rows (S9.12) and the approval of the four suspension grounds and the words (D-09-04, D-09-17). It needs A.
+- **Milestone C:** *answered and built* (D-09-03 in full, D-09-07, D-09-08, D-09-14: 4 December 2026). What remains is the owner's walk of Gate C, the review of the staff machine's additions ([state-machines.md §13.3](../../contracts/state-machines.md): six of the twenty pairs, the API-login clause, the succession's five conditions), the approval of the drafted vocabularies (D-09-04: the four grounds, the trusted-browser causes `SUSPENDED` and `OFFBOARDED`, the audit code `staff.identity.reactivated`) and of the words (D-09-17). It does not need B.
+- **Milestone D:** *answered and built* (D-09-09, recorded 5 December 2026: one open proposal per staff member; Senior Ops or Platform Admin propose within scope; a Platform Admin approves where either bundle is privileged; the approval is bound to the exact proposal and version reviewed and ends the person's sessions; **a demotion that removes administrator authority uses the same administrator protection as an offboarding**). What remains is the owner's walk of Gate D, the review of the `BundleChange` table ([state-machines.md §28](../../contracts/state-machines.md)), the approval of the drafted vocabulary (D-09-04: the three `BUNDLE_CHANGE` reasons and the audit code `permission.bundle.change_refused`) and of the words (D-09-17), and **D-09-21 (an officer's own role), open**. `AC-STAFFADM-25` stays owed (D-09-10, held). It does not need B or C.
 
 Each is a review of a drafted artifact or a decision that changes what is built ([the plan §0.4](../planning/SLICE-009-IMPLEMENTATION-PLAN.md#04-the-four-decisions-that-change-what-is-built)).
 
@@ -79,16 +79,19 @@ Each is a review of a drafted artifact or a decision that changes what is built 
 
 1. Ops Staff of H1 opens *New rider* and gives the full name, the phone and the hub. **One act makes the rider, `PENDING_APPROVAL`:** it has no PIN, no device and no session, the roster shows it as awaiting approval, and it can be neither assigned to a run nor bound to a handset, and nobody can sign in as it.
 2. Ops Staff cannot decide it (they hold no approval: `PERMISSION_DENIED`), and Senior Ops of H2 cannot (another hub: `HUB_SCOPE_VIOLATION`).
-3. Senior Ops of H1, in another browser after a reload, finds the rider in the roster (*awaiting approval*): **the record is read from the server with its status, its creator and its version.** They approve. **The rider is `ACTIVE`; nothing else exists**: no PIN, no device, no session, no message.
-4. Senior Ops of H1 binds a handset to the rider in person (the existing device binding), and the rider enrols on it and sets a PIN. *(Rider app)*
-5. Ops assigns the rider to a run of H1: the existing assignment accepts it, and the rider signs in. *(Rider app)*
+3. Senior Ops of H1, in another browser after a reload, finds the rider in the roster's *awaiting approval* view (the existing status filter, which names no officer): **the record is read from the server with its status and its version, and, because Senior Ops may decide it, who made it.** Ops Staff reading the same record see its status and not the officers. They approve. **The rider is `ACTIVE`; nothing else exists**: no PIN, no device, no session, no message.
+4. Senior Ops of H1 binds a handset to the rider in person (the existing device binding: the QR is drawn on the Ops screen), and the rider enrols on it and sets a PIN. *(Rider app: at API level, with the handset of the test kit)*
+5. Ops assigns the rider to a run of H1: the existing assignment accepts it, and the rider signs in. *(Rider app: the sign-in is at API level, with the same handset)*
+
+**One rider is carried through steps 1 to 5**, created in the portal and not by the fixture. **Only the handset's enrolment and its sign-in use the test kit's API handset**; everything else is the Ops workflow in a browser.
 
 **Exception paths, each of which must be demonstrated**
 
 | Path | What must be seen |
 |---|---|
 | Self-approval, three people | **(a)** Ops Staff who made a rider cannot decide it: `PERMISSION_DENIED`, because they hold no approval. **(b)** A Senior Ops who made one cannot: `SELF_APPROVAL_FORBIDDEN`; the second Senior Ops of H1 or a Platform Admin can. **(c)** A Platform Admin, whose grant is at tier P, can decide one they made: accepted, and the record shows both actors, who are then one |
-| A phone held by a live rider or by an ad-hoc sender | Refused, `VALIDATION_FAILED`; nothing is written. The phone of a rejected rider is free again |
+| A phone held by a live rider or by an ad-hoc sender, **in either direction** (a rider created with a sender's phone; a sender created by a booking with a rider's phone), in either order and at once | Refused, `VALIDATION_FAILED`, the rule named; nothing is written; two entries at once leave one |
+| A rejected rider's phone, used again | **Free again**: Ops creates the rider anew with the same phone, another officer approves, a handset is bound and enrolled, and **a sign-in with that phone is the new rider's, never the rejected one's**; the rejected record is unchanged and still read by its own identifier |
 | A field that must not exist (a PIN, a device, a status, an approver) | Refused by the schema, `VALIDATION_FAILED` |
 | A hub outside the grant | `HUB_SCOPE_VIOLATION` |
 | Rejection without a reason, and with one | `REASON_REQUIRED`; then `REJECTED`, terminal, readable, nothing issued |
@@ -101,23 +104,32 @@ Each is a review of a drafted artifact or a decision that changes what is built 
 
 **Normal path**
 
-1. Ops Staff sets an `ACTIVE` rider `TEMPORARILY_UNAVAILABLE`: the roster says so, **the rider's live session ends in the same transaction** (the next call is `SESSION_INVALID`), the rider cannot be assigned, and a sign-in is refused as any wrong credential is. Setting it `ACTIVE` again **restores no session**: the rider signs in afresh.
+*Decided by the Product Owner on 4 December 2026 and built on it:* every move out of `ACTIVE` ends the rider's session in the same transaction and none is restored on the way back (D-09-05); **no standing act is refused because the rider holds a run in progress**, and custody moves only by the existing handover Ops opens (D-09-06); **the authority of the suspension lifts it** (D-09-07); the keys are `staff.suspension.create` and `staff.identity.offboard`, reused, and `staff.suspension.lift` and `staff.rider_availability.set`, added (D-09-03). The four grounds and every word are **drafts** until the owner approves them (D-09-04, D-09-17).
+
+**Normal path**
+
+1. Ops Staff sets an `ACTIVE` rider `TEMPORARILY_UNAVAILABLE`, with or without a one-line note: the roster says so, **the rider's live session ends in the same transaction** (the next call is `SESSION_INVALID`), the rider cannot be assigned or dispatched, and a sign-in is refused as any wrong credential is. Setting it `ACTIVE` again **restores no session**: the rider signs in afresh.
 2. Senior Ops of H1 suspends the rider citing **one of the four grounds** and a reason: the session ends with `SUSPENDED`, the device binding stays, and the rider can neither sign in nor be assigned. **The suspension is not refused because the rider holds a run in progress.** The record says that the rider holds one, Ops opens a custody handover to a replacement rider (the existing act), and the replacement accepts it; **nothing moves by itself**.
-3. Reactivation, with a reason, by the authority D-09-07 settles: the rider is `ACTIVE`, and no session is restored.
+3. Reactivation, with a reason, by Senior Ops of H1 or a Platform Admin (the authority of the suspension's own act): the rider is `ACTIVE`, **no session is restored**, and the rider signs in afresh on the bound handset. Ops Staff cannot lift it.
 4. Senior Ops of H1 offboards a rider, with a reason: **access ends immediately and for good**: the sessions end with `OFFBOARDED`, the device binding ends, a pending enrolment grant ends, the record stays queryable, and a later binding is refused.
+
+**The rider of steps 1 to 4 is the rider made in Milestone A's walk**, with its handset and a pickup run made as `SLICE-001` makes one, which the rider starts from the handset, so that the rider is responsible for a run in progress (**no stop is worked, so no parcel has been collected: that is the case the walk shows, and the custody handover is accepted with a count of none**; the case of a stop collected, a suspension and a handover accepted with a count is walked at the route level, `rider-standing-run.db.test.ts`). **Only the rider's side uses the API handset test kit**: the handset's sign-ins, its start of the run, its next call after a session has ended and the second rider's acceptance of the custody handover (the Rider app is `SLICE-016`'s and its attestation verifier is the substitute: no Android device is involved); every act of an officer is the real Ops workflow in a browser.
 
 | Path | What must be seen |
 |---|---|
-| A grounds value outside the four | `VALIDATION_FAILED` |
-| An act with no reason (suspension, reactivation, offboarding) | `REASON_REQUIRED` |
-| Ops Staff suspends or offboards | `PERMISSION_DENIED` |
+| A grounds value outside the four | `VALIDATION_FAILED`, judged before the record is read |
+| An act with no reason (suspension, reactivation, offboarding) | `REASON_REQUIRED`, judged before the record is read |
+| Ops Staff suspends, lifts or offboards | `PERMISSION_DENIED` |
 | Senior Ops of H2 acts on a rider of H1 | `HUB_SCOPE_VIOLATION` |
-| A pair the machine refuses (suspend a suspended rider, offboard a rejected one, set a suspended rider available) | `STATE_CONFLICT`; nothing is written |
+| A pair the machine refuses (suspend a suspended rider, offboard a rejected one, set a suspended rider available) | `STATE_CONFLICT`; nothing is written, no session is touched |
 | A stale version, or two officers at once | One wins; the other is `STATE_CONFLICT`; no deadlock |
+| A rider with a run in progress is suspended or offboarded | Accepted; the answer and the record say the rider holds a run; the handover opened by Ops moves custody and nothing else does |
 
 ### 6.3 Milestone C — staff standing
 
 *Who:* an Ops Staff member, a Senior Ops of H1 and a Platform Admin; **the two bootstrap administrators and two non-bootstrap successor Platform Admins** who have each been approved, credentialed, enrolled and have signed in.
+
+*Decided by the Product Owner on 4 December 2026 and built on it:* the keys are `staff.suspension.create`, `staff.suspension.lift` and `staff.identity.offboard` (D-09-03); **the authority of the suspension lifts it**, and the tier is the *target's* bundle's (D-09-07); **an officer cannot suspend or offboard their own account, and the last active Platform Admin cannot be suspended or offboarded** (D-09-08: `STATE_CONFLICT`, each with its own rule); the text that governs the authority to offboard is the state machine's and the catalogue's (D-09-14). The four grounds, the two new trusted-browser causes, the audit code of a reactivation and every word are **drafts** until the owner approves them (D-09-04, D-09-17). **No staff member uses the handset test kit:** every act is an officer's, in a browser, and the closed observations of the harness read what no screen shows (a session's end and its reason, a trusted browser's cause, a grant's state, the audit event's code).
 
 **Normal path**
 
@@ -130,8 +142,9 @@ Each is a review of a drafted artifact or a decision that changes what is built 
 |---|---|
 | A grounds value outside the four; no reason | `VALIDATION_FAILED`; `REASON_REQUIRED` |
 | Ops Staff or another hub's Senior Ops acts | `PERMISSION_DENIED`; `HUB_SCOPE_VIOLATION` |
-| A recovery completion racing an offboarding, in both orders | One order or the other; **never a usable link, a session or a pending delivery job left** |
-| A successor missing one condition (not approved by maker-checker, no credential, no active factor, never signed in) | The offboarding of a bootstrap administrator is refused, naming the condition |
+| A recovery completion racing an offboarding, in both orders | One order or the other; **never a usable link, a session or a pending delivery job left**. *As built:* an offboarding that commits first kills the link, and a completion that commits first moves the record's version (it replaces the credential), so the offboarding sent on the earlier version is `STATE_CONFLICT` and is sent again on the new one |
+| A successor missing one condition (not approved, no credential, no active authenticator, not active and able to sign in, never signed in) | The offboarding of a bootstrap administrator is refused, naming the first condition that fewer than two candidates meet (`STATE_CONFLICT`, the rule `bootstrap_successor_*`); a suspended candidate counts for none |
+| An officer acts on their own account; the last active Platform Admin | `STATE_CONFLICT`, the rule `act_on_oneself`; `STATE_CONFLICT`, the rule `last_platform_admin` (a Platform Admin included, for a suspension and an offboarding alike) |
 | An act on a pending or rejected profile, or a second offboarding | `STATE_CONFLICT` |
 
 ### 6.4 Milestone D — staff bundle change
@@ -139,7 +152,7 @@ Each is a review of a drafted artifact or a decision that changes what is built 
 *Who:* a Senior Ops and a second Senior Ops of H1, a Platform Admin, and a staff member with a live session.
 
 1. Senior Ops proposes moving the staff member to another bundle they may name, with a reason: **the proposal changes nothing**: the bundle in force and the live session are as they were.
-2. The second Senior Ops (or a Platform Admin) approves: **the bundle changes, every live session of the person ends with `AUTHORITY_CHANGED`**, the next call is `SESSION_INVALID`, and a fresh sign-in carries the new bundle's snapshot. The permission-review history shows both actors, both bundles by name, the reason and the moments.
+2. The second Senior Ops (or a Platform Admin) approves **the exact proposal they read**, on the version they read: **the bundle changes, every live session of the person ends with `AUTHORITY_CHANGED`**, the next call is `SESSION_INVALID`, and a fresh sign-in carries the new bundle's snapshot. The permission-review history shows both actors, both bundles by name, the reason and the moments, and **no note**.
 
 | Path | What must be seen |
 |---|---|
@@ -148,12 +161,18 @@ Each is a review of a drafted artifact or a decision that changes what is built 
 | A privileged bundle on either side, approved by a Senior Ops | `INSUFFICIENT_AUTHORITY`; a Platform Admin can |
 | A bundle that is not assignable, or the bundle already in force | `VALIDATION_FAILED` |
 | A refused proposal | Nothing changes; it stays on the record |
+| A decision on a proposal that has been replaced or decided, or on a version that moved | `STATE_CONFLICT`; the page keeps its controls unavailable until a read of the same profile succeeds, and the decision is made again on purpose |
+| An officer proposes or decides a change of their own role (a Platform Admin included) | `STATE_CONFLICT`, the rule `act_on_oneself`: **not enabled** until the owner decides D-09-21 |
+| A demotion of an administrator while the other is suspended or offboarded (and the reverse) | Only the one served first commits; the other is `STATE_CONFLICT`, the rule `last_platform_admin`, its account unchanged and no success event written |
+| A Senior Ops of another hub | `HUB_SCOPE_VIOLATION`, for the proposal, the decision and the history |
 
 ## 7. Test obligations
 
 Per [engineering-standards.md](../../standards/engineering-standards.md) §3. Seven carry unusual weight:
 
 - **The maker-checker rule with three people, not two**, for riders as for vendors: an Ops Staff creator, a Senior Ops creator and a Platform Admin creator each meet `approveRiderIdentity` and the table's own rule, with the outcomes of §6.1, so that neither the application nor the database can pass for the other.
+- **A rejected rider's phone reused, through a real sign-in**: reject, create again with the same phone, approve, bind a handset, enrol and sign in as the new rider, the rejected record intact.
+- **The rider–sender phone rule in both directions**: each creation order and one simultaneous attempt, one as a rider and one as an ad-hoc sender through the real booking path, leave one record.
 - **The status machines are the database's for every writer**: a test of every refused pair of a status and an act, written against the table and not through the API, and mutated once to show it fails.
 - **A status change and the end of the person's sessions are one transaction**: a test with two real connections in which a sign-in races each act (a suspension, an availability change, an offboarding), in both orders, and **no live session is ever left for a person who may not have one**.
 - **An offboarding leaves nothing that works** ([GBT-B15](../../standards/security-test-matrix.md)): both orders of its race with a recovery completion and a request, a pending setup grant and its delivery job, a trusted browser and a device binding.

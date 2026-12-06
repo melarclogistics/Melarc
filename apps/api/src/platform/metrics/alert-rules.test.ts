@@ -4,6 +4,12 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import {
+  IDENTITY_ACCESS_REMOVAL_ACTS,
+  IDENTITY_DECISION_ACTS,
+  SUCCESSOR_REFUSAL_RULES,
+  type IdentityDecisionAct,
+} from '../auth/identity-administration/identity-administration-vocabulary.js';
+import {
   ESCALATION_NOTICE_RULES,
   VENDOR_DECISION_ACTS,
   type VendorDecisionAct,
@@ -891,5 +897,289 @@ describe('the alert rules of vendor administration (SLICE-008, S8.30)', () => {
       '### 4.3e A vendor administration act was refused, or a suspension held nothing',
     );
     expect(document).toContain('notification_suppressed_total{reason="CHANNEL_NOT_AVAILABLE"}');
+  });
+});
+
+describe('the alert rules of identity administration (SLICE-009, S9.33)', () => {
+  const conflicts = (act: string) => `identity_decision_conflicts_total{act="${act}"}`;
+  const successors = (rule: string) => `staff_offboarding_refused_total{rule="${rule}"}`;
+  const removals = (act: string, outcome = 'ROLLED_BACK') =>
+    `identity_access_removals_failed_total{act="${act}",outcome="${outcome}"}`;
+  const standing = (principal: string, status: string) =>
+    `identity_sign_in_refused_for_standing_total{principal="${principal}",standing="${status}"}`;
+  /** One scrape of an API with the stale-decision counters at the counts given (the exposition writes every act, a zero for the ones that did not move). */
+  const decisions = (
+    minutes: number,
+    counts: Partial<Record<IdentityDecisionAct, number>>,
+    instance = 'api-1',
+  ): Scrape =>
+    scrape(
+      minutes,
+      Object.fromEntries(IDENTITY_DECISION_ACTS.map((act) => [conflicts(act), counts[act] ?? 0])),
+      instance,
+    );
+  const severities = (history: readonly Scrape[]): string[] =>
+    firingAlerts(history).map((rule) => rule.severity);
+
+  // Break caught: a screen that shows an old record, refused again and again with nobody told; and the reverse, two officers who acted at once (one refusal: the rule working) paging.
+  it('fires at five decisions refused as stale in 15 minutes, counted across the acts, and not at four', () => {
+    expect(firing([decisions(0, {}), decisions(10, { RIDER_DECISION: 5 })])).toEqual([
+      'identity_decisions_conflicting',
+    ]);
+    expect(
+      firing([
+        decisions(0, {}),
+        decisions(10, { RIDER_SUSPENSION: 2, STAFF_OFFBOARDING: 2, BUNDLE_DECISION: 1 }),
+      ]),
+    ).toEqual(['identity_decisions_conflicting']);
+    expect(firing([decisions(0, {}), decisions(10, { RIDER_DECISION: 4 })])).toEqual([]);
+    expect(firing([decisions(0, {}), decisions(10, { BUNDLE_PROPOSAL: 1 })])).toEqual([]);
+    expect(severities([decisions(0, {}), decisions(10, { RIDER_DECISION: 5 })])).toEqual(['SEV-3']);
+  });
+
+  // Break caught: an act added to the vocabulary that the rule does not read, so that a stale screen on it never pages.
+  it.each(IDENTITY_DECISION_ACTS)('counts the decisions refused as stale on the act %s', (act) => {
+    expect(firing([decisions(0, {}), decisions(10, { [act]: 5 })])).toEqual([
+      'identity_decisions_conflicting',
+    ]);
+  });
+
+  // Break caught: a window that never closes (a counter only grows, so five refusals of last week would page for ever), and one that is not a quarter of an hour.
+  it('judges the last 15 minutes: five over an hour are not five in 15 minutes, and five that are over are no longer firing', () => {
+    expect(
+      firing([
+        decisions(0, {}),
+        decisions(5, { RIDER_DECISION: 5 }),
+        decisions(40, { RIDER_DECISION: 5 }),
+      ]),
+    ).toEqual([]);
+    expect(
+      firing([
+        decisions(0, {}),
+        decisions(5, { RIDER_DECISION: 3 }),
+        decisions(35, { RIDER_DECISION: 5 }),
+        decisions(40, { RIDER_DECISION: 5 }),
+      ]),
+    ).toEqual([]);
+    expect(
+      firing([
+        decisions(0, {}),
+        decisions(5, { RIDER_DECISION: 5 }),
+        decisions(15, { RIDER_DECISION: 5 }),
+      ]),
+    ).toEqual(['identity_decisions_conflicting']);
+    // Twenty-five minutes after the fifth refusal is outside the quarter of an hour, and a window of half an hour would still see it.
+    expect(
+      firing([
+        decisions(0, {}),
+        decisions(5, { RIDER_DECISION: 5 }),
+        decisions(25, { RIDER_DECISION: 5 }),
+      ]),
+    ).toEqual([]);
+  });
+
+  it('reads a counter that fell as an API that restarted and counted again', () => {
+    expect(
+      firing([decisions(0, { RIDER_DECISION: 9 }), decisions(5, { RIDER_DECISION: 5 })]),
+    ).toEqual(['identity_decisions_conflicting']);
+  });
+
+  // Break caught: a retirement refused for want of successors with the administrator left active and nobody told; a rule the refusal can name that the alert does not read; and an alert that never ends.
+  it.each(SUCCESSOR_REFUSAL_RULES)(
+    'fires, as SEV-3, for a retirement refused by the rule %s, and stops when none arrives for the window',
+    (rule) => {
+      const first = [scrape(0, { [successors(rule)]: 0 }), scrape(5, { [successors(rule)]: 1 })];
+      expect(firing(first)).toEqual(['staff_offboarding_refused_for_successors']);
+      expect(severities(first)).toEqual(['SEV-3']);
+      // Still firing a quarter of an hour in, over once the window has passed (twenty-five minutes is outside a quarter of an hour, and inside half an hour).
+      expect(firing([...first, scrape(15, { [successors(rule)]: 1 })])).toEqual([
+        'staff_offboarding_refused_for_successors',
+      ]);
+      expect(firing([...first, scrape(25, { [successors(rule)]: 1 })])).toEqual([]);
+      expect(firing([...first, scrape(40, { [successors(rule)]: 1 })])).toEqual([]);
+    },
+  );
+
+  // Break caught: an act that ends someone's access failing and rolling back with the person left working, and nobody told; the severity read as a warning; an act the rule does not read; and an alert that never ends.
+  it.each(IDENTITY_ACCESS_REMOVAL_ACTS)(
+    'fires, as SEV-2, for any failure of the act %s that ends access and is known to have rolled back, and stops when none arrives for the window',
+    (act) => {
+      const first = [scrape(0, { [removals(act)]: 0 }), scrape(5, { [removals(act)]: 1 })];
+      expect(firing(first)).toEqual(['identity_access_removal_failed']);
+      expect(severities(first)).toEqual(['SEV-2']);
+      expect(firing([...first, scrape(15, { [removals(act)]: 1 })])).toEqual([
+        'identity_access_removal_failed',
+      ]);
+      expect(firing([...first, scrape(25, { [removals(act)]: 1 })])).toEqual([]);
+      expect(firing([...first, scrape(40, { [removals(act)]: 1 })])).toEqual([]);
+    },
+  );
+
+  // Break caught (the review of 6 December 2026, finding 7): a commit whose outcome is not known told as a rollback (the person on call is told the person kept an access they may already have lost), or not told at all; the severity read as a warning; an act the rule does not read; and an alert that never ends.
+  it.each(IDENTITY_ACCESS_REMOVAL_ACTS)(
+    'fires, as SEV-2 and as a rule of its own, for a failure of the act %s whose commit outcome is not known, and stops when none arrives for the window',
+    (act) => {
+      const unknown = (count: number) => ({ [removals(act, 'UNKNOWN')]: count });
+      const first = [scrape(0, unknown(0)), scrape(5, unknown(1))];
+      expect(firing(first)).toEqual(['identity_access_removal_outcome_unknown']);
+      expect(severities(first)).toEqual(['SEV-2']);
+      expect(firing([...first, scrape(15, unknown(1))])).toEqual([
+        'identity_access_removal_outcome_unknown',
+      ]);
+      expect(firing([...first, scrape(25, unknown(1))])).toEqual([]);
+    },
+  );
+
+  // Break caught: a rollback and an unknown commit that fire each other's rule, so that the words of the page ("kept the access", "may have lost it") say the other thing.
+  it('tells a rollback and an unknown commit apart: each fires its own rule and not the other’s', () => {
+    const rolledBack = [
+      scrape(0, { [removals('STAFF_SUSPENSION')]: 0 }),
+      scrape(5, { [removals('STAFF_SUSPENSION')]: 1 }),
+    ];
+    expect(firing(rolledBack)).toEqual(['identity_access_removal_failed']);
+    const unknownCommit = [
+      scrape(0, { [removals('STAFF_SUSPENSION', 'UNKNOWN')]: 0 }),
+      scrape(5, { [removals('STAFF_SUSPENSION', 'UNKNOWN')]: 1 }),
+    ];
+    expect(firing(unknownCommit)).toEqual(['identity_access_removal_outcome_unknown']);
+    const both = [
+      scrape(0, {
+        [removals('RIDER_OFFBOARDING')]: 0,
+        [removals('BUNDLE_DECISION', 'UNKNOWN')]: 0,
+      }),
+      scrape(5, {
+        [removals('RIDER_OFFBOARDING')]: 1,
+        [removals('BUNDLE_DECISION', 'UNKNOWN')]: 1,
+      }),
+    ];
+    expect(firing(both)).toEqual([
+      'identity_access_removal_failed',
+      'identity_access_removal_outcome_unknown',
+    ]);
+  });
+
+  // Break caught: the refusal of a sign-in for a person's standing, which is the rule working and a person's volume, paged as a fault.
+  it('has no rule on the sign-ins refused for standing, however many, and none on a refusal that is no failure', () => {
+    const history = [
+      scrape(0, { [standing('STAFF', 'SUSPENDED')]: 0, [standing('RIDER', 'INACTIVE')]: 0 }),
+      scrape(10, { [standing('STAFF', 'SUSPENDED')]: 400, [standing('RIDER', 'INACTIVE')]: 900 }),
+    ];
+    expect(firing(history)).toEqual([]);
+    const source = readFileSync(resolve(import.meta.dirname, 'alert-rules.ts'), 'utf8');
+    expect(source).not.toContain("'identity_sign_in_refused_for_standing_total'");
+  });
+
+  // Each API instance is judged by its own counters, as every rule of this file is (the plan is one API); a quiet instance does not hide a faulty one.
+  it('reads every instance of the API and fires when any one has the fault', () => {
+    expect(
+      firing([
+        decisions(0, {}, 'api-1'),
+        decisions(0, {}, 'api-2'),
+        decisions(10, {}, 'api-1'),
+        decisions(10, { STAFF_SUSPENSION: 5 }, 'api-2'),
+      ]),
+    ).toEqual(['identity_decisions_conflicting']);
+  });
+
+  // Break caught (the review of 6 December 2026, finding 7): a figure the document states for the service evaluated for each process, so that three refusals counted by one API process and two by another (five, to the officers who met them) never page.
+  it('counts the stale decisions of the whole service: three on one instance and two on another are five, and two and two are not', () => {
+    expect(
+      firing([
+        decisions(0, {}, 'api-1'),
+        decisions(0, {}, 'api-2'),
+        decisions(10, { RIDER_DECISION: 3 }, 'api-1'),
+        decisions(10, { STAFF_SUSPENSION: 2 }, 'api-2'),
+      ]),
+    ).toEqual(['identity_decisions_conflicting']);
+    expect(
+      firing([
+        decisions(0, {}, 'api-1'),
+        decisions(0, {}, 'api-2'),
+        decisions(10, { RIDER_DECISION: 2 }, 'api-1'),
+        decisions(10, { STAFF_SUSPENSION: 2 }, 'api-2'),
+      ]),
+    ).toEqual([]);
+  });
+
+  it('counts an instance that has said nothing for the whole window as having counted nothing in it, and an instance that restarted from zero', () => {
+    // api-2 stopped answering 25 minutes ago with three refusals counted: they are not in the last quarter of an hour of the service.
+    expect(
+      firing([
+        decisions(0, {}, 'api-1'),
+        decisions(0, {}, 'api-2'),
+        decisions(5, { RIDER_DECISION: 3 }, 'api-2'),
+        decisions(10, {}, 'api-1'),
+        decisions(30, { STAFF_SUSPENSION: 2 }, 'api-1'),
+      ]),
+    ).toEqual([]);
+    // api-1 restarted (its counter fell to zero and rose to three) and api-2 counted two: five.
+    expect(
+      firing([
+        decisions(0, { RIDER_DECISION: 9 }, 'api-1'),
+        decisions(0, {}, 'api-2'),
+        decisions(5, { RIDER_DECISION: 3 }, 'api-1'),
+        decisions(5, { STAFF_SUSPENSION: 2 }, 'api-2'),
+      ]),
+    ).toEqual(['identity_decisions_conflicting']);
+  });
+
+  it('are the four rules of the Identity administration row, with the runbook of section 4.3f and their severities', () => {
+    const rules = ALERT_RULES.filter((rule) => rule.alert === 'Identity administration');
+    expect(rules.map((rule) => [rule.id, rule.severity, rule.runbook]).toSorted()).toEqual([
+      ['identity_access_removal_failed', 'SEV-2', '§4.3f'],
+      ['identity_access_removal_outcome_unknown', 'SEV-2', '§4.3f'],
+      ['identity_decisions_conflicting', 'SEV-3', '§4.3f'],
+      ['staff_offboarding_refused_for_successors', 'SEV-3', '§4.3f'],
+    ]);
+  });
+
+  // Break caught: a figure or a severity changed in the rules and not in the document that owns it, or the other way round; and a runbook the rules point to that the document does not have.
+  it('states in OBSERVABILITY_AND_RECOVERY.md the figures the rules judge, and has the runbook they point to', () => {
+    const document = readFileSync(
+      resolve(import.meta.dirname, '../../../../../architecture/OBSERVABILITY_AND_RECOVERY.md'),
+      'utf8',
+    ).replaceAll('\r', '');
+    const line = (start: string): string =>
+      document.split('\n').find((candidate) => candidate.startsWith(start)) ?? '';
+    const table = line('| **Identity administration** *(5 December 2026)*|');
+    const thresholds = line('| **Identity administration**|');
+    expect(table).toContain('**five or more** decisions refused in 15 minutes');
+    expect(table).toContain('**an offboarding of a bootstrap administrator refused**');
+    expect(table).toContain("**an act that ends a person's access and failed operationally**");
+    expect(table).toContain(
+      '**known to have rolled back: the person keeps the access it was to end**',
+    );
+    expect(table).toContain("**its commit's outcome not known: the act may have succeeded**");
+    expect(table).toContain("**the figure of five is the service's**");
+    expect(table).toContain(
+      '**An act that succeeded and left a session usable raises nothing here**',
+    );
+    expect(table).toContain(
+      "**A sign-in refused because the person's standing forbids it is counted and not paged**",
+    );
+    expect(table).toContain(
+      'Severity SEV-3 for the first two conditions, SEV-2 for the third and the fourth',
+    );
+    expect(thresholds).toContain(
+      '**five or more** decisions on riders, staff members or bundle changes refused as stale in 15 minutes',
+    );
+    expect(thresholds).toContain(
+      '**any** offboarding of a bootstrap administrator refused for want of two qualifying successors',
+    );
+    expect(thresholds).toContain(
+      "**any** act that ends a person's access and failed operationally in 15 minutes",
+    );
+    // The two SEV-3 conditions are in the SEV-3 column and the failed act in the SEV-2 column of the table of section 3.2.
+    const columns = thresholds.split('|').map((cell) => cell.trim());
+    expect(columns[2]).toContain('five or more');
+    expect(columns[2]).toContain('bootstrap administrator');
+    expect(columns[3]).toContain('failed operationally');
+    expect(document).toContain(
+      '### 4.3f An identity administration act was refused as stale or failed, or a retirement was refused for want of successors',
+    );
+    expect(document).toContain('`identity_sign_in_refused_for_standing_total{principal,standing}`');
+    for (const rule of ALERT_RULES.filter((each) => each.alert === 'Identity administration')) {
+      expect(document, rule.id).toContain(rule.runbook.replace('§', '### '));
+    }
   });
 });

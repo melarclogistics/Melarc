@@ -2,7 +2,7 @@ import { screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { installFakeApi, json, type FakeApi } from '../../test-support/fake-api';
-import { RIDER_ID, riderFixture } from '../../test-support/rider-fixture';
+import { RIDER_ID, riderDetailFixture, riderFixture } from '../../test-support/rider-fixture';
 import { renderWithProviders } from '../../test-support/render-providers';
 import { etag, sessionWith, staffApi } from '../../test-support/staff-api';
 import { useRiderName } from './use-rider-queries';
@@ -30,7 +30,7 @@ function roster() {
         state.reads += 1;
         return json(
           200,
-          { rider: riderFixture({ full_name: `Name ${String(state.reads)}` }), devices: [] },
+          riderDetailFixture(riderFixture({ full_name: `Name ${String(state.reads)}` }), []),
           etag('v1'),
         );
       },

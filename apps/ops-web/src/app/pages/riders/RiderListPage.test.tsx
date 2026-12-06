@@ -11,6 +11,7 @@ import { narrowRoom, restoreRoom } from '../../../test-support/narrow-room';
 import { pagerRegion } from '../../../test-support/queue-pager';
 import {
   OTHER_RIDER_ID,
+  pendingRider,
   RIDER_HUB_ID,
   RIDER_ID,
   riderFixture,
@@ -256,6 +257,23 @@ describe('the rider list: what it shows', () => {
   });
 });
 
+describe('the rider list: adding a rider', () => {
+  // Break caught (SLICE-009): the way to add a rider offered to a session that cannot add one, or kept from one that can.
+  it('offers New rider in the header to a holder of the key that adds one, and not to anyone else', async () => {
+    const maker = open(undefined, [...READER, 'staff.identity.create']);
+    await table();
+    const link = screen.getByRole('link', { name: 'New rider' });
+    expect(link).toHaveAttribute('href', '/admin/riders/new');
+    expect(link.closest('.ui-page-head')).not.toBeNull();
+    maker.unmount();
+    api.restore();
+
+    open();
+    await table();
+    expect(screen.queryByRole('link', { name: 'New rider' })).toBeNull();
+  });
+});
+
 describe('the rider list: the status', () => {
   it('asks for every status by default, and offers each status the contract has as a view', async () => {
     open();
@@ -267,8 +285,51 @@ describe('the rider list: the status', () => {
       within(views)
         .getAllByRole('tab')
         .map((tab) => tab.textContent),
-    ).toEqual(['All', 'Active', 'Inactive', 'Temporarily unavailable', 'Suspended', 'Offboarded']);
+    ).toEqual([
+      'All',
+      'Awaiting approval',
+      'Active',
+      'Inactive',
+      'Temporarily unavailable',
+      'Suspended',
+      'Offboarded',
+      'Rejected',
+    ]);
     expect(viewTab('All')).toHaveAttribute('aria-selected', 'true');
+  });
+
+  // Break caught (SLICE-009, S9.9): the awaiting-approval view sent as anything but the existing status filter, or kept anywhere but the address.
+  it('asks for the riders awaiting approval as the status filter, and keeps the view in the address', async () => {
+    const { user, router } = open();
+    await table();
+
+    await user.click(viewTab('Awaiting approval'));
+
+    await waitFor(() => {
+      expect(queryOf().get('status')).toBe('PENDING_APPROVAL');
+    });
+    expect(router.state.location.search).toBe('?status=PENDING_APPROVAL');
+    // No count is drawn on a view: the read states none.
+    expect(viewTab('Awaiting approval').textContent).toBe('Awaiting approval');
+  });
+
+  // Break caught (SLICE-009): a rider who waits, or was rejected, told by the raw value, or by one badge for the status and the readiness.
+  it('tells a rider awaiting approval and a rejected one by their status, with the readiness beside it as facts', async () => {
+    open(() =>
+      page([
+        pendingRider(),
+        pendingRider({ id: OTHER_RIDER_ID, full_name: 'Esi Owusu', status: 'REJECTED' }),
+      ]),
+    );
+
+    const waiting = await rowOf('Kwame Mensah');
+    expect(within(waiting).getByText('Awaiting approval')).toBeVisible();
+    expect(within(waiting).getByText('Not set yet')).toBeVisible();
+    expect(within(waiting).getByText('No active device')).toBeVisible();
+    const rejected = await rowOf('Esi Owusu');
+    expect(within(rejected).getByText('Rejected')).toBeVisible();
+    expect(screen.queryByText('PENDING_APPROVAL')).toBeNull();
+    expect(screen.queryByText('REJECTED')).toBeNull();
   });
 
   it('asks for the status that is chosen, and puts it in the address', async () => {
@@ -519,6 +580,31 @@ describe('the rider list: nothing to show', () => {
     });
     expect(viewTab('All')).toHaveAttribute('aria-selected', 'true');
     expect(screen.queryByRole('button', { name: /^Remove filter: / })).toBeNull();
+  });
+
+  // Break caught (SLICE-009): no rider waiting told as a roster that is empty, or as a filter that hides everything, when it is the goal of the view.
+  it('tells that no rider is waiting as the success it is, apart from a filter that hides everything', async () => {
+    const waiting = open(() => page([]), READER, '/admin/riders?status=PENDING_APPROVAL');
+    expect(
+      await screen.findByRole('heading', { name: 'No rider is waiting for approval' }),
+    ).toBeVisible();
+    expect(screen.queryByRole('heading', { name: 'No riders match' })).toBeNull();
+    waiting.unmount();
+    api.restore();
+
+    // The same view with a search is a filter that hides everything, and says so.
+    open(() => page([]), READER, '/admin/riders?status=PENDING_APPROVAL&q=esi');
+    expect(await screen.findByRole('heading', { name: 'No riders match' })).toBeVisible();
+    expect(screen.queryByRole('heading', { name: 'No rider is waiting for approval' })).toBeNull();
+  });
+
+  // Break caught: a failed read of the awaiting-approval view told as "no rider is waiting".
+  it('keeps a failed read of the awaiting-approval view as a failure, never as nothing waiting', async () => {
+    open(() => refusal(500, 'INTERNAL_ERROR'), READER, '/admin/riders?status=PENDING_APPROVAL');
+
+    await alertSaying('The riders could not be loaded.');
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeVisible();
+    expect(screen.queryByRole('heading', { name: 'No rider is waiting for approval' })).toBeNull();
   });
 
   // Break caught: a blank search in the address taken for a search, so that an empty roster reads "no riders match".

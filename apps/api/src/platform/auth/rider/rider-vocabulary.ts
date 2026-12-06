@@ -5,13 +5,19 @@
  * tables themselves are the staff domain's (`src/staff/`, the rider identity and its devices), which imports these and never the reverse.
  */
 
-/** `RiderIdentity.status` (domain-model.md section 6.8; section 30.6): set by hand, and by SLICE-009's administration, never here. */
+/**
+ * `RiderIdentity.status` (domain-model.md section 6.8; section 30.6; state-machines.md section 27). `PENDING_APPROVAL` and `REJECTED` were added on 4 December 2026 by
+ * SLICE-009 (D-09-02, option (a)): a rider is made pending by `createRiderIdentity` and decided once by `approveRiderIdentity`, as a staff profile is. The order is the contract's.
+ * **A pending or a rejected rider grants nothing**: every rule that lets a rider act (a device bound, a sign-in, a run assigned) names the statuses it admits, never the ones it refuses.
+ */
 export const RIDER_STATUSES = [
+  'PENDING_APPROVAL',
   'ACTIVE',
   'INACTIVE',
   'TEMPORARILY_UNAVAILABLE',
   'SUSPENDED',
   'OFFBOARDED',
+  'REJECTED',
 ] as const;
 export type RiderStatus = (typeof RIDER_STATUSES)[number];
 

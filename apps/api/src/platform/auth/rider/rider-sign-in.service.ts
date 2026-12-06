@@ -11,6 +11,7 @@ import {
   parseDeviceSignature,
   verifyDeviceSignature,
 } from '../device-key/device-key-protocol.js';
+import { countSignInRefusedForStanding } from '../identity-administration/identity-administration-metrics.js';
 import type { AuditEventInput, AuditWriter } from '../ports/audit-writer.port.js';
 import type { HashAdmission } from '../ports/hash-admission.port.js';
 import type { Hasher } from '../ports/hasher.port.js';
@@ -20,6 +21,7 @@ import type {
   PrincipalRef,
   PrincipalSummary,
 } from '../ports/identity-directory.port.js';
+import type { Metrics } from '../ports/metrics.port.js';
 import { CLIENT_ROOT_SIGNALS, type ClientRootSignal } from '../ports/session-store.port.js';
 import type { TokenService } from '../ports/token-service.port.js';
 import type { TransactionHandle, UnitOfWork } from '../ports/unit-of-work.port.js';
@@ -139,6 +141,11 @@ export interface RiderSignInOptions {
   readonly settings: Pick<SettingsReader, 'integer'>;
   /** The environment and service a challenge is issued for (`riderChallengeAudience`): a challenge carried to another one is unusable. */
   readonly audience: string;
+  /**
+   * Counts a sign-in refused because the rider's standing forbids it (`identity_sign_in_refused_for_standing_total`, SLICE-009, S9.33): counted where the standing is judged, **after a valid device signature**, and answering nothing
+   * differently. An application composed with no registry counts nothing.
+   */
+  readonly metrics?: Metrics;
 }
 
 /** What the handset sent, validated in form. The challenge and the signature are in their one canonical spelling. */
@@ -320,6 +327,9 @@ export class RiderSignInService {
 
     // (4) A valid signature and a status other than ACTIVE (or a rider who holds no PIN to lock or to prove): the factor is not reached.
     if (rider.status !== 'ACTIVE' || rider.credentialGeneration < 1 || hash === null) {
+      // The signature held, so the handset is the registered one: a rider whose standing forbids the sign-in (not `ACTIVE`) is counted by that standing and **answered exactly as before** (the same dummy derivation, no other
+      // statement, the one `INVALID_CREDENTIALS`). An `ACTIVE` rider with no PIN to prove is not a standing and counts nothing (S9.33).
+      countSignInRefusedForStanding(this.#options.metrics, 'RIDER', rider.status);
       await dummy();
       return none('INELIGIBLE');
     }

@@ -377,8 +377,8 @@ describe('issuing a grant', () => {
     // A rider who exists, as the rider guard (0040) requires of every writer of a rider's grant, with no device yet.
     const riderId = randomUUID();
     await admin.query(
-      `insert into rider_identity (id, phone, full_name, status, primary_hub_id)
-       values ($1, $2, 'Store test rider', 'ACTIVE', (select id from hub limit 1))`,
+      `insert into rider_identity (id, phone, full_name, status, primary_hub_id, created_by, approved_by, decided_at)
+       values ($1, $2, 'Store test rider', 'ACTIVE', (select id from hub limit 1), melarc.reserved_system_actor_id(), melarc.reserved_system_actor_id(), now())`,
       [riderId, `+999${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`],
     );
     const principal: PrincipalRef = { type: 'RIDER', id: riderId };
@@ -840,8 +840,8 @@ describe('the attestation challenge of a rider’s device grant', () => {
   async function rider(): Promise<PrincipalRef> {
     const id = randomUUID();
     await admin.query(
-      `insert into rider_identity (id, phone, full_name, status, primary_hub_id)
-       values ($1, $2, 'Challenge test rider', 'ACTIVE', (select id from hub limit 1))`,
+      `insert into rider_identity (id, phone, full_name, status, primary_hub_id, created_by, approved_by, decided_at)
+       values ($1, $2, 'Challenge test rider', 'ACTIVE', (select id from hub limit 1), melarc.reserved_system_actor_id(), melarc.reserved_system_actor_id(), now())`,
       [id, `+999${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`],
     );
     return { type: 'RIDER', id };

@@ -7,6 +7,10 @@ import type { components } from '@melarc/api-client';
 type RiderBody = components['schemas']['RiderSummary'];
 type RiderDeviceBody = components['schemas']['RegisteredDevice'];
 type EnrolmentGrantBody = components['schemas']['DeviceEnrolmentGrant'];
+type RiderApplicationBody = components['schemas']['RiderApplication'];
+type RiderStandingBody = components['schemas']['RiderStanding'];
+type RiderDetailBody = components['schemas']['RiderDetail'];
+type ReasonBody = components['schemas']['ReasonDefinition'];
 
 export const RIDER_ID = '4d5e6f7a-8b9c-4d0e-8f1a-2b3c4d5e6f7a';
 export const OTHER_RIDER_ID = '6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c';
@@ -59,12 +63,75 @@ export function riderDeviceFixture(overrides: Partial<RiderDeviceBody> = {}): Ri
 export const unboundRider = (overrides: Partial<RiderBody> = {}): RiderBody =>
   riderFixture({ pin_established: false, has_active_device: false, ...overrides });
 
-/** `getRider` answers: the rider and the devices the rider has held. */
+/** The officer who made a rider (SLICE-009), and another who decides it. */
+export const RIDER_MAKER_ID = '9d0e1f2a-3b4c-4d5e-8f6a-7b8c9d0e1f2a';
+export const RIDER_DECIDER_ID = 'a0b1c2d3-e4f5-4a6b-9c7d-8e9f0a1b2c3d';
+
+/**
+ * Who made a rider and who decided it (`RiderApplication`, SLICE-009 5.133.0): returned only to a reader whose grant of the approve key reaches the rider's hub. Pending by default:
+ * made, and not decided.
+ */
+export function riderApplicationFixture(
+  overrides: Partial<RiderApplicationBody> = {},
+): RiderApplicationBody {
+  return {
+    outcome: 'PENDING',
+    made_by: RIDER_MAKER_ID,
+    made_by_name: 'Ama Owusu',
+    made_at: '2026-12-01T09:00:00Z',
+    decided_by: null,
+    decided_by_name: null,
+    decided_at: null,
+    rejection_reason_code: null,
+    ...overrides,
+  };
+}
+
+/** A rider that waits for approval: made, with no PIN and no device, as `createRiderIdentity` answers. */
+export const pendingRider = (overrides: Partial<RiderBody> = {}): RiderBody =>
+  unboundRider({ status: 'PENDING_APPROVAL', ...overrides });
+
+/**
+ * What a rider's standing adds to its record (`RiderStanding`, SLICE-009 5.134.0), for every reader: no run in progress and no grounds, as an active rider has them. The grounds are set exactly
+ * while the rider is suspended, so a test of a suspended rider says which (`riderDetailFixture` gives a suspended rider one of the four when it is not told).
+ */
+export function riderStandingFixture(
+  overrides: Partial<RiderStandingBody> = {},
+): RiderStandingBody {
+  return { holds_run_in_progress: false, suspension_grounds: null, ...overrides };
+}
+
+/**
+ * `getRider` answers: the rider, the devices the rider has held, the standing (required of every answer) and, for a reader who may see it, the application. The standing is that of the rider's
+ * status unless it is given: grounds for a suspended rider, none for any other, and no run in progress.
+ */
 export function riderDetailFixture(
   rider: RiderBody = riderFixture(),
   devices: RiderDeviceBody[] = [riderDeviceFixture({ principal_id: rider.id })],
-): { rider: RiderBody; devices: RiderDeviceBody[] } {
-  return { rider, devices };
+  application?: RiderApplicationBody,
+  standing: RiderStandingBody = riderStandingFixture({
+    suspension_grounds: rider.status === 'SUSPENDED' ? 'POLICY_OR_CONDUCT_VIOLATION' : null,
+  }),
+): RiderDetailBody {
+  return { rider, devices, standing, ...(application === undefined ? {} : { application }) };
+}
+
+/** The reasons of the rider-profile-rejection domain, as `listReasonDefinitions` answers them for `approveRiderIdentity` on its rejecting branch (SLICE-009). */
+export function riderRejectionReasons(): ReasonBody[] {
+  const reason = (code: string, label: string): ReasonBody => ({
+    code,
+    domain: 'RIDER_PROFILE_REJECTION',
+    label,
+    attribution: 'MELARC',
+    active: true,
+    consumesDeliveryAttempt: false,
+    requiresNote: false,
+    permittedOperations: [{ operationId: 'approveRiderIdentity', branch: 'APPROVAL_REJECTED' }],
+  });
+  return [
+    reason('RIDER_DETAILS_INCORRECT', 'Rider details require correction'),
+    reason('RIDER_CREATION_NOT_AUTHORISED', 'Rider creation not authorised'),
+  ];
 }
 
 /** The answer to a registration. It lapses `lifetimeMs` after it is made, as the server's does. */

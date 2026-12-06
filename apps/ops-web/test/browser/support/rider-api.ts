@@ -9,6 +9,17 @@ import { answerQueueSummary } from './queue-summary';
  * (method, path, query, the headers that matter, the body), and any other request to `/api` is a failure of the test: it is answered with a
  * network error and listed in `unexpected`, which a test asserts is empty.
  *
+ * Rider onboarding (SLICE-009) adds the creation (a rider made waiting for approval, one per key, a phone already held refused at the phone) and the decision (on the version read,
+ * for a rider who waits; approval makes the rider active and issues nothing); the application is sent only to a session that holds the approve key, with an officer's address planted in
+ * it.
+ *
+ * Rider standing (SLICE-009, Milestone B) adds the four acts, answered as the API answers them: each takes the key of its own act (`PERMISSION_DENIED` otherwise), the version read
+ * (`If-Match`, exactly as read) and **no `Idempotency-Key`**, judges its body before the record's version and status (`VALIDATION_FAILED` for a status or grounds outside the lists, a free
+ * text of more than one line or with an address or a number in it; `REASON_REQUIRED` for a blank reason), and answers a stale version, or a status the act does not start from, with
+ * `STATE_CONFLICT` and nothing written. What it does to the rider is what the table does: a move out of `ACTIVE` ends the rider's session (`sessionLive`) and a move back restores none;
+ * a suspension keeps the device and carries its grounds; an offboarding revokes the `ACTIVE` device. **Every answer is the record as it now stands, with the standing** (the grounds in
+ * force, and whether the rider holds a run in progress, which a test sets and which is no part of the version) **and the new `ETag`**.
+ *
  * Everything in the answers is synthetic and says so. Where a test needs to prove that a credential cannot reach a screen, the stand-in plants
  * one in an answer that never carries it (a PIN hash, a key, an attestation), and the test looks for it. The enrolment codes are sentinels: each
  * is a well-formed version-1 code, so that the page draws it, and recognisable wherever it might turn up.
@@ -26,7 +37,13 @@ export const IDS = {
   farAway: 'b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e',
   device: '7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d',
   officer: '8b9c0d1e-2f3a-4b4c-9d5e-6f7a8b9c0d1e',
+  yaw: 'c3d4e5f6-a7b8-4c9d-8e0f-1a2b3c4d5e6f',
 } as const;
+
+/** The runs a standing names (SLICE-009, contract 5.136.0): the run whose goods a rider holds, a dispatched run that cannot start, and the day they are worked. */
+export const HELD_RUN = '11111111-2222-4333-8444-555555555555';
+export const DISPATCHED_RUN = '66666666-7777-4888-8999-aaaaaaaaaaaa';
+export const RUN_DAY = '2026-12-05';
 
 /** A credential-shaped value that no real answer carries on these screens: if it is ever seen, a screen displayed what it must not. */
 export const PLANTED = 'PLANTED-RIDER-CREDENTIAL-a8f3d2c1b7e94056';
@@ -59,8 +76,40 @@ export const EVERYTHING = [
   'settings.reason.read',
 ];
 
+/**
+ * The keys of a rider's standing (SLICE-009, Milestone B): of an Ops Staff, who sets availability and nothing else of it, and of a Senior Ops, who holds all four and may read the runs. Beside
+ * the read of the roster, as the officer of each holds it.
+ */
+export const OPS_STAFF = ['dispatch.read', 'staff.rider_availability.set'];
+export const SENIOR_OPS = [
+  'dispatch.read',
+  'staff.rider_availability.set',
+  'staff.suspension.create',
+  'staff.suspension.lift',
+  'staff.identity.offboard',
+  'pickup.read',
+];
+
 export type RiderStatus =
-  'ACTIVE' | 'INACTIVE' | 'TEMPORARILY_UNAVAILABLE' | 'SUSPENDED' | 'OFFBOARDED';
+  | 'PENDING_APPROVAL'
+  | 'ACTIVE'
+  | 'INACTIVE'
+  | 'TEMPORARILY_UNAVAILABLE'
+  | 'SUSPENDED'
+  | 'OFFBOARDED'
+  | 'REJECTED';
+
+/** Who made a rider and who decided it (SLICE-009): sent only to a session that holds the approve key, as the API sends it only where that grant reaches the rider's hub. */
+export interface Application {
+  outcome: 'PENDING' | 'APPROVED' | 'REJECTED';
+  made_by: string;
+  made_by_name: string | null;
+  made_at: string;
+  decided_by: string | null;
+  decided_by_name: string | null;
+  decided_at: string | null;
+  rejection_reason_code: string | null;
+}
 
 export interface Rider {
   id: string;
@@ -72,7 +121,55 @@ export interface Rider {
   has_active_device: boolean;
   /** Not part of the wire: the server's own count of changes, which the stand-in turns into the `ETag`. */
   version: number;
+  /** The application of a rider made through onboarding (SLICE-009). */
+  application?: Application;
+  /** The grounds of the suspension in force (SLICE-009, Milestone B): set exactly while the rider is `SUSPENDED`, as the table holds it. */
+  suspension_grounds?: string | null;
+  /**
+   * Whether the rider holds the custody of a pickup run in progress (SLICE-009, Milestone B): a derived fact that a test sets, **no part of the version** (a run that starts changes no row of the
+   * rider), and one that refuses no act.
+   */
+  holdsRun?: boolean;
+  /** Whether a run was dispatched to the rider and has not started (SLICE-009, 5.136.0): named, to a reader of runs, only while the rider is not active. */
+  dispatchedRun?: boolean;
+  /**
+   * Not part of the wire: whether the rider has a live session, which a move out of `ACTIVE` ends in the same act and a move back does not restore. A test that wants to see a session end
+   * gives the rider one (`sessionLive: true`) and reads it after the act; the stand-in models no sign-in.
+   */
+  sessionLive?: boolean;
 }
+
+/** A rider who waits for approval, made by another officer (SLICE-009). */
+export function waiting(overrides: Partial<Rider> = {}): Rider {
+  return rider({
+    id: IDS.yaw,
+    full_name: 'Yaw Darko',
+    phone: '+233247778888',
+    status: 'PENDING_APPROVAL',
+    pin_established: false,
+    has_active_device: false,
+    application: {
+      outcome: 'PENDING',
+      made_by: IDS.officer,
+      made_by_name: 'Ama Owusu',
+      made_at: '2026-12-01T09:00:00.000Z',
+      decided_by: null,
+      decided_by_name: null,
+      decided_at: null,
+      rejection_reason_code: null,
+    },
+    ...overrides,
+  });
+}
+
+/** The keys of the officer who makes riders and of the one who decides them (SLICE-009), beside the reads of the roster. */
+export const MAKER = ['dispatch.read', 'staff.identity.create'];
+export const APPROVER = [
+  'dispatch.read',
+  'staff.identity.approve',
+  'settings.reason.read',
+  'staff.device.register',
+];
 
 export interface Device {
   id: string;
@@ -82,7 +179,7 @@ export interface Device {
 }
 
 export function rider(overrides: Partial<Rider> = {}): Rider {
-  return {
+  const row: Rider = {
     id: IDS.kwame,
     full_name: 'Kwame Mensah',
     phone: '+233201234567',
@@ -93,6 +190,10 @@ export function rider(overrides: Partial<Rider> = {}): Rider {
     version: 1,
     ...overrides,
   };
+  // The table holds the grounds exactly while the rider is suspended: a suspended rider the test made without them has one of the four.
+  return row.status === 'SUSPENDED' && row.suspension_grounds == null
+    ? { ...row, suspension_grounds: 'POLICY_OR_CONDUCT_VIOLATION' }
+    : row;
 }
 
 /** A rider who has never held a device: no PIN yet either, as a rider is before the first binding. */
@@ -213,7 +314,85 @@ function parsed(text: string | null): unknown {
 const REASONS: Record<string, { code: string; label: string }[]> = {
   revokeRiderDevice: [{ code: 'DEVICE_LOST', label: 'The device was lost or stolen' }],
   reregisterRiderDevice: [{ code: 'HANDSET_REPLACED', label: 'The handset was replaced' }],
+  // The rider-profile-rejection domain (SLICE-009), as the seed has it.
+  approveRiderIdentity: [
+    { code: 'RIDER_DETAILS_INCORRECT', label: 'Rider details require correction' },
+    { code: 'RIDER_CREATION_NOT_AUTHORISED', label: 'Rider creation not authorised' },
+  ],
 };
+
+/** The application on the wire, with an officer's address planted in it that a real answer never carries. */
+function applicationWire(application: Application): Record<string, unknown> {
+  return { ...application, made_by_email: PLANTED };
+}
+
+/**
+ * A record as `getRider`, `createRiderIdentity`, `approveRiderIdentity` and the four acts of the standing answer it: the application only for a session that holds the approve key, and **the standing
+ * for every reader** (the grounds of the suspension in force, null unless the rider is `SUSPENDED`, and whether the rider holds a run in progress).
+ */
+function recordWire(w: World, found: Rider, devices: Device[]): Record<string, unknown> {
+  const mayDecide = w.permissions.includes('staff.identity.approve');
+  // The runs are named only to a session that holds the read of runs (the server decides it, from the reader's own grant): the run the rider holds goods of, and a dispatched run that cannot start (a rider who is not active).
+  const mayReadRuns = w.permissions.includes('pickup.read');
+  const runs = [
+    ...(found.holdsRun === true
+      ? [{ id: HELD_RUN, state: 'IN_PROGRESS', service_date: RUN_DAY, assigned_to_rider: true }]
+      : []),
+    ...(found.dispatchedRun === true
+      ? [
+          {
+            id: DISPATCHED_RUN,
+            state: 'DISPATCHED',
+            service_date: RUN_DAY,
+            assigned_to_rider: true,
+          },
+        ]
+      : []),
+  ];
+  return {
+    rider: wire(found),
+    devices: devices.map((held) => deviceWire(held, found.id)),
+    standing: {
+      holds_run_in_progress: found.holdsRun === true,
+      suspension_grounds: found.status === 'SUSPENDED' ? (found.suspension_grounds ?? null) : null,
+      ...(mayReadRuns && runs.length > 0 ? { runs } : {}),
+    },
+    ...(mayDecide && found.application !== undefined
+      ? { application: applicationWire(found.application) }
+      : {}),
+  };
+}
+
+/** The four acts of a rider's standing: the key each takes, and the statuses each starts from (state-machines.md section 27). */
+const THREE = ['ACTIVE', 'INACTIVE', 'TEMPORARILY_UNAVAILABLE'] as const;
+const STANDING: Record<
+  string,
+  { readonly key: string; readonly starts: readonly RiderStatus[]; readonly fields: string[] }
+> = {
+  availability: { key: 'staff.rider_availability.set', starts: THREE, fields: ['status', 'note'] },
+  suspend: { key: 'staff.suspension.create', starts: THREE, fields: ['grounds', 'reason'] },
+  reactivate: { key: 'staff.suspension.lift', starts: ['SUSPENDED'], fields: ['reason'] },
+  offboard: { key: 'staff.identity.offboard', starts: [...THREE, 'SUSPENDED'], fields: ['reason'] },
+};
+
+const GROUNDS = [
+  'SAFETY_VIOLATION',
+  'POLICY_OR_CONDUCT_VIOLATION',
+  'REPEATED_PERFORMANCE_OR_ATTENDANCE_FAILURE',
+  'SECURITY_BREACH',
+];
+
+/**
+ * A free text as the API takes it: one line of at most 1000 characters, with no control character, no email address and no international telephone number (the audit screening of free text,
+ * applied before the act).
+ */
+function acceptedText(text: unknown): boolean {
+  if (typeof text !== 'string' || text.length > 1000) return false;
+  if (Array.from(text).some((character) => (character.codePointAt(0) ?? 0) < 0x20)) return false;
+  return !/\S+@\S+/.test(text) && !/\+\d[\d\s-]{6,}/.test(text);
+}
+
+const PHONE = /^\+[1-9]\d{7,14}$/;
 
 function error(status: number, errorCode: string, details?: unknown) {
   return {
@@ -236,6 +415,7 @@ async function answer(
   state: RiderApi,
   call: Call,
   issued: Issued,
+  made: Map<string, string>,
   now: () => Promise<number>,
 ): Promise<void> {
   const { world: w } = state;
@@ -253,7 +433,9 @@ async function answer(
   if (
     method === 'POST' &&
     w.dropNext === true &&
-    /\/device\/(register|reregister|revoke)$/.test(path)
+    /(\/device\/(register|reregister|revoke)|\/ops\/riders|\/approve|\/availability|\/suspend|\/reactivate|\/offboard)$/.test(
+      path,
+    )
   ) {
     w.dropNext = false;
     return route.abort('connectionreset');
@@ -328,10 +510,182 @@ async function answer(
     return route.fulfill({
       status: 200,
       headers: { ...JSON_HEADERS, etag: `"v${String(found.version)}"` },
-      json: {
-        rider: wire(found),
-        devices: heldBy(found.id).map((held) => deviceWire(held, found.id)),
+      json: recordWire(w, found, heldBy(found.id)),
+    });
+  }
+
+  // Rider onboarding (SLICE-009): a rider is made waiting for approval, under a key that makes one rider however many times it is sent; a phone a rider that is not
+  // rejected holds is refused at the phone, and never by whom.
+  if (method === 'POST' && path === '/api/v1/ops/riders') {
+    const refusal = refusedNow();
+    if (refusal !== undefined) return route.fulfill(refusal);
+    if (call.idempotencyKey === undefined) return route.fulfill(error(400, 'VALIDATION_FAILED'));
+    const body = call.body as Record<string, unknown> | undefined;
+    const fields = Object.keys(body ?? {}).toSorted();
+    const phone = typeof body?.phone === 'string' ? body.phone : '';
+    const name = typeof body?.full_name === 'string' ? body.full_name.trim() : '';
+    if (fields.join(',') !== 'full_name,phone,primary_hub_id') {
+      return route.fulfill(error(400, 'VALIDATION_FAILED', { violations: [] }));
+    }
+    if (body?.primary_hub_id !== IDS.hub) return route.fulfill(error(403, 'HUB_SCOPE_VIOLATION'));
+    const replay = made.get(call.idempotencyKey);
+    const again = replay === undefined ? undefined : find(replay);
+    if (again !== undefined) {
+      return route.fulfill({
+        status: 200,
+        headers: { ...JSON_HEADERS, etag: `"v${String(again.version)}"` },
+        json: recordWire(w, again, heldBy(again.id)),
+      });
+    }
+    const violation = (pointer: string, rule: string) =>
+      route.fulfill(
+        error(400, 'VALIDATION_FAILED', { violations: [{ in: 'body', pointer, rule }] }),
+      );
+    if (name === '') return violation('/full_name', 'format');
+    if (!PHONE.test(phone)) return violation('/phone', 'format');
+    if (w.riders.some((held) => held.phone === phone && held.status !== 'REJECTED')) {
+      return violation('/phone', 'duplicate');
+    }
+    const fresh: Rider = {
+      id: crypto.randomUUID(),
+      full_name: name,
+      phone,
+      status: 'PENDING_APPROVAL',
+      primary_hub_id: IDS.hub,
+      pin_established: false,
+      has_active_device: false,
+      version: 1,
+      application: {
+        outcome: 'PENDING',
+        made_by: IDS.me,
+        made_by_name: 'Synthetic Officer',
+        made_at: new Date(await now()).toISOString(),
+        decided_by: null,
+        decided_by_name: null,
+        decided_at: null,
+        rejection_reason_code: null,
       },
+    };
+    w.riders.push(fresh);
+    made.set(call.idempotencyKey, fresh.id);
+    return route.fulfill({
+      status: 200,
+      headers: { ...JSON_HEADERS, etag: '"v1"' },
+      json: recordWire(w, fresh, []),
+    });
+  }
+
+  // The decision (SLICE-009): on the version read, for a rider who waits; an approval makes the rider active and issues nothing, and a rejection takes a reason of its domain.
+  const decide = /^\/api\/v1\/ops\/riders\/([^/]+)\/approve$/.exec(path);
+  if (method === 'POST' && decide) {
+    const found = find(decide[1] ?? '');
+    if (found === undefined) return route.fulfill(error(404, 'NOT_FOUND'));
+    if (!w.permissions.includes('staff.identity.approve')) {
+      return route.fulfill(error(403, 'PERMISSION_DENIED'));
+    }
+    const refusal = refusedNow();
+    if (refusal !== undefined) return route.fulfill(refusal);
+    if (call.idempotencyKey !== undefined) return route.fulfill(error(400, 'VALIDATION_FAILED'));
+    const body = call.body as { approved?: boolean; reason_code?: string } | undefined;
+    if (body?.approved === false && (body.reason_code ?? '') === '') {
+      return route.fulfill(error(422, 'REASON_REQUIRED'));
+    }
+    if (
+      body?.approved === false &&
+      !(REASONS.approveRiderIdentity ?? []).some((reason) => reason.code === body.reason_code)
+    ) {
+      return route.fulfill(error(422, 'REASON_NOT_ACTIVE'));
+    }
+    if (call.ifMatch !== `"v${String(found.version)}"` || found.status !== 'PENDING_APPROVAL') {
+      return route.fulfill(error(409, 'STATE_CONFLICT'));
+    }
+    const approved = body?.approved === true;
+    found.status = approved ? 'ACTIVE' : 'REJECTED';
+    found.version += 1;
+    if (found.application !== undefined) {
+      found.application = {
+        ...found.application,
+        outcome: approved ? 'APPROVED' : 'REJECTED',
+        decided_by: IDS.me,
+        decided_by_name: 'Synthetic Officer',
+        decided_at: new Date(await now()).toISOString(),
+        rejection_reason_code: approved ? null : (body?.reason_code ?? null),
+      };
+    }
+    return route.fulfill({
+      status: 200,
+      headers: { ...JSON_HEADERS, etag: `"v${String(found.version)}"` },
+      json: recordWire(w, found, heldBy(found.id)),
+    });
+  }
+
+  // A rider's standing (SLICE-009, Milestone B): availability, suspension, reactivation and offboarding, on the version read and with no key. The key of the act and the hub of the rider are
+  // judged first, then the body (a status or grounds outside the lists, a free text the audit refuses: `VALIDATION_FAILED`; a blank reason: `REASON_REQUIRED`), then the version and the status the
+  // act starts from (`STATE_CONFLICT`, and nothing is written). Every answer is the record as it now stands, with its new `ETag`.
+  const standing =
+    /^\/api\/v1\/ops\/riders\/([^/]+)\/(availability|suspend|reactivate|offboard)$/.exec(path);
+  if (method === 'POST' && standing) {
+    const act = STANDING[standing[2] ?? ''];
+    const found = find(standing[1] ?? '');
+    if (act === undefined) return route.fulfill(error(404, 'NOT_FOUND'));
+    if (!w.permissions.includes(act.key)) return route.fulfill(error(403, 'PERMISSION_DENIED'));
+    if (found === undefined) return route.fulfill(error(404, 'NOT_FOUND'));
+    if (found.primary_hub_id !== IDS.hub) return route.fulfill(error(403, 'HUB_SCOPE_VIOLATION'));
+    const refusal = refusedNow();
+    if (refusal !== undefined) return route.fulfill(refusal);
+    // None of the four takes a key: a request that carries one is not the operation's.
+    if (call.idempotencyKey !== undefined) return route.fulfill(error(400, 'VALIDATION_FAILED'));
+    const body = (call.body ?? {}) as Record<string, unknown>;
+    const violation = (pointer: string, rule: string) =>
+      route.fulfill(
+        error(400, 'VALIDATION_FAILED', { violations: [{ in: 'body', pointer, rule }] }),
+      );
+    if (Object.keys(body).some((field) => !act.fields.includes(field))) {
+      return route.fulfill(error(400, 'VALIDATION_FAILED', { violations: [] }));
+    }
+    const kind = standing[2];
+    if (kind === 'availability') {
+      if (!THREE.some((status) => status === body.status)) return violation('/status', 'enum');
+      if (body.note !== undefined && !acceptedText(body.note))
+        return violation('/note', 'screening');
+    }
+    if (kind === 'suspend' && !GROUNDS.includes(String(body.grounds))) {
+      return violation('/grounds', 'enum');
+    }
+    if (kind !== 'availability') {
+      if (typeof body.reason !== 'string' || body.reason.trim() === '') {
+        return route.fulfill(error(422, 'REASON_REQUIRED'));
+      }
+      if (!acceptedText(body.reason)) return violation('/reason', 'screening');
+    }
+    if (
+      call.ifMatch !== `"v${String(found.version)}"` ||
+      !act.starts.includes(found.status) ||
+      (kind === 'availability' && found.status === body.status)
+    ) {
+      return route.fulfill(error(409, 'STATE_CONFLICT'));
+    }
+    const from = found.status;
+    if (kind === 'availability') found.status = body.status as RiderStatus;
+    if (kind === 'suspend') {
+      found.status = 'SUSPENDED';
+      found.suspension_grounds = String(body.grounds);
+    }
+    if (kind === 'reactivate') found.status = 'ACTIVE';
+    if (kind === 'offboard') found.status = 'OFFBOARDED';
+    if (found.status !== 'SUSPENDED') found.suspension_grounds = null;
+    // A move out of ACTIVE ends the rider's session in the same act, and a move back restores none; an offboarding also revokes the ACTIVE device and keeps the record and its history.
+    if (from === 'ACTIVE' && found.status !== 'ACTIVE') found.sessionLive = false;
+    if (found.status === 'OFFBOARDED') {
+      found.sessionLive = false;
+      for (const held of heldBy(found.id)) if (held.status === 'ACTIVE') held.status = 'REVOKED';
+      found.has_active_device = false;
+    }
+    found.version += 1;
+    return route.fulfill({
+      status: 200,
+      headers: { ...JSON_HEADERS, etag: `"v${String(found.version)}"` },
+      json: recordWire(w, found, heldBy(found.id)),
     });
   }
 
@@ -413,6 +767,8 @@ async function answer(
 /** Answers the rider operations from a small world and records every request to the API. */
 export async function stubRiderApi(page: Page, initial: World = world()): Promise<RiderApi> {
   const issued: Issued = new Map();
+  // The riders made so far by key (SLICE-009): a creation sent again under the same key is answered with the same rider.
+  const made = new Map<string, string>();
   // A real server's clock is near the browser's: a code lasts from the browser's now, so that a test which moves the browser's clock
   // (`page.clock`) gets a code that is good for as long as the server says, whatever the clock of this process is.
   const browserNow = async (): Promise<number> => {
@@ -451,7 +807,7 @@ export async function stubRiderApi(page: Page, initial: World = world()): Promis
       body: parsed(request.postData()),
     };
     state.calls.push(call);
-    await answer(route, state, call, issued, browserNow);
+    await answer(route, state, call, issued, made, browserNow);
   });
   return state;
 }

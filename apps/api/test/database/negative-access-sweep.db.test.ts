@@ -532,14 +532,24 @@ describe('a principal type the operation does not serve (API surface)', () => {
       ...selfOperations.filter((operation) => !(SELF_SERVES[operation.id] ?? []).includes(type)),
     ].map((operation) => [operation.id, operation] as const);
 
+  // A session is allowed 120 requests a minute and this describe asks one for each operation the surface does not serve: the Vendor's and the Rider's sessions are renewed every PER_SESSION asks, as the existence rule's are, so that the sweep does not depend on how many operations there are (SLICE-009, Milestone D took the Vendor's list past what one session may ask).
+  const PER_SESSION = 50;
+  const asked = { vendor: 0, rider: 0 };
+  const renewIfDue = async (who: 'vendor' | 'rider'): Promise<void> => {
+    if (asked[who] > 0 && asked[who] % PER_SESSION === 0) await refreshSessions();
+    asked[who] += 1;
+  };
+
   // Break caught: a Vendor reaching a staff operation, or a staff operation's own screen, through the surface gate.
   it.each(unservedTo('VENDOR'))('%s refuses a Vendor', async (_id, operation) => {
+    await renewIfDue('vendor');
     expect(outcome(await asVendor(operation, pathOf(operation)))).toEqual(
       refusalFor(operation, 'browserSession'),
     );
   });
 
   it.each(unservedTo('RIDER'))('%s refuses a Rider', async (_id, operation) => {
+    await renewIfDue('rider');
     expect(outcome(await asRider(operation, pathOf(operation)))).toEqual(
       refusalFor(operation, 'riderSession'),
     );
@@ -651,6 +661,21 @@ describe('the existence rule is asked about records that are real (the control o
       addExtraParcel: 'pickupIntake',
       adjudicateDiscrepancy: 'pickupIntake',
       approveStaffIdentity: 'staff',
+      // SLICE-009 Milestone C (S9.22, S9.23): the three acts of a staff member's standing are addressed by the staff identity, as its approval is.
+      suspendStaffIdentity: 'staff',
+      reactivateStaffIdentity: 'staff',
+      offboardStaffIdentity: 'staff',
+      // SLICE-009 Milestone D (S9.28): a staff member's bundle change and its history are addressed by the staff identity too.
+      proposeBundleChange: 'staff',
+      approveBundleChange: 'staff',
+      listStaffBundleChanges: 'staff',
+      // SLICE-009 (S9.11): the decision on a rider is addressed by the rider, as the three device acts are.
+      approveRiderIdentity: 'rider',
+      // SLICE-009 Milestone B (S9.14 to S9.17): the four acts of a rider's standing are addressed by the rider too.
+      setRiderAvailability: 'rider',
+      suspendRider: 'rider',
+      reactivateRider: 'rider',
+      offboardRider: 'rider',
       arriveAtPickupStop: 'pickupStop',
       assignRider: 'pickupManifest',
       authoriseHandshakeOverride: 'pickupStop',

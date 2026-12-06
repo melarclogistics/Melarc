@@ -86,7 +86,15 @@ export const ENHANCED_CODES = [
   'staff.identity.rejected',
   'staff.identity.suspended',
   'staff.identity.offboarded',
+  'staff.identity.reactivated',
+  'staff.rider.approved',
+  'staff.rider.rejected',
+  'staff.rider.availability_set',
+  'staff.rider.suspended',
+  'staff.rider.reactivated',
+  'staff.rider.offboarded',
   'permission.bundle.assigned',
+  'permission.bundle.change_refused',
   'permission.bundle.widened',
   'permission.fixed_policy.widened',
   'vendor.organization.approved',
@@ -326,6 +334,9 @@ export const EVENT_REQUIREMENTS: Readonly<Partial<Record<AuditEventCode, EventRe
   'staff.identity.approved': { relatedIdsAnyOf: [['created_by', 'approved_by']] },
   // 5.6: "A pending profile was refused, with reason".
   'staff.identity.rejected': { reason: true },
+  // SLICE-009: the same two rules for a rider's decision (audit.md 5.6): both actors on an approval, the reason on a rejection.
+  'staff.rider.approved': { relatedIdsAnyOf: [['created_by', 'approved_by']] },
+  'staff.rider.rejected': { reason: true },
   // 5.6: "written by the primitive ... by SYSTEM with no actor"; the facts it names, under the table: the bundle and the revision it was raised
   // to in `related_ids` (with the floor), and the grants that changed as the `before_after` (required of an enhanced change of state by
   // `diffRuleFor`). The bundle belongs to no hub, so no hub context is required.

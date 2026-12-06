@@ -99,7 +99,8 @@ const MAX_ENTERED_EMAIL = 320;
  * them), the line and paragraph separators, and the bidirectional embeddings, overrides and isolates, which make a screen or a log show
  * a name other than the one stored. and the zero-width space, word joiner and byte order mark, which make two names that look alike differ. (The zero-width joiner and non-joiner that some scripts need are not among them.)
  */
-const CONTROL_CHARACTER = /[\p{Cc}\u2028\u2029\u202A-\u202E\u2066-\u2069\u200B\u2060\uFEFF]/u;
+export const CONTROL_CHARACTER =
+  /[\p{Cc}\u2028\u2029\u202A-\u202E\u2066-\u2069\u200B\u2060\uFEFF]/u;
 
 const violation = (
   pointer: string,

@@ -792,7 +792,19 @@ describe('the functions, as the catalogue and the posture check see them', () =>
       // SLICE-008, Milestone A (migrations 0137, 0140, 0142): the choice of a credential's delivery channel at an approval, the names on the applications of the caller's hubs, and the cleanup a rejection owes.
       'melarc.choose_vendor_delivery_channel',
       'melarc.vendor_organization_names',
+      // SLICE-009 (migration 0158): the names of the maker and the decider of the rider applications the caller may see, read-only.
+      'melarc.rider_application_names',
+      // SLICE-009, Milestone B (migration 0162): whether a rider holds a pickup run in progress, one boolean, for the officers who read riders and stand them.
+      'melarc.rider_holds_run',
+      'melarc.rider_standing_runs',
       'melarc.end_vendor_outstanding_credentials',
+      // SLICE-009, Milestone C (migration 0164): what a suspension and an offboarding of a staff member judge, and the cleanup an offboarding owes.
+      'melarc.staff_standing_facts',
+      'melarc.end_staff_outstanding_credentials',
+      // SLICE-009, Milestone D (migration 0168): the history of a person's bundle changes, by name, as the caller reads it.
+      'melarc.staff_bundle_changes',
+      // The review of 6 December 2026, finding 1 (migration 0170): whether the person holds a proven authenticator, asked by the guard of the bundle change for the identity the approval has locked.
+      'melarc.staff_has_active_factor',
     ]);
     // And the notification lane's, through its grant set and through the worker login that inherits it (the check asks both): the one operation that tells a
     // handshake its code was accepted by the provider (0070), and the one that gives the lane the number a fallback code is texted to (0073, F-23).

@@ -803,3 +803,5 @@ The figures of the last run are in [the slice's capacity report](delivery/planni
   tables of [the acceptance record](delivery/planning/SLICE-001-ACCEPTANCE.md), which a test holds to the repository.
 - `node scripts/slice-008-citations.ts` and `node scripts/slice-008-acceptance.ts --write` do the same for the vendor administration slice: the tables of [its acceptance record](delivery/planning/SLICE-008-ACCEPTANCE.md)
   are made from the repository and held to it by a test, and the walk of its four scripts and the signature are the owner’s.
+- `node scripts/slice-009-citations.ts` and `node scripts/slice-009-acceptance.ts --write` do the same for the rider and staff administration slice: the tables of [its acceptance record](delivery/planning/SLICE-009-ACCEPTANCE.md)
+  are made from the repository and held to it by a test, and the walk of its four scripts and the signature are the owner’s.

@@ -6,6 +6,7 @@ import type { TestClient, TestResponse } from '../../src/test-support/test-clien
 import { BUNDLE_IDS } from '../../src/tools/seed/bundles.js';
 import { arrangedFixedSession } from './support/http-sessions.js';
 import { insertAdHocSender, insertVendorLocation } from './support/pickups.js';
+import { insertRider, riderRow } from './support/riders.js';
 import { seedHubConfiguration } from './support/seeded.js';
 import { API, HUB_A, HUB_B, OPS, codeOf, type Actor } from './support/staff-routes.js';
 import {
@@ -608,6 +609,52 @@ describe('a walk-in sender (AC-SLICE-001-71, -72)', () => {
     );
     expect(clash.status).toBe(422);
     expect(codeOf(clash)).toBe('SENDER_IDENTITY_AMBIGUOUS');
+  });
+
+  // Break caught (SLICE-009, the Product Owner's review of 4 December 2026, finding 2): the rule between a rider and a walk-in sender held in one direction only, so that a booking mints a sender with a number a rider
+  // holds. A booking that names a new sender with a rider's number (a pending one included) is VALIDATION_FAILED on the sender's phone, writes no sender and books nothing; a number only a rejected rider held is accepted.
+  it('refuses a new walk-in whose number a rider holds, naming the phone and booking nothing, and accepts one only a rejected rider held', async () => {
+    await insertRider(routes.admin, riderRow({ phone: '+233208881515', status: 'ACTIVE' }));
+    await insertRider(
+      routes.admin,
+      riderRow({ phone: '+233208881717', status: 'PENDING_APPROVAL' }),
+    );
+    const before = await count();
+    for (const entered of ['020 888 1515', '+233 20 888 1717']) {
+      const refused = await book(
+        ops.client,
+        adhoc({
+          new_ad_hoc_sender: {
+            name: 'Rider Number',
+            phone: entered,
+            pickup_location: { address: 'x' },
+          },
+        }),
+      );
+      expect([refused.status, codeOf(refused)]).toEqual([400, 'VALIDATION_FAILED']);
+      expect(refused.text).toContain('/new_ad_hoc_sender/phone');
+    }
+    expect(await count()).toBe(before);
+    expect(
+      (
+        await routes.admin.query(
+          `select 1 from ad_hoc_sender where phone in ('+233208881515', '+233208881717')`,
+        )
+      ).rowCount,
+    ).toBe(0);
+
+    await insertRider(routes.admin, riderRow({ phone: '+233208881616', status: 'REJECTED' }));
+    const accepted = await book(
+      ops.client,
+      adhoc({
+        new_ad_hoc_sender: {
+          name: 'Released Number',
+          phone: '020 888 1616',
+          pickup_location: { address: 'x' },
+        },
+      }),
+    );
+    expect(accepted.status).toBe(201);
   });
 
   // Break caught: a walk-in who comes back before the first pickup completes being refused for good, or minted a second time.

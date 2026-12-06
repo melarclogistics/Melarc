@@ -20,6 +20,7 @@ import {
   riderDetailFixture,
   riderDeviceFixture,
   riderFixture,
+  riderStandingFixture,
   unboundRider,
 } from '../../../test-support/rider-fixture';
 import { renderApp } from '../../../test-support/render-app';
@@ -271,6 +272,7 @@ describe('the device page: what it shows', () => {
             devices: [
               { ...riderDeviceFixture(), public_key: 'MFkwKEY', attestation: 'ATTESTATION' },
             ],
+            standing: riderStandingFixture(),
           },
           etag('v1'),
         ),

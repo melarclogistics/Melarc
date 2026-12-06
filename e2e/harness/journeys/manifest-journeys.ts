@@ -48,7 +48,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const codeOf = (at: number): string => `ACC-PR-HX${'ABCDEFGH'.charAt(at)}${String(at + 2)}MN`;
 
 /** The service date field takes the day first: `DDMMYYYY` typed into the field has its slashes put in for it. */
-async function typeServiceDate(page: Page, day: string): Promise<void> {
+export async function typeServiceDate(page: Page, day: string): Promise<void> {
   const [year = '', month = '', date = ''] = day.split('-');
   const first = page.getByRole('group', { name: /Service date/ }).getByRole('textbox');
   await first.click();
@@ -56,7 +56,7 @@ async function typeServiceDate(page: Page, day: string): Promise<void> {
 }
 
 /** The rider's registration as the officer does it (row 8 of the rider journey): the QR the screen draws, read by the handset. */
-async function registerRider(
+export async function registerRider(
   page: Page,
   api: string,
   rider: Omit<RiderState, 'handset' | 'id'>,
@@ -79,7 +79,7 @@ async function registerRider(
 }
 
 /** Builds a manifest from the pool by the row selection, for the day, and lands on it. */
-async function build(
+export async function build(
   page: Page,
   codes: readonly string[],
   day: string,
@@ -114,7 +114,7 @@ async function build(
 }
 
 /** Gives the draft its rider through the picker, and dispatches it: two acts, each its own dialog. */
-async function assignAndDispatch(page: Page, riderName: string): Promise<void> {
+export async function assignAndDispatch(page: Page, riderName: string): Promise<void> {
   await page.getByRole('button', { name: 'Assign a rider' }).click();
   const assign = page.getByRole('alertdialog', { name: 'Assign this rider?' });
   await assign.getByRole('button', { name: `Choose: ${riderName}` }).click();

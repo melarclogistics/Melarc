@@ -5,6 +5,7 @@ import {
   OBSERVATIONS,
   arrange,
   fixturePickupCode,
+  ONBOARDING_PICKUP_PLACE,
   observe,
   type ArrangementClient,
 } from './arrangements.js';
@@ -233,6 +234,35 @@ describe('the pool and the rider lock of the manifest journey (S1.25)', () => {
       fixturePickupCode(1),
       fixturePickupCode(2),
     ]);
+  });
+
+  // Break caught (SLICE-009, S9.10): an onboarding request that shares a code with the manifest journey's pool, so that the two journeys meet on the table's refusal of a second call for one code; or one that takes its values in the text.
+  it('adds the one confirmed request of the onboarding journey in a place of its own, with every value as a parameter', async () => {
+    const { client, asked } = fakeClient([{ rowCount: 1 }]);
+
+    expect(await arrange(client, 'add-onboarding-pickup', ['ABCDEFGH', '2026-11-03'])).toBe(1);
+
+    expect(asked).toHaveLength(1);
+    const [statement] = asked;
+    expect(statement?.text).toContain("'CONFIRMED'");
+    expect(statement?.values[0]).toBe('ABCDEFGH');
+    expect(statement?.values[1]).toBe('2026-11-03');
+    expect(statement?.values[3]).toEqual([fixturePickupCode(ONBOARDING_PICKUP_PLACE)]);
+    // The four places of the manifest journey's pool (at most four are asked of it) are not this one.
+    expect([0, 1, 2, 3].map((at) => fixturePickupCode(at))).not.toContain(
+      fixturePickupCode(ONBOARDING_PICKUP_PLACE),
+    );
+  });
+
+  it.each([
+    ['a day that is not a date', ['ABCDEFGH', '03/11/2026']],
+    ['a vendor that is not an identifier', ['a@b.example', '2026-11-03']],
+  ])('refuses the onboarding request for %s, before a statement is sent', async (_why, args) => {
+    const { client, asked } = fakeClient([{ rowCount: 1 }]);
+
+    await expect(arrange(client, 'add-onboarding-pickup', args)).rejects.toThrow();
+
+    expect(asked).toEqual([]);
   });
 
   it.each([

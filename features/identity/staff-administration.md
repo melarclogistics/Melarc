@@ -68,6 +68,10 @@ The acting staff member holds the key **at the target's hub**. A standing act ne
 2. **An approval** (`approveBundleChange`, `approved: true`) is another officer's, **a Platform Admin's where either bundle is privileged**, and it carries no bundle field: an approver who could alter what they approve would not be a checker. It changes the person's bundle, **ends every live session of the person with `AUTHORITY_CHANGED` in the same transaction**, and the next sign-in carries the new bundle's snapshot. **The moment authority changes hands is audited as an enhanced event naming both bundles.** A refusal (`approved: false`) changes nothing and stays on the record.
 3. **The review history** is every proposal of a person, with both actors, both bundles by name, the reason and the moments, and it is the record §30.3 calls the *permission-review history*.
 
+*As built (Milestone D, 5 December 2026; contract 5.137.0, migrations `0167` to `0169`; [state-machines.md](../../contracts/state-machines.md) §28):* **a decision names the exact proposal and carries the version of the record the checker read** (`bundle_change_id` and `If-Match`; a proposal that has been decided or replaced, and a record that has moved, are `STATE_CONFLICT`, and the checker reads again and decides again on purpose); **the decision carries no bundle**, and the bundle that takes effect is the one the proposal recorded; **the proposer decides only where the deciding grant is at tier P**, and a privileged bundle on either side needs a Platform Admin for an approval and for a refusal alike (the operation's tier, asked before the body is read); **an approval is one transaction** (the decision, the person's bundle, the end of every live session of theirs with `AUTHORITY_CHANGED` and the audit events) **and cannot be applied twice**; **a change that takes administrator authority from the last active administrator is refused as an offboarding of one is** (the lock on the set of administrators, then the person's: `last_platform_admin`); and **nobody proposes or decides a change on their own account: not enabled, because no source says it may be (D-09-21, open)**. The notes of a proposal and a decision are on their audit events and nowhere else; the history carries a code and a label.
+
+*As corrected (the review of 6 December 2026, finding 1, contract 5.138.0, migration `0170`; **D-09-22 is open**):* **a role that needs an authenticator is given only to a person who already holds a proven one.** A proposal and an approval into a privileged bundle for a person with no `ACTIVE` factor are `STATE_CONFLICT` with the rule `authenticator_required`, before anything is written: no proposal is made, or the approval changes no bundle, ends no session and leaves the proposal open. Without it a person who had set a password in an ordinary role would be promoted, signed out, and left with a password that leads to a second step they can never take (initial setup needs a credential of generation zero, a reset needs a factor or an unfinished reset, a recovery leaves factors alone). **The Product Owner decides how an already-credentialed person would enrol (D-09-22); until then the promotion is refused**, and a person who held a privileged role and was moved down keeps their authenticator and can be moved back up. **The reason of a proposal is held by the table (finding 8):** of the proposal's domain, active and permitted for it when it is proposed (the application answers first); a reason retired afterwards changes neither a decision nor the words of the history.
+
 ### 5.3 Exception paths
 
 | Situation | Behaviour |
@@ -81,6 +85,9 @@ The acting staff member holds the key **at the target's hub**. A standing act ne
 | A bootstrap administrator offboarded against fewer than two proven successors | Refused — `STATE_CONFLICT`, the rule names the unmet condition; nothing is written |
 | A second proposal while one is open; a proposal for a person who is not `ACTIVE` | Refused — `STATE_CONFLICT` |
 | A proposal naming a bundle that is not assignable, does not exist or is the one in force | Refused — `VALIDATION_FAILED` |
+| A decision on a proposal that is no longer the person's open one, or on a stale version, or on a person who is no longer `ACTIVE` | Refused — `STATE_CONFLICT`; nothing is written |
+| A proposal or a decision on the officer's own account (any spelling of their identifier), a Platform Admin included | Refused — `STATE_CONFLICT`, the rule `act_on_oneself` (**not enabled until the Product Owner decides D-09-21**) |
+| A change from a bundle that makes an administrator to one that does not, when no other administrator is active | Refused — `STATE_CONFLICT`, the rule `last_platform_admin` (an approval only: a refusal changes no one's authority) |
 | The proposer approves, below tier P | Refused — `SELF_APPROVAL_FORBIDDEN` |
 | A privileged bundle on either side, approved by a Senior Ops | Refused — `INSUFFICIENT_AUTHORITY` |
 | A cancellation | **Does not apply**: a proposal is refused by `approved: false`, and an act of standing is reversed by reactivation |
@@ -97,7 +104,7 @@ The acting staff member holds the key **at the target's hub**. A standing act ne
 
 ## 6. Entities — *pointer*
 
-`StaffIdentity` is at [domain-model.md](../../contracts/domain-model.md) §6.8 and gains no field (its `permission_review_history` is the read of §5.2). **A bundle change has no entity or table today**: `BundleChange` is a contract schema only, and the plan's S9.26 adds the record. `RoleBundle` is at the model's §6.9 and is changed by no operation of this slice.
+`StaffIdentity` is at [domain-model.md](../../contracts/domain-model.md) §6.8 and gains no field (its `permission_review_history` is the read of §5.2). **A bundle change is the table `bundle_change`** (Milestone D, migration `0167`; [domain-model.md](../../contracts/domain-model.md) §6.8.2): one human decision on one person's bundle, at most one `PROPOSED` for a person, decided once and never edited. `RoleBundle` is at the model's §6.9 and is changed by no operation of this slice.
 
 ## 7. States — *pointer*
 
@@ -105,7 +112,7 @@ The acting staff member holds the key **at the target's hub**. A standing act ne
 
 ## 8. Permissions — *pointer*
 
-[permissions.md](../../contracts/permissions.md) §7 and §6. **`staff.suspension.create`, `staff.identity.offboard`, `permission.bundle.assign` and `permission.bundle.approve` exist in the catalogue and are held by no seeded bundle**: a migration grants them (the pattern of `SLICE-008`'s grants). **Proposed for approval (D-09-03, D-09-09):** a key for the lift, `staff.suspension.lift`, with the suspension's tiering; and `permission.bundle.assign` held by Senior Ops and Platform Admin only, so that every holder can read the version the proposal needs. The scope of `StaffIdentity` is [data-scope-registry.md](../../contracts/data-scope-registry.md).
+[permissions.md](../../contracts/permissions.md) §7 and §6. **`staff.suspension.create`, `staff.identity.offboard`, `permission.bundle.assign` and `permission.bundle.approve` existed in the catalogue and were held by no seeded bundle.** **Milestone C needs no new grant** (D-09-03, decided 4 December 2026): migration `0160` (Milestone B) granted `staff.suspension.create`, `staff.suspension.lift` (new) and `staff.identity.offboard` to Senior Ops at their hub and to the Platform Admin at every hub, and the same three keys serve the staff acts; the tier is read from the person's bundle. **Recorded by D-09-09 (c) and granted by migration `0169` (Milestone D):** `permission.bundle.assign` and `permission.bundle.approve` held by Senior Ops (at their hub) and Platform Admin (every hub) only, so that every holder can read the version the proposal needs; Ops Staff hold neither. The scope of `StaffIdentity` is [data-scope-registry.md](../../contracts/data-scope-registry.md).
 
 ## 9. Settings — *pointer*
 
@@ -113,15 +120,15 @@ The acting staff member holds the key **at the target's hub**. A standing act ne
 
 ## 10. Errors — *pointer*
 
-[errors-and-enums.md](../../contracts/errors-and-enums.md). **No code is proposed.** `VALIDATION_FAILED`, `REASON_REQUIRED`, `INSUFFICIENT_AUTHORITY`, `PERMISSION_DENIED`, `HUB_SCOPE_VIOLATION`, `SELF_APPROVAL_FORBIDDEN`, `STATE_CONFLICT`, `RECOVERY_TOKEN_INVALID` and `SESSION_INVALID` carry every refusal above; the refusal of an offboarding against missing successors is `STATE_CONFLICT` with a rule that names the condition. **Vocabularies proposed for approval (D-09-04):** the four suspension grounds as one enum shared with riders, a reason domain for a bundle change, and two causes for a trusted browser ended by a suspension and by an offboarding.
+[errors-and-enums.md](../../contracts/errors-and-enums.md). **No code is proposed.** `VALIDATION_FAILED`, `REASON_REQUIRED`, `INSUFFICIENT_AUTHORITY`, `PERMISSION_DENIED`, `HUB_SCOPE_VIOLATION`, `SELF_APPROVAL_FORBIDDEN`, `STATE_CONFLICT`, `RECOVERY_TOKEN_INVALID` and `SESSION_INVALID` carry every refusal above; the refusal of an offboarding against missing successors is `STATE_CONFLICT` with a rule that names the condition. **Rules (as built, [errors-and-enums.md](../../contracts/errors-and-enums.md) §5.3b):** `act_on_oneself`, `last_platform_admin` and the five `bootstrap_successor_*`, each a `details.rule` of a `STATE_CONFLICT`. **Vocabularies proposed for approval (D-09-04):** the four suspension grounds as one enum shared with riders, a reason domain for a bundle change, and (built, drafts) two causes for a trusted browser ended by a suspension and by an offboarding.
 
 ## 11. Audit and side effects — *pointer*
 
-[audit.md](../../contracts/audit.md) §5.6. **Exist:** `staff.identity.suspended` and `staff.identity.offboarded` (enhanced), `permission.bundle.assign_requested` (ordinary) and `permission.bundle.assigned` (enhanced, both bundles by name), `auth.session.terminated`, `auth.trusted_browser.revoked` and `auth.bootstrap.succeeded`. **Proposed (D-09-04):** `staff.identity.reactivated` (enhanced) and `permission.bundle.change_refused` for a refused proposal. **No message is sent to the person by any act here**, and no new asynchronous effect is introduced: the delivery jobs an offboarding cancels are the credential messages of [BACKGROUND_JOBS_AND_EVENTS.md](../../architecture/BACKGROUND_JOBS_AND_EVENTS.md).
+[audit.md](../../contracts/audit.md) §5.6. **Exist:** `staff.identity.suspended` and `staff.identity.offboarded` (enhanced), `permission.bundle.assign_requested` (ordinary) and `permission.bundle.assigned` (enhanced, both bundles by name), `auth.session.terminated`, `auth.trusted_browser.revoked` and `auth.bootstrap.succeeded`. **Added by Milestone C (5 December 2026, a draft until D-09-04 is answered):** `staff.identity.reactivated` (enhanced). **Added by Milestone D (5 December 2026, a draft of D-09-04):** `permission.bundle.change_refused` (**Enhanced**) for the checker's refusal of a proposal; and the approval writes one enhanced `auth.session.authority_revoked` for each session it ends, naming the bundle the session was issued from with its revision and reduction floor as they stand (the shape the writer holds that event to). **No message is sent to the person by any act here**, and no new asynchronous effect is introduced: the delivery jobs an offboarding cancels are the credential messages of [BACKGROUND_JOBS_AND_EVENTS.md](../../architecture/BACKGROUND_JOBS_AND_EVENTS.md).
 
 ## 12. API operations — *pointer*
 
-In [openapi.yaml](../../contracts/openapi.yaml) and **not built**: `proposeBundleChange`, `approveBundleChange`. **Not in the contract, and each a deliberate change the owner approves first** (the plan's S9.20 and S9.26): `suspendStaffIdentity`, `reactivateStaffIdentity`, `offboardStaffIdentity` and the read of a person's bundle changes. Reused: `listStaffIdentities`, `getStaffIdentity` (the `ETag` every act takes as `If-Match`), `listAssignableStaffRoleBundles`, `requestCredentialRecovery`, `completeCredentialRecovery`, `recoverStaffCredential`. **Every required identifier has a producer.**
+In [openapi.yaml](../../contracts/openapi.yaml) and **built (Milestone C, contract 5.135.0, 5 December 2026)**: `suspendStaffIdentity`, `reactivateStaffIdentity`, `offboardStaffIdentity` (`POST /staff-identities/{id}/suspend`, `/reactivate`, `/offboard`, each on the `If-Match` of `getStaffIdentity`, answering the record and its new ETag). **Built (Milestone D, contract 5.137.0, 5 December 2026):** `proposeBundleChange` (`POST /staff-identities/{id}/bundle`), `approveBundleChange` (`POST /staff-identities/{id}/bundle/approve`, which now takes `bundle_change_id` and the `If-Match`) and the read of a person's bundle changes, `listStaffBundleChanges` (`GET /staff-identities/{id}/bundle-changes`, `staff.read`). Reused: `listStaffIdentities`, `getStaffIdentity` (the `ETag` every act takes as `If-Match`), `listAssignableStaffRoleBundles`, `requestCredentialRecovery`, `completeCredentialRecovery`, `recoverStaffCredential`. **Every required identifier has a producer.**
 
 ---
 
@@ -234,6 +241,7 @@ Then with the completion first the credential changes, the sessions end with CRE
 And with the request first it is ISSUED and the offboarding then ends it and cancels its job; with the offboarding first the request is excluded and writes no event,
 And a lock timeout leaves nothing half applied.
 ```
+*As built (5 December 2026):* **a completion that commits first replaces the credential, and that moves the record's version**, so the offboarding, which the officer sent on the version they read before it, is `STATE_CONFLICT` and is sent again on the new version; it then ends what is left (`alone/staff-standing-concurrency.db.test.ts`). The other order is as written. **What the officer is told is the same story** (decided 5 December 2026): an offboarding that did not complete because the profile changed says *"Offboarding was not completed. Reload the profile and confirm again."*; the person is still `ACTIVE` until an offboarding succeeds; the page keeps every standing act unavailable until a read of that profile succeeds (a reload that is started or that fails lifts nothing), keeps the reason the officer typed, and sends nothing again until the officer confirms again on the version of the fresh read; and if the other officer completed the offboarding first, the fresh read shows the person offboarded and offers no act. If the offboarding commits first, the old recovery link is unusable (the other order, as written).
 **Governs:** credential-recovery §5.7 (the orders), SECURITY_DESIGN §13.10a, [security-test-matrix.md](../../standards/security-test-matrix.md) `GBT-B15` · **Surface:** database · **Test level:** integration (the alone project)
 
 ### `AC-STAFFADM-11` — a bootstrap administrator is offboarded only after two qualifying successors
@@ -257,6 +265,7 @@ And a pair that meets all five is accepted,
 And a bootstrap identity, a staff member who is not a Platform Admin, an unapproved or an offboarded profile never counts.
 ```
 **Governs:** MIGRATION_AND_SEEDING §3.4 · **Surface:** API, database · **Test level:** integration (a table of cases)
+*As built, corrected after the owner's review (5 December 2026; migration `0165`):* **a successor is a Platform Admin by both authorities of recovery** (`staff.mfa.reset` and `staff.credential.recover`, each at tier `P` and for all hubs; a person with one of them, or with either for their own hub alone, is no candidate); **"authentication-ready" also means not locked out at this moment** (the sign-in refuses a credential whose lock is in force; a lock that has run out is none); and **"a successful normal privileged MFA sign-in" is a consumed MFA challenge on the credential and the authenticator the person holds now** (a privileged session records neither, so a session from before a recovery or a reset is no proof). Cases: `staff-bootstrap-succession.db.test.ts` (a lock in force, a lock run out, a session only, a sign-in on a credential since replaced, a sign-in before the authenticator held now, a challenge never completed, five people who are nearly administrators) and the facts of `staff-standing-write-path.db.test.ts`. **The refusal still names the first condition that fewer than two meet, and the officer is told what that condition is, in words, never who the candidates are or anything of their credentials.**
 
 ### `AC-STAFFADM-13` — `auth.bootstrap.succeeded` is written once for each bootstrap identity retired, and neither is deleted
 
@@ -268,6 +277,7 @@ And both rows remain with status OFFBOARDED and their creation and approval even
 And the bootstrap resume mechanism refuses to operate for an offboarded identity.
 ```
 **Governs:** MIGRATION_AND_SEEDING §3.4, [audit.md](../../contracts/audit.md) · **Surface:** API, database · **Test level:** integration
+*As built (5 December 2026):* the retirement of both identities against the same two successors, the once-written event and the rows that stay are `staff-bootstrap-succession.db.test.ts`; **the resume's refusal of an offboarded identity is the existing function's** (`condition 2`, `reason=OFFBOARDED`, proved by `bootstrap-functions.db.test.ts`), which this milestone leaves as it is.
 
 ### `AC-STAFFADM-14` — the standing acts are served to the holders of their key, at their hubs only
 
@@ -289,6 +299,7 @@ Then exactly one is accepted and the other is refused with STATE_CONFLICT,
 And no deadlock occurs, and the person is in one resulting state with one set of ended sessions.
 ```
 **Governs:** SECURITY_DESIGN §13.10a, staff-authentication §5.6 · **Surface:** database · **Test level:** integration (the alone project)
+*As built, corrected after the owner's review (5 December 2026):* **an officer who is suspended or offboarded while a decision of theirs waits for the lock on the set of administrators or for the person's row is refused as the session it is (`SESSION_INVALID`) and the decision changes nothing, writes no event and reveals nothing of the person** (the acting session is judged again after the last lock; with three administrators, so that the last-administrator rule decides nothing), for the suspension, the offboarding and the reactivation, and for a rider's standing acts; the decision that is served first commits, and the suspension that follows changes nothing already done. **The rule about one's own account is about the account, not the text of the address**: the contract accepts an identifier in either case, and an officer is refused (`act_on_oneself`) whatever spelling of their own identifier the address carries. **What an act ends is counted on its event and recorded one by one in the events of the sessions, trusted browsers and setup grants themselves**, so that no person can be left with access by the number of sessions they accumulated (a staff member's sessions have no cap and end lazily; the audit writer lists at most 64 entries and 4096 bytes in a field). Proved by `alone/staff-standing-concurrency.db.test.ts`, `staff-suspension-routes.db.test.ts` and `staff-offboarding-routes.db.test.ts`.
 
 ### `AC-STAFFADM-16` — a proposal changes nothing
 
@@ -300,6 +311,7 @@ And the person's bundle is still B1, their session continues and nothing is ende
 And permission.bundle.assign_requested is written at ordinary level.
 ```
 **Governs:** [openapi.yaml](../../contracts/openapi.yaml) `proposeBundleChange`, §30.3 · **Surface:** API, Melarc Ops · **Test level:** integration
+*As built (Milestone D, 5 December 2026):* the proposal is recorded against the bundle read under the person's lock, answers the `BundleChange` with both bundles and both officers **by name**, changes neither the bundle nor the person's version nor a session, and writes `permission.bundle.assign_requested` (ordinary) with the optional note, which is kept nowhere else. Proved by `bundle-change-routes.db.test.ts` and, for the table's own rules, `bundle-change-write-path.db.test.ts`.
 
 ### `AC-STAFFADM-17` — a proposal takes its version from the record, and one is open at a time
 
@@ -310,6 +322,7 @@ Then each call is refused with STATE_CONFLICT and nothing is written,
 And the request schema has no origin bundle property.
 ```
 **Governs:** openapi `BundleChangeProposal`, staff-authentication §5.6 · **Surface:** API, contract · **Test level:** integration
+*As built:* a missing `If-Match` is `VALIDATION_FAILED` before the act begins (the contract declares the header, as for every act on a staff record) and a stale one is `STATE_CONFLICT`; the open proposal is held twice, by the person's lock and by a partial unique index; a body that names an origin or any field it must not is `VALIDATION_FAILED`. The race of two proposals at once is `alone/bundle-change-concurrency.db.test.ts`.
 
 ### `AC-STAFFADM-18` — the proposer cannot approve, a Platform Admin excepted
 
@@ -320,6 +333,7 @@ Then the first is refused with SELF_APPROVAL_FORBIDDEN, the second is accepted, 
 And a change proposed by a Platform Admin may be approved by the same Platform Admin, with both actors recorded as one identity.
 ```
 **Governs:** permissions §6, openapi `approveBundleChange` · **Surface:** API · **Test level:** integration
+*As built:* the refusal is `SELF_APPROVAL_FORBIDDEN` (`422`) for a refusal as for an approval, the exception is the tier of the acting grant and never a role's name, and **the table holds the same exclusion for every writer** (a trigger reads the decider's own grant). **That is the decision of one's own proposal; changing one's own account is a different rule and is not lifted by it** (D-09-21, open).
 
 ### `AC-STAFFADM-19` — approval changes the bundle and ends the person's sessions with `AUTHORITY_CHANGED`
 
@@ -332,6 +346,7 @@ And a fresh sign-in receives a snapshot carrying the new bundle,
 And permission.bundle.assigned is written as an enhanced event naming both bundles.
 ```
 **Governs:** [IMPLEMENTATION_PLAN.md §4c](../../delivery/IMPLEMENTATION_PLAN.md#4c-what-slice-000-retired-and-who-owes-it-now--msc-dec-433), [permission-enforcement.md](permission-enforcement.md) §5.5, state-machines §13 · **Surface:** API, database · **Test level:** integration
+*As built:* one transaction records the decision, moves `role_bundle_id` (admitted by this approval and by nothing else), ends every live session of the person with `AUTHORITY_CHANGED` and writes `permission.bundle.assigned` (enhanced, both bundles by name, both actors) and one enhanced `auth.session.authority_revoked` for each session; if any part fails the old assignment stays (proved with an audit event the database refuses, and with a person who holds 150 sessions). A retry is `STATE_CONFLICT` and writes and ends nothing more, and a session issued after the commit carries the new bundle's snapshot. A trusted browser, the credential and the factor are not touched.
 
 ### `AC-STAFFADM-20` — a privileged bundle on either side needs a Platform Admin approver
 
@@ -342,6 +357,7 @@ Then each is refused with INSUFFICIENT_AUTHORITY and nothing changes, and a Plat
 And the privileged flag is read from the bundle and never from its name.
 ```
 **Governs:** permissions §7 (`permission.bundle.approve`), openapi `approveBundleChange` · **Surface:** API · **Test level:** integration
+*As built:* the tier is the operation's (`bundle_change_either_side`), asked before the body is read and again under the lock, for an approval and a refusal alike; the flag is the bundle's `privileged` column, and a bundle called *Senior Ops* that is not privileged needs no Platform Admin while one called *Reports* that is does.
 
 ### `AC-STAFFADM-21` — a refused proposal changes nothing and stays on the record
 
@@ -352,6 +368,7 @@ Then the change is REJECTED, the bundle and the sessions are untouched, and the 
 And a later proposal for the same person may be made.
 ```
 **Governs:** openapi `BundleChangeApproval`, §30.3 · **Surface:** API · **Test level:** integration
+*As built:* the refusal leaves the bundle and every session as they were, keeps the record with both actors, writes `permission.bundle.change_refused` (enhanced) and frees the one open slot.
 
 ### `AC-STAFFADM-22` — a proposal names an assignable bundle, for an `ACTIVE` identity
 
@@ -362,6 +379,7 @@ Then each is refused with VALIDATION_FAILED and nothing is written,
 And a proposal for any person who is not ACTIVE is refused with STATE_CONFLICT.
 ```
 **Governs:** openapi `proposeBundleChange`, permissions §7 (`permission.assignable_bundle.read`) · **Surface:** API · **Test level:** integration
+*As built:* a bundle that does not exist, a fixed Rider or Vendor bundle and the bundle in force are `VALIDATION_FAILED`; the reason is a code of the `BUNDLE_CHANGE` domain (`REASON_REQUIRED`, `REASON_NOT_ACTIVE`); a person who is not `ACTIVE` is `STATE_CONFLICT` for a proposal and for a decision.
 
 ### `AC-STAFFADM-23` — the permission-review history lists every proposal
 
@@ -372,6 +390,7 @@ Then each is returned with its proposer, its decider (null while proposed), both
 And the read is scoped to the hubs of the caller's grant, is refused to Ops Staff, a Vendor and a Rider, and carries no credential.
 ```
 **Governs:** §30.3, openapi `BundleChange` · **Surface:** API, Melarc Ops · **Test level:** integration
+*As built:* `listStaffBundleChanges` reads every change of the person, newest first, in the caller's own context under `staff.read` (a person outside the caller's hubs is `HUB_SCOPE_VIOLATION`; Ops Staff, a Vendor and a Rider are refused), with both bundles, both officers and the reason by name, and **no free text and no credential** (one definer function; the officers' names are read under the capability of migration `0106`).
 
 ### `AC-STAFFADM-24` — every holder of the proposing key can read the version it needs
 
@@ -382,6 +401,7 @@ Then each receives the record and its ETag, so that no holder of the key is left
 And a caller who does not hold the key is refused with PERMISSION_DENIED when it proposes.
 ```
 **Governs:** [permissions.md](../../contracts/permissions.md) §7 (`permission.bundle.assign`: the recorded gap), openapi `proposeBundleChange` · **Surface:** API · **Test level:** integration
+*As built:* `permission.bundle.assign` is held by Senior Ops and Platform Admin alone, both of which hold `staff.read` (a test reads the grants and asks every holder of the key for the version); Ops Staff hold neither key and are `PERMISSION_DENIED`.
 
 ### `AC-STAFFADM-25` — OWED: removing a permission from a bundle takes effect with no code change
 
@@ -399,10 +419,11 @@ And no deployment or code change was required.
 
 | ID | What is missing | What it blocks |
 |---|---|---|
-| **D-09-03**, **D-09-04** | The keys (the lift) and the grants, and the vocabularies (the four grounds, the trusted-browser causes, the bundle-change reason domain, the audit codes) | Milestones C and D |
-| **D-09-07** | **Who may lift a suspension.** The machine says the same authority as the suspension; the vendor's lift is *symmetric or higher* | Milestone C |
-| **D-09-08** | **An act on oneself, and the last Platform Admin.** No source says whether a person may suspend or offboard themselves, or whether the last active Platform Admin may be offboarded; only the bootstrap identities are protected. The plan recommends refusing both with `STATE_CONFLICT` | Milestone C |
-| **D-09-09** | **What a bundle change is built as:** the identity's re-assignment alone (the contract's `BundleChange`); whether it ends sessions **always** or only on a reduction; whether the privileged rule looks at the **current** bundle too (the contract is silent); the discovery of a proposal by its approver; and the **reader gap** (Ops Staff hold `permission.bundle.assign` and not `staff.read`) | Milestone D |
+| **D-09-04** | The vocabularies: the four grounds (shared with riders), the two trusted-browser causes, the bundle-change reason domain, the audit codes (`staff.identity.reactivated`). **Drafts, built in Milestones B and C** until the owner approves them | the owner's approval; Milestone D (the bundle-change reason domain) |
+| ~~**D-09-03**, **D-09-07**, **D-09-08**~~ | **Decided on 4 December 2026 and built in Milestone C**: the keys (reused, granted by `0160`), the lift (the suspension's own authority, from the target's bundle) and the refusal of an act on oneself and of the last active Platform Admin (`STATE_CONFLICT`, a rule that names it) | — |
+| — | **Readings of Milestone C for the owner** (found by building it; each is in the contract and the code): a Platform Admin is told by its grants (**both** `staff.mfa.reset` and `staff.credential.recover`, each at tier `P` and for all hubs: corrected after the owner's review of 5 December 2026); a successor's sign-in is proved by a consumed MFA challenge on the credential and the authenticator held now (a privileged session cannot say which: corrected the same day); a suspended successor, or one whose credential is locked out now, does not count; the refusal names the first condition that fewer than two meet; the grounds and the reason are on the audit event and not on the staff record | the owner's review at Gate C |
+| **D-09-09** | **What a bundle change is built as, recorded 5 December 2026 and built in Milestone D (local, uncommitted):** one open proposal per staff member; Senior Ops or Platform Admin propose within their scope (`permission.bundle.assign` held by them alone, which closes the reader gap); a Platform Admin approves where either bundle is privileged; the approval is bound to the exact proposal and the version the checker reviewed; an approval ends the affected person's sessions; **and a demotion that removes administrator authority uses the same administrator protection as an offboarding** (the lock on the set, then the identity's lock; refused with `last_platform_admin` when no other active administrator would remain) | Milestone D |
+| **D-09-21** | **Whether an officer may propose or decide a change of their own role (a self-promotion), found by building Milestone D, 5 December 2026:** [permissions.md](../../contracts/permissions.md) §6 separates the exclusion of the proposer (which a Platform Admin is excepted from) from a rule that a person may not act on themselves (*not lifted*: nobody resets their own authenticator), D-09-08 refuses a suspension or an offboarding of oneself, and **no source says anything of a bundle change whose person is the acting officer**. **Not enabled:** both acts are refused with `STATE_CONFLICT` and the rule `act_on_oneself`, and the table refuses it for every writer (`bundle_change_not_on_oneself`). *Options:* **keep it refused** (a Platform Admin who wants to step down is demoted by another; a Senior Ops is promoted on another's proposal); **allow a proposal on oneself and refuse only the decision** (a request is still judged by two people); **allow both below tier P** (never a Platform Admin, whose exception already lifts the proposer's exclusion). A Platform Admin who may propose and decide a change of their own role has no second person at all | the owner's decision; nothing built waits on it |
 | **D-09-10** | **The door to editing a bundle's contents** (`AC-STAFFADM-25`): an `EXECUTE` grant to the API's login, or a path that stays with the release | held |
 | **D-09-11**, **D-09-12** | Temporary hub assignment; leave, archival and the correction of a profile | held |
 | — | The master specification and `audit.md` still call the authority to offboard *open*; the state machine and the catalogue decided it. `MSC-DEC-248` is `PROPOSED` in `state-machines.md` §13.3 and `audit.md` and `CONFIRMED` in the contract and the catalogue. **Corrected in the owning documents by task S9.1, for the owner's confirmation** | — |
@@ -420,7 +441,7 @@ And no deployment or code change was required.
 
 | Surface | Status | Gap |
 |---|---|---|
-| Backend and database | ⚪ not built | No operation performs a transition of §13.3 beyond the approval; the database refuses the API every other status change; the four keys are in no bundle; no table holds a bundle change; `proposeBundleChange` and `approveBundleChange` are contracted and unbuilt |
-| Melarc Ops | ⚪ not built | The staff list, the profile and its form exist; no page for a suspension, a reactivation, an offboarding or a bundle change (*the bundle-change screens are not here*) |
+| Backend and database | 🟡 Milestones C and D built locally, not committed (5 December 2026) | `suspendStaffIdentity`, `reactivateStaffIdentity` and `offboardStaffIdentity` (migrations `0163` and `0164`; the tests of `AC-STAFFADM-01` to `-15` are listed in [the plan](../../delivery/planning/SLICE-009-IMPLEMENTATION-PLAN.md#10-current-position)); **Milestone D: `proposeBundleChange`, `approveBundleChange` and `listStaffBundleChanges` (migrations `0167` to `0169`, contract 5.137.0; the tests of `AC-STAFFADM-16` to `-24` are listed in the plan)**; `AC-STAFFADM-25` stays owed (D-09-10, held) |
+| Melarc Ops | 🟡 the *Standing* and *Authority* panels of the staff record built locally (Milestones C and D), not yet walked by the owner (Gates C and D) | The staff list, the profile and its form exist; the three standing acts are the *Standing* panel's ([the surface](../../surfaces/ops-portal.md#staff-standing--slice-009-milestone-c)) and the proposal, the decision and the history of a change of role are the *Authority* panel's ([the surface](../../surfaces/ops-portal.md#staff-authority--slice-009-milestone-d)); the words are drafts (D-09-17). The close of the slice (the criteria's citation inventory, the races and negative access, the metrics and alerts) is in [the acceptance record](../../delivery/planning/SLICE-009-ACCEPTANCE.md) |
 | Melarc Staff (the person) | N/A | The person is refused at sign-in as a wrong password is |
 | Melarc Vendor, Melarc Rider | N/A | Parties to nothing here |

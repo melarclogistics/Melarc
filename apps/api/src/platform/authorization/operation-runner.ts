@@ -125,6 +125,20 @@ export class OperationRunner {
     await requireTargetTier(rule, authorized.grant?.tier ?? null, transaction, target.id);
   }
 
+  /**
+   * The acting session judged again, on the database's clock, in the transaction that now holds every lock the act waits for. `mutate` judges the session once, under the shared policy locks, and then hands the transaction to the use case; **a use case that goes on to wait for a lock of
+   * its own (the lock on the set of administrators, the lock of the identity it changes) can be made to wait by the very act that ends its caller**: another officer's suspension or offboarding of the person who sent the request, which commits while this one waits and ends their sessions in
+   * the same transaction. Nothing in the first judgement says so, and the decision would go on, on the authority of a session that had ended. A use case that takes such a lock asks this **after the last of its locks and before anything it reads of the target or writes**, so that the answer
+   * is the one for the moment the decision is made: `401` (`SESSION_INVALID`, the answer to every ended session) and nothing written. **The authority of a session is the session**: its bundle is held under the shared lock taken before the work (a reduction of it waits for this transaction or has
+   * already ended the session), and a person who leaves `ACTIVE` has every session ended in the same transaction (migration 0164), so no other fact of the officer is read here.
+   */
+  async requireLiveSession(
+    authorized: AuthorizedRequest,
+    transaction: TransactionHandle,
+  ): Promise<void> {
+    judged(authorized, await readStanding(transaction, authorized.session.id));
+  }
+
   async read<T>(
     authorized: AuthorizedRequest,
     correlationId: string,
@@ -206,26 +220,32 @@ export class OperationRunner {
       unchanged: () => true,
 
       work: async (_transaction, standing, handle) => {
-        if (standing === null) throw refusal(session, null);
-        const verdict = judgeSession(
-          {
-            state: standing.state,
-            terminationReason: standing.terminationReason,
-            expiresAt: standing.expiresAt,
-            lastActivityAt: standing.lastActivityAt,
-            principalType: session.principalType,
-          },
-          standing.now,
-          authorized.idleMinutes,
-        );
-        if (verdict.kind !== 'ACTIVE') {
-          throw refusal(session, verdict.kind === 'TERMINATED' ? verdict.reason : null);
-        }
+        judged(authorized, standing);
         // The locks are held and the session stands: what the target needs is judged again on the record as it is now.
         await this.requireTargetTier(authorized, handle);
         return work(handle, authorized);
       },
     });
+  }
+}
+
+/** The session as the database now shows it, judged as every request is: ended, past its end or idle is `401`, and the same `401` for every cause. */
+function judged(authorized: AuthorizedRequest, standing: Standing | null): void {
+  const { session } = authorized;
+  if (standing === null) throw refusal(session, null);
+  const verdict = judgeSession(
+    {
+      state: standing.state,
+      terminationReason: standing.terminationReason,
+      expiresAt: standing.expiresAt,
+      lastActivityAt: standing.lastActivityAt,
+      principalType: session.principalType,
+    },
+    standing.now,
+    authorized.idleMinutes,
+  );
+  if (verdict.kind !== 'ACTIVE') {
+    throw refusal(session, verdict.kind === 'TERMINATED' ? verdict.reason : null);
   }
 }
 

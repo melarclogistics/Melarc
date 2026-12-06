@@ -1,4 +1,4 @@
-import { act, screen, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { installFakeApi, json, type FakeApi, type Handler } from '../../../test-support/fake-api';
@@ -8,11 +8,17 @@ import {
 } from '../../../test-support/interface-states';
 import {
   OTHER_RIDER_ID,
+  pendingRider,
+  riderApplicationFixture,
+  RIDER_DECIDER_ID,
   RIDER_HUB_ID,
   RIDER_ID,
+  RIDER_MAKER_ID,
   riderDetailFixture,
   riderDeviceFixture,
   riderFixture,
+  riderRejectionReasons,
+  riderStandingFixture,
   unboundRider,
 } from '../../../test-support/rider-fixture';
 import { narrowRoom, restoreRoom } from '../../../test-support/narrow-room';
@@ -257,6 +263,7 @@ describe('the rider: what it shows', () => {
                 attestation: { chain: ['ATTESTATION'] },
               },
             ],
+            standing: riderStandingFixture(),
           },
           etag('v1'),
         ),
@@ -462,6 +469,506 @@ describe('the rider: a record that cannot be shown', () => {
   });
 });
 
+/* Rider onboarding (SLICE-009, S9.9): the application, for a reader who may see it, and the decision, for a holder of the approve key. The words are drafts (D-09-17). */
+
+const DECIDE = `POST /ops/riders/${RIDER_ID}/approve`;
+const REASONS = 'GET /reason-definitions';
+/** Who decides a rider (a Senior Ops, by its keys): reads riders, decides them and reads the reasons. */
+const APPROVER = [...READER, 'staff.identity.approve', 'settings.reason.read'];
+/** The principal of the session the tests sign in as (`sessionFixture`). */
+const ME = '8a1d2c3e-4f50-4a6b-8c7d-9e0f1a2b3c4d';
+
+const waitingRecord = (application = riderApplicationFixture()) =>
+  riderDetailFixture(pendingRider(), [], application);
+
+const decidedAs = (status: 'ACTIVE' | 'REJECTED') =>
+  riderDetailFixture(
+    unboundRider({ status }),
+    [],
+    riderApplicationFixture({
+      outcome: status === 'ACTIVE' ? 'APPROVED' : 'REJECTED',
+      decided_by: RIDER_DECIDER_ID,
+      decided_by_name: 'Yaw Boateng',
+      decided_at: '2026-12-02T10:30:00Z',
+      rejection_reason_code: status === 'REJECTED' ? 'RIDER_DETAILS_INCORRECT' : null,
+    }),
+  );
+
+/** A rider who waits, read by an approver, with the reasons of a rejection and the decision answered as `decide` says. */
+function openWaiting(
+  keys: readonly string[] = APPROVER,
+  decide: Handler = () => json(200, decidedAs('ACTIVE'), etag('v2')),
+  record: Handler = () => json(200, waitingRecord(), etag('v1')),
+) {
+  return open(keys, {
+    [RECORD]: record,
+    [REASONS]: () => json(200, riderRejectionReasons()),
+    [DECIDE]: decide,
+  });
+}
+
+const decisions = () => api.requests.filter((request) => request.url.endsWith('/approve'));
+const decisionPanel = () => screen.findByRole('region', { name: 'Decision' });
+const dialog = () => screen.findByRole('alertdialog');
+
+describe('the rider: the application', () => {
+  // Break caught (AC-RIDER-12): an officer named to a reader the API gave no application, or the application inferred from the status.
+  it('names no officer to a reader whose answer has no application, and shows the status', async () => {
+    open(READER, { [RECORD]: () => json(200, riderDetailFixture(pendingRider(), []), etag('v1')) });
+
+    const heading = await screen.findByRole('heading', { level: 1, name: 'Kwame Mensah' });
+    const header = heading.closest<HTMLElement>('.ui-record-header');
+    if (header === null) throw new Error('no record header');
+    expect(within(header).getByText('Awaiting approval')).toBeVisible();
+    expect(
+      within(header).getByText(
+        'This rider is waiting for approval and cannot sign in, be bound to a handset or be given a run.',
+      ),
+    ).toBeVisible();
+    expect(screen.queryByRole('heading', { name: 'Application' })).toBeNull();
+    expect(screen.queryByText('Made by')).toBeNull();
+    expect(screen.queryByText('Decided by')).toBeNull();
+    // An officer without the key reads the rider and is offered no act, and is told why in plain words.
+    expect(screen.queryByRole('button', { name: 'Approve rider' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Decision' })).toBeNull();
+    expect(
+      screen.getByText(
+        new RegExp(cannotText('staff.identity.approve', 'approve or reject a rider')),
+      ),
+    ).toBeVisible();
+    expect(factOf('Readiness')).toBe('Not ready: the rider is waiting for approval.');
+  });
+
+  it('shows who made a waiting rider and when, and that it is not decided yet, to a reader who may see it', async () => {
+    openWaiting();
+
+    const section = await screen.findByRole('region', { name: 'Application' });
+    expect(within(section).getByText('Made by')).toBeVisible();
+    expect(factOf('Made by')).toBe('Ama Owusu · 1 Dec, 09:00');
+    expect(factOf('Decided by')).toBe('Not decided yet');
+    expect(within(section).queryByText('Reason')).toBeNull();
+    expect(document.body.textContent).not.toContain(RIDER_MAKER_ID);
+  });
+
+  // Break caught (surfaces/ops-portal.md, the rider record): a rejection read as an approval ("Approved by"), or a reason shown as its code.
+  it('says Decided by for a rejection, with the reason in the catalogue’s words and never the code', async () => {
+    open(APPROVER, {
+      [RECORD]: () => json(200, decidedAs('REJECTED'), etag('v3')),
+      [REASONS]: () => json(200, riderRejectionReasons()),
+    });
+
+    await screen.findByRole('region', { name: 'Application' });
+    expect(factOf('Decided by')).toBe('Yaw Boateng · 2 Dec, 10:30');
+    expect(await screen.findByText('Rider details require correction')).toBeVisible();
+    expect(screen.queryByText(/Approved by|Rejected by/)).toBeNull();
+    expect(document.body.textContent).not.toContain('RIDER_DETAILS_INCORRECT');
+    // The status is the header's badge (the Standing panel says it in words too, since SLICE-009 Milestone B).
+    const header = screen
+      .getByRole('heading', { level: 1, name: 'Kwame Mensah' })
+      .closest<HTMLElement>('.ui-record-header');
+    if (header === null) throw new Error('no record header');
+    expect(within(header).getByText('Rejected')).toBeVisible();
+    // A decided rider offers no decision.
+    expect(screen.queryByRole('region', { name: 'Decision' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Approve rider' })).toBeNull();
+    expect(screen.getByText('A device cannot be registered for a rejected rider.')).toBeVisible();
+  });
+
+  it('says Decided by for an approval, and keeps the acts of an active rider as they were', async () => {
+    open([...APPROVER, 'staff.device.register'], {
+      [RECORD]: () => json(200, decidedAs('ACTIVE'), etag('v3')),
+    });
+
+    await screen.findByRole('region', { name: 'Application' });
+    expect(factOf('Decided by')).toBe('Yaw Boateng · 2 Dec, 10:30');
+    expect(screen.queryByText('Reason')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Register the first device' })).toBeVisible();
+    expect(screen.queryByRole('region', { name: 'Decision' })).toBeNull();
+  });
+
+  // Break caught: a code drawn where its words could not be read, or the reasons asked of the server by a session that cannot read them.
+  it('says the reason was recorded when its words cannot be read, and never draws the code', async () => {
+    open([...READER, 'staff.identity.approve'], {
+      [RECORD]: () => json(200, decidedAs('REJECTED'), etag('v3')),
+    });
+
+    await screen.findByRole('region', { name: 'Application' });
+    expect(factOf('Reason')).toBe('Recorded, but its words could not be read.');
+    expect(api.requests.some((request) => request.url.includes('/reason-definitions'))).toBe(false);
+    expect(document.body.textContent).not.toContain('RIDER_DETAILS_INCORRECT');
+  });
+
+  // Break caught: an application with an officer's address or a PIN, planted in the answer, drawn on the page.
+  it('draws nothing of the application the guard did not judge', async () => {
+    open(APPROVER, {
+      [RECORD]: () =>
+        json(
+          200,
+          {
+            ...waitingRecord(),
+            application: {
+              ...riderApplicationFixture(),
+              made_by_email: 'ama@example.test',
+              pin: '482913',
+            },
+          },
+          etag('v1'),
+        ),
+      [REASONS]: () => json(200, riderRejectionReasons()),
+    });
+
+    await screen.findByRole('region', { name: 'Application' });
+    expect(document.body.textContent).not.toMatch(/ama@example|482913/);
+  });
+});
+
+describe('the rider: the decision', () => {
+  // Break caught (AC-RIDER-06): an approval sent with a key, without the version read, or with anything but the decision.
+  it('approves from the header with the version read as If-Match, no key, and says what approval did and did not do', async () => {
+    let reads = 0;
+    const view = openWaiting(
+      [...APPROVER, 'staff.device.register'],
+      () => json(200, decidedAs('ACTIVE'), etag('v2')),
+      () => {
+        reads += 1;
+        return reads === 1
+          ? json(200, waitingRecord(), etag('v1'))
+          : json(200, decidedAs('ACTIVE'), etag('v2'));
+      },
+    );
+
+    await view.user.click(await screen.findByRole('button', { name: 'Approve rider' }));
+    const confirm = await dialog();
+    expect(within(confirm).getByText('Approve Kwame Mensah?')).toBeVisible();
+    expect(
+      within(confirm).getByText(/Nothing is issued: no PIN, no handset and no sign-in/),
+    ).toBeVisible();
+    await view.user.click(within(confirm).getByRole('button', { name: 'Approve' }));
+
+    expect(
+      await screen.findByText(
+        'Kwame Mensah is approved and active. They have no handset yet: register the first device to bind one.',
+      ),
+    ).toBeVisible();
+    const [request] = decisions();
+    expect(request?.headers.get('If-Match')).toBe('"v1"');
+    expect(request?.headers.has('Idempotency-Key')).toBe(false);
+    expect(await request?.json()).toEqual({ approved: true });
+    // The record is read again, and the act of an active rider with no device follows.
+    expect(await screen.findByRole('link', { name: 'Register the first device' })).toBeVisible();
+    expect(screen.queryByRole('region', { name: 'Decision' })).toBeNull();
+  });
+
+  // Break caught (AC-RIDER-07): a rejection sent without its reason or with a reason that is not the catalogue's.
+  it('rejects with a reason of the catalogue and the note typed, after saying the rejection is final', async () => {
+    const view = openWaiting(APPROVER, () => json(200, decidedAs('REJECTED'), etag('v2')));
+    const panel = await decisionPanel();
+
+    await view.user.click(within(panel).getByRole('radio', { name: /Reject/ }));
+    const reason = await within(panel).findByRole('combobox', { name: /Reason/ });
+    expect(
+      within(reason)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual([
+      'Choose a reason',
+      'Rider details require correction',
+      'Rider creation not authorised',
+    ]);
+    await view.user.selectOptions(reason, 'RIDER_DETAILS_INCORRECT');
+    await view.user.type(
+      within(panel).getByRole('textbox', { name: /Note/ }),
+      'Surname spelt wrong',
+    );
+    await view.user.click(within(panel).getByRole('button', { name: 'Review the decision' }));
+
+    const confirm = await dialog();
+    expect(within(confirm).getByText('Reject Kwame Mensah?')).toBeVisible();
+    expect(within(confirm).getByText(/The rejection is final/)).toBeVisible();
+    expect(within(confirm).getByText('Reason: Rider details require correction')).toBeVisible();
+    await view.user.click(within(confirm).getByRole('button', { name: 'Reject' }));
+
+    expect(await screen.findByText('Kwame Mensah is rejected.')).toBeVisible();
+    expect(await decisions()[0]?.json()).toEqual({
+      approved: false,
+      reason_code: 'RIDER_DETAILS_INCORRECT',
+      note: 'Surname spelt wrong',
+    });
+    expect(decisions()[0]?.headers.get('If-Match')).toBe('"v1"');
+  });
+
+  it('asks for a choice, and for a reason on a rejection, before anything is sent', async () => {
+    const view = openWaiting();
+    const panel = await decisionPanel();
+
+    await view.user.click(within(panel).getByRole('button', { name: 'Review the decision' }));
+    expect(
+      await within(panel).findByText('Choose whether to approve or reject this rider.'),
+    ).toBeVisible();
+
+    await view.user.click(within(panel).getByRole('radio', { name: /Reject/ }));
+    await within(panel).findByRole('combobox', { name: /Reason/ });
+    await view.user.click(within(panel).getByRole('button', { name: 'Review the decision' }));
+    expect(await within(panel).findByText('Say why this rider is rejected.')).toBeVisible();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(decisions()).toEqual([]);
+  });
+
+  // Break caught (surfaces/ops-portal.md): the maker told they cannot decide when they may (a Platform Admin), or not told that only one who may can.
+  it('offers the maker the acts, with the note that only a Platform Admin decides a rider they made', async () => {
+    openWaiting(APPROVER, undefined, () =>
+      json(200, waitingRecord(riderApplicationFixture({ made_by: ME })), etag('v1')),
+    );
+
+    const panel = await decisionPanel();
+    expect(
+      within(panel).getByText(
+        'You made this rider. Only a Platform Admin can approve or reject a rider they made; anyone else needs a different approver.',
+      ),
+    ).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Approve rider' })).toBeVisible();
+  });
+
+  it.each([
+    ['SELF_APPROVAL_FORBIDDEN', 422, 'You made this rider, so a different approver decides it.'],
+    [
+      'PERMISSION_DENIED',
+      403,
+      'An approver decides this. Your account can read this rider and cannot decide it.',
+    ],
+  ])(
+    'tells a decision refused as %s in plain words, naming no role or key',
+    async (code, status, words) => {
+      const view = openWaiting(APPROVER, () => refusal(status, code));
+
+      await view.user.click(await screen.findByRole('button', { name: 'Approve rider' }));
+      await view.user.click(within(await dialog()).getByRole('button', { name: 'Approve' }));
+
+      expect(await within(await dialog()).findByText(words)).toBeVisible();
+      expect(document.body.textContent).not.toMatch(
+        /staff\.identity\.approve|Senior Ops|Ops Staff/,
+      );
+      expect(document.body.textContent).not.toMatch(DIAGNOSTIC);
+    },
+  );
+
+  // Break caught (surfaces/ops-portal.md, `stale/conflict`): a decision kept after the record moved, so that it is sent again on what was not read again, or the words typed lost.
+  it('tells a rider that changed, clears the choice, keeps the note, and reads it again on Reload', async () => {
+    let reads = 0;
+    const view = openWaiting(
+      APPROVER,
+      () => refusal(409, 'STATE_CONFLICT'),
+      () => {
+        reads += 1;
+        return json(200, waitingRecord(), etag(`v${String(reads)}`));
+      },
+    );
+    const panel = await decisionPanel();
+    await view.user.click(within(panel).getByRole('radio', { name: /Reject/ }));
+    await view.user.selectOptions(
+      await within(panel).findByRole('combobox', { name: /Reason/ }),
+      'RIDER_DETAILS_INCORRECT',
+    );
+    await view.user.type(
+      within(panel).getByRole('textbox', { name: /Note/ }),
+      'Surname spelt wrong',
+    );
+    await view.user.click(within(panel).getByRole('button', { name: 'Review the decision' }));
+    await view.user.click(within(await dialog()).getByRole('button', { name: 'Reject' }));
+
+    const confirm = await dialog();
+    expect(await within(confirm).findByText(/This rider changed/)).toBeVisible();
+    await view.user.click(within(confirm).getByRole('button', { name: 'Cancel' }));
+
+    // The record says so too, with Reload; the choice is gone and the words typed stay.
+    const banner = await screen.findByText(
+      'This rider changed after you opened it, so nothing was decided. Read it again, then choose again.',
+    );
+    expect(banner).toBeVisible();
+    expect(within(panel).getByRole('radio', { name: /Reject/ })).not.toBeChecked();
+    expect(within(panel).getByRole('radio', { name: /Approve/ })).not.toBeChecked();
+    expect(within(panel).getByRole('textbox', { name: /Note/ })).toHaveValue('Surname spelt wrong');
+    // Nothing is decided on what was not read again: the header's approval waits for the read.
+    expect(screen.queryByRole('button', { name: 'Approve rider' })).toBeNull();
+
+    await view.user.click(screen.getByRole('button', { name: 'Reload' }));
+    await waitFor(() => {
+      expect(reads).toBe(2);
+    });
+    expect(screen.queryByText(/This rider changed/)).toBeNull();
+    expect(await screen.findByRole('button', { name: 'Approve rider' })).toBeVisible();
+  });
+
+  /** What the page says when a decision met a conflict, as the banner has it. */
+  const CHANGED_WORDS =
+    'This rider changed after you opened it, so nothing was decided. Read it again, then choose again.';
+
+  /** A decision refused because the rider moved, and the dialog left for the page's own Reload: the page is out of date, on the version it read first. */
+  async function conflictOf(view: ReturnType<typeof open>) {
+    await view.user.click(await screen.findByRole('button', { name: 'Approve rider' }));
+    await view.user.click(within(await dialog()).getByRole('button', { name: 'Approve' }));
+    expect(await within(await dialog()).findByText(/This rider changed/)).toBeVisible();
+    return await dialog();
+  }
+
+  // Break caught (the external review, finding 3): the warning that the rider changed cleared when the reload was merely started, so that after a read that fails the page offers the approval again on the record the server has refused.
+  it.each([
+    ['a server fault', () => refusal(500, 'INTERNAL_ERROR')],
+    ['no answer at all', () => Promise.reject(new TypeError('Failed to fetch'))],
+  ] as const)(
+    'keeps the warning, and the approval away, through a reload that fails with %s, and lifts both with the reload that mends',
+    async (_label, failure) => {
+      let reading = 0;
+      const view = openWaiting(
+        APPROVER,
+        () => refusal(409, 'STATE_CONFLICT'),
+        () => {
+          reading += 1;
+          if (reading === 1) return json(200, waitingRecord(), etag('v1'));
+          if (reading === 2) return failure();
+          // The rider as it is now: another phone number, which the page draws once it has this read.
+          return json(
+            200,
+            riderDetailFixture(
+              pendingRider({ phone: '+233200000042' }),
+              [],
+              riderApplicationFixture(),
+            ),
+            etag('v3'),
+          );
+        },
+      );
+      const confirm = await conflictOf(view);
+      await view.user.click(within(confirm).getByRole('button', { name: 'Reload the record' }));
+
+      // The reload failed: the page says so, it still says the rider changed, and the header offers no approval on the record the server refused.
+      await waitFor(() => {
+        expect(reading).toBe(2);
+      });
+      expect(await screen.findByRole('button', { name: 'Try again' })).toBeVisible();
+      expect(await screen.findByText(CHANGED_WORDS)).toBeVisible();
+      expect(screen.queryByRole('button', { name: 'Approve rider' })).toBeNull();
+      expect(factOf('Phone')).toBe('+233201234567');
+      expect(decisions()).toHaveLength(1);
+
+      // The way to read it again is still there, and the read that mends lifts the warning and shows the rider as it is now.
+      await view.user.click(screen.getByRole('button', { name: 'Reload' }));
+      await waitFor(() => {
+        expect(reading).toBe(3);
+      });
+      await waitFor(() => {
+        expect(screen.queryByText(CHANGED_WORDS)).toBeNull();
+      });
+      expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+      expect(await screen.findByRole('button', { name: 'Approve rider' })).toBeVisible();
+      expect(factOf('Phone')).toBe('+233200000042');
+      expect(decisions()).toHaveLength(1);
+    },
+  );
+
+  // Break caught: the warning that goes only with a read that brings another version, so that a decision refused for a rider that did not move (the version read is the one that was refused) leaves the page out of date for good, with no approval offered.
+  it('lifts the warning with a read that succeeded even when the version it brings is the one that was refused', async () => {
+    let reading = 0;
+    const view = openWaiting(
+      APPROVER,
+      () => refusal(409, 'STATE_CONFLICT'),
+      () => {
+        reading += 1;
+        return json(200, waitingRecord(), etag('v1'));
+      },
+    );
+    const confirm = await conflictOf(view);
+    await view.user.click(within(confirm).getByRole('button', { name: 'Reload the record' }));
+
+    await waitFor(() => {
+      expect(reading).toBe(2);
+    });
+    await waitFor(() => {
+      expect(screen.queryByText(CHANGED_WORDS)).toBeNull();
+    });
+    expect(await screen.findByRole('button', { name: 'Approve rider' })).toBeVisible();
+    expect(decisions()).toHaveLength(1);
+  });
+
+  // Break caught: a rider that is not there any more, told at a reload that follows a conflict, shown as the record the page held, with its acts.
+  it('shows a rider that is gone as that, with nothing offered, when the reload after a conflict says so', async () => {
+    let reading = 0;
+    const view = openWaiting(
+      APPROVER,
+      () => refusal(409, 'STATE_CONFLICT'),
+      () => {
+        reading += 1;
+        return reading === 1 ? json(200, waitingRecord(), etag('v1')) : refusal(404, 'NOT_FOUND');
+      },
+    );
+    const confirm = await conflictOf(view);
+    await view.user.click(within(confirm).getByRole('button', { name: 'Reload the record' }));
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Rider not found' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Approve rider' })).toBeNull();
+    expect(screen.queryByText(CHANGED_WORDS)).toBeNull();
+    expect(decisions()).toHaveLength(1);
+  });
+
+  // Kept as a lock (no one-line break of today's code turns it red: the rider that is opened in its place is read, and the page of the rider that was left is gone with its state): the warning of one rider is never carried to another.
+  it('starts the rider it is moved to without the warning of the one it left', async () => {
+    const view = openWaiting();
+    api.on(`GET /ops/riders/${OTHER_RIDER_ID}`, () =>
+      json(
+        200,
+        riderDetailFixture(pendingRider({ id: OTHER_RIDER_ID, full_name: 'Esi Owusu' }), []),
+        etag('v1'),
+      ),
+    );
+    api.on(DECIDE, () => refusal(409, 'STATE_CONFLICT'));
+    await conflictOf(view);
+    await view.user.click(within(await dialog()).getByRole('button', { name: 'Cancel' }));
+    expect(await screen.findByText(CHANGED_WORDS)).toBeVisible();
+
+    await act(async () => {
+      await view.router.navigate(`/admin/riders/${OTHER_RIDER_ID}`);
+    });
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Esi Owusu' })).toBeVisible();
+    expect(screen.queryByText(CHANGED_WORDS)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Approve rider' })).toBeVisible();
+  });
+
+  // Break caught: a note of more than one line sent from the header, which the server refuses with nothing marked on the page.
+  it('marks a note of more than one line before an approval from the header is confirmed', async () => {
+    const view = openWaiting();
+    const panel = await decisionPanel();
+    await view.user.type(within(panel).getByRole('textbox', { name: /Note/ }), 'one{Enter}two');
+
+    await view.user.click(screen.getByRole('button', { name: 'Approve rider' }));
+
+    expect(within(panel).getByRole('textbox', { name: /Note/ })).toHaveAttribute(
+      'aria-invalid',
+      'true',
+    );
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(decisions()).toEqual([]);
+  });
+
+  // Break caught (surfaces/ops-portal.md): an application kept in the browser, so that another visit decides on what was read before.
+  it('reads the rider from the server on every visit, and keeps nothing of the application', async () => {
+    const view = openWaiting();
+    await screen.findByRole('region', { name: 'Application' });
+    api.on('GET /ops/riders', () => json(200, { items: [], next_page_token: null }));
+
+    await act(async () => {
+      await view.router.navigate('/admin/riders');
+    });
+    await screen.findByRole('heading', { level: 1, name: 'Riders' });
+    await act(async () => {
+      await view.router.navigate(`/admin/riders/${RIDER_ID}`);
+    });
+
+    await screen.findByRole('region', { name: 'Application' });
+    expect(reads()).toHaveLength(2);
+  });
+});
+
 describeInterfaceStates('The rider', {
   loading: {
     test: async () => {
@@ -520,8 +1027,16 @@ describeInterfaceStates('The rider', {
   },
   offline: { inapplicable: OFFLINE_NOT_APPLICABLE },
   'stale / conflict': {
-    inapplicable:
-      'The page changes nothing: the acts are on the two device pages, whose own tests show a record that moved and the way to read it again.',
+    // The decision on a rider awaiting approval (SLICE-009) is the one act of this page; the device acts are on their own pages, whose tests show theirs.
+    test: async () => {
+      const view = openWaiting(APPROVER, () => refusal(409, 'STATE_CONFLICT'));
+      await view.user.click(await screen.findByRole('button', { name: 'Approve rider' }));
+      await view.user.click(within(await dialog()).getByRole('button', { name: 'Approve' }));
+      expect(await within(await dialog()).findByText(/This rider changed/)).toBeVisible();
+      expect(
+        within(await dialog()).getByRole('button', { name: 'Reload the record' }),
+      ).toBeVisible();
+    },
   },
   success: {
     test: async () => {

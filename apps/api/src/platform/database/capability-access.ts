@@ -464,6 +464,48 @@ export const CAPABILITY_ACCESS: Readonly<Record<TaskCapability, CapabilityAccess
     returns:
       'The state of the allowance, `ENABLED` or `DISABLED_PREPAYMENT_ONLY`, and never who decided it, when or why',
   },
+  identity_phone_check: {
+    identity: 'api',
+    opener:
+      'The two trigger functions `melarc.rider_identity_phone_guard` and `melarc.ad_hoc_sender_phone_guard` (migration `0159`), which no login may execute: each runs as the owner for the write of a number to its own table, takes a lock on the number, and only then asserts the capability for the one statement that asks the other table whether the number is held',
+    // No application context is opened under it: the database functions assert the capability for their own statement, and the policies that admit it name the owner, so a context the API opened under it
+    // would reach nothing.
+    openedUnder: ['platform/database/'],
+    tables: [
+      ...on(
+        ['RiderIdentity', 'AdHocSender'],
+        ['SELECT'],
+        'only inside those two trigger functions, and only as the owner: the policies that admit the capability name the owner too, so the API login asserting the label reaches no row; the statement is an existence test and selects no column of the row; no write',
+      ),
+    ],
+    lookups:
+      'By the phone number the write names: whether a rider that is not rejected (for a sender’s write) or an ad-hoc sender (for a rider’s write) holds it',
+    returns:
+      'Nothing: the trigger ends quietly or refuses the write as `VALIDATION_FAILED`; no row leaves the function',
+  },
+  rider_standing_check: {
+    identity: 'api',
+    opener:
+      'The one function `melarc.rider_holds_run` (migration `0162`), which the API login may execute: it judges the caller as staff under a key under which the record of a rider is read and answered (the roster’s, the maker’s, the checker’s and the four of its standing), for a rider the caller’s own read shows, and only then asserts the capability for the one statement that asks whether that rider holds the custody of a run that is in progress (the assigned rider, or the receiver of the latest completed handover)',
+    // No application context is opened under it: the database function asserts the capability for its own statement, and the policy that admits it names the owner too, so a context the API opened under it
+    // would reach nothing.
+    openedUnder: ['platform/database/'],
+    tables: [
+      ...on(
+        ['PickupManifest'],
+        ['SELECT'],
+        'only inside that function, and only as the owner: the policy that admits the capability names the owner too, so the API login asserting the label reaches no row, and it admits the runs in progress and no other; the statement is an existence test and selects no column of the run; no write',
+      ),
+      ...on(
+        ['RunCustodyHandover'],
+        ['SELECT'],
+        'only inside that function, and only as the owner: the policy that admits the capability names the owner too, so the API login asserting the label reaches no row, and it admits the completed handovers and no other (who holds a run is who received it last, `melarc.run_custody_holder`); the statement selects no column of a handover; no write',
+      ),
+    ],
+    lookups: 'By the identifier of the rider the caller has just been shown',
+    returns:
+      'One boolean: whether the rider holds the custody of a run in progress, and nothing of the run or of a handover (its code, its stops, its parcels, its day, who handed it over)',
+  },
   vendor_suspension: {
     identity: 'api',
     opener:

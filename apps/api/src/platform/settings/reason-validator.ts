@@ -24,6 +24,8 @@ export type ReasonBranch = (typeof REASON_BRANCHES)[number];
 export const IDENTITY_OPERATION_DOMAINS: Readonly<Record<string, string>> = Object.freeze({
   revokeSession: 'SESSION_REVOCATION',
   approveStaffIdentity: 'STAFF_PROFILE_REJECTION',
+  approveRiderIdentity: 'RIDER_PROFILE_REJECTION',
+  proposeBundleChange: 'BUNDLE_CHANGE',
   resetStaffMfa: 'STAFF_MFA_RESET',
   reissueStaffCredentialSetup: 'CREDENTIAL_ADMINISTRATION',
   reissueVendorCredentialSetup: 'CREDENTIAL_ADMINISTRATION',

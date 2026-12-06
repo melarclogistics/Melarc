@@ -27,6 +27,64 @@
   max-width: none;
 }
 
+/* The decision on a rider who waits (SLICE-009): the choice, the reason, the note and the way to review it, one under another. */
+.rider-decision {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.rider-decision__actions {
+  display: flex;
+  gap: var(--space-3);
+}
+
+/* A rider's standing (SLICE-009, Milestone B): what the status is and does, the notice of a run in progress and the acts, one under another. */
+.rider-standing {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.rider-standing__sentence {
+  margin: 0;
+  max-width: 40rem;
+}
+
+/* The notice of a run in progress: set apart by its border and its words and never by colour alone, and never drawn as an act. Its link sits below it, on the panel's own surface. */
+.rider-standing__run {
+  max-width: 40rem;
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-status-warning-border);
+  border-radius: var(--radius-md);
+  background: var(--color-status-warning-background);
+  color: var(--color-status-warning-foreground);
+}
+
+.rider-standing__run-link {
+  margin: 0;
+}
+
+/* The runs of a notice: one line each, whose goods they are and the link that opens the run. */
+.rider-standing__runs {
+  max-width: 40rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rider-standing__runs li + li {
+  margin-top: var(--space-2);
+}
+
+/* The acts of the standing: side by side where there is room, wrapping where there is not (nothing is clipped at 320 px or at enlarged text). */
+.rider-standing__acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
 /* The way back to the roster, above the heading of the rider's page: the same element in every state of the page. */
 .rider-back {
   margin: 0 0 var(--space-4);

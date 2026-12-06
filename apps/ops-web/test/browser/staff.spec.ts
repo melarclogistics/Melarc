@@ -8,11 +8,17 @@ import { withScrollbars } from './support/scrollbars';
 import { expectNoTableScrollsSideways } from './support/tables';
 import {
   ama,
+  AUTHORITY,
+  EVERYTHING,
   IDS,
   kofi,
+  me,
+  openChange,
   PLANTED,
+  STANDING,
   stubStaffApi,
   world,
+  type Identity,
   type StaffApi,
   type World,
 } from './support/staff-api';
@@ -65,6 +71,21 @@ const focusedIs = (page: Page, name: string) =>
 
 const acts = (api: StaffApi) => api.calls.filter((call) => call.method === 'POST');
 
+/** A person's standing (SLICE-009, Milestone C): the record of the person it is worked on, the signed-in person's own, and the panel where the acts are. */
+const KOFI = `/admin/staff/${IDS.kofi}`;
+const OWN = `/admin/staff/${IDS.me}`;
+/** The keys of an officer who works the standing of a person: the identity screens' own, and the three of the acts. */
+const SENIOR = [...EVERYTHING, ...STANDING];
+const standingPanel = (page: Page) => page.getByRole('region', { name: 'Standing' });
+/** What the officer is told when a profile changed under an act of the standing (a draft, D-09-17). */
+const CHANGED = 'This profile changed. Nothing was changed: reload it, then choose again.';
+/** An Ops Staff member whose profile is active: the person the acts of the standing are worked on. */
+const working = (overrides: Partial<Identity> = {}): Identity =>
+  kofi({ status: 'ACTIVE', approved_by: IDS.me, ...overrides });
+/** A person's authority (SLICE-009, Milestone D): the keys of an officer who proposes and decides a change of role, and the panel where the acts are. */
+const ROLE_OFFICER = [...EVERYTHING, ...AUTHORITY];
+const authorityPanel = (page: Page) => page.getByRole('region', { name: 'Authority' });
+
 test.describe('moving through the screens', () => {
   // Break caught: a navigation that leaves focus where the link was, so that a screen reader says nothing about the new page.
   test('the landing counts what waits, and each step lands on the new page’s heading', async ({
@@ -104,7 +125,8 @@ test.describe('moving through the screens', () => {
     await expect(menu.getByRole('link', { name: 'Staff 1 waiting for approval' })).toBeVisible();
 
     await page.getByRole('button', { name: 'New' }).click();
-    await expect(page.getByRole('menuitem')).toHaveText(['Add a staff profile']);
+    // The key that adds a staff profile adds a rider as well (SLICE-009, Milestone A: *New rider*), so the menu offers both to its holder.
+    await expect(page.getByRole('menuitem')).toHaveText(['Add a staff profile', 'New rider']);
     await page.getByRole('menuitem', { name: 'Add a staff profile' }).click();
     await expect(page).toHaveURL('/admin/staff/new');
     await focusedIs(page, 'Add a staff profile');
@@ -996,6 +1018,219 @@ const STATES: { name: string; reach: (page: Page) => Promise<void>; setup?: Part
       ).toBeVisible();
     },
   },
+  // A person's standing (SLICE-009, Milestone C): the *Standing* panel in each of its states, and each dialog, one scan for each at each width (one scan per test).
+  {
+    name: 'the Standing panel of an active person, with its acts',
+    reach: async (page) => {
+      await open(page, KOFI, { permissions: SENIOR, identities: [working()] });
+      await expect(
+        standingPanel(page).getByRole('button', { name: 'Suspend staff member' }),
+      ).toBeVisible();
+    },
+  },
+  {
+    name: 'the Standing panel of a suspended person, with its acts',
+    reach: async (page) => {
+      await open(page, KOFI, {
+        permissions: SENIOR,
+        identities: [working({ status: 'SUSPENDED' })],
+      });
+      await expect(
+        standingPanel(page).getByRole('button', { name: 'Reactivate staff member' }),
+      ).toBeVisible();
+    },
+  },
+  {
+    name: 'the Standing panel of a person who has left, with no act',
+    reach: async (page) => {
+      await open(page, KOFI, {
+        permissions: SENIOR,
+        identities: [working({ status: 'OFFBOARDED' })],
+      });
+      await expect(standingPanel(page).getByText('Offboarded', { exact: true })).toBeVisible();
+      await expect(standingPanel(page).getByRole('button')).toHaveCount(0);
+    },
+  },
+  {
+    name: 'the Standing panel of the signed-in person’s own account, with its line and no act',
+    reach: async (page) => {
+      await open(page, OWN, { permissions: SENIOR, identities: [me()] });
+      await expect(
+        standingPanel(page).getByText('You can’t suspend or offboard your own account.'),
+      ).toBeVisible();
+      await expect(standingPanel(page).getByRole('button')).toHaveCount(0);
+    },
+  },
+  {
+    name: 'the suspension dialog with its fields marked',
+    reach: async (page) => {
+      await open(page, KOFI, { permissions: SENIOR, identities: [working()] });
+      await standingPanel(page).getByRole('button', { name: 'Suspend staff member' }).click();
+      const dialog = page.getByRole('alertdialog', { name: 'Suspend Kofi Boateng?' });
+      await dialog.getByRole('button', { name: 'Suspend', exact: true }).click();
+      await expect(dialog.getByText('Choose the grounds of the suspension.')).toBeVisible();
+      await expect(dialog.getByText('Say why this person is suspended.')).toBeVisible();
+    },
+  },
+  {
+    name: 'the reactivation dialog',
+    reach: async (page) => {
+      await open(page, KOFI, {
+        permissions: SENIOR,
+        identities: [working({ status: 'SUSPENDED' })],
+      });
+      await standingPanel(page).getByRole('button', { name: 'Reactivate staff member' }).click();
+      const dialog = page.getByRole('alertdialog', { name: 'Reactivate Kofi Boateng?' });
+      await expect(dialog.getByText(/It does not sign them in/)).toBeVisible();
+    },
+  },
+  {
+    name: 'the offboarding dialog',
+    reach: async (page) => {
+      await open(page, KOFI, { permissions: SENIOR, identities: [working()] });
+      await standingPanel(page).getByRole('button', { name: 'Offboard staff member' }).click();
+      const dialog = page.getByRole('alertdialog', { name: 'Offboard Kofi Boateng?' });
+      await expect(dialog.getByText(/Offboarding cannot be undone/)).toBeVisible();
+    },
+  },
+  {
+    name: 'an offboarding that the platform refuses, in its dialog',
+    reach: async (page) => {
+      await open(page, KOFI, {
+        permissions: SENIOR,
+        identities: [working()],
+        refuseNext: {
+          status: 409,
+          code: 'STATE_CONFLICT',
+          rule: 'bootstrap_successor_no_sign_in',
+        },
+      });
+      await standingPanel(page).getByRole('button', { name: 'Offboard staff member' }).click();
+      const dialog = page.getByRole('alertdialog', { name: 'Offboard Kofi Boateng?' });
+      await dialog.getByRole('textbox', { name: /Reason/ }).fill('Left the company');
+      await dialog.getByRole('button', { name: 'Offboard', exact: true }).click();
+      await expect(
+        dialog.getByText(/Retiring a bootstrap administrator needs two other administrators/),
+      ).toBeVisible();
+    },
+  },
+  {
+    name: 'a profile that changed under an act, with the banner and its Reload',
+    reach: async (page) => {
+      const { api } = await open(page, KOFI, { permissions: SENIOR, identities: [working()] });
+      await expect(
+        standingPanel(page).getByRole('button', { name: 'Suspend staff member' }),
+      ).toBeVisible();
+      // Another officer changed the profile after this one read it.
+      const found = api.world.identities.find((each) => each.id === IDS.kofi);
+      if (found === undefined) throw new Error('The stand-in has no Kofi');
+      found.version += 1;
+      await standingPanel(page).getByRole('button', { name: 'Suspend staff member' }).click();
+      const dialog = page.getByRole('alertdialog', { name: 'Suspend Kofi Boateng?' });
+      await dialog.getByRole('combobox', { name: /Grounds/ }).selectOption('SAFETY_VIOLATION');
+      await dialog.getByRole('textbox', { name: /Reason/ }).fill('No helmet');
+      await dialog.getByRole('button', { name: 'Suspend', exact: true }).click();
+      await expect(dialog.getByText(CHANGED)).toBeVisible();
+      await dialog.getByRole('button', { name: 'Cancel' }).click();
+      await expect(page.getByText(CHANGED)).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Reload', exact: true })).toBeVisible();
+    },
+  },
+  // A person's authority (SLICE-009, Milestone D): the *Authority* panel in each of its states, and each dialog, one scan for each at each width.
+  {
+    name: 'the Authority panel with a change awaiting a decision and its history',
+    reach: async (page) => {
+      await open(page, KOFI, {
+        permissions: ROLE_OFFICER,
+        identities: [working()],
+        bundleChanges: [
+          openChange(),
+          openChange({
+            id: 'e1000000-0000-4000-8000-000000000009',
+            state: 'REJECTED',
+            approved_by: IDS.me,
+            approved_by_name: 'Synthetic Officer',
+            proposed_at: '2026-11-20T08:00:00.000Z',
+            decided_at: '2026-11-21T10:15:00.000Z',
+          }),
+        ],
+      });
+      await expect(
+        authorityPanel(page).getByRole('button', { name: 'Approve change' }),
+      ).toBeVisible();
+    },
+  },
+  {
+    name: 'the Authority panel of a person with no change yet, with its proposal',
+    reach: async (page) => {
+      await open(page, KOFI, { permissions: ROLE_OFFICER, identities: [working()] });
+      await expect(
+        authorityPanel(page).getByText('No change of role has been proposed for Kofi Boateng.'),
+      ).toBeVisible();
+    },
+  },
+  {
+    name: 'the Authority panel of the signed-in person’s own account, with its line and no act',
+    reach: async (page) => {
+      await open(page, OWN, { permissions: ROLE_OFFICER, identities: [me()] });
+      await expect(
+        authorityPanel(page).getByText('You can’t propose or decide a change to your own role.'),
+      ).toBeVisible();
+    },
+  },
+  {
+    name: 'the proposal dialog with its fields marked',
+    reach: async (page) => {
+      await open(page, KOFI, { permissions: ROLE_OFFICER, identities: [working()] });
+      await authorityPanel(page).getByRole('button', { name: 'Propose a new role' }).click();
+      const dialog = page.getByRole('alertdialog', {
+        name: 'Propose a new role for Kofi Boateng?',
+      });
+      await expect(dialog.getByRole('combobox', { name: /Reason/ })).toBeVisible();
+      await dialog.getByRole('button', { name: 'Propose change' }).click();
+      await expect(dialog.getByText('Choose the new role.')).toBeVisible();
+    },
+  },
+  {
+    name: 'the approval dialog of a change of role',
+    reach: async (page) => {
+      await open(page, KOFI, {
+        permissions: ROLE_OFFICER,
+        identities: [working()],
+        bundleChanges: [openChange()],
+      });
+      await authorityPanel(page).getByRole('button', { name: 'Approve change' }).click();
+      const dialog = page.getByRole('alertdialog', {
+        name: 'Approve the change of role for Kofi Boateng?',
+      });
+      await expect(dialog.getByText(/is signed out of every session/)).toBeVisible();
+    },
+  },
+  {
+    name: 'a change of role that moved under a decision, with the banner and its Reload',
+    reach: async (page) => {
+      const { api } = await open(page, KOFI, {
+        permissions: ROLE_OFFICER,
+        identities: [working()],
+        bundleChanges: [openChange()],
+      });
+      await authorityPanel(page).getByRole('button', { name: 'Refuse change' }).click();
+      // Another officer decided the change after this one read it.
+      const [change] = api.world.bundleChanges;
+      if (change === undefined) throw new Error('The stand-in has no change');
+      change.state = 'APPROVED';
+      change.approved_by = IDS.maker;
+      change.approved_by_name = 'Abena Owusu';
+      change.decided_at = '2026-12-05T09:00:00.000Z';
+      const dialog = page.getByRole('alertdialog', {
+        name: 'Refuse the change of role for Kofi Boateng?',
+      });
+      await dialog.getByRole('button', { name: 'Refuse change' }).click();
+      await expect(dialog.getByText(CHANGED)).toBeVisible();
+      await dialog.getByRole('button', { name: 'Cancel' }).click();
+      await expect(page.getByRole('button', { name: 'Reload', exact: true })).toBeVisible();
+    },
+  },
 ];
 
 test.describe('every screen and state, at the verified widths', () => {
@@ -1019,4 +1254,732 @@ test.describe('every screen and state, at the verified widths', () => {
       });
     }
   }
+});
+
+/*
+ * A person's standing (SLICE-009, Milestone C, S9.24): the *Standing* panel on the record and its three acts, against the stand-in's suspension, reactivation and offboarding. The words are drafts
+ * (D-09-17); the labels here are the screens' own, so that a change of a word is a change of this file too. The axe scans of its states are in `STATES` above, one test for each state at each width.
+ */
+test.describe('staff standing', () => {
+  const standingActs = (api: StaffApi) =>
+    acts(api).filter((call) => /\/(suspend|reactivate|offboard)$/.test(call.path));
+  const identityNamed = (api: StaffApi, id: string) => {
+    const found = api.world.identities.find((each) => each.id === id);
+    if (found === undefined) throw new Error(`The stand-in has no profile ${id}`);
+    return found;
+  };
+  /** The reads of the profile of Kofi: the page reads it once, and every answer of an act is written into it. */
+  const readsOfKofi = (api: StaffApi) =>
+    api.calls.filter((call) => call.method === 'GET' && call.path.endsWith(IDS.kofi));
+  /** Presses an act of the panel and gives the dialog it opens. */
+  async function begin(page: Page, button: string, title: string) {
+    await standingPanel(page).getByRole('button', { name: button }).click();
+    const dialog = page.getByRole('alertdialog', { name: title });
+    await expect(dialog).toBeVisible();
+    return dialog;
+  }
+  const SUSPEND = 'Suspend staff member';
+  const REACTIVATE = 'Reactivate staff member';
+  const OFFBOARD = 'Offboard staff member';
+  const LAST_ADMINISTRATOR =
+    'This is the last active administrator. Someone else must hold that authority before this account is suspended or offboarded.';
+  const ACT_ON_ONESELF = 'You can’t do this to your own account.';
+  const RETIRING = 'Retiring a bootstrap administrator needs two other administrators';
+
+  // Break caught (surfaces/ops-portal.md, the staff record): a status told only by the header's badge, an act offered to a reader who holds none of the three keys, or a line that tells such a reader what is withheld.
+  test('the panel tells a reader who holds none of the three keys the status in words and what it does and does not change, and offers no act and no line', async ({
+    page,
+  }) => {
+    const { api, watch } = await open(page, KOFI, { identities: [working()] });
+
+    const panel = standingPanel(page);
+    await expect(panel.getByText('Active', { exact: true })).toBeVisible();
+    await expect(
+      panel.getByText(/Suspending or offboarding an active person signs them out everywhere/),
+    ).toBeVisible();
+    await expect(panel.getByRole('button')).toHaveCount(0);
+    await expect(panel.locator('.staff-standing__own')).toHaveCount(0);
+    expect(await page.content()).not.toContain(PLANTED);
+    expect(api.unexpected).toEqual([]);
+    expect(watch.problems).toEqual([]);
+  });
+
+  // Break caught (the session lists keys, and a screen names none): an act offered from a status it does not start from, or one left out where it applies.
+  for (const [status, names] of [
+    ['PENDING_APPROVAL', []],
+    ['ACTIVE', [SUSPEND, OFFBOARD]],
+    ['SUSPENDED', [REACTIVATE, OFFBOARD]],
+    ['REJECTED', []],
+    ['OFFBOARDED', []],
+  ] as const) {
+    test(`a holder of the three keys is offered ${names.length === 0 ? 'no act' : names.join(' and ')} for a person who is ${status}`, async ({
+      page,
+    }) => {
+      await open(page, KOFI, { permissions: SENIOR, identities: [working({ status })] });
+      await expect(standingPanel(page)).toBeVisible();
+      if (names.length === 0) await expect(standingPanel(page).getByRole('button')).toHaveCount(0);
+      else await expect(standingPanel(page).getByRole('button')).toHaveText([...names]);
+    });
+  }
+
+  // Break caught (D-09-07): an act offered to a session that holds one key but not another, or the suspension offered with the key of another act.
+  test('a session that holds only the key of the suspension is offered the suspension and nothing else of the three', async ({
+    page,
+  }) => {
+    await open(page, KOFI, {
+      permissions: [...EVERYTHING, 'staff.suspension.create'],
+      identities: [working()],
+    });
+    await expect(standingPanel(page).getByRole('button')).toHaveText([SUSPEND]);
+  });
+
+  // Break caught: a suspension sent with a key, without the grounds, on another version than the one read, or told as more than it did; the acts that follow it not following it.
+  test('an officer suspends an active person with the grounds and a reason: the version read is sent, no key is, and the panel and the header say what was done', async ({
+    page,
+  }) => {
+    const { api, watch } = await open(page, KOFI, { permissions: SENIOR, identities: [working()] });
+
+    const dialog = await begin(page, SUSPEND, 'Suspend Kofi Boateng?');
+    await expect(dialog).toContainText('It keeps their password and authenticator');
+    await expect(dialog).toContainText('they cannot sign in until it is lifted');
+    await dialog.getByRole('combobox', { name: /Grounds/ }).selectOption('SECURITY_BREACH');
+    await dialog
+      .getByRole('textbox', { name: /Reason/ })
+      .fill('Shared a password with a colleague');
+    await dialog.getByRole('button', { name: 'Suspend', exact: true }).click();
+
+    await expect(
+      page.getByText(
+        'Kofi Boateng is suspended. They are signed out everywhere and the browsers they trust have ended; their password and authenticator are kept.',
+      ),
+    ).toBeVisible();
+    await expect(page.locator('.staff-standing__notice')).toBeFocused();
+    const [request] = standingActs(api);
+    expect(request?.path).toBe(`/api/v1/staff-identities/${IDS.kofi}/suspend`);
+    expect(request?.ifMatch).toBe('"v1"');
+    expect(request?.idempotencyKey).toBeUndefined();
+    expect(request?.body).toEqual({
+      grounds: 'SECURITY_BREACH',
+      reason: 'Shared a password with a colleague',
+    });
+    expect(identityNamed(api, IDS.kofi).status).toBe('SUSPENDED');
+    // The panel and the header are the answer's, and the acts that follow a suspension are the ones that undo or end it.
+    await expect(page.locator('.ui-status-badge', { hasText: 'Suspended' })).toBeVisible();
+    await expect(standingPanel(page).getByRole('button')).toHaveText([REACTIVATE, OFFBOARD]);
+    // No grounds and no reason are drawn: the record carries none, and the audit holds them.
+    await expect(standingPanel(page)).not.toContainText(/Shared a password|Security breach/);
+    expect(await page.content()).not.toContain(PLANTED);
+    expect(api.unexpected).toEqual([]);
+    expect(watch.problems).toEqual([]);
+  });
+
+  // Break caught: a reactivation that is told as signing the person in, sent with grounds, or that leaves the person suspended on the page.
+  test('an officer reactivates a suspended person with a reason: the person is active, and nobody is signed in', async ({
+    page,
+  }) => {
+    const { api } = await open(page, KOFI, {
+      permissions: SENIOR,
+      identities: [working({ status: 'SUSPENDED' })],
+    });
+    const panel = standingPanel(page);
+    await expect(
+      panel.getByText(/A suspended person is signed out and cannot sign in/),
+    ).toBeVisible();
+
+    const dialog = await begin(page, REACTIVATE, 'Reactivate Kofi Boateng?');
+    await expect(dialog).toContainText('It does not sign them in');
+    await dialog.getByRole('textbox', { name: /Reason/ }).fill('Retrained and back on the rota');
+    await dialog.getByRole('button', { name: 'Reactivate', exact: true }).click();
+
+    await expect(
+      page.getByText('Kofi Boateng is active again. This signs nobody in: they sign in afresh.'),
+    ).toBeVisible();
+    const [request] = standingActs(api);
+    expect(request?.path).toBe(`/api/v1/staff-identities/${IDS.kofi}/reactivate`);
+    expect(request?.ifMatch).toBe('"v1"');
+    expect(request?.idempotencyKey).toBeUndefined();
+    expect(request?.body).toEqual({ reason: 'Retrained and back on the rota' });
+    expect(identityNamed(api, IDS.kofi).status).toBe('ACTIVE');
+    await expect(page.locator('.ui-status-badge', { hasText: 'Active' })).toBeVisible();
+    await expect(panel.getByRole('button')).toHaveText([SUSPEND, OFFBOARD]);
+  });
+
+  // Break caught: an offboarding that names a second approver it does not have, forgets what cannot be undone, or offers an act to a person who has left.
+  test('an officer offboards a person: it says what cannot be undone, names no second approver, and offers no act after', async ({
+    page,
+  }) => {
+    const { api, watch } = await open(page, KOFI, { permissions: SENIOR, identities: [working()] });
+
+    const dialog = await begin(page, OFFBOARD, 'Offboard Kofi Boateng?');
+    await expect(dialog).toContainText('Offboarding cannot be undone.');
+    await expect(dialog).toContainText('Every session and trusted browser of the person ends');
+    await expect(dialog).toContainText(
+      'every recovery link and setup link they were sent stops working',
+    );
+    await expect(dialog).toContainText('Nothing is deleted');
+    await expect(dialog).not.toContainText(/approv|second|another officer/i);
+    await dialog.getByRole('textbox', { name: /Reason/ }).fill('Left the company');
+    await dialog.getByRole('button', { name: 'Offboard', exact: true }).click();
+
+    await expect(
+      page.getByText(
+        'Kofi Boateng is offboarded, for good. Every session and trusted browser has ended, and every recovery link and setup link is dead. Nothing was deleted.',
+      ),
+    ).toBeVisible();
+    const [request] = standingActs(api);
+    expect(request?.path).toBe(`/api/v1/staff-identities/${IDS.kofi}/offboard`);
+    expect(request?.ifMatch).toBe('"v1"');
+    expect(request?.idempotencyKey).toBeUndefined();
+    expect(request?.body).toEqual({ reason: 'Left the company' });
+    expect(identityNamed(api, IDS.kofi).status).toBe('OFFBOARDED');
+    await expect(page.locator('.ui-status-badge', { hasText: 'Offboarded' })).toBeVisible();
+    await expect(page.getByText('This profile is closed and cannot be used.')).toBeVisible();
+    await expect(standingPanel(page).getByRole('button')).toHaveCount(0);
+    expect(await page.content()).not.toContain(PLANTED);
+    expect(api.unexpected).toEqual([]);
+    expect(watch.problems).toEqual([]);
+  });
+
+  // Break caught: the next act taking the version of the first read and not the one the last answer gave, so that a second act by the same officer is refused as a conflict.
+  test('each act takes the version the last answer gave: suspend, reactivate and offboard in one visit are sent on v1, v2 and v3, and the profile is read once', async ({
+    page,
+  }) => {
+    const { api } = await open(page, KOFI, { permissions: SENIOR, identities: [working()] });
+
+    let dialog = await begin(page, SUSPEND, 'Suspend Kofi Boateng?');
+    await dialog.getByRole('combobox', { name: /Grounds/ }).selectOption('SAFETY_VIOLATION');
+    await dialog.getByRole('textbox', { name: /Reason/ }).fill('No helmet');
+    await dialog.getByRole('button', { name: 'Suspend', exact: true }).click();
+    await expect(page.getByText(/^Kofi Boateng is suspended\./)).toBeVisible();
+
+    dialog = await begin(page, REACTIVATE, 'Reactivate Kofi Boateng?');
+    await dialog.getByRole('textbox', { name: /Reason/ }).fill('Retrained');
+    await dialog.getByRole('button', { name: 'Reactivate', exact: true }).click();
+    await expect(page.getByText(/^Kofi Boateng is active again\./)).toBeVisible();
+
+    dialog = await begin(page, OFFBOARD, 'Offboard Kofi Boateng?');
+    await dialog.getByRole('textbox', { name: /Reason/ }).fill('Left the company');
+    await dialog.getByRole('button', { name: 'Offboard', exact: true }).click();
+    await expect(page.getByText(/^Kofi Boateng is offboarded, for good\./)).toBeVisible();
+
+    expect(standingActs(api).map((call) => call.ifMatch)).toEqual(['"v1"', '"v2"', '"v3"']);
+    expect(identityNamed(api, IDS.kofi).status).toBe('OFFBOARDED');
+    expect(readsOfKofi(api)).toHaveLength(1);
+    expect(api.unexpected).toEqual([]);
+  });
+
+  // Break caught (D-09-08, `act_on_oneself`): an act offered on one's own account, which the server refuses after the officer has written a reason for it.
+  test('no act is offered on the signed-in person’s own account, and one line says why', async ({
+    page,
+  }) => {
+    const { api, watch } = await open(page, OWN, { permissions: SENIOR, identities: [me()] });
+
+    const panel = standingPanel(page);
+    await expect(panel.getByText('You can’t suspend or offboard your own account.')).toBeVisible();
+    await expect(panel.getByRole('button')).toHaveCount(0);
+    await expect(panel.locator('.staff-standing__own')).toHaveCount(1);
+    expect(standingActs(api)).toEqual([]);
+    expect(await page.content()).not.toContain(PLANTED);
+    expect(watch.problems).toEqual([]);
+  });
+
+  // Break caught (D-09-08): a refusal of the platform told as a stale version, so that the officer is sent to reload a profile that did not change, or the banner raised and the words lost for it.
+  for (const [button, title, confirm, rule, words] of [
+    [SUSPEND, 'Suspend Kofi Boateng?', 'Suspend', 'act_on_oneself', ACT_ON_ONESELF],
+    [SUSPEND, 'Suspend Kofi Boateng?', 'Suspend', 'last_platform_admin', LAST_ADMINISTRATOR],
+    [OFFBOARD, 'Offboard Kofi Boateng?', 'Offboard', 'act_on_oneself', ACT_ON_ONESELF],
+    [OFFBOARD, 'Offboard Kofi Boateng?', 'Offboard', 'last_platform_admin', LAST_ADMINISTRATOR],
+    [
+      OFFBOARD,
+      'Offboard Kofi Boateng?',
+      'Offboard',
+      'bootstrap_successor_not_approved',
+      `${RETIRING} made through the normal approval and approved. Nothing was changed.`,
+    ],
+    [
+      OFFBOARD,
+      'Offboard Kofi Boateng?',
+      'Offboard',
+      'bootstrap_successor_no_credential',
+      `${RETIRING} who have set their password. Nothing was changed.`,
+    ],
+    [
+      OFFBOARD,
+      'Offboard Kofi Boateng?',
+      'Offboard',
+      'bootstrap_successor_no_active_factor',
+      `${RETIRING} who have set up their authenticator. Nothing was changed.`,
+    ],
+    [
+      OFFBOARD,
+      'Offboard Kofi Boateng?',
+      'Offboard',
+      'bootstrap_successor_not_ready',
+      `${RETIRING} who are active and able to sign in now. Nothing was changed.`,
+    ],
+    [
+      OFFBOARD,
+      'Offboard Kofi Boateng?',
+      'Offboard',
+      'bootstrap_successor_no_sign_in',
+      `${RETIRING} who have signed in with their current password and authenticator. Nothing was changed.`,
+    ],
+  ] as const) {
+    test(`${confirm}: a refusal of the platform by the rule ${rule} is told in the dialog by its words and changes nothing on the page`, async ({
+      page,
+    }) => {
+      const { api } = await open(page, KOFI, {
+        permissions: SENIOR,
+        identities: [working()],
+        refuseNext: { status: 409, code: 'STATE_CONFLICT', rule },
+      });
+      const dialog = await begin(page, button, title);
+      if (button === SUSPEND) {
+        await dialog.getByRole('combobox', { name: /Grounds/ }).selectOption('SAFETY_VIOLATION');
+      }
+      await dialog.getByRole('textbox', { name: /Reason/ }).fill('Shared a password');
+      await dialog.getByRole('button', { name: confirm, exact: true }).click();
+
+      await expect(dialog.getByText(words)).toBeVisible();
+      await expect(dialog).not.toContainText(
+        /Diagnostic text|Senior Ops|Ops Staff|Platform Admin|staff\./,
+      );
+      await expect(dialog).not.toContainText(rule);
+      // The profile did not change, so the words stay in the dialog and the page is not told it is out of date.
+      await expect(dialog.getByRole('textbox', { name: /Reason/ })).toHaveValue(
+        'Shared a password',
+      );
+      await expect(page.getByText(CHANGED)).toHaveCount(0);
+      expect(identityNamed(api, IDS.kofi).status).toBe('ACTIVE');
+      await dialog.getByRole('button', { name: 'Cancel' }).click();
+      await expect(standingPanel(page).getByRole('button')).toHaveText([SUSPEND, OFFBOARD]);
+    });
+  }
+
+  // Break caught (surfaces/ops-portal.md, the staff record): the refusals of authority told as one, with a diagnostic, a role or a key.
+  for (const [code, words] of [
+    ['PERMISSION_DENIED', 'Your account can’t do this.'],
+    [
+      'INSUFFICIENT_AUTHORITY',
+      'This person holds a role that needs a higher authority than yours to suspend them.',
+    ],
+    ['HUB_SCOPE_VIOLATION', 'This profile belongs to a hub your account does not work in.'],
+  ] as const) {
+    test(`a refusal as ${code} is told in plain words and the dialog stays`, async ({ page }) => {
+      const { api } = await open(page, KOFI, {
+        permissions: SENIOR,
+        identities: [working()],
+        refuseNext: { status: 403, code },
+      });
+      const dialog = await begin(page, SUSPEND, 'Suspend Kofi Boateng?');
+      await dialog.getByRole('combobox', { name: /Grounds/ }).selectOption('SECURITY_BREACH');
+      await dialog.getByRole('textbox', { name: /Reason/ }).fill('Shared a password');
+      await dialog.getByRole('button', { name: 'Suspend', exact: true }).click();
+
+      await expect(dialog.getByText(words)).toBeVisible();
+      await expect(dialog).not.toContainText(
+        /Diagnostic text|Senior Ops|Ops Staff|Platform Admin|staff\./,
+      );
+      await expect(dialog.getByRole('textbox', { name: /Reason/ })).toHaveValue(
+        'Shared a password',
+      );
+      await expect(page.getByText(CHANGED)).toHaveCount(0);
+      expect(identityNamed(api, IDS.kofi).status).toBe('ACTIVE');
+    });
+  }
+
+  // Break caught: an act sent by a session whose key was withdrawn since the page was read, which the server refuses and the page tells without a role or a key.
+  test('a session whose key was withdrawn meanwhile is refused in plain words', async ({
+    page,
+  }) => {
+    const { api } = await open(page, KOFI, { permissions: SENIOR, identities: [working()] });
+    const dialog = await begin(page, OFFBOARD, 'Offboard Kofi Boateng?');
+    api.world.permissions = EVERYTHING;
+    await dialog.getByRole('textbox', { name: /Reason/ }).fill('Left the company');
+    await dialog.getByRole('button', { name: 'Offboard', exact: true }).click();
+
+    await expect(dialog.getByText('Your account can’t do this.')).toBeVisible();
+    expect(identityNamed(api, IDS.kofi).status).toBe('ACTIVE');
+  });
+
+  // Break caught: a request that leaves the browser with the grounds or the reason missing, so that a refusal is learned from the server after a round trip.
+  test('the grounds and the reason are asked for at their fields before anything is sent, and focus goes to the first', async ({
+    page,
+  }) => {
+    const { api } = await open(page, KOFI, { permissions: SENIOR, identities: [working()] });
+    const dialog = await begin(page, SUSPEND, 'Suspend Kofi Boateng?');
+
+    await dialog.getByRole('button', { name: 'Suspend', exact: true }).click();
+
+    await expect(dialog.getByText('Choose the grounds of the suspension.')).toBeVisible();
+    await expect(dialog.getByText('Say why this person is suspended.')).toBeVisible();
+    await expect(dialog.getByRole('combobox', { name: /Grounds/ })).toHaveAttribute(
+      'aria-invalid',
+      'true',
+    );
+    await expect(dialog.getByRole('combobox', { name: /Grounds/ })).toBeFocused();
+    expect(standingActs(api)).toEqual([]);
+  });
+
+  // Break caught: a free text the API refuses (an address in it) told in a banner nobody can connect to the field, or the words typed lost with it.
+  test('a reason the server refuses is told at the reason, with the words kept', async ({
+    page,
+  }) => {
+    const { api } = await open(page, KOFI, { permissions: SENIOR, identities: [working()] });
+    const dialog = await begin(page, OFFBOARD, 'Offboard Kofi Boateng?');
+    const reason = dialog.getByRole('textbox', { name: /Reason/ });
+    await reason.fill('Write to ama@example.test about it');
+    await dialog.getByRole('button', { name: 'Offboard', exact: true }).click();
+
+    await expect(reason).toHaveAttribute('aria-invalid', 'true');
+    await expect(dialog.getByText(/The reason was not accepted\./).first()).toBeVisible();
+    await expect(reason).toHaveValue('Write to ama@example.test about it');
+    expect(identityNamed(api, IDS.kofi).status).toBe('ACTIVE');
+  });
+
+  // Break caught (surfaces/ops-portal.md, `stale/conflict`): an act kept after another officer changed the profile, so that it is sent again on what was not read again, or the words typed lost with it.
+  test('a profile that changed under the officer is told with Reload, the choice is cleared and the words are kept', async ({
+    page,
+  }) => {
+    const { api } = await open(page, KOFI, { permissions: SENIOR, identities: [working()] });
+    const panel = standingPanel(page);
+    await expect(panel.getByRole('button', { name: SUSPEND })).toBeVisible();
+    // Another officer changed the profile after this one read it: its version moved.
+    identityNamed(api, IDS.kofi).version += 1;
+
+    const dialog = await begin(page, SUSPEND, 'Suspend Kofi Boateng?');
+    await dialog.getByRole('combobox', { name: /Grounds/ }).selectOption('SECURITY_BREACH');
+    await dialog.getByRole('textbox', { name: /Reason/ }).fill('Shared a password');
+    await dialog.getByRole('button', { name: 'Suspend', exact: true }).click();
+    await expect(dialog.getByText(CHANGED)).toBeVisible();
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+
+    // The record says so too, in a banner with Reload; nothing is offered on what was not read again, and the stale version was sent once.
+    await expect(page.getByText(CHANGED)).toBeVisible();
+    await expect(panel.getByRole('button')).toHaveCount(0);
+    expect(standingActs(api)).toHaveLength(1);
+    await page.getByRole('button', { name: 'Reload', exact: true }).click();
+    await expect(page.getByText(CHANGED)).toHaveCount(0);
+
+    const again = await begin(page, SUSPEND, 'Suspend Kofi Boateng?');
+    await expect(again.getByRole('combobox', { name: /Grounds/ })).toHaveValue('');
+    await expect(again.getByRole('textbox', { name: /Reason/ })).toHaveValue('Shared a password');
+    await again.getByRole('combobox', { name: /Grounds/ }).selectOption('SECURITY_BREACH');
+    await again.getByRole('button', { name: 'Suspend', exact: true }).click();
+    await expect(page.getByText(/^Kofi Boateng is suspended\./)).toBeVisible();
+    // The second send carries the version read after the reload.
+    expect(standingActs(api)[1]?.ifMatch).toBe('"v2"');
+  });
+
+  // Break caught: an answer that never arrived told as a refusal, or with a retry for an act that takes no key (sent again after it was done it would meet a record that has moved).
+  test('a lost answer says it is not known whether the act was done, offers the record and no retry', async ({
+    page,
+  }) => {
+    const { api } = await open(page, KOFI, {
+      permissions: SENIOR,
+      identities: [working()],
+      dropNext: true,
+    });
+    const dialog = await begin(page, OFFBOARD, 'Offboard Kofi Boateng?');
+    await dialog.getByRole('textbox', { name: /Reason/ }).fill('Left the company');
+    await dialog.getByRole('button', { name: 'Offboard', exact: true }).click();
+
+    await expect(dialog).toContainText('We could not confirm whether this was done.');
+    await expect(dialog.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+    await expect(dialog.getByRole('button', { name: 'Cancel' })).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Check the record' }).click();
+
+    await expect(page.getByRole('alertdialog')).toHaveCount(0);
+    // The connection was lost before the act reached the stand-in: nothing was recorded, and the record was read again.
+    expect(identityNamed(api, IDS.kofi).status).toBe('ACTIVE');
+    await expect.poll(() => readsOfKofi(api).length).toBe(2);
+  });
+
+  // Break caught: a staff list that still says the person is active once the officer goes back to it.
+  test('the staff list shows the person in the standing the act gave once the officer goes back to it', async ({
+    page,
+  }) => {
+    await open(page, KOFI, {
+      permissions: SENIOR,
+      identities: [working(), ama({ status: 'ACTIVE' })],
+    });
+    const dialog = await begin(page, SUSPEND, 'Suspend Kofi Boateng?');
+    await dialog.getByRole('combobox', { name: /Grounds/ }).selectOption('SAFETY_VIOLATION');
+    await dialog.getByRole('textbox', { name: /Reason/ }).fill('No helmet');
+    await dialog.getByRole('button', { name: 'Suspend', exact: true }).click();
+    await expect(page.getByText(/^Kofi Boateng is suspended\./)).toBeVisible();
+
+    await page.getByRole('link', { name: 'Back to staff' }).click();
+    await page.getByRole('tab', { name: /Suspended/ }).click();
+    await expect(page.getByRole('link', { name: 'Kofi Boateng' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Ama Mensah' })).toHaveCount(0);
+  });
+
+  // Break caught: an act a keyboard cannot reach, a dialog that does not take focus, or one that does not give it back to the act that opened it.
+  test('the acts are reached by Tab in the order of the panel, and the dialog gives focus back to the act that opened it', async ({
+    page,
+  }) => {
+    await open(page, KOFI, { permissions: SENIOR, identities: [working()] });
+    await expect(standingPanel(page).getByRole('button', { name: OFFBOARD })).toBeVisible();
+
+    const names = await reachableNames(page, false);
+    expect(names.indexOf(SUSPEND)).toBeGreaterThanOrEqual(0);
+    expect(names.indexOf(SUSPEND)).toBeLessThan(names.indexOf(OFFBOARD));
+
+    const suspend = standingPanel(page).getByRole('button', { name: SUSPEND });
+    await suspend.focus();
+    await page.keyboard.press('Enter');
+    const dialog = page.getByRole('alertdialog', { name: 'Suspend Kofi Boateng?' });
+    await expect(dialog).toBeVisible();
+    expect(await focusPlace(page)).toBe('dialog');
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('alertdialog')).toHaveCount(0);
+    await expect(suspend).toBeFocused();
+  });
+});
+
+/*
+ * A person's authority (SLICE-009, Milestone D, S9.29): the *Authority* panel on the record, its proposal and its decision, against the stand-in's history, proposal and decision (which plant a note
+ * in every change, which no real answer carries). The words are drafts (D-09-17). The axe scans of its states are in `STATES` above.
+ */
+test.describe('staff authority', () => {
+  const roleActs = (api: StaffApi) =>
+    acts(api).filter((call) => /\/bundle(\/approve)?$/.test(call.path));
+  const historyReads = (api: StaffApi) =>
+    api.calls.filter((call) => call.method === 'GET' && call.path.endsWith('/bundle-changes'));
+  const PROPOSE = 'Propose a new role';
+  const APPROVE = 'Approve change';
+  const REFUSE = 'Refuse change';
+  const PROPOSAL = 'Propose a new role for Kofi Boateng?';
+  const APPROVAL = 'Approve the change of role for Kofi Boateng?';
+
+  // Break caught (AC-STAFFADM-16/17): a proposal sent with a key, with the bundle it changes from, or on another version than the one read; or told as a change made.
+  test('an officer proposes a new role: the version read is sent, no key and no origin, and the change then awaits a decision', async ({
+    page,
+  }) => {
+    const { api, watch } = await open(page, KOFI, {
+      permissions: ROLE_OFFICER,
+      identities: [working()],
+    });
+    const panel = authorityPanel(page);
+    await expect(
+      panel.getByText('No change of role has been proposed for Kofi Boateng.'),
+    ).toBeVisible();
+
+    await panel.getByRole('button', { name: PROPOSE }).click();
+    const dialog = page.getByRole('alertdialog', { name: PROPOSAL });
+    await expect(dialog).toContainText('Proposing changes nothing yet');
+    await dialog.getByRole('combobox', { name: /New role/ }).selectOption(IDS.senior);
+    await dialog.getByRole('combobox', { name: /Reason/ }).selectOption('ROLE_CHANGE');
+    await dialog.getByRole('textbox', { name: /Note/ }).fill('Runs the morning shift');
+    await dialog.getByRole('button', { name: 'Propose change' }).click();
+
+    await expect(
+      page.getByText(
+        'A change of role to Senior Ops is proposed for Kofi Boateng. Nothing changes until it is approved.',
+      ),
+    ).toBeVisible();
+    await expect(page.locator('.staff-authority__notice')).toBeFocused();
+    const [request] = roleActs(api);
+    expect(request?.path).toBe(`/api/v1/staff-identities/${IDS.kofi}/bundle`);
+    expect(request?.ifMatch).toBe('"v1"');
+    expect(request?.idempotencyKey).toBeUndefined();
+    expect(request?.body).toEqual({
+      to_role_bundle_id: IDS.senior,
+      reason_code: 'ROLE_CHANGE',
+      note: 'Runs the morning shift',
+    });
+    // The change awaits a decision; the officer who proposed it is told that another officer decides it.
+    await expect(panel.getByRole('heading', { name: 'Awaiting a decision' })).toBeVisible();
+    await expect(
+      panel.getByText(
+        'You proposed this change. Another officer decides it, unless you are a Platform Admin.',
+      ),
+    ).toBeVisible();
+    await expect(panel.getByRole('button', { name: PROPOSE })).toHaveCount(0);
+    expect(await page.content()).not.toContain(PLANTED);
+    expect(api.unexpected).toEqual([]);
+    expect(watch.problems).toEqual([]);
+  });
+
+  // Break caught (D-09-09 (e), AC-STAFFADM-19): a decision that names a bundle, another proposal, or another version; or an approval that does not say the person is signed out.
+  test('an officer approves the change awaiting a decision: the change read is named, no bundle is sent, and the role is the new one', async ({
+    page,
+  }) => {
+    const { api, watch } = await open(page, KOFI, {
+      permissions: ROLE_OFFICER,
+      identities: [working()],
+      bundleChanges: [openChange()],
+    });
+    const panel = authorityPanel(page);
+    await expect(panel.getByText('A Platform Admin decides this change.')).toBeVisible();
+
+    await panel.getByRole('button', { name: APPROVE }).click();
+    const dialog = page.getByRole('alertdialog', { name: APPROVAL });
+    await expect(dialog).toContainText('From Ops Staff to Senior Ops');
+    await expect(dialog).toContainText('Role change');
+    await expect(dialog).toContainText('Abena Owusu');
+    await dialog.getByRole('button', { name: APPROVE }).click();
+
+    await expect(
+      page.getByText(
+        'Kofi Boateng now has the role Senior Ops and is signed out of every session.',
+      ),
+    ).toBeVisible();
+    const [request] = roleActs(api);
+    expect(request?.path).toBe(`/api/v1/staff-identities/${IDS.kofi}/bundle/approve`);
+    expect(request?.ifMatch).toBe('"v1"');
+    expect(request?.idempotencyKey).toBeUndefined();
+    expect(request?.body).toEqual({ bundle_change_id: openChange().id, approved: true });
+    // The record and the history are read again: the role is the new one and the change is approved, with its decider.
+    await expect(panel.getByText('Senior Ops', { exact: true }).first()).toBeVisible();
+    await expect(panel.getByRole('heading', { name: 'Awaiting a decision' })).toHaveCount(0);
+    await expect(panel.getByRole('listitem').first()).toContainText('Approved');
+    await expect(panel.getByRole('listitem').first()).toContainText('Synthetic Officer');
+    expect(await page.content()).not.toContain(PLANTED);
+    expect(api.unexpected).toEqual([]);
+    expect(watch.problems).toEqual([]);
+  });
+
+  // Break caught (D-09-21): a change of one's own role offered, which the server refuses.
+  test('no act is offered on the signed-in person’s own account, and one line says why', async ({
+    page,
+  }) => {
+    const { api } = await open(page, OWN, {
+      permissions: ROLE_OFFICER,
+      identities: [me()],
+    });
+    const panel = authorityPanel(page);
+    await expect(
+      panel.getByText('You can’t propose or decide a change to your own role.'),
+    ).toBeVisible();
+    await expect(panel.getByRole('button')).toHaveCount(0);
+    expect(roleActs(api)).toEqual([]);
+  });
+
+  // Break caught (the owner's requirement): the warning lifted by a reload that failed, a decision offered on the history the server refused, the note lost, or the decision sent again by itself.
+  test('a decision on a change another officer replaced: out of date through a reload that fails, then the new change, named by the next decision', async ({
+    page,
+  }) => {
+    const { api } = await open(page, KOFI, {
+      permissions: ROLE_OFFICER,
+      identities: [working()],
+      bundleChanges: [openChange()],
+    });
+    const panel = authorityPanel(page);
+    await panel.getByRole('button', { name: APPROVE }).click();
+    const dialog = page.getByRole('alertdialog', { name: APPROVAL });
+    await dialog.getByRole('textbox', { name: /Note/ }).fill('Checked with the hub lead');
+    // Another officer refused the change and proposed another meanwhile.
+    const [first] = api.world.bundleChanges;
+    if (first === undefined) throw new Error('The stand-in has no change');
+    Object.assign(first, {
+      state: 'REJECTED',
+      approved_by: IDS.maker,
+      approved_by_name: 'Abena Owusu',
+      decided_at: '2026-12-05T09:00:00.000Z',
+    });
+    const replaced = openChange({
+      id: 'e1000000-0000-4000-8000-000000000002',
+      proposed_by_name: 'Kwame Mensah',
+      proposed_at: '2026-12-05T09:05:00.000Z',
+      reason_code: 'ASSIGNMENT_CORRECTION',
+      reason_label: 'Assignment correction',
+    });
+    api.world.bundleChanges.unshift(replaced);
+    await dialog.getByRole('button', { name: APPROVE }).click();
+    await expect(dialog.getByText(CHANGED)).toBeVisible();
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+
+    // Out of date: the banner, and no act of the authority or of the standing.
+    await expect(page.getByText(CHANGED)).toBeVisible();
+    await expect(panel.getByRole('button', { name: APPROVE })).toHaveCount(0);
+
+    // A reload whose history fails lifts nothing.
+    api.world.failNextHistory = true;
+    const before = historyReads(api).length;
+    await page.getByRole('button', { name: 'Reload', exact: true }).click();
+    await expect.poll(() => historyReads(api).length).toBe(before + 1);
+    await expect(panel.getByRole('button', { name: 'Try again' })).toBeVisible();
+    await expect(page.getByText(CHANGED)).toBeVisible();
+    await expect(panel.getByRole('button', { name: APPROVE })).toHaveCount(0);
+
+    // The reload that mends: the new change, and the decision offered on it.
+    await page.getByRole('button', { name: 'Reload', exact: true }).click();
+    await expect(page.getByText(CHANGED)).toHaveCount(0);
+    await expect(panel).toContainText('Kwame Mensah');
+    expect(roleActs(api)).toHaveLength(1);
+
+    await panel.getByRole('button', { name: APPROVE }).click();
+    const again = page.getByRole('alertdialog', { name: APPROVAL });
+    await expect(again).toContainText('Assignment correction');
+    await expect(again.getByRole('textbox', { name: /Note/ })).toHaveValue(
+      'Checked with the hub lead',
+    );
+    await again.getByRole('button', { name: APPROVE }).click();
+    await expect(page.getByText(/now has the role Senior Ops/)).toBeVisible();
+    expect(roleActs(api)[1]?.body).toEqual({
+      bundle_change_id: replaced.id,
+      approved: true,
+      note: 'Checked with the hub lead',
+    });
+    expect(api.unexpected).toEqual([]);
+  });
+
+  // Break caught: a decision offered again on a change another officer already decided.
+  test('a change another officer already decided is shown decided after the reload, with no decision offered', async ({
+    page,
+  }) => {
+    const { api } = await open(page, KOFI, {
+      permissions: ROLE_OFFICER,
+      identities: [working()],
+      bundleChanges: [openChange()],
+    });
+    const panel = authorityPanel(page);
+    await panel.getByRole('button', { name: REFUSE }).click();
+    const [change] = api.world.bundleChanges;
+    if (change === undefined) throw new Error('The stand-in has no change');
+    Object.assign(change, {
+      state: 'APPROVED',
+      approved_by: IDS.maker,
+      approved_by_name: 'Abena Owusu',
+      decided_at: '2026-12-05T09:00:00.000Z',
+    });
+    const dialog = page.getByRole('alertdialog', {
+      name: 'Refuse the change of role for Kofi Boateng?',
+    });
+    await dialog.getByRole('button', { name: REFUSE }).click();
+    await dialog.getByRole('button', { name: 'Reload the record' }).click();
+
+    await expect(page.getByText(CHANGED)).toHaveCount(0);
+    await expect(panel.getByRole('heading', { name: 'Awaiting a decision' })).toHaveCount(0);
+    await expect(panel.getByRole('button', { name: APPROVE })).toHaveCount(0);
+    await expect(panel.getByRole('listitem').first()).toContainText('Approved');
+    expect(roleActs(api)).toHaveLength(1);
+  });
+
+  // Break caught: the decision's two acts a keyboard cannot reach in order, or a dialog that does not give focus back to the act that opened it.
+  test('the acts are reached by Tab in the order of the panel, and the dialog gives focus back to the act that opened it', async ({
+    page,
+  }) => {
+    await open(page, KOFI, {
+      permissions: ROLE_OFFICER,
+      identities: [working()],
+      bundleChanges: [openChange()],
+    });
+    await expect(authorityPanel(page).getByRole('button', { name: REFUSE })).toBeVisible();
+
+    const names = await reachableNames(page, false);
+    expect(names.indexOf(APPROVE)).toBeGreaterThanOrEqual(0);
+    expect(names.indexOf(APPROVE)).toBeLessThan(names.indexOf(REFUSE));
+
+    const approve = authorityPanel(page).getByRole('button', { name: APPROVE });
+    await approve.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('alertdialog', { name: APPROVAL })).toBeVisible();
+    expect(await focusPlace(page)).toBe('dialog');
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('alertdialog')).toHaveCount(0);
+    await expect(approve).toBeFocused();
+  });
 });
