@@ -2,8 +2,8 @@
  * GENERATED FILE - DO NOT EDIT.
  *
  * Wire types for the Melarc API, generated from contracts/openapi.yaml:
- *   Melarc Platform API 5.141.0
- *   SHA-256 a530315f90929955b98f5edc635812fa67ba941e19b3d62a10003d278996642d (of the contract, line endings normalized to LF)
+ *   Melarc Platform API 5.142.0
+ *   SHA-256 b8bd26621b72f772f5e1564d941e0c5d2d0c98f522034fa518785f9282f202a6 (of the contract, line endings normalized to LF)
  * Generator: openapi-typescript 7.13.0
  * Regenerate with: pnpm run api-client:generate
  */
