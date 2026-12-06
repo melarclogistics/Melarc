@@ -218,7 +218,7 @@ Non-obvious: `receiving_mode` is fixed by the handover; `rider_declared_count` i
 
 | Key| Why this feature reads it| Home|
 |---|---|---|
-| `intake_lock_idle_ttl_minutes`| **`PROVISIONAL`** — 15 minutes, a development value (§14, `OQ-051`).| [settings.md](../../contracts/settings.md) §7.3|
+| `intake_lock_idle_ttl_minutes`| **`CONFIRMED`** — 15 minutes, the launch value (the Product Owner, 6 December 2026, plan `D-CL32`).| [settings.md](../../contracts/settings.md) §7.3|
 
 **There is no limit on the number of parcels of an intake** (the Product Owner, 15 November 2026: the setting `intake_parcel_cap`, 100, is removed). A request and its intake may hold any number of parcels: the system records the quantities declared and counted, and the count comparison and the discrepancy rules apply at any size. Only what the data type holds (a whole number, not negative) is checked.
 
@@ -559,7 +559,7 @@ And once itemizing has started the correction is refused with STATE_CONFLICT.
 
 | ID| What it blocks here| Type|
 |---|---|---|
-| `OQ-051`| **The soft-lock idle TTL now has a key** — `intake_lock_idle_ttl_minutes`, added to `contracts/settings.md` §7.3 on 23 August after being found here rather than in that inventory. Still unvalued. **An unset TTL degrades takeover, not correctness**, because §22.8 makes the lock advisory| `VALUE_REQUIRED` — blocks **launch**|
+| ~~`OQ-051`~~| **The soft-lock idle TTL has a key and a launch value** — `intake_lock_idle_ttl_minutes` (`contracts/settings.md` §7.3): **15 minutes, confirmed by the Product Owner on 6 December 2026** (plan `D-CL32`). **An unset TTL degrades takeover, not correctness**, because §22.8 makes the lock advisory| ~~`VALUE_REQUIRED`~~ — closed; no longer blocks launch|
 
 **`OQ-078` closed** 26 August 2026 by `MSC-DEC-256` — the four source-default keys were reviewed
 and confirmed (`intake_parcel_cap` among them, which the Product Owner has since removed: §9); the status
@@ -571,7 +571,7 @@ question blocks this feature. **The readings of Run D that the Product Owner may
 | Owed| Blocks which DoR area| Owner|
 |---|---|---|
 | ~~**The handover's count shape — `CONFLICT-042`.**~~ **Resolved 26 September 2026 by `MSC-DEC-416`** — one row per collected pickup request, each opening its own intake. *Original text:* §5.1 and §22.2 require one count row per sender set, and each `PickupIntake` keeps its own `rider_declared_count`; `submitHubHandover` carries one `declared_count` for the run, so a declaration per intake cannot be recorded| E| Engineering — `SLICE-001`, the next pass|
-| `intake_lock_idle_ttl_minutes` has no value| F — launch; `AC-SLICE-001-43` needs it| `OQ-051`|
+| ~~`intake_lock_idle_ttl_minutes` has no value~~ **Confirmed 6 December 2026: 15 minutes** (plan `D-CL32`)| F — launch; `AC-SLICE-001-43`| ~~`OQ-051`~~|
 | Evidence upload has no maximum size or MIME-type whitelist to validate against — condition and OS&D photos captured here are unbounded (MED-12 audit remediation). **Rate limiting is not owed**: evidence upload already falls under `rate_limit_authenticated_api` (120/minute, `MSC-DEC-371`), no dedicated sub-ceiling shown necessary| F — launch| `OQ-121`|
 | **The receiving of a run on the door photos (D-D1 to D-D8)** — the parcel table, the check-in acts, the reads by run, the senior's correction and the screens| E| Run D, S1.35a to S1.35c|
 
