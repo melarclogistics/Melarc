@@ -213,18 +213,37 @@ export function isFirefoxOwnWarning(
  *   matched as the production build names it (`/assets/melarc-logo-dark-<hash>.svg`) and as the development server does (`/src/assets/brand/melarc-logo-dark.svg?no-inline`), for the two
  *   logos the page draws (`dark` and `primary`).
  *
- * Another file, another error, another host, another query or another engine is a problem as before.
+ * **Of the page's own origin.** The file must be asked of the origin of the page that is open: the portal (4173), the showcase (4174), the development server (5199) and every stack of the integrated harness
+ * are different applications on different ports, and a page of one that is shown a file of another has not had its own request cancelled by the engine. A page with no origin yet (`about:blank`) has no own file.
+ *
+ * Another file, another error, another host, another port, another query or another engine is a problem as before.
  */
 export const FIREFOX_OWN_ABORT =
   /^http:\/\/127\.0\.0\.1:\d+\/(?:favicon\.svg|assets\/melarc-logo-(?:dark|primary)-[\w-]+\.svg|src\/assets\/brand\/melarc-logo-(?:dark|primary)\.svg\?no-inline)$/;
 
-/** Whether a failed request is the one Firefox cancels of its own accord (see `FIREFOX_OWN_ABORT`): on Firefox, by that error, for those files on the test origin. */
+/** Whether a failed request is the one Firefox cancels of its own accord (see `FIREFOX_OWN_ABORT`): on Firefox, by that error, for those files, asked of the origin of the page that is open (`pageUrl`). */
 export function isFirefoxOwnAbort(
   engine: string | undefined,
+  pageUrl: string,
   url: string,
   errorText: string | undefined,
 ): boolean {
-  return engine === 'firefox' && errorText === 'NS_BINDING_ABORTED' && FIREFOX_OWN_ABORT.test(url);
+  return (
+    engine === 'firefox' &&
+    errorText === 'NS_BINDING_ABORTED' &&
+    FIREFOX_OWN_ABORT.test(url) &&
+    sameOrigin(pageUrl, url)
+  );
+}
+
+/** Whether two addresses are of one origin. A page with no origin (`about:blank`, whose origin is "null") and an address that cannot be read are of the same origin as nothing. */
+function sameOrigin(first: string, second: string): boolean {
+  try {
+    const origin = new URL(first).origin;
+    return origin !== 'null' && origin === new URL(second).origin;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -252,7 +271,7 @@ export function watchPage(page: Page) {
   });
   page.on('requestfailed', (request) => {
     const errorText = request.failure()?.errorText;
-    if (isFirefoxOwnAbort(engine, request.url(), errorText)) return;
+    if (isFirefoxOwnAbort(engine, page.url(), request.url(), errorText)) return;
     problems.push(`request failed: ${request.url()} (${errorText ?? 'no reason given'})`);
   });
   page.on('response', (response) => {

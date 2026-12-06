@@ -19,8 +19,11 @@ const SCROLL_LINKED =
 type Say = (type: 'warning' | 'error' | 'log', text: string) => void;
 type Fail = (url: string, errorText: string) => void;
 
-/** A page that is only what `watchPage` asks of one: its engine, a console that it can be told things in, requests that can fail, and a place for an init script. */
-function pageOf(engine: 'chromium' | 'firefox' | 'webkit' | null): {
+/** A page that is only what `watchPage` asks of one: its engine, the address it is open at (the test origin, unless a test says otherwise), a console that it can be told things in, requests that can fail, and a place for an init script. */
+function pageOf(
+  engine: 'chromium' | 'firefox' | 'webkit' | null,
+  pageUrl = 'http://127.0.0.1:4274/sign-in',
+): {
   readonly page: Page;
   readonly say: Say;
   readonly fail: Fail;
@@ -30,6 +33,7 @@ function pageOf(engine: 'chromium' | 'firefox' | 'webkit' | null): {
     on: (event: string, handler: (argument: unknown) => void): void => {
       handlers.set(event, handler);
     },
+    url: (): string => pageUrl,
     // The page also gets the watch for a permission key (`watchForPermissionKeys`), which a page of this kind has no document to run in.
     addInitScript: (): Promise<void> => Promise.resolve(),
     context: () => ({
@@ -254,6 +258,34 @@ describe('watchPage: a request that Firefox cancels of its own accord', () => {
     fail(LOGOS[0] ?? '', 'NS_BINDING_ABORTED');
 
     expect(seen.problems).toHaveLength(1);
+  });
+
+  // Break caught: a filter that takes "the page's own file" for "that file of any port of the test host": the portal (4173), the showcase (4174) and the development server (5199) are different
+  // applications, and a page of one that is shown a file of another has not had its own request cancelled by the engine. A page with no origin yet has no own file.
+  it('counts a cancelled logo or favicon asked of another port than the page’s own, or of a page with no origin, and not the page’s own', () => {
+    const { page, fail } = pageOf('firefox', 'http://127.0.0.1:4173/sign-in');
+    const seen = watchPage(page);
+
+    const own = [
+      'http://127.0.0.1:4173/assets/melarc-logo-dark-DyRxUdI0.svg',
+      'http://127.0.0.1:4173/favicon.svg',
+    ];
+    const other = [
+      'http://127.0.0.1:4174/assets/melarc-logo-dark-DyRxUdI0.svg',
+      'http://127.0.0.1:4174/src/assets/brand/melarc-logo-primary.svg?no-inline',
+      'http://127.0.0.1:4174/favicon.svg',
+    ];
+    for (const url of [...own, ...other]) fail(url, 'NS_BINDING_ABORTED');
+
+    expect(seen.problems).toEqual(
+      other.map((url) => `request failed: ${url} (NS_BINDING_ABORTED)`),
+    );
+
+    const blank = pageOf('firefox', 'about:blank');
+    const seenBlank = watchPage(blank.page);
+    blank.fail(own[0] ?? '', 'NS_BINDING_ABORTED');
+
+    expect(seenBlank.problems).toEqual([`request failed: ${own[0] ?? ''} (NS_BINDING_ABORTED)`]);
   });
 });
 
