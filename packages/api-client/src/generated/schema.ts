@@ -2,8 +2,8 @@
  * GENERATED FILE - DO NOT EDIT.
  *
  * Wire types for the Melarc API, generated from contracts/openapi.yaml:
- *   Melarc Platform API 5.145.0
- *   SHA-256 76d570aff5fd3bc0c6894f81e68d557d3b1318d39fb5f5f96e8ef9ea178c18ac (of the contract, line endings normalized to LF)
+ *   Melarc Platform API 5.146.0
+ *   SHA-256 51cd1ec0c2a174457187fa6fe88c3b88dbed1cd642a55d347a3528084bca4d0e (of the contract, line endings normalized to LF)
  * Generator: openapi-typescript 7.13.0
  * Regenerate with: pnpm run api-client:generate
  */
@@ -13557,7 +13557,26 @@ export interface components {
             completed_at?: string | null;
             /**
              * Format: date-time
-             * @description The moment the run was made (contract 5.100.0). It is the table's own column, set once and never changed, so it is on every read, on every item of a list and on every answer that carries a run. It is not part of the run's `ETag`, which is the one a build that does not state it computes for the same run. The moment a run was cancelled is not stored and is not stated here (OB-S1-79).
+             * @description The moment the run was cancelled (contract 5.146.0; the Product Owner's decision D-CL13 of 5 December 2026), set in the transaction of the cancellation and shown in the run's history. Null on a run that was not cancelled, and on a run cancelled before the moment was stored whose cancellation left no event to read it from.
+             */
+            cancelled_at?: string | null;
+            /** @description **Staff only** (contract 5.146.0; D-CL4: a rider is never told that a colleague exists, AC-SLICE-001-80): who closed a completed run, present on a completed run read by staff and absent otherwise. `RIDER`, with `rider_id`, is its custody holder by the hub handover (the assigned rider, or whoever accepted a custody handover of it); `SYSTEM` is the completion of a run that collected nothing. The database holds which act writes which. */
+            closed_by?: {
+                /** @enum {string} */
+                kind: "RIDER" | "SYSTEM";
+                /** Format: uuid */
+                rider_id?: string;
+            };
+            /** @description **Staff only** (contract 5.146.0; D-CL4): who holds the parcels of a run in progress, present on a run in progress read by staff and absent otherwise. `RIDER`, with `rider_id`, is the assigned rider, or whoever accepted the run's latest custody handover; `HUB` is a run whose latest custody handover was to the hub. It is not part of the run's `ETag`: the custody acts are held by their own guards, and a run has one ETag whoever reads it. */
+            custody?: {
+                /** @enum {string} */
+                held_by: "RIDER" | "HUB";
+                /** Format: uuid */
+                rider_id?: string;
+            };
+            /**
+             * Format: date-time
+             * @description The moment the run was made (contract 5.100.0). It is the table's own column, set once and never changed, so it is on every read, on every item of a list and on every answer that carries a run. It is not part of the run's `ETag`, which is the one a build that does not state it computes for the same run. The moment a run was cancelled is `cancelled_at` (contract 5.146.0).
              */
             created_at: string;
         };

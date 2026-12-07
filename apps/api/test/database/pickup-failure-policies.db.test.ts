@@ -170,7 +170,7 @@ const failSql = ({
           where id = '${id}' returning ${returning}`;
 };
 const completeSql = (manifestId: string, also?: string): string =>
-  `update pickup_manifest set state = 'COMPLETED', completed_at = clock_timestamp()${also === undefined ? '' : `, ${also}`}
+  `update pickup_manifest set state = 'COMPLETED', completed_at = clock_timestamp(), closed_by_type = 'SYSTEM'${also === undefined ? '' : `, ${also}`}
     where id = '${manifestId}' returning id`;
 
 const stopOf = (id: string) =>

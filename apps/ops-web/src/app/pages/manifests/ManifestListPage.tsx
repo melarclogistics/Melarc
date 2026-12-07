@@ -58,8 +58,16 @@ interface RunFacts {
 }
 
 function momentsOf(manifest: ManifestView): string {
+  if (manifest.cancelled_at !== undefined) {
+    return `Cancelled ${formatInstant(manifest.cancelled_at) ?? ''}`.trim();
+  }
   if (manifest.completed_at !== undefined) {
-    return `Completed ${formatInstant(manifest.completed_at) ?? ''}`.trim();
+    const completed = `Completed ${formatInstant(manifest.completed_at) ?? ''}`.trim();
+    // Who closed it (D-CL4), where the API says so: the run's parcels handed in at the hub, or nothing collected.
+    if (manifest.closed_by === undefined) return completed;
+    return manifest.closed_by.kind === 'SYSTEM'
+      ? `${completed}: nothing was collected`
+      : `${completed}: handed in at the hub`;
   }
   if (manifest.started_at !== undefined) {
     return `Started ${formatInstant(manifest.started_at) ?? ''}`.trim();
@@ -81,7 +89,12 @@ function factsOf(
     state: manifest.state,
     serviceDate: serviceDateText(manifest.service_date),
     hub: hubNameOf(manifest.responsible_hub_id, hubs),
-    rider: manifest.assigned_rider_id === undefined ? 'No rider yet' : 'A rider is assigned',
+    rider:
+      manifest.custody?.held_by === 'HUB'
+        ? 'The hub holds the parcels'
+        : manifest.assigned_rider_id === undefined
+          ? 'No rider yet'
+          : 'A rider is assigned',
     moments: momentsOf(manifest),
   };
 }

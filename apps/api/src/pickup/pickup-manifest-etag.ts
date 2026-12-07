@@ -45,8 +45,17 @@ export function stopRepresentationOf(stop: PickupStopView): readonly unknown[] {
  * and a run read through one and acted on through the other was refused as stale on every assign, dispatch, cancel and stop order until the old build had drained. Leaving it out
  * keeps the ETag of a run exactly what the build before computed (`pickup-manifest-etag.test.ts` holds two digests of that build). A member added to the view still has to be said
  * here or hashed below: the record type of `representationOf` has the keys of the view but these.
+ *
+ * **The three members of contract 5.146.0 are left out too** (D-CL4, D-CL13). The moment of a cancellation and who closed a run are written only with a change of the run's state,
+ * which moves its version, so the digest moves with them already. Who holds the parcels moves through the custody acts, and each is held by its own guard (a handover is opened from
+ * the holder of the moment, and only the holder hands the run in); no read answers `If-None-Match`, so the token guards the acts alone. And it is stated to staff alone: hashed, it
+ * would give staff and the rider two tokens for one run, and the rider hands a run in on the token of a read it may not have made (OB-S1-87). Left out, a run has one `ETag`
+ * whoever reads it, and the build before's.
  */
-type LeftOutOfTheDigest = Extract<keyof PickupManifestView, 'created_at'>;
+type LeftOutOfTheDigest = Extract<
+  keyof PickupManifestView,
+  'created_at' | 'cancelled_at' | 'closed_by' | 'custody'
+>;
 
 function representationOf(view: PickupManifestView): readonly unknown[] {
   if (view.stops === undefined) {

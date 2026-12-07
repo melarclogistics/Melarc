@@ -59,6 +59,17 @@ export const pickupManifest = pgTable(
     dispatchedAt: timestamp('dispatched_at', { withTimezone: true }),
     startedAt: timestamp('started_at', { withTimezone: true }),
     completedAt: timestamp('completed_at', { withTimezone: true }),
+    /**
+     * Who closed a completed run (D-CL4, contract 5.146.0, migration `0178`): `RIDER`, the custody holder by the hub handover (the rider in `closed_by_rider_id`), or `SYSTEM`,
+     * because nothing was collected. Written in the transaction of the completion, and never by anyone else; staff read it, a rider never does.
+     */
+    closedByType: text('closed_by_type'),
+    closedByRiderId: uuid('closed_by_rider_id'),
+    /**
+     * The moment the run was cancelled (D-CL13, contract 5.146.0, migration `0178`), set in the transaction of the cancellation. A run cancelled before it was stored was given the
+     * moment of its cancellation's event; one with no event to read it from has none.
+     */
+    cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
     version: integer('version').notNull().default(1),
     createdBy: uuid('created_by').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -72,6 +83,11 @@ export const pickupManifest = pgTable(
     foreignKey({
       name: 'pickup_manifest_rider_fkey',
       columns: [table.assignedRiderId],
+      foreignColumns: [riderIdentity.id],
+    }).onDelete('restrict'),
+    foreignKey({
+      name: 'pickup_manifest_closed_by_rider_fkey',
+      columns: [table.closedByRiderId],
       foreignColumns: [riderIdentity.id],
     }).onDelete('restrict'),
     uniqueIndex('pickup_manifest_code_key').on(table.code),
@@ -107,6 +123,16 @@ export const pickupManifest = pgTable(
     check(
       'pickup_manifest_completion_facts',
       sql`(${table.state} = 'COMPLETED') = (${table.completedAt} IS NOT NULL)`,
+    ),
+    // Who closed a run is a fact of a completed run and of no other: its custody holder, a rider, by the hub handover, or the system, because nothing was collected.
+    check(
+      'pickup_manifest_closed_by_facts',
+      sql`(${table.state} = 'COMPLETED') = (${table.closedByType} IS NOT NULL) AND (${table.closedByType} IS NULL OR ${table.closedByType} IN ('RIDER', 'SYSTEM')) AND (${table.closedByRiderId} IS NULL) = (${table.closedByType} IS DISTINCT FROM 'RIDER')`,
+    ),
+    // The moment of a cancellation is a fact of a cancelled run alone (a run cancelled before it was stored may lack it: the guard requires it of every cancellation since).
+    check(
+      'pickup_manifest_cancel_facts',
+      sql`${table.state} = 'CANCELLED' OR ${table.cancelledAt} IS NULL`,
     ),
   ],
 );

@@ -594,7 +594,7 @@ describe('the receiver is whoever a handover is pending to, or holds the custody
     await resolve(await open(first, first.receiverId, third), third);
     const manifestRead = `select id from pickup_manifest where id = '${first.manifest.id}'`;
     const stopRead = `select id from pickup_stop where pickup_manifest_id = '${first.manifest.id}'`;
-    const complete = `update pickup_manifest set state = 'COMPLETED', completed_at = now() where id = '${first.manifest.id}' returning id`;
+    const complete = `update pickup_manifest set state = 'COMPLETED', completed_at = now(), closed_by_type = 'SYSTEM' where id = '${first.manifest.id}' returning id`;
     // The one that handed it on: nothing, and no completion.
     const gone = rider(first.receiverId, ACCEPT);
     expect(idsOf(await attempt(gone, manifestRead))).toEqual([]);
@@ -612,7 +612,7 @@ describe('the receiver is whoever a handover is pending to, or holds the custody
 
 describe('who reads a handover, and who holds the custody', () => {
   // Break caught: a rider who reads a handover it is not a party to, or none it is; a staff reader of another hub; a vendor; or a key that is not
-  // a custody key (the keys that read pickups) reading the table.
+  // a custody key reading the table (the key of a run's reads, `pickup.read`, reads it for staff of the run's hub since migration 0178, and never for a rider).
   it('shows a rider the handovers it is a party to, and staff those of the hubs of their grant', async () => {
     const open = await pending();
     const stranger = (await insertRider(routes.admin, riderRow({ hubId: HUB_A }))).id;
@@ -627,6 +627,8 @@ describe('who reads a handover, and who holds the custody', () => {
       // The keys that complete a run read the handovers of the run, so that a run is never completed over a pending one.
       staff('pickup.stop.skip', [HUB_A]),
       staff('pickup.request.cancel', [HUB_A]),
+      // The key of a run's reads, since migration 0178: staff who read a run read who holds its parcels (D-CL4). A rider's read under it stays without them.
+      staff('pickup.read', [HUB_A]),
     ]) {
       expect(
         idsOf(await attempt(visible, read)),
@@ -637,7 +639,7 @@ describe('who reads a handover, and who holds the custody', () => {
       rider(stranger, 'fleet.custody.read'),
       rider(open.senderId, 'pickup.read'),
       staff('fleet.custody.read', [HUB_B]),
-      staff('pickup.read', [HUB_A]),
+      staff('pickup.read', [HUB_B]),
       staff('pickup.manifest.create', [HUB_A]),
     ]) {
       expect(
@@ -696,12 +698,12 @@ describe('a run with a handover pending, as the manifest’s guard holds it', ()
       const open = await pending('RIDER', ['SKIPPED']);
       const result = await attempt(
         staff(key, [HUB_A]),
-        `update pickup_manifest set state = 'COMPLETED', completed_at = now() where id = '${open.manifest.id}' returning id`,
+        `update pickup_manifest set state = 'COMPLETED', completed_at = now(), closed_by_type = 'SYSTEM' where id = '${open.manifest.id}' returning id`,
       );
       expect(codeOf(result)).toBe('23514');
       const direct = await routes.admin
         .query(
-          `update pickup_manifest set state = 'COMPLETED', completed_at = now() where id = $1`,
+          `update pickup_manifest set state = 'COMPLETED', completed_at = now(), closed_by_type = 'SYSTEM' where id = $1`,
           [open.manifest.id],
         )
         .then(
@@ -854,7 +856,7 @@ describe('the ledger takes the receiver’s two events with the facts of its act
   it('takes pickup.manifest.completed for the run its acceptance completed, and no other', async () => {
     const open = await accepted();
     await routes.admin.query(
-      `update pickup_manifest set state = 'COMPLETED', completed_at = now() where id = $1`,
+      `update pickup_manifest set state = 'COMPLETED', completed_at = now(), closed_by_type = 'SYSTEM' where id = $1`,
       [open.manifest.id],
     );
     const receiver = rider(open.receiverId, ACCEPT);

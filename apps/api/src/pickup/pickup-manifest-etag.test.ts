@@ -22,6 +22,11 @@ const MANIFEST: PickupManifestRow = {
   version: 1,
   created_at: new Date('2026-11-02T09:00:00.000Z'),
   created_at_text: '2026-11-02 09:00:00+00',
+  cancelled_at: null,
+  closed_by_type: null,
+  closed_by_rider_id: null,
+  custody_rider_id: null,
+  custody_with_hub: null,
 };
 
 const stop = (position: number, overrides: Partial<PickupStopRow> = {}): PickupStopRow => ({
@@ -51,6 +56,26 @@ describe('the ETag of a pickup manifest', () => {
 
   it('is the same for the same representation and version, every time', () => {
     expect(pickupManifestEtagOf(view(), 4)).toBe(pickupManifestEtagOf(view(), 4));
+  });
+
+  // Break caught (D-CL4, D-CL13): two tokens for one run, staff's and the rider's, because who holds the parcels (stated to staff alone) or who closed the run was hashed: the rider
+  // then hands a run in on a token no read of its own gave it (OB-S1-87), and a rolling release refuses acts on runs the build before hashed otherwise.
+  it('is one ETag whoever reads the run: who holds its parcels, who closed it and when it was cancelled do not move it', () => {
+    const rider = '5eed0900-0000-4000-8000-000000000001';
+    const tokens = new Set(
+      [
+        { state: 'IN_PROGRESS' as const },
+        { state: 'IN_PROGRESS' as const, custody_rider_id: rider, custody_with_hub: false },
+        { state: 'IN_PROGRESS' as const, custody_rider_id: null, custody_with_hub: true },
+      ].map((row) => pickupManifestEtagOf(view(row), 3)),
+    );
+    expect(tokens.size).toBe(1);
+    expect(pickupManifestEtagOf(view({ state: 'COMPLETED', closed_by_type: 'SYSTEM' }), 3)).toBe(
+      pickupManifestEtagOf(view({ state: 'COMPLETED' }), 3),
+    );
+    expect(
+      pickupManifestEtagOf(view({ state: 'CANCELLED', cancelled_at: '2026-11-03 12:00:00+00' }), 3),
+    ).toBe(pickupManifestEtagOf(view({ state: 'CANCELLED' }), 3));
   });
 
   // Break caught: a token that does not move with the record's version, so that a change to the row that the representation does not show

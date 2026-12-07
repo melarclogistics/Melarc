@@ -91,9 +91,9 @@ export async function completeRunIfSettled(
   // run's custody take the run's lock first, so the answer cannot change under this completion. This file imports nothing of `fleet`.
   if (await custody.hasPendingHandover(handle, manifest.id)) return undefined;
 
-  // The lock first, and then the instant: the completion is stamped no earlier than anything that committed to the run while this waited.
+  // The lock first, and then the instant: the completion is stamped no earlier than anything that committed to the run while this waited. The system closes it (D-CL4).
   const completed = await tx.execute(sql`
-    update pickup_manifest set state = 'COMPLETED', completed_at = clock_timestamp()
+    update pickup_manifest set state = 'COMPLETED', completed_at = clock_timestamp(), closed_by_type = 'SYSTEM'
      where id = ${manifest.id}::uuid and state = 'IN_PROGRESS'
     returning id`);
   // Under the lock and having read the run as in progress, the update cannot miss it.

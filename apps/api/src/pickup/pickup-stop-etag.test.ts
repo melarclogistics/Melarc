@@ -87,6 +87,11 @@ describe('the ETag of a pickup stop', () => {
       version: 1,
       created_at: new Date('2026-11-02T09:00:00.000Z'),
       created_at_text: '2026-11-02 09:00:00+00',
+      cancelled_at: null,
+      closed_by_type: null,
+      closed_by_rider_id: null,
+      custody_rider_id: null,
+      custody_with_hub: null,
     };
     expect(pickupStopEtagOf(view(), 1)).not.toBe(
       pickupManifestEtagOf(manifestViewOf(manifest, [STOP]), 1),

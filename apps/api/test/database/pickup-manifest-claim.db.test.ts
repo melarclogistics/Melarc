@@ -395,8 +395,8 @@ describe('the guard of a manifest', () => {
       DRAFT: `dispatched_at = null`,
       DISPATCHED: `assigned_rider_id = coalesce(assigned_rider_id, '${rider ?? ''}'), assigned_at = coalesce(assigned_at, now()), dispatched_at = now()`,
       IN_PROGRESS: `assigned_rider_id = coalesce(assigned_rider_id, '${rider ?? ''}'), assigned_at = coalesce(assigned_at, now()), dispatched_at = coalesce(dispatched_at, now()), started_at = now()`,
-      COMPLETED: `assigned_rider_id = coalesce(assigned_rider_id, '${rider ?? ''}'), assigned_at = coalesce(assigned_at, now()), dispatched_at = coalesce(dispatched_at, now()), started_at = coalesce(started_at, now()), completed_at = now()`,
-      CANCELLED: `completed_at = completed_at`,
+      COMPLETED: `assigned_rider_id = coalesce(assigned_rider_id, '${rider ?? ''}'), assigned_at = coalesce(assigned_at, now()), dispatched_at = coalesce(dispatched_at, now()), started_at = coalesce(started_at, now()), completed_at = now(), closed_by_type = 'SYSTEM'`,
+      CANCELLED: `cancelled_at = now()`,
     };
     const statement = `update pickup_manifest set state = $2, ${facts[to]} where id = $1`;
     if (allowed) {
@@ -446,9 +446,10 @@ describe('the guard of a manifest', () => {
       target.id,
     ]);
     expect(await versionOf()).toBe(1);
-    await routes.admin.query(`update pickup_manifest set state = 'CANCELLED' where id = $1`, [
-      target.id,
-    ]);
+    await routes.admin.query(
+      `update pickup_manifest set state = 'CANCELLED', cancelled_at = now() where id = $1`,
+      [target.id],
+    );
     expect(await versionOf()).toBe(2);
   });
 });
@@ -553,7 +554,7 @@ describe('what the runtime login may do with them', () => {
   // the runtime login. Only what the acts of the slice set is granted, and the policies and guards say who may use it and how: the
   // planning, the dispatch and the resolution of a stop (S1.20, S1.21) and, since S1.22, the moment a rider arrived at a stop and the moment
   // it started a run, and, since S1.28, the category and the reason of a failure.
-  it('may update nine columns of a stop and six of a manifest, the ones its planning, its dispatch, its resolution, the rider’s three acts and the system’s completion set, and no other', async () => {
+  it('may update nine columns of a stop and nine of a manifest, the ones its planning, its dispatch, its resolution, the rider’s three acts, the system’s completion, who closed a run and when it was cancelled set, and no other', async () => {
     expect(await updatableColumnsOf('pickup_stop')).toEqual([
       'arrived_at',
       'failure_category',
@@ -568,6 +569,9 @@ describe('what the runtime login may do with them', () => {
     expect(await updatableColumnsOf('pickup_manifest')).toEqual([
       'assigned_at',
       'assigned_rider_id',
+      'cancelled_at',
+      'closed_by_rider_id',
+      'closed_by_type',
       'completed_at',
       'dispatched_at',
       'started_at',

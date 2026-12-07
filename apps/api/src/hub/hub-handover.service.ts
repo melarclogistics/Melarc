@@ -291,7 +291,7 @@ export class HubHandovers {
 
       // The run completes first, by the handover, which gives the intakes the receipt they carry (the moment of the completion); the database holds at the end of the transaction that the
       // intakes are exactly the collected requests.
-      await runs.completeByHandover(handle, run.id);
+      await runs.completeByHandover(handle, run.id, riderId);
 
       const hubs = await tx.execute(
         sql`select name from hub where id = ${run.responsibleHubId}::uuid`,

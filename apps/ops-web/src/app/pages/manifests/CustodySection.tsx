@@ -141,7 +141,13 @@ export function CustodySection({ record, onDone, onReload }: CustodySectionProps
           operation="listRunCustodyHandovers"
         >
           {(handover) =>
-            handover === null ? (
+            handover === null && manifest.custody?.held_by === 'HUB' ? (
+              // A run the hub holds (D-CL4): a handover is opened only from a rider who holds the parcels, so none is offered here.
+              <p className="pickup-act__text">
+                The hub holds the parcels of this run. A custody handover is opened only from a
+                rider who holds them, so none is offered here.
+              </p>
+            ) : handover === null ? (
               <ActBlock
                 title="No handover is waiting"
                 permission="fleet.custody.initiate"

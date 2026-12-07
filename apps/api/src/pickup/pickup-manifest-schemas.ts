@@ -111,6 +111,26 @@ export const PICKUP_MANIFEST_SCHEMA = described({
     stops: { type: 'array', items: PICKUP_STOP },
     completed_at: { type: ['string', 'null'], format: 'date-time' },
     created_at: { type: 'string', format: 'date-time' },
+    // Contract 5.146.0 (D-CL13, D-CL4): the moment of a cancellation, and, to staff only, who closed a completed run and who holds a run in progress's parcels.
+    cancelled_at: { type: ['string', 'null'], format: 'date-time' },
+    closed_by: {
+      type: 'object',
+      required: ['kind'],
+      additionalProperties: false,
+      properties: {
+        kind: { type: 'string', enum: ['RIDER', 'SYSTEM'] },
+        rider_id: { type: 'string', format: 'uuid' },
+      },
+    },
+    custody: {
+      type: 'object',
+      required: ['held_by'],
+      additionalProperties: false,
+      properties: {
+        held_by: { type: 'string', enum: ['RIDER', 'HUB'] },
+        rider_id: { type: 'string', format: 'uuid' },
+      },
+    },
   },
 });
 

@@ -298,6 +298,40 @@ function stopWire(w: World, m: WorldManifest, s: WorldStop) {
   };
 }
 
+/**
+ * Who holds the parcels of a run, as the API judges it (`melarc.run_custody_holder`): the receiver of the run's latest accepted handover, else
+ * its rider. The world's one handover is the run's (`IDS.run`), as `handoverWire` says.
+ */
+function holderOf(w: World, m: WorldManifest): { rider: string } | { hub: true } | undefined {
+  const accepted =
+    m.id === IDS.run && w.handover?.state === 'COMPLETED' ? w.handover.to : undefined;
+  if (accepted !== undefined) return accepted;
+  return m.riderId === null ? undefined : { rider: m.riderId };
+}
+
+/**
+ * The facts the API states to staff only (contract 5.146.0, D-CL4): who holds the parcels of a run in progress, and who closed a completed
+ * run. The system completes only a run that collected nothing; any other was closed by the hub handover of the rider who held it.
+ */
+function staffFactsOf(w: World, m: WorldManifest) {
+  const holder = holderOf(w, m);
+  if (m.state === 'IN_PROGRESS' && holder !== undefined) {
+    return {
+      custody: 'hub' in holder ? { held_by: 'HUB' } : { held_by: 'RIDER', rider_id: holder.rider },
+    };
+  }
+  if (m.state === 'COMPLETED') {
+    const collected = m.stops.some((s) => s.state === 'COLLECTED');
+    return {
+      closed_by:
+        collected && holder !== undefined && 'rider' in holder
+          ? { kind: 'RIDER', rider_id: holder.rider }
+          : { kind: 'SYSTEM' },
+    };
+  }
+  return {};
+}
+
 function manifestWire(w: World, m: WorldManifest, withStops = true) {
   return {
     id: m.id,
@@ -311,6 +345,9 @@ function manifestWire(w: World, m: WorldManifest, withStops = true) {
     started_at:
       m.state === 'IN_PROGRESS' || m.state === 'COMPLETED' ? '2026-11-04T07:30:00Z' : null,
     completed_at: m.state === 'COMPLETED' ? '2026-11-04T10:00:00Z' : null,
+    // The moment of a cancellation (contract 5.146.0, D-CL13), and the facts staff are told (D-CL4).
+    cancelled_at: m.state === 'CANCELLED' ? '2026-11-03T11:00:00Z' : null,
+    ...staffFactsOf(w, m),
     // The moment the run was made (contract 5.100.0): carried, as the API does, and drawn by no screen yet.
     created_at: '2026-11-02T09:00:00Z',
     ...(withStops ? { stops: m.stops.map((s) => stopWire(w, m, s)) } : {}),
