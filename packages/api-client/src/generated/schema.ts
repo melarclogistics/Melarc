@@ -3,7 +3,7 @@
  *
  * Wire types for the Melarc API, generated from contracts/openapi.yaml:
  *   Melarc Platform API 5.146.0
- *   SHA-256 51cd1ec0c2a174457187fa6fe88c3b88dbed1cd642a55d347a3528084bca4d0e (of the contract, line endings normalized to LF)
+ *   SHA-256 8e4639d60f68ef8454dc90a96825e899b44eaee77170ca92c0b2416e93b6d0c1 (of the contract, line endings normalized to LF)
  * Generator: openapi-typescript 7.13.0
  * Regenerate with: pnpm run api-client:generate
  */
@@ -13567,7 +13567,7 @@ export interface components {
                 /** Format: uuid */
                 rider_id?: string;
             };
-            /** @description **Staff only** (contract 5.146.0; D-CL4): who holds the parcels of a run in progress, present on a run in progress read by staff and absent otherwise. `RIDER`, with `rider_id`, is the assigned rider, or whoever accepted the run's latest custody handover; `HUB` is a run whose latest custody handover was to the hub. It is not part of the run's `ETag`: the custody acts are held by their own guards, and a run has one ETag whoever reads it. */
+            /** @description **Staff only** (contract 5.146.0; D-CL4): who holds the parcels of a run in progress, present on a run in progress read by staff and absent otherwise. `RIDER`, with `rider_id`, is the assigned rider, or whoever accepted the run's latest custody handover; `HUB` is a run whose latest custody handover was to the hub. It is not part of the run's `ETag`: the custody acts are held by their own guards, and hashed it would give staff a token of their own. */
             custody?: {
                 /** @enum {string} */
                 held_by: "RIDER" | "HUB";

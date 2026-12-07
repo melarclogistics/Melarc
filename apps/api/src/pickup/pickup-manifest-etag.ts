@@ -48,9 +48,10 @@ export function stopRepresentationOf(stop: PickupStopView): readonly unknown[] {
  *
  * **The three members of contract 5.146.0 are left out too** (D-CL4, D-CL13). The moment of a cancellation and who closed a run are written only with a change of the run's state,
  * which moves its version, so the digest moves with them already. Who holds the parcels moves through the custody acts, and each is held by its own guard (a handover is opened from
- * the holder of the moment, and only the holder hands the run in); no read answers `If-None-Match`, so the token guards the acts alone. And it is stated to staff alone: hashed, it
- * would give staff and the rider two tokens for one run, and the rider hands a run in on the token of a read it may not have made (OB-S1-87). Left out, a run has one `ETag`
- * whoever reads it, and the build before's.
+ * the holder of the moment, and only the holder hands the run in); no read answers `If-None-Match`, so the token guards the acts alone. And it and who closed a run are stated to
+ * staff alone: hashed, they would give staff a token of their own for every run in progress or completed, and the receiving rider hands a run in on a token it cannot read
+ * (OB-S1-87). Left out, every reader holds the token it held before, the build before's. **Staff's token and a rider's still differ where a stop was skipped with a note**: the
+ * note is staff's own and is hashed with the stop (`skipped`), so a rider is never given it.
  */
 type LeftOutOfTheDigest = Extract<
   keyof PickupManifestView,

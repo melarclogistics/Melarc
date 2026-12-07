@@ -58,9 +58,9 @@ describe('the ETag of a pickup manifest', () => {
     expect(pickupManifestEtagOf(view(), 4)).toBe(pickupManifestEtagOf(view(), 4));
   });
 
-  // Break caught (D-CL4, D-CL13): two tokens for one run, staff's and the rider's, because who holds the parcels (stated to staff alone) or who closed the run was hashed: the rider
-  // then hands a run in on a token no read of its own gave it (OB-S1-87), and a rolling release refuses acts on runs the build before hashed otherwise.
-  it('is one ETag whoever reads the run: who holds its parcels, who closed it and when it was cancelled do not move it', () => {
+  // Break caught (D-CL4, D-CL13): a token of staff's own, because who holds the parcels or who closed the run (stated to staff alone) was hashed: the receiving rider then hands a run
+  // in on a token no read of its own gives it (OB-S1-87), and a rolling release refuses acts on runs the build before hashed otherwise.
+  it('is not moved by who holds the parcels, who closed the run or when it was cancelled, so no reader holds a token of its own for them', () => {
     const rider = '5eed0900-0000-4000-8000-000000000001';
     const tokens = new Set(
       [
