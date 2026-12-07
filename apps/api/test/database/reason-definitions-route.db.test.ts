@@ -177,23 +177,29 @@ describe.each(STAFF_BUNDLES)(
     });
 
     // Break caught: the domain and checkpoint filters not narrowing, a checkpoint matching a reason that has none (a reason of another domain), or the door-only reason offered before dispatch
-    // (the picker of the checkpoint before dispatch and the picker of the next stop have four reasons to offer and the door has five: the five of MSC-DEC-409, and this file's own fixture is
-    // the sixth of the domain and of the door).
+    // (the picker of the checkpoint before dispatch and the picker of the next stop have seven reasons to offer and the door has eight: the five of MSC-DEC-409 and the three of the Product
+    // Owner's decisions of 7 December 2026, and this file's own fixture is the ninth of the domain and of the door).
     it('narrows by domain and by checkpoint', async () => {
       const client = await asStaff(bundle);
       const beforeTheDoor = [
         'CONTACT_NOT_POSSIBLE_MELARC',
+        'NOT_REACHABLE',
         'NO_ANSWER',
         'NUMBER_INCORRECT',
+        'PHONE_SWITCHED_OFF',
         'RECIPIENT_DECLINED',
+        'WENT_TO_VOICEMAIL',
       ];
       const atTheDoor = [
         'CONTACT_NOT_POSSIBLE_MELARC',
+        'NOT_REACHABLE',
         'NO_ANSWER',
         'NO_ANSWER_AT_DOOR',
         'NUMBER_INCORRECT',
+        'PHONE_SWITCHED_OFF',
         'RECIPIENT_DECLINED',
         'RECIPIENT_NOT_AT_LOCATION',
+        'WENT_TO_VOICEMAIL',
       ];
 
       expect(codesOf(await client.get(`${PATH}?domain=RECIPIENT_CONTACT`))).toEqual(atTheDoor);

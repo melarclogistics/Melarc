@@ -34,13 +34,15 @@ import {
 // 0044 widens the closed set of domains and adds the four of the stop skip; 0054 adds the 25 codes of the three pickup catalogues the Product
 // Owner approved on 29 October 2026; 0061 adds the eight carry-over codes decided on 2 November 2026 (the domain itself was admitted by 0059); 0100 adds the three over-count codes
 // drafted on 15 and 16 November 2026 (D-D5; the domain itself was admitted by 0099); 0171 adds the five recipient-contact codes decided on 25 September 2026 (MSC-DEC-409; SLICE-002, task A0; the
-// domain itself has been in the table since 0003). A database seeded earlier gets them in order.
+// domain itself has been in the table since 0003); 0176 adds the three the Product Owner decided on 7 December 2026 (a phone switched off, not reachable, or gone to voicemail; SLICE-002, task
+// A3). A database seeded earlier gets them in order.
 const MIGRATIONS = [
   '0044_pickup_reason_domains.sql',
   '0054_pickup_reason_codes.sql',
   '0061_pickup_carryover_reasons.sql',
   '0100_over_count_reasons.sql',
   '0171_recipient_contact_reasons.sql',
+  '0176_phone_unreachable_reasons.sql',
 ];
 const CATALOGUE_DOMAINS = ['PICKUP_CANCELLATION', 'PICKUP_FAILURE', 'PICKUP_SHORT_COUNT'];
 /**
@@ -221,14 +223,17 @@ describe('a database seeded before SLICE-001 (the owner’s)', () => {
     );
     expect(rows.map((row) => [row.code, row.valid_checkpoints])).toEqual([
       ['CONTACT_NOT_POSSIBLE_MELARC', ['PRE_DISPATCH', 'NEXT_STOP', 'DOORSTEP']],
+      ['NOT_REACHABLE', ['PRE_DISPATCH', 'NEXT_STOP', 'DOORSTEP']],
       ['NO_ANSWER', ['PRE_DISPATCH', 'NEXT_STOP', 'DOORSTEP']],
       ['NUMBER_INCORRECT', ['PRE_DISPATCH', 'NEXT_STOP', 'DOORSTEP']],
+      ['PHONE_SWITCHED_OFF', ['PRE_DISPATCH', 'NEXT_STOP', 'DOORSTEP']],
       ['RECIPIENT_DECLINED', ['PRE_DISPATCH', 'NEXT_STOP', 'DOORSTEP']],
       ['RECIPIENT_NOT_AT_LOCATION', ['DOORSTEP']],
+      ['WENT_TO_VOICEMAIL', ['PRE_DISPATCH', 'NEXT_STOP', 'DOORSTEP']],
     ]);
   });
 
-  describe('once migrations 0044, 0054, 0061, 0100 and 0171 are applied', () => {
+  describe('once migrations 0044, 0054, 0061, 0100, 0171 and 0176 are applied', () => {
     beforeAll(async () => {
       await applyReasonMigrations(earlier);
     });
@@ -354,11 +359,11 @@ describe('a database seeded before SLICE-001 (the owner’s)', () => {
       });
     });
 
-    // Break caught (MSC-DEC-409): a recipient-contact code, checkpoint set, attribution or requirement the migration wrote differently from the decision of 25 September 2026, a door-only reason
-    // offered before dispatch, a flag that would make a contact reason do more than say why the call failed (a consumed attempt, an escalation by being selected, a photo, a contact attempt,
-    // an approval), a label other than the words decided (the Product Owner's for CONTACT_NOT_POSSIBLE_MELARC, 6 December 2026), or a code taken from another domain: the five are the decision's,
-    // each with its checkpoints.
-    it('holds the five recipient-contact codes decided on 25 September 2026, with their labels and checkpoints, and no flag beyond a note and an Ops review', async () => {
+    // Break caught (MSC-DEC-409 and the Product Owner's decisions of 7 December 2026): a recipient-contact code, checkpoint set, attribution or requirement the migrations wrote differently from
+    // the decisions, a door-only reason offered before dispatch, a flag that would make a contact reason do more than say why the call failed (a consumed attempt, an escalation by being
+    // selected, a photo, a contact attempt, an approval), a label other than the words decided (the Product Owner's for CONTACT_NOT_POSSIBLE_MELARC, 6 December 2026, and for the three of
+    // 7 December 2026), or a code taken from another domain: the eight are the decisions', each with its checkpoints.
+    it('holds the eight recipient-contact codes decided on 25 September and 7 December 2026, with their labels and checkpoints, and no flag beyond a note and an Ops review', async () => {
       const rows = (await reasons(earlier.observer)).filter(
         (row) => row.domain === 'RECIPIENT_CONTACT',
       );
@@ -381,8 +386,10 @@ describe('a database seeded before SLICE-001 (the owner’s)', () => {
           true,
           false,
         ],
+        ['NOT_REACHABLE', 'Not reachable', everywhere, 'CUSTOMER', false, false],
         ['NO_ANSWER', 'No answer', everywhere, 'CUSTOMER', false, false],
         ['NUMBER_INCORRECT', 'Number incorrect', everywhere, 'EXTERNAL', false, false],
+        ['PHONE_SWITCHED_OFF', 'Phone switched off', everywhere, 'CUSTOMER', false, false],
         ['RECIPIENT_DECLINED', 'Recipient declined', everywhere, 'CUSTOMER', true, true],
         [
           'RECIPIENT_NOT_AT_LOCATION',
@@ -392,6 +399,7 @@ describe('a database seeded before SLICE-001 (the owner’s)', () => {
           false,
           false,
         ],
+        ['WENT_TO_VOICEMAIL', 'Went to voicemail', everywhere, 'CUSTOMER', false, false],
       ]);
       for (const row of rows) {
         expect(row, String(row.code)).toMatchObject({

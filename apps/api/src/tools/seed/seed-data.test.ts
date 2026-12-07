@@ -1029,12 +1029,12 @@ describe('the workflow reasons (domain-model.md section 3.9)', () => {
     }
   });
 
-  // Break caught (MSC-DEC-409): a recipient-contact code, checkpoint set, attribution or requirement that drifted from the table, which decides which reasons a picker offers at the
-  // checkpoint before dispatch, at the next stop and at the door.
-  it('are the five RECIPIENT_CONTACT rows of the document: code, checkpoints, attribution, note and Ops review', () => {
+  // Break caught (MSC-DEC-409 and the Product Owner's decisions of 7 December 2026): a recipient-contact code, checkpoint set, attribution or requirement that drifted from the table,
+  // which decides which reasons a picker offers at the checkpoint before dispatch, at the next stop and at the door.
+  it('are the eight RECIPIENT_CONTACT rows of the document: code, checkpoints, attribution, note and Ops review', () => {
     const rows = parseRecipientContactReasons(DOMAIN_MODEL);
     const seeded = WORKFLOW_REASONS.filter((reason) => reason.domain === 'RECIPIENT_CONTACT');
-    expect(rows).toHaveLength(5);
+    expect(rows).toHaveLength(8);
     expect(seeded.map((reason) => reason.code).toSorted()).toEqual(
       rows.map((row) => row.code).toSorted(),
     );
@@ -1059,12 +1059,12 @@ describe('the workflow reasons (domain-model.md section 3.9)', () => {
     }
   });
 
-  // Break caught: the document and the seed drifting together from what was decided on 25 September 2026 (the comparison above cannot see it); a door-only reason offered before
-  // dispatch (it asserts physical presence, and the server refuses it there, so a picker that listed it would make the refusal discoverable only on submit); a flag that would make a
-  // contact reason do more than say why the call failed (a consumed delivery attempt, an escalation by being selected, a photo, a contact attempt, an approval); a label other than the
-  // words decided (the code's own words in sentence case, but for the one the Product Owner worded on 6 December 2026); and a code that another domain already holds (a code is the table's
-  // primary key).
-  it('are the five contact reasons decided on 25 September 2026, one of them offered at the door alone, none doing more than say why the call failed', () => {
+  // Break caught: the document and the seed drifting together from what was decided on 25 September 2026 and on 7 December 2026 (the comparison above cannot see it); a door-only reason
+  // offered before dispatch (it asserts physical presence, and the server refuses it there, so a picker that listed it would make the refusal discoverable only on submit); a flag that
+  // would make a contact reason do more than say why the call failed (a consumed delivery attempt, an escalation by being selected, a photo, a contact attempt, an approval); a label
+  // other than the words decided (the code's own words in sentence case for four, which the Product Owner kept on 7 December 2026, and his own words for the other four); and a code that
+  // another domain already holds (a code is the table's primary key).
+  it('are the eight contact reasons decided on 25 September and 7 December 2026, one of them offered at the door alone, none doing more than say why the call failed', () => {
     const seeded = WORKFLOW_REASONS.filter((reason) => reason.domain === 'RECIPIENT_CONTACT');
     const everywhere = ['PRE_DISPATCH', 'NEXT_STOP', 'DOORSTEP'];
     expect(
@@ -1081,14 +1081,21 @@ describe('the workflow reasons (domain-model.md section 3.9)', () => {
       ['RECIPIENT_DECLINED', everywhere, 'CUSTOMER', true, true],
       ['RECIPIENT_NOT_AT_LOCATION', ['DOORSTEP'], 'CUSTOMER', false, false],
       ['CONTACT_NOT_POSSIBLE_MELARC', everywhere, 'MELARC', true, false],
+      // The Product Owner's decisions of 7 December 2026: held at the hub until Ops resolves it, the Vendor told; offered at every call, the customer's side, no note.
+      ['PHONE_SWITCHED_OFF', everywhere, 'CUSTOMER', false, false],
+      ['NOT_REACHABLE', everywhere, 'CUSTOMER', false, false],
+      ['WENT_TO_VOICEMAIL', everywhere, 'CUSTOMER', false, false],
     ]);
-    // The document gives no label: four are the code's own words in sentence case (until the Product Owner words them), and the fifth is the Product Owner's, given on 6 December 2026.
+    // The document gives no label for four: they are the code's own words in sentence case, which the Product Owner kept on 7 December 2026. The other four are his words (6 and 7 December 2026).
     expect(seeded.map((reason) => [reason.code, reason.label])).toEqual([
       ['NO_ANSWER', 'No answer'],
       ['NUMBER_INCORRECT', 'Number incorrect'],
       ['RECIPIENT_DECLINED', 'Recipient declined'],
       ['RECIPIENT_NOT_AT_LOCATION', 'Recipient not at location'],
       ['CONTACT_NOT_POSSIBLE_MELARC', 'Melarc could not make the call'],
+      ['PHONE_SWITCHED_OFF', 'Phone switched off'],
+      ['NOT_REACHABLE', 'Not reachable'],
+      ['WENT_TO_VOICEMAIL', 'Went to voicemail'],
     ]);
     const others = new Set(
       WORKFLOW_REASONS.filter((reason) => reason.domain !== 'RECIPIENT_CONTACT').map(
@@ -1122,6 +1129,28 @@ describe('the workflow reasons (domain-model.md section 3.9)', () => {
     ).toBe(decided);
     expect(region).toContain(`**The label of \`CONTACT_NOT_POSSIBLE_MELARC\` is "${decided}"**`);
     expect(region).toContain('select `NO_ANSWER`');
+  });
+
+  // Break caught: the words the Product Owner gave the three reasons of 7 December 2026 living in the seed alone, so that the document which owns the catalogue says nothing of them, or a
+  // seed that gives one of them other words than his (a rider would then read words nobody decided).
+  it('states, in the document that owns the catalogue, the Product Owner’s words for the three reasons of 7 December 2026, and the seed gives them', () => {
+    const start = DOMAIN_MODEL.indexOf('**The `RECIPIENT_CONTACT` contents are seeded**');
+    const next = DOMAIN_MODEL.slice(start + 1).search(/\*\*The `[A-Z_]+` contents are seeded\*\*/);
+    const region = DOMAIN_MODEL.slice(start, next < 0 ? undefined : start + 1 + next);
+    const decided = [
+      ['PHONE_SWITCHED_OFF', 'Phone switched off'],
+      ['NOT_REACHABLE', 'Not reachable'],
+      ['WENT_TO_VOICEMAIL', 'Went to voicemail'],
+    ] as const;
+    expect(
+      decided.map(([code]) => [
+        code,
+        WORKFLOW_REASONS.find((reason) => reason.code === code)?.label,
+      ]),
+    ).toEqual(decided);
+    expect(region).toContain(
+      `**The labels of \`PHONE_SWITCHED_OFF\`, \`NOT_REACHABLE\` and \`WENT_TO_VOICEMAIL\` are the Product Owner's words: "Phone switched off", "Not reachable" and "Went to voicemail"**`,
+    );
   });
 
   // Break caught: a flag that would make a carry-over reason do more than explain (an approval, a review, an escalation, a consumed attempt),

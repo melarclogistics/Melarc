@@ -2,8 +2,8 @@
  * GENERATED FILE - DO NOT EDIT.
  *
  * Wire types for the Melarc API, generated from contracts/openapi.yaml:
- *   Melarc Platform API 5.143.0
- *   SHA-256 a32f3403705b9d4cc7e65ea6df6763744b37badc3f9148d9983ae22f3ea20407 (of the contract, line endings normalized to LF)
+ *   Melarc Platform API 5.144.0
+ *   SHA-256 69f4a0ef62f95413752b4fcefbb40955673cfa528a22394b90b355b7537578ac (of the contract, line endings normalized to LF)
  * Generator: openapi-typescript 7.13.0
  * Regenerate with: pnpm run api-client:generate
  */
@@ -4838,8 +4838,11 @@ export interface paths {
          *     (`recordNextStopContact`) - or take the stop off (`removeDeliveryStop`): the parcel is then
          *     held at the hub and returns to the pool only when Ops has resolved the hold. A stop Ops has
          *     not chosen for refuses the dispatch. Every other failed call holds the parcel until Ops resolves it:
-         *     NUMBER_INCORRECT needs a corrected number, RECIPIENT_DECLINED a decision, and
-         *     CONTACT_NOT_POSSIBLE_MELARC means no call was made at all.
+         *     NUMBER_INCORRECT needs a corrected number, RECIPIENT_DECLINED a decision,
+         *     CONTACT_NOT_POSSIBLE_MELARC means no call was made at all, and PHONE_SWITCHED_OFF,
+         *     NOT_REACHABLE and WENT_TO_VOICEMAIL (the Product Owner's decisions of 7 December 2026) mean
+         *     the number could not be reached: no delivery is made while it cannot be. The Vendor is told
+         *     after every failed call but CONTACT_NOT_POSSIBLE_MELARC, a NO_ANSWER included.
          *
          *     **The checkpoint closes at dispatch.** An attempt on an order whose run has been dispatched
          *     is STATE_CONFLICT: contact continues at NEXT_STOP.
@@ -11055,7 +11058,7 @@ export interface components {
             /** @description Stable. Never reused after deactivation */
             code: string;
             domain: string;
-            /** @description The recipient-contact checkpoints this reason may be selected at. **Non-empty where domain is RECIPIENT_CONTACT, null for every other domain**, which has no checkpoints. This is what REASON_NOT_VALID_FOR_CHECKPOINT evaluates, on recordConfirmationAttempt, recordNextStopContact and recordDoorstepContact. **Fielded at MSC-DEC-407, closing OQ-138's engineering half.** Named in this schema's camelCase, beside consumesDeliveryAttempt and requiresNote; domain-model.md 3.9 carries it as valid_checkpoints, which is that document's convention. domain-model.md 6.12's RecipientContactAttempt invariant already read "the catalogue carries the mapping" and errors-and-enums.md 6 that "a reason declares the checkpoints it is valid for" - and no field held it, so a declared refusal had nothing to read and a client had nothing to filter on. **The RECIPIENT_CONTACT contents are seeded by MSC-DEC-409**, closing OQ-142: NO_ANSWER, NUMBER_INCORRECT, RECIPIENT_DECLINED and CONTACT_NOT_POSSIBLE_MELARC at all three checkpoints, and RECIPIENT_NOT_AT_LOCATION at DOORSTEP only - it is the one that asserts physical presence. **Seeded defaults, not a closed set**: an approved operational reason may be added under settings.reason.manage without a contract change, on MSC-DEC-252's routing test. */
+            /** @description The recipient-contact checkpoints this reason may be selected at. **Non-empty where domain is RECIPIENT_CONTACT, null for every other domain**, which has no checkpoints. This is what REASON_NOT_VALID_FOR_CHECKPOINT evaluates, on recordConfirmationAttempt, recordNextStopContact and recordDoorstepContact. **Fielded at MSC-DEC-407, closing OQ-138's engineering half.** Named in this schema's camelCase, beside consumesDeliveryAttempt and requiresNote; domain-model.md 3.9 carries it as valid_checkpoints, which is that document's convention. domain-model.md 6.12's RecipientContactAttempt invariant already read "the catalogue carries the mapping" and errors-and-enums.md 6 that "a reason declares the checkpoints it is valid for" - and no field held it, so a declared refusal had nothing to read and a client had nothing to filter on. **The RECIPIENT_CONTACT contents are seeded by MSC-DEC-409**, closing OQ-142: NO_ANSWER, NUMBER_INCORRECT, RECIPIENT_DECLINED and CONTACT_NOT_POSSIBLE_MELARC at all three checkpoints, and RECIPIENT_NOT_AT_LOCATION at DOORSTEP only - it is the one that asserts physical presence - and three more by the Product Owner's decisions of 7 December 2026: PHONE_SWITCHED_OFF, NOT_REACHABLE and WENT_TO_VOICEMAIL, at all three checkpoints. **Seeded defaults, not a closed set**: an approved operational reason may be added under settings.reason.manage without a contract change, on MSC-DEC-252's routing test. */
             validCheckpoints?: ("PRE_DISPATCH" | "NEXT_STOP" | "DOORSTEP")[] | null;
             label: string;
             /**
@@ -11086,7 +11089,7 @@ export interface components {
             /** @description Stable. Never reused after deactivation */
             code: string;
             domain: string;
-            /** @description The recipient-contact checkpoints this reason may be selected at. **Non-empty where domain is RECIPIENT_CONTACT, null for every other domain**, which has no checkpoints. This is what REASON_NOT_VALID_FOR_CHECKPOINT evaluates, on recordConfirmationAttempt, recordNextStopContact and recordDoorstepContact. **Fielded at MSC-DEC-407, closing OQ-138's engineering half.** Named in this schema's camelCase, beside consumesDeliveryAttempt and requiresNote; domain-model.md 3.9 carries it as valid_checkpoints, which is that document's convention. domain-model.md 6.12's RecipientContactAttempt invariant already read "the catalogue carries the mapping" and errors-and-enums.md 6 that "a reason declares the checkpoints it is valid for" - and no field held it, so a declared refusal had nothing to read and a client had nothing to filter on. **The RECIPIENT_CONTACT contents are seeded by MSC-DEC-409**, closing OQ-142: NO_ANSWER, NUMBER_INCORRECT, RECIPIENT_DECLINED and CONTACT_NOT_POSSIBLE_MELARC at all three checkpoints, and RECIPIENT_NOT_AT_LOCATION at DOORSTEP only - it is the one that asserts physical presence. **Seeded defaults, not a closed set**: an approved operational reason may be added under settings.reason.manage without a contract change, on MSC-DEC-252's routing test. */
+            /** @description The recipient-contact checkpoints this reason may be selected at. **Non-empty where domain is RECIPIENT_CONTACT, null for every other domain**, which has no checkpoints. This is what REASON_NOT_VALID_FOR_CHECKPOINT evaluates, on recordConfirmationAttempt, recordNextStopContact and recordDoorstepContact. **Fielded at MSC-DEC-407, closing OQ-138's engineering half.** Named in this schema's camelCase, beside consumesDeliveryAttempt and requiresNote; domain-model.md 3.9 carries it as valid_checkpoints, which is that document's convention. domain-model.md 6.12's RecipientContactAttempt invariant already read "the catalogue carries the mapping" and errors-and-enums.md 6 that "a reason declares the checkpoints it is valid for" - and no field held it, so a declared refusal had nothing to read and a client had nothing to filter on. **The RECIPIENT_CONTACT contents are seeded by MSC-DEC-409**, closing OQ-142: NO_ANSWER, NUMBER_INCORRECT, RECIPIENT_DECLINED and CONTACT_NOT_POSSIBLE_MELARC at all three checkpoints, and RECIPIENT_NOT_AT_LOCATION at DOORSTEP only - it is the one that asserts physical presence - and three more by the Product Owner's decisions of 7 December 2026: PHONE_SWITCHED_OFF, NOT_REACHABLE and WENT_TO_VOICEMAIL, at all three checkpoints. **Seeded defaults, not a closed set**: an approved operational reason may be added under settings.reason.manage without a contract change, on MSC-DEC-252's routing test. */
             validCheckpoints?: ("PRE_DISPATCH" | "NEXT_STOP" | "DOORSTEP")[] | null;
             label: string;
             /**
@@ -14560,7 +14563,7 @@ export interface components {
         ConfirmationAttempt: {
             /** @enum {string} */
             outcome: "confirmed" | "reschedule" | "address_correction" | "unreachable";
-            /** @description **Mandatory on `unreachable` and not carried on the other three**. Must be an ACTIVE RECIPIENT_CONTACT reason whose validCheckpoints include PRE_DISPATCH - REASON_REQUIRED without one, REASON_NOT_VALID_FOR_CHECKPOINT for a reason seeded elsewhere. **The four outcomes map onto domain-model.md 6.12's two**: confirmed, reschedule and address_correction are SUCCESSFUL contacts - the person WAS reached, and a reschedule or a correction is a held order rather than a failed call, recorded by delivery_commitment_id or location_change_request_id - while unreachable is the UNSUCCESSFUL one. **Added at MSC-DEC-409**: state-machines.md 11's SIGNED AWAITING_ATTEMPT to ATTEMPTED_NO_ANSWER row guards on "an active PRE_DISPATCH reason", this operation has always declared REASON_REQUIRED, and the schema had no field to carry one. The seeded five are NO_ANSWER, NUMBER_INCORRECT, RECIPIENT_DECLINED, RECIPIENT_NOT_AT_LOCATION (DOORSTEP only, so not selectable here) and CONTACT_NOT_POSSIBLE_MELARC. */
+            /** @description **Mandatory on `unreachable` and not carried on the other three**. Must be an ACTIVE RECIPIENT_CONTACT reason whose validCheckpoints include PRE_DISPATCH - REASON_REQUIRED without one, REASON_NOT_VALID_FOR_CHECKPOINT for a reason seeded elsewhere. **The four outcomes map onto domain-model.md 6.12's two**: confirmed, reschedule and address_correction are SUCCESSFUL contacts - the person WAS reached, and a reschedule or a correction is a held order rather than a failed call, recorded by delivery_commitment_id or location_change_request_id - while unreachable is the UNSUCCESSFUL one. **Added at MSC-DEC-409**: state-machines.md 11's SIGNED AWAITING_ATTEMPT to ATTEMPTED_NO_ANSWER row guards on "an active PRE_DISPATCH reason", this operation has always declared REASON_REQUIRED, and the schema had no field to carry one. The seeded eight are NO_ANSWER, NUMBER_INCORRECT, RECIPIENT_DECLINED, RECIPIENT_NOT_AT_LOCATION (DOORSTEP only, so not selectable here), CONTACT_NOT_POSSIBLE_MELARC, and the three of the Product Owner's decisions of 7 December 2026, PHONE_SWITCHED_OFF, NOT_REACHABLE and WENT_TO_VOICEMAIL. */
             reason_code?: string;
             /**
              * @description Captured on the call and **copied onto the delivery stop** (24.2, 24.4). This is often
@@ -15528,7 +15531,7 @@ export interface components {
         RecipientContactRecord: {
             /** @enum {string} */
             outcome: "SUCCESSFUL" | "UNSUCCESSFUL";
-            /** @description Mandatory when UNSUCCESSFUL. Must be an ACTIVE reason valid for THIS checkpoint - REASON_NOT_VALID_FOR_CHECKPOINT otherwise. A PRE_DISPATCH reason is not selectable at a doorstep. **The seeded five**: NO_ANSWER, NUMBER_INCORRECT, RECIPIENT_DECLINED and CONTACT_NOT_POSSIBLE_MELARC at all three checkpoints, **RECIPIENT_NOT_AT_LOCATION at DOORSTEP only**. **consumes_delivery_attempt is false on all five and nothing reads it here**: only a DeliveryStop outcome increments Order.delivery_attempts, so a DOORSTEP contact failure is not a physical delivery attempt - the wait expiring and failDeliveryStop is. */
+            /** @description Mandatory when UNSUCCESSFUL. Must be an ACTIVE reason valid for THIS checkpoint - REASON_NOT_VALID_FOR_CHECKPOINT otherwise. A PRE_DISPATCH reason is not selectable at a doorstep. **The seeded eight**: NO_ANSWER, NUMBER_INCORRECT, RECIPIENT_DECLINED, CONTACT_NOT_POSSIBLE_MELARC, PHONE_SWITCHED_OFF, NOT_REACHABLE and WENT_TO_VOICEMAIL at all three checkpoints, **RECIPIENT_NOT_AT_LOCATION at DOORSTEP only**. **consumes_delivery_attempt is false on all eight and nothing reads it here**: only a DeliveryStop outcome increments Order.delivery_attempts, so a DOORSTEP contact failure is not a physical delivery attempt - the wait expiring and failDeliveryStop is. */
             reason_code?: string;
             contact_number_used?: string;
             note?: string;
