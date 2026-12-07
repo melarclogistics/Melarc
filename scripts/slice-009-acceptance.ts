@@ -230,7 +230,7 @@ export const MILESTONES: readonly Milestone[] = [
         criteria: ['AC-STAFFADM-12'],
       },
       {
-        path: 'An officer acts on their own account; the last active Platform Admin: `STATE_CONFLICT`, the rule `act_on_oneself`; `STATE_CONFLICT`, the rule `last_platform_admin` (a Platform Admin included, for a suspension and an offboarding alike)',
+        path: 'An officer acts on their own account; the last Platform Admin who can sign in (another counts only if they can: active, a password set and a proved authenticator, since 7 December 2026): `STATE_CONFLICT`, the rule `act_on_oneself`; `STATE_CONFLICT`, the rule `last_platform_admin` (a Platform Admin included, for a suspension and an offboarding alike)',
         criteria: ['AC-STAFFADM-15'],
       },
       {

@@ -122,7 +122,10 @@ const NOTHING = `select 1`;
 const ruleOf = (response: TestResponse): string | undefined =>
   (response.json() as { details?: { rule?: string } }).details?.rule;
 
-/** The Platform Admins of this database are exactly `count` new ones: every earlier administrator leaves the Platform Admin's bundle, so what the last-administrator rule sees is what the test arranged. */
+/**
+ * The Platform Admins of this database are exactly `count` new ones: every earlier administrator leaves the Platform Admin's bundle, so what the last-administrator rule sees is what the test arranged.
+ * **Each signs in with the authenticator it holds**, as a Platform Admin does, so each counts as an administrator who can sign in (the last-administrator rule since 7 December 2026).
+ */
 async function administrators(count: number): Promise<Actor[]> {
   await routes.admin.query(
     `update staff_identity set role_bundle_id = $1
@@ -131,7 +134,9 @@ async function administrators(count: number): Promise<Actor[]> {
   );
   const made: Actor[] = [];
   for (let index = 0; index < count; index += 1) {
-    made.push(await routes.actor(BUNDLE_IDS.platformAdmin, null));
+    const administrator = await routes.actor(BUNDLE_IDS.platformAdmin, null);
+    await withAuthenticator(routes, administrator.identity.id);
+    made.push(administrator);
   }
   return made;
 }
@@ -245,8 +250,7 @@ describe('two active administrators: one demoted while the other is suspended or
     const y = await tierHolder();
     // A copy of the Platform Admin's bundle: it holds both authorities of recovery, so the person stays the administrator they were.
     const alike = await variantBundle(routes.admin, {});
-    // A role that needs an authenticator is given only to a person who holds one (finding 1 of the review of 6 December 2026): the administrator holds the one they enrolled, which is what this test does not judge.
-    await withAuthenticator(routes, a.identity.id);
+    // A role that needs an authenticator is given only to a person who holds one (finding 1 of the review of 6 December 2026): the administrator holds the one they enrolled (`administrators`), which is what this test does not judge.
     const change = await proposed(y, a.identity.id, alike);
     expect(await activeAdministrators()).toBe(1);
 

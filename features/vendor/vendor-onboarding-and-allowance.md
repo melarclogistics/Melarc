@@ -409,7 +409,7 @@ closed on 21 September 2026 at `MSC-DEC-397`.
 
 | Surface| Status| Gap|
 |---|---|---|
-| Melarc Ops| 🟡 built, not yet walked (`SLICE-008`, Milestones A and C, 29 and 30 November 2026)| *New vendor*, the approvals queue and the application, the vendor's sign-in beside its application, and the allowance and eligibility panels exist: the API half is tested against a real PostgreSQL and the screens against the API's captured answers, and the integrated journey is written (its run on the real stack is the owner's walk and CI's). The words were approved on 6 December 2026 (D-08-04), and **the owner's walk of Gates A and C is made during UAT** (D-08-14). The allowance records a decision and changes no order: no code reads it (D-08-10)|
+| Melarc Ops| 🟡 built, not yet walked (`SLICE-008`, Milestones A and C, 29 and 30 November 2026)| *New vendor*, the approvals queue and the application, the vendor's sign-in beside its application, and the allowance and eligibility panels exist: the API half is tested against a real PostgreSQL and the screens against the API's captured answers, and the integrated journey is written (its run on the real stack is the owner's walk and CI's). The words were approved on 6 December 2026 (D-08-04), and **the owner skipped the walk of Gates A and C on 7 December 2026 and decides them** (D-08-14 as amended). The allowance records a decision and changes no order: no code reads it (D-08-10)|
 | Melarc Vendor| N/A| Deliberately not a party — §29.1 forbids exposing this as tenant administration|
 | Melarc Rider| N/A| Not a party to vendor administration|
 

@@ -47,7 +47,7 @@ function setup(overrides: Partial<Props> = {}, list: () => Response = answerWith
   const onDone = vi.fn();
   const onCancel = vi.fn();
   const onReload = vi.fn();
-  const dialog = (open: boolean) => (
+  const dialog = (open: boolean, more: Partial<Props> = {}) => (
     <ReasonConfirmationDialog<string>
       open={open}
       title="Reset this demo person’s second factor?"
@@ -61,6 +61,7 @@ function setup(overrides: Partial<Props> = {}, list: () => Response = answerWith
       onCancel={onCancel}
       onReload={onReload}
       {...overrides}
+      {...more}
     />
   );
   const view = renderWithProviders(dialog(overrides.open ?? true), { signedIn: true });
@@ -73,6 +74,10 @@ function setup(overrides: Partial<Props> = {}, list: () => Response = answerWith
     /** Closes the dialog, or opens it again, as the screen that holds it does. */
     setOpen: (open: boolean) => {
       view.rerenderUi(dialog(open));
+    },
+    /** The screen read its record again beneath the dialog: the version it holds is now this one. */
+    setVersion: (version: string) => {
+      view.rerenderUi(dialog(true, { version }));
     },
   };
 }
@@ -191,6 +196,21 @@ describe('ReasonConfirmationDialog: the reason and the note', () => {
     expect(view.send.mock.calls[0]?.[0]).toEqual({ reasonCode: 'DEMO_ONE', version: '"v1"' });
     expect(view.send.mock.calls[0]?.[1]).toMatch(/^[0-9a-f-]{36}$/);
     expect(view.onDone).toHaveBeenCalledExactlyOnceWith('done');
+  });
+
+  // Break caught (the SLICE-009 findings, item 2, the Product Owner's ruling of 7 December 2026): the version of a record read again beneath the open dialog sent in place of the one the person saw
+  // when it opened, so that a record that moved is acted on unseen and the server's refusal of a changed record never comes.
+  it('sends the version it was opened with, not one read again beneath it', async () => {
+    const view = setup();
+    await reasonField();
+    view.setVersion('"v2"');
+
+    await choose(view);
+
+    await waitFor(() => {
+      expect(view.send).toHaveBeenCalledTimes(1);
+    });
+    expect(view.send.mock.calls[0]?.[0]).toEqual({ reasonCode: 'DEMO_ONE', version: '"v1"' });
   });
 
   it('sends no version for an action that has none', async () => {

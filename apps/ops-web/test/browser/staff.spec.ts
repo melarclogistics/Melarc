@@ -1282,7 +1282,7 @@ test.describe('staff standing', () => {
   const REACTIVATE = 'Reactivate staff member';
   const OFFBOARD = 'Offboard staff member';
   const LAST_ADMINISTRATOR =
-    'This is the last active administrator. Someone else must hold that authority before this account is suspended or offboarded.';
+    'This is the last administrator who can sign in. Another administrator must be able to sign in before this account is suspended or offboarded.';
   const ACT_ON_ONESELF = 'You can’t do this to your own account.';
   const RETIRING = 'Retiring a bootstrap administrator needs two other administrators';
 

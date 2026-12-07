@@ -393,6 +393,84 @@ describe('the application: when the decision does not go through', () => {
     expect(decisions()).toHaveLength(1);
   });
 
+  /** What the page says once a decision met a conflict, as the banner has it. */
+  const CHANGED =
+    'This application changed after you opened it, so nothing was decided. Read it again, then choose again.';
+  /** The line the decision shows in place of its review while the page is out of date (approved by the Product Owner on 7 December 2026, the SLICE-009 findings, item 3). */
+  const READ_AGAIN = 'Read the application again before you decide.';
+
+  /** A rejection refused because the application moved, and the dialog left for the page's own Reload. */
+  async function conflictOf(view: ReturnType<typeof open>): Promise<void> {
+    await view.user.click(await rejectRadio());
+    await view.user.type(screen.getByRole('textbox', { name: /Reason/ }), 'Duplicate of another');
+    await view.user.click(review());
+    const dialog = await screen.findByRole('alertdialog');
+    await view.user.click(within(dialog).getByRole('button', { name: 'Reject' }));
+    expect(await within(dialog).findByText(/This application changed/)).toBeVisible();
+    await view.user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+  }
+
+  // Break caught (the SLICE-009 findings, item 3, 7 December 2026): the review offered under the warning, so that a decision is made again on what was not read again and refused only once confirmed.
+  it('withholds the review while the application is not read again, and offers it again, the reason kept, once it is', async () => {
+    let reads = 0;
+    const view = open(APPROVER, {
+      [RECORD]: () => {
+        reads += 1;
+        return json(200, waiting, etag(reads === 1 ? 'o1' : 'o3'));
+      },
+      [DECIDE]: () => refusal(409, 'STATE_CONFLICT'),
+    });
+    await conflictOf(view);
+
+    expect(await screen.findByText(CHANGED)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Review the decision' })).toBeNull();
+    expect(screen.getByText(READ_AGAIN)).toBeVisible();
+
+    await view.user.click(screen.getByRole('button', { name: 'Reload' }));
+
+    await waitFor(() => {
+      expect(screen.queryByText(CHANGED)).toBeNull();
+    });
+    expect(review()).toBeVisible();
+    expect(screen.queryByText(READ_AGAIN)).toBeNull();
+    await view.user.click(await rejectRadio());
+    expect(screen.getByRole('textbox', { name: /Reason/ })).toHaveValue('Duplicate of another');
+    expect(decisions()).toHaveLength(1);
+  });
+
+  // Break caught (the SLICE-009 findings, item 4, 7 December 2026): the warning lifted when the reload was merely started, so that the review comes back on the record the server refused while the read is on its way.
+  it('keeps the warning, and the review away, while the reload is on its way, and lifts both once it has succeeded', async () => {
+    let reads = 0;
+    let release: (() => void) | undefined;
+    const view = open(APPROVER, {
+      [RECORD]: () => {
+        reads += 1;
+        if (reads === 1) return json(200, waiting, etag('o1'));
+        return new Promise<Response>((resolve) => {
+          release = () => {
+            resolve(json(200, waiting, etag('o3')));
+          };
+        });
+      },
+      [DECIDE]: () => refusal(409, 'STATE_CONFLICT'),
+    });
+    await conflictOf(view);
+    await view.user.click(await screen.findByRole('button', { name: 'Reload' }));
+
+    await waitFor(() => {
+      expect(reads).toBe(2);
+    });
+    expect(screen.getByText(CHANGED)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Review the decision' })).toBeNull();
+
+    release?.();
+
+    await waitFor(() => {
+      expect(screen.queryByText(CHANGED)).toBeNull();
+    });
+    expect(review()).toBeVisible();
+  });
+
   it('tells a maker who may not decide it as the rule, in plain words', async () => {
     const view = open(APPROVER, { [DECIDE]: () => refusal(403, 'SELF_APPROVAL_FORBIDDEN') });
     await view.user.click(await approveRadio());

@@ -18,8 +18,10 @@ import {
   type GrantSeed,
 } from '../../src/tools/seed/bundles.js';
 import { PERMISSION_KEYS } from '../../src/tools/seed/permission-keys.js';
+import { EARLIER_PERMISSION_KEYS } from './support/earlier-permission-keys.js';
 import {
   applyMigration,
+  insertKeysOf0160,
   seedEarlierContent,
   SLICE_001_PERMISSION,
 } from './support/earlier-seed.js';
@@ -336,7 +338,9 @@ describe('a database seeded before SLICE-001 (the owner’s)', () => {
   });
 
   it('starts as the owner’s database is: 127 keys, SLICE-000 grants, every bundle at revision 1', async () => {
-    expect(await permissionCount(w.observer)).toBe(PERMISSION_KEYS.length - 1);
+    // The catalogue of 27 October 2026, frozen (the SLICE-009 findings, item 8): until then this was today's catalogue less one key, and called 127.
+    expect(EARLIER_PERMISSION_KEYS).toHaveLength(127);
+    expect(await permissionCount(w.observer)).toBe(EARLIER_PERMISSION_KEYS.length);
     expect(await grantsHeld(w.observer)).toEqual(SLICE_000_GRANTS.map(labelOf).toSorted());
     expect((await bundles(w.observer)).map((row) => row.revision)).toEqual(bundleIds.map(() => 1));
   });
@@ -348,7 +352,7 @@ describe('a database seeded before SLICE-001 (the owner’s)', () => {
 
     // Break caught: the new key left out of the permission table, so that a grant of it is refused or the key is unknown (denied).
     it('knows the key SLICE-001 added to the catalogue', async () => {
-      expect(await permissionCount(w.observer)).toBe(PERMISSION_KEYS.length);
+      expect(await permissionCount(w.observer)).toBe(EARLIER_PERMISSION_KEYS.length + 1);
       expect(
         await w.observer.rows(`select key, domain from permission where key = $1`, [
           NEW_PERMISSION,
@@ -443,7 +447,7 @@ describe('a database seeded before SLICE-001 (the owner’s)', () => {
       expect(await bundles(w.observer)).toEqual(bundlesBefore);
       expect(await policies(w.observer)).toEqual(policiesBefore);
       expect(await grantsHeld(w.observer)).toEqual(grantsBefore);
-      expect(await permissionCount(w.observer)).toBe(PERMISSION_KEYS.length);
+      expect(await permissionCount(w.observer)).toBe(EARLIER_PERMISSION_KEYS.length + 1);
     });
   });
 
@@ -1121,6 +1125,9 @@ describe('a database seeded before SLICE-001 (the owner’s)', () => {
           `select id from session where terminated_at is null order by id`,
         )
       ).map((row) => row.id);
+      // The one known exception (MIGRATION_AND_SEEDING.md section 4): 0160 grants two keys it does not insert, so a database seeded before it is reset; this writes the two rows the reset gives it,
+      // and without them 0160 fails here at the catalogue's foreign key, as it failed on the owner's database on 6 December 2026.
+      await insertKeysOf0160(admin);
       await applyRiderStandingFile(w.migration);
     });
 

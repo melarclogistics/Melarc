@@ -392,11 +392,14 @@ export class StaffStanding {
     this.#refuseLastAdministratorOn(await this.#standingFacts(handle, id));
   }
 
-  /** The last active Platform Admin is never suspended or offboarded (D-09-08): someone who can reset a factor and recover a credential always remains. */
+  /**
+   * The last active Platform Admin is never suspended or offboarded (D-09-08): someone who can reset a factor and recover a credential always remains. **Another counts only if they can sign in** (the
+   * Product Owner's ruling of 7 December 2026; `other_active_platform_admins`, migration 0177): `ACTIVE`, a password set and a proved authenticator, a lockout of the moment not taking one out.
+   */
   #refuseLastAdministratorOn(facts: StandingFacts): void {
     if (facts.target_is_platform_admin && facts.other_active_platform_admins === 0) {
       throw ruleRefusal(
-        'This is the last active Platform Admin: someone else must hold that authority first',
+        'This is the last Platform Admin who can sign in: another must be able to sign in first',
         'last_platform_admin',
       );
     }

@@ -35,7 +35,7 @@ function setup({ open: startOpen = true, ...overrides }: Partial<Props> = {}) {
   const onDone = vi.fn();
   const onCancel = vi.fn();
   const onReload = vi.fn();
-  const dialog = (open: boolean) => (
+  const dialog = (open: boolean, more: Partial<Props> = {}) => (
     <ConfirmationDialog<string>
       open={open}
       title="Approve this demo profile?"
@@ -47,6 +47,7 @@ function setup({ open: startOpen = true, ...overrides }: Partial<Props> = {}) {
       onCancel={onCancel}
       onReload={onReload}
       {...overrides}
+      {...more}
     />
   );
   const view = renderWithProviders(dialog(startOpen), { signedIn: true });
@@ -58,6 +59,10 @@ function setup({ open: startOpen = true, ...overrides }: Partial<Props> = {}) {
     onReload,
     setOpen: (open: boolean) => {
       view.rerenderUi(dialog(open));
+    },
+    /** The screen read its record again beneath the dialog (or before opening it again): the version it holds is now this one. */
+    setVersion: (version: string) => {
+      view.rerenderUi(dialog(true, { version }));
     },
   };
 }
@@ -128,6 +133,34 @@ describe('ConfirmationDialog: the command', () => {
     });
     expect(view.send.mock.calls[0]?.[0]).toEqual({ version: '"v1"' });
     expect(view.send.mock.calls[0]?.[1]).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  // Break caught (the SLICE-009 findings, item 2, the Product Owner's ruling of 7 December 2026): the version of a record read again beneath the open dialog sent in place of the one the person saw
+  // when it opened, so that a record that moved is acted on unseen and the server's refusal of a changed record never comes.
+  it('sends the version it was opened with, not one read again beneath it', async () => {
+    const view = setup();
+    view.setVersion('"v2"');
+
+    await view.user.click(confirm());
+
+    await waitFor(() => {
+      expect(view.onDone).toHaveBeenCalledExactlyOnceWith('done');
+    });
+    expect(view.send.mock.calls[0]?.[0]).toEqual({ version: '"v1"' });
+  });
+
+  // Break caught: a version kept from an earlier opening, so that a dialog opened again on a record read since sends the old one and is refused as changed.
+  it('takes the version of the record as it is when it is opened again', async () => {
+    const view = setup();
+    view.setOpen(false);
+    view.setVersion('"v2"');
+
+    await view.user.click(confirm());
+
+    await waitFor(() => {
+      expect(view.onDone).toHaveBeenCalledExactlyOnceWith('done');
+    });
+    expect(view.send.mock.calls[0]?.[0]).toEqual({ version: '"v2"' });
   });
 
   it('sends no version for an act that has none', async () => {

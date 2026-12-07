@@ -8,6 +8,7 @@ import { PROVISIONING_ROLE } from '../../../src/platform/database/technical-role
 import { SLICE_000_GRANTS } from '../../../src/tools/seed/bundles.js';
 import { IDENTITY_REASONS, reasonCodeRow } from '../../../src/tools/seed/reasons.js';
 import { referenceSeedPlan } from '../../../src/tools/seed/reference-seed.js';
+import { EARLIER_PERMISSION_KEYS } from './earlier-permission-keys.js';
 import { buildService } from './service.js';
 import type { TestDatabase } from './test-database.js';
 
@@ -22,17 +23,21 @@ export const SLICE_001_PERMISSION = 'pickup.handshake.resolve';
 const MIGRATIONS = resolve(import.meta.dirname, '../../../migrations');
 
 /**
- * The seed plan of a database as it was seeded on 27 October 2026: the SLICE-000 grants, no `pickup.handshake.resolve`, the twelve
- * identity reasons only (the workflow reasons came with SLICE-001, and the two of a rider's rejection and the three of a bundle change's proposal, whose domains a schema of that day does not
- * allow, with SLICE-009) and the fixed policy at revision 1.
+ * The seed plan of a database as it was seeded on 27 October 2026: **the catalogue of that day** (`EARLIER_PERMISSION_KEYS`, frozen: no `pickup.handshake.resolve`, no key of a later slice), the
+ * SLICE-000 grants, the twelve identity reasons only (the workflow reasons came with SLICE-001, and the two of a rider's rejection and the three of a bundle change's proposal, whose domains a schema of
+ * that day does not allow, with SLICE-009) and the fixed policy at revision 1. *Until 7 December 2026 the catalogue was today's less one key, so a migration that granted a key of a later slice without
+ * inserting it (`0160`) passed here and failed on the owner's database (the SLICE-009 findings, item 8).*
  */
 export function earlierSeedPlan(): SeedPlan {
   const plan = referenceSeedPlan();
+  const earlier = new Set(EARLIER_PERMISSION_KEYS);
   return {
     ...plan,
     payload: {
       ...plan.payload,
-      permission: (plan.payload.permission ?? []).filter((row) => row.key !== SLICE_001_PERMISSION),
+      permission: (plan.payload.permission ?? []).filter(
+        (row) => typeof row.key === 'string' && earlier.has(row.key),
+      ),
       reason_code: IDENTITY_REASONS.filter(
         (reason) =>
           !(['RIDER_PROFILE_REJECTION', 'BUNDLE_CHANGE'] as readonly string[]).includes(
@@ -52,6 +57,25 @@ export function earlierSeedPlan(): SeedPlan {
       })),
     },
   };
+}
+
+/** The two keys `0160` grants and does not insert: **the one known exception** to the rule of a slice's keys (MIGRATION_AND_SEEDING.md section 4; the SLICE-009 findings, item 8, 7 December 2026). */
+export const KEYS_0160_DOES_NOT_INSERT: readonly string[] = [
+  'staff.suspension.lift',
+  'staff.rider_availability.set',
+];
+
+/**
+ * What a database seeded before SLICE-009 needs before `0160` can run: the two keys in its catalogue. A real one gets them from its reset (a fresh migrate and seed, the tested way, as the owner's took
+ * on 6 December 2026); here they are written as the administrator, so that a test of the migrations after `0160` can go on. **No other migration may need this**: one that does fails where it is applied.
+ */
+export async function insertKeysOf0160(client: Pick<pg.Client, 'query'>): Promise<void> {
+  for (const key of KEYS_0160_DOES_NOT_INSERT) {
+    await client.query(
+      `insert into permission (key, domain) values ($1, $2) on conflict do nothing`,
+      [key, key.split('.')[0] ?? ''],
+    );
+  }
 }
 
 /** Seeds a freshly migrated database with the earlier content, as the provisioning login, in one transaction. */

@@ -258,7 +258,10 @@ describe('two officers on one suspended person (AC-STAFFADM-15, S9.32)', () => {
   );
 });
 
-/** The Platform Admins of this database are exactly `count` new ones: every earlier one leaves the Platform Admin's bundle, so what the last-administrator rule sees is what the test arranged. */
+/**
+ * The Platform Admins of this database are exactly `count` new ones: every earlier one leaves the Platform Admin's bundle, so what the last-administrator rule sees is what the test arranged. **Each signs
+ * in with the authenticator it holds**, as a Platform Admin does, so each counts as an administrator who can sign in (the last-administrator rule since 7 December 2026).
+ */
 async function administrators(count: number): Promise<Actor[]> {
   await routes.admin.query(
     `update staff_identity set role_bundle_id = $1
@@ -267,7 +270,10 @@ async function administrators(count: number): Promise<Actor[]> {
   );
   const made: Actor[] = [];
   for (let index = 0; index < count; index += 1) {
-    made.push(await routes.actor(BUNDLE_IDS.platformAdmin, null));
+    const administrator = await routes.actor(BUNDLE_IDS.platformAdmin, null);
+    const factor = await insertFactor(routes.admin, factorRow(administrator.identity.id));
+    await activateFactor(routes.admin, factor.id);
+    made.push(administrator);
   }
   return made;
 }

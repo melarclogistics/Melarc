@@ -1167,7 +1167,10 @@ button is busy, Cancel is not offered and Escape does nothing.
 - a note is mandatory when the chosen reason says so; it is one line of at most 1000 UTF-16 code units with no control character,
   sent **as typed** (blank is none); the page checks only what it can, and the server screens the rest (email addresses,
   telephone numbers) and the page puts its refusal on the note;
-- the command is everything that makes the request what it is, **with the version the person saw** (`If-Match`), held as a copy;
+- the command is everything that makes the request what it is, **with the version the person saw** (`If-Match`), held as a copy:
+  **the version the dialog was opened with**, never one the page read again beneath it, so that a record that moved while the
+  dialog was open is refused as changed and not acted on unseen (the Product Owner's ruling of 7 December 2026; the same for the
+  confirmation of §20.4);
 - **an unknown outcome** (no answer, an answer that is not the API's, a fault) keeps the dialog, locks the reason and the note,
   ignores Escape and offers a way out: **Check the record** (abandon the attempt, read the record again) always, and **Try again**
   (the same command under the same key) only for an act that can safely be sent again — one that takes an `Idempotency-Key`
