@@ -1205,6 +1205,27 @@
       "when": 1796580000425,
       "tag": "0171_recipient_contact_reasons",
       "breakpoints": true
+    },
+    {
+      "idx": 172,
+      "version": "7",
+      "when": 1796594346963,
+      "tag": "0172_dispatch_tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 173,
+      "version": "7",
+      "when": 1796594582537,
+      "tag": "0173_recipient_confirmation_at_close",
+      "breakpoints": true
+    },
+    {
+      "idx": 174,
+      "version": "7",
+      "when": 1796594586112,
+      "tag": "0174_recipient_confirmation_backfill",
+      "breakpoints": true
     }
   ]
 }

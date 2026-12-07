@@ -309,6 +309,9 @@ export const APPROVED_DEFINER_EXECUTE: Readonly<Record<string, readonly string[]
     'melarc.staff_bundle_changes',
     // Whether a person holds a proven authenticator, for the guard of the bundle change (migration `0170`, the review of 6 December 2026, finding 1): under `permission.bundle.approve` and for the one identity the transaction has locked, one boolean, read as the authentication capability and nothing else.
     'melarc.staff_has_active_factor',
+    // Whether the current rider holds the call of an order (migration `0172`, SLICE-002, task A2; the Product Owner's ruling A of 6 December 2026): the order is on an unreleased stop of a run assigned to that rider and not ended, a draft
+    // included, read as the owner because the rider cannot read its own draft; one boolean, false for any principal but a rider, and nothing of a run or a stop comes back. The policies of the confirmation and the attempt ask it.
+    'melarc.rider_holds_call',
   ],
   // The notification lane's grant set holds the one operation that tells a handshake its code was accepted by the provider (migration 0070, S1.27):
   // it moves a handshake from CODE_GENERATED to CODE_DELIVERED at the generation it was told and writes the event, and answers the notification

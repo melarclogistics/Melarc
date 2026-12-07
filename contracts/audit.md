@@ -204,7 +204,7 @@ A rejected attempt uses the same code with `outcome = REJECTED` rather than a se
 | `dispatch.confirmation.escalated`| **Ops judged the contact avenues exhausted**; the order entered the senior decision queue.|
 | `dispatch.run.created`| A draft run was opened|
 | `dispatch.run.rider_assigned`| A rider was set on the run|
-| `dispatch.run.dispatched`| The run was dispatched. **Enhanced** — this is the atomic commit of §24.5|
+| `dispatch.run.dispatched`| The run was dispatched. **Enhanced** — this is the atomic commit of §24.5. It names the unanswered stops Ops kept (`kept_unanswered_stop_ids`; the Product Owner's ruling of 6 December 2026: Ops must choose for each), so who sent a parcel whose recipient had not answered is on the record|
 | `dispatch.run.rollback`| A dispatch attempt failed validation and **every change was rolled back**. **Enhanced**|
 | `dispatch.outbound.cleared`| **Ops cleared a paid outbound order for dispatch** — a first clearance, or a re-dispatch after a failed counter or a covered `RETURNED`. Records the order, the clearing officer, whether it was a re-dispatch, and the handoff record opened or reused. **Not `delivery.dispatch.cleared`**, which is the doorstep lane's `PRE_DISPATCH` checkpoint|
 | `delivery.stop.arrived`| A rider arrived at a stop — **the `DOORSTEP` checkpoint opens here**|
