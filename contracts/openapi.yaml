@@ -906,8 +906,8 @@ paths:
         `MELARC_MAX_PICKUP_ATTEMPTS` and the extension the request carries, and nothing is cancelled; only hub Senior
         Ops (`extendPickupAttempts`) allows another. A cap that is unset or invalid blocks nothing, and the audit event
         records that it was not applied. The cancellation charge is decided as for any cancellation.
-        The day of the replacement of a failed attempt is provisional: the contract names the day only for a late
-        booking.
+        The replacement of a failed attempt is for the next operating day after the later of the source's day and today,
+        Monday to Saturday, as the reschedule of a late booking is (the owner confirmed it on 29 October 2026).
       parameters:
         - { $ref: '#/components/parameters/IdempotencyKey' }
         - { $ref: '#/components/parameters/IfMatch' }
@@ -2111,9 +2111,10 @@ paths:
         reschedules, cancels or escalates it. **A refused collection (`REFUSED_COLLECTION`) is
         escalation-only**: a reschedule of it (`cancelPickupRequest` with a replacement) is
         `PICKUP_ATTEMPT_LIMIT_REACHED`, whatever the cap, until hub Senior Ops force-extends it
-        (`extendPickupAttempts`; the extension's reach is provisional).
+        (`extendPickupAttempts`, which permits exactly one further attempt and releases the restriction for it; a
+        request is extended once, as the owner confirmed on 6 December 2026).
 
-        **The messages of the failure (drafts: the wording is provisional and no real provider is asked to send it before the Product Owner approves it).** In the same transaction the
+        **The messages of the failure (their words approved by the Product Owner on 12 November 2026).** In the same transaction the
         database writes one outbox envelope, `pickup.failure.reported`, from the stop the rider has just failed (the act gives it the stop and nothing it says), so it is kept or undone
         with the failure. The notification lane then makes, for the request: a text to an individual (ad-hoc) sender (`PICKUP_FAILED_SENDER`: the request and the day it was planned for,
         and nothing of why), the registered vendor's feed entry (`PICKUP_FAILED_VENDOR_FEED`: the category and the reason as closed tokens) and the Ops feed entry of the request's hub
@@ -2129,8 +2130,8 @@ paths:
         another body is `IDEMPOTENCY_KEY_CONFLICT`.
 
         **Built with it (Run A, 12 November 2026).** A failure left undecided beyond its hub's `stale_failure_backstop_hours` is escalated by the scheduled backstop of the delivery worker
-        (`trigger: BACKSTOP`; see `escalatePickupRequest`), and `escalatePickupRequest` itself escalates only a request whose stop failed. **What stays the owner's:** the wording of the
-        messages above (drafts until approved, OQ-037), the pairing of the eight reasons with their categories (provisional: domain-model.md section 3.9), and the Rider app's screen.
+        (`trigger: BACKSTOP`; see `escalatePickupRequest`), and `escalatePickupRequest` itself escalates only a request whose stop failed. **What stays the owner's:** the Rider app's
+        screen. The words of the messages above and the pairing of the eight reasons with their categories (domain-model.md section 3.9) were approved by the Product Owner on 12 November 2026.
 
         **The door wait (review of 5 November 2026).** A failure of the category `VENDOR_UNAVAILABLE` is accepted only once the hub's `rider_door_wait_minutes` (10 at the launch hub) have
         passed since the rider arrived at the stop - the arrival the server recorded, measured on the database's clock; a vendor who is simply busy is no fallback trigger, the rider waits and may then
@@ -2434,7 +2435,7 @@ paths:
         `view` is the server's filter. **`searching`** (the default) is the parcels in state `MISSING` of an intake in `RECONCILIATION_REQUIRED`: a
         parcel that is found (checked in) or whose case a senior officer accepts or writes off leaves it. **`vendor_to_tell`** is the parcels of an
         intake that has a `WRITTEN_OFF` finding and no `VENDOR_NOTIFIED` one, the write-offs that still wait for the record *Vendor told* (a
-        record only: **the system sends the vendor nothing**; a provisional second view, hub-intake.md §5.7). A `view` that is not one, a `hub_id`
+        record only: **the system sends the vendor nothing**; a second view, hub-intake.md §5.7). A `view` that is not one, a `hub_id`
         that is not a UUID, a `page_size` out of range and a `page_token` that is not one are `VALIDATION_FAILED`. `hub_id` is the work lists' filter:
         it narrows and never widens, and a hub outside the caller's grant matches nothing. An authorised read of another hub's parcel is audited
         without contents, as every staff read is. **The count of the parcels being searched for** is `getQueueSummary`'s queue
@@ -2761,8 +2762,9 @@ paths:
         **As built (S1.33, 5.105.0).** For staff of the Ops Portal alone, by the hubs of the
         session's grant (`HUB_SCOPE_VIOLATION` for an intake outside them, `NOT_FOUND` for one that
         does not exist). `If-Match` is the `ETag` of `getHubIntake`, which does not move with the
-        advisory receive lock. **A count is committed once**: a second count of the intake, a stale
-        `ETag` and a missing one are `STATE_CONFLICT` (two receivers who both count get one success
+        advisory receive lock. **A count is committed once**: a second count of the intake is
+        `STATE_CONFLICT` with `details.rule` `already_counted`, and a stale `ETag` and a missing one are
+        `STATE_CONFLICT` with `details.rule` `stale` (two receivers who both count get one success
         and one `STATE_CONFLICT`, whoever holds the lock: AC-SLICE-001-43), and the same key with
         another count is `IDEMPOTENCY_KEY_CONFLICT`; a body that carries anything but the count, the
         rider's declaration included, is `VALIDATION_FAILED` and nothing is committed. The database
@@ -3003,8 +3005,8 @@ paths:
         hub: the body names a `STORED` evidence record of **this intake** (the owner `PICKUP_INTAKE`, the purpose `OSD`, declared with `createEvidence`
         under this key), used once (`EVIDENCE_NOT_STORED` otherwise). The parcel is an **extra** (`origin` `HUB_EXTRA`), `ARRIVED` at once and counted in the
         intake's received count (variance `OVER` once the vendor is finished); **the intake goes to a senior officer's decision**
-        (`RECONCILIATION_REQUIRED`) however the vendor is finished. *Provisional (hub-intake.md section 5.6):* the senior's *Accept* accepts it; there is no
-        "refuse an extra" in this run.
+        (`RECONCILIATION_REQUIRED`) however the vendor is finished. The senior's *Accept* accepts it, and there is
+        no "refuse an extra" (confirmed by the Product Owner on 6 December 2026, hub-intake.md section 5.6).
 
         Allowed while the vendor is open (`AWAITING_COUNT`) and while the case is open (`RECONCILIATION_REQUIRED`); a vendor whose case was resolved is
         `STATE_CONFLICT` (`check_in_finished`), an intake being itemized or closed is `itemization_started`, and a blind-count intake has no parcels
@@ -17944,8 +17946,8 @@ components:
           type: string
           enum: [PHONE_CALL, SMS, IN_PERSON]
           description: >-
-            How the rider tried to reach the sender: a call, a text, or in person at the premises. The values are provisional (OB-S1-67); the feature text names a method and
-            lists none.
+            How the rider tried to reach the sender: a call, a text, or in person at the premises. The three values were confirmed by the Product Owner on 6 December 2026
+            (pickup-failure.md lists them).
         attempted_at: { type: string, format: date-time }
         outcome: { type: string }
         note: { type: string, description: Optional; held to the same screening as every note. }

@@ -1785,8 +1785,8 @@ export class HubItemization {
 
   /**
    * The origin zone of the order, **resolved once for the request** (`AC-SLICE-001-57`): the first order of an intake resolves it from the place the request was collected at, and every later one carries
-   * the same snapshot. **It is no longer a pricing input** (domain-model.md §6.7), so a place the server cannot place is recorded as unresolved and does not refuse the order (a reading: itemization.md
-   * §5.1 step 2 says pricing waits for both zones, the domain model says the origin is kept for reporting and disputes, and the contract's body has no way to authorize an origin).
+   * the same snapshot. **It is no longer a pricing input** (domain-model.md §6.7), so a place the server cannot place is recorded as unresolved and does not refuse the order (the Product Owner's
+   * decision of 6 December 2026: the origin never blocks a price, and is kept for reporting and disputes; itemization.md §5.1 says so).
    */
   async #originOf(
     tx: ReturnType<typeof transactionOf>,

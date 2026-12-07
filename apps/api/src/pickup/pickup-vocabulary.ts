@@ -32,7 +32,7 @@ export const DOOR_WAIT_CATEGORIES: readonly PickupFailureCategory[] = Object.fre
 
 /**
  * How a rider tried to reach the sender before it reported a failure: a call, a text, or in person at the premises. A closed set of the contract's `ContactAttempt.method`, held by the
- * stop's guard (migration 0073). The values are the Product Owner's to confirm or extend (OB-S1-67); the feature text names a "method" without listing them.
+ * stop's guard (migration 0073). The three values were confirmed by the Product Owner on 6 December 2026 (pickup-failure.md lists them); another is a closed-list value, a migration and a contract change.
  */
 export const CONTACT_ATTEMPT_METHODS = Object.freeze(['PHONE_CALL', 'SMS', 'IN_PERSON'] as const);
 export type ContactAttemptMethod = (typeof CONTACT_ATTEMPT_METHODS)[number];

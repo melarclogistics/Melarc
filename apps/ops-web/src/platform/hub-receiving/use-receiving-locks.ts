@@ -6,7 +6,7 @@ import { failureOf } from '../api/idempotency';
 import { acquireReceivingLock } from './receiving-commands';
 
 /**
- * How often a page that is checking parcels in tells the API it is still there. **Provisional** (OB-S1-108): the idle time after which another receiver may take a lock over is the hub's setting
+ * How often a page that is checking parcels in tells the API it is still there, as the Product Owner confirmed on 6 December 2026 (OB-S1-108): the idle time after which another receiver may take a lock over is the hub's setting
  * (`intake_lock_idle_ttl_minutes`, fifteen minutes on the launch hub, which the portal has no read of), and a refresh every minute is well inside it. It is the one timer of the receiving screens.
  */
 export const LOCK_REFRESH_MS = 60_000;
