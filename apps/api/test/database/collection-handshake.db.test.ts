@@ -463,6 +463,8 @@ const eventsOf = (stopId: string, ...codes: string[]) =>
       order by recorded_at, id`,
     codes.length === 0 ? [stopId] : [stopId, codes],
   );
+/** An identifier as an event writes it: random hexadecimal, which can hold any four digits by chance. */
+const IDENTIFIER = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 const outboxOf = (requestId: string) =>
   routes.rows<{
     event_type: string;
@@ -912,8 +914,9 @@ describe('entering a code (verifyHandshake)', () => {
         resulting_state: 'VERIFIED',
         detail: { channel: 'PORTAL', attempts: 0 },
       });
-      // A code appears in no event.
-      expect(JSON.stringify(events)).not.toContain('4321');
+      // A code appears in no event. Everything but the identifiers is searched for it: an identifier can hold the four digits by chance (a hosted
+      // run's vendor account ended …943218, and all three cases failed).
+      expect(JSON.stringify(events).replaceAll(IDENTIFIER, 'an identifier')).not.toContain('4321');
     },
   );
 

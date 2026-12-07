@@ -6,6 +6,7 @@ import { hubRunsOn, hubToday, msToWaitForADay } from './hub-calendar.ts';
 import { assignAndDispatch, build, registerRider } from './manifest-journeys.ts';
 import { clearBrowser, expectHeading, fromPage } from './pages.ts';
 import { RiderHandset } from './rider-handset.ts';
+import { A_DAY_FOR_THE_RIDER_STANDING_JOURNEY_MS } from './rider-standing-journey.ts';
 import type { JourneyContext } from './staff-journeys.ts';
 import { worldOf } from './world.ts';
 
@@ -29,8 +30,10 @@ import { worldOf } from './world.ts';
  * `add-onboarding-pickup`, as the manifest journey's pool is made, because a booking depends on what the seed does not hold and on the hour.
  *
  * **The day.** The assignment gives the rider a run for today at the hub, and the hub works Monday to Saturday (`hub-calendar.ts`), so on a Sunday there is no day on which this story can be told: the journey is then **skipped, with that
- * reason, and not passed**, as the pickup journeys are. **The words the screens use were approved by the Product Owner on 6 December 2026 (D-09-17)**; they are named in one place below, so that changing one is a change of one table.
+ * reason, and not passed**, as the pickup journeys are. **The rider standing journey starts that run, so this journey waits for a day long enough for both and records the day it walked or skipped on (`World.riderDay`)**, which that
+ * journey takes and never reads again. **The words the screens use were approved by the Product Owner on 6 December 2026 (D-09-17)**; they are named in one place below, so that changing one is a change of one table.
  */
+/** This journey's own time; the day it waits for also holds the rider standing journey's. */
 const A_DAY_FOR_THE_JOURNEY_MS = 5 * 60 * 1000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -77,7 +80,7 @@ const WORDS = {
 const ONBOARDING_PICKUP = 'ACC-PR-HXE6MN';
 
 export async function riderOnboarding(journey: JourneyContext): Promise<void> {
-  const wait = msToWaitForADay(A_DAY_FOR_THE_JOURNEY_MS);
+  const wait = msToWaitForADay(A_DAY_FOR_THE_JOURNEY_MS + A_DAY_FOR_THE_RIDER_STANDING_JOURNEY_MS);
   if (wait > 0) {
     // The wait is not the journey's own time: the test's timeout is lengthened by it.
     test.setTimeout(test.info().timeout + wait + 5000);
@@ -86,6 +89,8 @@ export async function riderOnboarding(journey: JourneyContext): Promise<void> {
     });
   }
   const today = hubToday();
+  // The rider standing journey acts on this day, walked or skipped, and takes it from here.
+  worldOf(journey.stack).riderDay = today;
   test.skip(
     !hubRunsOn(today),
     `The hub does not run on ${today}, a Sunday: it works Monday to Saturday (MSC-DEC-149), a run is made for a day the hub works and the rider onboarding journey ends by giving its rider one, so this ` +
