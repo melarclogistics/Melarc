@@ -737,6 +737,8 @@ describe('the functions, as the catalogue and the posture check see them', () =>
       'melarc.create_vendor_suspension_holds',
       'melarc.vendor_hold_hub',
       'melarc.vendor_security_hold_open',
+      // D-08-13 (migration 0175): whether a vendor is under an open security hold, for the booking that refuses it.
+      'melarc.vendor_booking_hold_open',
       // SLICE-008, Milestone D (migration 0155, S8.23): the notices of an escalation, for the item just escalated.
       'melarc.record_escalation_notices',
       // Run D, S1.35b (migration 0107): the queue by run, the missing parcels and the codes of runs.

@@ -108,6 +108,7 @@ export const ErrorCode = {
   SelfApprovalForbidden: 'SELF_APPROVAL_FORBIDDEN',
   SelfCancelNotPermittedAfterAssignment: 'SELF_CANCEL_NOT_PERMITTED_AFTER_ASSIGNMENT',
   SenderIdentityAmbiguous: 'SENDER_IDENTITY_AMBIGUOUS',
+  SenderNotEligible: 'SENDER_NOT_ELIGIBLE',
   SenderSuspended: 'SENDER_SUSPENDED',
   ServiceDateNotPermitted: 'SERVICE_DATE_NOT_PERMITTED',
   ServiceWindowOverrideReasonRequired: 'SERVICE_WINDOW_OVERRIDE_REASON_REQUIRED',

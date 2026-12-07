@@ -227,7 +227,7 @@ describe('enabling and disabling (AC-VENDOR-08, -09, -10)', () => {
     ]);
   });
 
-  it('decides the allowance of an approved vendor only, and answers NOT_FOUND for one that does not exist', async () => {
+  it('turns the allowance on for an approved vendor only, and answers NOT_FOUND for one that does not exist', async () => {
     for (const status of ['PENDING_SENIOR_OPS_REVIEW', 'REJECTED', 'SUSPENDED', 'TERMINATED']) {
       const inactive = await routes.vendor({ organizationStatus: status });
       const allowance = await allowanceOf(admin, inactive.row.organizationId);
@@ -249,6 +249,62 @@ describe('enabling and disabling (AC-VENDOR-08, -09, -10)', () => {
     expect(
       outcomeOf(await act(admin, 'enable', { reason: 'Nobody' }, '"x"', randomUUID())),
     ).toEqual([404, 'NOT_FOUND']);
+  });
+
+  /** A vendor at the standing given whose allowance was turned on before it got there (a suspension or a termination does not move the allowance). */
+  async function enabledAt(status: string): Promise<{ id: string; enabled: Allowance }> {
+    const arranged = await routes.vendor({ organizationStatus: status });
+    const id = arranged.row.organizationId;
+    await routes.admin.query(
+      `update vendor_account_allowance set state = 'ENABLED', decided_by = $2, decided_at = now(), reason = 'On before the standing changed' where vendor_organization_id = $1`,
+      [id, admin.identity.id],
+    );
+    const enabled = await allowanceOf(admin, id);
+    expect(enabled.state).toBe('ENABLED');
+    return { id, enabled };
+  }
+
+  // D-08-03, the Product Owner's correction of 6 December 2026 (state-machines section 25). Break caught: an allowance that nobody can turn off for as long as the vendor is suspended, and one turned on for a
+  // suspended vendor.
+  it('lets a Platform Admin turn the allowance off while the vendor is suspended, and not on again until the suspension is lifted', async () => {
+    const { id, enabled } = await enabledAt('SUSPENDED');
+
+    const response = await act(
+      admin,
+      'disable',
+      { reason: 'Off while suspended' },
+      enabled.version,
+      id,
+    );
+
+    expect(outcomeOf(response)).toEqual([200, undefined]);
+    const after = response.json() as Allowance;
+    expect(after).toMatchObject({
+      state: 'DISABLED_PREPAYMENT_ONLY',
+      decided_by: admin.identity.id,
+      reason: 'Off while suspended',
+    });
+    const [event] = await eventsOf('vendor.allowance.disabled', id);
+    expect(event).toMatchObject({
+      enhanced: true,
+      note: 'Off while suspended',
+      before_after: { state: { before: 'ENABLED', after: 'DISABLED_PREPAYMENT_ONLY' } },
+    });
+    expect(
+      outcomeOf(await act(admin, 'enable', { reason: 'On again' }, after.version, id)),
+    ).toEqual([409, 'STATE_CONFLICT']);
+    expect((await allowanceOf(admin, id)).state).toBe('DISABLED_PREPAYMENT_ONLY');
+  });
+
+  // Break caught: the correction widened past what was decided, to a terminated vendor.
+  it('refuses to turn off the allowance of a terminated vendor, and leaves it as it was', async () => {
+    const { id, enabled } = await enabledAt('TERMINATED');
+
+    expect(outcomeOf(await act(admin, 'disable', { reason: 'Off' }, enabled.version, id))).toEqual([
+      409,
+      'STATE_CONFLICT',
+    ]);
+    expect(await allowanceOf(admin, id)).toEqual(enabled);
   });
 });
 

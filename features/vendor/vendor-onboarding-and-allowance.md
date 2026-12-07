@@ -74,8 +74,10 @@ projection that answers *may this vendor book today* without disclosing why not)
 For creation: the acting staff member holds `vendor.organization.create` at the hub that
 will be the vendor's responsible hub. For the approval decision: a `VendorOrganization`
 exists in `PENDING_SENIOR_OPS_REVIEW`, and the deciding actor is **not** its `created_by`.
-For either allowance decision: the organization is `ACTIVE`, and the actor is Platform
-Admin. Nothing here requires a probation period to have elapsed — §29.2.4 states that **no
+For either allowance decision the actor is Platform Admin; turning it on needs the
+organization `ACTIVE`, and turning it off needs it `ACTIVE` or `SUSPENDED`, because a
+suspension does not move the allowance (`SLICE-008` D-08-03, built 7 December 2026, contract
+5.143.0). Nothing here requires a probation period to have elapsed — §29.2.4 states that **no
 mandatory probation threshold applies**, which is a decided absence rather than a gap.
 
 ---
@@ -394,7 +396,7 @@ than narrowed.
 | Owed| Blocks which DoR area| Owner|
 |---|---|---|
 | `SLICE-008` itself is unwritten — this is the first feature document under its eventual scope| F (acceptance and delivery)| Engineering — `SLICE-008`|
-| **`VendorAccountAllowance`'s transition table** — **written at `state-machines.md` §25 on 3 December 2026** (task S8.18), from the operations as built, and **approved by the Product Owner on 6 December 2026** with one correction to build: a Platform Admin may turn the allowance off while the vendor is suspended (`SLICE-008` D-08-03). `VendorOrganization`'s was written at §24 on 29 November 2026 and confirmed the same day| B (contract readiness)| `SLICE-008`'s build task (the correction)|
+| **`VendorAccountAllowance`'s transition table** — **written at `state-machines.md` §25 on 3 December 2026** (task S8.18), from the operations as built, and **approved by the Product Owner on 6 December 2026** with one correction, built on 7 December 2026 (contract 5.143.0): a Platform Admin may turn the allowance off while the vendor is suspended (`SLICE-008` D-08-03). `VendorOrganization`'s was written at §24 on 29 November 2026 and confirmed the same day| B (contract readiness)| done|
 | Vendor **suspension** and held-parcel disposition (§29.6) — confirmed by §29.6, `MSC-DEC-142`/`168`/`169`/`171` and specified at Pass 2 by [vendor-suspension.md](vendor-suspension.md), which owes the `VendorSuspensionHold` table at its §15| B, C| Engineering — `SLICE-008`|
 | Saved pickup locations (§29.4) — specified at Pass 3 by [vendor-pickup-locations.md](vendor-pickup-locations.md) — and the internal profile (§29.8), which Pass 3 **reports rather than builds**| B, C| Engineering — `SLICE-008`|
 **This feature does not make `SLICE-008` `READY` and could not.** The machines the slice

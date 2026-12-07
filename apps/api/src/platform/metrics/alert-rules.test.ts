@@ -834,8 +834,25 @@ describe('the alert rules of vendor administration (SLICE-008, S8.30)', () => {
     }
   });
 
-  // Each API instance is judged by its own counters, as every rule of this file is (the plan is one API); a quiet instance does not hide a faulty one.
-  it('reads every instance of the API and fires when any one has the fault', () => {
+  // The four rules judge the whole service (D-08-15 (3), the Product Owner's ruling of 6 December 2026, as SLICE-009's stale-decision rule does). Break caught: a figure the document states for the service
+  // evaluated for each process, so that three refusals counted by one API process and two by another (five, to the officers who met them) never page; and a quiet instance hiding a faulty one.
+  it('counts the stale decisions of the whole service: three on one instance and two on another are five, two and two are not, and five on one are five', () => {
+    expect(
+      firing([
+        decisions(0, {}, 'api-1'),
+        decisions(0, {}, 'api-2'),
+        decisions(10, { APPLICATION: 3 }, 'api-1'),
+        decisions(10, { SUSPENSION: 2 }, 'api-2'),
+      ]),
+    ).toEqual(['vendor_decisions_conflicting']);
+    expect(
+      firing([
+        decisions(0, {}, 'api-1'),
+        decisions(0, {}, 'api-2'),
+        decisions(10, { APPLICATION: 2 }, 'api-1'),
+        decisions(10, { SUSPENSION: 2 }, 'api-2'),
+      ]),
+    ).toEqual([]);
     expect(
       firing([
         decisions(0, {}, 'api-1'),
@@ -845,6 +862,27 @@ describe('the alert rules of vendor administration (SLICE-008, S8.30)', () => {
       ]),
     ).toEqual(['vendor_decisions_conflicting']);
   });
+
+  // Break caught: an instance that stopped answering with a finding counted keeping the alert firing for as long as it says nothing, its last growth judged in a window that ends at its own last reading. Here
+  // api-2 counted its finding 25 minutes ago and has said nothing since: the finding is not in the service's last quarter of an hour. The same finding counted by an instance that still answers pages.
+  it.each([
+    ['vendor_decisions_conflicting', conflicts('APPLICATION'), 5],
+    ['vendor_suspension_held_nothing', suspensions('HELD_NOTHING'), 1],
+    ['vendor_escalation_refused_for_notice', refusals(ESCALATION_NOTICE_RULES[0]), 1],
+    ['vendor_notice_email_not_delivered', suppressed('CHANNEL_NOT_AVAILABLE'), 1],
+  ] as const)(
+    'counts for %s an instance that has said nothing for the whole window as having counted nothing in it',
+    (id, series, count) => {
+      const history = [
+        scrape(0, { [series]: 0 }, 'api-1'),
+        scrape(0, { [series]: 0 }, 'api-2'),
+        scrape(5, { [series]: count }, 'api-2'),
+        scrape(30, { [series]: 0 }, 'api-1'),
+      ];
+      expect(firing(history)).toEqual([]);
+      expect(firing([...history, scrape(31, { [series]: count }, 'api-1')])).toEqual([id]);
+    },
+  );
 
   // Break caught: the setup link of an approved vendor that is never delivered paging twice, once as the credential rows' dead letter and once as a rule of this slice's. The vendor rules read no credential
   // series, so a credential message that failed fires the credential rows alone.

@@ -104,6 +104,12 @@ export const PICKUP_COPY: readonly CopyRule[] = [
     text: 'No run goes to that destination on that date, and no off-day fee is set for it. Choose another date.',
   },
   { operation: 'createPickupRequest', code: 'SENDER_SUSPENDED', text: SUSPENDED },
+  // D-08-13: a vendor under an open security hold. The words give no reason, because the hold is not told to an officer who may not read it; approved by the Product Owner on 7 December 2026.
+  {
+    operation: 'createPickupRequest',
+    code: 'SENDER_NOT_ELIGIBLE',
+    text: 'This vendor may not book pickups now, so nothing was booked. Pickups already booked for them go ahead.',
+  },
   {
     operation: 'createPickupRequest',
     code: 'VALUE_DECLARATION_REQUIRED',

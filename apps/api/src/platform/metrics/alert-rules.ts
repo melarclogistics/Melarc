@@ -577,16 +577,14 @@ export const ALERT_RULES: readonly AlertRule[] = Object.freeze([
     summary:
       'Five or more decisions on vendor records were refused in 15 minutes because the record had changed since it was read: a screen may be showing an old record.',
     runbook: '§4.3e',
+    // The four rules of this row judge the whole service (D-08-15 (3), the Product Owner's ruling of 6 December 2026, as the stale-decision rule of the identity row does): what every API process counted, added,
+    // and an instance that has said nothing for the window counted nothing in it.
     fires: (history) =>
-      anyInstance(
+      serviceIncrease(
         history,
-        (scrapes) =>
-          increase(
-            scrapes,
-            (scrape) => total(scrape, 'vendor_decision_conflicts_total'),
-            15 * MINUTE,
-          ) >= 5,
-      ),
+        (scrape) => total(scrape, 'vendor_decision_conflicts_total'),
+        15 * MINUTE,
+      ) >= 5,
   },
   {
     id: 'vendor_suspension_held_nothing',
@@ -597,15 +595,11 @@ export const ALERT_RULES: readonly AlertRule[] = Object.freeze([
       'A vendor was suspended and no item was held: if the vendor has an order in flight, nothing protects it, and a person is to look.',
     runbook: '§4.3e',
     fires: (history) =>
-      anyInstance(
+      serviceIncrease(
         history,
-        (scrapes) =>
-          increase(
-            scrapes,
-            (scrape) => total(scrape, 'vendor_suspensions_total', { result: 'HELD_NOTHING' }),
-            15 * MINUTE,
-          ) > 0,
-      ),
+        (scrape) => total(scrape, 'vendor_suspensions_total', { result: 'HELD_NOTHING' }),
+        15 * MINUTE,
+      ) > 0,
   },
   {
     id: 'vendor_escalation_refused_for_notice',
@@ -617,15 +611,11 @@ export const ALERT_RULES: readonly AlertRule[] = Object.freeze([
       'An escalation of a held parcel was refused because a notice the rule requires could not be recorded: the item stays held and nobody was told.',
     runbook: '§4.3e',
     fires: (history) =>
-      anyInstance(
+      serviceIncrease(
         history,
-        (scrapes) =>
-          increase(
-            scrapes,
-            (scrape) => total(scrape, 'vendor_escalations_refused_total'),
-            15 * MINUTE,
-          ) > 0,
-      ),
+        (scrape) => total(scrape, 'vendor_escalations_refused_total'),
+        15 * MINUTE,
+      ) > 0,
   },
   {
     id: 'vendor_notice_email_not_delivered',
@@ -637,16 +627,12 @@ export const ALERT_RULES: readonly AlertRule[] = Object.freeze([
       'An email was recorded and not delivered because email is not set up here: today, the notice of an escalation to a vendor that registered no phone. Tell the vendor by phone.',
     runbook: '§4.3e',
     fires: (history) =>
-      anyInstance(
+      serviceIncrease(
         history,
-        (scrapes) =>
-          increase(
-            scrapes,
-            (scrape) =>
-              total(scrape, 'notification_suppressed_total', { reason: 'CHANNEL_NOT_AVAILABLE' }),
-            15 * MINUTE,
-          ) > 0,
-      ),
+        (scrape) =>
+          total(scrape, 'notification_suppressed_total', { reason: 'CHANNEL_NOT_AVAILABLE' }),
+        15 * MINUTE,
+      ) > 0,
   },
   {
     id: 'identity_decisions_conflicting',
