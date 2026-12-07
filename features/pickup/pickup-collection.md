@@ -204,7 +204,7 @@ Non-obvious: `variance` is present on **every** collection, not only shortfalls;
 
 ## 11. Audit events — *pointer*
 
-`pickup.collection.recorded` *(the count; the stop stays `ARRIVED`; for an over count, designed by Run D, it states `OVER` and the flag raised as it does for a short one)*, `pickup.collection.photo_exception_authorised` *(enhanced: Ops lets a stop's count through without parcel photos; Run A2)*, `pickup.stop.collected`, `pickup.stop.partially_collected` *(the close of the stop, by the handshake)*, `pickup.handshake.generated`, `pickup.handshake.delivered`, `pickup.handshake.verified`, `pickup.handshake.disputed`, `pickup.handshake.manually_resolved`, `pickup.handshake.fallback_sms`, `pickup.handshake.fallback_override` *(enhanced)* — [audit.md](../../contracts/audit.md) §5.1.
+`pickup.collection.recorded` *(the count; the stop stays `ARRIVED`; for an over count, added by Run D and built by S1.35a, it states `OVER` and the flag raised as it does for a short one)*, `pickup.collection.photo_exception_authorised` *(enhanced: Ops lets a stop's count through without parcel photos; Run A2)*, `pickup.stop.collected`, `pickup.stop.partially_collected` *(the close of the stop, by the handshake)*, `pickup.handshake.generated`, `pickup.handshake.delivered`, `pickup.handshake.verified`, `pickup.handshake.disputed`, `pickup.handshake.manually_resolved`, `pickup.handshake.fallback_sms`, `pickup.handshake.fallback_override` *(enhanced)* — [audit.md](../../contracts/audit.md) §5.1.
 
 **Every identifier is spelled in full.** The suffix form — `` `.dispatched` `` after `` `pickup.manifest.created` `` — is not a resolvable identifier: no check can verify it, and it still reads correctly after the code it points at is renamed.
 
@@ -496,10 +496,10 @@ No `DECISION_NEEDED` question blocks this feature.
 
 | Surface| Status| Gap|
 |---|---|---|
-| API (`apps/api`)| 🟢 built (S1.27)| The five handshake operations, the texts of the sender's code and of the SMS fallback (words unapproved: OB-S1-06), the database rules; the dispute (S1.29) is built beside them; the sub-ceiling for operations that cause a text is built (review closeout of 5 November 2026, `OB-S1-65`): `initiateHandshake` and `requestSmsHandshakeFallback` declare it, with `confirmPickupRequest`, `dispatchManifest` and `skipPickupStop`|
+| API (`apps/api`)| 🟢 built (S1.27)| The five handshake operations, the texts of the sender's code and of the SMS fallback (their words approved by the Product Owner on 12 November 2026), the database rules; the dispute (S1.29) is built beside them; the sub-ceiling for operations that cause a text is built (review closeout of 5 November 2026, `OB-S1-65`): `initiateHandshake` and `requestSmsHandshakeFallback` declare it, with `confirmPickupRequest`, `dispatchManifest` and `skipPickupStop`|
 | Melarc Rider| ⚪ not built| Everything: the counting camera, the shrinking, the upload queue, and the staging of the photos it keeps, once stored and decided on, in batches of at most 500 (SLICE-016, `OB-S1-84`)|
 | Melarc Vendor| ⚪ not built| Everything, and the vendor's view of its stop's photos (SLICE-015, `OB-S1-83`)|
-| Melarc Ops| ⚪ not built| The stop's photos with their upload progress and the screen for Ops's exception (S1.30, `OB-S1-80`); the screens of the override path, the shortfall flag (to be retitled *Count differences*, with the over counts: D-D5), the handshakes routed to Ops and the disputes (S1.30); **their reads exist** (`listHandshakesForOps`, `listCollectionShortfalls`, `listCollectionDisputes`, Run A)|
+| Melarc Ops| 🟢 built (S1.30): the stop's photos with their upload progress, the screen for Ops's exception (*Let a count through without photos*), the handshakes routed to Ops and the override path, the count differences (*Count differences* since S1.35c, the over counts included: D-D5) and the disputes, on the reads of Run A (`listHandshakesForOps`, `listCollectionShortfalls`, `listCollectionDisputes`)| —|
 | Recipient channel| ⚪ not built| Ad-hoc SMS code delivery|
 
 ## 17. Related

@@ -80,7 +80,7 @@ interface Command<Body> {
  * because each overrides the course the request would take (section 38.5).
  *
  * **`extendPickupAttempts`** (`pickup.attempt.extend`: hub Senior Ops and Platform Admin; a reason and no ceiling). It permits **one** further
- * attempt of a request that cannot go on without it (`attempt-ceiling.ts` says what it reaches, and that this reading is provisional): a
+ * attempt of a request that cannot go on without it (`attempt-ceiling.ts` says what it reaches, as the Product Owner confirmed it): a
  * record of its own (actor, reason, moment, the ceiling before and after; never changed or removed) that the request then carries. A request
  * that can go on, one that is not confirmed, a hub whose cap is unset or invalid (no ceiling applies) and one already extended for this attempt
  * are `STATE_CONFLICT`. The hub's configuration is read before the transaction, as the confirmation reads it.

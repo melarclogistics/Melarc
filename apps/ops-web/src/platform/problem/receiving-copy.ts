@@ -4,8 +4,8 @@ import { cannotText } from './capability-words';
 import type { CopyRule } from './problem-copy';
 
 /**
- * The words of the receiving screens of a run (S1.35c; OB-S1-111), in the one table, keyed by operation, context and code like the rest of it. **All of them are drafts, proposed for the Product Owner to review with
- * the composed screens.** They speak the vocabulary of the floor, which is the owner's: *run, vendor, parcels, check in, missing, extra, damaged, decide*. **No wording on a receiving screen says** *intake*,
+ * The words of the receiving screens of a run (S1.35c; OB-S1-111), in the one table, keyed by operation, context and code like the rest of it. **The Product Owner approved them as built on 6 December
+ * 2026.** They speak the vocabulary of the floor, which is the owner's: *run, vendor, parcels, check in, missing, extra, damaged, decide*. **No wording on a receiving screen says** *intake*,
  * *adjudicate*, *itemise*, *reconciliation*, *advisory lock* or *the server*, nor explains how the system works in the voice of the people who built it (`receiving-copy.test.ts` reads every rule and fails on one);
  * the blind count keeps one line of its own. A refusal names the capability in plain words and never a key or a role (PRODUCT_DESIGN_DIRECTION section 6.5), says what happened to what the officer was doing, and says
  * what to do next, because a refusal shown as a dead end misrepresents the policy. A refusal that declares a `details.rule` is worded by it (`problemOf` reads the rule as the context when the page gave none;
@@ -503,7 +503,7 @@ const allHere = (count: number): string =>
 
 /**
  * The words of what the screens of receiving by run **draw**, in the floor's voice and in one place (S1.35c; OB-S1-111): the labels, the sentences, the buttons and the dialogs of the queue and of the run's page.
- * (The words of a **refusal** are the table above, and the lock's are `LOCK_WORDS`.) **All of them are drafts for the Product Owner to review with the composed screens.** A button is a verb; a state is told in
+ * (The words of a **refusal** are the table above, and the lock's are `LOCK_WORDS`.) **The Product Owner approved them as built on 6 December 2026.** A button is a verb; a state is told in
  * words, with the tone supporting them and never carrying them; a sentence that holds a count is a function of it, so that **no number is ever typed into a sentence** and nothing here works one out; and nothing
  * here says *intake*, *adjudicate*, *itemise*, *reconciliation*, *advisory lock* or *the server*, nor tells an officer without the decision to ask an administrator for it (`receiving-copy.test.ts` reads every
  * string, and every function with sample figures, and fails on one).

@@ -9,9 +9,9 @@ import { refuseIfMissing, weekdayOf, type Destination } from './price-calculatio
  * - **The default date is counted from pickup custody and never from the hub or from today** (the SLA clock "reaches backwards": the order is made hours after the custody that started its
  *   promise, and starting the clock at itemization "would quietly award Melarc every hour of its own delay"). It is the first day **after** the custody day, on the hub's clock, on which the
  *   destination is served: *the next working day after pickup, skipping Sunday*, so that a Saturday pickup is delivered on Monday; and for a corridor the days its **batch day** names, so that a
- *   corridor's parcel is delivered on its next batch day (**a reading**: the domain model says "corridor batch days override the derivation"). A third-party destination (Station Drop, or outside
+ *   corridor's parcel is delivered on its next batch day (the domain model says "corridor batch days override the derivation", and the Product Owner confirmed it on 6 December 2026). A third-party destination (Station Drop, or outside
  *   the service area) has no service area, and is served on the company's calendar, Monday to Saturday (§21.1).
- * - **A requested date applies over it when it is accepted** (the contract: "an accepted sender or recipient requested date applies over it"). Accepted is **a reading**: a day the hub
+ * - **A requested date applies over it when it is accepted** (the contract: "an accepted sender or recipient requested date applies over it"). Accepted is, as the Product Owner confirmed on 6 December 2026, a day the hub
  *   operates (never a Sunday: "the documented scheduler must not assign delivery dates on Sunday") and not before the next working day after pickup (Version 1 has no express service, so the day
  *   after custody is the earliest on offer). A corridor delivery requested off its batch day, **before it as well as after it**, is accepted and is priced at the corridor's off-day fee, as the fee
  *   table says: the premium is what the sender pays for a day that is not the batch day.

@@ -4,7 +4,7 @@ import { SENIOR_DECIDES } from './receiving-copy';
 
 /**
  * The words of the order screens (S1.40: the orders of a vendor, the order form and its review, an order's record, the amendment, the close, the summary, the payer corrections and the closes that left
- * work), in the one table, keyed by operation, context and code like the rest of it. **All of them are drafts, proposed for the Product Owner to review with the composed screens.** They speak the vocabulary
+ * work), in the one table, keyed by operation, context and code like the rest of it. **The Product Owner approved them as built on 6 December 2026.** They speak the vocabulary
  * of the floor, which is the owner's: *vendor, parcel, order, size, price, who pays, close*. **No wording on these screens says** *intake*, *itemise*, *adjudicate*, *reconciliation*, *advisory lock*, *the
  * server*, *token*, a key or a role, nor explains how the system works in the voice of the people who built it (`orders-copy.test.ts` reads every rule and every string and fails on one). A refusal names the
  * capability in plain words and never a key or a role (PRODUCT_DESIGN_DIRECTION section 6.5), says what happened to what the officer was doing, and says what to do next, because a refusal shown as a
@@ -16,7 +16,7 @@ import { SENIOR_DECIDES } from './receiving-copy';
 const orders = (count: number): string => (count === 1 ? '1 order' : `${String(count)} orders`);
 const parcels = (count: number): string => (count === 1 ? '1 parcel' : `${String(count)} parcels`);
 
-/** What the order made early for a parcel that is missing says, on the order's page and on the parcel's row (D-D6), and once the vendor's missing parcels are written off (D-S7-4): drafts, said once and drawn in both places. */
+/** What the order made early for a parcel that is missing says, on the order's page and on the parcel's row (D-D6), and once the vendor's missing parcels are written off (D-S7-4): said once and drawn in both places. */
 const PARCEL_MISSING_ORDER =
   'Parcel missing — this order will not go out unless the parcel is found.';
 const PARCEL_NOT_RECEIVED_ORDER =
@@ -93,7 +93,7 @@ export const ORDERS_WORDS = {
       makeBlind: 'Make an order',
       makeOrders: 'Make orders',
       seeOrders: 'See the orders',
-      /** The way in to the orders of a vendor whose check-in is still open (D-D6): from the vendor's section of the run, from its record and from Orders to make. A draft, with the rest of the table. */
+      /** The way in to the orders of a vendor whose check-in is still open (D-D6): from the vendor's section of the run, from its record and from Orders to make. */
       earlyOrders: 'Start orders from the photos',
       close: 'Close this vendor',
       summary: 'See the summary',
@@ -147,7 +147,7 @@ export const ORDERS_WORDS = {
         'The parcel is not checked in yet. You can make its order now: it is confirmed when the check-in is final.',
       missing:
         'The parcel is missing, so no order can be confirmed for it. If it is found, check it in from the missing list.',
-      /** The order made early for a parcel that is missing (D-D6): it stays on the list as missing, is never priced or sent, and is only told what would change that. Drafts. */
+      /** The order made early for a parcel that is missing (D-D6): it stays on the list as missing, is never priced or sent, and is only told what would change that. */
       missingOrder: PARCEL_MISSING_ORDER,
       /** The same order once the vendor's missing parcels were written off (D-S7-4): it stays as a record, with no price to pay. */
       notReceived: PARCEL_NOT_RECEIVED_ORDER,
@@ -296,7 +296,7 @@ export const ORDERS_WORDS = {
     sending: 'Saving the order…',
     checkInOpen:
       'The vendor is still being checked in, so the parcels that are here cannot be ordered yet. Finish the check-in first.',
-    /** The early orders (D-D6, Run G2, Part 2, item 1): every parcel that is not here yet has its order, or is waited on, while the vendor is still being checked in. Drafts. */
+    /** The early orders (D-D6, Run G2, Part 2, item 1): every parcel that is not here yet has its order, or is waited on, while the vendor is still being checked in. */
     earlyNone:
       'Every parcel that is not here yet has an order. The parcels that are here can be ordered once the check-in is finished.',
     /** After an order made for a parcel that is not here yet: what it waits for, and when it is confirmed. */
@@ -343,7 +343,7 @@ export const ORDERS_WORDS = {
       retry: 'Look again',
     },
     /**
-     * A colleague changed the order while the officer was changing it (Run H, item 2; drafts for the Product Owner). What they changed to a field the officer did not touch is taken; a field both changed
+     * A colleague changed the order while the officer was changing it (Run H, item 2). What they changed to a field the officer did not touch is taken; a field both changed
      * differently is shown with both values and the officer chooses.
      */
     changedByColleague: {
@@ -474,7 +474,7 @@ export const ORDERS_WORDS = {
       EARLY_QUOTE: 'Waiting for its parcel',
       FROZEN: 'Confirmed — price fixed',
       REVERSED: 'Taken back',
-      // The order made early for a parcel that is missing (D-D6), and once the vendor's missing parcels are written off (D-S7-4). Drafts.
+      // The order made early for a parcel that is missing (D-D6), and once the vendor's missing parcels are written off (D-S7-4).
       PARCEL_MISSING: 'Parcel missing',
       PARCEL_NOT_RECEIVED: 'Parcel not received',
     },
@@ -523,7 +523,7 @@ export const ORDERS_WORDS = {
       missingHelp:
         'This is the price it was calculated at. It is fixed only if the parcel is found and checked in.',
       notReceivedHelp: 'The parcel was not received, so nothing is owed for this order.',
-      /** A parcel that was finally not received (Run H, item 8; drafts for the Product Owner): the page leads with this, and the price the order was calculated at is told as what it was, never as a price to come. */
+      /** A parcel that was finally not received (Run H, item 8): the page leads with this, and the price the order was calculated at is told as what it was, never as a price to come. */
       notReceivedLead: 'Parcel not received. Nothing to pay.',
       /** The order was waiting for its parcel and was confirmed while the officer looked (Run H, item 8): said once, when a read shows it. */
       confirmedWhileLooking:
@@ -561,12 +561,12 @@ export const ORDERS_WORDS = {
     },
     history: {
       amended: (changed: string): string => `Changed: ${changed}.`,
-      /** The correction of a confirmed order's recipient (Run G2, Part 1, item 3): which parts of the recipient it corrected, in the words of `changedMembers`. A draft, with the rest of the table. */
+      /** The correction of a confirmed order's recipient (Run G2, Part 1, item 3): which parts of the recipient it corrected, in the words of `changedMembers`. */
       corrected: (parts: string): string => `Corrected the recipient: ${parts}.`,
       reversed: 'The arrival was taken back.',
       note: (note: string): string => `Reason: ${note}`,
       current: 'Now',
-      /** The history is longer than the page of it the order carries (Run H, item 6; drafts for the Product Owner). */
+      /** The history is longer than the page of it the order carries (Run H, item 6). */
       more: (hidden: number): string =>
         hidden === 1
           ? '1 earlier or later change is not shown.'
@@ -778,7 +778,7 @@ export const ORDERS_WORDS = {
     /** Who pays what of an order's price, from the amounts the server gave (the vendor's portion and the recipient's: D-S7-10). */
     whoPays: (sender: string, recipient: string): string =>
       `Sender ${sender}, recipient ${recipient}`,
-    /** The price an order was first fixed at, shown beside what it costs now only when an approved change of address moved it (a draft for the Product Owner). */
+    /** The price an order was first fixed at, shown beside what it costs now only when an approved change of address moved it. */
     firstPriced: (amount: string): string => `first priced ${amount}`,
     noPrices: 'Prices are not shown to your account. You can see the orders and where each stands.',
     empty: 'This vendor closed with no orders.',
@@ -794,7 +794,7 @@ export const ORDERS_WORDS = {
   },
 
   // Who pays, after the price is fixed: the checker's queue and one correction.
-  /** A confirmed order sent to another address (S1.39g): the officer asks, a senior officer decides, and the price that was fixed is never changed: a different price is added beside it. Drafts for the Product Owner. */
+  /** A confirmed order sent to another address (S1.39g): the officer asks, a senior officer decides, and the price that was fixed is never changed: a different price is added beside it. */
   terms: {
     title: 'Changes of address',
     description:
@@ -957,7 +957,7 @@ export const ORDERS_WORDS = {
           ? 'Sent to another address in the same area'
           : `Sent to another service area: ${difference}`,
       open: 'Changes of address of this order',
-      /** The approved changes of where the order goes, newest first, with the rest on request (Run K; drafts for the Product Owner). */
+      /** The approved changes of where the order goes, newest first, with the rest on request (Run K). */
       changesTitle: 'Where the order has gone',
       changeLine: (when: string, what: string): string => `${when}: ${what}`,
       more: (hidden: number): string =>
@@ -1108,7 +1108,7 @@ export const ORDERS_WORDS = {
         label: 'Needs a senior',
         none: 'No vendor is waiting for a senior officer.',
       },
-      // The vendors whose check-in is open (D-D6): the way in to the early orders, from the photos. Drafts.
+      // The vendors whose check-in is open (D-D6): the way in to the early orders, from the photos.
       AWAITING_COUNT: {
         label: 'Being checked in',
         none: 'No vendor is being checked in against its photos.',
