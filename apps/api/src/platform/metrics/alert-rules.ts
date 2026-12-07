@@ -572,7 +572,7 @@ export const ALERT_RULES: readonly AlertRule[] = Object.freeze([
     id: 'vendor_decisions_conflicting',
     alert: 'Vendor administration',
     // OBSERVABILITY_AND_RECOVERY.md section 3.2 states the figure, five or more in 15 minutes. Two officers who act at once make one such refusal and nothing more (the record is decided once, and the other is told); a
-    // rate of them is what says a screen is showing an old record. SEV-3 and the figure are this task's reading (S8.30), recorded for the Product Owner.
+    // rate of them is what says a screen is showing an old record. SEV-3 and the figure were approved by the Product Owner on 6 December 2026 as launch defaults, to be tuned from real traffic (D-08-04).
     severity: 'SEV-3',
     summary:
       'Five or more decisions on vendor records were refused in 15 minutes because the record had changed since it was read: a screen may be showing an old record.',
@@ -591,7 +591,7 @@ export const ALERT_RULES: readonly AlertRule[] = Object.freeze([
   {
     id: 'vendor_suspension_held_nothing',
     alert: 'Vendor administration',
-    // A suspension that holds nothing is ordinary for a vendor with no order in flight, so this is a look and not a repair; SEV-3 is this task's reading (S8.30), recorded for the Product Owner.
+    // A suspension that holds nothing is ordinary for a vendor with no order in flight, so this is a look and not a repair; SEV-3 was approved by the Product Owner on 6 December 2026 as a launch default (D-08-04).
     severity: 'SEV-3',
     summary:
       'A vendor was suspended and no item was held: if the vendor has an order in flight, nothing protects it, and a person is to look.',
@@ -610,7 +610,8 @@ export const ALERT_RULES: readonly AlertRule[] = Object.freeze([
   {
     id: 'vendor_escalation_refused_for_notice',
     alert: 'Vendor administration',
-    // The escalation is a Platform Admin's act and the refusal is told to them at once; the alert is for the item that stays held with nobody told. SEV-3 is this task's reading (S8.30), recorded for the Product Owner.
+    // The escalation is a Platform Admin's act and the refusal is told to them at once; the alert is for the item that stays held with nobody told. SEV-3 was approved by the Product Owner on 6 December 2026 as a
+    // launch default (D-08-04).
     severity: 'SEV-3',
     summary:
       'An escalation of a held parcel was refused because a notice the rule requires could not be recorded: the item stays held and nobody was told.',
@@ -629,11 +630,11 @@ export const ALERT_RULES: readonly AlertRule[] = Object.freeze([
   {
     id: 'vendor_notice_email_not_delivered',
     alert: 'Vendor administration',
-    // An email is carried only by the capture sender until an email service exists (release gate G3): with a real provider the lane holds it back as CHANNEL_NOT_AVAILABLE. Today the only email is the notice of an
-    // escalation to a vendor that registered no phone, which 29.6 says the vendor is always sent. SEV-3 is this task's reading (S8.30), recorded for the Product Owner.
+    // An email is held back as CHANNEL_NOT_AVAILABLE where the worker sends real texts and has no email provider (Resend): a deployment where email is not set up. Today the only email is the notice of an
+    // escalation to a vendor that registered no phone, which 29.6 says the vendor is always sent. The rule, its words and SEV-3 were approved by the Product Owner on 6 December 2026 (D-08-04).
     severity: 'SEV-3',
     summary:
-      'An email was recorded and not delivered because no email service exists: today, the notice of an escalation to a vendor that registered no phone. Tell the vendor by phone.',
+      'An email was recorded and not delivered because email is not set up here: today, the notice of an escalation to a vendor that registered no phone. Tell the vendor by phone.',
     runbook: '§4.3e',
     fires: (history) =>
       anyInstance(

@@ -703,7 +703,7 @@ async function tick(
   return captured;
 }
 
-/** The words of a draft with the one placeholder of these notices filled, as the lane fills it. */
+/** The words of a notice with the one placeholder of these notices filled, as the lane fills it. */
 const wording = (kind: string, code: string): string =>
   (templateOf(kind, 1)?.wording ?? '').replace('{order}', code);
 
@@ -791,7 +791,7 @@ describe('the notices of an escalation, in the lane (S8.23)', () => {
   });
 
   // Break caught: a notice that says more than the order (the reason, the grounds, the suspension, a name, a link), one sent to a number the vendor never registered, or a recipient told of an order whose delivery had not started.
-  it('texts the vendor’s business phone and, where an attempt had started, the recipient, in the draft words that name the order and nothing else', async () => {
+  it('texts the vendor’s business phone and, where an attempt had started, the recipient, in the approved words that name the order and nothing else', async () => {
     const { vendor, request, code } = await escalated(
       { phone: PHONE, email: ADDRESS },
       { state: 'OUT_FOR_DELIVERY', recipientPhone: RECIPIENT_PHONE },
@@ -882,8 +882,10 @@ describe('the notices of an escalation, in the lane (S8.23)', () => {
     expect(worker.logs.text()).not.toContain(ADDRESS);
   });
 
-  // Break caught: words nobody approved, or an email that no service can carry yet, handed to a real provider.
-  it('holds back, for a real provider, the draft texts and the email, and hands it none of them', async () => {
+  // Break caught: the approved texts kept from a real provider, or an email handed to a real text provider where no email service is set up. The words of the three notices were approved by the Product Owner
+  // on 6 December 2026 (D-08-04), so a real provider is given the texts in exactly those words; the email waits for an email service (`CHANNEL_NOT_AVAILABLE`), which a deployment with real texts and no email
+  // provider does not have.
+  it('hands a real provider the approved texts, and holds back the email where no email service is set up', async () => {
     const texted = await escalated(
       { phone: PHONE, email: null },
       { state: 'OUT_FOR_DELIVERY', recipientPhone: RECIPIENT_PHONE },
@@ -894,14 +896,16 @@ describe('the notices of an escalation, in the lane (S8.23)', () => {
       (entry) => entry.text.includes(texted.code) || entry.text.includes(mailed.code),
     );
 
-    expect(sent).toEqual([]);
+    expect(sent.map((entry) => [entry.destination, entry.text]).toSorted()).toEqual(
+      [
+        [PHONE, wording('HELD_PARCEL_ESCALATED_VENDOR_SMS', texted.code)],
+        [RECIPIENT_PHONE, wording('HELD_PARCEL_ESCALATED_RECIPIENT', texted.code)],
+      ].toSorted(),
+    );
+    expect(sent.map((entry) => entry.destination)).not.toContain(ADDRESS);
     expect(await noticesOf(texted.request)).toEqual([
-      notice('HELD_PARCEL_ESCALATED_RECIPIENT', 'RECIPIENT', 'SMS', 'SUPPRESSED', null, {
-        reason: 'WORDING_NOT_APPROVED',
-      }),
-      notice('HELD_PARCEL_ESCALATED_VENDOR_SMS', 'VENDOR_CONTACT', 'SMS', 'SUPPRESSED', null, {
-        reason: 'WORDING_NOT_APPROVED',
-      }),
+      notice('HELD_PARCEL_ESCALATED_RECIPIENT', 'RECIPIENT', 'SMS', 'SENT', RECIPIENT_PHONE),
+      notice('HELD_PARCEL_ESCALATED_VENDOR_SMS', 'VENDOR_CONTACT', 'SMS', 'SENT', PHONE),
     ]);
     expect(await noticesOf(mailed.request)).toEqual([
       notice('HELD_PARCEL_ESCALATED_VENDOR_EMAIL', 'VENDOR_CONTACT', 'EMAIL', 'SUPPRESSED', null, {

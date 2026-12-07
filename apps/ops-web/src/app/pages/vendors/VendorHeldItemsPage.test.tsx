@@ -173,7 +173,8 @@ describe('the held items of a hub', () => {
       expect(
         within(dialog).getByText(/If a notice cannot be recorded, nothing is changed/),
       ).toBeVisible();
-      expect(within(dialog).getByText(/until an email service is connected/)).toBeVisible();
+      // The email notice is delivered where an email service is set up (since 6 December 2026), so the dialog no longer says that an email waits for one (D-08-04).
+      expect(within(dialog).queryByText(/email service/)).toBeNull();
       expect(
         within(dialog).queryByText(/refund|recall|return the item|will be returned/i),
       ).toBeNull();

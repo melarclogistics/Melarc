@@ -34,7 +34,7 @@ import { ActDialog } from '../manifests/ManifestActDialogs';
 const REASON_LIMIT = 1000;
 
 /**
- * What a suspension, its lift, the end of a relationship and a security hold do and do not do, in one place (SLICE-008, Milestone D). **Drafts for the Product Owner to approve.** They say what changes and what does not, and
+ * What a suspension, its lift, the end of a relationship and a security hold do and do not do, in one place (SLICE-008, Milestone D). **Approved by the Product Owner on 6 December 2026 (D-08-04).** They say what changes and what does not, and
  * promise nothing: no return, no refund and no recall.
  */
 export const STANDING_WORDS = {

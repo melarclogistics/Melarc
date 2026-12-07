@@ -1170,7 +1170,8 @@ describe('an order sent to another address (S1.39g)', () => {
     );
   });
 
-  it('says a different price will follow when the address is in another service area', async () => {
+  // On a corridor's batch day a move into the corridor keeps the price, so the words say the price is worked out again and never that it will change (D-08-15).
+  it('says the price will be worked out again when the address is in another service area', async () => {
     const { user, asked } = await openDialog({
       [REQUEST]: () =>
         json(
@@ -1183,7 +1184,9 @@ describe('an order sent to another address (S1.39g)', () => {
     await user.type(asked.getByLabelText(/Why the address changes/), 'Wrong town');
     await user.click(asked.getByRole('button', { name: 'Ask a senior officer' }));
     expect(
-      await screen.findByText('Asked. A senior officer will decide. The price will change.'),
+      await screen.findByText(
+        'Asked. A senior officer will decide. The price will be worked out again.',
+      ),
     ).toBeVisible();
   });
 

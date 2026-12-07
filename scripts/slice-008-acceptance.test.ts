@@ -133,7 +133,47 @@ describe('the acceptance record of SLICE-008 is what the repository gives (S8.31
   });
 });
 
-describe('the walk is the owner’s (S8.31)', () => {
+/**
+ * The record as it is before anyone has walked it, made **from a copy in memory**: the live record with the result of every row of the four scripts taken out. What the tests below judge is the generator's keeping of what a person writes, and they must keep holding whatever the owner has written in the
+ * committed record since (a result, a refusal, a signature): **none of them takes a result or a status from the live file as a fixture of its own**. The flaw this replaces was found in SLICE-009's twin by the review of 6 December 2026 (finding 5: a test that wrote its own A1 and DE7 into the live record
+ * and expected exactly two results failed on the first walk the owner recorded, and one that required the live record to say it was unsigned failed on the first signature), and it was here too; the owner walks these gates in UAT (D-08-14).
+ */
+const blank = (text: string): string =>
+  text
+    .split('\n')
+    .map((line) => (/^\| [A-D]E?\d+\|/.test(line) ? line.replace(/\|[^|]*\|$/, '| |') : line))
+    .join('\n');
+
+/** The label of every row of the four scripts (a step, or an exception row), in the order of the record. */
+const labels = (): string[] =>
+  MILESTONES.flatMap((milestone) => [
+    ...milestone.steps.map((each) => each.step),
+    ...milestone.exceptions.map((_each, index) => `${milestone.id}E${String(index + 1)}`),
+  ]);
+
+/** The record as the generator writes it for nobody who has walked it: the live record with every result taken out and every region written afresh, so that what a test judges of it does not depend on the live regions being current (that the record is current is the first test’s own). */
+const template = (): string => regenerate(root, blank(record()));
+
+/** A synthetic walk: the results a person writes in the rows named (one cell each), in the record as the owner would edit it. */
+const walkedWith = (text: string, results: ReadonlyMap<string, string>): string =>
+  text
+    .split('\n')
+    .map((line) => {
+      const label = /^\| ([A-D]E?\d+)\|/.exec(line)?.[1];
+      const result = label === undefined ? undefined : results.get(label);
+      return result === undefined ? line : line.replace(/\|[^|]*\|$/, `| ${result}|`);
+    })
+    .join('\n');
+
+/** The line of the record that states its standing, which only the owner writes. */
+const STATUS = /^\*\*Status:.*$/m;
+const statusOf = (text: string): string => STATUS.exec(text)?.[0] ?? '';
+const SIGNED =
+  '**Status: walked and signed by the Product Owner on 8 December 2026. Gates A to E are passed.**';
+const DECLINED =
+  '**Status: walked on 7 December 2026. Gate D is not passed (see D2 and DE3), and the record is not signed.**';
+
+describe('the walk is the owner’s (S8.31), and what the owner writes is kept', () => {
   // Break caught: a generator that fills in a result, which would sign a row for the owner.
   it('writes no result of its own', () => {
     for (const milestone of MILESTONES) {
@@ -145,23 +185,113 @@ describe('the walk is the owner’s (S8.31)', () => {
     }
   });
 
-  // Break caught: a regeneration that erases what the owner wrote while walking, or a record that fails its own test once it is walked.
-  it('keeps a result the owner wrote, in a step and in an exception row', () => {
-    const text = record();
-    const walked = text
-      .replace(/^(\| A1\|.*)\| \|$/m, '$1| Passed on the walk, 5 December|')
-      .replace(/^(\| DE7\|.*)\| \|$/m, '$1| Failed: the vendor still read the hold|');
-    assert.notEqual(walked, text);
-    assert.equal(regenerate(root, walked), walked);
-    const results = resultsOf(walked);
-    assert.equal(results.get('A1'), 'Passed on the walk, 5 December');
-    assert.equal(results.get('DE7'), 'Failed: the vendor still read the hold');
-    assert.equal(results.size, 2);
+  // Break caught: a record whose tables were written once and went stale, tested on a file that the owner's walk edits: the template is judged on a copy that nobody has walked.
+  it('writes no result and no status into a record nobody has walked, and a regeneration of it is a fixed point', () => {
+    const fresh = template();
+    const regenerated = regenerate(root, fresh);
+    assert.equal(regenerated, fresh);
+    assert.equal(resultsOf(regenerated).size, 0);
+    assert.equal(statusOf(regenerated), statusOf(record()));
+    // The slice's §6: fifteen steps and eighteen rows of exceptions, each a row of the template.
+    assert.equal(labels().length, 15 + 18);
   });
 
-  // Break caught: the record's header claiming a signature, or Gate E passed, that only the owner can give.
-  it('says it is not signed', () => {
-    assert.match(record(), /It is not signed/);
-    assert.match(record(), /signs nothing on the owner's behalf/);
+  // Break caught: a regeneration that erases what the owner wrote while walking, in a step or in an exception row of any script, or that loses the last of them.
+  it('keeps the result of every row, in every step and every exception row of the four scripts', () => {
+    const results = new Map(labels().map((label) => [label, `Passed on the walk: ${label}`]));
+    const walked = walkedWith(template(), results);
+    assert.notEqual(walked, template());
+    assert.equal(regenerate(root, walked), walked);
+    assert.deepEqual(resultsOf(walked), results);
+    assert.equal(resultsOf(walked).size, labels().length);
+  });
+
+  // Break caught: a regeneration that fills the rows the owner has not walked yet, or drops the ones they have, or is not stable when it is run again.
+  it('keeps a walk in part: the rows written keep their words, the rest stay empty, and a second regeneration changes nothing', () => {
+    const some = new Map(
+      labels()
+        .filter((_label, index) => index % 3 === 0)
+        .map((label) => [label, `Passed, ${label}`]),
+    );
+    const walked = walkedWith(template(), some);
+    const once = regenerate(root, walked);
+    assert.equal(once, walked);
+    assert.equal(regenerate(root, once), once);
+    assert.deepEqual(resultsOf(once), some);
+    for (const label of labels().filter((each) => !some.has(each))) {
+      const row = once.split('\n').find((line) => line.startsWith(`| ${label}|`));
+      assert.ok(row?.endsWith('| |'), `${label} is not empty`);
+    }
+  });
+
+  // Break caught: a result that declines a row, or one that says more than "passed", worn away by the regeneration (punctuation, quotes, a backtick, a long sentence).
+  it('keeps a result that declines a row, in the owner’s own words, whatever punctuation they use', () => {
+    const words = new Map([
+      ['A1', 'Failed: the form offered "Approve" to the maker; see the note (8 Dec) – decide'],
+      ['B2', 'Declined; the location read `KASOA-01` twice, and the default did not change'],
+      ['CE2', 'Not walked: the allowance has no second Platform Admin yet.'],
+      ['DE7', 'Failed – the vendor still read the hold, £0 owed and 100% held'],
+    ]);
+    const walked = walkedWith(template(), words);
+    assert.equal(regenerate(root, walked), walked);
+    assert.deepEqual(resultsOf(walked), words);
+  });
+
+  // Break caught: a record whose standing or whose results the generator rewrites, so that unsigned, partly walked, declined and signed records are not each left exactly as the owner wrote them (and one that is regenerated into an unsigned record, or into a signed one).
+  const STATES: readonly (readonly [string, (text: string) => string])[] = [
+    ['unsigned and not walked', (text) => text],
+    [
+      'walked in part and unsigned',
+      (text) =>
+        walkedWith(
+          text,
+          new Map(
+            labels()
+              .slice(0, 6)
+              .map((label) => [label, 'Passed']),
+          ),
+        ),
+    ],
+    [
+      'walked and declined at a gate',
+      (text) =>
+        walkedWith(
+          text,
+          new Map([
+            ['D2', 'Failed: the session stayed live'],
+            ...labels()
+              .filter((label) => label !== 'D2')
+              .map((label): [string, string] => [label, 'Passed']),
+          ]),
+        ).replace(STATUS, DECLINED),
+    ],
+    [
+      'walked and signed',
+      (text) =>
+        walkedWith(text, new Map(labels().map((label) => [label, 'Passed']))).replace(
+          STATUS,
+          SIGNED,
+        ),
+    ],
+  ];
+  for (const [name, state] of STATES) {
+    it(`keeps a record that is ${name}: its status and its results are the owner’s, and a regeneration changes neither`, () => {
+      const text = state(template());
+      const regenerated = regenerate(root, text);
+      assert.equal(regenerated, text);
+      assert.equal(statusOf(regenerated), statusOf(text));
+      assert.deepEqual(resultsOf(regenerated), resultsOf(text));
+    });
+  }
+
+  // Break caught: a record in which a result was written against a row the scripts do not have (a label renamed or removed since), which no regeneration would ever show again.
+  it('has no result for a row the four scripts do not have, in the record as it stands', () => {
+    const known = new Set(labels());
+    for (const label of resultsOf(record()).keys()) assert.ok(known.has(label), label);
+  });
+
+  // The record states its standing on one line, which only the owner writes: the tests never ask what it says.
+  it('states its standing on one line', () => {
+    assert.equal(record().match(/^\*\*Status:/gm)?.length, 1);
   });
 });
