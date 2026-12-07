@@ -33,7 +33,29 @@ export const ALLOWANCE_WORDS = {
   notApproved: 'The allowance can be decided once the vendor’s application is approved.',
   // Approved by the Product Owner on 7 December 2026 with the correction D-08-03: shown for a suspended vendor whose allowance is off.
   suspended: 'The allowance can be turned on once the suspension is lifted.',
+  // Written on 7 December 2026 at the Product Owner's request: a rejection and a termination are final (state-machines.md §24), so no approval is to come and the server decides nothing for either.
+  rejected: 'A rejected vendor’s allowance cannot be changed.',
+  terminated: 'A terminated vendor’s allowance cannot be changed.',
 } as const;
+
+/**
+ * What stands in the way of a decision, said above the allowance, by where the vendor stands: an application still waiting is approved in time, and a rejection and a termination are final. An approved
+ * vendor has nothing in the way, and a suspended one's words are beside the allowance, because they depend on whether it is on.
+ */
+function standingWords(standing: VendorOrganizationStatus): string | undefined {
+  switch (standing) {
+    case 'ACTIVE':
+    case 'SUSPENDED':
+      return undefined;
+    case 'CREATED_BY_OPS':
+    case 'PENDING_SENIOR_OPS_REVIEW':
+      return ALLOWANCE_WORDS.notApproved;
+    case 'REJECTED':
+      return ALLOWANCE_WORDS.rejected;
+    case 'TERMINATED':
+      return ALLOWANCE_WORDS.terminated;
+  }
+}
 
 type Direction = 'enable' | 'disable';
 
@@ -41,7 +63,8 @@ type Direction = 'enable' | 'disable';
  * A vendor's account allowance on the vendor's record (surfaces/ops-portal.md section 7; SLICE-008, Milestone C, S8.19), for a Platform Admin, who holds the two keys: where it stands, when and why it was last
  * decided, and the act that moves it with a reason in either direction. **It records a decision and changes no order** (the words above say so on the screen, next to the act), the eligibility beneath it is the
  * server's, and the page decides nothing: the version an act is sent on is the one just read, and a stale one is refused. The acts follow the vendor's standing as the server does: both while the vendor is
- * approved, and only turning it off while the vendor is suspended (D-08-03, the Product Owner's correction of 6 December 2026: a suspension does not move the allowance).
+ * approved, only turning it off while the vendor is suspended (D-08-03, the Product Owner's correction of 6 December 2026: a suspension does not move the allowance), and none for a vendor whose application
+ * waits or whose standing is final, with the words of that standing.
  */
 export function VendorAllowancePanel({
   organizationId,
@@ -52,6 +75,7 @@ export function VendorAllowancePanel({
 }) {
   const approved = standing === 'ACTIVE';
   const suspended = standing === 'SUSPENDED';
+  const blocked = standingWords(standing);
   const client = useApiClient();
   const me = useSignedInSession();
   const mayEnable = me?.holds('vendor.allowance.enable') === true;
@@ -93,7 +117,7 @@ export function VendorAllowancePanel({
       )}
       <p>{ALLOWANCE_WORDS.what}</p>
       <p>{ALLOWANCE_WORDS.changes}</p>
-      {approved || suspended ? null : <p>{ALLOWANCE_WORDS.notApproved}</p>}
+      {blocked === undefined ? null : <p>{blocked}</p>}
       <ReadState<VendorAllowanceView>
         query={query}
         isEmpty={() => false}

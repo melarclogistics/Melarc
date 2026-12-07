@@ -22,6 +22,7 @@ import {
   updateVendorLocation,
   type LocationFields,
 } from '../../../platform/vendor/vendor-location-api';
+import type { VendorOrganizationStatus } from '../../../platform/vendor/vendor-shape';
 import { ActDialog } from '../manifests/ManifestActDialogs';
 
 type Act =
@@ -167,19 +168,42 @@ function LocationDialog({
 }
 
 /**
+ * Why no location is added, by where the vendor stands, or nothing for an approved vendor, the only one the server adds a location for (`STATE_CONFLICT` otherwise): an application still waiting is
+ * approved in time, a suspension is lifted, and a rejection and a termination are final (state-machines.md §24). The sentences of the last three were written on 7 December 2026 at the Product Owner's
+ * request, for the standings the sentence of a waiting application did not fit.
+ */
+function noNewLocationSentence(standing: VendorOrganizationStatus): string | undefined {
+  switch (standing) {
+    case 'ACTIVE':
+      return undefined;
+    case 'CREATED_BY_OPS':
+    case 'PENDING_SENIOR_OPS_REVIEW':
+      return 'A location can be saved once the vendor’s application is approved.';
+    case 'SUSPENDED':
+      return 'A location can be added once the suspension is lifted.';
+    case 'REJECTED':
+      return 'No location can be added for a rejected vendor.';
+    case 'TERMINATED':
+      return 'No location can be added for a terminated vendor.';
+  }
+}
+
+/**
  * A vendor's saved pickup locations, on the vendor's record (surfaces/ops-portal.md section 7, `/admin/vendors/{id}`; SLICE-008, Milestone B): every location, in use or retired, the default
  * first, and the four acts on them, each for the session that holds the key and none by a role. **The list is the server's**: it is read again after every act and whenever the officer asks, never
- * kept in the browser, and what an act is sent on is the version of the location as it was read. A vendor whose application is not approved saves no location, and the panel says so; the default
- * moves in one act and a retired location is kept; **a booking already made is never changed by anything here**, and the words say so.
+ * kept in the browser, and what an act is sent on is the version of the location as it was read. A location is added for an approved vendor alone, and for any other the panel says why, in the words
+ * of where it stands; the default moves in one act and a retired location is kept; **a booking already made is never changed by anything here**, and the words say so.
  */
 export function VendorLocationsPanel({
   organizationId,
-  approved,
+  standing,
 }: {
   readonly organizationId: string;
-  /** Whether the vendor's application is approved: only then is a location saved (`STATE_CONFLICT` otherwise). */
-  readonly approved: boolean;
+  /** Where the vendor stands: a location is added only while it is approved (`STATE_CONFLICT` otherwise). */
+  readonly standing: VendorOrganizationStatus;
 }) {
+  const approved = standing === 'ACTIVE';
+  const notAdded = noNewLocationSentence(standing);
   const client = useApiClient();
   const me = useSignedInSession();
   const holds = me?.holds('vendor.pickup_location.manage') === true;
@@ -236,7 +260,7 @@ export function VendorLocationsPanel({
           </Alert>
         </div>
       )}
-      {approved ? null : <p>A location can be saved once the vendor’s application is approved.</p>}
+      {notAdded === undefined ? null : <p>{notAdded}</p>}
       <ReadState<VendorPickupLocationView[]>
         query={query}
         isEmpty={(locations) => locations.length === 0}

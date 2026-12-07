@@ -306,7 +306,7 @@ function Account({
             {/* The saved pickup locations (SLICE-008, Milestone B): read and changed on their own, apart from the account's sign-in. */}
             <VendorLocationsPanel
               organizationId={account.vendor_organization_id}
-              approved={approved}
+              standing={account.operational_status}
             />
             {/* The account allowance and what the platform says of booking and payment (SLICE-008, Milestone C): a decision that changes no order. */}
             <VendorAllowancePanel

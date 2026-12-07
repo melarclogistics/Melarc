@@ -162,6 +162,25 @@ describe('the account allowance: what the record shows', () => {
     expect(screen.queryByRole('button', { name: /Turn the allowance/ })).toBeNull();
   });
 
+  // Break caught: a rejected or terminated vendor told that its application is still to be approved, when both are final.
+  it.each([
+    ['REJECTED', 'A rejected vendor’s allowance cannot be changed.'],
+    ['TERMINATED', 'A terminated vendor’s allowance cannot be changed.'],
+  ] as const)(
+    'offers no act for a %s vendor, and says the allowance cannot be changed',
+    async (standing, words) => {
+      open(ADMIN_KEYS, {}, standing);
+
+      expect(await screen.findByText(words)).toBeVisible();
+      expect(screen.queryByRole('button', { name: /Turn the allowance/ })).toBeNull();
+      expect(
+        screen.queryByText(
+          'The allowance can be decided once the vendor’s application is approved.',
+        ),
+      ).toBeNull();
+    },
+  );
+
   it('offers only the act the session holds the key of: the one that turns it off, once it is on', async () => {
     open(['vendor.read', 'vendor.allowance.enable'], {
       [ALLOWANCE]: () =>
