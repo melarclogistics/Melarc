@@ -82,7 +82,8 @@ const COVERAGE: Readonly<Record<string, readonly string[] | 'a later slice'>> = 
   // Added to §31.2 on 2 November 2026 (S1.23) for an event the contract already signed: MSC-DEC-412, "the Vendor is notified, always".
   'Pickup stop skipped by Ops (MSC-DEC-412)': ['PICKUP_SKIPPED_VENDOR_FEED'],
   'Failure escalation': ['PICKUP_FAILURE_ESCALATED_OPS_FEED'],
-  'Hub handover submitted': ['HUB_HANDOVER_SUBMITTED_OPS_FEED'],
+  // No message (D-CL18, 5 December 2026): the receiving queue (`listReceivingRuns`, with its counter `HUB_RECEIVING_RUNS_WAITING`) is the notice of a hub handover, as the row says.
+  'Hub handover submitted': [],
   'Intake completed': ['INTAKE_COMPLETED_SENDER', 'INTAKE_COMPLETED_VENDOR_FEED'],
   // Added to §31.2 on 27 November 2026 (S1.39g): the notice of a repricing, whose wording is held until the Product Owner approves it.
   'Repricing (S1.39g, `MSC-DEC-207`)': [
@@ -457,6 +458,13 @@ describe('the wording', () => {
         digest: '4d5ff5cf25f517659dd2cc5e3db409acccd9632c6d9bf4268de4955f637db009',
         wording:
           'What you pay for a parcel of your pickup {code} has changed. Open the order to see the amount.',
+      },
+      // D-CL10 (OB-S1-181), approved by the Product Owner on 5 December 2026 for exactly these words: the entry names the pickup it opens, not an order.
+      'ORDER_PAYER_CHANGED_VENDOR_FEED@2': {
+        on: '2026-12-05',
+        digest: '008ff1ecf5cbc5efbc8f80bed2b00b3065a7dc711089ed897b3aca8a117ef563',
+        wording:
+          'What you pay for a parcel of your pickup {code} has changed. Open the pickup to see the amount.',
       },
       'ORDER_PAYER_CHANGED_RECIPIENT@1': {
         on: '2026-11-28',
