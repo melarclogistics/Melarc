@@ -409,6 +409,8 @@ Given an active vendor with one parcel out for delivery,
 When Platform Admin opens a security/risk hold with a reason,
 Then getVendorOperationalEligibility reports mayCreatePickup false and mayConfirmVendorPaidOrder false,
 And restrictionCategory does not disclose that a hold exists,
+And createPickupRequest for the vendor is refused with SENDER_NOT_ELIGIBLE, by the office and by the vendor, with no reason given (D-08-13),
+And a pickup booked before the hold goes ahead,
 And the parcel out for delivery continues to delivery,
 And the vendor can still sign in,
 And the vendor cannot read the hold,
@@ -491,7 +493,7 @@ tracked this before this pass, which is why it is raised rather than answered.
 | **`VendorOrganization`'s own transition table** — `suspendVendor`, `reactivateVendor` and `terminateVendor` move `operational_status`. **Written at `state-machines.md` §24 on 29 November 2026** (task S8.2 of the `SLICE-008` plan) and **confirmed by the Product Owner the same day**, with its three readings (D-08-03)| B (contract readiness)| **`OQ-132`**: done|
 | `SecurityRiskHold`'s write authority| B, C| **`OQ-128`**|
 | The notice of a **return** (built with the return); `SLICE-010` owns only the administration of templates and preferences. **The notice of an escalation is built** (task S8.23, 3 December 2026) and its words were approved on 6 December 2026 (`SLICE-008` D-08-04); an email to a vendor that registered only an email reaches it where an email service is set up, and production delivery is gate G3's| C| `SLICE-006`; gate G3|
-| **Booking refuses a vendor with an open security hold**, without saying why: decided by the Product Owner on 6 December 2026 (`SLICE-008` D-08-13); today only the eligibility read says so, and the booking does not read the hold| C| `SLICE-008`'s build task|
+| **Booking refuses a vendor with an open security hold**, without saying why (`SENDER_NOT_ELIGIBLE`): decided by the Product Owner on 6 December 2026 (`SLICE-008` D-08-13) and **built on 7 December 2026** (contract 5.143.0, migration `0175`), for the office and for the vendor at API level; the Vendor PWA's screen is `SLICE-015`'s| C| done|
 | The internal profile (§29.8), which [vendor-pickup-locations.md](vendor-pickup-locations.md) reports and does not build. The saved pickup locations (§29.4) are built (`SLICE-008`, Milestone B)| B, C| §29.8, `OQ-030`|
 ## 16. Build status — *honest, per surface*
 

@@ -781,6 +781,150 @@ describe('a suspended sender (AC-SLICE-001-08)', () => {
   });
 });
 
+/**
+ * D-08-13, the Product Owner's decision of 6 December 2026 (state-machines.md section 21; AC-VSUSP-18): **no new booking for a vendor while any security hold on it is open**, for the office and for
+ * the vendor itself, in an answer that gives no reason (the hold is never told to the vendor, and not to an officer who may not read it); a pickup booked before the hold goes ahead. The hold's own acts
+ * are tested with them: here a hold is opened and cleared as the rows those acts write.
+ */
+describe('a sender under a security hold (D-08-13; AC-VSUSP-18)', () => {
+  const openHold = async (organisation: string): Promise<string> => {
+    const id = randomUUID();
+    await routes.admin.query(
+      `insert into security_risk_hold (id, vendor_organization_id, state, opened_by, open_reason) values ($1, $2, 'OPEN', $3, 'A concern')`,
+      [id, organisation, ops.identity.id],
+    );
+    return id;
+  };
+  const clearHold = (id: string) =>
+    routes.admin.query(
+      `update security_risk_hold set state = 'CLEARED', cleared_by = $2, cleared_at = clock_timestamp(), clear_reason = 'Resolved' where id = $1`,
+      [id, ops.identity.id],
+    );
+  /** A vendor of the first hub with a default location, and its own browser signed in. */
+  const arranged = async (): Promise<{ organisation: string; browser: TestClient }> => {
+    const vendor = await routes.vendor();
+    await insertVendorLocation(routes.admin, vendor.row.organizationId, { isDefault: true });
+    const browser = routes.browser(vendor.device.credential.token);
+    expect((await routes.signIn(browser, vendor.row.accountIdentifier, vendor.secret)).status).toBe(
+      200,
+    );
+    return { organisation: vendor.row.organizationId, browser };
+  };
+  /** The vendor's own browser carries the Vendor origin it was made with. */
+  const bookAsVendor = (browser: TestClient, body: Record<string, unknown>) =>
+    browser.post(LIST, body, { headers: { 'Idempotency-Key': randomUUID() } });
+
+  // Break caught: a vendor under an open hold booked for, by the office or by itself; the refusal telling that a hold exists; something written; or the pickup booked before the hold stopped.
+  it('is refused with SENDER_NOT_ELIGIBLE, for Ops and for the vendor itself, with nothing written and nothing said of a hold', async () => {
+    const { organisation, browser } = await arranged();
+    const existing = created(await book(ops.client, own({ vendor_organization_id: organisation })));
+    expect(existing.state).toBe('PENDING');
+    await openHold(organisation);
+    const before = await count();
+
+    const answers = [
+      await book(ops.client, own({ vendor_organization_id: organisation })),
+      await book(ops.client, collect({ vendor_organization_id: organisation })),
+      await bookAsVendor(browser, own({ vendor_organization_id: organisation })),
+    ];
+
+    for (const answer of answers) {
+      expect([answer.status, codeOf(answer)]).toEqual([422, 'SENDER_NOT_ELIGIBLE']);
+      expect(JSON.stringify(answer.json())).not.toMatch(/hold|security|risk|suspend/i);
+    }
+    expect(await count()).toBe(before);
+    expect((await rowOf(existing.id)).state).toBe('PENDING');
+  });
+
+  // Break caught: the refusal outliving the hold, or lifted while another hold is still open (holds may be open side by side, and the effect ends with the last).
+  it('books again only once the last open hold is cleared', async () => {
+    const { organisation, browser } = await arranged();
+    const first = await openHold(organisation);
+    const second = await openHold(organisation);
+
+    await clearHold(first);
+    const stillHeld = await bookAsVendor(browser, own({ vendor_organization_id: organisation }));
+    expect([stillHeld.status, codeOf(stillHeld)]).toEqual([422, 'SENDER_NOT_ELIGIBLE']);
+
+    await clearHold(second);
+    expect(
+      (await bookAsVendor(browser, own({ vendor_organization_id: organisation }))).status,
+    ).toBe(201);
+    expect((await book(ops.client, own({ vendor_organization_id: organisation }))).status).toBe(
+      201,
+    );
+  });
+
+  // Break caught: the hold judged before the scope, which would tell an officer of another hub that an organisation they cannot reach is held; or before the suspension, which would tell the office of a
+  // suspended vendor that it is held as well.
+  it('is HUB_SCOPE_VIOLATION first for an officer of another hub, in the words any organisation of that hub gets, and SENDER_SUSPENDED first for a suspended vendor', async () => {
+    const { organisation } = await arranged();
+    await openHold(organisation);
+    const told = (response: TestResponse): readonly unknown[] => {
+      const body = { ...(response.json() as Record<string, unknown>) };
+      delete body.request_id;
+      return [response.status, body];
+    };
+
+    const outside = await book(opsB.client, own({ vendor_organization_id: organisation }));
+    expect(codeOf(outside)).toBe('HUB_SCOPE_VIOLATION');
+    expect(told(outside)).toEqual(told(await book(opsB.client, own())));
+
+    await routes.admin.query(
+      `update vendor_organization set operational_status = 'SUSPENDED' where id = $1`,
+      [organisation],
+    );
+    const suspended = await book(ops.client, own({ vendor_organization_id: organisation }));
+    expect([suspended.status, codeOf(suspended)]).toEqual([422, 'SENDER_SUSPENDED']);
+  });
+
+  // The database's own answer, for the callers the service never lets reach it. Break caught: the function reading a hold for a caller under another key, for a vendor about another organisation, or
+  // for an officer about an organisation of a hub outside their grant.
+  it('is answered by the database only to a booking, and only of an organisation the caller reaches', async () => {
+    const { organisation } = await arranged();
+    await openHold(organisation);
+    const ask = async (settings: Record<string, string>): Promise<unknown> => {
+      await routes.admin.query('begin');
+      try {
+        for (const [name, value] of Object.entries(settings)) {
+          await routes.admin.query(`select set_config($1, $2, true)`, [name, value]);
+        }
+        const [row] = (
+          await routes.admin.query<{ held: boolean | null }>(
+            `select melarc.vendor_booking_hold_open($1::uuid) as held`,
+            [organisation],
+          )
+        ).rows;
+        return row?.held;
+      } finally {
+        await routes.admin.query('rollback');
+      }
+    };
+    const staff = (hubs: string) => ({
+      'melarc.principal_type': 'STAFF',
+      'melarc.authorization_key': 'pickup.request.create',
+      'melarc.hub_scope_mode': 'SET',
+      'melarc.authorized_hub_ids': hubs,
+    });
+    const vendor = (own: string) => ({
+      'melarc.principal_type': 'VENDOR',
+      'melarc.authorization_key': 'pickup.request.create',
+      'melarc.vendor_organization_id': own,
+    });
+
+    expect(await ask(staff(HUB_A))).toBe(true);
+    expect(await ask(vendor(organisation))).toBe(true);
+    expect(await ask(staff(HUB_B))).toBeNull();
+    expect(await ask(vendor(randomUUID()))).toBeNull();
+    await expect(
+      ask({ ...staff(HUB_A), 'melarc.authorization_key': 'vendor.read' }),
+    ).rejects.toThrow(/booking/);
+    await expect(ask({ 'melarc.authorization_key': 'pickup.request.create' })).rejects.toThrow(
+      /booking/,
+    );
+  });
+});
+
 describe('the declared value and the liability cap (AC-SLICE-001-81)', () => {
   // Break caught: a value above the threshold booked without the acknowledgement, or at the threshold refused for lack of one.
   it('needs the acknowledgement above GH₵500, and none at or below it', async () => {

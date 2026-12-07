@@ -444,7 +444,7 @@ export const CAPABILITY_ACCESS: Readonly<Record<TaskCapability, CapabilityAccess
   vendor_eligibility: {
     identity: 'api',
     opener:
-      'The one function `melarc.vendor_allowance_state_for_eligibility` (migration `0145`), which the API login may execute: it judges the caller as staff under `vendor.read` with the organisation in a hub of the grant, and only then asserts the capability for the one statement that reads the allowance state, as the owner',
+      'The one function `melarc.vendor_allowance_state_for_eligibility` (migration `0145`), which the API login may execute: it judges the caller as staff under `vendor.read` with the organisation in a hub of the grant, and only then asserts the capability for the one statement that reads the allowance state, as the owner; and, for the hold alone, `melarc.vendor_security_hold_open` (`0154`) and `melarc.vendor_booking_hold_open` (`0175`), each of which judges its own caller first',
     // No application context is opened under it: the database function asserts the capability for its own statement, and the policy that admits it names the owner, so a context the API opened under it
     // would reach nothing.
     openedUnder: ['platform/database/'],
@@ -452,7 +452,7 @@ export const CAPABILITY_ACCESS: Readonly<Record<TaskCapability, CapabilityAccess
       ...on(
         ['SecurityRiskHold'],
         ['SELECT'],
-        'only inside `melarc.vendor_security_hold_open` (migration `0154`), and only as the owner: whether any hold on the organisation is open, one boolean, and nothing of a hold; no write',
+        'only inside `melarc.vendor_security_hold_open` (migration `0154`), for staff under `vendor.read`, and `melarc.vendor_booking_hold_open` (migration `0175`, D-08-13), for staff or the vendor under `pickup.request.create`, and only as the owner: whether any hold on the organisation is open, one boolean, and nothing of a hold; no write',
       ),
       ...on(
         ['VendorAccountAllowance'],

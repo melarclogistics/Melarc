@@ -67,7 +67,8 @@ interface Organisation {
 
 /**
  * The service over a fake transaction that answers the two reads of the organisation (the hub alone, in the transaction that finds it, and the row, in the
- * booking's) and refuses every other statement, and a configuration reader that notes the hubs it was asked about.
+ * booking's) and whether a security hold on it is open (none is: D-08-13's refusal is proved against the database), refuses every other statement, and a
+ * configuration reader that notes the hubs it was asked about.
  */
 function creation(organisation: Organisation | undefined) {
   const statements: string[] = [];
@@ -80,6 +81,9 @@ function creation(organisation: Organisation | undefined) {
         return Promise.resolve({
           rows: organisation === undefined ? [] : [{ responsible_hub_id: organisation.hub }],
         });
+      }
+      if (text.startsWith('select melarc.vendor_booking_hold_open(')) {
+        return Promise.resolve({ rows: [{ held: false }] });
       }
       if (text.includes(' from vendor_organization where id = ')) {
         return Promise.resolve({

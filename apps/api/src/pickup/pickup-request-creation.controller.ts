@@ -51,6 +51,7 @@ export class PickupRequestCreationController {
     ErrorCode.PermissionDenied,
     ErrorCode.PickupMinimumNotMet,
     ErrorCode.SenderIdentityAmbiguous,
+    ErrorCode.SenderNotEligible,
     ErrorCode.SenderSuspended,
     ErrorCode.ServiceDateNotPermitted,
     ErrorCode.SessionInvalid,

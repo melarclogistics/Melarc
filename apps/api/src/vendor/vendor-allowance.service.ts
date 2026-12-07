@@ -100,7 +100,8 @@ const SOURCE = sql`vendor_account_allowance a join vendor_organization o on o.id
  * - **`getVendorAllowance`** (`vendor.read`, at all hubs only): the state and the version the acts take. A reader whose `vendor.read` is at one hub is `PERMISSION_DENIED`, because the
  *   allowance is a global commercial control (data-scope-registry.md section 4.3); the table's own policy gives such a reader no row as well.
  * - **`enableVendorAllowance` and `disableVendorAllowance`** (`vendor.allowance.enable` and `.disable`, Platform Admin at every hub): a reason in both directions (`REASON_REQUIRED`), on the
- *   version read (`If-Match`), for an organisation that is `ACTIVE`; the order of refusal is the reason, then, under the row's lock, the version, the organisation's standing and the state
+ *   version read (`If-Match`), for an organisation that is `ACTIVE`, or, to turn it off, `SUSPENDED` (D-08-03, the Product Owner's correction of 6 December 2026: a suspension does not move the allowance,
+ *   and it is turned off while the vendor is suspended; turning it on still needs `ACTIVE`); the order of refusal is the reason, then, under the row's lock, the version, the organisation's standing and the state
  *   (a call that would change nothing is `STATE_CONFLICT`). The act writes who, when and why on the row and one enhanced event (`vendor.allowance.enabled` or `.disabled`) with the state
  *   either side and the reason, and no amount.
  */
@@ -173,11 +174,17 @@ export class VendorAllowanceService {
       ) {
         throw staleDecision(metrics, 'ALLOWANCE', 'The allowance has changed since it was read');
       }
-      if (before.operational_status !== 'ACTIVE') {
+      // A suspension does not move the allowance, so it may be turned off while the vendor is suspended (D-08-03, the Product Owner's correction of 6 December 2026); turning it on needs the vendor approved.
+      const decidable =
+        before.operational_status === 'ACTIVE' ||
+        (direction === 'disable' && before.operational_status === 'SUSPENDED');
+      if (!decidable) {
         throw staleDecision(
           metrics,
           'ALLOWANCE',
-          'The allowance of a vendor that is not approved is not decided',
+          direction === 'enable'
+            ? 'The allowance of a vendor that is not approved is not turned on'
+            : 'The allowance of a vendor that is neither approved nor suspended is not decided',
         );
       }
       if (beforeView.state === target) {

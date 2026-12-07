@@ -311,7 +311,7 @@ function Account({
             {/* The account allowance and what the platform says of booking and payment (SLICE-008, Milestone C): a decision that changes no order. */}
             <VendorAllowancePanel
               organizationId={account.vendor_organization_id}
-              approved={approved}
+              standing={account.operational_status}
             />
             <VendorEligibilityPanel organizationId={account.vendor_organization_id} />
             {/* The standing beyond approval (SLICE-008, Milestone D): suspending, lifting and ending, and a Platform Admin's security holds. Each is for the holders of its keys alone. */}

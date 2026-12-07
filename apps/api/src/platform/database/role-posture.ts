@@ -216,6 +216,9 @@ export const APPROVED_DEFINER_EXECUTE: Readonly<Record<string, readonly string[]
     'melarc.vendor_hold_hub',
     // And whether a vendor is under a security hold, as an effect on its eligibility (migration 0154, S8.26): one boolean for staff under `vendor.read`, read as the owner under the capability `vendor_eligibility`, never a hold.
     'melarc.vendor_security_hold_open',
+    // And the same fact for a booking (migration 0175, D-08-13): one boolean for staff or the vendor under `pickup.request.create`, for an organisation of the staff member's hubs or the vendor's own,
+    // read as the owner under the capability `vendor_eligibility`, never a hold; the booking refuses on it without saying why.
+    'melarc.vendor_booking_hold_open',
     // And the notices of an escalation (migration 0155, SLICE-008, S8.23): the envelope for the vendor's business contact and, where a delivery attempt had already started, for the recipient, written for Platform Admin under `vendor.held_parcel.escalate`, in the transaction of the escalation and for the item it has just escalated.
     'melarc.record_escalation_notices',
     // And the three reads of the receiving side that need a manifest's code, a vendor's name and the parcels of an open case (migration 0107, Run D, S1.35b): the queue by run and its count (one function), the
