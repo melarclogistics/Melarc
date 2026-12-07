@@ -25,8 +25,6 @@ const MANIFEST: PickupManifestRow = {
   cancelled_at: null,
   closed_by_type: null,
   closed_by_rider_id: null,
-  custody_rider_id: null,
-  custody_with_hub: null,
 };
 
 const stop = (position: number, overrides: Partial<PickupStopRow> = {}): PickupStopRow => ({
@@ -68,9 +66,9 @@ describe('a manifest as a read answers it', () => {
     });
   });
 
-  // Break caught (D-CL4, D-CL13): who closed a run or who holds its parcels stated where the row does not say it (a run of another state, or a reader that is not staff, for
-  // whom the columns are null), or the moment of a cancellation lost.
-  it('states who closed a completed run, who holds a run in progress, and when a run was cancelled, where the row says so, and nothing where it does not', () => {
+  // Break caught (D-CL4, D-CL13): who closed a run stated where the row does not say it (a run of another state, or a reader that is not staff, for whom the columns are
+  // null), who holds its parcels read from the row at all (it is the custody port's, `pickup-manifests.service.test.ts`), or the moment of a cancellation lost.
+  it('states who closed a completed run and when a run was cancelled, where the row says so, and never who holds the parcels', () => {
     const closedBy = (type: 'RIDER' | 'SYSTEM' | null, rider: string | null) =>
       manifestViewOf({
         ...MANIFEST,
@@ -85,18 +83,6 @@ describe('a manifest as a read answers it', () => {
     expect(closedBy('SYSTEM', null)).toEqual({ kind: 'SYSTEM' });
     expect('closed_by' in manifestViewOf({ ...MANIFEST, state: 'COMPLETED' })).toBe(false);
 
-    const custody = (rider: string | null, hub: boolean | null) =>
-      manifestViewOf({
-        ...MANIFEST,
-        state: 'IN_PROGRESS',
-        custody_rider_id: rider,
-        custody_with_hub: hub,
-      }).custody;
-    expect(custody('5eed0900-0000-4000-8000-000000000002', false)).toEqual({
-      held_by: 'RIDER',
-      rider_id: '5eed0900-0000-4000-8000-000000000002',
-    });
-    expect(custody(null, true)).toEqual({ held_by: 'HUB' });
     expect('custody' in manifestViewOf({ ...MANIFEST, state: 'IN_PROGRESS' })).toBe(false);
 
     expect(

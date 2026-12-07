@@ -9,6 +9,7 @@ import {
 import type { OperationRunner } from '../platform/authorization/operation-runner.js';
 import { isUuid } from '../platform/database/transaction-context.js';
 import { transactionOf } from '../platform/database/transaction-handle.js';
+import type { RunCustody } from '../platform/domain-ports/run-custody.port.js';
 import { ApiException } from '../platform/http/api-exception.js';
 import { ErrorCode } from '../platform/http/error-codes.js';
 import { pickupManifestEtagOf } from './pickup-manifest-etag.js';
@@ -51,6 +52,8 @@ export interface PickupManifestListFilter {
 export interface PickupManifestsServiceOptions {
   readonly runner: Pick<OperationRunner, 'read'>;
   readonly audit: AuditWriter;
+  /** Who holds the parcels of a run in progress (D-CL4): the custody's to say, asked through its port. */
+  readonly custody: Pick<RunCustody, 'holdingsOf'>;
 }
 
 /** Both reads open one `REPEATABLE READ` transaction: the rows, and the audit of a crossing, are one picture of the data. */
@@ -136,7 +139,8 @@ export class PickupManifestsService {
             responsibleHubId: row.responsible_hub_id,
           });
         }
-        const view = manifestViewOf(row, stops.rows as unknown as PickupStopRow[]);
+        const read = manifestViewOf(row, stops.rows as unknown as PickupStopRow[]);
+        const [view = read] = await this.#withCustody(handle, authorized, [read]);
         return { manifest: view, etag: pickupManifestEtagOf(view, row.version) };
       },
       ONE_SNAPSHOT,
@@ -264,7 +268,11 @@ export class PickupManifestsService {
         }
         const last = page.at(-1);
         return {
-          items: page.map((row) => manifestViewOf(row)),
+          items: await this.#withCustody(
+            handle,
+            authorized,
+            page.map((row) => manifestViewOf(row)),
+          ),
           next_page_token:
             read.length > size && last !== undefined
               ? encodePageToken({ createdAt: last.created_at_text, id: last.id })
@@ -273,6 +281,25 @@ export class PickupManifestsService {
       },
       ONE_SNAPSHOT,
     );
+  }
+
+  /**
+   * Who holds the parcels of the runs in progress an answer carries, **told to staff alone** (D-CL4; a rider is never told that a colleague exists,
+   * `AC-SLICE-001-80`). The custody is the `fleet` domain's, so it is asked of its port, on the read's own transaction and so under the reader's own key
+   * (`pickup.read` reads the custody handovers of the hubs of the grant, migration 0178). It is no part of a run's `ETag`.
+   */
+  async #withCustody(
+    handle: TransactionHandle,
+    authorized: AuthorizedRequest,
+    views: readonly PickupManifestView[],
+  ): Promise<PickupManifestView[]> {
+    const inProgress = views.filter((view) => view.state === 'IN_PROGRESS').map((view) => view.id);
+    if (authorized.session.principalType !== 'STAFF' || inProgress.length === 0) return [...views];
+    const holdings = await this.#options.custody.holdingsOf(handle, inProgress);
+    return views.map((view) => {
+      const holding = holdings.get(view.id);
+      return holding === undefined ? view : { ...view, custody: holding };
+    });
   }
 
   /**

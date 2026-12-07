@@ -25,8 +25,6 @@ const MANIFEST: PickupManifestRow = {
   cancelled_at: null,
   closed_by_type: null,
   closed_by_rider_id: null,
-  custody_rider_id: null,
-  custody_with_hub: null,
 };
 
 const stop = (position: number, overrides: Partial<PickupStopRow> = {}): PickupStopRow => ({
@@ -62,12 +60,13 @@ describe('the ETag of a pickup manifest', () => {
   // in on a token no read of its own gives it (OB-S1-87), and a rolling release refuses acts on runs the build before hashed otherwise.
   it('is not moved by who holds the parcels, who closed the run or when it was cancelled, so no reader holds a token of its own for them', () => {
     const rider = '5eed0900-0000-4000-8000-000000000001';
+    const inProgress = view({ state: 'IN_PROGRESS' });
     const tokens = new Set(
       [
-        { state: 'IN_PROGRESS' as const },
-        { state: 'IN_PROGRESS' as const, custody_rider_id: rider, custody_with_hub: false },
-        { state: 'IN_PROGRESS' as const, custody_rider_id: null, custody_with_hub: true },
-      ].map((row) => pickupManifestEtagOf(view(row), 3)),
+        inProgress,
+        { ...inProgress, custody: { held_by: 'RIDER' as const, rider_id: rider } },
+        { ...inProgress, custody: { held_by: 'HUB' as const } },
+      ].map((each) => pickupManifestEtagOf(each, 3)),
     );
     expect(tokens.size).toBe(1);
     expect(pickupManifestEtagOf(view({ state: 'COMPLETED', closed_by_type: 'SYSTEM' }), 3)).toBe(

@@ -1,5 +1,6 @@
 import { sql, type SQL } from 'drizzle-orm';
 
+import type { RunCustodyHolding } from '../platform/domain-ports/run-custody.port.js';
 import type { PickupFailureCategory } from './pickup-vocabulary.js';
 
 /**
@@ -132,9 +133,11 @@ export interface PickupManifestView {
 export type RunClosedBy =
   { readonly kind: 'RIDER'; readonly rider_id: string } | { readonly kind: 'SYSTEM' };
 
-/** Who holds a run in progress's parcels: a rider, or the hub (whoever accepted the run's latest completed custody handover). */
-export type RunCustodyView =
-  { readonly held_by: 'RIDER'; readonly rider_id: string } | { readonly held_by: 'HUB' };
+/**
+ * Who holds a run in progress's parcels: a rider, or the hub (whoever accepted the run's latest completed custody handover). It is the `fleet` domain's to say, so it is not a
+ * column of the run: the reads ask the custody port for it (`RunCustody.holdingsOf`; the run and its custody meet only through ports).
+ */
+export type RunCustodyView = RunCustodyHolding;
 
 /** A `pickup_manifest` row as the columns below return it. A date is text and a moment a date; `created_at_text` is the page position. */
 export interface PickupManifestRow {
@@ -155,9 +158,6 @@ export interface PickupManifestRow {
   /** Staff only (the columns below return null to any other principal): who closed a completed run. */
   readonly closed_by_type: 'RIDER' | 'SYSTEM' | null;
   readonly closed_by_rider_id: string | null;
-  /** Staff only, and only for a run in progress: the rider who holds its parcels (null where the hub does), and whether the hub does. */
-  readonly custody_rider_id: string | null;
-  readonly custody_with_hub: boolean | null;
 }
 
 export interface PickupStopRow {
@@ -176,16 +176,15 @@ export interface PickupStopRow {
 /**
  * The columns of a manifest read. The date is text, so that no time zone touches a calendar day, and the creation moment is also read as
  * text because it is the position of a page: the database prints it with its microseconds, which a JavaScript date cannot hold.
- * **Who closed a run and who holds its parcels are staff's alone** (D-CL4; a rider is never told a colleague exists, `AC-SLICE-001-80`): for any
- * other principal those columns come back null, as the note of a skip does, so no representation and no `ETag` made from one carries them to a rider.
+ * **Who closed a run is staff's alone** (D-CL4; a rider is never told a colleague exists, `AC-SLICE-001-80`): for any other principal those columns
+ * come back null, as the note of a skip does, so no representation made from one carries it to a rider. Who holds a run's parcels is not read here: it is
+ * the custody's, and the reads ask the custody port for it, for staff only (`RunCustodyView`).
  */
 export const MANIFEST_COLUMNS: SQL = sql.raw(`
   id, code, state, service_date::text as service_date, responsible_hub_id, assigned_rider_id, assigned_at, dispatched_at, started_at,
   completed_at, version, created_at, created_at::text as created_at_text, cancelled_at,
   CASE WHEN melarc.principal_type() = 'STAFF' THEN closed_by_type END AS closed_by_type,
-  CASE WHEN melarc.principal_type() = 'STAFF' THEN closed_by_rider_id END AS closed_by_rider_id,
-  CASE WHEN melarc.principal_type() = 'STAFF' AND state = 'IN_PROGRESS' THEN melarc.run_custody_holder(id) END AS custody_rider_id,
-  CASE WHEN melarc.principal_type() = 'STAFF' AND state = 'IN_PROGRESS' THEN melarc.run_custody_with_hub(id) END AS custody_with_hub`);
+  CASE WHEN melarc.principal_type() = 'STAFF' THEN closed_by_rider_id END AS closed_by_rider_id`);
 
 /**
  * The columns of a stop read. **The note of a skip is Ops's own text and only staff read it** (S1.23; the contract's `skipped.note`): for any
@@ -272,15 +271,6 @@ function closedByOf(row: PickupManifestRow): { readonly closed_by?: RunClosedBy 
   return {};
 }
 
-/** Who holds the run's parcels, where the row says it (a run in progress, read by staff); nothing otherwise. */
-function custodyOf(row: PickupManifestRow): { readonly custody?: RunCustodyView } {
-  if (row.custody_with_hub === true) return { custody: { held_by: 'HUB' } };
-  if (row.custody_with_hub === false && row.custody_rider_id !== null) {
-    return { custody: { held_by: 'RIDER', rider_id: row.custody_rider_id } };
-  }
-  return {};
-}
-
 /** A manifest as the contract states it, with its stops where they are given (always in the order of their sequence). */
 export function manifestViewOf(
   row: PickupManifestRow,
@@ -300,7 +290,6 @@ export function manifestViewOf(
     created_at: instant(row.created_at),
     cancelled_at: iso(row.cancelled_at),
     ...closedByOf(row),
-    ...custodyOf(row),
   };
   return stops === undefined
     ? base
