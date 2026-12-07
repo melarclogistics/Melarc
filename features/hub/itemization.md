@@ -195,7 +195,7 @@ A third external review traced the second round's work and found six more cases;
 |---|---|
 | `Order`| [domain-model.md](../../contracts/domain-model.md) §6.7|
 | `PickupIntake`| [domain-model.md](../../contracts/domain-model.md) §6.6|
-| `IntakeParcel` *(designed, Run D: the parcel an order is made for)*| [domain-model.md](../../contracts/domain-model.md) §6.6a|
+| `IntakeParcel` *(Run D, built by S1.35b: the parcel an order is made for)*| [domain-model.md](../../contracts/domain-model.md) §6.6a|
 | `ServiceZone`, `ZonePairRate`| [domain-model.md](../../contracts/domain-model.md) §6.8|
 
 Non-obvious: `origin_zone_snapshot` is **inherited from the request**, not resolved per order; `price_components_snapshot` carries each component with its setting key and effective version; `declared_value_minor` drives auto-flagging.
@@ -205,7 +205,7 @@ Non-obvious: `origin_zone_snapshot` is **inherited from the request**, not resol
 | Machine| Home| Transitions this feature drives|
 |---|---|---|
 | `PickupIntake.state`| [state-machines.md](../../contracts/state-machines.md) §7| `READY_FOR_ITEMIZATION → ITEMIZING → CLOSED`; the exception close|
-| `IntakeParcel.state` *(designed)*| [state-machines.md](../../contracts/state-machines.md) §7| Read only: `EXPECTED` ("awaiting arrival"), `ARRIVED`, `MISSING`, `VOID` decide what an order may do ([§5.4](#54-early-itemizing-from-the-door-photos-d-d6))|
+| `IntakeParcel.state` *(built by S1.35b)*| [state-machines.md](../../contracts/state-machines.md) §7| Read only: `EXPECTED` ("awaiting arrival"), `ARRIVED`, `MISSING`, `VOID` decide what an order may do ([§5.4](#54-early-itemizing-from-the-door-photos-d-d6))|
 | `Order.commercial_state`| [state-machines.md](../../contracts/state-machines.md) §8| `→ PRICED`; `→ CREDIT_RESERVED` or `PAYMENT_REQUIRED`; reprice; correction|
 
 ## 8. Permissions — *pointer*

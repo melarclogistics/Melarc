@@ -8,7 +8,7 @@
 > **Governed by:** [PROJECT_MASTER_SPECIFICATION.md](../../PROJECT_MASTER_SPECIFICATION.md) §22, §35.5, §36.6 (the blind-receive rule as revised on 16 November 2026)
 > **Slice:** `SLICE-001`
 
-**Status of this revision.** The flow of §5.1 and §5.4 to §5.8 is the Product Owner's decision of 15 and 16 November 2026 (D-D1 to D-D8, recorded in [the plan's §11](../../delivery/planning/SLICE-001-IMPLEMENTATION-PLAN.md#11-decisions-recorded)). It was designed here, and S1.35a to S1.35c built the check-in of a run; the blind-count mode that S1.31 to S1.35 built stays for the stops with no photos ([§5.5](#55-a-stop-with-no-parcel-photos-the-blind-count)). A section still marked *Designed (Run D)* was written before that build: the marks are checked against the code and corrected with the plan's other status words. Text marked *as built* describes Run C's build and still holds for the blind-count mode. **My readings, where the decisions were silent, were confirmed by the Product Owner on 6 December 2026** (C1 to C12, plan `D-CL37` to `D-CL41` and `D-CL44`). **The words an officer reads are approved as built** (6 December 2026, plan `D-CL48`): the vocabulary on the floor is run, vendor, parcels, check in, missing, extra, damaged and decide, and the owner reads the full sentences in the walk of the slice's acceptance.
+**Status of this revision.** The flow of §5.1 and §5.4 to §5.8 is the Product Owner's decision of 15 and 16 November 2026 (D-D1 to D-D8, recorded in [the plan's §11](../../delivery/planning/SLICE-001-IMPLEMENTATION-PLAN.md#11-decisions-recorded)). It was designed here, and S1.35a to S1.35c built the check-in of a run; the blind-count mode that S1.31 to S1.35 built stays for the stops with no photos ([§5.5](#55-a-stop-with-no-parcel-photos-the-blind-count)). Each section that Run D designed says what built it (checked against the code on 7 December 2026). Text marked *as built* describes Run C's build and still holds for the blind-count mode. **My readings, where the decisions were silent, were confirmed by the Product Owner on 6 December 2026** (C1 to C12, plan `D-CL37` to `D-CL41` and `D-CL44`). **The words an officer reads are approved as built** (6 December 2026, plan `D-CL48`): the vocabulary on the floor is run, vendor, parcels, check in, missing, extra, damaged and decide, and the owner reads the full sentences in the walk of the slice's acceptance.
 
 ## 1. What this is, and why
 
@@ -62,7 +62,7 @@ No new permission key is made: each new act uses the key of the kind of act it i
 
 ### 5.1 Normal path
 
-*Photo check-in, the mode of a stop with door photos. Designed (Run D); the state names are the machine's and stay (state-machines.md §7): `AWAITING_COUNT` reads "waiting to be checked in" and `COUNTED` "checked in".*
+*Photo check-in, the mode of a stop with door photos. Designed by Run D and built by S1.35b and S1.35c; the state names are the machine's and stay (state-machines.md §7): `AWAITING_COUNT` reads "waiting to be checked in" and `COUNTED` "checked in".*
 
 1. **The custody holder submits the handover** — one row per pickup request collected on the run (§22.2, `MSC-DEC-416`), each **pre-filled from that request's collected total and correctable before submission**, with a read-only total. It carries the device's capture time, is idempotent, and is Version 1's one offline command. **Each row opens one intake**; a request with nothing collected has no row and no intake. **A zero row is legal** — that request's parcels are not in the handover — and its intake opens all the same. **A stop whose count carries door photos opens its intake in photo mode with one expected parcel for each door photo, in the order the photos were taken; a stop Ops let through without photos opens in blind-count mode, with none.**
 2. **The receiving queue is by run** (`listReceivingRuns`): one row for each run that has intakes to receive, naming the run's code, the rider and the vendors **by name** (never a phone number), how many parcels are expected, how long it has waited since the handover and who is checking in (§22.3). It carries a count of what waits, a hub filter, and a lookup that finds a run by its code and an intake by its run or vendor.
@@ -126,7 +126,7 @@ The `details.rule` of every `STATE_CONFLICT` below is in [errors-and-enums.md](.
 
 ### 5.4 The check-in of a vendor's parcels
 
-*Designed (Run D). The parcel's own table and machine are [domain-model.md §6.6a](../../contracts/domain-model.md#66a-intakeparcel) and [state-machines.md §7](../../contracts/state-machines.md#7-pickupintake).*
+*Designed by Run D and built by S1.35b (the API) and S1.35c (the screens). The parcel's own table and machine are [domain-model.md §6.6a](../../contracts/domain-model.md#66a-intakeparcel) and [state-machines.md §7](../../contracts/state-machines.md#7-pickupintake).*
 
 - **A vendor's section is one intake**, and its expected parcels are its door photos, in the order they were taken. A parcel is `EXPECTED` until it is checked in, `ARRIVED` when it is, `MISSING` when its vendor was finished without it, and `VOID` for an extra taken back.
 - **A tap checks a parcel in** (`recordParcelArrival` states the parcel's desired state, so it is idempotent by nature) and records the officer and the database's time. **An untap takes it back, while the vendor's check-in is open** (the intake is `AWAITING_COUNT`); after that only a found parcel, an extra or a senior's correction changes a parcel (§5.6, §5.8).
@@ -147,7 +147,7 @@ The `details.rule` of every `STATE_CONFLICT` below is in [errors-and-enums.md](.
 
 ### 5.6 Missing, extra and damaged parcels
 
-*Designed (Run D).*
+*Designed by Run D and built by S1.35a to S1.35c.*
 
 - **A missing parcel** is a door parcel not checked in when its vendor was finished. It is shown with its picture, the vendor and the run, and **is searched for first, inside the hub** (D-D4). If it is found, an officer holding `hub.intake.count` checks it in (`recordParcelArrival`, `MISSING → ARRIVED`) **while the case is open** (the intake is in `RECONCILIATION_REQUIRED`); the intake's count and variance are recomputed in the same change, `hub.parcel.found` is written, and the intake **stays in `RECONCILIATION_REQUIRED`**: a senior closes the case even when nothing is missing any more.
 - **An extra** is a parcel on the table that has no door photo, recorded with a stored photo taken at the hub (`addExtraParcel`, owner `PICKUP_INTAKE`, purpose `OSD`; allowed while the vendor is open and while the case is open, `hub.parcel.extra_added`). It is counted at once and the intake goes to the senior. **Confirmed by the Product Owner on 6 December 2026 (plan `D-CL39`):** the senior's *Accept* accepts the extra; there is no "refuse an extra". A mistaken extra is `VOID` (§5.1 step 6) and counts nowhere; it stays in the history, shown struck through.
@@ -166,7 +166,7 @@ The `details.rule` of every `STATE_CONFLICT` below is in [errors-and-enums.md](.
 
 ### 5.8 A senior's correction
 
-*D-D8, approved by the Product Owner on 16 November 2026: only a senior officer, a required reason, the old and the new numbers recorded. Designed (Run D).*
+*D-D8, approved by the Product Owner on 16 November 2026: only a senior officer, a required reason, the old and the new numbers recorded. Designed by Run D and built by S1.35b and S1.35c.*
 
 A mistaken count or check-in is not undone by a retry: with no limit on the parcels of an intake (the owner's decision of 15 November), the safety net is a correction (`correctIntakeCount`, `hub.osd.adjudicate`). It needs a **reason in words** (`REASON_REQUIRED`; no catalogue), and it is allowed **before itemizing starts only** (`itemization_started` after). In photo mode it sets a door parcel `ARRIVED` or `MISSING` and an extra `ARRIVED` or `VOID`; in blind-count mode it corrects the physical count. It is audited as an **enhanced** event (`hub.intake.corrected`) that records the old and the new numbers and the parcels changed; the intake is then routed by the rule of §5.1 step 9 and a `hub.osd.opened` is written if a case opens. A correction explains nothing away: the rider's declaration and the door photos are never changed.
 
@@ -191,7 +191,7 @@ A mistaken count or check-in is not undone by a retry: with no limit on the parc
 | Entity| Home|
 |---|---|
 | `PickupIntake`| [domain-model.md](../../contracts/domain-model.md) §6.6|
-| `IntakeParcel` *(designed, Run D)*| [domain-model.md](../../contracts/domain-model.md) §6.6a|
+| `IntakeParcel` *(Run D, built by S1.35b)*| [domain-model.md](../../contracts/domain-model.md) §6.6a|
 | `Evidence`| [domain-model.md](../../contracts/domain-model.md) §3.6|
 | `CollectionRecord`| [domain-model.md](../../contracts/domain-model.md) §6.5 — read for history, never as the close target|
 
@@ -202,7 +202,7 @@ Non-obvious: `receiving_mode` is fixed by the handover; `rider_declared_count` i
 | Machine| Home| Transitions this feature drives|
 |---|---|---|
 | `PickupIntake.state`| [state-machines.md](../../contracts/state-machines.md) §7| `AWAITING_COUNT → COUNTED` (the vendor is finished, or the count is typed); `→ RECONCILIATION_REQUIRED`; `→ READY_FOR_ITEMIZATION`; lock acquisition|
-| `IntakeParcel.state` *(designed)*| [state-machines.md](../../contracts/state-machines.md) §7| `EXPECTED ⇄ ARRIVED`; `EXPECTED → MISSING`; `MISSING → ARRIVED` (found); `ARRIVED ⇄ VOID` (an extra)|
+| `IntakeParcel.state` *(built by S1.35b)*| [state-machines.md](../../contracts/state-machines.md) §7| `EXPECTED ⇄ ARRIVED`; `EXPECTED → MISSING`; `MISSING → ARRIVED` (found); `ARRIVED ⇄ VOID` (an extra)|
 
 ## 8. Permissions — *pointer*
 
@@ -228,7 +228,7 @@ Non-obvious: `receiving_mode` is fixed by the handover; `rider_declared_count` i
 
 ## 11. Audit events — *pointer*
 
-`hub.handover.submitted`, `hub.intake.counted` — **the first moment both counts may legally appear together for a blind-count intake; for a photo intake it is written once, when the vendor is finished** — `hub.osd.opened`, `hub.osd.resolved` *(enhanced)*, `hub.intake.reopened` *(enhanced)* — [audit.md](../../contracts/audit.md) §5.2. **Designed by Run D** (they join the catalogue's tables with the code that writes them): `hub.parcel.found`, `hub.parcel.extra_added`, `hub.intake.corrected` *(enhanced)*. There is no event for a tap: the parcel's row holds who and when.
+`hub.handover.submitted`, `hub.intake.counted` — **the first moment both counts may legally appear together for a blind-count intake; for a photo intake it is written once, when the vendor is finished** — `hub.osd.opened`, `hub.osd.resolved` *(enhanced)*, `hub.intake.reopened` *(enhanced)* — [audit.md](../../contracts/audit.md) §5.2. **Added by Run D and written by S1.35b** (they are in the catalogue's tables with the code that writes them): `hub.parcel.found`, `hub.parcel.extra_added`, `hub.intake.corrected` *(enhanced)*. There is no event for a tap: the parcel's row holds who and when.
 
 ## 12. API operations — *pointer*
 
@@ -430,11 +430,11 @@ Given a run handed over whose stops have door photos,
 When an authorized Ops user opens the run in the receiving queue,
 Then each vendor of the run is a section with its name and its door photos as thumbnails, and the number photographed,
 And each photo opens with a retrieval authorization of its own,
-And the rider's handover number is shown as a recorded fact and is not withheld,
+And the rider's handover number is shown on the vendor's record as a recorded fact, and is not withheld,
 And a vendor whose stop Ops let through without photos shows none and is counted blind (AC-98).
 ```
 
-**Governs:** D-D1, D-D2, [pickup-collection.md §5.5](../pickup/pickup-collection.md#55-the-photo-of-every-parcel) · **Surface:** Melarc Ops · **Test level:** API, browser · **Status:** built (Run D, S1.35a to S1.35c): the API and the Ops pages; `hub-intakes.db.test.ts` and `hub-receiving-reads.db.test.ts` cite this criterion, and so do the pages' own tests: `receiving.spec.ts` in the browser (the vendor's section, its thumbnails and the authorization of each photo, a vendor counted blind) and `IntakeRecordPage.test.tsx` (the rider's number, which is shown on the vendor's record and not on the run's page).
+**Governs:** D-D1, D-D2, [pickup-collection.md §5.5](../pickup/pickup-collection.md#55-the-photo-of-every-parcel) · **Surface:** Melarc Ops · **Test level:** API, browser · **Status:** built (Run D, S1.35a to S1.35c): the API and the Ops pages; `hub-intakes.db.test.ts` and `hub-receiving-reads.db.test.ts` cite this criterion, and so do the pages' own tests: `receiving.spec.ts` in the browser (the vendor's section, its thumbnails and the authorization of each photo, a vendor counted blind) and `IntakeRecordPage.test.tsx` (the rider's number, on the vendor's record, as the criterion says since 7 December 2026: the plan's `D-CL66`).
 
 ### `AC-SLICE-001-93` — "All N here" is confirmed, and N must be the expected count
 
@@ -585,7 +585,7 @@ The blind-count guarantee of a blind-count intake is enforced **structurally** �
 
 | Surface| Status| Gap|
 |---|---|---|
-| Melarc Ops| 🟡 the blind-count screens are built (S1.35, Run C); **the receiving by run is designed (Run D)**| The queue by run, the run page and its check-in, the extras and the damage dialog, the senior's decision and the missing list, the camera and the photo grid (S1.35a to S1.35c); itemizing and closing are Stage 7|
+| Melarc Ops| 🟢 built: the blind-count screens (S1.35, Run C); **the receiving by run** (S1.35a to S1.35c: the queue by run, the run page and its check-in, the extras and the damage dialog, the senior's decision and the missing list, the camera and the photo grid); the itemizing and the close of a vendor (Stage 7)| The reopen of a closed intake (the plan's `D-CL9`, a later build)|
 | Melarc Rider| ⚪ not built| Handover submission|
 | Melarc Vendor| ⚪ not built| Summary only|
 | Recipient channel| N/A| —|
