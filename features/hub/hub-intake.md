@@ -434,7 +434,7 @@ And the rider's handover number is shown as a recorded fact and is not withheld,
 And a vendor whose stop Ops let through without photos shows none and is counted blind (AC-98).
 ```
 
-**Governs:** D-D1, D-D2, [pickup-collection.md §5.5](../pickup/pickup-collection.md#55-the-photo-of-every-parcel) · **Surface:** Melarc Ops · **Test level:** API, browser · **Status:** built (Run D, S1.35a to S1.35c): the API and the Ops pages; `hub-intakes.db.test.ts` and `hub-receiving-reads.db.test.ts` cite this criterion, and the pages' own tests do not.
+**Governs:** D-D1, D-D2, [pickup-collection.md §5.5](../pickup/pickup-collection.md#55-the-photo-of-every-parcel) · **Surface:** Melarc Ops · **Test level:** API, browser · **Status:** built (Run D, S1.35a to S1.35c): the API and the Ops pages; `hub-intakes.db.test.ts` and `hub-receiving-reads.db.test.ts` cite this criterion, and so do the pages' own tests: `receiving.spec.ts` in the browser (the vendor's section, its thumbnails and the authorization of each photo, a vendor counted blind) and `IntakeRecordPage.test.tsx` (the rider's number, which is shown on the vendor's record and not on the run's page).
 
 ### `AC-SLICE-001-93` — "All N here" is confirmed, and N must be the expected count
 
@@ -460,7 +460,7 @@ And a parcel tapped by mistake is taken back only while the vendor is open,
 And a missing parcel that is found is checked in while the case is open, the count and the variance are recomputed, and the intake stays in RECONCILIATION_REQUIRED.
 ```
 
-**Governs:** D-D2, D-D4 · **Surface:** Melarc Ops · **Test level:** API, browser · **Code:** `STATE_CONFLICT` · **Status:** built (Run D, S1.35a to S1.35c): the API and the Ops pages; `hub-check-in.db.test.ts` and `hub-missing-correction.db.test.ts` cite this criterion, and the pages' own tests do not.
+**Governs:** D-D2, D-D4 · **Surface:** Melarc Ops · **Test level:** API, browser · **Code:** `STATE_CONFLICT` · **Status:** built (Run D, S1.35a to S1.35c): the API and the Ops pages; `hub-check-in.db.test.ts` and `hub-missing-correction.db.test.ts` cite this criterion, and so do the pages' own tests: `receiving.spec.ts` in the browser and `ReceivingRunPage.test.tsx` (a tap taken back while the vendor is open).
 
 ### `AC-SLICE-001-95` — A parcel with no door photo is added as an extra
 
@@ -473,7 +473,7 @@ And an extra without a stored photo is refused,
 And an extra added by mistake is voided by the officer while the vendor is open and by a senior's correction after, and counts nowhere.
 ```
 
-**Governs:** D-D2 · **Surface:** Melarc Ops · **Test level:** API, browser · **Code:** `EVIDENCE_NOT_STORED` · **Status:** built (Run D, S1.35a to S1.35c): the API and the Ops pages; `hub-check-in.db.test.ts` cites this criterion, and the pages' own tests do not.
+**Governs:** D-D2 · **Surface:** Melarc Ops · **Test level:** API, browser · **Code:** `EVIDENCE_NOT_STORED` · **Status:** built (Run D, S1.35a to S1.35c): the API and the Ops pages; `hub-check-in.db.test.ts` cites this criterion, and so do the pages' own tests: `receiving.spec.ts` in the browser, `ReceivingRunPage.test.tsx` (an extra taken back while the vendor is open) and `IntakeRecordPage.test.tsx` (a senior's correction after).
 
 ### `AC-SLICE-001-96` — Damage is a finding of one parcel, recorded once
 
@@ -499,7 +499,7 @@ And it says to check the rider's bag before they leave,
 And no figure of it was typed by the officer.
 ```
 
-**Governs:** D-D2 · **Surface:** Melarc Ops · **Test level:** API, browser · **Status:** built (Run D, S1.35a to S1.35c): the API and the Ops pages; `hub-check-in.db.test.ts` cites this criterion, and the pages' own tests do not.
+**Governs:** D-D2 · **Surface:** Melarc Ops · **Test level:** API, browser · **Status:** built (Run D, S1.35a to S1.35c): the API and the Ops pages; `hub-check-in.db.test.ts` cites this criterion, and so does `receiving.spec.ts` in the browser (the summary of a run with a parcel missing, an extra and a damaged one).
 
 ### `AC-SLICE-001-98` — A stop with no parcel photos is counted blind
 
@@ -525,7 +525,7 @@ And the case closes only when a senior officer accepts the count or writes the p
 And no decision changes a count.
 ```
 
-**Governs:** D-D4 · **Surface:** Melarc Ops · **Test level:** API, browser · **Status:** built (Run D, S1.35a to S1.35c): the API and the Ops pages; `hub-missing-correction.db.test.ts` cites this criterion, and the pages' own tests do not.
+**Governs:** D-D4 · **Surface:** Melarc Ops · **Test level:** API, browser · **Status:** built (Run D, S1.35a to S1.35c): the API and the Ops pages; `hub-missing-correction.db.test.ts` cites this criterion, and so do the pages' own tests: `receiving.spec.ts` in the browser (the list, with how long each parcel has been missing, and the write-off) and `DecisionPage.test.tsx` (*Still searching* first).
 
 ### `AC-SLICE-001-100` — "Vendor told" is a record after a write-off, never a message
 

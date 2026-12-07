@@ -559,6 +559,7 @@ describe('"The count is different": a tap on each parcel that is here', () => {
     expect(requestsTo(READ)).toHaveLength(1);
   });
 
+  // AC-SLICE-001-94: a parcel tapped by mistake is taken back while the vendor is open (after the vendor is finished the API refuses it: `hub-check-in.db.test.ts`).
   // Break caught: a tap taken back that sends "arrived: true" again.
   it('takes a tap back by tapping the parcel again', async () => {
     let state = 'ARRIVED';
@@ -860,6 +861,7 @@ describe('one parcel, opened', () => {
     expect(within(dialog).getByRole('button', { name: 'Close' })).toBeVisible();
   });
 
+  // AC-SLICE-001-95: an extra added by mistake is taken back by the officer while the vendor is open.
   // Break caught: an extra taken back by a press on its tile, with no decision of its own.
   it('takes an extra back only from its own dialog, while the vendor is open', async () => {
     const withExtra = [arrivedParcel(1), parcelFixture(2), parcelFixture(3), extraParcel(4)];

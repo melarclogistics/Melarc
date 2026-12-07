@@ -144,6 +144,7 @@ const afterDecision = (outcome: string) =>
   });
 
 describe('the form: the facts first, then the decision', () => {
+  // AC-SLICE-001-99: "Still searching" is offered first, and no outcome is chosen for the senior officer.
   it('shows what happened to the vendor before the decision, and offers the outcomes in the order of the floor, none chosen', async () => {
     open();
 

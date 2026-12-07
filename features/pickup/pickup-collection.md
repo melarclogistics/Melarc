@@ -436,7 +436,7 @@ And a variance filter narrows the list to one of the two,
 And a user without the key is refused with PERMISSION_DENIED and an item of another hub is not returned.
 ```
 
-**Governs:** D-D5, `OB-S1-51`, `OB-S1-70` · **Surface:** Melarc Ops · **Test level:** API, browser · **Code:** `PERMISSION_DENIED` · **Status:** built (Run D): the API (S1.35a; `ops-work-lists-routes.db.test.ts`) and the screen Count differences (`ShortfallsPage.tsx`: S1.30, with the over counts added in Run D), which has its own component and browser tests; none of them cites this criterion.
+**Governs:** D-D5, `OB-S1-51`, `OB-S1-70` · **Surface:** Melarc Ops · **Test level:** API, browser · **Code:** `PERMISSION_DENIED` · **Status:** built (Run D): the API (S1.35a; `ops-work-lists-routes.db.test.ts`) and the screen Count differences (`ShortfallsPage.tsx`: S1.30, with the over counts added in Run D), which has its own component and browser tests, and they cite it: `ShortfallsPage.test.tsx` and `pickup-work.spec.ts`.
 
 ### `AC-SLICE-001-105` — A collection of any size is staged in batches and counted by one small request
 
