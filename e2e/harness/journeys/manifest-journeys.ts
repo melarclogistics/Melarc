@@ -19,7 +19,8 @@ import { worldOf, type RiderState } from './world.ts';
  *
  * **What it demonstrates of the slice's script** (S1.49, §6 of SLICE-001.md; the criteria it walks on the real stack, through the Ops Portal and the handset client): the pool holds the confirmed requests that are on no
  * manifest (AC-SLICE-001-11); assigning a rider closes the vendor's cancellation window, which a later cancellation by the office meets as a decision (AC-SLICE-001-12); dispatch sends the rider the one text of the run and
- * does not start it (AC-SLICE-001-13); the run is started by its assigned rider on its day (AC-SLICE-001-14); a stop that could not be closed is skipped by Ops and the system completes the run (AC-SLICE-001-74); a
+ * does not start it (AC-SLICE-001-13), and the Ops message log shows that text, sent by the real worker into the capture folder, as a text to the rider, with the number only as its hint (S1.12e,
+ * OB-S1-20); the run is started by its assigned rider on its day (AC-SLICE-001-14); a stop that could not be closed is skipped by Ops and the system completes the run (AC-SLICE-001-74); a
  * custody handover leaves no gap and is accepted by the holder it names (AC-SLICE-001-67, AC-SLICE-001-68).
  *
  * **Where it stands in for the real path.** The pool of confirmed requests is made by the `add-confirmed-pickups` arrangement
@@ -260,6 +261,35 @@ async function walk({ page, context, stack }: JourneyContext, day: string): Prom
     two.id,
   ]);
   expect(sent.etag).not.toBe(draft.etag);
+
+  // Step 2, the message log (S1.12e; OB-S1-20): the dispatch text the real worker sent into the capture folder is in the Ops message log, read through
+  // the screen and the API. The log says what it is, for whom and by what channel, and that it was sent: the capture provider takes a text at once
+  // and reports it delivered when its receipt is polled, so either is a text the worker sent, and the page is read again until it says one of them.
+  // The number is there only as its masked hint, and neither the number nor the text is anywhere on the page.
+  await page.goto('/messages');
+  await expectHeading(page, 'Messages');
+  const hinted = new RegExp(`\\*+${two.phone.slice(-3)}`);
+  const dispatchText = page
+    .getByRole('row')
+    .filter({ hasText: 'Pickup run dispatched' })
+    .filter({ hasText: hinted });
+  await expect
+    .poll(
+      async () => {
+        await page.reload();
+        await expectHeading(page, 'Messages');
+        return (await dispatchText.allInnerTexts()).join('\n');
+      },
+      { timeout: 30_000 },
+    )
+    .toMatch(/Sent, waiting for the network|Delivered/);
+  await expect(dispatchText).toHaveCount(1);
+  for (const words of ['Rider', 'Text message']) {
+    await expect(dispatchText).toContainText(words);
+  }
+  const shown = await page.locator('body').innerText();
+  expect(shown).not.toContain(two.phone);
+  expect(shown).not.toContain(dispatched.text.reveal());
 
   // Step 3: the rider starts the run on its day.
   const signedInTwo = await two.handset.signIn(two.phone, two.pin);
