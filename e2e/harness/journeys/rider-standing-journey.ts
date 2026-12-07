@@ -4,7 +4,7 @@ import { expect, test, type Page } from '@playwright/test';
 
 import { arrange, observe } from '../database.ts';
 import { signInAs } from './actions.ts';
-import { hubRunsOn, hubToday, msToWaitForADay } from './hub-calendar.ts';
+import { hubRunsOn } from './hub-calendar.ts';
 import { clearBrowser, expectHeading, fromPage } from './pages.ts';
 import type { JourneyContext } from './staff-journeys.ts';
 import { worldOf, type RiderState } from './world.ts';
@@ -27,10 +27,12 @@ import { worldOf, type RiderState } from './world.ts';
  * ended and the second rider's acceptance of the handover** are made by a client with the handset's key and the stack's substitute verifier, and **nothing else is**. Every act of an officer is the real Ops workflow in a browser, and the two facts no screen shows
  * (whether a rider's session is live, and why it ended) are read through the closed observation `rider-sessions`.
  *
- * **The day.** The run is Milestone A's, for today, and the hub works Monday to Saturday (`hub-calendar.ts`): on a Sunday there is no run to start, so the journey is **skipped with the reason and not passed**, as that journey is. **The words the screens use are
+ * **The day.** The run is Milestone A's, made on the day that journey walked on, and the hub works Monday to Saturday (`hub-calendar.ts`). **This journey takes that day from the onboarding journey (`World.riderDay`) and never reads the clock
+ * for one of its own**: the onboarding journey waits for a day long enough for both, so the two walk on one day, and on a Sunday both are **skipped with the reason and not passed**. **The words the screens use are
  * approved by the Product Owner on 6 December 2026 (D-09-17)**; they are named in one place below, so that approving or changing them is a change here and in `capability-words.ts` and `rider-copy.ts`.
  */
-const A_DAY_FOR_THE_JOURNEY_MS = 6 * 60 * 1000;
+/** This journey's own time: the rider onboarding journey, which decides the day of both, waits for a day that holds its own time and this. */
+export const A_DAY_FOR_THE_RIDER_STANDING_JOURNEY_MS = 6 * 60 * 1000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /** The people of the story: made by earlier journeys, all at the Accra hub. */
@@ -117,17 +119,14 @@ const namedRun = (id: string, assigned: boolean) => ({
 });
 
 export async function riderStanding(journey: JourneyContext): Promise<void> {
-  const wait = msToWaitForADay(A_DAY_FOR_THE_JOURNEY_MS);
-  if (wait > 0) {
-    test.setTimeout(test.info().timeout + wait + 5000);
-    await new Promise<void>((resolve) => {
-      setTimeout(resolve, wait);
-    });
+  // The day is the rider onboarding journey's: it waited for a day long enough for both journeys, and this one starts the run made on it.
+  const day = worldOf(journey.stack).riderDay;
+  if (day === undefined) {
+    throw new Error('The rider onboarding journey runs before the rider standing journey.');
   }
-  const today = hubToday();
   test.skip(
-    !hubRunsOn(today),
-    `The hub does not run on ${today}, a Sunday: it works Monday to Saturday (MSC-DEC-149), the rider standing journey acts on the run that the rider onboarding journey gave its rider, and there is none today. It is not passed; it runs on every other day.`,
+    !hubRunsOn(day),
+    `The hub does not run on ${day}, a Sunday: it works Monday to Saturday (MSC-DEC-149), the rider standing journey acts on the run that the rider onboarding journey gave its rider on that day, and there is none. It is not passed; it runs on every other day.`,
   );
   try {
     await walk(journey);
