@@ -642,10 +642,13 @@ describe('the reasons a rider may give for a call (the attempt’s guard reads t
     expect(recording.map((row) => row.code)).toEqual(
       expect.arrayContaining([
         'CONTACT_NOT_POSSIBLE_MELARC',
+        'NOT_REACHABLE',
         'NO_ANSWER',
         'NUMBER_INCORRECT',
+        'PHONE_SWITCHED_OFF',
         'RECIPIENT_DECLINED',
         'RECIPIENT_NOT_AT_LOCATION',
+        'WENT_TO_VOICEMAIL',
       ]),
     );
     expect(await read(rider(riderOne, 'dispatch.read'))).toEqual([]);

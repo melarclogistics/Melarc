@@ -6,6 +6,7 @@ import { installFakeApi, json, type FakeApi, type Handler } from '../../../test-
 import { savedLocationFixture } from '../../../test-support/pickup-fixture';
 import { renderApp } from '../../../test-support/render-app';
 import { etag, refusal, sessionWith, staffApi } from '../../../test-support/staff-api';
+import type { VendorOrganizationStatus } from '../../../platform/vendor/vendor-shape';
 import {
   pendingOrganizationFixture,
   vendorAccountFixture,
@@ -62,7 +63,7 @@ function open(
   items: readonly unknown[] = [main(), second()],
   handlers: Record<string, Handler> = {},
   keys: readonly string[] = KEYS,
-  approved = true,
+  standing: VendorOrganizationStatus = 'ACTIVE',
 ) {
   api = installFakeApi(
     staffApi(
@@ -75,7 +76,7 @@ function open(
             200,
             {
               account: vendorAccountFixture(
-                approved ? {} : { operational_status: 'PENDING_SENIOR_OPS_REVIEW' },
+                standing === 'ACTIVE' ? {} : { operational_status: standing },
               ),
               devices: [],
             },
@@ -84,7 +85,11 @@ function open(
         [APPLICATION]: () =>
           json(
             200,
-            approved ? vendorOrganizationFixture() : pendingOrganizationFixture(),
+            standing === 'PENDING_SENIOR_OPS_REVIEW'
+              ? pendingOrganizationFixture()
+              : vendorOrganizationFixture(
+                  standing === 'ACTIVE' ? {} : { operational_status: standing },
+                ),
             etag('o1'),
           ),
         [LIST]: () => json(200, { items }),
@@ -150,13 +155,31 @@ describe('the saved locations of a vendor: what the record shows', () => {
 
   // Break caught: an Add offered to a vendor whose application waits, which the server would refuse.
   it('offers no new location while the application is not approved, and says why', async () => {
-    open([], {}, KEYS, false);
+    open([], {}, KEYS, 'PENDING_SENIOR_OPS_REVIEW');
 
     expect(
       await screen.findByText('A location can be saved once the vendor’s application is approved.'),
     ).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Add a location' })).toBeNull();
   });
+
+  // Break caught: a suspended, rejected or terminated vendor told that its application is still to be approved.
+  it.each([
+    ['SUSPENDED', 'A location can be added once the suspension is lifted.'],
+    ['REJECTED', 'No location can be added for a rejected vendor.'],
+    ['TERMINATED', 'No location can be added for a terminated vendor.'],
+  ] as const)(
+    'offers no new location for a %s vendor, and says why in words that fit it',
+    async (standing, words) => {
+      open([], {}, KEYS, standing);
+
+      expect(await screen.findByText(words)).toBeVisible();
+      expect(screen.queryByRole('button', { name: 'Add a location' })).toBeNull();
+      expect(
+        screen.queryByText('A location can be saved once the vendor’s application is approved.'),
+      ).toBeNull();
+    },
+  );
 
   it('tells a failed read as a failure and not as no locations', async () => {
     open([], { [LIST]: () => refusal(500, 'INTERNAL_ERROR') });

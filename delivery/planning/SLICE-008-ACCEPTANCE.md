@@ -159,7 +159,7 @@ The rows of the four scripts name every criterion but `AC-VLOC-10`, `AC-VLOC-11`
 | `AC-VSUSP-15`| vendor-suspension| termination ends the relationship, not the debt| D6| database, journey| 2|
 | `AC-VSUSP-16`| vendor-suspension| a rejected vendor reapplies as a new record| AE4| database, journey| 2|
 | `AC-VSUSP-17`| vendor-suspension| a suspension return charges the same fee as any other| D4| **owed**| —|
-| `AC-VSUSP-18`| vendor-suspension| a security/risk hold stops new business and nothing else| DE7| database, unit, journey| 4|
+| `AC-VSUSP-18`| vendor-suspension| a security/risk hold stops new business and nothing else| DE7| database, unit, journey| 5|
 | `AC-VSUSP-19`| vendor-suspension| only Platform Admin opens and clears, and the last open hold lifts the restriction| DE7| database, journey| 3|
 
 <!-- criteria:end -->
@@ -185,7 +185,7 @@ The rows of the four scripts name every criterion but `AC-VLOC-10`, `AC-VLOC-11`
 - **Production delivery is release gate G3's.** Since 6 December 2026 the worker can send real email (Resend) and texts (Hubtel) where a deployment sets them up, and the notices of an escalation are approved (D-08-04), so a real provider is given them. A deployment that sends real texts and has no email provider holds an email back (`CHANNEL_NOT_AVAILABLE`, the fourth rule of S8.30): the escalation stands and its notice is recorded, and a vendor whose only business contact is an email is then not told.
 - **Credit reservation is not built** (D-08-10 option (b)): no code reads an allowance. A decision to enable it changes no order, and nothing tells a vendor it can use credit. The ledger and the reservation against the limit are the statement slices'.
 - **The words:** every word of the screens and the refusals, and of the three notices of an escalation, was approved by the owner on 6 December 2026 (D-08-04); the words of the locations and of the allowance on 29 and 30 November 2026.
-- **Booking does not read an open security hold yet.** `AC-VSUSP-18` says a hold stops new business: the eligibility read says so, and the booking (SLICE-001's) does not read the hold yet. The owner decided on 6 December 2026 that the server refuses such a booking without saying why (D-08-13); it is built as its own task.
+- **Booking refuses a vendor under an open security hold** (D-08-13, built 7 December 2026, contract 5.143.0): `createPickupRequest` answers `SENDER_NOT_ELIGIBLE` with no reason, for the office and for the vendor, and a pickup booked before the hold goes ahead. The vendor's half is shown at API level only, until the Vendor PWA (SLICE-015); the booking picker still lists such a vendor as *Active*, and the refusal comes when the booking is sent.
 - **The `OVERDUE` standing** is a financial state and not a suspension; the statement slices write it, and a vendor with no standing row has never been overdue. A sample figure is not a result.
 - **Hosted evidence is the owner's:** the HTTPS origin and Firefox and WebKit for the journey, the hosted run of the final tree and the Staging walk. **The release gates G1 to G5 are not waived.** The thresholds of the alert rules of S8.30 are launch defaults, approved on 6 December 2026, that telemetry recalibrates.
 - **Stages 8 and 9 of SLICE-001** (the Vendor PWA's and the Rider app's halves of the pickup) are not part of this slice.
