@@ -97,6 +97,16 @@ describe('freePort', () => {
       );
     }
   });
+
+  // Break caught: a port from the system's own range of ephemeral ports, which the system also hands to outgoing connections, so one made in
+  // the gap between the check and the bind takes it (the hosted unit job of 7 December 2026: `EADDRINUSE 127.0.0.1:41313`).
+  it('returns a port below every system’s range of ephemeral ports', async () => {
+    for (let call = 0; call < 20; call += 1) {
+      const port = await freePort();
+      expect(port).toBeGreaterThanOrEqual(20_000);
+      expect(port).toBeLessThan(32_768);
+    }
+  });
 });
 
 describe('a process that starts and becomes ready', () => {
