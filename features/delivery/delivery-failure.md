@@ -1,8 +1,8 @@
 # Delivery failure and reattempt
 
 > **Status:** ACTIVE SPECIFICATION — implementation status is stated separately
-> **Version:** 0.22 (SLICE-002 Stage A: a `PRE_DISPATCH` `NO_ANSWER` may leave with its run, the `NEXT_STOP` call its second chance)
-> **Date:** 4 October 2026; revised 6 December 2026
+> **Version:** 0.23 (SLICE-002 Stage A: a `PRE_DISPATCH` `NO_ANSWER` may leave with its run, the `NEXT_STOP` call its second chance; task A3: three more contact reasons, `PHONE_SWITCHED_OFF`, `NOT_REACHABLE` and `WENT_TO_VOICEMAIL`, offered at every checkpoint)
+> **Date:** 4 October 2026; revised 7 December 2026
 > **Owns:** the unsuccessful doorstep attempt — which checkpoint failed and whether a physical attempt was consumed, custody afterwards, the Ops disposition that follows (hold, Redelivery or formal Return), and the hub return that is mandatory rather than preferred
 > **Governed by:** [PROJECT_MASTER_SPECIFICATION.md](../../PROJECT_MASTER_SPECIFICATION.md) §25.3, §25.4, §34.5, §36.9, and cross-cutting §35.8, §16, §40
 > **Slice:** `SLICE-003`
@@ -59,9 +59,9 @@ An attempt at the door did not end in delivery. This feature owns what happens n
 
 **A recipient may exhaust all three checkpoints with zero physical delivery attempts against them.** That is the ordinary unreachable-number case. The old single counter called it three failed deliveries and started a return.
 
-**The `NEXT_STOP` and `DOORSTEP` contact reasons are seeded** (`MSC-DEC-409`, closing `OQ-142`) — `NO_ANSWER`, `NUMBER_INCORRECT`, `RECIPIENT_DECLINED` and `CONTACT_NOT_POSSIBLE_MELARC` at both, and **`RECIPIENT_NOT_AT_LOCATION` at `DOORSTEP` only**, because it is the one code that asserts physical presence at the authorised location. They are **seeded defaults in a controlled catalogue**, admitted on the same routing test as the failure reasons.
+**The `NEXT_STOP` and `DOORSTEP` contact reasons are seeded** (`MSC-DEC-409`, closing `OQ-142`, and the Product Owner's decisions of 7 December 2026) — `NO_ANSWER`, `NUMBER_INCORRECT`, `RECIPIENT_DECLINED`, `CONTACT_NOT_POSSIBLE_MELARC`, `PHONE_SWITCHED_OFF`, `NOT_REACHABLE` and `WENT_TO_VOICEMAIL` at both, and **`RECIPIENT_NOT_AT_LOCATION` at `DOORSTEP` only**, because it is the one code that asserts physical presence at the authorised location. They are **seeded defaults in a controlled catalogue**, admitted on the same routing test as the failure reasons.
 
-**No contact reason consumes a physical delivery attempt, including at the door.** `consumes_delivery_attempt` is `false` on all five and nothing reads it for this domain: `Order.delivery_attempts` is incremented by a **`DeliveryStop` outcome**, which reads a **Delivery Failure Reason**. **Arriving is the physical attempt; whether it is consumed is read from the failure reason when `failDeliveryStop` closes the stop** — so a `DOORSTEP` contact failure followed by a recipient who appears before expiry consumes nothing at all.
+**No contact reason consumes a physical delivery attempt, including at the door.** `consumes_delivery_attempt` is `false` on all eight and nothing reads it for this domain: `Order.delivery_attempts` is incremented by a **`DeliveryStop` outcome**, which reads a **Delivery Failure Reason**. **Arriving is the physical attempt; whether it is consumed is read from the failure reason when `failDeliveryStop` closes the stop** — so a `DOORSTEP` contact failure followed by a recipient who appears before expiry consumes nothing at all.
 
 **A skipped parcel's order now has somewhere to go** (`MSC-DEC-411`, closing `OQ-143`). A `NEXT_STOP` skip leaves the order `OUT_FOR_DELIVERY` with a terminal `SKIPPED` stop, and when the parcel reaches the hub on the end-of-run parcel return **Hub Ops' confirmation moves it to `AT_HUB_AFTER_FAILURE`** — **no attempt consumed**, and the skip is not rewritten as a physical attempt. Before that route existed the parcel was **stranded**: `OUT_FOR_DELIVERY`'s three exits each require something a hub-held parcel cannot supply, and a redelivery can only be scheduled from `AT_HUB_AFTER_FAILURE`. **Where a live `VendorSuspensionHold` covers the order the rule is the opposite** — the hold decides the fulfilment state and the return moves physical custody only.
 
@@ -274,7 +274,8 @@ And the rider is not prompted to call the same recipient again.
 
 ```text
 Given an order whose PRE_DISPATCH contact failed with UNREACHABLE and a reason other than NO_ANSWER
-  (NUMBER_INCORRECT, RECIPIENT_DECLINED or CONTACT_NOT_POSSIBLE_MELARC),
+  (NUMBER_INCORRECT, RECIPIENT_DECLINED, CONTACT_NOT_POSSIBLE_MELARC, PHONE_SWITCHED_OFF, NOT_REACHABLE
+  or WENT_TO_VOICEMAIL),
 When a delivery run containing that order is finalised for physical departure,
 Then the parcel is HOLD_AT_HUB and is not included in the physical load,
 And DISPATCH_NOT_CLEARED is returned if it is submitted anyway,

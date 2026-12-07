@@ -1,8 +1,8 @@
 # Recipient confirmation
 
 > **Status:** ACTIVE SPECIFICATION — implementation status is stated separately
-> **Version:** 0.12 (SLICE-002 Stage A: the rider makes the first call, from a draft run's calls; confirmation gates dispatch, not planning; a `NO_ANSWER` may leave with its run, the `NEXT_STOP` call its second chance; a confirmation stands until what it confirmed changes; the call card)
-> **Date:** 4 October 2026; revised 6 December 2026
+> **Version:** 0.13 (SLICE-002 Stage A: the rider makes the first call, from a draft run's calls; confirmation gates dispatch, not planning; a `NO_ANSWER` may leave with its run, the `NEXT_STOP` call its second chance; a confirmation stands until what it confirmed changes; the call card; task A3: three more reasons, `PHONE_SWITCHED_OFF`, `NOT_REACHABLE` and `WENT_TO_VOICEMAIL`, each held at the hub with the Vendor told, and the Vendor told after every unanswered call)
+> **Date:** 4 October 2026; revised 7 December 2026
 > **Owns:** the delivery-day confirmation call, its four outcomes, and the gate it places on dispatch
 > **Governed by:** [PROJECT_MASTER_SPECIFICATION.md](../../PROJECT_MASTER_SPECIFICATION.md) §24.2, §20.2, §20.4, and cross-cutting §35.7, §16, §40
 > **Slice:** `SLICE-002`
@@ -50,7 +50,7 @@ Before a doorstep parcel leaves the hub, **the assigned Rider makes the first ca
 1. **The order enters the confirmation queue** at itemization close, `AWAITING_ATTEMPT`. Once commercially cleared it is in the ready pool, and Ops may plan it onto a draft run before any call (the Product Owner's ruling of 6 December 2026).
 2. **The assigned Rider makes the first call**, from the calls of the run assigned to it (a draft included), and records the attempt with one of four outcomes — **one record, whoever made the call**. **Ops may call too, and need not.** **Neither repeats what the other has already confirmed.**
 3. **`confirmed` clears the order for dispatch** (`READY_FOR_DISPATCH`).
-4. **An outcome that needs Ops holds the parcel at the hub** — `reschedule`, `address_correction`, and `unreachable` with `NUMBER_INCORRECT`, `RECIPIENT_DECLINED` or `CONTACT_NOT_POSSIBLE_MELARC` — and **a held parcel is not loaded**: Ops resolves it before dispatch, or takes its stop off the draft (`removeDeliveryStop`) and the run goes with the others, because dispatch refuses a run while any of its doorstep orders has not been called or awaits an Ops decision. **A parcel taken off returns to the ready pool only when Ops has resolved whatever holds it.** Holding is a routine outcome, not a failure.
+4. **An outcome that needs Ops holds the parcel at the hub** — `reschedule`, `address_correction`, and `unreachable` with any reason but `NO_ANSWER` (`NUMBER_INCORRECT`, `RECIPIENT_DECLINED`, `CONTACT_NOT_POSSIBLE_MELARC`, `PHONE_SWITCHED_OFF`, `NOT_REACHABLE` or `WENT_TO_VOICEMAIL`) — and **a held parcel is not loaded**: Ops resolves it before dispatch, or takes its stop off the draft (`removeDeliveryStop`) and the run goes with the others, because dispatch refuses a run while any of its doorstep orders has not been called or awaits an Ops decision. **A parcel taken off returns to the ready pool only when Ops has resolved whatever holds it.** Holding is a routine outcome, not a failure.
 
    **`NO_ANSWER` is the exception** (the Product Owner's ruling of 6 December 2026): most recipients call back, and only a small fraction never do. The rider may call again before dispatch; if the recipient still has not answered, **Ops either keeps the stop — the parcel leaves with the run, and the `NEXT_STOP` call is its second chance, a failure there skipping the stop with the parcel aboard ([delivery-failure](../delivery/delivery-failure.md), `AC-SLICE-003-24`) — or takes it off**, when it is held like the others. **Ops must choose for each unanswered stop** (the Product Owner's ruling of the same day): keeping is naming the stop when it dispatches (`dispatchDeliveryRun`, `kept_unanswered_stop_ids`), never a default, and dispatch refuses a run with an unanswered stop Ops has neither kept nor taken off.
 
@@ -72,14 +72,17 @@ Before a doorstep parcel leaves the hub, **the assigned Rider makes the first ca
 
 **The mapping is `MSC-DEC-409`'s and it is the reason three of these four carry no reason code.** A reschedule is a held order, not a failed call. **`unreachable` is the only outcome that failed to reach a person**, and §11's signed row guards it on *"an `active` `PRE_DISPATCH` reason"*.
 
-**The seeded `PRE_DISPATCH` reasons** (`MSC-DEC-409`, closing `OQ-142`) — **seeded defaults in a controlled catalogue, not a closed enum**:
+**The seeded `PRE_DISPATCH` reasons** (`MSC-DEC-409`, closing `OQ-142`, and the Product Owner's decisions of 7 December 2026) — **seeded defaults in a controlled catalogue, not a closed enum** ([domain-model.md](../../contracts/domain-model.md) §3.9 owns them):
 
 | `code`| Routes to| `attribution`| Vendor notified|
 |---|---|---|---|
-| `NO_ANSWER`| Retry; no Ops action. **On a stop of a run, the parcel may leave with it, and the retry is the `NEXT_STOP` call** (the Product Owner's ruling of 6 December 2026)| `CUSTOMER`| Not independently — **§11's own effect still notifies with the recipient's name where assistance helps**|
+| `NO_ANSWER`| Retry; no Ops action. **On a stop of a run, the parcel may leave with it, and the retry is the `NEXT_STOP` call** (the Product Owner's ruling of 6 December 2026)| `CUSTOMER`| **Yes, after every unanswered call**, with the recipient's name, whether the parcel leaves with its run or is held (the Product Owner, 7 December 2026)|
 | `NUMBER_INCORRECT`| **The Vendor, for a correction**| `EXTERNAL`| **Yes**|
 | `RECIPIENT_DECLINED`| **Ops decision queue** — §11's `REFUSED` path| `CUSTOMER`| **Yes**|
 | `CONTACT_NOT_POSSIBLE_MELARC`| Rider-support follow-up. **No customer consequence**| `MELARC`| **No** — the failure is Melarc-side|
+| `PHONE_SWITCHED_OFF` · `NOT_REACHABLE` · `WENT_TO_VOICEMAIL`| **Held at the hub until Ops resolves it**, then back onto a run; **no delivery while the number cannot be reached** (the Product Owner, 7 December 2026)| `CUSTOMER`| **Yes**|
+
+**The three of 7 December say what the call gave** — the phone switched off, the number not reachable, the call gone to voicemail — and **none of them leaves with its run**, unlike `NO_ANSWER`. The Product Owner admitted them as three reasons although they route alike, so that the rider records exactly what was heard (domain-model.md §3.9). Their words are his: "Phone switched off", "Not reachable" and "Went to voicemail".
 
 **`RECIPIENT_NOT_AT_LOCATION` is not selectable here.** It is `DOORSTEP`-only, because it asserts physical presence at the authorised location, and `REASON_NOT_VALID_FOR_CHECKPOINT` refuses it at this checkpoint.
 
@@ -281,12 +284,14 @@ And a confirmed outcome carries no reason_code and is accepted.
 Given a PRE_DISPATCH contact recorded unreachable with NUMBER_INCORRECT,
 Then vendor_notification_state is REQUIRED and the notice carries the recipient name, the order,
   the checkpoint, the reason and the requested Vendor action,
+And given the same contact recorded with NO_ANSWER, PHONE_SWITCHED_OFF, NOT_REACHABLE or WENT_TO_VOICEMAIL,
+Then vendor_notification_state is REQUIRED as well, after every such call,
 And given the same contact recorded with CONTACT_NOT_POSSIBLE_MELARC,
 Then vendor_notification_state is NOT_REQUIRED and no Vendor notice is raised,
 And a failed send is recorded as FAILED and never erases the contact attempt.
 ```
 
-**Governs:** `MSC-DEC-409`, `MSC-DEC-348` · **Surface:** Melarc Vendor, backend · **Test level:** integration
+**Governs:** `MSC-DEC-409`, `MSC-DEC-348`, the Product Owner's decisions of 7 December 2026 · **Surface:** Melarc Vendor, backend · **Test level:** integration
 
 ### `AC-SLICE-002-23` — A reschedule is a reached recipient, not a failed call
 

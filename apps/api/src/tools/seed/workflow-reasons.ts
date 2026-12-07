@@ -17,17 +17,19 @@ import type {
  * seeded earlier from migration 0054, and `seed-data.test.ts` holds this list to the document and to the list he approved.
  * `DELIVERY_FAILURE` and `HANDOFF_FAILURE` belong to later slices.
  *
- * **The five recipient-contact reasons** (`RECIPIENT_CONTACT`; `MSC-DEC-409`, 25 September 2026; SLICE-002, task A0) are the reasons a contact with
+ * **The eight recipient-contact reasons** (`RECIPIENT_CONTACT`; five by `MSC-DEC-409`, 25 September 2026, SLICE-002 task A0, and three by the Product Owner's decisions of
+ * 7 December 2026, task A3: `PHONE_SWITCHED_OFF`, `NOT_REACHABLE` and `WENT_TO_VOICEMAIL`, in his words, the customer's side, no note) are the reasons a contact with
  * a recipient that failed gives, at the checkpoint before dispatch, at the next stop and at the door. Unlike every other workflow domain they have
- * **checkpoints** (`valid_checkpoints` is mandatory and non-empty for this domain, and null for every other): four are offered at all three, and
- * `RECIPIENT_NOT_AT_LOCATION` at the door alone, because it asserts presence at the authorised location. All five are active, consume no delivery
+ * **checkpoints** (`valid_checkpoints` is mandatory and non-empty for this domain, and null for every other): seven are offered at all three, and
+ * `RECIPIENT_NOT_AT_LOCATION` at the door alone, because it asserts presence at the authorised location. All eight are active, consume no delivery
  * attempt (the field is inert here: a contact failure is no physical attempt), escalate nothing by being selected (only Ops judging the avenues
  * exhausted escalates), and ask for no photo, contact attempt or approval; the table's "Routes to" cell gives the two requirements they carry, a note
  * and an Ops review. The label of `CONTACT_NOT_POSSIBLE_MELARC` is the Product Owner's ("Melarc could not make the call", 6 December 2026; the code is unchanged): the
  * officer chooses `NO_ANSWER` when the phone rang and nobody answered, and this reason when a problem on Melarc's side prevented the call (it goes to rider support and has no
- * customer consequence); the other four labels are the code's own words in sentence case. Whether the Vendor is told is not a column of the reason: the operation that records an
- * attempt records whether that attempt requires a vendor notice and what became of it (a notice that fails to send never hides the attempt), and it is built with that operation. A new
- * database gets them from the seed and one seeded earlier from migration 0171, and `seed-data.test.ts` holds this list to the document.
+ * customer consequence); the three of 7 December 2026 carry his words too, and the other four labels are the code's own words in sentence case, which he kept that day. Whether the
+ * Vendor is told is not a column of the reason: the operation that records an attempt records whether that attempt requires a vendor notice and what became of it (a notice that fails
+ * to send never hides the attempt), and it is built with that operation. A new database gets them from the seed and one seeded earlier from migrations 0171 and 0176, and
+ * `seed-data.test.ts` holds this list to the document.
  *
  * **The label.** The document gives each code, the next action it routes to, its attribution and whether a note is required, and no
  * label. The label is the code's own words in sentence case and nothing added; the Product Owner may replace the copy (a finding of
@@ -167,7 +169,7 @@ const overCount = (code: string, label: string, requiresNote: boolean): Workflow
 /**
  * A recipient-contact reason (`MSC-DEC-409`): the checkpoints the table offers it at and its attribution, with the one or two requirements the table's "Routes to" cell
  * names (a note, an Ops review). Escalation is never one of them: only Ops judging the avenues exhausted escalates, never the selection of a reason. The label is the code's
- * own words in sentence case unless the Product Owner has worded it (`CONTACT_NOT_POSSIBLE_MELARC`, 6 December 2026).
+ * own words in sentence case unless the Product Owner has worded it (`CONTACT_NOT_POSSIBLE_MELARC`, 6 December 2026; the three of 7 December 2026).
  */
 const recipientContact = (
   code: string,
@@ -250,6 +252,10 @@ export const WORKFLOW_REASONS: readonly WorkflowReasonSeed[] = [
     { note: true },
     'Melarc could not make the call',
   ),
+  // The Product Owner's decisions of 7 December 2026: what the call gave when it did not get through, each held at the hub until Ops resolves it, the Vendor told.
+  recipientContact('PHONE_SWITCHED_OFF', EVERY_CHECKPOINT, 'CUSTOMER', {}, 'Phone switched off'),
+  recipientContact('NOT_REACHABLE', EVERY_CHECKPOINT, 'CUSTOMER', {}, 'Not reachable'),
+  recipientContact('WENT_TO_VOICEMAIL', EVERY_CHECKPOINT, 'CUSTOMER', {}, 'Went to voicemail'),
 ];
 
 /** A workflow reason as the reference seed's database function takes it: the columns of `reason_code` by name. */
