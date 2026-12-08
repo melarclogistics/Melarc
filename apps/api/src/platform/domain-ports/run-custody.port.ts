@@ -23,7 +23,21 @@ export interface RunCustody {
    * no such run: no rider holds it. Read through the caller's own row-level security, after the run's lock is held (the acts that move custody take it first).
    */
   holderOf(handle: TransactionHandle, runId: string): Promise<string | null>;
+
+  /**
+   * Who holds the parcels of each run named (D-CL4, contract 5.146.0), for the read of a run by staff: the rider who holds them (the receiver of the latest completed handover,
+   * or the assigned rider where none was completed), or the hub (the latest completed handover was to the hub). Read through the caller's own row-level security on the
+   * handle it is given; a run the caller's context shows no holder of is left out of the answer. The read names runs in progress only.
+   */
+  holdingsOf(
+    handle: TransactionHandle,
+    runIds: readonly string[],
+  ): Promise<ReadonlyMap<string, RunCustodyHolding>>;
 }
+
+/** Who holds the parcels of a run in progress: a rider, by its identifier, or the hub (D-CL4). */
+export type RunCustodyHolding =
+  { readonly held_by: 'RIDER'; readonly rider_id: string } | { readonly held_by: 'HUB' };
 
 /** The injection token of the port; bound once, by the composition root. */
 export const RUN_CUSTODY = Symbol('RUN_CUSTODY');

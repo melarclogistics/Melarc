@@ -12,6 +12,7 @@ import { OPERATION_RUNNER } from '../platform/authorization/authorization-provid
 import type { OperationRunner } from '../platform/authorization/operation-runner.js';
 import type { AppConfig } from '../platform/config/load-config.js';
 import { RUN_ACCESS, type RunAccess } from '../platform/domain-ports/run-access.port.js';
+import { RUN_CUSTODY, type RunCustody } from '../platform/domain-ports/run-custody.port.js';
 import { OutboxWriter } from '../platform/notifications/outbox-writer.js';
 import { APP_CONFIG } from '../platform/platform.tokens.js';
 import { ReasonValidator } from '../platform/settings/reason-validator.js';
@@ -260,10 +261,11 @@ export const pickupManifestsProviders: readonly FactoryProvider[] = [
     useFactory: (
       runner: OperationRunner | undefined,
       audit: AuditWriter | undefined,
+      custody: RunCustody | undefined,
     ): PickupManifestsService | undefined =>
-      runner === undefined || audit === undefined
+      runner === undefined || audit === undefined || custody === undefined
         ? undefined
-        : new PickupManifestsService({ runner, audit }),
-    inject: [optional(OPERATION_RUNNER), optional(AUDIT_WRITER)],
+        : new PickupManifestsService({ runner, audit, custody }),
+    inject: [optional(OPERATION_RUNNER), optional(AUDIT_WRITER), optional(RUN_CUSTODY)],
   },
 ];

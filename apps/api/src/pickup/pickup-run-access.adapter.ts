@@ -103,10 +103,15 @@ export class PickupRunAccess implements RunAccess {
     return { stopsToWork, collected };
   }
 
-  async completeByHandover(handle: TransactionHandle, runId: string): Promise<Date> {
-    // The lock is held by the caller, so the instant is stamped no earlier than anything that committed to the run while it waited.
+  async completeByHandover(
+    handle: TransactionHandle,
+    runId: string,
+    holderId: string,
+  ): Promise<Date> {
+    // The lock is held by the caller, so the instant is stamped no earlier than anything that committed to the run while it waited. The run is closed by its custody holder (D-CL4).
     const done = await transactionOf(handle).execute(sql`
-      update pickup_manifest set state = 'COMPLETED', completed_at = clock_timestamp()
+      update pickup_manifest
+         set state = 'COMPLETED', completed_at = clock_timestamp(), closed_by_type = 'RIDER', closed_by_rider_id = ${holderId}::uuid
        where id = ${runId}::uuid and state = 'IN_PROGRESS'
       returning completed_at`);
     const row = done.rows[0] as unknown as { completed_at: string | Date } | undefined;

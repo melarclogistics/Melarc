@@ -2,7 +2,7 @@ import { sql } from 'drizzle-orm';
 
 import type { TransactionHandle } from '../platform/auth/ports/unit-of-work.port.js';
 import { transactionOf } from '../platform/database/transaction-handle.js';
-import type { RunCustody } from '../platform/domain-ports/run-custody.port.js';
+import type { RunCustody, RunCustodyHolding } from '../platform/domain-ports/run-custody.port.js';
 
 /**
  * The `fleet` domain's side of the custody port (`platform/domain-ports/run-custody.port.ts`, S1.24): what the run may know of its parcels' custody.
@@ -25,5 +25,26 @@ export class FleetRunCustody implements RunCustody {
     );
     const holder = (found.rows[0] as { holder: string | null } | undefined)?.holder;
     return holder ?? null;
+  }
+
+  async holdingsOf(
+    handle: TransactionHandle,
+    runIds: readonly string[],
+  ): Promise<ReadonlyMap<string, RunCustodyHolding>> {
+    const holdings = new Map<string, RunCustodyHolding>();
+    if (runIds.length === 0) return holdings;
+    // Both functions read the custody table and the run under the caller's own row-level security: staff who read a run under `pickup.read` read the handovers of
+    // its hub (migration 0178). The hub holds the parcels where the latest completed handover was to it, and then no rider does.
+    const found = await transactionOf(handle).execute(sql`
+      select run.id,
+             melarc.run_custody_with_hub(run.id) as with_hub,
+             melarc.run_custody_holder(run.id) as holder
+        from unnest(${`{${runIds.join(',')}}`}::uuid[]) as run(id)`);
+    for (const row of found.rows as { id: string; with_hub: boolean; holder: string | null }[]) {
+      if (row.with_hub) holdings.set(row.id, { held_by: 'HUB' });
+      else if (row.holder !== null)
+        holdings.set(row.id, { held_by: 'RIDER', rider_id: row.holder });
+    }
+    return holdings;
   }
 }

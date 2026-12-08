@@ -95,10 +95,10 @@ export interface RunAccess {
   /**
    * Completes the run **by the hub handover** (S1.31) and answers the moment it was completed (the database's own, which is the receipt of the handover). The run is in progress
    * and held under its lock; the database holds that the writer is the custody holder, that nothing is still to be worked, none is pending and something was collected, and, at the
-   * end of the transaction, that the intakes the handover opens are exactly the run's collected requests. It writes the state and its moment and nothing else, and no event: the
-   * caller writes the handover's own, then `recordHandoverCompletion`.
+   * end of the transaction, that the intakes the handover opens are exactly the run's collected requests. It writes the state, its moment and who closed the run (the custody holder,
+   * `holderId`, whom the database holds to be the rider acting: D-CL4) and nothing else, and no event: the caller writes the handover's own, then `recordHandoverCompletion`.
    */
-  completeByHandover(handle: TransactionHandle, runId: string): Promise<Date>;
+  completeByHandover(handle: TransactionHandle, runId: string, holderId: string): Promise<Date>;
 
   /** Writes the event of the run's completion by the hub handover, in the name of the custody holder who handed over (`pickup.manifest.completed`), after the act's own events. */
   recordHandoverCompletion(

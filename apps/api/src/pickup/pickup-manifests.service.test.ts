@@ -11,7 +11,9 @@ import { registerTransactionFacts } from '../platform/database/transaction-facts
 import { bindTransactionHandle } from '../platform/database/transaction-handle.js';
 import { ApiException } from '../platform/http/api-exception.js';
 import { encodePageToken } from '../platform/http/page-token.js';
+import type { RunCustodyHolding } from '../platform/domain-ports/run-custody.port.js';
 import { PICKUP_MANIFEST_STATES } from './pickup-manifest.schema.js';
+import type { PickupManifestRow } from './pickup-manifest-view.js';
 import {
   PickupManifestsService,
   type PickupManifestListFilter,
@@ -24,6 +26,11 @@ import {
  * This proves the refusal, with no statement attempted.
  */
 const AUDIT = {} as AuditWriter;
+
+/** A custody port that knows no holder: the reads below that are not about custody need one, and none of them names a run in progress. */
+const NO_CUSTODY = {
+  holdingsOf: () => Promise.resolve(new Map<string, RunCustodyHolding>()),
+};
 
 /** A hub as the contract writes one (task C3: `hub_id`, a filter beside `state` and `service_date`), with letters in it so that its capitals are another text. */
 const HUB = '0191a4f8-6c2e-7a3e-8f10-5d6c7b8a9e01';
@@ -57,7 +64,7 @@ function service(): { readonly manifests: PickupManifestsService; readonly reads
     },
   } as unknown as Pick<OperationRunner, 'read'>;
   return {
-    manifests: new PickupManifestsService({ runner, audit: AUDIT }),
+    manifests: new PickupManifestsService({ runner, audit: AUDIT, custody: NO_CUSTODY }),
     reads: () => reads,
   };
 }
@@ -244,7 +251,7 @@ async function attempt(
       return work(handle, decision);
     },
   } as unknown as Pick<OperationRunner, 'read'>;
-  const manifests = new PickupManifestsService({ runner, audit: AUDIT });
+  const manifests = new PickupManifestsService({ runner, audit: AUDIT, custody: NO_CUSTODY });
 
   const answer = await manifests.list(authorized, 'correlation', filter);
   return {
@@ -471,5 +478,108 @@ describe('the statement of the manifest list, with a hub (task C3)', () => {
     expect(query.sql).toMatch(/\(created_at, id\) > \(\$\d+::timestamptz, \$\d+::uuid\)/);
     expect(query.params).toContain(createdAt);
     expect(query.params).toContain(after);
+  });
+});
+
+/**
+ * Who holds the parcels of a run in progress (D-CL4, contract 5.146.0): the custody's to say, so the reads ask its port (`RunCustody.holdingsOf`), on their own
+ * transaction, and tell staff alone. Two runs in progress and one dispatched, of the reader's own hub; the port knows a rider for the first and the hub for the last.
+ */
+describe('who holds the parcels, told to staff alone through the custody port (D-CL4)', () => {
+  const FIRST = '5eed0700-0000-4000-8000-0000000000a1';
+  const SECOND = '5eed0700-0000-4000-8000-0000000000a2';
+  const THIRD = '5eed0700-0000-4000-8000-0000000000a3';
+  const HOLDER = '5eed0900-0000-4000-8000-0000000000a1';
+  const row = (id: string, state: PickupManifestRow['state']): PickupManifestRow => ({
+    id,
+    code: 'ACC-MF-7K3M9Q',
+    state,
+    service_date: '2031-06-02',
+    responsible_hub_id: HUB,
+    assigned_rider_id: HOLDER,
+    assigned_at: '2031-06-01 09:00:00+00',
+    dispatched_at: '2031-06-01 10:00:00+00',
+    started_at: state === 'IN_PROGRESS' ? '2031-06-02 08:00:00+00' : null,
+    completed_at: null,
+    version: 3,
+    created_at: '2031-06-01 08:00:00+00',
+    created_at_text: '2031-06-01 08:00:00+00',
+    cancelled_at: null,
+    closed_by_type: null,
+    closed_by_rider_id: null,
+  });
+  const ROWS = [row(FIRST, 'IN_PROGRESS'), row(SECOND, 'DISPATCHED'), row(THIRD, 'IN_PROGRESS')];
+
+  /** The service on fakes: the runs above for a statement of the runs, none for one of the stops, the reader's own hub for its identity; and what the port was asked. */
+  function reads(): { readonly manifests: PickupManifestsService; readonly questions: string[][] } {
+    const questions: string[][] = [];
+    const transaction = {
+      execute: (statement: SQL) => {
+        const text = dialect.sqlToQuery(statement).sql;
+        if (/\bfrom\s+staff_identity\b/.test(text)) {
+          return Promise.resolve({ rows: [{ primary_hub_id: HUB }] });
+        }
+        if (/\bfrom\s+pickup_manifest\s+where\s+id\b/.test(text)) {
+          return Promise.resolve({ rows: ROWS.slice(0, 1) });
+        }
+        return Promise.resolve({ rows: /\bfrom\s+pickup_manifest\b/.test(text) ? ROWS : [] });
+      },
+    } as unknown as DatabaseTransaction;
+    registerTransactionFacts(transaction, {
+      statementsSinceContext: () => 1,
+      markContextApplied: () => undefined,
+      appliedContext: () => CONTEXT,
+    });
+    const handle = bindTransactionHandle(transaction);
+    const runner = {
+      read: (
+        decision: AuthorizedRequest,
+        _correlationId: string,
+        work: (handle: unknown, authorized: AuthorizedRequest) => Promise<unknown>,
+      ) => work(handle, decision),
+    } as unknown as Pick<OperationRunner, 'read'>;
+    const custody = {
+      holdingsOf: (given: unknown, runIds: readonly string[]) => {
+        expect(given, 'the read’s own transaction').toBe(handle);
+        questions.push([...runIds]);
+        return Promise.resolve(
+          new Map<string, RunCustodyHolding>([
+            [FIRST, { held_by: 'RIDER', rider_id: HOLDER }],
+            [THIRD, { held_by: 'HUB' }],
+          ]),
+        );
+      },
+    };
+    return { manifests: new PickupManifestsService({ runner, audit: AUDIT, custody }), questions };
+  }
+
+  // Break caught: custody read for a run that is not in progress, or not asked of the port at all (the run's own statement naming the custody's functions instead,
+  // which `architecture.test.ts` refuses), or a holder the port answered left off the run it belongs to.
+  it('asks the port for the runs in progress of a staff read, and states on each what it answers', async () => {
+    const { manifests, questions } = reads();
+
+    const list = await manifests.list(asked('STAFF'), 'correlation', {});
+    expect(questions).toEqual([[FIRST, THIRD]]);
+    expect(list.items.map((item) => item.custody)).toEqual([
+      { held_by: 'RIDER', rider_id: HOLDER },
+      undefined,
+      { held_by: 'HUB' },
+    ]);
+
+    const one = await manifests.get(asked('STAFF'), 'correlation', FIRST);
+    expect(questions).toEqual([[FIRST, THIRD], [FIRST]]);
+    expect(one.manifest.custody).toEqual({ held_by: 'RIDER', rider_id: HOLDER });
+  });
+
+  // Break caught (`AC-SLICE-001-80`): who holds a run's parcels told to a rider, which would tell it of a colleague; or the port asked on a rider's read at all.
+  it('never asks the port on a rider’s read, and tells a rider no holder', async () => {
+    const { manifests, questions } = reads();
+
+    const list = await manifests.list(asked('RIDER'), 'correlation', {});
+    const one = await manifests.get(asked('RIDER'), 'correlation', FIRST);
+
+    expect(questions).toEqual([]);
+    expect(list.items.some((item) => 'custody' in item)).toBe(false);
+    expect('custody' in one.manifest).toBe(false);
   });
 });

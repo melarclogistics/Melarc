@@ -100,6 +100,63 @@ const sent = (route: string) =>
 const bodyOf = async (route: string): Promise<unknown> => sent(route).at(-1)?.clone().json();
 const section = () => screen.findByRole('region', { name: 'Custody of the parcels' });
 
+describe('custody: who holds the parcels, who closed the run and when it was cancelled (D-CL4, D-CL13)', () => {
+  // Break caught: a run the hub holds offered a custody handover, which can only start from a rider who holds the parcels, or the hub's custody not told.
+  it('says that the hub holds the parcels and offers no handover, for a run the hub holds', async () => {
+    open({ [LIST]: none }, KEYS, running({ custody: { held_by: 'HUB' } }));
+
+    const region = await section();
+    expect(await within(region).findByText(/The hub holds the parcels of this run/)).toBeVisible();
+    expect(within(region).queryByRole('button', { name: 'Open a custody handover' })).toBeNull();
+    expect(screen.getByText('Parcels held by')).toBeVisible();
+    expect(screen.getByText('The hub', { exact: true })).toBeVisible();
+  });
+
+  // Break caught: the rider who holds the parcels not named (a custody handover accepted by another rider), or the handover not offered where a rider holds them.
+  it('names the rider who holds the parcels and offers the handover, for a run a rider holds', async () => {
+    open(
+      { [LIST]: none },
+      KEYS,
+      running({ custody: { held_by: 'RIDER', rider_id: OTHER_RIDER_ID } }),
+    );
+
+    const region = await section();
+    expect(
+      await within(region).findByRole('button', { name: 'Open a custody handover' }),
+    ).toBeVisible();
+    expect(await screen.findByText('Esi Owusu')).toBeVisible();
+  });
+
+  // Break caught: who closed a completed run not told.
+  it('says who closed a completed run', async () => {
+    open(
+      {},
+      KEYS,
+      running({
+        state: 'COMPLETED',
+        completed_at: '2026-11-04T16:00:00Z',
+        closed_by: { kind: 'SYSTEM' },
+      }),
+    );
+    expect(await screen.findByText('The system, because nothing was collected')).toBeVisible();
+  });
+
+  // Break caught: a cancellation's moment left out of the run's history.
+  it('puts the moment of a cancellation in the run’s history', async () => {
+    open(
+      {},
+      KEYS,
+      manifestFixture({
+        state: 'CANCELLED',
+        cancelled_at: '2026-11-03T10:15:00Z',
+        stops: [stopFixture({ pickup_summary: summaryFixture('ACC-PR-7KQ2MZ') })],
+      }),
+    );
+    const history = await screen.findByRole('list', { name: /History/ });
+    expect(within(history).getByText('Cancelled')).toBeVisible();
+  });
+});
+
 describe('custody: when the section is there', () => {
   // Break caught: the custody read made for a run that is not in progress, or the section drawn for it.
   it.each(['DRAFT', 'DISPATCHED', 'COMPLETED', 'CANCELLED'] as const)(

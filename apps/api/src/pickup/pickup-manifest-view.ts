@@ -1,5 +1,6 @@
 import { sql, type SQL } from 'drizzle-orm';
 
+import type { RunCustodyHolding } from '../platform/domain-ports/run-custody.port.js';
 import type { PickupFailureCategory } from './pickup-vocabulary.js';
 
 /**
@@ -118,9 +119,25 @@ export interface PickupManifestView {
   readonly completed_at: string | null;
   /** The moment the run was made (contract 5.100.0, run 5 Stage 1.7): the table's own column, never null, on a read, a list item and every answer that carries the run. */
   readonly created_at: string;
+  /** The moment the run was cancelled (D-CL13, contract 5.146.0): set on a cancelled run, null otherwise, and null on a run cancelled before it was stored with no event to read it from. */
+  readonly cancelled_at: string | null;
+  /** Who closed a completed run (D-CL4, contract 5.146.0), **for staff only**: its custody holder by the hub handover, or the system because nothing was collected. */
+  readonly closed_by?: RunClosedBy;
+  /** Who holds a run in progress's parcels (D-CL4, contract 5.146.0), **for staff only**: a rider (the assigned one, or whoever accepted a custody handover), or the hub. */
+  readonly custody?: RunCustodyView;
   /** The stops in their order, present on a read of one manifest and on its creation; a list of manifests carries none. */
   readonly stops?: readonly PickupStopView[];
 }
+
+/** Who closed a completed run: the custody holder, a rider, by the hub handover; or the system, because nothing was collected. */
+export type RunClosedBy =
+  { readonly kind: 'RIDER'; readonly rider_id: string } | { readonly kind: 'SYSTEM' };
+
+/**
+ * Who holds a run in progress's parcels: a rider, or the hub (whoever accepted the run's latest completed custody handover). It is the `fleet` domain's to say, so it is not a
+ * column of the run: the reads ask the custody port for it (`RunCustody.holdingsOf`; the run and its custody meet only through ports).
+ */
+export type RunCustodyView = RunCustodyHolding;
 
 /** A `pickup_manifest` row as the columns below return it. A date is text and a moment a date; `created_at_text` is the page position. */
 export interface PickupManifestRow {
@@ -137,6 +154,10 @@ export interface PickupManifestRow {
   readonly version: number;
   readonly created_at: string | Date;
   readonly created_at_text: string;
+  readonly cancelled_at: string | Date | null;
+  /** Staff only (the columns below return null to any other principal): who closed a completed run. */
+  readonly closed_by_type: 'RIDER' | 'SYSTEM' | null;
+  readonly closed_by_rider_id: string | null;
 }
 
 export interface PickupStopRow {
@@ -155,10 +176,15 @@ export interface PickupStopRow {
 /**
  * The columns of a manifest read. The date is text, so that no time zone touches a calendar day, and the creation moment is also read as
  * text because it is the position of a page: the database prints it with its microseconds, which a JavaScript date cannot hold.
+ * **Who closed a run is staff's alone** (D-CL4; a rider is never told a colleague exists, `AC-SLICE-001-80`): for any other principal those columns
+ * come back null, as the note of a skip does, so no representation made from one carries it to a rider. Who holds a run's parcels is not read here: it is
+ * the custody's, and the reads ask the custody port for it, for staff only (`RunCustodyView`).
  */
 export const MANIFEST_COLUMNS: SQL = sql.raw(`
   id, code, state, service_date::text as service_date, responsible_hub_id, assigned_rider_id, assigned_at, dispatched_at, started_at,
-  completed_at, version, created_at, created_at::text as created_at_text`);
+  completed_at, version, created_at, created_at::text as created_at_text, cancelled_at,
+  CASE WHEN melarc.principal_type() = 'STAFF' THEN closed_by_type END AS closed_by_type,
+  CASE WHEN melarc.principal_type() = 'STAFF' THEN closed_by_rider_id END AS closed_by_rider_id`);
 
 /**
  * The columns of a stop read. **The note of a skip is Ops's own text and only staff read it** (S1.23; the contract's `skipped.note`): for any
@@ -236,6 +262,15 @@ export function stopViewOf(row: PickupStopRow): PickupStopView {
   };
 }
 
+/** Who closed the run, where the row says it (a completed run, read by staff); nothing otherwise. */
+function closedByOf(row: PickupManifestRow): { readonly closed_by?: RunClosedBy } {
+  if (row.closed_by_type === 'SYSTEM') return { closed_by: { kind: 'SYSTEM' } };
+  if (row.closed_by_type === 'RIDER' && row.closed_by_rider_id !== null) {
+    return { closed_by: { kind: 'RIDER', rider_id: row.closed_by_rider_id } };
+  }
+  return {};
+}
+
 /** A manifest as the contract states it, with its stops where they are given (always in the order of their sequence). */
 export function manifestViewOf(
   row: PickupManifestRow,
@@ -253,6 +288,8 @@ export function manifestViewOf(
     started_at: iso(row.started_at),
     completed_at: iso(row.completed_at),
     created_at: instant(row.created_at),
+    cancelled_at: iso(row.cancelled_at),
+    ...closedByOf(row),
   };
   return stops === undefined
     ? base

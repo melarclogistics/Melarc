@@ -1537,7 +1537,7 @@ describe('pickup and fleet meet only through ports', () => {
   const FLEET_NAMES_A_PICKUP_TABLE =
     /\b(?:from|join|update|into)\s+(?:public\.)?pickup_(?:manifest|stop|request)\b/i;
   const PICKUP_NAMES_A_CUSTODY_TABLE =
-    /\b(?:from|join|update|into)\s+(?:public\.)?run_custody_handover\b|\bmelarc\.run_custody_holder\b/i;
+    /\b(?:from|join|update|into)\s+(?:public\.)?run_custody_handover\b|\bmelarc\.run_custody_(?:holder|with_hub)\b/i;
   const COMPOSITION_ROOT = ['app.module.ts', 'domain-ports.module.ts'];
 
   const importsOf = (text: string): string[] =>
@@ -1695,6 +1695,7 @@ describe('pickup and fleet meet only through ports', () => {
       'select 1 from run_custody_handover h where true',
       'join public.run_custody_handover on true',
       'select melarc.run_custody_holder($1)',
+      'select melarc.run_custody_with_hub($1)',
     ]) {
       expect(PICKUP_NAMES_A_CUSTODY_TABLE.test(text), text).toBe(true);
     }

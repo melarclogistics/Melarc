@@ -38,6 +38,8 @@ export interface ManifestRow {
   readonly createdBy: string;
   /** The moment a run in progress (or completed) was started (a fixed one when left out), for a test of which run has been out the longest. */
   readonly startedAt?: Date;
+  /** Who closed a `COMPLETED` run (D-CL4, migration `0178`): the rider named here, by the hub handover, or the system when left out. */
+  readonly closedByRiderId?: string;
 }
 
 /** A `DRAFT` manifest of the hub for a day, assigned to nobody. */
@@ -59,10 +61,15 @@ export async function insertManifest(client: Query, row: ManifestRow): Promise<M
     ['DISPATCHED', 'IN_PROGRESS', 'COMPLETED'].includes(row.state) ||
     (row.state === 'CANCELLED' && row.dispatchedBeforeCancel === true);
   const started = row.state === 'IN_PROGRESS' || row.state === 'COMPLETED';
+  // Who closed a completed run is required since migration 0178 and named only for one, so that the upgrade tests, whose databases stop before it, insert their runs as they did.
+  const closedBy =
+    row.state === 'COMPLETED'
+      ? [row.closedByRiderId === undefined ? 'SYSTEM' : 'RIDER', row.closedByRiderId ?? null]
+      : [];
   await client.query(
     `insert into pickup_manifest (id, code, responsible_hub_id, service_date, state, assigned_rider_id, assigned_at, dispatched_at,
-                                  started_at, completed_at, created_by)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+                                  started_at, completed_at, created_by${closedBy.length === 0 ? '' : ', closed_by_type, closed_by_rider_id'})
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11${closedBy.length === 0 ? '' : ', $12, $13'})`,
     [
       row.id,
       row.code,
@@ -75,6 +82,7 @@ export async function insertManifest(client: Query, row: ManifestRow): Promise<M
       started ? (row.startedAt ?? new Date('2026-11-03T08:00:00Z')) : null,
       row.state === 'COMPLETED' ? new Date('2026-11-03T17:00:00Z') : null,
       row.createdBy,
+      ...closedBy,
     ],
   );
   return row;

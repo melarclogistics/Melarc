@@ -154,6 +154,40 @@ describe('a manifest', () => {
     });
   });
 
+  // Break caught (contract 5.146.0; D-CL4, D-CL13): who holds the parcels, who closed the run or when it was cancelled dropped by the guard, or an answer that states one of them in a
+  // shape the contract does not have (a rider's custody with no rider, the hub's with one, a kind it does not name) taken for a run.
+  it('reads who holds the parcels, who closed the run and when it was cancelled, and refuses them in a shape the contract does not have', () => {
+    const rider = '4d5e6f7a-8b9c-4d0e-8f1a-2b3c4d5e6f7a';
+    expect(
+      parseManifest(manifestFixture({ custody: { held_by: 'RIDER', rider_id: rider } }), 'required')
+        ?.custody,
+    ).toEqual({ held_by: 'RIDER', rider_id: rider });
+    expect(
+      parseManifest(manifestFixture({ custody: { held_by: 'HUB' } }), 'required')?.custody,
+    ).toEqual({
+      held_by: 'HUB',
+    });
+    expect(
+      parseManifest(manifestFixture({ closed_by: { kind: 'SYSTEM' } }), 'required')?.closed_by,
+    ).toEqual({ kind: 'SYSTEM' });
+    expect(
+      parseManifest(manifestFixture({ cancelled_at: '2026-11-03T10:15:00Z' }), 'required')
+        ?.cancelled_at,
+    ).toBe('2026-11-03T10:15:00Z');
+    for (const wrong of [
+      { custody: { held_by: 'RIDER' } },
+      { custody: { held_by: 'HUB', rider_id: rider } },
+      { closed_by: { kind: 'OFFICER', rider_id: rider } },
+      { closed_by: { kind: 'RIDER' } },
+      { cancelled_at: 'yesterday' },
+    ]) {
+      expect(
+        parseManifest({ ...manifestFixture(), ...wrong }, 'required'),
+        JSON.stringify(wrong),
+      ).toBe(undefined);
+    }
+  });
+
   it('is a list entry with no stops, and a record only with them', () => {
     expect(parseManifest(listedManifestFixture(), 'optional')).not.toHaveProperty('stops');
     expect(parseManifest(listedManifestFixture(), 'required')).toBeUndefined();

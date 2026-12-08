@@ -344,8 +344,9 @@ export class PickupManifestPlanning {
                        where pickup_manifest_id = ${loaded.row.id}::uuid and released_at = ${instant}::timestamptz)
         returning id`);
 
+      // The moment of the cancellation is the one its stops were released at, in this transaction (D-CL13).
       const cancelled = await tx.execute(sql`
-        update pickup_manifest set state = 'CANCELLED'
+        update pickup_manifest set state = 'CANCELLED', cancelled_at = ${instant}::timestamptz
          where id = ${loaded.row.id}::uuid and state = ${loaded.row.state}
         returning ${MANIFEST_COLUMNS}`);
       const manifest = cancelled.rows[0] as unknown as PickupManifestRow | undefined;

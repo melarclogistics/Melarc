@@ -715,6 +715,44 @@ describe('acceptRunCustodyHandover: custody changes hands only here', () => {
   });
 });
 
+describe('who holds the parcels, told to staff on the read of a run (D-CL4)', () => {
+  // Break caught: the holder not told to staff, told wrongly once custody moves (the assigned rider kept after a transfer, or the hub not said), moved by a handover that
+  // is only opened, or told to a rider, which would tell it of a colleague (`AC-SLICE-001-80`). The read asks the custody port under `pickup.read` (migration 0178).
+  it('tells staff the assigned rider, then the receiving rider, then the hub, and tells the rider no holder', async () => {
+    const arranged = await run({ stops: 3, stopStates: ['COLLECTED', 'PENDING', 'PENDING'] });
+    const second = await arrangedRider(routes.kit, routes.admin);
+    const custodyRead = async (client: TestClient): Promise<unknown> =>
+      ((await client.get(MANIFEST(arranged.manifest.id))).json() as { custody?: unknown }).custody;
+
+    expect(await custodyRead(ops.client)).toEqual({
+      held_by: 'RIDER',
+      rider_id: arranged.rider.id,
+    });
+    const toSecond = await open(ops, arranged.manifest.id, toRider(second));
+    expect(await custodyRead(ops.client)).toEqual({
+      held_by: 'RIDER',
+      rider_id: arranged.rider.id,
+    });
+    expect(
+      (await acceptAsRider(second, arranged.manifest.id, toSecond.header('etag') ?? '')).status,
+    ).toBe(200);
+    expect(await custodyRead(ops.client)).toEqual({ held_by: 'RIDER', rider_id: second.id });
+
+    const toHub = await open(ops, arranged.manifest.id, {
+      to_hub_id: HUB_A,
+      note: 'The parcels are brought to the hub',
+    });
+    expect(
+      (await acceptAsOps(ops, arranged.manifest.id, toHub.header('etag') ?? '', 1)).status,
+    ).toBe(200);
+    expect(await custodyRead(ops.client)).toEqual({ held_by: 'HUB' });
+
+    const ridersRead = await arranged.rider.client.get(MANIFEST(arranged.manifest.id));
+    expect(ridersRead.status).toBe(200);
+    expect('custody' in (ridersRead.json() as Record<string, unknown>)).toBe(false);
+  });
+});
+
 describe('failRunCustodyHandover: custody stays where it was', () => {
   // Break caught: a failure that moves custody, stops the run, or cannot be followed by another handover; one with no note; one that Ops did not
   // make; a failure of a handover that is not pending.
