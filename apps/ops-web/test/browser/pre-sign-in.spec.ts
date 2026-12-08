@@ -719,8 +719,12 @@ test.describe('the form measure', () => {
         await stubPreSignInApi(page, {});
         await page.goto(address);
         await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
+        // And the column measured is the one that holds the form: the measure is about the form, and a column found before it (the link check's,
+        // which the credential page draws in the same place first) is gone by the time it is measured (null, read as 0: CI run #351 of 7 December 2026).
+        const form = page.locator('.ui-form-page').filter({ has: page.locator('form') });
+        await expect(form).toBeVisible();
 
-        const box = await page.locator('.ui-form-page').boundingBox();
+        const box = await form.boundingBox();
 
         expect(box?.width ?? 0).toBeGreaterThanOrEqual(400);
         expect(box?.width ?? 0).toBeLessThanOrEqual(480);
