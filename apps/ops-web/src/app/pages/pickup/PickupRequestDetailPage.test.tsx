@@ -714,6 +714,40 @@ describe('the late booking', () => {
       note: 'Vendor called before ten',
     });
   });
+
+  // Break caught: an open late booking told as anything but waiting for the decision Ops still has to make.
+  it('tells an open late booking as waiting for an Ops decision', async () => {
+    open(() =>
+      answer(
+        pickupRequestFixture({ state: 'CONFIRMED', cutoff_exception_state: 'PENDING_OPS_REVIEW' }),
+      ),
+    );
+
+    expect(
+      await screen.findByText('Booked after the hub’s cut-off: waiting for an Ops decision'),
+    ).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Decide the late booking' })).toBeVisible();
+  });
+
+  // Break caught (OB-S1-78): a late booking cancelled before Ops decided it, told as if a decision were still coming, though none can be made on it any more (D-CL12).
+  it('tells a late booking cancelled before an Ops decision as history, and offers no decision', async () => {
+    open(() =>
+      answer(
+        pickupRequestFixture({
+          state: 'CANCELLED',
+          cancelled_by_actor_type: 'OPS',
+          cancelled_at: '2026-12-07T09:00:00Z',
+          cutoff_exception_state: 'PENDING_OPS_REVIEW',
+        }),
+      ),
+    );
+
+    expect(
+      await screen.findByText('Booked after the hub’s cut-off: cancelled before an Ops decision'),
+    ).toBeVisible();
+    expect(screen.queryByText(/waiting for an Ops decision/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Decide the late booking' })).toBeNull();
+  });
 });
 
 describe('cancelling', () => {

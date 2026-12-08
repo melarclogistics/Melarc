@@ -57,6 +57,24 @@ export const CUTOFF_LABELS: Readonly<Record<CutoffExceptionState, string>> = {
   RESCHEDULED: 'Booked after the hub’s cut-off: moved to the next operating day',
 };
 
+/**
+ * A late booking cancelled while it waited for the decision keeps the decision it waited for (a cancelled request is frozen with its decisions), and none can be made on it
+ * any more, so its page tells the wait as history (D-CL12, OB-S1-78; these words approved by the Product Owner on 7 December 2026). An open late booking still waits.
+ */
+export const CUTOFF_CANCELLED_BEFORE_DECISION =
+  'Booked after the hub’s cut-off: cancelled before an Ops decision';
+
+/** The late booking of a request as its page tells it, or nothing where the request was not booked late. */
+export function cutoffLabelOf(
+  request: Pick<PickupRequestView, 'state' | 'cutoff_exception_state'>,
+): string | undefined {
+  const decision = request.cutoff_exception_state;
+  if (decision === undefined) return undefined;
+  return request.state === 'CANCELLED' && decision === 'PENDING_OPS_REVIEW'
+    ? CUTOFF_CANCELLED_BEFORE_DECISION
+    : CUTOFF_LABELS[decision];
+}
+
 /** The five outcomes are five different facts (domain-model.md section 6.2), and each is told as itself. */
 export const CHARGE_OUTCOME_LABELS: Readonly<Record<CancellationChargeOutcome, string>> = {
   APPLIED: 'The cancellation charge was applied.',

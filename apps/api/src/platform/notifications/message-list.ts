@@ -420,13 +420,13 @@ export const MESSAGES: readonly MessageDefinition[] = [
     source: `${SPEC_31_2}: "Payer correction" (the sender's portion changed); the Product Owner's approval of 28 November 2026 of the review of 27 November 2026 (OB-S1-172)`,
   },
   {
-    // The registered vendor's entry in the app for the same fact, in the approved words: an entry holds no amount, the vendor opens the order.
+    // The registered vendor's entry in the app for the same fact, in the approved words: an entry holds no amount, and names the pickup to open (version 2, D-CL10).
     kind: 'ORDER_PAYER_CHANGED_VENDOR_FEED',
     event: 'order.payer.sender_changed',
     aggregateType: 'PICKUP_REQUEST',
     audience: 'VENDOR_FEED',
     channel: 'FEED',
-    templateVersion: 1,
+    templateVersion: 2,
     timeToLiveMs: 90 * DAY_MS,
     appliesTo: (facts) => facts.vendorOrganizationId !== null,
     stillTrue: () => true,
@@ -529,14 +529,6 @@ export const PLANNED_MESSAGES: readonly PlannedMessage[] = [
     channel: 'FEED',
     raisedBy: 'the failure escalation (Stage 4): the Senior Ops internal queue',
     source: `${SPEC_31_2}: "Failure escalation" (Senior Ops internal queue/notification)`,
-  },
-  {
-    kind: 'HUB_HANDOVER_SUBMITTED_OPS_FEED',
-    event: 'handover.submitted',
-    audience: 'OPS_FEED',
-    channel: 'FEED',
-    raisedBy: 'the hub handover (Stage 5): the Ops receive queue',
-    source: `${SPEC_31_2}: "Hub handover submitted" (Ops receive queue)`,
   },
   {
     kind: 'RECIPIENT_HEADS_UP',

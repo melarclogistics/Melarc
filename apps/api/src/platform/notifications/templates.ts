@@ -154,6 +154,8 @@ export const TEMPLATES: readonly Template[] = [
   },
   {
     // Run K: the registered vendor's entry in the app for the same fact. An entry names no amount: the vendor opens the order.
+    // SUPERSEDED by version 2 (D-CL10, OB-S1-181): the entry's subject is the pickup and it carries no order's reference, so it cannot say which order to open. It stays so that
+    // a notification recorded under version 1 reads back as it was said.
     kind: 'ORDER_PAYER_CHANGED_VENDOR_FEED',
     version: 1,
     title: 'What you pay has changed',
@@ -164,6 +166,19 @@ export const TEMPLATES: readonly Template[] = [
     approvedBy: 'Mathias Elorm, Product Owner',
     approvedOn: '2026-11-28',
     approvedDigest: '4d5ff5cf25f517659dd2cc5e3db409acccd9632c6d9bf4268de4955f637db009',
+  },
+  {
+    // The same entry naming the pickup and not an order (D-CL10, OB-S1-181): the order's reference as a closed parameter comes with the Vendor's screens (SLICE-015), where
+    // the clickable entry belongs. Approved by the Product Owner on 5 December 2026, for exactly these words.
+    kind: 'ORDER_PAYER_CHANGED_VENDOR_FEED',
+    version: 2,
+    title: 'What you pay has changed',
+    wording:
+      'What you pay for a parcel of your pickup {code} has changed. Open the pickup to see the amount.',
+    placeholders: ['code'],
+    approvedBy: 'Mathias Elorm, Product Owner',
+    approvedOn: '2026-12-05',
+    approvedDigest: '008ff1ecf5cbc5efbc8f80bed2b00b3065a7dc711089ed897b3aca8a117ef563',
   },
   {
     // The registered vendor's feed entry for the same fact.

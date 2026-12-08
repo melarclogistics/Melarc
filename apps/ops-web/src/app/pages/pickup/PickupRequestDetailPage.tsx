@@ -44,7 +44,7 @@ import {
   actorText,
   cancelledByText,
   CHARGE_OUTCOME_LABELS,
-  CUTOFF_LABELS,
+  cutoffLabelOf,
   hasApprovedException,
   hasRequestedException,
   INTENT_LABELS,
@@ -271,13 +271,7 @@ function useFactGroups(request: PickupRequestView): FactGroups {
       ),
       request.one_package_exception !== undefined,
     ),
-    ...fact(
-      'Late booking',
-      request.cutoff_exception_state === undefined
-        ? undefined
-        : CUTOFF_LABELS[request.cutoff_exception_state],
-      request.cutoff_exception_state !== undefined,
-    ),
+    ...fact('Late booking', cutoffLabelOf(request), request.cutoff_exception_state !== undefined),
     ...fact(
       'Attempt limit',
       'Extended for this request: one further attempt past the hub’s limit.',

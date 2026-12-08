@@ -705,9 +705,11 @@ test.describe('the form measure', () => {
   // Break caught: a form stretched across the whole half of the split screen, or across the whole window below it, where a line is too long to
   // read and a field too wide to scan; or squeezed to a sliver. The split screen's column is at most 30rem (DESIGN_SYSTEM section 13.1a), which
   // is what section 13.3's measure of 560 to 720 px yields to there, in the Product Owner's decision of 25 October 2026.
-  for (const [name, address] of [
-    ['the sign-in', '/sign-in'],
-    ['the credential form', `/setup/credential#token=${GRANT}`],
+  // Each page is measured once its form is drawn, which its own heading says: the credential page first says that it is checking its link (since
+  // 6 December 2026), and a measure taken as that panel gives way to the form reads nothing (two hosted runs of 7 December 2026).
+  for (const [name, address, heading] of [
+    ['the sign-in', '/sign-in', 'Sign in'],
+    ['the credential form', `/setup/credential#token=${GRANT}`, 'Set your password'],
   ] as const) {
     for (const width of [1280, 800] as const) {
       test(`keeps ${name} in a column of 400 to 480 px on a ${String(width)} px screen`, async ({
@@ -716,7 +718,7 @@ test.describe('the form measure', () => {
         await page.setViewportSize({ width, height: 800 });
         await stubPreSignInApi(page, {});
         await page.goto(address);
-        await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+        await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
 
         const box = await page.locator('.ui-form-page').boundingBox();
 
