@@ -320,8 +320,6 @@ And the second rider attempting any of those acts at the remaining stops is refu
 And the stops worked before the transfer remain attributed to the original rider.
 ```
 
-*The two clauses on the remaining stops (custody only, [D-CL3](../../delivery/planning/SLICE-001-IMPLEMENTATION-PLAN.md#11-decisions-recorded)) were drafted on 8 December 2026 and are shown to the Product Owner; they are not yet approved.*
-
 **Governs:** §36.14, §43.4, `MSC-DEC-246`, `MSC-DEC-412`, D-CL3 · **Surface:** Melarc Ops, Melarc Rider · **Test level:** integration · **Code:** `PERMISSION_DENIED`, `NOT_CUSTODY_HOLDER`, `NOT_ASSIGNED_RIDER`
 
 ### `AC-SLICE-001-68` — A handover creates no custody gap, and no count
