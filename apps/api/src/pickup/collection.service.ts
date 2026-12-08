@@ -10,6 +10,7 @@ import type { OperationRunner } from '../platform/authorization/operation-runner
 import { guardReasonIn, serverErrorIn } from '../platform/database/database-failures.js';
 import { timestampOf } from '../platform/database/timestamps.js';
 import { transactionOf } from '../platform/database/transaction-handle.js';
+import type { RunCustody } from '../platform/domain-ports/run-custody.port.js';
 import { ApiException } from '../platform/http/api-exception.js';
 import { ErrorCode } from '../platform/http/error-codes.js';
 import { isIdempotencyKey } from '../platform/idempotency/idempotency-scope.js';
@@ -31,6 +32,7 @@ import {
   stopIsExcused,
 } from './collection-parcel-photos.js';
 import { momentOf } from '../platform/time/device-moment.js';
+import { requireCustodyHolder } from './custody-only.js';
 import { attachEvidence, requireStoredEvidence } from './pickup-failure-evidence.js';
 import { stopViewOf, STOP_COLUMNS, type PickupStopRow } from './pickup-manifest-view.js';
 import { reasonRefusedByGuard, validatedReason } from './pickup-reason-validation.js';
@@ -50,6 +52,8 @@ export interface CollectionOptions {
   /** The identifiers of the records are time-ordered, from the clock it is given, no more. */
   readonly clock: Pick<Clock, 'now'>;
   readonly reasons: Pick<ReasonValidator, 'validate'>;
+  /** Who holds the run's parcels now: a rider who has handed them away counts at no stop and stages no photo for one (D-CL3, `custody-only.ts`). */
+  readonly custody: Pick<RunCustody, 'holderOf'>;
 }
 
 export interface CollectionBody {
@@ -322,6 +326,8 @@ export class Collections {
           rule: 'run_not_in_progress',
         });
       }
+      // Custody only (D-CL3): a rider who has handed the run's parcels away, or whose run the hub holds, counts at no stop of it.
+      await requireCustodyHolder(this.#options.custody, handle, stop.pickup_manifest_id, riderId);
       if (request.ifMatch !== pickupStopEtagOf(stopViewOf(stop), stop.version)) {
         throw ApiException.of(ErrorCode.StateConflict, 'The stop has changed since it was read');
       }
@@ -606,6 +612,8 @@ export class Collections {
           rule: 'run_not_in_progress',
         });
       }
+      // Custody only (D-CL3): the staging of a stop's photos is the first half of its count, and a rider who no longer holds the run stages none.
+      await requireCustodyHolder(this.#options.custody, handle, stop.pickup_manifest_id, riderId);
       if (stop.state === 'PENDING') {
         throw ApiException.of(ErrorCode.StateConflict, 'The rider has not arrived at this stop', {
           rule: 'stop_not_arrived',

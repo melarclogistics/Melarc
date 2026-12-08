@@ -2,8 +2,8 @@
  * GENERATED FILE - DO NOT EDIT.
  *
  * Wire types for the Melarc API, generated from contracts/openapi.yaml:
- *   Melarc Platform API 5.146.0
- *   SHA-256 8e4639d60f68ef8454dc90a96825e899b44eaee77170ca92c0b2416e93b6d0c1 (of the contract, line endings normalized to LF)
+ *   Melarc Platform API 5.147.0
+ *   SHA-256 8be5888efb7e48b55a43ddc31da620f9ea81557820fbdc7179a863b262beb67e (of the contract, line endings normalized to LF)
  * Generator: openapi-typescript 7.13.0
  * Regenerate with: pnpm run api-client:generate
  */
@@ -868,6 +868,13 @@ export interface paths {
          *     `STATE_CONFLICT` for one that is over), **in any order of the stops**: the recommended next
          *     stop is advice and is never enforced.
          *
+         *     **Custody only** (contract 5.147.0; D-CL3, the Product Owner's decision of 5 December
+         *     2026): once a custody handover of the run is accepted, the rider who handed the parcels
+         *     over is refused this act with `NOT_CUSTODY_HOLDER`, as is every rider of a run the hub
+         *     holds. The receiving party holds the parcels, hands them in and closes the run, and the
+         *     stops still to be worked are Ops's to skip (`AC-SLICE-001-67`); before an acceptance
+         *     nothing changes (`AC-SLICE-001-68`).
+         *
          *     **Arrival is a command, not a screen event.** 36.1: a record must not change state
          *     because a screen changed. The delivery side has had `arriveAtDeliveryStop` since
          *     26 August; this side was recorded as CONFLICT-038 and had no operation behind it
@@ -921,6 +928,13 @@ export interface paths {
          *     vendor's too, to enter a code, and a vendor is `PERMISSION_DENIED` here). Idempotent - for connection
          *     resilience, not offline capability (rule 4): **collection requires a connection in
          *     Version 1**. *Superseded:* "this is an offline command (§35.3.9)".
+         *
+         *     **Custody only** (contract 5.147.0; D-CL3, the Product Owner's decision of 5 December
+         *     2026): once a custody handover of the run is accepted, the rider who handed the parcels
+         *     over is refused this act with `NOT_CUSTODY_HOLDER`, as is every rider of a run the hub
+         *     holds. The receiving party holds the parcels, hands them in and closes the run, and the
+         *     stops still to be worked are Ops's to skip (`AC-SLICE-001-67`); before an acceptance
+         *     nothing changes (`AC-SLICE-001-68`).
          *
          *     **The count makes the record; the handshake closes the stop** (the Product Owner's decision of
          *     29 October 2026, "count, then confirm": D-04 option 1). The stop stays `ARRIVED` after this
@@ -1060,6 +1074,13 @@ export interface paths {
          *     own transaction. **500 is a limit on a request and never on a pickup**: a collection of 20,000 parcels is
          *     forty batches and one small count.
          *
+         *     **Custody only** (contract 5.147.0; D-CL3, the Product Owner's decision of 5 December
+         *     2026): once a custody handover of the run is accepted, the rider who handed the parcels
+         *     over is refused this act with `NOT_CUSTODY_HOLDER`, as is every rider of a run the hub
+         *     holds. The receiving party holds the parcels, hands them in and closes the run, and the
+         *     stops still to be worked are Ops's to skip (`AC-SLICE-001-67`); before an acceptance
+         *     nothing changes (`AC-SLICE-001-68`).
+         *
          *     `pickup.collection.confirm` - the **assigned rider only**, on a stop it has arrived at (the key is a
          *     vendor's too, to enter a code, and a vendor is `PERMISSION_DENIED` here). Idempotent twice over: **by its
          *     key** (a replay returns the stored answer, whatever has been staged since) and **by its rows** (a photo
@@ -1163,6 +1184,13 @@ export interface paths {
          * Report that a stop failed
          * @description Rider only, owned dispatched stop. Requires a categorized reason **and whatever that
          *     reason's metadata makes mandatory** — note, photo, or contact attempt (§35.4.1, §35.9.2).
+         *
+         *     **Custody only** (contract 5.147.0; D-CL3, the Product Owner's decision of 5 December
+         *     2026): once a custody handover of the run is accepted, the rider who handed the parcels
+         *     over is refused this act with `NOT_CUSTODY_HOLDER`, as is every rider of a run the hub
+         *     holds. The receiving party holds the parcels, hands them in and closes the run, and the
+         *     stops still to be worked are Ops's to skip (`AC-SLICE-001-67`); before an acceptance
+         *     nothing changes (`AC-SLICE-001-68`).
          *
          *     **As built (S1.28, the part that stands alone).** The stop becomes `FAILED`, which is
          *     terminal: nothing moves it back, and the only way forward is a new request cloned from the

@@ -51,6 +51,7 @@ function service(): { readonly collections: Collections; readonly transactions: 
     idempotency: {} as IdempotencyStore,
     clock: { now: () => new Date(0) },
     reasons: {} as Pick<ReasonValidator, 'validate'>,
+    custody: { holderOf: () => Promise.reject(new Error('No transaction is run here')) },
   });
   return { collections, transactions: () => transactions };
 }
@@ -254,6 +255,8 @@ interface Scenario {
   readonly attached?: readonly number[];
   /** A statement that is refused by the database, by the kind of statement. */
   readonly fail?: Partial<Record<Kind, Error>>;
+  /** Who the custody port says holds the run's parcels (D-CL3): the acting rider by default; another rider's id, or `null` for the hub. */
+  readonly holder?: string | null;
 }
 
 const kindOf = (text: string): Kind | undefined =>
@@ -392,6 +395,9 @@ function scripted(scenario: Scenario = {}) {
     clock: { now: () => new Date(0) },
     reasons: {
       validate: () => Promise.reject(new Error('A count that matches asks for no reason')),
+    },
+    custody: {
+      holderOf: () => Promise.resolve(scenario.holder === undefined ? RIDER_ID : scenario.holder),
     },
   });
   return {
@@ -569,6 +575,16 @@ describe('stageParcelPhotos judges the retry and the stop, in this order (D-E1)'
     },
   );
 
+  // Break caught (D-CL3, custody only): photos staged for a count by a rider who has handed the run's parcels away, to another rider or to the hub.
+  it.each([
+    ['another rider holds the run', 'c0000000-0000-4000-8000-000000000003'],
+    ['the hub holds the run', null],
+  ])('answers NOT_CUSTODY_HOLDER when %s, and stages nothing', async (_what, holder) => {
+    const { error, kinds } = await staging({ holder }, batch);
+    expect(refusalOf(error)).toEqual({ code: 'NOT_CUSTODY_HOLDER' });
+    expect(kinds()).toEqual(['stop', 'run']);
+  });
+
   // Break caught: a batch staged for a stop the rider has not arrived at, or one that was worked or skipped.
   it('answers stop_not_arrived for a stop that is pending, and stop_resolved for one that was worked', async () => {
     const pending = await staging({ stop: { state: 'PENDING' } }, batch);
@@ -719,6 +735,20 @@ describe('stageParcelPhotos puts the photos aside (D-E1)', () => {
     expect(found?.params.slice(1)).toEqual([STOP, RIDER_ID]);
     expect(kinds().filter((kind) => kind === 'stagedInsert')).toHaveLength(1);
     expect(answer).toEqual({ pickup_stop_id: STOP, staged_count: 500 });
+  });
+});
+
+describe('recordCollection is the custody holder’s alone (D-CL3)', () => {
+  // Break caught (custody only): a count recorded by a rider who has handed the run's parcels away, to another rider or to the hub, or one judged on the stop's
+  // token or state before it is asked who holds the run.
+  it.each([
+    ['another rider holds the run', 'c0000000-0000-4000-8000-000000000003'],
+    ['the hub holds the run', null],
+  ])('answers NOT_CUSTODY_HOLDER when %s, and records nothing', async (_what, holder) => {
+    const { error, kinds, completed } = await counting({ holder }, { collected_count: 3 });
+    expect(refusalOf(error)).toEqual({ code: 'NOT_CUSTODY_HOLDER' });
+    expect(kinds()).toEqual(['stop', 'run']);
+    expect(completed).toHaveLength(0);
   });
 });
 

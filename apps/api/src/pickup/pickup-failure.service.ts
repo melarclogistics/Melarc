@@ -8,12 +8,14 @@ import type { OperationRunner } from '../platform/authorization/operation-runner
 import { guardReasonIn } from '../platform/database/database-failures.js';
 import { transactionOf } from '../platform/database/transaction-handle.js';
 import type { RunAccess } from '../platform/domain-ports/run-access.port.js';
+import type { RunCustody } from '../platform/domain-ports/run-custody.port.js';
 import { ApiException } from '../platform/http/api-exception.js';
 import { ErrorCode } from '../platform/http/error-codes.js';
 import { isIdempotencyKey } from '../platform/idempotency/idempotency-scope.js';
 import type { ReasonValidator } from '../platform/settings/reason-validator.js';
 import { SettingMissingError } from '../platform/settings/settings-reader.js';
 import { momentOf } from '../platform/time/device-moment.js';
+import { requireCustodyHolder } from './custody-only.js';
 import { attachEvidence, requireStoredEvidence } from './pickup-failure-evidence.js';
 import { MAX_CONTACT_ATTEMPTS } from './pickup-failure-schemas.js';
 import {
@@ -47,6 +49,8 @@ export interface PickupFailureOptions {
   readonly reasons: Pick<ReasonValidator, 'validate'>;
   /** The completion of the run by the system, in the transaction of the failure: the run port, which this domain implements (`pickup-run-access.adapter.ts`). */
   readonly runs: Pick<RunAccess, 'completeIfSettled'>;
+  /** Who holds the run's parcels now: a rider who has handed them away reports no failure at a stop (D-CL3, `custody-only.ts`). */
+  readonly custody: Pick<RunCustody, 'holderOf'>;
 }
 
 export interface FailureBody {
@@ -352,6 +356,8 @@ export class PickupFailures {
           rule: 'run_not_in_progress',
         });
       }
+      // Custody only (D-CL3): a rider who has handed the run's parcels away, or whose run the hub holds, reports no failure at a stop of it.
+      await requireCustodyHolder(this.#options.custody, handle, stop.pickup_manifest_id, riderId);
       if (request.ifMatch !== pickupStopEtagOf(stopViewOf(stop), stop.version)) {
         throw ApiException.of(ErrorCode.StateConflict, 'The stop has changed since it was read');
       }

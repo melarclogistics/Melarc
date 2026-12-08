@@ -38,7 +38,8 @@ const correlation = (): string => currentRequestContext()?.requestId ?? randomUU
  * bearer credential, reachable at the dedicated non-browser host as well as same-origin), requires `pickup.run.execute`, takes an
  * `Idempotency-Key` (a retry is not a second arrival: the same key replays the answer) and no body and no `If-Match`, and answers `200` with
  * the stop and its `ETag`. A stop that is not the rider's, and an id that matches nothing, are `NOT_ASSIGNED_RIDER`, the same; a run that has
- * not started is `MANIFEST_NOT_STARTED`; an officer, a vendor and a caller with no session never reach the service.
+ * not started is `MANIFEST_NOT_STARTED`; a rider who has handed the run's parcels away, or whose run the hub holds, is `NOT_CUSTODY_HOLDER`
+ * (custody only, D-CL3); an officer, a vendor and a caller with no session never reach the service.
  */
 @Controller('pickup-stops')
 export class PickupStopArrivalController {
@@ -60,6 +61,7 @@ export class PickupStopArrivalController {
     ErrorCode.IdempotencyKeyConflict,
     ErrorCode.ManifestNotStarted,
     ErrorCode.NotAssignedRider,
+    ErrorCode.NotCustodyHolder,
     ErrorCode.PermissionDenied,
     ErrorCode.SessionInvalid,
     ErrorCode.StateConflict,

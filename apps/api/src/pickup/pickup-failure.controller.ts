@@ -43,7 +43,8 @@ const correlation = (): string => currentRequestContext()?.requestId ?? randomUU
  * reachable at the dedicated non-browser host as well as same-origin), requires `pickup.failure.report`, takes the `If-Match` of the stop's read, an
  * `Idempotency-Key` (a retry is not a second failure: the same key replays the answer) and the closed body, and answers `200` with the stop and its
  * `ETag`. A stop that is not the rider's and an id that matches nothing are `NOT_ASSIGNED_RIDER`, the same; a run that has not started is
- * `MANIFEST_NOT_STARTED`; an officer, a vendor and a caller with no session never reach the service. The stop becomes `FAILED`, which is terminal.
+ * `MANIFEST_NOT_STARTED`; a rider who has handed the run's parcels away, or whose run the hub holds, is `NOT_CUSTODY_HOLDER` (custody only,
+ * D-CL3); an officer, a vendor and a caller with no session never reach the service. The stop becomes `FAILED`, which is terminal.
  */
 @Controller('pickup-stops')
 export class PickupFailureController {
@@ -68,6 +69,7 @@ export class PickupFailureController {
     ErrorCode.IdempotencyKeyConflict,
     ErrorCode.ManifestNotStarted,
     ErrorCode.NotAssignedRider,
+    ErrorCode.NotCustodyHolder,
     ErrorCode.PermissionDenied,
     ErrorCode.PickupDoorWaitNotElapsed,
     ErrorCode.ReasonNotActive,
