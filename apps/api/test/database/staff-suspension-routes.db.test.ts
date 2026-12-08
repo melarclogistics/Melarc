@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { BUNDLE_IDS } from '../../src/tools/seed/bundles.js';
 import type { TestResponse } from '../../src/test-support/test-client.js';
 import { activateFactor, factorRow, insertFactor } from './support/credentials.js';
+import { insertStaff, staffRow } from './support/identities.js';
 import { startRecoveryRoutes, type RecoveryRoutes } from './support/recovery-routes.js';
 import {
   act,
@@ -45,6 +46,11 @@ beforeAll(async () => {
   senior = await routes.actor(BUNDLE_IDS.seniorOps, HUB_A);
   seniorB = await routes.actor(BUNDLE_IDS.seniorOps, HUB_B);
   admin = await routes.platformAdmin();
+  // A Platform Admin signs in with an authenticator: the one acting here can, so it counts as another administrator who can sign in (the last-administrator rule, 7 December 2026).
+  await activateFactor(
+    routes.admin,
+    (await insertFactor(routes.admin, factorRow(admin.identity.id))).id,
+  );
 }, 120_000);
 
 afterAll(async () => {
@@ -593,5 +599,67 @@ describe('the last active Platform Admin (D-09-08)', () => {
     ]);
     expect((await storedOf(routes, target.identity.id))?.status).toBe('ACTIVE');
     expect(await liveSessionsOf(routes, target.identity.id)).toContain(target.sessionId);
+  });
+
+  /** Every Platform Admin of the database but those kept moved out of `ACTIVE`, past the application (the sessions they hold stay), as the test above does. */
+  const onlyActiveAdministrators = (keep: readonly string[]) =>
+    routes.admin.query(
+      `update staff_identity set status = 'SUSPENDED'
+        where status = 'ACTIVE' and not (id = any($1::uuid[]))
+          and exists (select 1 from role_bundle_grant g where g.bundle_id = staff_identity.role_bundle_id and g.permission_key = 'staff.mfa.reset' and g.tier = 'P')`,
+      [keep],
+    );
+
+  // The Product Owner's ruling of 7 December 2026 (the SLICE-009 findings, item 1): another Platform Admin counts only if they can sign in, a password set and an authenticator proved. One count serves
+  // the suspension, the offboarding and the demotion (`melarc.staff_standing_facts`).
+  // Break caught: an administrator who never set a password, or never proved an authenticator, counted as the one who remains.
+  it.each([
+    ['has set no password', { credentialHash: null, credentialEstablishedAt: null }, false],
+    ['holds an authenticator never proved', {}, true],
+  ] as const)(
+    'refuses the suspension while the only other Platform Admin %s, naming the rule',
+    async (_, row, unproven) => {
+      const stale = await routes.actor(BUNDLE_IDS.platformAdmin, HUB_A);
+      const target = await routes.actor(BUNDLE_IDS.platformAdmin, HUB_A);
+      const other = await insertStaff(
+        routes.admin,
+        staffRow({ roleBundleId: BUNDLE_IDS.platformAdmin, ...row }),
+      );
+      if (unproven) await insertFactor(routes.admin, factorRow(other.id));
+      const version = await versionOf(stale, target.identity.id);
+      await onlyActiveAdministrators([target.identity.id, other.id]);
+
+      const refused = await act(stale, target.identity.id, 'suspend', suspension(), version);
+
+      expect([refused.status, codeOf(refused), ruleOf(refused)]).toEqual([
+        409,
+        'STATE_CONFLICT',
+        'last_platform_admin',
+      ]);
+      expect((await storedOf(routes, target.identity.id))?.status).toBe('ACTIVE');
+    },
+  );
+
+  // Break caught: an administrator locked out for a few minutes not counted, though the lockout ends by itself.
+  it('suspends while the only other Platform Admin can sign in, a lockout of the moment included', async () => {
+    const stale = await routes.actor(BUNDLE_IDS.platformAdmin, HUB_A);
+    const target = await routes.actor(BUNDLE_IDS.platformAdmin, HUB_A);
+    const other = await insertStaff(
+      routes.admin,
+      staffRow({ roleBundleId: BUNDLE_IDS.platformAdmin }),
+    );
+    const factor = await insertFactor(routes.admin, factorRow(other.id));
+    await activateFactor(routes.admin, factor.id);
+    await routes.admin.query(
+      `update staff_identity set failed_attempt_count = 5, locked_until = now() + interval '15 minutes' where id = $1`,
+      [other.id],
+    );
+    const version = await versionOf(stale, target.identity.id);
+    await onlyActiveAdministrators([target.identity.id, other.id]);
+
+    const accepted = await act(stale, target.identity.id, 'suspend', suspension(), version);
+
+    expect(accepted.status).toBe(200);
+    expect((await storedOf(routes, target.identity.id))?.status).toBe('SUSPENDED');
   });
 });

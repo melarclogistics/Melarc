@@ -412,7 +412,7 @@ describe('the words of the platform’s own refusals, by the rule each declares'
       const last = said('last_platform_admin', operation);
       expect(last.rule).toBe('last_platform_admin');
       expect(last.message).toBe(
-        'This is the last active administrator. Someone else must hold that authority before this account is suspended or offboarded.',
+        'This is the last administrator who can sign in. Another administrator must be able to sign in before this account is suspended or offboarded.',
       );
     },
   );
@@ -511,7 +511,7 @@ describe('the words of a change of role', () => {
   // Break caught: the last administrator worded as an offboarding's, or a proposal told it (only an approval can take the authority away).
   it('tells an approval refused for the last administrator in the words of a change of role, and a proposal as the general conflict', () => {
     expect(ruledAs('last_platform_admin', 'approveBundleChange').message).toBe(
-      'This is the last active administrator. Someone else must hold that authority before this account is changed to a role without it.',
+      'This is the last administrator who can sign in. Another administrator must be able to sign in before this account is changed to a role without it.',
     );
     expect(ruledAs('last_platform_admin', 'proposeBundleChange').message).toBe(
       said('proposeBundleChange', 'STATE_CONFLICT', 409).message,

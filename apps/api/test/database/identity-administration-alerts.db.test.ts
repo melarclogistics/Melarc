@@ -932,6 +932,9 @@ describe('a bootstrap administrator’s retirement refused for want of successor
     routes = await startStaffRoutes({ metrics: registry });
     boot1 = await routes.actor(BUNDLE_IDS.platformAdmin, null, { origin: 'BOOTSTRAP' });
     boot2 = await routes.actor(BUNDLE_IDS.platformAdmin, null, { origin: 'BOOTSTRAP' });
+    // The one who retires the other signs in with an authenticator: another administrator who can sign in (the last-administrator rule, 7 December 2026), so the refusals are the succession's.
+    const factor = await insertFactor(routes.admin, factorRow(boot2.identity.id));
+    await activateFactor(routes.admin, factor.id);
   }, 180_000);
 
   afterAll(async () => {

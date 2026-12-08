@@ -242,6 +242,28 @@ describe('the saved locations of a vendor: adding one', () => {
     expect(await screen.findByRole('table', { name: 'Saved pickup locations' })).toBeVisible();
   });
 
+  // Break caught (the Product Owner's ruling of 7 December 2026 on the wording of SLICE-008's vendor record): *Add a location* is offered for an approved vendor alone, so a refused saving is a
+  // vendor suspended while the form was open, or a list that changed; told as an application still to be approved, it said what was not so.
+  it('says the vendor is no longer active, or the list changed, when the saving is refused as a conflict', async () => {
+    const view = open([], { [CREATE]: () => refusal(409, 'STATE_CONFLICT') });
+    await view.user.click(await screen.findByRole('button', { name: 'Add a location' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Add a saved location?' });
+    await view.user.type(within(dialog).getByRole('textbox', { name: /Name/ }), 'Main shop');
+    await view.user.type(
+      within(dialog).getByRole('textbox', { name: /Address/ }),
+      '14 Ring Road, Accra',
+    );
+
+    await view.user.click(within(dialog).getByRole('button', { name: 'Save the location' }));
+
+    expect(
+      await within(dialog).findByText(
+        'Nothing was saved. The vendor is no longer active, or the list changed while you were saving: read the record again.',
+      ),
+    ).toBeVisible();
+    expect(within(dialog).queryByText(/application is approved/)).toBeNull();
+  });
+
   it('sends a lost answer again under the same key and saves one location', async () => {
     let calls = 0;
     const view = open([], {

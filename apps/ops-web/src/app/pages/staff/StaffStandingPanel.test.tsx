@@ -691,7 +691,7 @@ describe('the refusals of the platform, by the rule each declares', () => {
   const rule = (name: string) => refusal(409, 'STATE_CONFLICT', { rule: name });
   const ACT_ON_ONESELF = 'You can’t do this to your own account.';
   const LAST =
-    'This is the last active administrator. Someone else must hold that authority before this account is suspended or offboarded.';
+    'This is the last administrator who can sign in. Another administrator must be able to sign in before this account is suspended or offboarded.';
   const SUCCESSION = [
     [
       'bootstrap_successor_not_approved',
@@ -797,7 +797,7 @@ describe('the refusals of the platform, by the rule each declares', () => {
     await view.user.click(within(confirm).getByRole('button', { name: 'Reactivate' }));
 
     expect(await within(confirm).findByText(CHANGED)).toBeVisible();
-    expect(confirm.textContent).not.toContain('last active administrator');
+    expect(confirm.textContent).not.toContain('last administrator who can sign in');
   });
 });
 

@@ -36,8 +36,9 @@ const FREE_TEXT =
   'Keep it to one line of at most 1000 characters, with no email address or phone number in it.';
 const NOT_FOUND = 'This profile could not be found. It may have been removed.';
 const ACT_ON_ONESELF = 'You can’t do this to your own account.';
+/** The refusal `last_platform_admin`: another administrator counts only if they can sign in (the Product Owner's ruling and words of 7 December 2026, the SLICE-009 findings, item 1). */
 const LAST_ADMINISTRATOR =
-  'This is the last active administrator. Someone else must hold that authority before this account is suspended or offboarded.';
+  'This is the last administrator who can sign in. Another administrator must be able to sign in before this account is suspended or offboarded.';
 
 /**
  * What a bootstrap administrator's offboarding needs, by the first condition that fewer than two other administrators meet (state-machines.md section 13.3, the succession): the contract's five
@@ -102,7 +103,7 @@ const AUTHORITY_HIGHER = 'This change involves a role that needs a Platform Admi
 const AUTHORITY_SELF_DECISION =
   'You proposed this change, so another officer decides it. Nothing was changed.';
 const AUTHORITY_LAST_ADMINISTRATOR =
-  'This is the last active administrator. Someone else must hold that authority before this account is changed to a role without it.';
+  'This is the last administrator who can sign in. Another administrator must be able to sign in before this account is changed to a role without it.';
 /** The refusal `authenticator_required` (the review of 6 December 2026, finding 1; D-09-22, decided 6 December 2026): the role proposed needs an authenticator and the person has none set up. It says that nothing was changed and that the person's own session is as it was. */
 const AUTHORITY_NEEDS_AUTHENTICATOR =
   'This person has no authenticator set up, so they can’t be given a role that needs one. Nothing was changed.';

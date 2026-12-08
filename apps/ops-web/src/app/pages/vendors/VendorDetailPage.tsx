@@ -176,6 +176,11 @@ function Account({
   // An account that already holds a secret is recovered, not set up again (STATE_CONFLICT on a re-issue); one that holds none is set up. **A vendor whose application is not approved is sent no
   // link at all**: the approval is what issues the first one and the server refuses a re-issue before it, so the act is not offered and the page says why (the Sign-in list, below).
   const approved = account.operational_status === 'ACTIVE';
+  // Whether the application still waits for its decision: only then is "no link yet, the application first" true. A suspended or terminated vendor was sent a link at its approval, and a rejected one
+  // never will be (the Product Owner's ruling of 7 December 2026 on the wording of this page).
+  const waiting =
+    account.operational_status === 'PENDING_SENIOR_OPS_REVIEW' ||
+    account.operational_status === 'CREATED_BY_OPS';
   const mayReissue =
     !account.credential_established && approved && me.holds('vendor.organization.approve');
   const mayRecover = account.credential_established && me.holds('vendor.credential.recover');
@@ -293,7 +298,7 @@ function Account({
                   ]}
                 />
               </div>
-              {!account.credential_established && !approved ? (
+              {!account.credential_established && waiting ? (
                 <p>
                   No setup link has been sent: the application has to be approved first.{' '}
                   <Link to={`/admin/vendors/approvals/${account.vendor_organization_id}`}>

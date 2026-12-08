@@ -53,7 +53,7 @@ export interface ReasonConfirmationDialogProps<Result> {
    * believes a sentence they wrote was kept.
    */
   readonly withNote?: boolean;
-  /** The version of the record the person saw: the `ETag` of the read, kept exactly. Sent as `If-Match` by `send`. */
+  /** The version of the record the person saw: the `ETag` of the read, kept exactly, **as it was when the dialog opened** (a later value is not taken). Sent as `If-Match` by `send`. */
   readonly version?: string;
   /** Sending the same command again is safe (see `useConfirmedCommand`). Leave it off for an act that takes no `Idempotency-Key`. */
   readonly retryable?: boolean;
@@ -138,6 +138,8 @@ function OpenReasonConfirmation<Result>({
   onCancel,
   onReload,
 }: ReasonConfirmationDialogProps<Result>) {
+  // The version the person saw is the one the dialog was opened with: a read beneath the open dialog does not change what is confirmed (the SLICE-009 findings, item 2, 7 December 2026).
+  const [opened] = useState(version);
   const reasons = useReasonDefinitions(operation, branch);
   const [reasonCode, setReasonCode] = useState('');
   const [note, setNote] = useState('');
@@ -221,7 +223,7 @@ function OpenReasonConfirmation<Result>({
           void command.submit({
             reasonCode: choice,
             ...(!withNote || note.trim() === '' ? {} : { note }),
-            ...(version === undefined ? {} : { version }),
+            ...(opened === undefined ? {} : { version: opened }),
           });
         }}
       >

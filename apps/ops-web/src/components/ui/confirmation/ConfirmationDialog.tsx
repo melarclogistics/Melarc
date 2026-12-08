@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
 import { useConfirmedCommand } from '../../../platform/api/use-confirmed-command';
 import type { ButtonVariant } from '../button/Button';
@@ -29,7 +29,7 @@ export interface ConfirmationDialogProps<Result> {
   readonly confirmVariant?: ButtonVariant;
   /** The `operationId`, so that a refusal is worded for it. */
   readonly operation?: string;
-  /** The version of the record the person saw: the `ETag` of the read, kept exactly. Sent as `If-Match` by `send`. */
+  /** The version of the record the person saw: the `ETag` of the read, kept exactly, **as it was when the dialog opened** (a later value is not taken). Sent as `If-Match` by `send`. */
   readonly version?: string;
   /** Sending the same command again is safe (see `useConfirmedCommand`). Leave it off for an act that takes no `Idempotency-Key`. */
   readonly retryable?: boolean;
@@ -79,6 +79,8 @@ function OpenConfirmation<Result>({
   onReload,
   onConflict,
 }: ConfirmationDialogProps<Result>) {
+  // The version the person saw is the one the dialog was opened with: a read beneath the open dialog does not change what is confirmed (the SLICE-009 findings, item 2, 7 December 2026).
+  const [opened] = useState(version);
   const form = useRef<HTMLFormElement>(null);
   const conflicted = useRef(onConflict);
   useLayoutEffect(() => {
@@ -117,7 +119,7 @@ function OpenConfirmation<Result>({
           // Its submit stays inside it: a form that holds the dialog must not be sent by it (task R5.2, M3).
           event.stopPropagation();
           if (command.locked) return;
-          void command.submit(version === undefined ? {} : { version });
+          void command.submit(opened === undefined ? {} : { version: opened });
         }}
       >
         <CommandOutcomeNotice command={command} />

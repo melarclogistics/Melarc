@@ -341,7 +341,7 @@ sender rules `pickup-request.md` already carries, §29.4 here, and §29.8 report
 | Surface| Status| Gap|
 |---|---|---|
 | Melarc Vendor| 🟡 API built; the app is not| The vendor's own operations exist and are tested in the API, and the integrated journey is written to use them with the vendor's own credentials; **the Vendor PWA's screens are `SLICE-015`'s**|
-| Melarc Ops| 🟡 built, not yet walked (`SLICE-008`, Milestone B, 30 November 2026)| The *Saved pickup locations* panel on the vendor's record offers the four acts; **the owner's walk of Gate B is made during UAT** (`SLICE-008` D-08-14)|
+| Melarc Ops| 🟡 built, not yet walked (`SLICE-008`, Milestone B, 30 November 2026)| The *Saved pickup locations* panel on the vendor's record offers the four acts; **the owner skipped the walk of Gate B on 7 December 2026 and decides it** (`SLICE-008` D-08-14 as amended)|
 | Melarc Rider| N/A| Not a party — a rider is sent to a request's resolved origin|
 
 ## 17. Related
