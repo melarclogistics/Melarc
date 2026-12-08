@@ -15,6 +15,7 @@ export interface StaffIdentityView {
   readonly primary_hub_id: string | null;
   readonly mfa_enrolled: boolean;
   readonly mfa_reset_state: string;
+  readonly mfa_first_enrolment_state: string;
   readonly created_by: string;
   readonly approved_by: string | null;
 }
@@ -40,7 +41,11 @@ export const IDENTITY_COLUMNS = sql.raw(
 
 export function viewOf(
   row: IdentityRow,
-  posture: { readonly mfaEnrolled: boolean; readonly resetState: string },
+  posture: {
+    readonly mfaEnrolled: boolean;
+    readonly resetState: string;
+    readonly firstEnrolmentState: string;
+  },
 ): StaffIdentityView {
   return {
     id: row.id,
@@ -52,6 +57,7 @@ export function viewOf(
     primary_hub_id: row.primary_hub_id,
     mfa_enrolled: posture.mfaEnrolled,
     mfa_reset_state: posture.resetState,
+    mfa_first_enrolment_state: posture.firstEnrolmentState,
     created_by: row.created_by,
     approved_by: row.approved_by,
   };

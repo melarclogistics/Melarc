@@ -10,11 +10,15 @@
  */
 export const IMPLEMENTED_OPERATIONS: readonly string[] = [
   'assignRider',
+  // D-09-22: a first authenticator, begun with its link and the person's current password.
+  'beginMfaFirstEnrolment',
   'beginMfaReenrolment',
   'cancelPickupManifest',
   'cancelPickupRequest',
   // The three checks a page of an e-mailed link makes when it opens (the Product Owner's order of 6 December 2026): reads that change nothing.
   'checkCredentialRecoveryLink',
+  // D-09-22: the check of a first authenticator's link, as the other three.
+  'checkMfaFirstEnrolmentLink',
   'checkMfaReenrolmentLink',
   'checkStaffCredentialSetupLink',
   'completeCredentialRecovery',
@@ -73,6 +77,8 @@ export const IMPLEMENTED_OPERATIONS: readonly string[] = [
   'decideVendorOrganization',
   'disableVendorAllowance',
   'enableVendorAllowance',
+  // SLICE-009, D-09-22: the link to a first authenticator, sent by a Senior Ops or a Platform Admin.
+  'enrolStaffMfa',
   // SLICE-008, Milestone D: the escalation of a held item, with the notices 29.6 requires (S8.23).
   'escalateHeldParcel',
   'escalatePickupRequest',

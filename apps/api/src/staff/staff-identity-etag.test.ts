@@ -17,6 +17,7 @@ const VIEW: StaffIdentityView = {
   primary_hub_id: 'b0b0b0b0-0000-4000-8000-00000000000b',
   mfa_enrolled: true,
   mfa_reset_state: 'FACTOR_ACTIVE',
+  mfa_first_enrolment_state: 'NOT_ELIGIBLE',
   created_by: '2fd0e8f2-0d3e-4c6f-8e7e-000000000002',
   approved_by: '2fd0e8f2-0d3e-4c6f-8e7e-000000000003',
 };

@@ -231,6 +231,7 @@ describe('reading one identity (AC-SLICE-000-07, AC-SLICE-000-30)', () => {
         'id',
         'mfa_enrolled',
         'mfa_reset_state',
+        'mfa_first_enrolment_state',
         'phone',
         'primary_hub_id',
         'role_bundle_id',
@@ -248,6 +249,8 @@ describe('reading one identity (AC-SLICE-000-07, AC-SLICE-000-30)', () => {
       primary_hub_id: HUB_A,
       mfa_enrolled: false,
       mfa_reset_state: 'NOT_ELIGIBLE',
+      // D-09-22: an ACTIVE Ops Staff member with a password and no authenticator may be sent the link to a first one.
+      mfa_first_enrolment_state: 'ELIGIBLE',
       created_by: row.createdBy,
       approved_by: row.approvedBy,
     });

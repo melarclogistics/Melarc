@@ -3,6 +3,7 @@ import { Module } from '@nestjs/common';
 import { staffAdministrationProviders } from './staff-administration-providers.js';
 import { staffSessionAdministrationProviders } from './staff-session-administration-providers.js';
 import {
+  StaffMfaEnrolController,
   StaffMfaResetController,
   StaffSessionController,
 } from './staff-session-administration.controller.js';
@@ -33,7 +34,7 @@ import { StaffIdentitiesController } from './staff-identities.controller.js';
  * (`createRiderIdentity`, `approveRiderIdentity`; SLICE-009) are the maker's and the checker's act under the keys a staff profile uses, so they are this domain's too (migrations 0157 to 0159), and so are the four acts of a rider's standing
  * (`setRiderAvailability`, `suspendRider`, `reactivateRider`, `offboardRider`; SLICE-009, Milestone B: migrations 0160 to 0162). The three acts of a staff member's standing (`suspendStaffIdentity`, `reactivateStaffIdentity`,
  * `offboardStaffIdentity`; SLICE-009, Milestone C: migrations 0163 and 0164) are the identity's own, beside the approval. The bundle change (`proposeBundleChange`, `approveBundleChange`, `listStaffBundleChanges`; SLICE-009, Milestone D: migrations 0167 and 0168) is the identity's too: it
- * moves the one column that assigns the person's authority.
+ * moves the one column that assigns the person's authority. The link to a first authenticator (`enrolStaffMfa`; D-09-22: migrations 0184 to 0186) is the identity's, beside the reset.
  */
 @Module({
   controllers: [
@@ -42,6 +43,7 @@ import { StaffIdentitiesController } from './staff-identities.controller.js';
     StaffCredentialSetupController,
     StaffSessionController,
     StaffMfaResetController,
+    StaffMfaEnrolController,
     StaffTrustedBrowserController,
     RiderDeviceAdministrationController,
     RiderOnboardingController,

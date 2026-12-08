@@ -27,6 +27,7 @@ export const IDENTITY_OPERATION_DOMAINS: Readonly<Record<string, string>> = Obje
   approveRiderIdentity: 'RIDER_PROFILE_REJECTION',
   proposeBundleChange: 'BUNDLE_CHANGE',
   resetStaffMfa: 'STAFF_MFA_RESET',
+  enrolStaffMfa: 'STAFF_MFA_ENROLMENT',
   reissueStaffCredentialSetup: 'CREDENTIAL_ADMINISTRATION',
   reissueVendorCredentialSetup: 'CREDENTIAL_ADMINISTRATION',
   recoverStaffCredential: 'CREDENTIAL_ADMINISTRATION',

@@ -51,6 +51,8 @@ describe('link templates', () => {
       ops: {
         setupCredential: 'https://ops.melarc.example/setup/credential#token={token}',
         setupMfa: 'https://ops.melarc.example/setup/mfa#token={token}',
+        // D-09-22: the link to a first authenticator of a staff member who already has a password.
+        setupAuthenticator: 'https://ops.melarc.example/setup/authenticator#token={token}',
         recovery: 'https://ops.melarc.example/recovery/complete#token={token}',
       },
       vendor: {

@@ -107,13 +107,14 @@ export const RECOVERY_LINK_CANNOT_BE_USED =
   'This link cannot be used. It may have expired, it may already have been used, or a newer recovery may have replaced it.';
 
 /**
- * The three checks a link page makes when it opens (the Product Owner's order of 6 December 2026): can the link be used now? Each is a read that
- * changes nothing, and its words are those of the operation it stands before, plus one for a check that got no answer.
+ * The four checks a link page makes when it opens (the Product Owner's order of 6 December 2026; the link to a first authenticator's since D-09-22): can the link be used
+ * now? Each is a read that changes nothing, and its words are those of the operation it stands before, plus one for a check that got no answer.
  */
 const LINK_CHECK_OPERATIONS = [
   'checkStaffCredentialSetupLink',
   'checkMfaReenrolmentLink',
   'checkCredentialRecoveryLink',
+  'checkMfaFirstEnrolmentLink',
 ] as const;
 /** A check that got no answer (the Product Owner's wording, 6 December 2026): the button beside it is "Try again". */
 const LINK_NOT_CHECKED = 'We couldn’t check your link.';
@@ -130,6 +131,7 @@ const PRE_SIGN_IN_OPERATIONS = [
   'completeStaffMfaSignIn',
   'completeStaffCredentialSetup',
   'beginMfaReenrolment',
+  'beginMfaFirstEnrolment',
   'completeMfaEnrolment',
   'requestCredentialRecovery',
   'completeCredentialRecovery',
@@ -139,9 +141,11 @@ const PRE_SIGN_IN_OPERATIONS = [
 const GRANT_OPERATIONS = [
   'completeStaffCredentialSetup',
   'beginMfaReenrolment',
+  'beginMfaFirstEnrolment',
   'completeMfaEnrolment',
   'checkStaffCredentialSetupLink',
   'checkMfaReenrolmentLink',
+  'checkMfaFirstEnrolmentLink',
 ] as const;
 
 /**
@@ -270,6 +274,24 @@ export const PROBLEM_COPY: readonly CopyRule[] = [
   },
   {
     operation: 'beginMfaReenrolment',
+    context: 'unknown-outcome',
+    text: 'We could not confirm whether this started. Try again. If the link is then refused, ask for a new one.',
+  },
+  // The link to a first authenticator (D-09-22), which the person's current password proves. The words were approved by the Product Owner on 8 December 2026. A wrong password and a
+  // locked account are one refusal, as at sign-in's first step: a lock is never told to a person who has not proved the password.
+  {
+    operation: 'beginMfaFirstEnrolment',
+    code: 'INVALID_CREDENTIALS',
+    text: 'The password is not correct.',
+  },
+  {
+    operation: 'beginMfaFirstEnrolment',
+    context: 'password',
+    code: 'VALIDATION_FAILED',
+    text: 'A password has at most 128 characters.',
+  },
+  {
+    operation: 'beginMfaFirstEnrolment',
     context: 'unknown-outcome',
     text: 'We could not confirm whether this started. Try again. If the link is then refused, ask for a new one.',
   },

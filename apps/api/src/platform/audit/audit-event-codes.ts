@@ -163,6 +163,10 @@ export const AUDIT_EVENT_CODES = [
   'auth.device.proof_failed',
   'auth.session.authority_revoked',
   'auth.mfa.reenrolment_begun',
+  // D-09-22 (8 December 2026): the link to a first authenticator sent, begun with the person's password, and refused for a wrong one.
+  'auth.mfa.enrolment_sent',
+  'auth.mfa.first_enrolment_begun',
+  'auth.mfa.first_enrolment_refused',
   'auth.csrf.rejected',
   'auth.hub_boundary.crossed',
   'pricing.price.calculated',

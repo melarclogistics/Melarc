@@ -1,7 +1,16 @@
 import type { Location } from 'react-router';
 import { describe, expect, it } from 'vitest';
 
-import { ENROLLED_STATE, familyOf, justEnrolled } from './pre-sign-in-flow';
+import {
+  ENROLLED_STATE,
+  ENROLLING_STATE,
+  familyOf,
+  FIRST_ENROLLED_STATE,
+  FIRST_ENROLLING_STATE,
+  isFirstEnrolment,
+  justEnrolled,
+  wasEnrolling,
+} from './pre-sign-in-flow';
 
 const at = (pathname: string): Location => ({
   pathname,
@@ -50,6 +59,27 @@ describe('justEnrolled: the marker the confirmation is shown on', () => {
       { enrolled: 'yes' },
     ]) {
       expect(justEnrolled(state), JSON.stringify(state)).toBe(false);
+    }
+  });
+});
+
+describe('isFirstEnrolment: the marker of a first authenticator (D-09-22)', () => {
+  // Break caught: a privileged person's set-up told as a first one (that they sign in as they do now), or the other way round.
+  it('is true for the first-authenticator markers, which are still the set-up’s and the confirmation’s, and for nothing else', () => {
+    expect(isFirstEnrolment(FIRST_ENROLLING_STATE)).toBe(true);
+    expect(isFirstEnrolment(FIRST_ENROLLED_STATE)).toBe(true);
+    expect(wasEnrolling(FIRST_ENROLLING_STATE)).toBe(true);
+    expect(justEnrolled(FIRST_ENROLLED_STATE)).toBe(true);
+    for (const state of [
+      undefined,
+      null,
+      'first',
+      ENROLLING_STATE,
+      ENROLLED_STATE,
+      { first: 'yes' },
+      { first: false },
+    ]) {
+      expect(isFirstEnrolment(state), JSON.stringify(state)).toBe(false);
     }
   });
 });

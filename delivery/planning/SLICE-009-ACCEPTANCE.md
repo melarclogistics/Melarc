@@ -124,9 +124,9 @@ Each row below gives the criteria it is made of and where each runs, and has a c
 
 <!-- summary:begin (written by scripts/slice-009-acceptance.ts) -->
 
-**52 criteria: 51 cited by a test that runs, 1 owed (`AC-STAFFADM-25`) and not counted as evidenced.** The criteria each kind of test cites (a criterion may be cited by several kinds): database 51, unit 1, screen 18, browser 15, journey 38.
+**55 criteria: 54 cited by a test that runs, 1 owed (`AC-STAFFADM-25`) and not counted as evidenced.** The criteria each kind of test cites (a criterion may be cited by several kinds): database 54, unit 1, screen 20, browser 17, journey 41.
 
-The rows of the four scripts name every criterion but `AC-RIDER-11`, `AC-RIDER-26`, `AC-RIDER-27`, `AC-STAFFADM-25`, which only the tests of the table below prove.
+The rows of the four scripts name every criterion but `AC-RIDER-11`, `AC-RIDER-26`, `AC-RIDER-27`, `AC-STAFFADM-25`, `AC-STAFFADM-26`, `AC-STAFFADM-27`, `AC-STAFFADM-28`, which only the tests of the table below prove.
 
 <!-- summary:end -->
 
@@ -186,6 +186,9 @@ The rows of the four scripts name every criterion but `AC-RIDER-11`, `AC-RIDER-2
 | `AC-STAFFADM-23`| staff-administration| the permission-review history lists every proposal| D2, DE9| database, screen, journey| 4|
 | `AC-STAFFADM-24`| staff-administration| every holder of the proposing key can read the version it needs| D1, DE9| database, journey| 3|
 | `AC-STAFFADM-25`| staff-administration| OWED: removing a permission from a bundle takes effect with no code change| —| **owed**| —|
+| `AC-STAFFADM-26`| staff-administration| the link to a first authenticator is sent by an officer of the person's hub, and changes nothing else| —| database, screen, browser, journey| 5|
+| `AC-STAFFADM-27`| staff-administration| the person proves it is them with the link, their current password and a code| —| database, screen, browser, journey| 4|
+| `AC-STAFFADM-28`| staff-administration| once the person holds an authenticator, a role that needs one can be given| —| database, journey| 2|
 
 <!-- criteria:end -->
 

@@ -112,6 +112,8 @@ describe('the real application', () => {
       { method: 'POST', path: '/api/v1/auth/rider/sign-in' },
       { method: 'POST', path: '/api/v1/auth/rider/sign-in/challenge' },
       { method: 'POST', path: '/api/v1/auth/sessions/:id/revoke' },
+      { method: 'POST', path: '/api/v1/auth/staff/setup/authenticator/begin' },
+      { method: 'POST', path: '/api/v1/auth/staff/setup/authenticator/check' },
       { method: 'POST', path: '/api/v1/auth/staff/setup/credential' },
       { method: 'POST', path: '/api/v1/auth/staff/setup/credential/check' },
       { method: 'POST', path: '/api/v1/auth/staff/setup/mfa' },
@@ -151,6 +153,7 @@ describe('the real application', () => {
       { method: 'POST', path: '/api/v1/ops/riders/:riderId/suspend' },
       { method: 'POST', path: '/api/v1/ops/staff/:id/credential/recover' },
       { method: 'POST', path: '/api/v1/ops/staff/:id/credential/setup/reissue' },
+      { method: 'POST', path: '/api/v1/ops/staff/:id/mfa/enrol' },
       { method: 'POST', path: '/api/v1/ops/staff/:id/mfa/reset' },
       { method: 'POST', path: '/api/v1/ops/staff/:id/trusted-browsers/revoke' },
       { method: 'POST', path: '/api/v1/ops/vendors/:id/credential/recover' },
@@ -929,6 +932,21 @@ describe('the real application', () => {
         },
         credentialModes: new Set(['COOKIE', 'BEARER']),
       },
+      // D-09-22: a first authenticator's link, begun with the person's password, and the check its page makes when it opens; one budget for one link.
+      {
+        method: 'POST',
+        path: '/api/v1/auth/staff/setup/authenticator/begin',
+        access: 'anonymous',
+        bucket: 'rate_limit_recovery',
+        client: OPS_BROWSER,
+      },
+      {
+        method: 'POST',
+        path: '/api/v1/auth/staff/setup/authenticator/check',
+        access: 'anonymous',
+        bucket: 'rate_limit_recovery',
+        client: OPS_BROWSER,
+      },
       {
         method: 'POST',
         path: '/api/v1/auth/staff/setup/credential',
@@ -1327,6 +1345,20 @@ describe('the real application', () => {
         path: '/api/v1/ops/staff/:id/credential/setup/reissue',
         access: 'permission',
         permission: 'staff.identity.approve',
+        authenticated: {
+          surfaces: ['OPS_PORTAL'],
+          activity: 'qualifying',
+          record: { entity: 'staff_identity', param: 'id' },
+          tier: { rule: 'staff_identity_bundle' },
+        },
+        credentialModes: new Set(['COOKIE', 'BEARER']),
+      },
+      // D-09-22: the link to a first authenticator, a Senior Ops's at its own hub and a Platform Admin's at every hub; the tier of the person's bundle is judged as the other staff acts judge it.
+      {
+        method: 'POST',
+        path: '/api/v1/ops/staff/:id/mfa/enrol',
+        access: 'permission',
+        permission: 'staff.mfa.enrol',
         authenticated: {
           surfaces: ['OPS_PORTAL'],
           activity: 'qualifying',

@@ -407,6 +407,17 @@ export const RUN_CLOSE_GRANTS: readonly GrantSeed[] = [
   ...staff(BUNDLE_IDS.platformAdmin, 'P', [['hub.handover.record', 'own']]),
 ];
 
+/**
+ * The key of a first authenticator (SLICE-009, D-09-22; permissions.md section 7; the Product Owner's decision of 8 December 2026): Senior Ops
+ * sends the link to a person of its own hub (tier S) and the Platform Admin to a person of any hub (tier P, as GRANTS gives it). The key is new;
+ * nobody else is given it. Exported for the migration test: migration 0186 carries these rows, as written, for a database seeded before them,
+ * and puts the key in its catalogue first.
+ */
+export const FIRST_AUTHENTICATOR_GRANTS: readonly GrantSeed[] = [
+  ...staff(BUNDLE_IDS.seniorOps, 'S', [['staff.mfa.enrol', 'own']]),
+  ...staff(BUNDLE_IDS.platformAdmin, 'P', [['staff.mfa.enrol', 'own']]),
+];
+
 /** What a new database is seeded with. */
 export const GRANTS: readonly GrantSeed[] = platformAdminAtEveryHub([
   ...SLICE_000_GRANTS,
@@ -419,6 +430,7 @@ export const GRANTS: readonly GrantSeed[] = platformAdminAtEveryHub([
   ...RIDER_STANDING_GRANTS,
   ...BUNDLE_CHANGE_GRANTS,
   ...RUN_CLOSE_GRANTS,
+  ...FIRST_AUTHENTICATOR_GRANTS,
 ]);
 
 export interface FixedPolicySeed {

@@ -78,6 +78,7 @@ export const PERMISSION_KEYS: readonly string[] = [
   'permission.bundle.approve',
   'permission.assignable_bundle.read',
   'staff.mfa.reset',
+  'staff.mfa.enrol',
   'staff.device.register',
   'staff.identity.offboard',
   'staff.suspension.create',

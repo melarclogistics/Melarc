@@ -101,6 +101,12 @@ const BUNDLE_CHANGE_KEYS = ['permission.bundle.approve', 'permission.bundle.assi
  */
 const RUN_CLOSE_KEYS = ['hub.handover.record'] as const;
 
+/**
+ * The key of the link to a first authenticator (D-09-22; `FIRST_AUTHENTICATOR_GRANTS` of the seed, permissions.md section 7, "S P · own hub, P at all hubs"): Senior Ops and the Platform Admin
+ * hold it, Ops Staff do not. No menu entry is behind it: it opens an act of a staff record.
+ */
+const FIRST_AUTHENTICATOR_KEYS = ['staff.mfa.enrol'] as const;
+
 export const BUNDLE_KEY_SETS = {
   'Ops Staff': [
     'dispatch.read',
@@ -126,6 +132,7 @@ export const BUNDLE_KEY_SETS = {
     ...RIDER_STANDING_KEYS,
     ...BUNDLE_CHANGE_KEYS,
     ...RUN_CLOSE_KEYS,
+    ...FIRST_AUTHENTICATOR_KEYS,
     'dispatch.read',
     'permission.assignable_bundle.read',
     'settings.reason.read',
@@ -169,6 +176,7 @@ export const BUNDLE_KEY_SETS = {
     ...RIDER_STANDING_KEYS,
     ...BUNDLE_CHANGE_KEYS,
     ...RUN_CLOSE_KEYS,
+    ...FIRST_AUTHENTICATOR_KEYS,
   ],
   'Finance/Reconciliation': ['pricing.read', 'vendor.read'],
 } as const satisfies Record<string, readonly string[]>;

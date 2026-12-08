@@ -740,6 +740,7 @@ describe('the existence rule is asked about records that are real (the control o
       requestSmsHandshakeFallback: 'pickupStop',
       reregisterRiderDevice: 'rider',
       resetStaffMfa: 'staff',
+      enrolStaffMfa: 'staff',
       resolveCutoffException: 'pickupRequest',
       resolveHandshake: 'pickupStop',
       revokeRiderDevice: 'rider',
