@@ -1268,6 +1268,13 @@
       "when": 1796713782983,
       "tag": "0180_custody_holder_reads_the_run",
       "breakpoints": true
+    },
+    {
+      "idx": 181,
+      "version": "7",
+      "when": 1796729072630,
+      "tag": "0181_session_standing_check",
+      "breakpoints": true
     }
   ]
 }

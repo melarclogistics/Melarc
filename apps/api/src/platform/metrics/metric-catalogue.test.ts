@@ -7,6 +7,7 @@ import {
   IDENTITY_ACCESS_REMOVAL_ACTS,
   IDENTITY_ACCESS_REMOVAL_OUTCOMES,
   IDENTITY_DECISION_ACTS,
+  SESSION_PRINCIPALS,
   SIGN_IN_PRINCIPALS,
   SIGN_IN_STANDINGS,
   SUCCESSOR_REFUSAL_RULES,
@@ -328,6 +329,32 @@ describe('the metric catalogue', () => {
       ...SIGN_IN_PRINCIPALS,
       ...SIGN_IN_STANDINGS,
     ]) {
+      expect(OBSERVABILITY, value).toContain(`\`${value}\``);
+    }
+  });
+
+  // Break caught (D-09-23): the detector's gauges missing, served as a counter, carrying a label that is not the closed set of the kinds of person that hold a session (or one that identifies a person or a session),
+  // or a series the document does not name.
+  it('holds the session standing check’s two gauges, by the closed kinds of person, with no identifier, and the document names them', () => {
+    expect([...SESSION_PRINCIPALS]).toEqual(['STAFF', 'RIDER', 'VENDOR']);
+    expect(METRIC_DEFINITIONS.identity_sessions_outliving_standing).toMatchObject({
+      kind: 'gauge',
+      labels: { principal: [...SESSION_PRINCIPALS] },
+    });
+    expect(Object.keys(METRIC_DEFINITIONS.identity_sessions_outliving_standing.labels)).toEqual([
+      'principal',
+    ]);
+    expect(METRIC_DEFINITIONS.identity_sessions_outliving_bundle).toMatchObject({
+      kind: 'gauge',
+      labels: {},
+    });
+    for (const name of [
+      'identity_sessions_outliving_standing{principal}',
+      'identity_sessions_outliving_bundle',
+    ]) {
+      expect(OBSERVABILITY, name).toContain(`\`${name}\``);
+    }
+    for (const value of SESSION_PRINCIPALS) {
       expect(OBSERVABILITY, value).toContain(`\`${value}\``);
     }
   });

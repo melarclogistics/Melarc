@@ -4,6 +4,7 @@ import {
   WORKER_NOTIFICATION_ROLE,
   WORKER_PICKUP_BACKSTOP_ROLE,
   WORKER_RUNTIME_ROLE,
+  WORKER_SESSION_STANDING_CHECK_ROLE,
 } from './technical-roles.js';
 
 /**
@@ -334,12 +335,17 @@ export const APPROVED_DEFINER_EXECUTE: Readonly<Record<string, readonly string[]
   // answers the pickup_backstop capability alone, reads the failed stops and the hub's threshold, sets the moment of the escalation and writes its event, in one change. The
   // worker's login holds it only through this role, and the check asks both the role and the login that inherits it, so the line is on both.
   [WORKER_PICKUP_BACKSTOP_ROLE]: ['melarc.failure_backstop_escalate'],
+  // The session standing check's grant set holds the one read that counts the sessions no act has ended of a person who is not active, and the staff sessions issued from a bundle the person no longer holds
+  // (migration 0181, D-09-23): it answers the session_standing_check capability alone, reads nothing but those, writes nothing, and answers four counts. The worker's login holds it only through this role, and
+  // the check asks both the role and the login that inherits it, so the line is on both.
+  [WORKER_SESSION_STANDING_CHECK_ROLE]: ['melarc.sessions_outliving_access'],
   [WORKER_RUNTIME_ROLE]: [
     'melarc.handshake_mark_delivered',
     'melarc.notification_handshake_number',
     'melarc.notification_party_notice',
     'melarc.notification_escalation_notice',
     'melarc.failure_backstop_escalate',
+    'melarc.sessions_outliving_access',
   ],
 };
 

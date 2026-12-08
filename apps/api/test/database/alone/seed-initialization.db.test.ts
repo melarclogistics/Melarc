@@ -16,6 +16,7 @@ import {
   WORKER_NOTIFICATION_ROLE,
   WORKER_PICKUP_BACKSTOP_ROLE,
   WORKER_RUNTIME_ROLE,
+  WORKER_SESSION_STANDING_CHECK_ROLE,
 } from '../../../src/platform/database/technical-roles.js';
 import { catalogViolations } from '../../../src/tools/database/catalog-invariants.js';
 import { BUNDLE_IDS } from '../../../src/tools/seed/bundles.js';
@@ -825,13 +826,19 @@ describe('the functions, as the catalogue and the posture check see them', () =>
     expect(APPROVED_DEFINER_EXECUTE[WORKER_PICKUP_BACKSTOP_ROLE]).toEqual([
       'melarc.failure_backstop_escalate',
     ]);
-    // The worker login holds both lanes' operations through the two roles it inherits.
+    // And the session standing check's (D-09-23, migration 0181): the one read-only count of the sessions that outlived their person, executable by its capability role alone and,
+    // through it, by the worker login that inherits it.
+    expect(APPROVED_DEFINER_EXECUTE[WORKER_SESSION_STANDING_CHECK_ROLE]).toEqual([
+      'melarc.sessions_outliving_access',
+    ]);
+    // The worker login holds the lanes' operations and the check's read through the roles it inherits.
     expect(APPROVED_DEFINER_EXECUTE[WORKER_RUNTIME_ROLE]).toEqual([
       'melarc.handshake_mark_delivered',
       'melarc.notification_handshake_number',
       'melarc.notification_party_notice',
       'melarc.notification_escalation_notice',
       'melarc.failure_backstop_escalate',
+      'melarc.sessions_outliving_access',
     ]);
     expect(Object.keys(APPROVED_DEFINER_EXECUTE).toSorted()).toEqual(
       [
@@ -839,6 +846,7 @@ describe('the functions, as the catalogue and the posture check see them', () =>
         PROVISIONING_ROLE,
         WORKER_NOTIFICATION_ROLE,
         WORKER_PICKUP_BACKSTOP_ROLE,
+        WORKER_SESSION_STANDING_CHECK_ROLE,
         WORKER_RUNTIME_ROLE,
       ].toSorted(),
     );

@@ -261,6 +261,16 @@ function providerRules(channel: 'EMAIL' | 'SMS'): AlertRule[] {
 /** The hubs the failure backstop could not judge at its latest check: a gauge the worker serves once a check has run to its end. */
 const BACKSTOP_UNUSABLE = 'pickup_backstop_unusable_hubs';
 
+/** The sessions that outlived their person's standing or bundle (D-09-23): gauges the worker serves at every read, zero in a working platform. */
+const OUTLIVING_STANDING = 'identity_sessions_outliving_standing';
+const OUTLIVING_BUNDLE = 'identity_sessions_outliving_bundle';
+/** Whether the latest reading of any instance shows the gauge above zero: a session found once is a person who must not be working and can, so no window is waited for. */
+const aboveZeroAtTheLatestReading = (history: readonly Scrape[], name: string): boolean =>
+  anyInstance(history, (scrapes) => {
+    const last = scrapes.at(-1);
+    return last !== undefined && total(last, name) > 0;
+  });
+
 const TRUST_AGE = 'attestation_trust_data_age_seconds';
 /** The oldest verifier instance's age of its trust data, at each instance's latest reading. */
 function oldestTrustAge(history: readonly Scrape[]): number | undefined {
@@ -714,6 +724,27 @@ export const ALERT_RULES: readonly AlertRule[] = Object.freeze([
             15 * MINUTE,
           ) > 0,
       ),
+  },
+  {
+    id: 'identity_session_outlives_standing',
+    alert: 'Identity administration',
+    // D-09-23, the production detector (the Product Owner's decisions of 6 and 7 December 2026: SEV-2 at any value above zero). Every act that ends someone's access ends all their unended sessions, so the figure is zero unless a
+    // session outlived its person, whichever act or path left it: a person who must not be working and can, which is the security fact of the two rules above, and is read at the first reading with no window.
+    severity: 'SEV-2',
+    summary:
+      'A session that nothing ended belongs to a person who is no longer active (a suspended or offboarded staff member, a rider who is not active, a suspended vendor account): end the person’s sessions, then find the act that left them.',
+    runbook: '§4.3f',
+    fires: (history) => aboveZeroAtTheLatestReading(history, OUTLIVING_STANDING),
+  },
+  {
+    id: 'identity_session_outlives_bundle',
+    alert: 'Identity administration',
+    // D-09-23, as the rule above: the approval of a bundle change ends every session of the person, so a staff session under a bundle the person no longer holds carries authority they no longer have.
+    severity: 'SEV-2',
+    summary:
+      'A staff session that nothing ended was issued from a bundle the person no longer holds: it carries the authority of the old role. End the person’s sessions, then find the act that left them.',
+    runbook: '§4.3f',
+    fires: (history) => aboveZeroAtTheLatestReading(history, OUTLIVING_BUNDLE),
   },
   {
     id: 'attestation_trust_data_aging_warning',
