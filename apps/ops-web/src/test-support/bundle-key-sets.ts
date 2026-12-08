@@ -95,6 +95,12 @@ const RIDER_STANDING_KEYS = [
  */
 const BUNDLE_CHANGE_KEYS = ['permission.bundle.approve', 'permission.bundle.assign'] as const;
 
+/**
+ * The key of an officer's close of a run in the hub's name (SLICE-001 Stage 5, 1c; `RUN_CLOSE_GRANTS` of the seed, permissions.md section 7; D-CL2): Senior Ops and the Platform Admin hold it, Ops Staff do
+ * not. It opens the act *Close the run* of a run's custody section, and no menu entry or route.
+ */
+const RUN_CLOSE_KEYS = ['hub.handover.record'] as const;
+
 export const BUNDLE_KEY_SETS = {
   'Ops Staff': [
     'dispatch.read',
@@ -119,6 +125,7 @@ export const BUNDLE_KEY_SETS = {
     ...RIDER_AVAILABILITY_KEYS,
     ...RIDER_STANDING_KEYS,
     ...BUNDLE_CHANGE_KEYS,
+    ...RUN_CLOSE_KEYS,
     'dispatch.read',
     'permission.assignable_bundle.read',
     'settings.reason.read',
@@ -161,6 +168,7 @@ export const BUNDLE_KEY_SETS = {
     ...RIDER_AVAILABILITY_KEYS,
     ...RIDER_STANDING_KEYS,
     ...BUNDLE_CHANGE_KEYS,
+    ...RUN_CLOSE_KEYS,
   ],
   'Finance/Reconciliation': ['pricing.read', 'vendor.read'],
 } as const satisfies Record<string, readonly string[]>;

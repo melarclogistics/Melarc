@@ -5926,6 +5926,8 @@ paths:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     get:
       operationId: getHubHandoverForm
+      security:
+        - browserSession: []
       x-permission: hub.handover.record
       x-error-codes:
         [HUB_SCOPE_VIOLATION, NOT_FOUND, PERMISSION_DENIED, RATE_LIMITED, SESSION_INVALID, VALIDATION_FAILED]

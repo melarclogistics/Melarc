@@ -607,7 +607,8 @@ describe('the real application', () => {
         },
         credentialModes: new Set(['COOKIE', 'BEARER']),
       },
-      // SLICE-001 Stage 5, 1c (D-CL2): what an officer's close in the hub's name is pre-filled with, under the act's own key, for a run of the officer's hubs.
+      // SLICE-001 Stage 5, 1c (D-CL2): what an officer's close in the hub's name is pre-filled with, under the act's own key, for a run of the officer's hubs. A read of the
+      // Ops Portal alone, so it takes a browser session's cookie and nothing else, as the reads of pickup requests do.
       {
         method: 'GET',
         path: '/api/v1/pickup-manifests/:id/hub-handover/record',
@@ -618,7 +619,7 @@ describe('the real application', () => {
           activity: 'qualifying',
           record: { entity: 'pickup_manifest', param: 'id' },
         },
-        credentialModes: new Set(['COOKIE', 'BEARER']),
+        credentialModes: new Set(['COOKIE']),
       },
       // Task A3.1 of the audit follow-up: the two reads of pickup requests are not served to a Rider (surfaces/rider-android.md: "Not a rider act"), so they name the Ops
       // Portal and the Vendor app, and take a browser session's cookie alone: a Rider's bearer is not a credential these routes read.

@@ -24,6 +24,7 @@ import { ErrorCode } from '../platform/http/error-codes.js';
 import { fingerprintOfRequest } from '../platform/http/request-fingerprint-input.js';
 import { currentRequestContext } from '../platform/logging/request-context.js';
 import { DescribeErrors } from '../platform/openapi/described-errors.js';
+import { DescribeSecurity } from '../platform/openapi/operation-statements.js';
 import { RequiresPermission } from '../platform/routes/access-declaration.js';
 import {
   HUB_HANDOVER_ANSWER_SCHEMA,
@@ -59,6 +60,8 @@ export class HubHandoverRecordController {
   @ContractOperation('getHubHandoverForm')
   @ApiParam({ name: 'id', schema: { type: 'string', format: 'uuid' } })
   @ApiResponse({ status: 200, schema: HUB_HANDOVER_FORM_SCHEMA })
+  // A read of the Ops Portal alone: the browser session's cookie, and no CSRF token, which a read never carries.
+  @DescribeSecurity(['browserSession'])
   @DescribeErrors(
     ErrorCode.HubScopeViolation,
     ErrorCode.NotFound,
