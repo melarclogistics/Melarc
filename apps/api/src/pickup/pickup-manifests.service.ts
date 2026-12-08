@@ -52,8 +52,11 @@ export interface PickupManifestListFilter {
 export interface PickupManifestsServiceOptions {
   readonly runner: Pick<OperationRunner, 'read'>;
   readonly audit: AuditWriter;
-  /** Who holds the parcels of a run in progress (D-CL4): the custody's to say, asked through its port. */
-  readonly custody: Pick<RunCustody, 'holdingsOf'>;
+  /**
+   * Who holds the parcels of a run in progress (D-CL4), and the runs whose parcels a rider holds by an accepted custody handover (OB-S1-87): the custody's to say,
+   * asked through its port.
+   */
+  readonly custody: Pick<RunCustody, 'holdingsOf' | 'heldByCaller'>;
 }
 
 /** Both reads open one `REPEATABLE READ` transaction: the rows, and the audit of a crossing, are one picture of the data. */
@@ -71,13 +74,15 @@ function invalid(name: string, rule: string): ApiException {
  * condition, so a statement that names a hub reads the hub's runs through `pickup_manifest_hub_idx` and lets the policy discard every one that is not
  * the Rider's: 50 milliseconds for a hub of 20,000 runs, and a Rider that asks for a hub where it has no run can tell from the time that the hub
  * exists and how much it holds. With the Rider named in the statement, the planner starts from `pickup_manifest_rider_idx` (the Rider's own runs, and
- * the hub is a filter on them): 0.06 milliseconds at that scale, whatever the hub holds. It only restates the policy, which still decides; it can
- * narrow and never widen. A staff session adds nothing (`true` is dropped by the planner).
+ * the hub is a filter on them): 0.06 milliseconds at that scale, whatever the hub holds. **The runs whose parcels the Rider holds by an accepted custody
+ * handover are named beside them** (OB-S1-87, migration 0180; the custody port names them), so that a run taken over is on the list of the rider who holds it and is
+ * found by its key, not by a walk of the hub. It only restates the policies, which still decide; it can narrow and never widen. A staff session adds nothing (`true` is
+ * dropped by the planner).
  */
-function ownedByCaller(authorized: AuthorizedRequest): SQL {
-  return authorized.session.principalType === 'RIDER'
-    ? sql`assigned_rider_id = melarc.current_rider_id()`
-    : sql`true`;
+function ownedByCaller(authorized: AuthorizedRequest, held: readonly string[]): SQL {
+  if (authorized.session.principalType !== 'RIDER') return sql`true`;
+  if (held.length === 0) return sql`assigned_rider_id = melarc.current_rider_id()`;
+  return sql`(assigned_rider_id = melarc.current_rider_id() or id = any(${`{${held.join(',')}}`}::uuid[]))`;
 }
 
 /**
@@ -85,7 +90,9 @@ function ownedByCaller(authorized: AuthorizedRequest): SQL {
  *
  * - **The scope is row-level security and the scope probe, nothing the use case writes.** The reads run in the caller's own context with
  *   the authorizing key: a staff member sees the manifests of the hubs of the grant, a rider only the manifests **assigned to it that have
- *   been dispatched** (assignment, never the hub, and from dispatch, never while a draft), a vendor none. The record a route names is found
+ *   been dispatched** (assignment, never the hub, and from dispatch, never while a draft) **and the run whose parcels it holds by an accepted
+ *   custody handover**, from the acceptance and while it holds them, read exactly as its assigned rider reads it (OB-S1-87, the Product Owner's
+ *   decision of 8 December 2026, migration 0180: under `pickup.read` alone, so the receiver still works none of its stops), a vendor none. The record a route names is found
  *   or refused by the guard before this runs (`HUB_SCOPE_VIOLATION` by the scope probe for a staff caller on a manifest of another hub,
  *   `NOT_FOUND` for everyone else and for an id that matches nothing: a rider is never told that a colleague's run exists, `AC-SLICE-001-79`
  *   in the same code path as for a request); a manifest that has gone since is `NOT_FOUND` here.
@@ -154,7 +161,8 @@ export class PickupManifestsService {
    * read, and nothing of the request, the vendor, the payer or the price is added to it.
    *
    * The scope is row-level security and the scope probe, as for the manifest: a staff member sees the stops of the hubs of the grant and a
-   * rider only the stops of the runs **assigned to it and dispatched** (assignment, never the hub); a vendor none (the vendor's read of its own
+   * rider only the stops of the runs **assigned to it and dispatched** (assignment, never the hub) and of the run whose parcels it holds by an
+   * accepted custody handover (OB-S1-87); a vendor none (the vendor's read of its own
    * stop is a deferred capability, OB-S1-23). The route's guard tells `HUB_SCOPE_VIOLATION` (a staff caller, a stop of another hub) from the
    * rest; for everyone else, a colleague's stop, a draft's, a stop of a run cancelled before it went out and an id that matches nothing are
    * **one answer**, `NOT_FOUND`. An authorised staff read outside the actor's own hub is audited, without contents.
@@ -232,13 +240,17 @@ export class PickupManifestsService {
       serviceDate: filter.serviceDate ?? null,
       hubId: filter.hubId ?? null,
     });
-    const owned = ownedByCaller(authorized);
     const afterMoment = after?.createdAt ?? null;
     const afterId = after?.id ?? null;
     return this.#options.runner.read(
       authorized,
       correlationId,
       async (handle) => {
+        const held =
+          authorized.session.principalType === 'RIDER'
+            ? await this.#options.custody.heldByCaller(handle)
+            : [];
+        const owned = ownedByCaller(authorized, held);
         const result = await transactionOf(handle).execute(sql`
           select ${MANIFEST_COLUMNS} from pickup_manifest
            where ${criteria}

@@ -54,6 +54,7 @@
 #   5.145.0 Q    SLICE-009 (the Product Owner's ruling of 7 December 2026 on the slice's findings, item 1): **the last-administrator rule counts another Platform Admin only if they can sign in** (`ACTIVE`, a password set and a proved authenticator; a lockout of the moment does not take one out), for `suspendStaffIdentity`, `offboardStaffIdentity` and `approveBundleChange` alike (the one count, migration 0177). Text only: no operation, field, code, rule name or enumeration changes
 #   5.146.0 R    SLICE-001, the plan to close the slice, Stage 5, 1a (the Product Owner's decisions D-CL4 and D-CL13 of 5 December 2026; OB-S1-56, OB-S1-79, OB-S1-88): **`PickupManifest` states `cancelled_at`**, the moment of a cancellation, set in its transaction, **and, to staff only, `closed_by` and `custody`**: who closed a completed run (its custody holder by the hub handover, or the system because nothing was collected) and who holds a run in progress's parcels (a rider, or the hub), on a read, a list item and every answer that carries a run; none of them is part of a run's `ETag`, so every reader keeps the token it held, the one the build before computed (staff's and a rider's still differ where a stop was skipped with a note, which is staff's own: OB-S1-87). **`submitHubHandover` declares the dedicated host**, as the rider's other acts do (eighteen now).
 #   5.147.0 R    SLICE-001, the plan to close the slice, Stage 5, 1b (the Product Owner's decision D-CL3 of 5 December 2026; OB-S1-43, OB-S1-55): **custody only**. `arriveAtPickupStop`, `recordCollection`, `stageParcelPhotos` and `reportPickupFailure` declare `NOT_CUSTODY_HOLDER`: once a custody handover of the run is accepted, the rider who handed its parcels over is refused them, as is every rider of a run the hub holds (the rider reads its own handovers under those operations' keys, migration 0179). The handshake of a stop already counted is unchanged: the first rider finishes it. No field, schema or other operation changes
+#   5.148.0 R    SLICE-001, the plan to close the slice, Stage 5, 1b (the Product Owner's decision of 8 December 2026 on OB-S1-87, "b"): **the rider who holds a run's parcels by an accepted custody handover reads the run as the rider it is assigned to reads it**. `getPickupManifest`, `getPickupStop` and `listPickupManifests` serve it the run, its stops with their door details (`pickup_summary`) and the run's place on its list, under `pickup.read`, from the acceptance until it hands the parcels on (migration 0180), so that it reads the `ETag` that `submitHubHandover` takes as `If-Match`. The rider named on a handover still pending reads none of it, and the receiver still works no stop (custody only). No field, schema or other operation changes
 # Owns:   the authoritative FE–BE contract for the pickup → hub receiving → itemization thread
 # Governed by: PROJECT_MASTER_SPECIFICATION.md §39.1, §42; contracts/* for every referenced code
 #
@@ -64,7 +65,7 @@ openapi: 3.1.0
 
 info:
   title: Melarc Platform API
-  version: 5.147.0
+  version: 5.148.0
   summary: Pickup request through hub itemization.
   description: |
     Authoritative FE–BE contract per §39.1. Neither frontend nor backend may independently
@@ -1529,13 +1530,15 @@ paths:
       description: |
         `pickup.read`. **The read that returns the stop's `ETag`** (Implementation Plan 4c), which
         `recordCollection`, `reportPickupFailure` and `skipPickupStop` take as `If-Match`. A rider
-        reads only a stop on a run assigned to it, a vendor only the stop of its own request, and any
-        other stop is answered exactly as one that does not exist (37.6).
+        reads only a stop on a run assigned to it or on a run whose parcels it holds by an accepted
+        custody handover (OB-S1-87, contract 5.148.0), a vendor only the stop of its own request, and
+        any other stop is answered exactly as one that does not exist (37.6).
 
         **What a refusal reveals depends on who asks**, as for `getPickupManifest`: a staff member
         who asks for an existing stop outside their hubs is `HUB_SCOPE_VIOLATION` and one who asks
         for a stop that does not exist is `NOT_FOUND`; **a Rider who asks for a stop on a run that is
-        not assigned to them, that is still a draft, or that was cancelled before it was dispatched
+        not assigned to them and whose parcels they do not hold, that is still a draft, or that was
+        cancelled before it was dispatched
         is `NOT_FOUND`, identical in status, code, body shape and timing class to a stop that does
         not exist.** A stop on a run cancelled after its dispatch, and on a completed one, stays
         readable to the rider it was assigned to. An authorised staff read of a stop in another hub
@@ -4805,8 +4808,9 @@ paths:
         Staff see the manifests of the hubs of their grant. A Rider sees only the manifests
         assigned to it, and only from the moment they are dispatched: a draft is never shown to
         it, a manifest cancelled after its dispatch and a completed one stay readable to the rider
-        they were assigned to, and a manifest cancelled before its dispatch never is. A Vendor
-        sees none.
+        they were assigned to, and a manifest cancelled before its dispatch never is; **and the
+        run whose parcels it holds by an accepted custody handover**, from the acceptance until it
+        hands them on (OB-S1-87, contract 5.148.0). A Vendor sees none.
 
         Ordered by creation, oldest first, then by id, so that a page does not move under a
         reader who is paging. **Three filters narrow what the reader is already shown and widen
@@ -4886,13 +4890,22 @@ paths:
         `pickup.read`. **What a refusal reveals depends on who asks** (MSC-DEC-432, Gate PD-3R1): a staff
         member who asks for an existing manifest outside their hubs is `HUB_SCOPE_VIOLATION` and one who
         asks for a manifest that does not exist is `NOT_FOUND`; **a Rider who asks for a manifest that is
-        not assigned to them is `NOT_FOUND`, identical in status, code, body shape and timing class to a
-        manifest that does not exist** (19.2, 37.3). A rider is never told that a colleague's run exists.
+        not assigned to them, and whose parcels they do not hold by an accepted custody handover, is
+        `NOT_FOUND`, identical in status, code, body shape and timing class to a manifest that does not
+        exist** (19.2, 37.3). A rider is never told that a colleague's run exists.
 
         A rider reads a manifest only from its dispatch: one that is still a draft, or that was
         cancelled before it was dispatched, is answered exactly as one that does not exist. A
         manifest cancelled after its dispatch and a completed one stay readable to the rider they
         were assigned to. Reassigning a manifest moves the access to the new rider at once.
+
+        **The rider who holds a run's parcels by an accepted custody handover reads the run as the
+        rider it is assigned to does** (OB-S1-87, contract 5.148.0): the same representation and the
+        same `ETag`, the door details of the stops (`pickup_summary`) included, from the acceptance
+        and for as long as it holds them, so that it holds the token `submitHubHandover` takes as
+        `If-Match`. A rider named on a handover that is still pending, and one that has handed the
+        parcels on to another rider or to the hub, is answered as a rider with no part in the run.
+        Who holds the parcels is still told to staff alone.
       responses:
         '200':
           description: Manifest
@@ -5481,8 +5494,9 @@ paths:
         handover. `If-Match` is that handover's `ETag` (`getRunCustodyHandover`, or the answer of the act
         that opened it); a stale token is `STATE_CONFLICT`. A rider who is not the named receiver, a run
         that is not theirs and an id that matches nothing are one answer, `NOT_ASSIGNED_RIDER` (the rider
-        reads the handover it is party to and never the run). Ops accepts only a handover whose
-        destination is the hub; a handover to a rider is the rider's, and Ops is `PERMISSION_DENIED`. A
+        reads the handover it is party to, and the run only from the acceptance, when it reads it as the
+        assigned rider does: `getPickupManifest` and `getPickupStop`, OB-S1-87). Ops accepts only a
+        handover whose destination is the hub; a handover to a rider is the rider's, and Ops is `PERMISSION_DENIED`. A
         run with no pending handover is `STATE_CONFLICT` for staff (`details.rule` `no_custody_handover_pending`;
         `run_not_in_progress` for a run that is not in progress). The `Idempotency-Key` replays the
         original answer for a retry; the same key for another request is `IDEMPOTENCY_KEY_CONFLICT`. When
@@ -5861,7 +5875,10 @@ paths:
         rider who has handed custody over gets NOT_CUSTODY_HOLDER** - the distinction
         errors-and-enums.md states in terms. Until MSC-DEC-404 this operation declared only the
         first, and read *assigned rider only*, which refused the very receiver
-        acceptRunCustodyHandover promises may complete the run.
+        acceptRunCustodyHandover promises may complete the run. **The receiver reads the token this
+        operation takes as the assigned rider does, by `getPickupManifest`** (OB-S1-87, contract
+        5.148.0): a skip's note is staff's own, so where Ops has skipped a stop with a note the token
+        staff read is not the rider's, and the handover is compared with the rider's.
 
         Each row's count is **pre-filled from that request's collected total and correctable
         before submission** (§22). What the rider submits is a declaration, not a measurement.

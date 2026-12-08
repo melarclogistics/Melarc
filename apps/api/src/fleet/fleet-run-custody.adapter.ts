@@ -47,4 +47,18 @@ export class FleetRunCustody implements RunCustody {
     }
     return holdings;
   }
+
+  async heldByCaller(handle: TransactionHandle): Promise<readonly string[]> {
+    // The handovers the calling rider received, from the receiver's index, and of those the ones it still holds (`melarc.custody_holder_stands`, migration 0180: its
+    // handover is the latest completed one of the run). Both read through the caller's own row-level security, which shows a rider the handovers it is a party to; for a
+    // caller that is not a rider `melarc.current_rider_id()` is null and nothing matches.
+    const found = await transactionOf(handle).execute(sql`
+      select distinct h.manifest_id
+        from run_custody_handover h
+       where h.to_rider_id = melarc.current_rider_id()
+         and h.state = 'COMPLETED'
+         and melarc.custody_holder_stands(h.manifest_id)
+       order by h.manifest_id`);
+    return (found.rows as { manifest_id: string }[]).map((row) => row.manifest_id);
+  }
 }

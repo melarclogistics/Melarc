@@ -372,12 +372,14 @@ And while a RunCustodyHandover on such a run is PENDING, the run stays IN_PROGRE
 Given two riders each holding a dispatched manifest with stops,
 When one requests the other's manifest by id with getPickupManifest,
 Then the response is 404 NOT_FOUND, identical in status, code, body shape and timing class to a manifest that does not exist,
-And a manifest list for the rider returns only the manifests assigned to that rider,
+And a manifest list for the rider returns only the manifests assigned to that rider, and the run whose parcels it holds by an accepted custody handover, from the acceptance until it hands them on,
 And a rider who acts on a stop of a manifest they hold a reference to and are not assigned to is refused with NOT_ASSIGNED_RIDER, which is an informative state-and-authorisation decision and never NOT_FOUND,
 And an Ops user who reads an existing manifest outside their hubs is told HUB_SCOPE_VIOLATION and one who reads a manifest that does not exist is told NOT_FOUND.
 ```
 
-**Governs:** §19.2, §37.3, `MSC-DEC-246`, `MSC-DEC-432` · **Surface:** Melarc Rider, Melarc Ops · **Test level:** API · **Code:** `NOT_FOUND`, `NOT_ASSIGNED_RIDER`, `HUB_SCOPE_VIOLATION`
+*The words on the run a rider holds by a custody handover ([D-CL67](../../delivery/planning/SLICE-001-IMPLEMENTATION-PLAN.md#11-decisions-recorded), OB-S1-87) were drafted on 8 December 2026 and are shown to the Product Owner; they are not yet approved.*
+
+**Governs:** §19.2, §37.3, `MSC-DEC-246`, `MSC-DEC-432`, D-CL67 · **Surface:** Melarc Rider, Melarc Ops · **Test level:** API · **Code:** `NOT_FOUND`, `NOT_ASSIGNED_RIDER`, `HUB_SCOPE_VIOLATION`
 
 ### `AC-SLICE-002-30` — A draft manifest gains requests, each judged as at creation
 
