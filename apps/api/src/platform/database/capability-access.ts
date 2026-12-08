@@ -318,6 +318,35 @@ export const CAPABILITY_ACCESS: Readonly<Record<TaskCapability, CapabilityAccess
     returns:
       'The number of requests escalated, whether the batch was full, and the hubs whose threshold is missing or unusable; no identifier of a request, no note and no figure of a person leaves the function',
   },
+  session_standing_check: {
+    identity: 'worker',
+    opener:
+      'The session standing check of the delivery worker process, read by its private metrics endpoint at every read (D-09-23)',
+    openedUnder: ['platform/auth/identity-administration/'],
+    // Only inside melarc.sessions_outliving_access (migration 0181): the capability role holds the EXECUTE of that function and no privilege on any table, the function is read-only, and the policies that admit its
+    // statements name the capability, the owner (the function runs as the owner) and the rows it may reach, and no other table (every sign-in reads the session table: migration 0156).
+    tables: [
+      ...on(
+        ['Session'],
+        ['SELECT'],
+        'only inside melarc.sessions_outliving_access: the sessions nothing has ended (terminated_at is null), for their principal and the bundle they were issued from; no write',
+      ),
+      ...on(
+        ['StaffIdentity'],
+        ['SELECT'],
+        'only inside melarc.sessions_outliving_access: the status and the role bundle of a staff member, to judge their unended sessions; no write',
+      ),
+      ...on(
+        ['RiderIdentity', 'VendorAccount'],
+        ['SELECT'],
+        'only inside melarc.sessions_outliving_access: the riders and the vendor accounts that are not ACTIVE, and their status alone; no write',
+      ),
+    ],
+    lookups:
+      'Counts the unended sessions of each kind of principal whose person is not ACTIVE, and the unended staff sessions whose bundle is not the one the person holds, through the index of the live sessions; no row is locked',
+    returns:
+      'Four counts: the unended sessions of a staff member, a rider and a vendor account that is not ACTIVE, and the unended staff sessions of a bundle the person no longer holds; no identifier, name or figure of a person leaves the function',
+  },
   bootstrap: {
     identity: 'provisioning',
     opener: 'The bootstrap seed and the bootstrap-resume command',

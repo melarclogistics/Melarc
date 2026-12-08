@@ -13,6 +13,7 @@ import {
   WORKER_NOTIFICATION_ROLE,
   WORKER_PICKUP_BACKSTOP_ROLE,
   WORKER_RUNTIME_ROLE,
+  WORKER_SESSION_STANDING_CHECK_ROLE,
 } from '../../../src/platform/database/technical-roles.js';
 import { ReadinessRegistry } from '../../../src/platform/health/readiness.registry.js';
 import { ShutdownRegistry } from '../../../src/platform/lifecycle/shutdown.registry.js';
@@ -118,7 +119,7 @@ describe.each(LOGINS)('the login %s', (login) => {
 
   // Break caught: the login being a privileged one: a superuser, a bypass of row-level security, a creator of
   // databases or roles, a member of the owner or the migration identity, or an owner itself (GBT-J1, J3, J4). The only
-  // memberships any of them has are the delivery worker's four capability roles (S0.18, S1.12a, S1.11, S1.28), tested for what they are further down.
+  // memberships any of them has are the delivery worker's five capability roles (S0.18, S1.12a, S1.11, S1.28, D-09-23), tested for what they are further down.
   it('is not the database owner, a superuser, a bypass role or a member of any role but its own capability', async () => {
     const { rows } = await as(login).query(
       `select r.rolsuper, r.rolbypassrls, r.rolcreatedb, r.rolcreaterole, r.rolreplication,
@@ -142,7 +143,7 @@ describe.each(LOGINS)('the login %s', (login) => {
         rolreplication: false,
         member_of_owner: false,
         member_of_migration: false,
-        memberships: login === WORKER_RUNTIME_ROLE ? 4 : 0,
+        memberships: login === WORKER_RUNTIME_ROLE ? 5 : 0,
         database_owner: OWNER_ROLE,
         owned_relations: 0,
         owned_functions: 0,
@@ -248,6 +249,10 @@ describe.each(LOGINS)('the login %s', (login) => {
       'GRANT the failure backstop capability to itself (GBT-Y9)',
       (l: string) => `grant ${WORKER_PICKUP_BACKSTOP_ROLE} to ${l}`,
     ],
+    [
+      'GRANT the session standing check capability to itself (GBT-Y9)',
+      (l: string) => `grant ${WORKER_SESSION_STANDING_CHECK_ROLE} to ${l}`,
+    ],
     ['GRANT a role to another role (GBT-J5)', (l: string) => `grant ${l} to ${MIGRATION_ROLE}`],
     ['ALTER SYSTEM', () => "alter system set log_statement = 'all'"],
   ] as [string, (login: string) => string][])('refuses %s', async (_label, statement) => {
@@ -319,6 +324,7 @@ describe.each([WORKER_RUNTIME_ROLE, PROVISIONING_ROLE] as const)(
         WORKER_NOTIFICATION_ROLE,
         WORKER_EVIDENCE_VALIDATION_ROLE,
         WORKER_PICKUP_BACKSTOP_ROLE,
+        WORKER_SESSION_STANDING_CHECK_ROLE,
       ]) {
         expect(await sqlState(client, `set role ${capability}`)).toBe(REFUSED);
         expect(await sqlState(client, `grant ${capability} to ${login}`)).toBe(REFUSED);
@@ -662,10 +668,22 @@ describe('the evidence validation capability role', () => {
   });
 });
 
-describe('the failure backstop capability role', () => {
-  // Break caught (S1.28, D-A1): the capability role being a login, owning something, holding any privilege on a table or a column (the lane reaches the requests, the stops and
-  // the audit ledger only inside the one function it may execute, which runs as the owner), holding the execution of any other function, or being given to anyone but the
-  // worker's login in a form that lets it switch into the role. It is a grant set: it escalates the failures left undecided and nothing else.
+// The two capability roles whose one privilege is the execution of one function: the failure backstop's (S1.28, D-A1) and the session standing check's (D-09-23).
+describe.each([
+  [
+    'the failure backstop',
+    WORKER_PICKUP_BACKSTOP_ROLE,
+    'melarc.failure_backstop_escalate(integer)',
+  ],
+  [
+    'the session standing check',
+    WORKER_SESSION_STANDING_CHECK_ROLE,
+    'melarc.sessions_outliving_access()',
+  ],
+] as const)('%s capability role', (_name, capabilityRole, onlyFunction) => {
+  // Break caught (S1.28, D-A1; D-09-23): the capability role being a login, owning something, holding any privilege on a table or a column (the lane or the check reaches its tables
+  // only inside the one function it may execute, which runs as the owner), holding the execution of any other function, or being given to anyone but the worker's login in a form
+  // that lets it switch into the role. It is a grant set: it does the one thing its function does and nothing else.
   it('is a grant set that holds the execution of one function and no table, and has the worker login as its one member', async () => {
     const facts = await withClient(database.urlFor('postgres'), async (client) => {
       const role = await client.query<Record<string, unknown>>(
@@ -675,26 +693,26 @@ describe('the failure backstop capability role', () => {
                 (select count(*) from pg_proc p cross join lateral aclexplode(p.proacl) a where a.grantee = r.oid)::int as function_grants,
                 (select count(*) from pg_auth_members m where m.member = r.oid)::int as memberships_held
            from pg_roles r where r.rolname = $1`,
-        [WORKER_PICKUP_BACKSTOP_ROLE],
+        [capabilityRole],
       );
       const functions = await client.query<Record<string, unknown>>(
         `select p.oid::regprocedure::text as function, a.privilege_type as privilege
            from pg_proc p cross join lateral aclexplode(p.proacl) a join pg_roles g on g.oid = a.grantee
           where g.rolname = $1 order by 1`,
-        [WORKER_PICKUP_BACKSTOP_ROLE],
+        [capabilityRole],
       );
       const tables = await client.query<Record<string, unknown>>(
         `select c.relname as "table", a.privilege_type as privilege
            from pg_class c cross join lateral aclexplode(c.relacl) a join pg_roles g on g.oid = a.grantee
           where g.rolname = $1 order by c.relname, a.privilege_type`,
-        [WORKER_PICKUP_BACKSTOP_ROLE],
+        [capabilityRole],
       );
       const columns = await client.query<Record<string, unknown>>(
         `select c.relname as "table", t.attname as "column", a.privilege_type as privilege
            from pg_attribute t join pg_class c on c.oid = t.attrelid
            cross join lateral aclexplode(t.attacl) a join pg_roles g on g.oid = a.grantee
           where g.rolname = $1 order by c.relname, t.attname, a.privilege_type`,
-        [WORKER_PICKUP_BACKSTOP_ROLE],
+        [capabilityRole],
       );
       const members = await client.query<Record<string, unknown>>(
         `select member.rolname as member, m.inherit_option, m.set_option, m.admin_option
@@ -702,7 +720,7 @@ describe('the failure backstop capability role', () => {
            join pg_roles granted on granted.oid = m.roleid
            join pg_roles member on member.oid = m.member
           where granted.rolname = $1`,
-        [WORKER_PICKUP_BACKSTOP_ROLE],
+        [capabilityRole],
       );
       return {
         role: role.rows,
@@ -715,9 +733,7 @@ describe('the failure backstop capability role', () => {
     expect(facts.role).toEqual([
       { rolcanlogin: false, owned: 0, schema_grants: 0, function_grants: 1, memberships_held: 0 },
     ]);
-    expect(facts.functions).toEqual([
-      { function: 'melarc.failure_backstop_escalate(integer)', privilege: 'EXECUTE' },
-    ]);
+    expect(facts.functions).toEqual([{ function: onlyFunction, privilege: 'EXECUTE' }]);
     expect(facts.tables).toEqual([]);
     expect(facts.columns).toEqual([]);
     expect(facts.members).toEqual([

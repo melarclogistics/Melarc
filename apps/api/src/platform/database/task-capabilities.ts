@@ -72,6 +72,11 @@ export const TASK_CAPABILITIES = [
   // judges the caller first (staff under a key under which the record of a rider is read and answered, for a rider the caller's own read shows) and only then asserts this label for the one statement that asks whether the rider holds the custody of a run that is `IN_PROGRESS` (the holder of `melarc.run_custody_holder`: the assigned rider, or the receiver of the latest completed handover), as the
   // owner, and reads no column of any run. No application context is opened under it, and the policy that admits the label names the owner too and admits the runs in progress only: a statement of any other login reaches nothing.
   'rider_standing_check',
+  // The production detector of a session that outlived its person's standing or bundle (D-09-23, the Product Owner's decisions of 6 and 7 December 2026; migration 0181; registry §5.1 `worker:session_standing_check`): read by
+  // the delivery worker's private metrics endpoint at every read, it counts the sessions no act has ended of a staff member, a rider or a vendor account that is not `ACTIVE`, and the staff sessions issued from a bundle the
+  // person no longer holds, and writes nothing. Held by the worker's login through the grant set `melarc_worker_cap_session_standing_check`, whose one privilege is the execution of `melarc.sessions_outliving_access`: a
+  // separation and not only a label.
+  'session_standing_check',
 ] as const;
 
 export type TaskCapability = (typeof TASK_CAPABILITIES)[number];

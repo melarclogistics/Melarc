@@ -7,6 +7,10 @@ import type { DestinationStream, Logger } from 'pino';
 
 import { SystemClock } from './platform/auth/clock/system.clock.adapter.js';
 import { AesGcmSecretCipher } from './platform/auth/crypto/aes-gcm.secret-cipher.adapter.js';
+import {
+  SessionStandingCheck,
+  sessionStandingGauges,
+} from './platform/auth/identity-administration/session-standing-check.js';
 import type { Clock } from './platform/auth/ports/clock.port.js';
 import type { DeliveryProvider } from './platform/auth/ports/delivery-provider.port.js';
 import type { DeliveryChannel } from './platform/auth/ports/delivery-queue.port.js';
@@ -488,6 +492,8 @@ export function createDeliveryWorkerRuntime(
     startMetrics: async () => {
       // A reader of the queue over the worker's own login and capability, for the backlog gauge; it reads two timestamps and no payload.
       const backlog = new WorkerJobStore({ database, cipher: workerCipher(config), clock });
+      // The session standing check (D-09-23) over the worker's own login and its own capability: four counts and nothing of a person, read at every read.
+      const sessionStanding = new SessionStandingCheck({ database, clock });
       const listener = await startProcessMetrics({
         endpoint: config.metrics,
         source: metrics,
@@ -508,6 +514,8 @@ export function createDeliveryWorkerRuntime(
           ...(failureBackstop.unusableHubs === undefined
             ? []
             : [{ name: 'pickup_backstop_unusable_hubs', value: failureBackstop.unusableHubs }]),
+          // The sessions that outlived their person's standing or bundle (D-09-23): zero in a working platform, served at every read; a read that fails makes the whole read 503, never a zero.
+          ...sessionStandingGauges(await sessionStanding.read()),
         ],
         logger,
       });
