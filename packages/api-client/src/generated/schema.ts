@@ -2,8 +2,8 @@
  * GENERATED FILE - DO NOT EDIT.
  *
  * Wire types for the Melarc API, generated from contracts/openapi.yaml:
- *   Melarc Platform API 5.148.0
- *   SHA-256 c90e027ccbb89c2e96965517429c422a336022e50e97bec426c212489467f563 (of the contract, line endings normalized to LF)
+ *   Melarc Platform API 5.149.0
+ *   SHA-256 38698a2de92789bff399258b3428caf6f74e8b2b92b8623ccca71af444519520 (of the contract, line endings normalized to LF)
  * Generator: openapi-typescript 7.13.0
  * Regenerate with: pnpm run api-client:generate
  */
@@ -3656,7 +3656,9 @@ export interface paths {
          *     each once, and none other - or the handover is refused with VALIDATION_FAILED, naming the
          *     row. **Each row opens one intake** at AWAITING_COUNT, and the response is those intakes
          *     in row order. A run with nothing collected never reaches this operation: System
-         *     completes it, with no handover and no intake (state-machines.md 4).
+         *     completes it, with no handover and no intake, or, where an accepted custody handover took
+         *     parcels, an officer closes it in the hub's name (`recordHubHandover`; state-machines.md 4).
+         *     Where the hub holds the parcels no rider submits this: the officer does, in the hub's name.
          *
          *     **A zero row is legal and never quiet.** It declares that a collected request's parcels
          *     are not in the handover. Its intake opens all the same, and after the blind count it goes
@@ -3704,6 +3706,66 @@ export interface paths {
          *     stays withheld as the paragraph above says.
          */
         post: operations["submitHubHandover"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/pickup-manifests/{id}/hub-handover/record": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /**
+         * What the officer's close in the hub's name is pre-filled with
+         * @description `hub.handover.record` - **Senior Ops at their own hub, the Platform Admin at every hub** (contract 5.149.0; SLICE-001,
+         *     Stage 5, 1c; the Product Owner's decisions D-CL2 of 5 and 8 December 2026). **The Ops Portal alone.** The form of
+         *     `recordHubHandover`: one row for each collected pickup request of the run (a stop `COLLECTED` or `PARTIALLY_COLLECTED`),
+         *     with the count its collection recorded, in the order of the requests' identifiers. That count is the **pre-fill** of the
+         *     office's declaration, which the officer confirms or changes; the close keeps the declaration beside it. A run that
+         *     collected nothing has no rows. The rows are read under the act's own key, so they are the rows the act holds a body to,
+         *     and the read says nothing of whether the run may be closed now: the act judges that. Nothing is written but, for a
+         *     reader of a run of another hub than their own primary hub, the crossing (`auth.hub_boundary.crossed`), as a read of
+         *     the run is. A run of another hub is HUB_SCOPE_VIOLATION and one that does not exist NOT_FOUND.
+         */
+        get: operations["getHubHandoverForm"];
+        put?: never;
+        /**
+         * An officer closes, in the hub's name, a run no rider can close
+         * @description `hub.handover.record` - **Senior Ops at their own hub, the Platform Admin at every hub** (contract 5.149.0; SLICE-001,
+         *     Stage 5, 1c; the Product Owner's decisions D-CL2 of 5 and 8 December 2026, closing OB-S1-48 and OB-S1-59). **The Ops Portal
+         *     alone.** An officer closes, in the hub's name, a run in progress that no rider can close: every stop terminal and no custody
+         *     handover pending. Which of two cases applies is the run's to say, and the body must match it:
+         *
+         *     - **Something was collected and the hub holds the parcels** (a custody handover to the hub was accepted): the hub handover the
+         *       rider could not submit. `rows` are exactly the run's collected pickup requests, each once, as for `submitHubHandover`
+         *       (VALIDATION_FAILED, naming the row); each row opens one intake at AWAITING_COUNT whose count is **the office's
+         *       declaration**, withheld from every pre-count response as a rider's is, and the intake names the officer who declared it
+         *       and, as the one who handed the parcels over, the rider who gave them to the hub. An `outcome` is VALIDATION_FAILED (rule
+         *       `something_collected`). Where a rider holds the parcels, the rider hands them over: STATE_CONFLICT, rule
+         *       `rider_holds_parcels`.
+         *     - **Nothing was collected and a custody handover took parcels** (an accepted handover with a positive count): the system no
+         *       longer completes such a run as empty, and the officer closes it with what became of them, `outcome` `NO_PARCELS`,
+         *       `PARCELS_AT_HUB` or `PARCELS_MISSING`, a record and nothing else. `rows` are VALIDATION_FAILED (rule
+         *       `nothing_collected`), and so is a missing `outcome` (rule `required`). A run that collected nothing and whose custody
+         *       took no parcels is the system's to complete: STATE_CONFLICT, rule `nothing_to_close`.
+         *
+         *     Either way the run is completed with the officer as its closer (`closed_by` `OFFICER`, which staff read) and the reason as
+         *     it was given: an ACTIVE code of `PICKUP_RUN_CLOSE` (REASON_REQUIRED, REASON_NOT_ACTIVE), with a note where the reason asks for
+         *     one. One enhanced event (`hub.handover.recorded`) and the run's completion are written, and neither carries a count.
+         *     `If-Match` is the run's `ETag` as staff read it (`getPickupManifest`); a stale one is STATE_CONFLICT. A run that is not in
+         *     progress is STATE_CONFLICT (rule `run_not_in_progress`), one with a custody handover pending too (rule
+         *     `custody_handover_pending`), and one with a stop still to be worked is STOPS_UNRESOLVED. A run of another hub is
+         *     HUB_SCOPE_VIOLATION and one that does not exist NOT_FOUND. The `Idempotency-Key` replays the original answer for a retry; the
+         *     same key with another request is IDEMPOTENCY_KEY_CONFLICT.
+         */
+        post: operations["recordHubHandover"];
         delete?: never;
         options?: never;
         head?: never;
@@ -13604,12 +13666,17 @@ export interface components {
              * @description The moment the run was cancelled (contract 5.146.0; the Product Owner's decision D-CL13 of 5 December 2026), set in the transaction of the cancellation and shown in the run's history. Null on a run that was not cancelled, and on a run cancelled before the moment was stored whose cancellation left no event to read it from.
              */
             cancelled_at?: string | null;
-            /** @description **Staff only** (contract 5.146.0; D-CL4: a rider is never told that a colleague exists, AC-SLICE-001-80): who closed a completed run, present on a completed run read by staff and absent otherwise. `RIDER`, with `rider_id`, is its custody holder by the hub handover (the assigned rider, or whoever accepted a custody handover of it); `SYSTEM` is the completion of a run that collected nothing. The database holds which act writes which. */
+            /** @description **Staff only** (contract 5.146.0; D-CL4: a rider is never told that a colleague exists, AC-SLICE-001-80): who closed a completed run, present on a completed run read by staff and absent otherwise. `RIDER`, with `rider_id`, is its custody holder by the hub handover (the assigned rider, or whoever accepted a custody handover of it); `SYSTEM` is the completion of a run that collected nothing; `OFFICER` (contract 5.149.0; D-CL2), with `staff_id` and the `reason_code` it gave, is an officer who closed the run in the hub's name (`recordHubHandover`), with `outcome` for a run that collected nothing while a custody handover took parcels. The database holds which act writes which. */
             closed_by?: {
                 /** @enum {string} */
-                kind: "RIDER" | "SYSTEM";
+                kind: "RIDER" | "SYSTEM" | "OFFICER";
                 /** Format: uuid */
                 rider_id?: string;
+                /** Format: uuid */
+                staff_id?: string;
+                reason_code?: string;
+                /** @enum {string} */
+                outcome?: "NO_PARCELS" | "PARCELS_AT_HUB" | "PARCELS_MISSING";
             };
             /** @description **Staff only** (contract 5.146.0; D-CL4): who holds the parcels of a run in progress, present on a run in progress read by staff and absent otherwise. `RIDER`, with `rider_id`, is the assigned rider, or whoever accepted the run's latest custody handover; `HUB` is a run whose latest custody handover was to the hub. It is not part of the run's `ETag`: the custody acts are held by their own guards, and hashed it would give staff a token of their own. */
             custody?: {
@@ -13654,6 +13721,36 @@ export interface components {
              */
             captured_at: string;
             note?: string;
+        };
+        /**
+         * @description What the officer's close of a run in the hub's name is pre-filled with (contract 5.149.0; D-CL2; `getHubHandoverForm`):
+         *     one row for each collected pickup request of the run, in the order of the requests' identifiers, none where nothing was
+         *     collected.
+         */
+        HubHandoverForm: {
+            rows: {
+                /** Format: uuid */
+                pickup_request_id: string;
+                /** @description The count the collection recorded, the pre-fill of the office's declaration; never the hub's count. */
+                collected_count: number;
+            }[];
+        };
+        /**
+         * @description The close of a run in the hub's name (contract 5.149.0; D-CL2): the reason, a note where the reason asks for one, and either
+         *     the rows of the office's declaration or the outcome, as the run says (`recordHubHandover`).
+         */
+        HubHandoverRecord: {
+            /** @description An ACTIVE code of PICKUP_RUN_CLOSE - why the office, and not a rider, closes the run. */
+            reason_code: string;
+            /** @description Mandatory where the reason's requires_note is true. */
+            note?: string;
+            /** @description For a run that collected something and whose parcels the hub holds: exactly the run's collected pickup requests, each once, with the count the office declares. Anything else is VALIDATION_FAILED, naming the row. */
+            rows?: components["schemas"]["HubHandoverRow"][];
+            /**
+             * @description For a run that collected nothing while a custody handover took parcels: what became of them. A record, and nothing is made from it.
+             * @enum {string}
+             */
+            outcome?: "NO_PARCELS" | "PARCELS_AT_HUB" | "PARCELS_MISSING";
         };
         HubHandoverRow: {
             /** Format: uuid */
@@ -21713,6 +21810,105 @@ export interface operations {
             400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["RuleViolation"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    getHubHandoverForm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The rows of the form, none for a run that collected nothing */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HubHandoverForm"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    recordHubHandover: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Client-generated. **Required for every operation whose contract declares this parameter**;
+                 *     **all rider mutation commands declare it** unless an operation states otherwise. Same key
+                 *     and same payload replays the original result; same key with a different payload returns
+                 *     409 `IDEMPOTENCY_KEY_CONFLICT`.
+                 *
+                 *     **Rider commands carry it for connection resilience, not because the command is
+                 *     offline-capable** (see rule 4). Ops commands carry it where a repeated submission would
+                 *     otherwise repeat a side effect - `reassignPickupRequestHub`, `cancelPickupRequest`,
+                 *     `escalatePickupRequest`, `extendPickupAttempts`, `submitBlindCount`, `closeHubIntake`
+                 *     and `setManifestStopOrder` are the current examples (the last two added for their new
+                 *     audit events under CRIT-05/CRIT-09, not a repeatable business effect) - and it is why
+                 *     this description no longer says *rider* alone: **a parameter description narrower than
+                 *     the parameter's declared use is a contract disagreeing with itself.**
+                 *
+                 *     **Not every Ops mutation carries it, and the omission is deliberate where a guarded
+                 *     state transition creates no second record and repeats no charge** -
+                 *     `confirmPickupRequest` is the current example: `If-Match` alone already makes a stale
+                 *     retry fail cleanly, and confirmation reserves no credit and moves no money (§5.2.1).
+                 *
+                 *     **The key is scoped to the calling principal and the operation**, so a
+                 *     key chosen by one caller can never match another's. Clients need no coordination and
+                 *     may reuse any value they like across operations.
+                 *
+                 *     **R0 scoped it globally, and the consequence was not a collision.** Two vendors
+                 *     choosing `retry-1` on the same operation is expected behaviour for two independent
+                 *     clients; the second did not get an error, it got a **replay of the first vendor's
+                 *     stored result** - one caller receiving another's response body, through the mechanism
+                 *     that exists to make retries safe.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description ETag from the last read. A mismatch returns 409 `STATE_CONFLICT`. Version-based rather
+                 *     than state-based, so a concurrent change that does not alter state is still caught.
+                 */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HubHandoverRecord"];
+            };
+        };
+        responses: {
+            /** @description The run is closed in the hub's name; one intake opened per row, in row order, and none where nothing was collected */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HubIntakePreCount"][];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["RuleViolation"];
             429: components["responses"]["RateLimited"];

@@ -75,7 +75,8 @@ export const SETTING_VALUE_TYPES = [
  * that takes a reason of one of them refuses every code until they are (`REASON_NOT_ACTIVE`). `PICKUP_CARRYOVER` was admitted on
  * 2 November 2026 (the S1.20 closeout) for the reason a manifest gives for each overdue request it carries over; its codes are the
  * Product Owner's and none is seeded, so a manifest holding an overdue request cannot be made until they are. `PICKUP_OVER_COUNT` was admitted on
- * 16 November 2026 (D-D5) for the reason of a count above the booking, the mirror of `PICKUP_SHORT_COUNT`; its three drafted codes are seeded.
+ * 16 November 2026 (D-D5) for the reason of a count above the booking, the mirror of `PICKUP_SHORT_COUNT`; its three drafted codes are seeded. `PICKUP_RUN_CLOSE` was admitted on
+ * 8 December 2026 (D-CL2: the Product Owner chose a reason from a list over a free note) for the reason an officer gives when closing a run in the hub's name; its drafted codes are seeded.
  */
 export const WORKFLOW_REASON_DOMAINS = [
   'DELIVERY_FAILURE',
@@ -87,6 +88,7 @@ export const WORKFLOW_REASON_DOMAINS = [
   'PICKUP_SHORT_COUNT',
   'PICKUP_CARRYOVER',
   'PICKUP_OVER_COUNT',
+  'PICKUP_RUN_CLOSE',
 ] as const;
 export const IDENTITY_REASON_DOMAINS = [
   'SESSION_REVOCATION',

@@ -12,7 +12,7 @@ import {
   RECORD_LOOKUP_SOURCES,
   type RecordLookupSource,
 } from './platform/domain-ports/record-lookup.port.js';
-import { RUN_ACCESS } from './platform/domain-ports/run-access.port.js';
+import { RUN_ACCESS, RUN_OFFICE_CLOSE } from './platform/domain-ports/run-access.port.js';
 import { RUN_CUSTODY, type RunCustody } from './platform/domain-ports/run-custody.port.js';
 import { staffQueueCounters } from './staff/staff-queue-counter.adapter.js';
 import { staffRecordLookupSources } from './staff/staff-record-lookup.adapter.js';
@@ -44,6 +44,8 @@ import { vendorRecordLookupSources } from './vendor/vendor-record-lookup.adapter
         audit === undefined ? undefined : new PickupRunAccess({ audit, custody }),
       inject: [{ token: AUDIT_WRITER, optional: true }, RUN_CUSTODY],
     },
+    // The office half of the run port (D-CL2): the same instance, under a token of its own, so that the custody's callers are given the run port and nothing more.
+    { provide: RUN_OFFICE_CLOSE, useExisting: RUN_ACCESS },
     {
       provide: QUEUE_COUNTERS,
       useFactory: (): readonly QueueCounter[] => [
@@ -62,6 +64,6 @@ import { vendorRecordLookupSources } from './vendor/vendor-record-lookup.adapter
       ],
     },
   ],
-  exports: [RUN_ACCESS, RUN_CUSTODY, QUEUE_COUNTERS, RECORD_LOOKUP_SOURCES],
+  exports: [RUN_ACCESS, RUN_OFFICE_CLOSE, RUN_CUSTODY, QUEUE_COUNTERS, RECORD_LOOKUP_SOURCES],
 })
 export class DomainPortsModule {}

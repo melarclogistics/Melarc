@@ -14,17 +14,25 @@ import {
   type HandoverRecord,
   type ManifestRecord,
 } from '../../../platform/manifest/manifest-commands';
-import type { HandoverView } from '../../../platform/manifest/manifest-shape';
+import type { ClosedByView, HandoverView } from '../../../platform/manifest/manifest-shape';
 import { handoverKey, usePendingHandover } from '../../../platform/manifest/use-manifest-queries';
+import { usePickupReasons } from '../../../platform/pickup/use-pickup-queries';
 import { writeAnswer } from '../../../platform/query/write-answer';
 import { useRiderName } from '../../../platform/rider/use-rider-queries';
 import { useSignedInSession } from '../../../platform/session/use-permissions';
+import { useStaffIdentity } from '../../../platform/staff/use-staff-queries';
 import { formatInstant } from '../../../platform/time/format-time';
 import { hubNameOf } from '../staff/staff-presentation';
 import { NoteActDialog } from '../pickup/PickupActDialogs';
 import { ActBlock } from './ActBlock';
+import { CloseInHubsNameDialog } from './CloseInHubsNameDialog';
 import { AcceptHandoverDialog, InitiateHandoverDialog } from './ManifestActDialogs';
-import { HANDOVER_STATE_MAP } from './manifest-presentation';
+import {
+  HANDOVER_STATE_MAP,
+  RUN_CLOSE_OUTCOME_WORDS,
+  runCloseOf,
+  type RunClose,
+} from './manifest-presentation';
 import { cannotText } from '../../../platform/problem/capability-words';
 import '../pickup/pickup-pages.css';
 import './manifests-pages.css';
@@ -45,7 +53,40 @@ export function RiderName({
   return <>{rider.status === 'pending' ? 'Reading the rider…' : fallback}</>;
 }
 
-type Act = 'initiate' | 'fail' | 'accept';
+/** An officer by name, as the staff profiles know them (`getStaffIdentity`, `staff.read`); one the session cannot read is told as an officer. */
+export function OfficerName({ id }: { readonly id: string }) {
+  const me = useSignedInSession();
+  const canRead = me?.holds('staff.read') === true;
+  const officer = useStaffIdentity(id, canRead);
+  if (officer.status === 'success') return <>{officer.data.identity.full_name}</>;
+  return <>{canRead && officer.status === 'pending' ? 'Reading the officer…' : 'An officer'}</>;
+}
+
+/**
+ * Who closed a run in the hub's name (contract 5.149.0; D-CL2), as the run's facts tell it: the officer, the reason in the catalogue's words where the session reads the catalogue and it
+ * still offers the code, and what became of the parcels where that was recorded. Never the code itself.
+ */
+export function ClosedInHubsName({
+  closedBy,
+}: {
+  readonly closedBy: Extract<ClosedByView, { readonly kind: 'OFFICER' }>;
+}) {
+  const me = useSignedInSession();
+  const reasons = usePickupReasons('PICKUP_RUN_CLOSE', me?.holds('settings.reason.read') === true);
+  const label = reasons.data?.find((reason) => reason.code === closedBy.reason_code)?.label;
+  return (
+    <>
+      <OfficerName id={closedBy.staff_id} />
+      {', in the hub’s name'}
+      {label === undefined ? '' : `: ${label}`}
+      {closedBy.outcome === undefined
+        ? ''
+        : `. ${RUN_CLOSE_OUTCOME_WORDS[closedBy.outcome].label}.`}
+    </>
+  );
+}
+
+type Act = 'initiate' | 'fail' | 'accept' | 'close';
 
 export interface CustodySectionProps {
   readonly record: ManifestRecord;
@@ -81,6 +122,35 @@ function Pending({ handover }: { readonly handover: HandoverView }) {
   );
 }
 
+/** The office's close in the hub's name, offered where the run waits for it (D-CL2); a session without the key is told what it cannot do. */
+function CloseBlock({
+  close,
+  holds,
+  onOpen,
+}: {
+  readonly close: RunClose;
+  readonly holds: boolean;
+  readonly onOpen: () => void;
+}) {
+  return (
+    <ActBlock
+      title="Close the run in the hub’s name"
+      permission="hub.handover.record"
+      holds={holds}
+      text={
+        close === 'HUB_HANDOVER'
+          ? 'Every stop is worked and the hub holds the parcels, so no rider can hand them over. Record the hub handover in the hub’s name: one intake for each collected pickup, with the counts you confirm.'
+          : 'Every stop is worked and nothing was collected, but a custody handover took parcels, so the system did not complete the run. Record what became of them.'
+      }
+      control={
+        <Button type="button" onClick={onOpen}>
+          Close the run
+        </Button>
+      }
+    />
+  );
+}
+
 /**
  * The Ops side of a run's custody handover (surfaces/ops-portal.md section 7, `/manifests/{id}`; S1.25), **only while the run is in progress**:
  * open one (to another rider, or to the hub), see the one that waits, mark it failed with a note, and accept it as Ops where the destination is
@@ -90,6 +160,10 @@ function Pending({ handover }: { readonly handover: HandoverView }) {
  *
  * What is offered follows the record and the keys the session lists (`fleet.custody.read`, `.initiate`, `.accept`) and decides nothing: the
  * server checks the key, the hub, the run and the handover on every act.
+ *
+ * **A run no rider can close is closed here in the hub's name** (`hub.handover.record`; SLICE-001 Stage 5, 1c, D-CL2): once every stop is worked and no handover waits, a run
+ * whose parcels the hub holds and that collected something is handed over by the office, and a run that collected nothing while a custody handover took parcels, which the system
+ * no longer completes, is closed with what became of them (`runCloseOf`, `CloseInHubsNameDialog`).
  */
 export function CustodySection({ record, onDone, onReload }: CustodySectionProps) {
   const client = useApiClient();
@@ -125,6 +199,17 @@ export function CustodySection({ record, onDone, onReload }: CustodySectionProps
   }
 
   const holdsInitiate = me.holds('fleet.custody.initiate');
+  const runClose = runCloseOf(manifest);
+  const closeBlock =
+    runClose === undefined ? null : (
+      <CloseBlock
+        close={runClose}
+        holds={me.holds('hub.handover.record')}
+        onOpen={() => {
+          setOpen('close');
+        }}
+      />
+    );
 
   return (
     <Panel title="Custody of the parcels" headingLevel={2} region>
@@ -142,29 +227,35 @@ export function CustodySection({ record, onDone, onReload }: CustodySectionProps
         >
           {(handover) =>
             handover === null && manifest.custody?.held_by === 'HUB' ? (
-              // A run the hub holds (D-CL4): a handover is opened only from a rider who holds the parcels, so none is offered here.
-              <p className="pickup-act__text">
-                The hub holds the parcels of this run. A custody handover is opened only from a
-                rider who holds them, so none is offered here.
-              </p>
+              // A run the hub holds (D-CL4): a handover is opened only from a rider who holds the parcels, so none is offered here; once every stop is worked, the office closes it (D-CL2).
+              <>
+                <p className="pickup-act__text">
+                  The hub holds the parcels of this run. A custody handover is opened only from a
+                  rider who holds them, so none is offered here.
+                </p>
+                {closeBlock}
+              </>
             ) : handover === null ? (
-              <ActBlock
-                title="No handover is waiting"
-                permission="fleet.custody.initiate"
-                holds={holdsInitiate}
-                text="Custody of the parcels is with the rider who holds it. If that rider cannot go on, with parcels aboard, open a handover to another rider or to the hub."
-                control={
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    onClick={() => {
-                      setOpen('initiate');
-                    }}
-                  >
-                    Open a custody handover
-                  </Button>
-                }
-              />
+              <>
+                {closeBlock}
+                <ActBlock
+                  title="No handover is waiting"
+                  permission="fleet.custody.initiate"
+                  holds={holdsInitiate}
+                  text="Custody of the parcels is with the rider who holds it. If that rider cannot go on, with parcels aboard, open a handover to another rider or to the hub."
+                  control={
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      onClick={() => {
+                        setOpen('initiate');
+                      }}
+                    >
+                      Open a custody handover
+                    </Button>
+                  }
+                />
+              </>
             ) : (
               <>
                 <Pending handover={handover.handover} />
@@ -274,6 +365,17 @@ export function CustodySection({ record, onDone, onReload }: CustodySectionProps
             'A custody handover is opened. Custody stays where it is until it is accepted.',
             opened.handover.state === 'PENDING' ? opened : undefined,
           );
+        }}
+        onCancel={close}
+        onReload={reload}
+      />
+      <CloseInHubsNameDialog
+        open={open === 'close'}
+        close={runClose}
+        record={record}
+        onDone={(notice) => {
+          // The run is closed, and no handover waits on it: the page reads the run again, completed.
+          done(notice, null);
         }}
         onCancel={close}
         onReload={reload}

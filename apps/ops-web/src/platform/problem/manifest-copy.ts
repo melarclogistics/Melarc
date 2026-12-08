@@ -16,6 +16,9 @@ const NOTE_NEEDED = 'Write a note saying why.';
 const NOTE_REFUSED = 'Check the note marked below: it was not accepted as written.';
 const OTHER_HUB_STOP = 'This stop belongs to a hub your account does not work in.';
 const OTHER_HUB_HANDOVER = 'This custody handover belongs to a hub your account does not work in.';
+/** The refusal of an officer's close in the hub's name for want of its key, in the words of `capability-words.ts`. */
+const CLOSE_REFUSED =
+  'Your account can’t close a run in the hub’s name. Ask an administrator for access.';
 
 export const MANIFEST_COPY: readonly CopyRule[] = [
   // The reads.
@@ -357,4 +360,62 @@ export const MANIFEST_COPY: readonly CopyRule[] = [
   },
   { operation: 'failRunCustodyHandover', code: 'REASON_REQUIRED', text: NOTE_NEEDED },
   { operation: 'failRunCustodyHandover', code: 'VALIDATION_FAILED', text: NOTE_REFUSED },
+  // An officer's close of a run in the hub's name (SLICE-001 Stage 5, 1c; D-CL2): drafted with the build, 8 December 2026, for the Product Owner's approval.
+  { operation: 'getHubHandoverForm', text: 'What was collected on this run could not be loaded.' },
+  {
+    operation: 'getHubHandoverForm',
+    code: 'PERMISSION_DENIED',
+    text: CLOSE_REFUSED,
+  },
+  { operation: 'getHubHandoverForm', code: 'HUB_SCOPE_VIOLATION', text: OTHER_HUB },
+  { operation: 'getHubHandoverForm', code: 'NOT_FOUND', text: NOT_FOUND },
+  { operation: 'recordHubHandover', text: 'The run was not closed.' },
+  { operation: 'recordHubHandover', code: 'PERMISSION_DENIED', text: CLOSE_REFUSED },
+  { operation: 'recordHubHandover', code: 'HUB_SCOPE_VIOLATION', text: OTHER_HUB },
+  { operation: 'recordHubHandover', code: 'NOT_FOUND', text: NOT_FOUND },
+  { operation: 'recordHubHandover', code: 'STATE_CONFLICT', text: CHANGED },
+  {
+    operation: 'recordHubHandover',
+    context: 'run_not_in_progress',
+    code: 'STATE_CONFLICT',
+    text: 'The run is not in progress any more, so there is nothing to close. Reload the pickup run to see where it stands.',
+  },
+  {
+    operation: 'recordHubHandover',
+    context: 'custody_handover_pending',
+    code: 'STATE_CONFLICT',
+    text: 'A custody handover of this run is waiting. Accept it or mark it as failed first, then close the run.',
+  },
+  {
+    operation: 'recordHubHandover',
+    context: 'rider_holds_parcels',
+    code: 'STATE_CONFLICT',
+    text: 'A rider holds the parcels of this run, so the rider hands them over at the hub. The office closes a run only when the hub holds its parcels.',
+  },
+  {
+    operation: 'recordHubHandover',
+    context: 'nothing_to_close',
+    code: 'STATE_CONFLICT',
+    text: 'Nothing was collected on this run and no custody handover took parcels, so the system closes it. Reload the pickup run to see where it stands.',
+  },
+  {
+    operation: 'recordHubHandover',
+    code: 'STOPS_UNRESOLVED',
+    text: 'A stop of this run is still to be worked. Each stop is collected, failed or skipped before the run is closed.',
+  },
+  {
+    operation: 'recordHubHandover',
+    code: 'REASON_REQUIRED',
+    text: 'Choose a reason, and write a note where the reason asks for one.',
+  },
+  {
+    operation: 'recordHubHandover',
+    code: 'REASON_NOT_ACTIVE',
+    text: 'That reason is no longer offered. Choose another.',
+  },
+  {
+    operation: 'recordHubHandover',
+    code: 'VALIDATION_FAILED',
+    text: 'Check what is marked below: it was not accepted as sent.',
+  },
 ];

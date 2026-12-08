@@ -317,10 +317,14 @@ And the second rider attempting the skip is refused with PERMISSION_DENIED, beca
 And the assigned rider attempting to complete it receives NOT_CUSTODY_HOLDER,
 And the assigned rider attempting to arrive, count or report a failure at any of the remaining stops receives NOT_CUSTODY_HOLDER, though it may still finish the handshake of a stop it counted before the transfer,
 And the second rider attempting any of those acts at the remaining stops is refused with NOT_ASSIGNED_RIDER, because they are not its work,
-And the stops worked before the transfer remain attributed to the original rider.
+And the stops worked before the transfer remain attributed to the original rider,
+And where custody was handed over to the hub, no rider closes the run: once every stop is worked, an officer holding hub.handover.record closes it in the hub's name with a PICKUP_RUN_CLOSE reason, confirming for each collected pickup the parcels handed over (pre-filled with what was counted at the stop), and one intake opens for each, declared by the office and naming the rider who gave the parcels to the hub,
+And Ops Staff attempting that close receive PERMISSION_DENIED, and a Senior Ops of another hub HUB_SCOPE_VIOLATION.
 ```
 
-**Governs:** §36.14, §43.4, `MSC-DEC-246`, `MSC-DEC-412`, D-CL3 · **Surface:** Melarc Ops, Melarc Rider · **Test level:** integration · **Code:** `PERMISSION_DENIED`, `NOT_CUSTODY_HOLDER`, `NOT_ASSIGNED_RIDER`
+*The two clauses on a run handed over to the hub (the close in the hub's name, [D-CL2](../../delivery/planning/SLICE-001-IMPLEMENTATION-PLAN.md#11-decisions-recorded)) were drafted on 8 December 2026 with the build of Stage 5, 1c, and are shown to the Product Owner; they are not yet approved.*
+
+**Governs:** §36.14, §43.4, `MSC-DEC-246`, `MSC-DEC-412`, D-CL3, D-CL2 · **Surface:** Melarc Ops, Melarc Rider · **Test level:** integration · **Code:** `PERMISSION_DENIED`, `NOT_CUSTODY_HOLDER`, `NOT_ASSIGNED_RIDER`, `HUB_SCOPE_VIOLATION`
 
 ### `AC-SLICE-001-68` — A handover creates no custody gap, and no count
 
@@ -359,10 +363,13 @@ When the last stop turns terminal,
 Then the manifest moves to COMPLETED by System,
 And no hub handover is recorded and no intake opens,
 And a hub handover attempted on the completed run is refused with STATE_CONFLICT,
-And while a RunCustodyHandover on such a run is PENDING, the run stays IN_PROGRESS until the handover resolves, and then completes.
+And while a RunCustodyHandover on such a run is PENDING, the run stays IN_PROGRESS until the handover resolves, and then completes,
+But where an accepted RunCustodyHandover of the run took parcels, whichever party took them, the System does not complete it: the run stays IN_PROGRESS until an officer holding hub.handover.record closes it in the hub's name with a PICKUP_RUN_CLOSE reason and what became of the parcels (no parcels, at the hub, or missing), and no intake opens.
 ```
 
-**Governs:** §22.2, `MSC-DEC-416`, state-machines.md §4 · **Surface:** Melarc Rider, backend · **Test level:** integration · **Expected code on rejection:** `STATE_CONFLICT`
+*The last clause (the hold of a run whose custody took parcels, [D-CL2](../../delivery/planning/SLICE-001-IMPLEMENTATION-PLAN.md#11-decisions-recorded), OB-S1-59) was drafted on 8 December 2026 with the build of Stage 5, 1c, and is shown to the Product Owner; it is not yet approved.*
+
+**Governs:** §22.2, `MSC-DEC-416`, state-machines.md §4, D-CL2 · **Surface:** Melarc Rider, Melarc Ops, backend · **Test level:** integration · **Expected code on rejection:** `STATE_CONFLICT`
 
 ### `AC-SLICE-001-80` — A rider sees only assigned work, and is never told a colleague's exists
 

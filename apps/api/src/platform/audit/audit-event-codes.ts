@@ -55,6 +55,8 @@ export const AUDIT_EVENT_CODES = [
   'pickup.request.single_package_fee_posted',
   'pickup.request.single_package_approved',
   'hub.handover.submitted',
+  // SLICE-001, Stage 5, 1c (D-CL2; audit.md section 5): an officer closes a run in the hub's name (enhanced).
+  'hub.handover.recorded',
   'hub.intake.counted',
   'hub.osd.opened',
   'hub.osd.resolved',

@@ -553,8 +553,9 @@ describe('what the runtime login may do with them', () => {
   // request and the hub it names), or a column of the manifest (its code, its day, its hub, the moment it completed), becoming writable by
   // the runtime login. Only what the acts of the slice set is granted, and the policies and guards say who may use it and how: the
   // planning, the dispatch and the resolution of a stop (S1.20, S1.21) and, since S1.22, the moment a rider arrived at a stop and the moment
-  // it started a run, and, since S1.28, the category and the reason of a failure.
-  it('may update nine columns of a stop and nine of a manifest, the ones its planning, its dispatch, its resolution, the rider’s three acts, the system’s completion, who closed a run and when it was cancelled set, and no other', async () => {
+  // it started a run, and, since S1.28, the category and the reason of a failure. Since SLICE-001 Stage 5, 1c (migration 0182, D-CL2), the
+  // four facts of an officer's close in the hub's name: the officer, the reason as it was given, the outcome and the note.
+  it('may update nine columns of a stop and thirteen of a manifest, the ones its planning, its dispatch, its resolution, the rider’s three acts, the system’s completion, who closed a run, the facts of an officer’s close and when it was cancelled set, and no other', async () => {
     expect(await updatableColumnsOf('pickup_stop')).toEqual([
       'arrived_at',
       'failure_category',
@@ -570,7 +571,11 @@ describe('what the runtime login may do with them', () => {
       'assigned_at',
       'assigned_rider_id',
       'cancelled_at',
+      'close_note',
+      'close_outcome',
+      'close_reason_snapshot',
       'closed_by_rider_id',
+      'closed_by_staff_id',
       'closed_by_type',
       'completed_at',
       'dispatched_at',

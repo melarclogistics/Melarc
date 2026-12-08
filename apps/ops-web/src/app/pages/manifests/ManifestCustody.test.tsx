@@ -8,10 +8,13 @@ import {
   HANDOVER_ID,
   manifestFixture,
   MANIFEST_ID,
+  REQUEST_ONE_ID,
+  REQUEST_TWO_ID,
+  STOP_TWO_ID,
   stopFixture,
   summaryFixture,
 } from '../../../test-support/manifest-fixture';
-import { PICKUP_HUB_ID } from '../../../test-support/pickup-fixture';
+import { cancellationReasonFixture, PICKUP_HUB_ID } from '../../../test-support/pickup-fixture';
 import { renderApp } from '../../../test-support/render-app';
 import {
   OTHER_RIDER_ID,
@@ -769,5 +772,276 @@ describe('custody: the skip of a stop, from the run', () => {
     );
     await section();
     expect(screen.queryByRole('link', { name: /Skip stop/ })).toBeNull();
+  });
+});
+
+describe('custody: an officer’s close of a run in the hub’s name (D-CL2; AC-SLICE-001-67, -78)', () => {
+  const FORM = `GET /pickup-manifests/${MANIFEST_ID}/hub-handover/record`;
+  const CLOSE = `POST /pickup-manifests/${MANIFEST_ID}/hub-handover/record`;
+  const REASONS = 'GET /reason-definitions';
+  const CLOSE_KEYS = [...KEYS, 'hub.handover.record', 'settings.reason.read'];
+  const STAFF_ID = '0d1e2f3a-4b5c-4d6e-8f7a-8b9c0d1e2f3a';
+  const closeReason = (code: string, label: string, requiresNote: boolean) =>
+    cancellationReasonFixture({
+      code,
+      domain: 'PICKUP_RUN_CLOSE',
+      label,
+      requiresNote,
+      attribution: 'MELARC',
+    });
+  /** Two codes of the catalogue under demo labels (the page writes none), the second asking for a note. */
+  const CATALOGUE = [
+    closeReason('RIDER_VEHICLE_BREAKDOWN', 'Demo: the motorcycle broke down', false),
+    closeReason('RUN_CLOSED_FOR_ANOTHER_REASON', 'Demo: another reason', true),
+  ];
+  const reasons: Handler = (request) =>
+    json(
+      200,
+      new URL(request.url).searchParams.get('domain') === 'PICKUP_RUN_CLOSE' ? CATALOGUE : [],
+    );
+  /** A run the hub holds whose two stops were collected, at three and at two. */
+  const hubHeld = (overrides = {}) =>
+    running({
+      custody: { held_by: 'HUB' },
+      stops: [
+        stopFixture({ state: 'COLLECTED', pickup_summary: summaryFixture('ACC-PR-7KQ2MZ') }),
+        stopFixture({
+          id: STOP_TWO_ID,
+          pickup_request_id: REQUEST_TWO_ID,
+          sequence: 2,
+          state: 'COLLECTED',
+          pickup_summary: summaryFixture('ACC-PR-8MR3NA'),
+        }),
+      ],
+      ...overrides,
+    });
+  const closed = (closedBy: Record<string, unknown>) =>
+    running({
+      state: 'COMPLETED',
+      completed_at: '2026-11-04T16:00:00Z',
+      closed_by: { kind: 'OFFICER', staff_id: STAFF_ID, ...closedBy },
+    });
+  /** The run as it reads before the close (`v1`), and completed after it (`v2`). */
+  const readsOf = (before: unknown, after: unknown): Handler => {
+    let reads = 0;
+    return () => {
+      reads += 1;
+      return json(200, reads === 1 ? before : after, etag(`v${String(reads)}`));
+    };
+  };
+
+  // Break caught: the office's declaration sent without the officer seeing what was counted at each stop (D-CL2: pre-filled and confirmed), a count of the custody's sent as a
+  // declaration, the rows of another case, a close sent on no version or under no key, or the run not read again once it is closed.
+  it('closes a run the hub holds with the counts pre-filled from the stops and confirmed, and a reason, on the run’s version under a key', async () => {
+    const { user } = open(
+      {
+        [LIST]: none,
+        [READ]: readsOf(hubHeld(), closed({ reason_code: 'RIDER_VEHICLE_BREAKDOWN' })),
+        [FORM]: () =>
+          json(200, {
+            rows: [
+              { pickup_request_id: REQUEST_ONE_ID, collected_count: 3 },
+              { pickup_request_id: REQUEST_TWO_ID, collected_count: 2 },
+            ],
+          }),
+        [REASONS]: reasons,
+        [CLOSE]: () =>
+          json(201, [
+            { id: HANDOVER_ID, pickup_request_id: REQUEST_ONE_ID },
+            { id: STAFF_ID, pickup_request_id: REQUEST_TWO_ID },
+          ]),
+      },
+      CLOSE_KEYS,
+    );
+    const region = await section();
+    // The hub holds the parcels: no handover is offered, and the close is.
+    expect(within(region).queryByRole('button', { name: 'Open a custody handover' })).toBeNull();
+    await user.click(await within(region).findByRole('button', { name: 'Close the run' }));
+    const dialog = screen.getByRole('alertdialog', { name: 'Close this run in the hub’s name?' });
+    expect(
+      within(dialog).getByText(/whoever counts them is not shown these numbers/),
+    ).toBeVisible();
+
+    const first = await within(dialog).findByRole('textbox', { name: /ACC-PR-7KQ2MZ/ });
+    const second = within(dialog).getByRole('textbox', { name: /ACC-PR-8MR3NA/ });
+    expect([first, second].map((field) => (field as HTMLInputElement).value)).toEqual(['3', '2']);
+    expect(within(dialog).getByText('Counted at the stop: 2.')).toBeVisible();
+    // The office declares one parcel where two were counted at the stop.
+    await user.clear(second);
+    await user.type(second, '1');
+    await user.selectOptions(
+      await within(dialog).findByRole('combobox', { name: /Reason/ }),
+      'Demo: the motorcycle broke down',
+    );
+    await user.click(within(dialog).getByRole('button', { name: 'Close the run' }));
+
+    await waitFor(() => {
+      expect(sent(CLOSE)).toHaveLength(1);
+    });
+    expect(sent(CLOSE)[0]?.headers.get('If-Match')).toBe('"v1"');
+    expect(sent(CLOSE)[0]?.headers.get('Idempotency-Key')).toMatch(KEY);
+    expect(await bodyOf(CLOSE)).toEqual({
+      reason_code: 'RIDER_VEHICLE_BREAKDOWN',
+      rows: [
+        { pickup_request_id: REQUEST_ONE_ID, declared_count: 3 },
+        { pickup_request_id: REQUEST_TWO_ID, declared_count: 1 },
+      ],
+    });
+    expect(
+      await screen.findByText(
+        'The run is closed in the hub’s name. 2 intakes opened for the hub’s blind count.',
+      ),
+    ).toBeVisible();
+    // The run is read again, completed, and says who closed it and why.
+    expect(await screen.findByText('The run is completed.')).toBeVisible();
+    expect(
+      await screen.findByText('An officer, in the hub’s name: Demo: the motorcycle broke down'),
+    ).toBeVisible();
+  });
+
+  // Break caught: a run that collected nothing closed with rows, or without what became of the parcels; a reason that asks for a note sent without one.
+  it('closes a run that collected nothing while custody took parcels with what became of them, and asks for the note the reason needs', async () => {
+    const waiting = running({
+      custody: { held_by: 'RIDER', rider_id: OTHER_RIDER_ID },
+      stops: [
+        stopFixture({
+          state: 'FAILED',
+          failure_category: 'VENDOR_UNAVAILABLE',
+          pickup_summary: summaryFixture('ACC-PR-7KQ2MZ'),
+        }),
+      ],
+    });
+    const { user } = open(
+      {
+        [LIST]: none,
+        [READ]: readsOf(
+          waiting,
+          closed({ reason_code: 'RUN_CLOSED_FOR_ANOTHER_REASON', outcome: 'PARCELS_MISSING' }),
+        ),
+        [REASONS]: reasons,
+        [CLOSE]: () => json(201, []),
+      },
+      CLOSE_KEYS,
+    );
+    const region = await section();
+    await user.click(await within(region).findByRole('button', { name: 'Close the run' }));
+    const dialog = screen.getByRole('alertdialog', { name: 'Close this run in the hub’s name?' });
+    expect(within(dialog).getByText(/so the system did not complete it/)).toBeVisible();
+
+    await user.click(within(dialog).getByRole('radio', { name: /The parcels are missing/ }));
+    await user.selectOptions(
+      await within(dialog).findByRole('combobox', { name: /Reason/ }),
+      'Demo: another reason',
+    );
+    await user.click(within(dialog).getByRole('button', { name: 'Close the run' }));
+    expect(await within(dialog).findByText('This reason needs a note.')).toBeVisible();
+    expect(sent(CLOSE)).toHaveLength(0);
+
+    await user.type(
+      within(dialog).getByRole('textbox', { name: /Note/ }),
+      'The count was taken twice at the roadside',
+    );
+    await user.click(within(dialog).getByRole('button', { name: 'Close the run' }));
+    await waitFor(() => {
+      expect(sent(CLOSE)).toHaveLength(1);
+    });
+    expect(await bodyOf(CLOSE)).toEqual({
+      reason_code: 'RUN_CLOSED_FOR_ANOTHER_REASON',
+      note: 'The count was taken twice at the roadside',
+      outcome: 'PARCELS_MISSING',
+    });
+    // Nothing was collected, so no form was read.
+    expect(sent(FORM)).toHaveLength(0);
+    expect(
+      await screen.findByText(
+        'An officer, in the hub’s name: Demo: another reason. The parcels are missing.',
+      ),
+    ).toBeVisible();
+  });
+
+  // Break caught: a refusal that names a row told as "check what is marked below" with nothing marked, or the dialog closed on a refusal.
+  it('marks the row a refusal of the close names, and keeps the dialog', async () => {
+    const { user } = open(
+      {
+        [LIST]: none,
+        [READ]: () => json(200, hubHeld(), etag('v1')),
+        [FORM]: () =>
+          json(200, {
+            rows: [
+              { pickup_request_id: REQUEST_ONE_ID, collected_count: 3 },
+              { pickup_request_id: REQUEST_TWO_ID, collected_count: 2 },
+            ],
+          }),
+        [REASONS]: reasons,
+        [CLOSE]: () =>
+          refusal(400, 'VALIDATION_FAILED', {
+            violations: [{ in: 'body', pointer: '/rows/1/declared_count', rule: 'range' }],
+          }),
+      },
+      CLOSE_KEYS,
+    );
+    const region = await section();
+    await user.click(await within(region).findByRole('button', { name: 'Close the run' }));
+    const dialog = screen.getByRole('alertdialog', { name: 'Close this run in the hub’s name?' });
+    await within(dialog).findByRole('textbox', { name: /ACC-PR-8MR3NA/ });
+    await user.selectOptions(
+      await within(dialog).findByRole('combobox', { name: /Reason/ }),
+      'Demo: the motorcycle broke down',
+    );
+    await user.click(within(dialog).getByRole('button', { name: 'Close the run' }));
+
+    expect(
+      await within(dialog).findByText('Not accepted as sent: check this number.'),
+    ).toBeVisible();
+    // Only the second row is marked, and the dialog stands.
+    expect(within(dialog).getAllByText('Not accepted as sent: check this number.')).toHaveLength(1);
+    expect(
+      screen.getByRole('alertdialog', { name: 'Close this run in the hub’s name?' }),
+    ).toBeVisible();
+  });
+
+  // Break caught: the close offered to a session without its key, or the refusal told as the key.
+  it('tells a session without hub.handover.record what it cannot do, and offers no close', async () => {
+    open({ [LIST]: none }, KEYS, hubHeld());
+    const region = await section();
+
+    expect(await within(region).findByText(cannotText('hub.handover.record'))).toBeVisible();
+    expect(within(region).queryByRole('button', { name: 'Close the run' })).toBeNull();
+  });
+
+  // Break caught: the close offered for a run with a stop still to be worked.
+  it('offers no close while a stop is still to be worked', async () => {
+    open(
+      { [LIST]: none },
+      CLOSE_KEYS,
+      hubHeld({
+        stops: [
+          stopFixture({ state: 'COLLECTED', pickup_summary: summaryFixture('ACC-PR-7KQ2MZ') }),
+          stopFixture({
+            id: STOP_TWO_ID,
+            pickup_request_id: REQUEST_TWO_ID,
+            sequence: 2,
+            pickup_summary: summaryFixture('ACC-PR-8MR3NA'),
+          }),
+        ],
+      }),
+    );
+    const region = await section();
+    expect(await within(region).findByText(/The hub holds the parcels of this run/)).toBeVisible();
+    expect(within(region).queryByRole('button', { name: 'Close the run' })).toBeNull();
+  });
+
+  // Break caught: the close offered for a run a rider holds that collected something, which the rider hands over at the hub.
+  it('offers no close for a run a rider holds that collected something', async () => {
+    open(
+      { [LIST]: none },
+      CLOSE_KEYS,
+      hubHeld({ custody: { held_by: 'RIDER', rider_id: OTHER_RIDER_ID } }),
+    );
+    const region = await section();
+    expect(
+      await within(region).findByRole('button', { name: 'Open a custody handover' }),
+    ).toBeVisible();
+    expect(within(region).queryByRole('button', { name: 'Close the run' })).toBeNull();
   });
 });

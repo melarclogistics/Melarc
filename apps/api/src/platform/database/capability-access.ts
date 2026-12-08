@@ -535,6 +535,24 @@ export const CAPABILITY_ACCESS: Readonly<Record<TaskCapability, CapabilityAccess
     returns:
       'One boolean: whether the rider holds the custody of a run in progress, and nothing of the run or of a handover (its code, its stops, its parcels, its day, who handed it over)',
   },
+  run_custody_check: {
+    identity: 'api',
+    opener:
+      'The one function `melarc.run_custody_parcels_taken` (migration `0182`, SLICE-001 Stage 5, 1c; D-CL2), which the API login may execute and the guard of a run calls: it judges the caller first, the run being one the caller’s own read shows, and only then asserts the capability for the one statement that asks whether a completed custody handover of the run recorded parcels taken, whichever party took them',
+    // No application context is opened under it: the database function asserts the capability for its own statement, and the policy that admits it names the owner too, so a context the API opened under it
+    // would reach nothing.
+    openedUnder: ['platform/database/'],
+    tables: [
+      ...on(
+        ['RunCustodyHandover'],
+        ['SELECT'],
+        'only inside that function, and only as the owner: the policy that admits the capability names the owner too, so the API login asserting the label reaches no row, and it admits the completed handovers and no other; the statement is an existence test and selects no column of a handover; no write',
+      ),
+    ],
+    lookups: 'By the identifier of the run the caller has just been shown',
+    returns:
+      'One boolean: whether a completed custody handover of the run took parcels, and nothing of a handover (who gave, who took, how many, when)',
+  },
   vendor_suspension: {
     identity: 'api',
     opener:

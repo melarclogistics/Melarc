@@ -19,9 +19,9 @@ import {
  * The headers are the contract's, operation by operation, and no other (`test/manifest-contract.test.ts` holds this file's account of them to
  * it): the version an act takes (`If-Match`) is the `ETag` of the read, passed exactly as it was kept; an `Idempotency-Key` goes only where the
  * operation declares one (`createPickupManifest`, `setManifestStopOrder`, `cancelPickupManifest`, `skipPickupStop`,
- * `acceptRunCustodyHandover`, `failRunCustodyHandover`). `assignRider`, `dispatchManifest` and `initiateRunCustodyHandover` take a version
- * and no key. No act sends a state, a sequence number it worked out, a count of the hub's or a hub of its own: the server decides, and the
- * only count sent is what a receiver says they took.
+ * `acceptRunCustodyHandover`, `failRunCustodyHandover`, `recordHubHandover`). `assignRider`, `dispatchManifest` and `initiateRunCustodyHandover`
+ * take a version and no key. No act sends a state, a sequence number it worked out, a count of the hub's or a hub of its own: the server decides,
+ * and the only counts sent are what a receiver says they took and, in an officer's close in the hub's name, what the office declares (D-CL2).
  */
 export type NewManifest = components['schemas']['PickupManifestCreate'];
 
@@ -297,4 +297,52 @@ export async function failRunCustodyHandover(
     throw unexpectedResponse(answer.status);
   }
   return handover;
+}
+
+/**
+ * What an officer's close of a run in the hub's name sends (contract 5.149.0, `HubHandoverRecord`; D-CL2): a reason of the `PICKUP_RUN_CLOSE` catalogue and its note, and either the rows
+ * of the office's declaration (a run the hub holds that collected something) or what became of the parcels (a run that collected nothing while a custody handover took some).
+ */
+export type HubHandoverRecordBody = components['schemas']['HubHandoverRecord'];
+
+/**
+ * `recordHubHandover`: an officer closes a run in the hub's name (`hub.handover.record`), on the run's version and under an `Idempotency-Key`. The API answers with the intakes it
+ * opened, one for each row in the order of the rows and none where nothing was collected; the page reads the run again, completed, and draws nothing of the answer (an intake's
+ * declaration is never shown before its blind count). An answer that does not name the rows' requests in their order is not the API's.
+ */
+export async function recordHubHandover(
+  client: ApiClient,
+  manifestId: string,
+  version: string,
+  body: HubHandoverRecordBody,
+  idempotencyKey: string,
+): Promise<{ readonly intakesOpened: number }> {
+  const answer = answerOf(
+    await client.POST('/pickup-manifests/{id}/hub-handover/record', {
+      params: {
+        path: { id: manifestId },
+        header: { 'Idempotency-Key': idempotencyKey, 'If-Match': version },
+      },
+      body,
+    }),
+  );
+  const intakes: unknown = answer.data;
+  const rows = body.rows ?? [];
+  if (
+    !Array.isArray(intakes) ||
+    intakes.length !== rows.length ||
+    intakes.some((intake: unknown, at) => {
+      const request =
+        typeof intake === 'object' && intake !== null && 'pickup_request_id' in intake
+          ? intake.pickup_request_id
+          : undefined;
+      return (
+        typeof request !== 'string' ||
+        request.toLowerCase() !== rows[at]?.pickup_request_id.toLowerCase()
+      );
+    })
+  ) {
+    throw unexpectedResponse(answer.status);
+  }
+  return { intakesOpened: intakes.length };
 }

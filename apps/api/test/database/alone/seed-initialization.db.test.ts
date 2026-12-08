@@ -800,6 +800,8 @@ describe('the functions, as the catalogue and the posture check see them', () =>
       // SLICE-009, Milestone B (migration 0162): whether a rider holds a pickup run in progress, one boolean, for the officers who read riders and stand them.
       'melarc.rider_holds_run',
       'melarc.rider_standing_runs',
+      // SLICE-001 Stage 5, 1c (migration 0182; D-CL2): whether a custody handover of a run took parcels, whichever party took them, one boolean, for a caller whose own read shows the run.
+      'melarc.run_custody_parcels_taken',
       'melarc.end_vendor_outstanding_credentials',
       // SLICE-009, Milestone C (migration 0164): what a suspension and an offboarding of a staff member judge, and the cleanup an offboarding owes.
       'melarc.staff_standing_facts',

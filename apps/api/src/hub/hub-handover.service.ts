@@ -32,7 +32,7 @@ const CODE_ATTEMPTS = 8;
  * The most a row may declare: the largest the column holds. The contract bounds a declaration below by zero and above by nothing, so a count past the column's range would pass the schema and
  * reach the insert and be answered `500`; it is the malformed body it is (`VALIDATION_FAILED`, rule `range`), as the parcel count of a custody handover is (`MAX_PARCEL_COUNT_TAKEN`).
  */
-const MAX_DECLARED_COUNT = 2_147_483_647;
+export const MAX_DECLARED_COUNT = 2_147_483_647;
 
 export interface HubHandoverOptions {
   /** Counts the refusals of a submitted handover (`hub_handover_refusals_total`); a composition with no registry counts nothing. */
@@ -96,7 +96,7 @@ const invalid = (pointer: string, rule: string): ApiException =>
  * The refusals of the rows, each naming the row. The rows must be exactly the run's collected requests, each once: a row that names a request that was not collected on the run
  * (a failed or skipped one, another run's, one that does not exist) or one that is repeated is named by its place; a collected request that has no row is named by its identifier.
  */
-function rowViolations(
+export function rowViolations(
   rows: readonly HubHandoverRowBody[],
   collected: readonly CollectedRequest[],
 ): Record<string, unknown>[] {

@@ -35,7 +35,8 @@ import {
 // Owner approved on 29 October 2026; 0061 adds the eight carry-over codes decided on 2 November 2026 (the domain itself was admitted by 0059); 0100 adds the three over-count codes
 // drafted on 15 and 16 November 2026 (D-D5; the domain itself was admitted by 0099); 0171 adds the five recipient-contact codes decided on 25 September 2026 (MSC-DEC-409; SLICE-002, task A0; the
 // domain itself has been in the table since 0003); 0176 adds the three the Product Owner decided on 7 December 2026 (a phone switched off, not reachable, or gone to voicemail; SLICE-002, task
-// A3). A database seeded earlier gets them in order.
+// A3); 0183 adds the six of an officer's close of a run in the hub's name, drafted with the build of SLICE-001 Stage 5, 1c (D-CL2; the domain itself was admitted by 0182), with that act's key and its
+// grants. A database seeded earlier gets them in order.
 const MIGRATIONS = [
   '0044_pickup_reason_domains.sql',
   '0054_pickup_reason_codes.sql',
@@ -43,6 +44,7 @@ const MIGRATIONS = [
   '0100_over_count_reasons.sql',
   '0171_recipient_contact_reasons.sql',
   '0176_phone_unreachable_reasons.sql',
+  '0183_close_in_the_hubs_name_grants.sql',
 ];
 const CATALOGUE_DOMAINS = ['PICKUP_CANCELLATION', 'PICKUP_FAILURE', 'PICKUP_SHORT_COUNT'];
 /**

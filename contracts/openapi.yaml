@@ -55,6 +55,7 @@
 #   5.146.0 R    SLICE-001, the plan to close the slice, Stage 5, 1a (the Product Owner's decisions D-CL4 and D-CL13 of 5 December 2026; OB-S1-56, OB-S1-79, OB-S1-88): **`PickupManifest` states `cancelled_at`**, the moment of a cancellation, set in its transaction, **and, to staff only, `closed_by` and `custody`**: who closed a completed run (its custody holder by the hub handover, or the system because nothing was collected) and who holds a run in progress's parcels (a rider, or the hub), on a read, a list item and every answer that carries a run; none of them is part of a run's `ETag`, so every reader keeps the token it held, the one the build before computed (staff's and a rider's still differ where a stop was skipped with a note, which is staff's own: OB-S1-87). **`submitHubHandover` declares the dedicated host**, as the rider's other acts do (eighteen now).
 #   5.147.0 R    SLICE-001, the plan to close the slice, Stage 5, 1b (the Product Owner's decision D-CL3 of 5 December 2026; OB-S1-43, OB-S1-55): **custody only**. `arriveAtPickupStop`, `recordCollection`, `stageParcelPhotos` and `reportPickupFailure` declare `NOT_CUSTODY_HOLDER`: once a custody handover of the run is accepted, the rider who handed its parcels over is refused them, as is every rider of a run the hub holds (the rider reads its own handovers under those operations' keys, migration 0179). The handshake of a stop already counted is unchanged: the first rider finishes it. No field, schema or other operation changes
 #   5.148.0 R    SLICE-001, the plan to close the slice, Stage 5, 1b (the Product Owner's decision of 8 December 2026 on OB-S1-87, "b"): **the rider who holds a run's parcels by an accepted custody handover reads the run as the rider it is assigned to reads it**. `getPickupManifest`, `getPickupStop` and `listPickupManifests` serve it the run, its stops with their door details (`pickup_summary`) and the run's place on its list, under `pickup.read`, from the acceptance until it hands the parcels on (migration 0180), so that it reads the `ETag` that `submitHubHandover` takes as `If-Match`. The rider named on a handover still pending reads none of it, and the receiver still works no stop (custody only). No field, schema or other operation changes
+#   5.149.0 R    SLICE-001, the plan to close the slice, Stage 5, 1c (the Product Owner's decisions D-CL2 of 5 and 8 December 2026; OB-S1-48, OB-S1-59): **an officer closes a run in the hub's name** where no rider can. `recordHubHandover` (`POST /pickup-manifests/{id}/hub-handover/record`, the new key `hub.handover.record`: Senior Ops at their own hub, the Platform Admin at every hub; the Ops Portal alone) closes a run in progress whose stops are all terminal and whose custody is not pending: where something was collected and the hub holds the parcels, by the hub handover the rider could not submit (`rows`, the office's declaration, `HubIntakePreCount` in the answer); where nothing was collected and a custody handover took parcels, with what became of them (`outcome`), since the system no longer completes such a run as empty. A reason of the new catalogue `PICKUP_RUN_CLOSE` is required (`HubHandoverRecord`). `getHubHandoverForm` (`GET` of the same path, the same key) reads what the officer's form is pre-filled with: each collected request of the run with the count its collection recorded (`HubHandoverForm`). `PickupManifest.closed_by` gains `OFFICER` with `staff_id`, `reason_code` and `outcome` (staff only; migration 0182)
 # Owns:   the authoritative FE–BE contract for the pickup → hub receiving → itemization thread
 # Governed by: PROJECT_MASTER_SPECIFICATION.md §39.1, §42; contracts/* for every referenced code
 #
@@ -65,7 +66,7 @@ openapi: 3.1.0
 
 info:
   title: Melarc Platform API
-  version: 5.148.0
+  version: 5.149.0
   summary: Pickup request through hub itemization.
   description: |
     Authoritative FE–BE contract per §39.1. Neither frontend nor backend may independently
@@ -5850,7 +5851,9 @@ paths:
         each once, and none other - or the handover is refused with VALIDATION_FAILED, naming the
         row. **Each row opens one intake** at AWAITING_COUNT, and the response is those intakes
         in row order. A run with nothing collected never reaches this operation: System
-        completes it, with no handover and no intake (state-machines.md 4).
+        completes it, with no handover and no intake, or, where an accepted custody handover took
+        parcels, an officer closes it in the hub's name (`recordHubHandover`; state-machines.md 4).
+        Where the hub holds the parcels no rider submits this: the officer does, in the hub's name.
 
         **A zero row is legal and never quiet.** It declares that a collected request's parcels
         are not in the handover. Its intake opens all the same, and after the blind count it goes
@@ -5919,6 +5922,108 @@ paths:
         '422': { $ref: '#/components/responses/RuleViolation' }
         '429': { $ref: '#/components/responses/RateLimited' }
 
+  /pickup-manifests/{id}/hub-handover/record:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      operationId: getHubHandoverForm
+      security:
+        - browserSession: []
+      x-permission: hub.handover.record
+      x-error-codes:
+        [HUB_SCOPE_VIOLATION, NOT_FOUND, PERMISSION_DENIED, RATE_LIMITED, SESSION_INVALID, VALIDATION_FAILED]
+      tags: [pickup-manifests]
+      summary: What the officer's close in the hub's name is pre-filled with
+      description: |
+        `hub.handover.record` - **Senior Ops at their own hub, the Platform Admin at every hub** (contract 5.149.0; SLICE-001,
+        Stage 5, 1c; the Product Owner's decisions D-CL2 of 5 and 8 December 2026). **The Ops Portal alone.** The form of
+        `recordHubHandover`: one row for each collected pickup request of the run (a stop `COLLECTED` or `PARTIALLY_COLLECTED`),
+        with the count its collection recorded, in the order of the requests' identifiers. That count is the **pre-fill** of the
+        office's declaration, which the officer confirms or changes; the close keeps the declaration beside it. A run that
+        collected nothing has no rows. The rows are read under the act's own key, so they are the rows the act holds a body to,
+        and the read says nothing of whether the run may be closed now: the act judges that. Nothing is written but, for a
+        reader of a run of another hub than their own primary hub, the crossing (`auth.hub_boundary.crossed`), as a read of
+        the run is. A run of another hub is HUB_SCOPE_VIOLATION and one that does not exist NOT_FOUND.
+      responses:
+        '200':
+          description: The rows of the form, none for a run that collected nothing
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HubHandoverForm' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+    post:
+      operationId: recordHubHandover
+      x-permission: hub.handover.record
+      x-error-codes:
+        [
+          CSRF_VALIDATION_FAILED,
+          HUB_SCOPE_VIOLATION,
+          IDEMPOTENCY_KEY_CONFLICT,
+          NOT_FOUND,
+          PERMISSION_DENIED,
+          RATE_LIMITED,
+          REASON_NOT_ACTIVE,
+          REASON_REQUIRED,
+          SESSION_INVALID,
+          STATE_CONFLICT,
+          STOPS_UNRESOLVED,
+          VALIDATION_FAILED,
+        ]
+      tags: [pickup-manifests]
+      summary: An officer closes, in the hub's name, a run no rider can close
+      description: |
+        `hub.handover.record` - **Senior Ops at their own hub, the Platform Admin at every hub** (contract 5.149.0; SLICE-001,
+        Stage 5, 1c; the Product Owner's decisions D-CL2 of 5 and 8 December 2026, closing OB-S1-48 and OB-S1-59). **The Ops Portal
+        alone.** An officer closes, in the hub's name, a run in progress that no rider can close: every stop terminal and no custody
+        handover pending. Which of two cases applies is the run's to say, and the body must match it:
+
+        - **Something was collected and the hub holds the parcels** (a custody handover to the hub was accepted): the hub handover the
+          rider could not submit. `rows` are exactly the run's collected pickup requests, each once, as for `submitHubHandover`
+          (VALIDATION_FAILED, naming the row); each row opens one intake at AWAITING_COUNT whose count is **the office's
+          declaration**, withheld from every pre-count response as a rider's is, and the intake names the officer who declared it
+          and, as the one who handed the parcels over, the rider who gave them to the hub. An `outcome` is VALIDATION_FAILED (rule
+          `something_collected`). Where a rider holds the parcels, the rider hands them over: STATE_CONFLICT, rule
+          `rider_holds_parcels`.
+        - **Nothing was collected and a custody handover took parcels** (an accepted handover with a positive count): the system no
+          longer completes such a run as empty, and the officer closes it with what became of them, `outcome` `NO_PARCELS`,
+          `PARCELS_AT_HUB` or `PARCELS_MISSING`, a record and nothing else. `rows` are VALIDATION_FAILED (rule
+          `nothing_collected`), and so is a missing `outcome` (rule `required`). A run that collected nothing and whose custody
+          took no parcels is the system's to complete: STATE_CONFLICT, rule `nothing_to_close`.
+
+        Either way the run is completed with the officer as its closer (`closed_by` `OFFICER`, which staff read) and the reason as
+        it was given: an ACTIVE code of `PICKUP_RUN_CLOSE` (REASON_REQUIRED, REASON_NOT_ACTIVE), with a note where the reason asks for
+        one. One enhanced event (`hub.handover.recorded`) and the run's completion are written, and neither carries a count.
+        `If-Match` is the run's `ETag` as staff read it (`getPickupManifest`); a stale one is STATE_CONFLICT. A run that is not in
+        progress is STATE_CONFLICT (rule `run_not_in_progress`), one with a custody handover pending too (rule
+        `custody_handover_pending`), and one with a stop still to be worked is STOPS_UNRESOLVED. A run of another hub is
+        HUB_SCOPE_VIOLATION and one that does not exist NOT_FOUND. The `Idempotency-Key` replays the original answer for a retry; the
+        same key with another request is IDEMPOTENCY_KEY_CONFLICT.
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+        - { $ref: '#/components/parameters/IfMatch' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/HubHandoverRecord' }
+      responses:
+        '201':
+          description: The run is closed in the hub's name; one intake opened per row, in row order, and none where nothing was collected
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/HubIntakePreCount' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/RuleViolation' }
+        '429': { $ref: '#/components/responses/RateLimited' }
   /pickup-stops/{id}/handshake:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     post:
@@ -20903,13 +21008,18 @@ components:
           required: [kind]
           additionalProperties: false
           properties:
-            kind: { type: string, enum: [RIDER, SYSTEM] }
+            kind: { type: string, enum: [RIDER, SYSTEM, OFFICER] }
             rider_id: { type: string, format: uuid }
+            staff_id: { type: string, format: uuid }
+            reason_code: { type: string }
+            outcome: { type: string, enum: [NO_PARCELS, PARCELS_AT_HUB, PARCELS_MISSING] }
           description: >-
             **Staff only** (contract 5.146.0; D-CL4: a rider is never told that a colleague exists, AC-SLICE-001-80): who closed a
             completed run, present on a completed run read by staff and absent otherwise. `RIDER`, with `rider_id`, is its custody
             holder by the hub handover (the assigned rider, or whoever accepted a custody handover of it); `SYSTEM` is the
-            completion of a run that collected nothing. The database holds which act writes which.
+            completion of a run that collected nothing; `OFFICER` (contract 5.149.0; D-CL2), with `staff_id` and the
+            `reason_code` it gave, is an officer who closed the run in the hub's name (`recordHubHandover`), with `outcome` for a
+            run that collected nothing while a custody handover took parcels. The database holds which act writes which.
         custody:
           type: object
           required: [held_by]
@@ -20982,6 +21092,57 @@ components:
         request's collected total and correctable before submission. Each row is stored on its
         intake as `rider_declared_count` and **withheld from every pre-count response**.
         *Superseded shape:* one `declared_count` for the whole run.
+
+    HubHandoverForm:
+      type: object
+      required: [rows]
+      additionalProperties: false
+      properties:
+        rows:
+          type: array
+          items:
+            type: object
+            required: [pickup_request_id, collected_count]
+            additionalProperties: false
+            properties:
+              pickup_request_id: { type: string, format: uuid }
+              collected_count:
+                type: integer
+                minimum: 0
+                maximum: 2147483647
+                description: The count the collection recorded, the pre-fill of the office's declaration; never the hub's count.
+      description: |
+        What the officer's close of a run in the hub's name is pre-filled with (contract 5.149.0; D-CL2; `getHubHandoverForm`):
+        one row for each collected pickup request of the run, in the order of the requests' identifiers, none where nothing was
+        collected.
+
+    HubHandoverRecord:
+      type: object
+      required: [reason_code]
+      additionalProperties: false
+      properties:
+        reason_code:
+          type: string
+          description: An ACTIVE code of PICKUP_RUN_CLOSE - why the office, and not a rider, closes the run.
+        note:
+          type: string
+          description: Mandatory where the reason's requires_note is true.
+        rows:
+          type: array
+          minItems: 1
+          items: { $ref: '#/components/schemas/HubHandoverRow' }
+          description: >-
+            For a run that collected something and whose parcels the hub holds: exactly the run's collected pickup requests,
+            each once, with the count the office declares. Anything else is VALIDATION_FAILED, naming the row.
+        outcome:
+          type: string
+          enum: [NO_PARCELS, PARCELS_AT_HUB, PARCELS_MISSING]
+          description: >-
+            For a run that collected nothing while a custody handover took parcels: what became of them. A record, and nothing
+            is made from it.
+      description: |
+        The close of a run in the hub's name (contract 5.149.0; D-CL2): the reason, a note where the reason asks for one, and either
+        the rows of the office's declaration or the outcome, as the run says (`recordHubHandover`).
 
     HubHandoverRow:
       type: object

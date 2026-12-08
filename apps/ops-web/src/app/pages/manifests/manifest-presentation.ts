@@ -1,8 +1,10 @@
 import type { StatusMap } from '../../../components/ui/status-badge/StatusBadge';
 import type { AttributedReason } from '../../../platform/pickup/pickup-shape';
 import type {
+  CustodyView,
   HandoverState,
   ManifestState,
+  RunCloseOutcome,
   StopState,
   StopView,
   SystemSkipReason,
@@ -70,6 +72,49 @@ export function stopStatusOf(stop: StopView): StopStatus {
 export function isToBeWorked(stop: StopView): boolean {
   return stop.state === 'PENDING' || stop.state === 'ARRIVED';
 }
+
+/**
+ * The close in the hub's name a run waits for (SLICE-001 Stage 5, 1c; D-CL2), from the record alone, or `undefined` for none. Only a run in progress whose every stop is worked, the
+ * caller having found no custody handover pending: **something collected and the hub holds the parcels**, which no rider can hand over (`HUB_HANDOVER`); or **nothing collected**,
+ * which can only be a run the system did not complete because a custody handover took parcels (`OUTCOME`: a run that collected nothing, whose custody took none, is completed by
+ * the system the moment its last stop is worked). The server judges every case again: this decides only what the page offers.
+ */
+export type RunClose = 'HUB_HANDOVER' | 'OUTCOME';
+
+export function runCloseOf(manifest: {
+  readonly state: ManifestState;
+  readonly stops?: readonly StopView[];
+  readonly custody?: CustodyView;
+}): RunClose | undefined {
+  const stops = manifest.stops;
+  if (manifest.state !== 'IN_PROGRESS' || stops === undefined || stops.length === 0) {
+    return undefined;
+  }
+  if (stops.some(isToBeWorked)) return undefined;
+  const collected = stops.some(
+    (stop) => stop.state === 'COLLECTED' || stop.state === 'PARTIALLY_COLLECTED',
+  );
+  if (!collected) return 'OUTCOME';
+  return manifest.custody?.held_by === 'HUB' ? 'HUB_HANDOVER' : undefined;
+}
+
+/** What became of a run's parcels, as the officer chooses it and as the record tells it (D-CL2). Drafted with the build, 8 December 2026, for the Product Owner's approval. */
+export const RUN_CLOSE_OUTCOME_WORDS: Readonly<
+  Record<RunCloseOutcome, { readonly label: string; readonly help: string }>
+> = {
+  NO_PARCELS: {
+    label: 'There were no parcels',
+    help: 'The count taken at the custody handover was a mistake.',
+  },
+  PARCELS_AT_HUB: {
+    label: 'The parcels are at the hub',
+    help: 'They reached the hub, though no stop recorded a collection.',
+  },
+  PARCELS_MISSING: {
+    label: 'The parcels are missing',
+    help: 'Nobody knows where they are now.',
+  },
+};
 
 export const HANDOVER_STATE_MAP: StatusMap<HandoverState> = {
   PENDING: { tone: 'warning', label: 'Waiting for the receiver' },

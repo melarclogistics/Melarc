@@ -37,6 +37,8 @@ const CAPABILITY = {
   'fleet.custody.accept': 'accept a custody handover',
   // Receiving at a hub: the intakes, the blind count and the adjudication of what is found.
   'hub.read': 'see what has been handed over at a hub',
+  // An officer's close of a run in the hub's name (SLICE-001 Stage 5, 1c; D-CL2): drafted with the build, 8 December 2026, for the Product Owner's approval.
+  'hub.handover.record': 'close a run in the hub’s name',
   'hub.intake.count': 'check in the parcels received at a hub',
   'hub.osd.adjudicate': 'decide what happens to missing or damaged parcels',
   // Orders at a hub: making and changing them, closing a vendor, and who pays once the price is fixed.

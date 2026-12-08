@@ -167,6 +167,14 @@ const overCount = (code: string, label: string, requiresNote: boolean): Workflow
 });
 
 /**
+ * A reason an officer gives for closing a run in the hub's name (D-CL2: the Product Owner chose, on 8 December 2026, a reason from a list over a free note). The codes and their words are DRAFTED
+ * with the build of Stage 5, 1c and shown to the Product Owner, whose words they are; each is Melarc's to answer for, and only the last asks for a note. Migration 0183 writes the same rows to a
+ * database seeded before them (0182 admits the domain).
+ */
+const runClose = (code: string, requiresNote = false): WorkflowReasonSeed =>
+  workflowReason('PICKUP_RUN_CLOSE', code, 'MELARC', requiresNote ? { note: true } : {});
+
+/**
  * A recipient-contact reason (`MSC-DEC-409`): the checkpoints the table offers it at and its attribution, with the one or two requirements the table's "Routes to" cell
  * names (a note, an Ops review). Escalation is never one of them: only Ops judging the avenues exhausted escalates, never the selection of a reason. The label is the code's
  * own words in sentence case unless the Product Owner has worded it (`CONTACT_NOT_POSSIBLE_MELARC`, 6 December 2026; the three of 7 December 2026).
@@ -237,6 +245,13 @@ export const WORKFLOW_REASONS: readonly WorkflowReasonSeed[] = [
   overCount('VENDOR_ADDED_PARCELS', 'Vendor added parcels after booking', false),
   overCount('OVER_BOOKED_NUMBER_WRONG', 'Booked number was wrong', false),
   overCount('OVER_OTHER', 'Other', true),
+
+  runClose('RIDER_VEHICLE_BREAKDOWN'),
+  runClose('RIDER_UNWELL_OR_INJURED'),
+  runClose('RIDER_UNREACHABLE'),
+  runClose('PARCELS_BROUGHT_TO_HUB_BY_STAFF'),
+  runClose('CUSTODY_COUNT_WRONG'),
+  runClose('RUN_CLOSED_FOR_ANOTHER_REASON', true),
 
   recipientContact('NO_ANSWER', EVERY_CHECKPOINT, 'CUSTOMER'),
   recipientContact('NUMBER_INCORRECT', EVERY_CHECKPOINT, 'EXTERNAL'),

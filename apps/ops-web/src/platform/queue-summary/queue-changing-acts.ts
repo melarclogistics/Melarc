@@ -125,6 +125,13 @@ export const QUEUE_CHANGING_ACTS: readonly QueueChangingAct[] = [
   },
   {
     method: 'POST',
+    path: '/pickup-manifests/{id}/hub-handover/record',
+    operation: 'recordHubHandover',
+    queues: ['PICKUP_RUNS_IN_PROGRESS', 'HUB_RECEIVING_RUNS_WAITING'],
+    why: 'An officer’s close in the hub’s name completes the run and, where something was collected, opens its intakes, which the receiving queue by run then waits on (D-CL2).',
+  },
+  {
+    method: 'POST',
     path: '/hub-intakes/{id}/check-in',
     operation: 'finishCheckIn',
     queues: ['HUB_RECEIVING_RUNS_WAITING', 'HUB_MISSING_PARCELS_SEARCHING'],

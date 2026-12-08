@@ -10,6 +10,7 @@ import {
   NOTIFICATION_READ_GRANTS,
   REPRICE_GRANTS,
   RIDER_STANDING_GRANTS,
+  RUN_CLOSE_GRANTS,
   SLICE_000_GRANTS,
   SLICE_001_GRANTS,
   VENDOR_ALLOWANCE_GRANTS,
@@ -60,7 +61,10 @@ import { clientFor, createTestDatabase, type TestDatabase } from './support/test
  * Migration 0160 (S9.13, SLICE-009 Milestone B) adds the four keys of a rider's standing (the Product Owner's decision of 4 December 2026, D-09-03), by the same rule and under the same claims; it is tested last,
  * after 0151.
  *
- * Migration 0169 (S9.27, SLICE-009 Milestone D) adds the two keys of a staff member's bundle change (the Product Owner's decision of 5 December 2026, D-09-09), to Senior Ops and the Platform Admin and not to Ops Staff, by the same rule and under the same claims; it is tested last, after 0160.
+ * Migration 0169 (S9.27, SLICE-009 Milestone D) adds the two keys of a staff member's bundle change (the Product Owner's decision of 5 December 2026, D-09-09), to Senior Ops and the Platform Admin and not to Ops Staff, by the same rule and under the same claims; it is tested after 0160.
+ *
+ * Migration 0183 (SLICE-001 Stage 5, 1c; D-CL2, the Product Owner's decisions of 5 and 8 December 2026) inserts the key of an officer's close of a run in the hub's name, `hub.handover.record`, and gives it to
+ * Senior Ops at its own hub and the Platform Admin at every hub and to no one else, by the same rule and under the same claims; it is tested last, after 0169.
  *
  * The migration is applied here as the migrator applies it: the file's statements, as the migration login, in one transaction.
  */
@@ -74,6 +78,7 @@ const VENDOR_ALLOWANCE_MIGRATION = '0148_vendor_allowance_grants.sql';
 const VENDOR_SUSPENSION_MIGRATION = '0151_vendor_suspension_grants.sql';
 const RIDER_STANDING_MIGRATION = '0160_rider_standing_grants.sql';
 const BUNDLE_CHANGE_MIGRATION = '0169_bundle_change_grants.sql';
+const RUN_CLOSE_MIGRATION = '0183_close_in_the_hubs_name_grants.sql';
 
 /** The grants as the first two migrations leave them: what the owner's database held before the decision of 5 November 2026. */
 const HISTORY: readonly GrantSeed[] = [
@@ -103,6 +108,8 @@ const applyRiderStandingFile = (client: pg.Client): Promise<void> =>
   applyMigration(client, RIDER_STANDING_MIGRATION);
 const applyBundleChangeFile = (client: pg.Client): Promise<void> =>
   applyMigration(client, BUNDLE_CHANGE_MIGRATION);
+const applyRunCloseFile = (client: pg.Client): Promise<void> =>
+  applyMigration(client, RUN_CLOSE_MIGRATION);
 /** Every migration that carries grants, in the order the migrator runs them. */
 const applyBoth = async (client: pg.Client): Promise<void> => {
   await applyMigrationFile(client);
@@ -115,14 +122,22 @@ const applyBoth = async (client: pg.Client): Promise<void> => {
   await applyVendorSuspensionFile(client);
   await applyRiderStandingFile(client);
   await applyBundleChangeFile(client);
+  await applyRunCloseFile(client);
 };
 
 /**
  * What a new seed wrote on 5 November 2026, after migration 0075: the Platform Admin's operational grants at all hubs but `staff.device.reregister`,
  * which the decision of 6 November 2026 (migration 0077) then widened. `GRANTS` is the content since.
  */
-/** What a new seed wrote before the two keys of a bundle change (S9.27, migration 0169): `GRANTS` without the keys of `BUNDLE_CHANGE_GRANTS`. */
-const GRANTS_BEFORE_BUNDLE_CHANGE: readonly GrantSeed[] = GRANTS.filter(
+/** What a new seed wrote before the key of the close in the hub's name (SLICE-001 Stage 5, 1c, migration 0183): `GRANTS` without the key of `RUN_CLOSE_GRANTS`. */
+const GRANTS_BEFORE_RUN_CLOSE: readonly GrantSeed[] = GRANTS.filter(
+  (grant) =>
+    !RUN_CLOSE_GRANTS.some(
+      (added) => added.bundleId === grant.bundleId && added.permissionKey === grant.permissionKey,
+    ),
+);
+/** What a new seed wrote before the two keys of a bundle change (S9.27, migration 0169): `GRANTS` without the keys of `BUNDLE_CHANGE_GRANTS` (nor the later key of 0183). */
+const GRANTS_BEFORE_BUNDLE_CHANGE: readonly GrantSeed[] = GRANTS_BEFORE_RUN_CLOSE.filter(
   (grant) =>
     !BUNDLE_CHANGE_GRANTS.some(
       (added) => added.bundleId === grant.bundleId && added.permissionKey === grant.permissionKey,
@@ -1219,7 +1234,7 @@ describe('a database seeded before SLICE-001 (the owner’s)', () => {
     // Break caught: a key given to a bundle the catalogue does not give it to (Ops Staff above all: the proposal's key is narrowed to the two bundles that hold staff.read, D-09-09 (c)), the Platform Admin left at its own hub, or a scope or a tier that differs from the seed's.
     it('holds exactly the grants a new seed writes: both keys for Senior Ops at its hub and for the Platform Admin at every hub, and no one else', async () => {
       const held = await grantsHeld(w.observer);
-      expect(held).toEqual(GRANTS.map(labelOf).toSorted());
+      expect(held).toEqual(GRANTS_BEFORE_RUN_CLOSE.map(labelOf).toSorted());
       const changes = held.filter((label) =>
         ['permission.bundle.assign', 'permission.bundle.approve'].includes(
           label.split('|')[1] ?? '',
@@ -1270,6 +1285,84 @@ describe('a database seeded before SLICE-001 (the owner’s)', () => {
       await applyBundleChangeFile(w.migration);
       expect(await bundles(w.observer)).toEqual(bundlesBefore);
       expect(await grantsHeld(w.observer)).toEqual(grantsBefore);
+    });
+  });
+
+  describe('once migration 0183 is applied (the key of the close in the hub’s name, SLICE-001 Stage 5, 1c)', () => {
+    let revisionsBefore: { id: string; revision: number; reduction_floor: number }[];
+    let liveBefore: string[];
+    let heldBefore: string[];
+    let keysBefore: number;
+    beforeAll(async () => {
+      revisionsBefore = await bundles(w.observer);
+      heldBefore = await grantsHeld(w.observer);
+      keysBefore = await permissionCount(w.observer);
+      liveBefore = (
+        await w.observer.rows<{ id: string }>(
+          `select id from session where terminated_at is null order by id`,
+        )
+      ).map((row) => row.id);
+      // The key is not in the catalogue of a database seeded before it: the migration inserts it, and only then grants it (the rule 0160 broke, MIGRATION_AND_SEEDING.md section 4).
+      expect(await w.observer.count('permission', { key: 'hub.handover.record' })).toBe(0);
+      await applyRunCloseFile(w.migration);
+    });
+
+    // Break caught: a key granted and not inserted (the migration fails at the catalogue's foreign key, as 0160 did), or inserted twice.
+    it('inserts the one key, and no other', async () => {
+      expect(await w.observer.count('permission', { key: 'hub.handover.record' })).toBe(1);
+      expect(await permissionCount(w.observer)).toBe(keysBefore + 1);
+    });
+
+    // Break caught: the key given to a bundle the catalogue does not give it to (Ops Staff above all: the act is Senior Ops' and the Platform Admin's, D-CL2), the Platform Admin left at its own hub, or a
+    // scope or a tier that differs from the seed's.
+    it('holds exactly the grants a new seed writes: the key for Senior Ops at its hub and for the Platform Admin at every hub, and no one else', async () => {
+      const held = await grantsHeld(w.observer);
+      expect(held).toEqual(GRANTS.map(labelOf).toSorted());
+      expect(held.filter((label) => label.split('|')[1] === 'hub.handover.record')).toEqual(
+        [
+          `${BUNDLE_IDS.seniorOps}|hub.handover.record|own|any|S`,
+          `${BUNDLE_IDS.platformAdmin}|hub.handover.record|all|any|P`,
+        ].toSorted(),
+      );
+      // Nothing but the two rows is new, and nothing that was held was changed or taken.
+      expect(heldBefore.filter((label) => !held.includes(label))).toEqual([]);
+      expect(held.filter((label) => !heldBefore.includes(label))).toHaveLength(2);
+    });
+
+    // Break caught: a bundle raised that did not change, a bundle that gained a grant without a new revision, or a floor that rose (every session of the bundle would be ended).
+    it('raises the two bundles that gained the key by one revision, leaves the others as they were, and moves no floor', async () => {
+      const gained = new Set<string>([BUNDLE_IDS.seniorOps, BUNDLE_IDS.platformAdmin]);
+      expect(await bundles(w.observer)).toEqual(
+        revisionsBefore.map((row) => ({
+          ...row,
+          revision: gained.has(row.id) ? row.revision + 1 : row.revision,
+        })),
+      );
+    });
+
+    // Break caught: an addition ending a session of someone who lost nothing.
+    it('ends no session', async () => {
+      expect(
+        (
+          await w.observer.rows<{ id: string }>(
+            `select id from session where terminated_at is null order by id`,
+          )
+        ).map((row) => row.id),
+      ).toEqual(liveBefore);
+      expect(
+        await w.observer.count('audit_event', { event_code: 'auth.session.authority_revoked' }),
+      ).toBe(0);
+    });
+
+    // Break caught: a migration that cannot run twice, or that inserts the key or raises the revision again for a change it already made.
+    it('may run again: the second run changes nothing', async () => {
+      const bundlesBefore = await bundles(w.observer);
+      const grantsBefore = await grantsHeld(w.observer);
+      const keys = await permissionCount(w.observer);
+      await applyRunCloseFile(w.migration);
+      expect(await bundles(w.observer)).toEqual(bundlesBefore);
+      expect(await grantsHeld(w.observer)).toEqual(grantsBefore);
+      expect(await permissionCount(w.observer)).toBe(keys);
     });
   });
 });

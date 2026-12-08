@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 
 import { BlindCountController } from './blind-count.controller.js';
 import { CheckInController } from './check-in.controller.js';
+import { HubHandoverRecordController } from './hub-handover-record.controller.js';
 import { HubHandoverController } from './hub-handover.controller.js';
 import { HubIntakesController } from './hub-intakes.controller.js';
 import { IntakeFindingsController } from './intake-findings.controller.js';
@@ -25,6 +26,7 @@ import { ReceivingController } from './receiving.controller.js';
 @Module({
   controllers: [
     HubHandoverController,
+    HubHandoverRecordController,
     HubIntakesController,
     BlindCountController,
     IntakeFindingsController,

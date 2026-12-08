@@ -63,11 +63,16 @@ function momentsOf(manifest: ManifestView): string {
   }
   if (manifest.completed_at !== undefined) {
     const completed = `Completed ${formatInstant(manifest.completed_at) ?? ''}`.trim();
-    // Who closed it (D-CL4), where the API says so: the run's parcels handed in at the hub, or nothing collected.
+    // Who closed it (D-CL4), where the API says so: the run's parcels handed in at the hub, nothing collected, or an officer's close in the hub's name (D-CL2).
     if (manifest.closed_by === undefined) return completed;
-    return manifest.closed_by.kind === 'SYSTEM'
-      ? `${completed}: nothing was collected`
-      : `${completed}: handed in at the hub`;
+    switch (manifest.closed_by.kind) {
+      case 'SYSTEM':
+        return `${completed}: nothing was collected`;
+      case 'OFFICER':
+        return `${completed}: closed in the hub’s name`;
+      case 'RIDER':
+        return `${completed}: handed in at the hub`;
+    }
   }
   if (manifest.started_at !== undefined) {
     return `Started ${formatInstant(manifest.started_at) ?? ''}`.trim();

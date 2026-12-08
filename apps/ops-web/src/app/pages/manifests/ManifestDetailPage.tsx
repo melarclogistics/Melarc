@@ -33,7 +33,7 @@ import { formatInstant } from '../../../platform/time/format-time';
 import { NoteActDialog } from '../pickup/PickupActDialogs';
 import { serviceDateText } from '../pickup/pickup-presentation';
 import { hubNameOf } from '../staff/staff-presentation';
-import { CustodySection, RiderName } from './CustodySection';
+import { ClosedInHubsName, CustodySection, RiderName } from './CustodySection';
 import { AssignRiderDialog, DispatchDialog } from './ManifestActDialogs';
 import { MANIFEST_STATE_MAP, MANIFEST_STATE_SENTENCES, stopsText } from './manifest-presentation';
 import type { SkippedState } from './StopSkipPage';
@@ -354,6 +354,9 @@ function Manifest({
             value:
               manifest.closed_by.kind === 'SYSTEM' ? (
                 'The system, because nothing was collected'
+              ) : manifest.closed_by.kind === 'OFFICER' ? (
+                // An officer's close in the hub's name (D-CL2): who, why and, where nothing was collected, what became of the parcels.
+                <ClosedInHubsName closedBy={manifest.closed_by} />
               ) : (
                 <>
                   <RiderName id={manifest.closed_by.rider_id} />

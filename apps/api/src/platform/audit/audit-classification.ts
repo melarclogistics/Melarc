@@ -39,6 +39,7 @@ export const ENHANCED_CODES = [
   'pickup.service_window.overridden',
   'pickup.request.single_package_fee_posted',
   'pickup.request.single_package_approved',
+  'hub.handover.recorded',
   'hub.osd.resolved',
   'hub.intake.corrected',
   'hub.intake.closed_exception',

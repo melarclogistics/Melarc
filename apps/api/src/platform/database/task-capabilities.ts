@@ -72,6 +72,11 @@ export const TASK_CAPABILITIES = [
   // judges the caller first (staff under a key under which the record of a rider is read and answered, for a rider the caller's own read shows) and only then asserts this label for the one statement that asks whether the rider holds the custody of a run that is `IN_PROGRESS` (the holder of `melarc.run_custody_holder`: the assigned rider, or the receiver of the latest completed handover), as the
   // owner, and reads no column of any run. No application context is opened under it, and the policy that admits the label names the owner too and admits the runs in progress only: a statement of any other login reaches nothing.
   'rider_standing_check',
+  // Whether a custody handover of a run took parcels, whichever party took them (SLICE-001 Stage 5, 1c; D-CL2, the Product Owner's decisions of 5 and 8 December 2026; migration 0182): the hold of the system's completion as
+  // empty and the case of an officer's close in the hub's name. The one function `melarc.run_custody_parcels_taken` judges the caller first (the run must be one the caller's own read shows) and only then asserts this
+  // label for the one statement that asks whether a completed handover of the run recorded parcels taken, as the owner, and reads no column of a handover: a later receiver, in whose acceptance the completion is judged, is
+  // no party to an earlier handover and its own read would not show it. No application context is opened under it, and the policy that admits the label names the owner too and admits the completed handovers only.
+  'run_custody_check',
   // The production detector of a session that outlived its person's standing or bundle (D-09-23, the Product Owner's decisions of 6 and 7 December 2026; migration 0181; registry §5.1 `worker:session_standing_check`): read by
   // the delivery worker's private metrics endpoint at every read, it counts the sessions no act has ended of a staff member, a rider or a vendor account that is not `ACTIVE`, and the staff sessions issued from a bundle the
   // person no longer holds, and writes nothing. Held by the worker's login through the grant set `melarc_worker_cap_session_standing_check`, whose one privilege is the execution of `melarc.sessions_outliving_access`: a

@@ -61,4 +61,21 @@ export class FleetRunCustody implements RunCustody {
        order by h.manifest_id`);
     return (found.rows as { manifest_id: string }[]).map((row) => row.manifest_id);
   }
+
+  async parcelsTaken(handle: TransactionHandle, runId: string): Promise<boolean> {
+    // An accepted handover of the run with a positive count, whichever party took it (migration 0182): answered by the database for a caller whose own read shows the run, under the capability
+    // `run_custody_check`, so that a later receiver is held to an earlier handover it is no party to.
+    const found = await transactionOf(handle).execute(
+      sql`select melarc.run_custody_parcels_taken(${runId}::uuid) as taken`,
+    );
+    return (found.rows[0] as { taken: boolean } | undefined)?.taken === true;
+  }
+
+  async hubGiverOf(handle: TransactionHandle, runId: string): Promise<string | null> {
+    // The giver of the latest completed handover where that one was to the hub (migration 0182), and null otherwise.
+    const found = await transactionOf(handle).execute(
+      sql`select melarc.run_custody_hub_giver(${runId}::uuid) as giver`,
+    );
+    return (found.rows[0] as { giver: string | null } | undefined)?.giver ?? null;
+  }
 }
