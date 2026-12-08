@@ -71,8 +71,16 @@ export const pickupIntake = pgTable(
     responsibleHubId: uuid('responsible_hub_id').notNull(),
     pickupRequestId: uuid('pickup_request_id').notNull(),
     pickupManifestId: uuid('pickup_manifest_id').notNull(),
-    /** The custody holder who submitted the handover: the assigned rider, or whoever accepted a `RunCustodyHandover`. */
+    /**
+     * The custody holder who submitted the handover: the assigned rider, or whoever accepted a `RunCustodyHandover`; and where an officer declared it in the hub's name, the rider who
+     * handed the parcels to the hub (the giver of the run's latest completed custody handover, which was to the hub).
+     */
     handedOverBy: uuid('handed_over_by').notNull(),
+    /**
+     * The officer who declared the counts in the hub's name (D-CL2, `hub.handover.record`, migration `0182`), where the hub held the run's parcels and no rider could hand them over:
+     * the intake is then the office's declaration. Null for a rider's own handover. Not a foreign key, as `counted_by` is not.
+     */
+    declaredByStaffId: uuid('declared_by_staff_id'),
     /** The database's receipt of the handover: the moment the run was completed by it. The guard gives it; a writer's value is not kept. */
     handedOverAt: timestamp('handed_over_at', { withTimezone: true })
       .notNull()

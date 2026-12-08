@@ -25,6 +25,7 @@ export const PERMISSION_KEYS: readonly string[] = [
   'pickup.stop.skip',
   'pickup.attempt.extend',
   'hub.handover.submit',
+  'hub.handover.record',
   'hub.intake.count',
   'hub.intake.itemize',
   'hub.intake.close',
