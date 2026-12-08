@@ -31,7 +31,9 @@ import {
  *   rider to hand on.
  * - **Only the named receiver accepts (or Ops, where the hub is the destination)**: the sender, a colleague and a run that does not exist are one
  *   answer to a rider; Ops cannot accept a handover to a rider; Ops alone fails one. A rider is `PERMISSION_DENIED` where it is not a rider's act.
- * - **Reads are by party**: a rider reads the handovers it is a party to, and nothing of the run; staff those of their hubs, with the hub axis told.
+ * - **Reads are by party**: a rider reads the handovers it is a party to; staff those of their hubs, with the hub axis told. **The rider who holds the parcels
+ *   by an accepted handover reads the run** (OB-S1-87, the Product Owner's decision of 8 December 2026): its run, its stops and its place on the rider's list,
+ *   exactly as the rider it is assigned to reads them, from the acceptance and until it hands the parcels on; the rider named on a pending handover reads none of it.
  * - **The count taken is a custody record**: it is kept on the handover and is written nowhere else.
  * - **Custody only** (D-CL3): once a handover is accepted, the rider who handed the run away arrives, counts, stages photos and reports a failure at none of
  *   its stops (`NOT_CUSTODY_HOLDER`), nor does the rider of a run the hub holds; it still finishes the handshake of a stop it counted, and before an
@@ -1021,6 +1023,98 @@ describe('a stranded run is closed by whoever took the parcels (AC-SLICE-001-67)
         (each) => (each as { id: string }).id === worked?.id,
       ),
     ).toEqual(workedBefore);
+  });
+});
+
+describe('the rider who holds the parcels reads the run as its rider does (OB-S1-87)', () => {
+  const LIST = `${API}/pickup-manifests`;
+  /** The runs on a rider's list (one page: the riders of these tests have a run or two). */
+  const listed = async (rider: ArrangedRider): Promise<string[]> => {
+    const page = await rider.client.get(LIST);
+    expect(page.status).toBe(200);
+    return (page.json() as { items: { id: string }[] }).items.map((item) => item.id);
+  };
+
+  // Break caught: the rider named on a pending handover shown the run before it has taken the parcels; the rider who holds them not shown it (so its client cannot read the
+  // token the hub handover takes, OB-S1-87), shown another projection than the assigned rider's (the door details left out, which is option a and not the decision, or a
+  // fact of staff's added), or the run left off its list; or a rider with no part in the run told of it (`AC-SLICE-001-80`).
+  it('shows the rider named on a pending handover nothing of the run, and from its acceptance the run, its stops and its place on its list, as the assigned rider reads them', async () => {
+    const arranged = await run({ stops: 3, stopStates: ['COLLECTED', 'PENDING', 'PENDING'] });
+    const id = arranged.manifest.id;
+    const stopId = arranged.stops[1]?.id ?? '';
+    const receiver = await arrangedRider(routes.kit, routes.admin);
+    const stranger = await arrangedRider(routes.kit, routes.admin);
+    const opened = await open(ops, id, toRider(receiver));
+
+    expect(outcome(await receiver.client.get(MANIFEST(id)))).toEqual([404, 'NOT_FOUND']);
+    expect(outcome(await receiver.client.get(STOP(stopId)))).toEqual([404, 'NOT_FOUND']);
+    expect(await listed(receiver)).not.toContain(id);
+
+    expect((await acceptAsRider(receiver, id, opened.header('etag') ?? '')).status).toBe(200);
+
+    const theirs = await receiver.client.get(MANIFEST(id));
+    const assigned = await arranged.rider.client.get(MANIFEST(id));
+    expect(theirs.status).toBe(200);
+    expect(theirs.json()).toEqual(assigned.json());
+    expect(theirs.header('etag')).toBe(assigned.header('etag'));
+    const read = theirs.json() as {
+      readonly stops: readonly { readonly pickup_summary?: Record<string, unknown> }[];
+    };
+    // The door details of every stop, the sender, the place and the phone, as the rider the run is assigned to is shown them (the decision's option b).
+    expect(read.stops).toHaveLength(3);
+    for (const stop of read.stops) {
+      expect(stop.pickup_summary).toMatchObject({
+        sender_display_name: 'Fixture Sender',
+        resolved_pickup_location: { address: 'Fixture shop, Osu' },
+        contact_phone: '+233200000001',
+      });
+    }
+    // Who holds the parcels stays a fact of staff's (`AC-SLICE-001-80`).
+    expect('custody' in (theirs.json() as Record<string, unknown>)).toBe(false);
+    const stop = await receiver.client.get(STOP(stopId));
+    expect(stop.status).toBe(200);
+    const assignedStop = await arranged.rider.client.get(STOP(stopId));
+    expect(stop.json()).toEqual(assignedStop.json());
+    expect(stop.header('etag')).toBe(assignedStop.header('etag'));
+    expect(await listed(receiver)).toContain(id);
+
+    expect(outcome(await stranger.client.get(MANIFEST(id)))).toEqual([404, 'NOT_FOUND']);
+    expect(await listed(stranger)).not.toContain(id);
+  });
+
+  // Break caught: a rider who has handed the parcels on, to another rider or to the hub, still shown the run (a handover is the custody of now, not of ever), or the rider
+  // the run is assigned to losing the read of its own run when the parcels move on.
+  it('shows the run no more to a rider who has handed the parcels on, to another rider or to the hub', async () => {
+    const arranged = await run({ stops: 2, stopStates: ['COLLECTED', 'PENDING'] });
+    const id = arranged.manifest.id;
+    const stopId = arranged.stops[1]?.id ?? '';
+    const second = await arrangedRider(routes.kit, routes.admin);
+    const third = await arrangedRider(routes.kit, routes.admin);
+    const toSecond = await open(ops, id, toRider(second));
+    expect((await acceptAsRider(second, id, toSecond.header('etag') ?? '')).status).toBe(200);
+
+    // While the next handover is pending, the rider who holds the parcels still reads the run, and the rider named on it does not yet.
+    const toThird = await open(ops, id, toRider(third, 'The second rider is needed elsewhere'));
+    expect((await second.client.get(MANIFEST(id))).status).toBe(200);
+    expect(outcome(await third.client.get(MANIFEST(id)))).toEqual([404, 'NOT_FOUND']);
+    expect((await acceptAsRider(third, id, toThird.header('etag') ?? '')).status).toBe(200);
+    expect(outcome(await second.client.get(MANIFEST(id)))).toEqual([404, 'NOT_FOUND']);
+    expect(outcome(await second.client.get(STOP(stopId)))).toEqual([404, 'NOT_FOUND']);
+    expect(await listed(second)).not.toContain(id);
+    expect((await third.client.get(MANIFEST(id))).status).toBe(200);
+    expect(await listed(third)).toContain(id);
+
+    const toHub = await open(ops, id, {
+      to_hub_id: HUB_A,
+      note: 'The parcels are brought to the hub',
+    });
+    expect((await acceptAsOps(ops, id, toHub.header('etag') ?? '', 1)).status).toBe(200);
+    expect(outcome(await third.client.get(MANIFEST(id)))).toEqual([404, 'NOT_FOUND']);
+    expect(await listed(third)).not.toContain(id);
+
+    // The rider the run is assigned to reads its own run throughout.
+    expect((await arranged.rider.client.get(MANIFEST(id))).status).toBe(200);
+    expect(await listed(arranged.rider)).toContain(id);
   });
 });
 

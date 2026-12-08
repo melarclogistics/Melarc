@@ -33,6 +33,14 @@ export interface RunCustody {
     handle: TransactionHandle,
     runIds: readonly string[],
   ): Promise<ReadonlyMap<string, RunCustodyHolding>>;
+
+  /**
+   * The runs whose parcels **the calling rider** holds by an accepted custody handover (OB-S1-87, contract 5.148.0): those of which it received the latest completed
+   * handover, and so never a run it handed on, nor one a handover to it is still pending on. The runs it is assigned are not named here: it reads those by its assignment.
+   * For the rider's list of its runs, which names them so that the database starts from them and not from a hub's runs. Read through the caller's own row-level security
+   * (a rider reads the handovers it is a party to under `pickup.read`, migration 0180); a caller that is not a rider holds none.
+   */
+  heldByCaller(handle: TransactionHandle): Promise<readonly string[]>;
 }
 
 /** Who holds the parcels of a run in progress: a rider, by its identifier, or the hub (D-CL4). */
