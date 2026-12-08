@@ -315,10 +315,14 @@ When Ops opens a custody handover to a second rider and that rider accepts,
 Then Ops skips the remaining stops with a PICKUP_STOP_SKIP reason and the second rider, who holds custody, completes the run by the hub handover,
 And the second rider attempting the skip is refused with PERMISSION_DENIED, because skipPickupStop is an Ops act (AC-74),
 And the assigned rider attempting to complete it receives NOT_CUSTODY_HOLDER,
+And the assigned rider attempting to arrive, count or report a failure at any of the remaining stops receives NOT_CUSTODY_HOLDER, though it may still finish the handshake of a stop it counted before the transfer,
+And the second rider attempting any of those acts at the remaining stops is refused with NOT_ASSIGNED_RIDER, because they are not its work,
 And the stops worked before the transfer remain attributed to the original rider.
 ```
 
-**Governs:** §36.14, §43.4, `MSC-DEC-246`, `MSC-DEC-412` · **Surface:** Melarc Ops, Melarc Rider · **Test level:** integration · **Code:** `PERMISSION_DENIED`, `NOT_CUSTODY_HOLDER`
+*The two clauses on the remaining stops (custody only, [D-CL3](../../delivery/planning/SLICE-001-IMPLEMENTATION-PLAN.md#11-decisions-recorded)) were drafted on 8 December 2026 and are shown to the Product Owner; they are not yet approved.*
+
+**Governs:** §36.14, §43.4, `MSC-DEC-246`, `MSC-DEC-412`, D-CL3 · **Surface:** Melarc Ops, Melarc Rider · **Test level:** integration · **Code:** `PERMISSION_DENIED`, `NOT_CUSTODY_HOLDER`, `NOT_ASSIGNED_RIDER`
 
 ### `AC-SLICE-001-68` — A handover creates no custody gap, and no count
 

@@ -6,6 +6,7 @@ import { AUDIT_WRITER, type AuditWriter } from '../../src/platform/auth/ports/au
 import { RUN_ACCESS, type RunAccess } from '../../src/platform/domain-ports/run-access.port.js';
 import type { TestClient, TestResponse } from '../../src/test-support/test-client.js';
 import { BUNDLE_IDS } from '../../src/tools/seed/bundles.js';
+import { excusePhotos } from './support/evidence-photo.js';
 import { insertRider, riderRow } from './support/riders.js';
 import { manifestDays, type ManifestDays } from './support/manifest-days.js';
 import { grant, newBundle } from './support/policy-fixtures.js';
@@ -32,6 +33,9 @@ import {
  *   answer to a rider; Ops cannot accept a handover to a rider; Ops alone fails one. A rider is `PERMISSION_DENIED` where it is not a rider's act.
  * - **Reads are by party**: a rider reads the handovers it is a party to, and nothing of the run; staff those of their hubs, with the hub axis told.
  * - **The count taken is a custody record**: it is kept on the handover and is written nowhere else.
+ * - **Custody only** (D-CL3): once a handover is accepted, the rider who handed the run away arrives, counts, stages photos and reports a failure at none of
+ *   its stops (`NOT_CUSTODY_HOLDER`), nor does the rider of a run the hub holds; it still finishes the handshake of a stop it counted, and before an
+ *   acceptance nothing changes.
  */
 const MANIFEST = (id: string) => `${API}/pickup-manifests/${id}`;
 const OPEN = (id: string) => `${MANIFEST(id)}/custody-handover`;
@@ -750,6 +754,143 @@ describe('who holds the parcels, told to staff on the read of a run (D-CL4)', ()
     const ridersRead = await arranged.rider.client.get(MANIFEST(arranged.manifest.id));
     expect(ridersRead.status).toBe(200);
     expect('custody' in (ridersRead.json() as Record<string, unknown>)).toBe(false);
+  });
+});
+
+describe('custody only: a rider who has handed the run away works none of its stops (D-CL3)', () => {
+  const ARRIVE = (id: string) => `${STOP(id)}/arrive`;
+  const STAGE = (id: string) => `${STOP(id)}/parcel-photos`;
+  const COLLECT = (id: string) => `${STOP(id)}/collect`;
+  const FAIL_STOP = (id: string) => `${STOP(id)}/fail`;
+  const HANDSHAKE = (id: string) => `${STOP(id)}/handshake`;
+  const REFUSED = [422, 'NOT_CUSTODY_HOLDER'];
+
+  /**
+   * The four acts of a rider at a stop, each sent as the rider's client sends it (the stop's own token where the act takes one, read by the rider): the
+   * arrival at the pending stop, and the staging of a photo, the count and a failure at the arrived one. Each is judged on who holds the run before
+   * anything of the stop, so the photo named need not exist.
+   */
+  async function acts(rider: ArrangedRider, pending: string, arrived: string) {
+    const key = () => ({ 'Idempotency-Key': randomUUID() });
+    const token = async () => (await rider.client.get(STOP(arrived))).header('etag') ?? '"x"';
+    return {
+      arrive: outcome(await rider.client.post(ARRIVE(pending), undefined, { headers: key() })),
+      stage: outcome(
+        await rider.client.post(
+          STAGE(arrived),
+          { parcel_photo_ids: [randomUUID()] },
+          { headers: key() },
+        ),
+      ),
+      count: outcome(
+        await rider.client.post(
+          COLLECT(arrived),
+          { collected_count: 3 },
+          { headers: { ...key(), 'If-Match': await token() } },
+        ),
+      ),
+      fail: outcome(
+        await rider.client.post(
+          FAIL_STOP(arrived),
+          {
+            category: 'PARCEL_NOT_READY',
+            reason_code: 'PARCELS_NOT_PACKED',
+            note: 'The parcels were not packed',
+          },
+          { headers: { ...key(), 'If-Match': await token() } },
+        ),
+      ),
+    };
+  }
+
+  // Break caught: a rider who has handed the run to another rider still arriving, counting, staging photos or reporting a failure at its stops, or an act refused
+  // on the stop (its token, its state) before it is asked who holds the run; or the receiving rider acting at the stops, which are not its own.
+  it('refuses the four acts to the rider who handed the run to another rider, changes no stop, and gives the receiver none of them', async () => {
+    const arranged = await run({ stops: 3, stopStates: ['COLLECTED', 'ARRIVED', 'PENDING'] });
+    const [, arrived, pending] = arranged.stops;
+    const second = await arrangedRider(routes.kit, routes.admin);
+    const opened = await open(ops, arranged.manifest.id, toRider(second));
+    expect(
+      (await acceptAsRider(second, arranged.manifest.id, opened.header('etag') ?? '')).status,
+    ).toBe(200);
+    const before = await stopRowsOf(arranged.manifest.id);
+
+    expect(await acts(arranged.rider, pending?.id ?? '', arrived?.id ?? '')).toEqual({
+      arrive: REFUSED,
+      stage: REFUSED,
+      count: REFUSED,
+      fail: REFUSED,
+    });
+    expect(await stopRowsOf(arranged.manifest.id)).toEqual(before);
+
+    // The receiver holds the parcels and has no authority over the stops: they are not its work.
+    const received = await acts(second, pending?.id ?? '', arrived?.id ?? '');
+    expect(received.arrive[1]).toBe('NOT_ASSIGNED_RIDER');
+    expect(received.count[1]).toBe('NOT_ASSIGNED_RIDER');
+    expect(await stopRowsOf(arranged.manifest.id)).toEqual(before);
+  });
+
+  // Break caught: the rider of a run the hub holds still working its stops (no rider holds it, so none may).
+  it('refuses the four acts to the rider of a run the hub holds', async () => {
+    const arranged = await run({ stops: 3, stopStates: ['COLLECTED', 'ARRIVED', 'PENDING'] });
+    const [, arrived, pending] = arranged.stops;
+    const opened = await open(ops, arranged.manifest.id, {
+      to_hub_id: HUB_A,
+      note: 'The parcels are brought to the hub',
+    });
+    expect(
+      (await acceptAsOps(ops, arranged.manifest.id, opened.header('etag') ?? '', 1)).status,
+    ).toBe(200);
+
+    expect(await acts(arranged.rider, pending?.id ?? '', arrived?.id ?? '')).toEqual({
+      arrive: REFUSED,
+      stage: REFUSED,
+      count: REFUSED,
+      fail: REFUSED,
+    });
+  });
+
+  // Break caught (`AC-SLICE-001-68`): custody taken from the rider when a handover is only opened, so that the rider is stopped before anyone has accepted.
+  it('changes nothing before the acceptance: the rider still arrives while a handover is pending', async () => {
+    const arranged = await run({ stops: 2 });
+    const second = await arrangedRider(routes.kit, routes.admin);
+    expect((await open(ops, arranged.manifest.id, toRider(second))).status).toBe(200);
+
+    const arrival = await arranged.rider.client.post(
+      ARRIVE(arranged.stops[0]?.id ?? ''),
+      undefined,
+      { headers: { 'Idempotency-Key': randomUUID() } },
+    );
+    expect(outcome(arrival)).toEqual([200, undefined]);
+  });
+
+  // Break caught: the handshake of a stop the rider counted before handing the run away refused to that rider, who alone can finish it (the decision of
+  // 4 November 2026, kept by D-CL3).
+  it('lets the rider who handed the run away finish the handshake of a stop it counted', async () => {
+    const arranged = await run({ stops: 2, stopStates: ['ARRIVED', 'PENDING'] });
+    const counted = arranged.stops[0]?.id ?? '';
+    await excusePhotos(routes, counted);
+    const token = (await arranged.rider.client.get(STOP(counted))).header('etag') ?? '';
+    expect(
+      outcome(
+        await arranged.rider.client.post(
+          COLLECT(counted),
+          { collected_count: 3 },
+          { headers: { 'If-Match': token, 'Idempotency-Key': randomUUID() } },
+        ),
+      ),
+    ).toEqual([200, undefined]);
+    const second = await arrangedRider(routes.kit, routes.admin);
+    const opened = await open(ops, arranged.manifest.id, toRider(second));
+    expect(
+      (await acceptAsRider(second, arranged.manifest.id, opened.header('etag') ?? '')).status,
+    ).toBe(200);
+
+    // The handshake is begun (`201`, the contract's answer to `initiateHandshake`), by the rider who counted.
+    const handshake = await arranged.rider.client.post(HANDSHAKE(counted), undefined, {
+      headers: { 'Idempotency-Key': randomUUID() },
+    });
+    expect(outcome(handshake)).toEqual([201, undefined]);
   });
 });
 

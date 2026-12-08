@@ -629,6 +629,11 @@ describe('who reads a handover, and who holds the custody', () => {
       staff('pickup.request.cancel', [HUB_A]),
       // The key of a run's reads, since migration 0178: staff who read a run read who holds its parcels (D-CL4). A rider's read under it stays without them.
       staff('pickup.read', [HUB_A]),
+      // The keys of the rider's acts at a stop, since migration 0179: a rider who has handed the run away is refused them (D-CL3), which it is told by reading its
+      // own handovers.
+      rider(open.senderId, 'pickup.run.execute'),
+      rider(open.senderId, 'pickup.collection.confirm'),
+      rider(open.senderId, 'pickup.failure.report'),
     ]) {
       expect(
         idsOf(await attempt(visible, read)),
@@ -637,6 +642,8 @@ describe('who reads a handover, and who holds the custody', () => {
     }
     for (const hidden of [
       rider(stranger, 'fleet.custody.read'),
+      rider(stranger, 'pickup.run.execute'),
+      rider(stranger, 'pickup.collection.confirm'),
       rider(open.senderId, 'pickup.read'),
       staff('fleet.custody.read', [HUB_B]),
       staff('pickup.read', [HUB_B]),

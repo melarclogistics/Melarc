@@ -51,8 +51,9 @@ const correlation = (): string => currentRequestContext()?.requestId ?? randomUU
  * reachable at the dedicated non-browser host as well as same-origin), requires `pickup.collection.confirm` (a vendor holds the key too, to enter
  * a code, and is refused by the surface), takes the `If-Match` of the stop's read, an `Idempotency-Key` (a retry is not a second record: the same
  * key replays the answer) and the closed body, and answers `200` with the record. A stop that is not the rider's and an id that matches nothing
- * are `NOT_ASSIGNED_RIDER`, the same; a run that has not started is `MANIFEST_NOT_STARTED`; an officer, a vendor and a caller with no session never
- * reach the service. The stop stays `ARRIVED`: the handshake closes it.
+ * are `NOT_ASSIGNED_RIDER`, the same; a run that has not started is `MANIFEST_NOT_STARTED`; a rider who has handed the run's parcels away, or
+ * whose run the hub holds, is `NOT_CUSTODY_HOLDER` (custody only, D-CL3), as for the staging of the photos; an officer, a vendor and a caller with no
+ * session never reach the service. The stop stays `ARRIVED`: the handshake closes it.
  */
 @Controller('pickup-stops')
 export class CollectionController {
@@ -77,6 +78,7 @@ export class CollectionController {
     ErrorCode.IdempotencyKeyConflict,
     ErrorCode.ManifestNotStarted,
     ErrorCode.NotAssignedRider,
+    ErrorCode.NotCustodyHolder,
     ErrorCode.PermissionDenied,
     ErrorCode.ReasonNotActive,
     ErrorCode.ReasonRequired,
@@ -130,6 +132,7 @@ export class CollectionController {
     ErrorCode.IdempotencyKeyConflict,
     ErrorCode.ManifestNotStarted,
     ErrorCode.NotAssignedRider,
+    ErrorCode.NotCustodyHolder,
     ErrorCode.PermissionDenied,
     ErrorCode.SessionInvalid,
     ErrorCode.StateConflict,

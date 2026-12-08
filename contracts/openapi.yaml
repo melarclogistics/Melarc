@@ -53,6 +53,7 @@
 #   5.144.0 P    SLICE-002, Stage A, task A3 (the Product Owner's decisions of 7 December 2026): **three more RECIPIENT_CONTACT reasons are seeded**, PHONE_SWITCHED_OFF, NOT_REACHABLE and WENT_TO_VOICEMAIL ("Phone switched off", "Not reachable", "Went to voicemail"; at all three checkpoints, the customer's side, no note), **each holding the parcel at the hub until Ops resolves it, the Vendor told**; only NO_ANSWER still leaves with its run when Ops keeps it, and **the Vendor is now told after every unanswered NO_ANSWER call too**. Text only: `recordConfirmationAttempt`, `ReasonDefinition`, `ReasonDefinitionWrite`, `ConfirmationAttempt` and `RecipientContactRecord` name the eight; no operation, field, code or enumeration changes (the reasons are a controlled catalogue, migration 0176)
 #   5.145.0 Q    SLICE-009 (the Product Owner's ruling of 7 December 2026 on the slice's findings, item 1): **the last-administrator rule counts another Platform Admin only if they can sign in** (`ACTIVE`, a password set and a proved authenticator; a lockout of the moment does not take one out), for `suspendStaffIdentity`, `offboardStaffIdentity` and `approveBundleChange` alike (the one count, migration 0177). Text only: no operation, field, code, rule name or enumeration changes
 #   5.146.0 R    SLICE-001, the plan to close the slice, Stage 5, 1a (the Product Owner's decisions D-CL4 and D-CL13 of 5 December 2026; OB-S1-56, OB-S1-79, OB-S1-88): **`PickupManifest` states `cancelled_at`**, the moment of a cancellation, set in its transaction, **and, to staff only, `closed_by` and `custody`**: who closed a completed run (its custody holder by the hub handover, or the system because nothing was collected) and who holds a run in progress's parcels (a rider, or the hub), on a read, a list item and every answer that carries a run; none of them is part of a run's `ETag`, so every reader keeps the token it held, the one the build before computed (staff's and a rider's still differ where a stop was skipped with a note, which is staff's own: OB-S1-87). **`submitHubHandover` declares the dedicated host**, as the rider's other acts do (eighteen now).
+#   5.147.0 R    SLICE-001, the plan to close the slice, Stage 5, 1b (the Product Owner's decision D-CL3 of 5 December 2026; OB-S1-43, OB-S1-55): **custody only**. `arriveAtPickupStop`, `recordCollection`, `stageParcelPhotos` and `reportPickupFailure` declare `NOT_CUSTODY_HOLDER`: once a custody handover of the run is accepted, the rider who handed its parcels over is refused them, as is every rider of a run the hub holds (the rider reads its own handovers under those operations' keys, migration 0179). The handshake of a stop already counted is unchanged: the first rider finishes it. No field, schema or other operation changes
 # Owns:   the authoritative FE–BE contract for the pickup → hub receiving → itemization thread
 # Governed by: PROJECT_MASTER_SPECIFICATION.md §39.1, §42; contracts/* for every referenced code
 #
@@ -63,7 +64,7 @@ openapi: 3.1.0
 
 info:
   title: Melarc Platform API
-  version: 5.146.0
+  version: 5.147.0
   summary: Pickup request through hub itemization.
   description: |
     Authoritative FE–BE contract per §39.1. Neither frontend nor backend may independently
@@ -1644,6 +1645,7 @@ paths:
           IDEMPOTENCY_KEY_CONFLICT,
           MANIFEST_NOT_STARTED,
           NOT_ASSIGNED_RIDER,
+          NOT_CUSTODY_HOLDER,
           PERMISSION_DENIED,
           RATE_LIMITED,
           SESSION_INVALID,
@@ -1657,6 +1659,13 @@ paths:
         manifest being IN_PROGRESS (`MANIFEST_NOT_STARTED` for a run that is only dispatched,
         `STATE_CONFLICT` for one that is over), **in any order of the stops**: the recommended next
         stop is advice and is never enforced.
+
+        **Custody only** (contract 5.147.0; D-CL3, the Product Owner's decision of 5 December
+        2026): once a custody handover of the run is accepted, the rider who handed the parcels
+        over is refused this act with `NOT_CUSTODY_HOLDER`, as is every rider of a run the hub
+        holds. The receiving party holds the parcels, hands them in and closes the run, and the
+        stops still to be worked are Ops's to skip (`AC-SLICE-001-67`); before an acceptance
+        nothing changes (`AC-SLICE-001-68`).
 
         **Arrival is a command, not a screen event.** 36.1: a record must not change state
         because a screen changed. The delivery side has had `arriveAtDeliveryStop` since
@@ -1724,6 +1733,7 @@ paths:
           IDEMPOTENCY_KEY_CONFLICT,
           MANIFEST_NOT_STARTED,
           NOT_ASSIGNED_RIDER,
+          NOT_CUSTODY_HOLDER,
           PERMISSION_DENIED,
           RATE_LIMITED,
           REASON_NOT_ACTIVE,
@@ -1740,6 +1750,13 @@ paths:
         vendor's too, to enter a code, and a vendor is `PERMISSION_DENIED` here). Idempotent - for connection
         resilience, not offline capability (rule 4): **collection requires a connection in
         Version 1**. *Superseded:* "this is an offline command (§35.3.9)".
+
+        **Custody only** (contract 5.147.0; D-CL3, the Product Owner's decision of 5 December
+        2026): once a custody handover of the run is accepted, the rider who handed the parcels
+        over is refused this act with `NOT_CUSTODY_HOLDER`, as is every rider of a run the hub
+        holds. The receiving party holds the parcels, hands them in and closes the run, and the
+        stops still to be worked are Ops's to skip (`AC-SLICE-001-67`); before an acceptance
+        nothing changes (`AC-SLICE-001-68`).
 
         **The count makes the record; the handshake closes the stop** (the Product Owner's decision of
         29 October 2026, "count, then confirm": D-04 option 1). The stop stays `ARRIVED` after this
@@ -1892,6 +1909,7 @@ paths:
           IDEMPOTENCY_KEY_CONFLICT,
           MANIFEST_NOT_STARTED,
           NOT_ASSIGNED_RIDER,
+          NOT_CUSTODY_HOLDER,
           PERMISSION_DENIED,
           RATE_LIMITED,
           SESSION_INVALID,
@@ -1909,6 +1927,13 @@ paths:
         identifiers (about 20 KB), and the count attaches the staged photos with the ones it names, together, in its
         own transaction. **500 is a limit on a request and never on a pickup**: a collection of 20,000 parcels is
         forty batches and one small count.
+
+        **Custody only** (contract 5.147.0; D-CL3, the Product Owner's decision of 5 December
+        2026): once a custody handover of the run is accepted, the rider who handed the parcels
+        over is refused this act with `NOT_CUSTODY_HOLDER`, as is every rider of a run the hub
+        holds. The receiving party holds the parcels, hands them in and closes the run, and the
+        stops still to be worked are Ops's to skip (`AC-SLICE-001-67`); before an acceptance
+        nothing changes (`AC-SLICE-001-68`).
 
         `pickup.collection.confirm` - the **assigned rider only**, on a stop it has arrived at (the key is a
         vendor's too, to enter a code, and a vendor is `PERMISSION_DENIED` here). Idempotent twice over: **by its
@@ -2051,6 +2076,7 @@ paths:
           IDEMPOTENCY_KEY_CONFLICT,
           MANIFEST_NOT_STARTED,
           NOT_ASSIGNED_RIDER,
+          NOT_CUSTODY_HOLDER,
           PERMISSION_DENIED,
           PICKUP_DOOR_WAIT_NOT_ELAPSED,
           RATE_LIMITED,
@@ -2065,6 +2091,13 @@ paths:
       description: |
         Rider only, owned dispatched stop. Requires a categorized reason **and whatever that
         reason's metadata makes mandatory** — note, photo, or contact attempt (§35.4.1, §35.9.2).
+
+        **Custody only** (contract 5.147.0; D-CL3, the Product Owner's decision of 5 December
+        2026): once a custody handover of the run is accepted, the rider who handed the parcels
+        over is refused this act with `NOT_CUSTODY_HOLDER`, as is every rider of a run the hub
+        holds. The receiving party holds the parcels, hands them in and closes the run, and the
+        stops still to be worked are Ops's to skip (`AC-SLICE-001-67`); before an acceptance
+        nothing changes (`AC-SLICE-001-68`).
 
         **As built (S1.28, the part that stands alone).** The stop becomes `FAILED`, which is
         terminal: nothing moves it back, and the only way forward is a new request cloned from the
