@@ -25,6 +25,9 @@ const MANIFEST: PickupManifestRow = {
   cancelled_at: null,
   closed_by_type: null,
   closed_by_rider_id: null,
+  closed_by_staff_id: null,
+  close_reason_code: null,
+  close_outcome: null,
 };
 
 const stop = (position: number, overrides: Partial<PickupStopRow> = {}): PickupStopRow => ({

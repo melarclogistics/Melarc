@@ -168,8 +168,8 @@ const overCount = (code: string, label: string, requiresNote: boolean): Workflow
 
 /**
  * A reason an officer gives for closing a run in the hub's name (D-CL2: the Product Owner chose, on 8 December 2026, a reason from a list over a free note). The codes and their words are DRAFTED
- * with the build of Stage 5, 1c and shown to the Product Owner, whose words they are; each is Melarc's to answer for, and only the last asks for a note. Migration 0182 writes the same rows to a
- * database seeded before them.
+ * with the build of Stage 5, 1c and shown to the Product Owner, whose words they are; each is Melarc's to answer for, and only the last asks for a note. Migration 0183 writes the same rows to a
+ * database seeded before them (0182 admits the domain).
  */
 const runClose = (code: string, requiresNote = false): WorkflowReasonSeed =>
   workflowReason('PICKUP_RUN_CLOSE', code, 'MELARC', requiresNote ? { note: true } : {});

@@ -177,7 +177,9 @@ export interface AttributedReason {
  * The catalogue domains of the slice (domain-model.md section 3.9, D-05 of 29 October 2026): the cancellation of a request (S1.19), the reason
  * a request is carried over onto a later day's manifest, and the reason an officer skips a stop (S1.25).
  */
-export type PickupReasonDomain = 'PICKUP_CANCELLATION' | 'PICKUP_CARRYOVER' | 'PICKUP_STOP_SKIP';
+/** The reason catalogues the pickup and run screens choose from; `PICKUP_RUN_CLOSE` since an officer closes a run in the hub's name (SLICE-001 Stage 5, 1c; D-CL2). */
+export type PickupReasonDomain =
+  'PICKUP_CANCELLATION' | 'PICKUP_CARRYOVER' | 'PICKUP_STOP_SKIP' | 'PICKUP_RUN_CLOSE';
 
 export const PICKUP_STATES = ['PENDING', 'CONFIRMED', 'DECLINED', 'CANCELLED'] as const;
 export const PICKUP_INTENTS = ['OWN_PACKAGES', 'COLLECT_FOR_VENDOR', 'ADHOC_SENDER'] as const;

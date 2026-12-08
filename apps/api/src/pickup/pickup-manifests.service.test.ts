@@ -521,6 +521,9 @@ describe('who holds the parcels, told to staff alone through the custody port (D
     cancelled_at: null,
     closed_by_type: null,
     closed_by_rider_id: null,
+    closed_by_staff_id: null,
+    close_reason_code: null,
+    close_outcome: null,
   });
   const ROWS = [row(FIRST, 'IN_PROGRESS'), row(SECOND, 'DISPATCHED'), row(THIRD, 'IN_PROGRESS')];
 

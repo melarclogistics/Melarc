@@ -400,7 +400,7 @@ export const BUNDLE_CHANGE_GRANTS: readonly GrantSeed[] = [
 /**
  * The key of the close of a run in the hub's name (SLICE-001, Stage 5, 1c; D-CL2; permissions.md section 7; the Product Owner's approval of 8 December 2026): `hub.handover.record` is a new key,
  * held by Senior Ops at its own hub (tier S) and the Platform Admin at every hub (tier P, as GRANTS gives it). Ops Staff do not hold it, nor does anyone else. Exported for the migration test:
- * migration 0182 carries these rows (the Platform Admin's at every hub, as written there) for a database seeded before them.
+ * migration 0183 carries these rows (the Platform Admin's at every hub, as written there) for a database seeded before them.
  */
 export const RUN_CLOSE_GRANTS: readonly GrantSeed[] = [
   ...staff(BUNDLE_IDS.seniorOps, 'S', [['hub.handover.record', 'own']]),

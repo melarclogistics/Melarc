@@ -200,12 +200,11 @@ describe('a run in progress is completed when its last stop turns terminal with 
 });
 
 describe('a run whose custody was accepted with parcels and whose every stop is then skipped (OB-S1-59, the review of 4 November 2026)', () => {
-  // Break caught: the discrepancy being hidden or "reconciled" by copying a figure. The receiver took three parcels into custody and no stop was
-  // collected, so the system completes the run as one that collected nothing while the custody record says three. **This pins what the product does
-  // today and is not an endorsement of it**: the Product Owner decides whether such a run may complete as empty (OB-S1-59; the review recommends
-  // that both counts be kept and that an Ops reconciliation outcome be required first). Until then the two records must stay what each is: the
-  // custody count a custody record, never copied into a collection or an intake, and the completion carrying no word about it.
-  it('completes the run today and keeps both facts as they were: the custody count of three, and no collection', async () => {
+  // Break caught: the system completing as empty a run whose custody was taken with parcels (the journey of 3 November 2026), or the discrepancy hidden or "reconciled" by
+  // copying a figure. The receiver took three parcels into custody and no stop was collected: **the run waits, in progress, for an officer who closes it in the hub's name with
+  // what became of them** (the Product Owner's decision D-CL2, closing OB-S1-59; `run-office-close.db.test.ts` closes such a run). The two records stay what each is: the
+  // custody count a custody record, never copied into a collection or an intake, and no completion written for the run.
+  it('leaves the run in progress and keeps both facts as they were: the custody count of three, and no collection', async () => {
     const arranged = await run({ stops: 1, stopStates: ['PENDING'] });
     const receiver = await arrangedRider(routes.kit, routes.admin);
     const made = await routes.admin.query<{ id: string }>(
@@ -221,7 +220,7 @@ describe('a run whose custody was accepted with parcels and whose every stop is 
 
     expect((await skip(ops, arranged.stops[0]?.id ?? '')).status).toBe(200);
 
-    expect((await manifestRow(arranged.manifest.id))?.state).toBe('COMPLETED');
+    expect((await manifestRow(arranged.manifest.id))?.state).toBe('IN_PROGRESS');
     const handover = (
       await routes.rows<{ state: string; parcel_count_taken: number }>(
         `select state, parcel_count_taken from run_custody_handover where id = $1`,
@@ -234,9 +233,7 @@ describe('a run whose custody was accepted with parcels and whose every stop is 
         arranged.stops[0]?.id ?? '',
       ]),
     ).toEqual([]);
-    const written = await completions(arranged.manifest.id);
-    expect(written).toHaveLength(1);
-    expect(written[0]?.detail).toEqual({ completed_by: 'SYSTEM', cause: 'LAST_STOP_SKIPPED' });
+    expect(await completions(arranged.manifest.id)).toEqual([]);
   });
 });
 

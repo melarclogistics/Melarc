@@ -149,6 +149,9 @@ export const IMPLEMENTED_OPERATIONS: readonly string[] = [
   'startRun',
   'submitBlindCount',
   'submitHubHandover',
+  // SLICE-001, Stage 5, 1c (D-CL2): an officer closes a run in the hub's name, on a form pre-filled from the run's collections.
+  'recordHubHandover',
+  'getHubHandoverForm',
   'vendorSignIn',
   'waiveCancellationCharge',
   // Run D, S1.35b: receiving by run (the queue, the run's page, the missing list, the check-in acts, a senior's correction) and the limits of a file of evidence.

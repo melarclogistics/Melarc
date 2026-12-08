@@ -1119,6 +1119,8 @@ describe('the rider who holds the parcels reads the run as its rider does (OB-S1
 });
 
 describe('a handover that resolves can complete a run with nothing collected (AC-SLICE-001-78)', () => {
+  // Each acceptance here takes no parcels: a run whose custody was taken with parcels and that collected nothing is not completed by the system but
+  // waits for an officer's close in the hub's name (D-CL2, OB-S1-59; pinned in pickup-run-completion.db.test.ts and run-office-close.db.test.ts).
   // Break caught: a run closed while a handover is pending (a closed run with an open custody record), or left in progress for ever when the
   // handover resolves, whichever way it resolves and whoever resolves it: the completion in the receiving rider's own transaction in particular.
   it('keeps the run in progress while a handover is pending, and completes it by System when the receiver accepts', async () => {
@@ -1131,7 +1133,12 @@ describe('a handover that resolves can complete a run with nothing collected (AC
       'IN_PROGRESS',
     );
 
-    const accepted = await acceptAsRider(second, arranged.manifest.id, opened.header('etag') ?? '');
+    const accepted = await acceptAsRider(
+      second,
+      arranged.manifest.id,
+      opened.header('etag') ?? '',
+      0,
+    );
     expect(accepted.status).toBe(200);
     const row = (await manifestRowOf(arranged.manifest.id)) as {
       state: string;
@@ -1177,9 +1184,9 @@ describe('a handover that resolves can complete a run with nothing collected (AC
       note: 'Unsafe roadside',
     });
     expect((await skipAsOps(ops, arranged.stops[0]?.id ?? '')).status).toBe(200);
-    expect((await acceptAsOps(ops, arranged.manifest.id, opened.header('etag') ?? '')).status).toBe(
-      200,
-    );
+    expect(
+      (await acceptAsOps(ops, arranged.manifest.id, opened.header('etag') ?? '', 0)).status,
+    ).toBe(200);
     expect(((await manifestRowOf(arranged.manifest.id)) as { state: string }).state).toBe(
       'COMPLETED',
     );
@@ -1219,7 +1226,7 @@ describe('a handover that resolves can complete a run with nothing collected (AC
       const etag = opened.header('etag') ?? '';
       const [skipped, accepted] = await Promise.all([
         skipAsOps(ops, arranged.stops[0]?.id ?? ''),
-        acceptAsRider(second, arranged.manifest.id, etag),
+        acceptAsRider(second, arranged.manifest.id, etag, 0),
       ]);
       const tag = `round ${String(round)}: skip ${String(skipped.status)}, accept ${String(accepted.status)}`;
       expect(skipped.status, tag).toBe(200);
@@ -1411,7 +1418,10 @@ describe('a custody act and the run port it uses are one transaction (F-32: a po
   const ledger = (): AuditWriter =>
     routes.kit.app.app.get<AuditWriter>(AUDIT_WRITER, { strict: false });
 
-  /** A run whose only stop has been skipped and to the hub of which a handover stands, so that its resolution completes the run. */
+  /**
+   * A run whose only stop has been skipped and to the hub of which a handover stands, so that its resolution completes the run: an acceptance of it takes
+   * no parcels, because one that took some would leave the run to an officer (D-CL2).
+   */
   async function settledByResolution(): Promise<{
     readonly arranged: ArrangedRun;
     readonly etag: string;
@@ -1436,7 +1446,7 @@ describe('a custody act and the run port it uses are one transaction (F-32: a po
     const complete = vi.spyOn(access, 'completeIfSettled');
     const written = vi.spyOn(ledger(), 'write');
     try {
-      expect((await acceptAsOps(ops, arranged.manifest.id, etag)).status).toBe(200);
+      expect((await acceptAsOps(ops, arranged.manifest.id, etag, 0)).status).toBe(200);
       expect(peek).toHaveBeenCalledTimes(1);
       expect(lock).toHaveBeenCalledTimes(1);
       expect(complete).toHaveBeenCalledTimes(1);
@@ -1462,7 +1472,7 @@ describe('a custody act and the run port it uses are one transaction (F-32: a po
       const key = randomUUID();
       const send = (): Promise<TestResponse> =>
         kind === 'accept'
-          ? acceptAsOps(ops, arranged.manifest.id, etag, 4, key)
+          ? acceptAsOps(ops, arranged.manifest.id, etag, 0, key)
           : failAsOps(ops, arranged.manifest.id, etag, 'The named receiver did not arrive', key);
       const failing = vi
         .spyOn(runAccess(), 'completeIfSettled')

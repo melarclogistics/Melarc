@@ -302,6 +302,9 @@ export const APPROVED_DEFINER_EXECUTE: Readonly<Record<string, readonly string[]
     'melarc.rider_holds_run',
     // Which runs a rider's standing leaves Ops to resolve (migration `0166`, SLICE-009, S9.17): the same keys and the same guard as `rider_holds_run`, for the one rider the caller's own read shows, as `SYSTEM` under `rider_standing_check` for the one statement that reads the runs and their completed handovers; references only (the run, its state, its hub, its day), never a stop, a parcel or a vendor, and the application names a run only to a reader of it.
     'melarc.rider_standing_runs',
+    // Whether a custody handover of a run took parcels, whichever party took them (migration `0182`, SLICE-001 Stage 5, 1c; D-CL2): for a caller whose own read shows the run (the acts that complete a run, and the guard of
+    // the run, which calls it), one boolean, read under the capability `run_custody_check` for the one existence test over the completed handovers; nothing of a handover comes back.
+    'melarc.run_custody_parcels_taken',
     // The cleanup a rejection owes (migration `0142`, state-machines.md section 24): under `vendor.organization.approve`, for the one account the transaction has locked and an organisation that is rejected in it, the outstanding setup grants and recovery requests of the account end and the delivery jobs of its links are cancelled, as the authentication capability alone may.
     'melarc.end_vendor_outstanding_credentials',
     // What a suspension and an offboarding of a staff member judge (migration `0164`, SLICE-009, Milestone C): under `staff.suspension.create` or `staff.identity.offboard`, for the one identity the transaction has locked, only counts come back: whether the target is a Platform Admin

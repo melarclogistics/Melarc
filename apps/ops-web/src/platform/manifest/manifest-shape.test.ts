@@ -5,6 +5,8 @@ import {
   listedManifestFixture,
   manifestFixture,
   MANIFEST_ID,
+  REQUEST_ONE_ID,
+  REQUEST_TWO_ID,
   STOP_ONE_ID,
   STOP_TWO_ID,
   stopFixture,
@@ -13,10 +15,36 @@ import {
 import {
   parseHandover,
   parseHandoverPage,
+  parseHubHandoverForm,
   parseManifest,
   parseManifestPage,
   parseStop,
 } from './manifest-shape';
+
+describe('the form of a close in the hub’s name (getHubHandoverForm; D-CL2)', () => {
+  // Break caught: a form drawn from an answer that is not one (a request named twice, a count that is not one, a request that is not an identifier), whose pre-fill the officer would confirm.
+  it('reads each collected request with its count, none for a run that collected nothing, and refuses an answer that is not the form', () => {
+    const rows = [
+      { pickup_request_id: REQUEST_ONE_ID, collected_count: 3 },
+      { pickup_request_id: REQUEST_TWO_ID, collected_count: 0 },
+    ];
+    expect(parseHubHandoverForm({ rows })).toEqual(rows);
+    expect(parseHubHandoverForm({ rows: [] })).toEqual([]);
+    for (const wrong of [
+      undefined,
+      [],
+      {},
+      { rows: {} },
+      { rows: [rows[0], rows[0]] },
+      { rows: [{ pickup_request_id: 'not-an-id', collected_count: 1 }] },
+      { rows: [{ pickup_request_id: REQUEST_ONE_ID, collected_count: -1 }] },
+      { rows: [{ pickup_request_id: REQUEST_ONE_ID, collected_count: 1.5 }] },
+      { rows: [{ pickup_request_id: REQUEST_ONE_ID }] },
+    ]) {
+      expect(parseHubHandoverForm(wrong), JSON.stringify(wrong)).toBeUndefined();
+    }
+  });
+});
 
 describe('a stop', () => {
   it('is read with the fields the screens draw', () => {
@@ -177,12 +205,60 @@ describe('a manifest', () => {
     for (const wrong of [
       { custody: { held_by: 'RIDER' } },
       { custody: { held_by: 'HUB', rider_id: rider } },
+      { closed_by: { kind: 'HUB' } },
       { closed_by: { kind: 'OFFICER', rider_id: rider } },
       { closed_by: { kind: 'RIDER' } },
       { cancelled_at: 'yesterday' },
     ]) {
       expect(
         parseManifest({ ...manifestFixture(), ...wrong }, 'required'),
+        JSON.stringify(wrong),
+      ).toBe(undefined);
+    }
+  });
+
+  // Break caught (contract 5.149.0; D-CL2): an officer's close in the hub's name dropped by the guard, or taken in a shape the contract does not have (no officer, no reason, a reason
+  // that is not a code, an outcome it does not name, a rider beside the officer, the officer's facts beside another kind).
+  it('reads an officer’s close in the hub’s name with its reason and its outcome, and refuses it in a shape the contract does not have', () => {
+    const staff = '0d1e2f3a-4b5c-4d6e-8f7a-8b9c0d1e2f3a';
+    const rider = '4d5e6f7a-8b9c-4d0e-8f1a-2b3c4d5e6f7a';
+    expect(
+      parseManifest(
+        manifestFixture({
+          closed_by: { kind: 'OFFICER', staff_id: staff, reason_code: 'RIDER_UNREACHABLE' },
+        }),
+        'required',
+      )?.closed_by,
+    ).toEqual({ kind: 'OFFICER', staff_id: staff, reason_code: 'RIDER_UNREACHABLE' });
+    expect(
+      parseManifest(
+        manifestFixture({
+          closed_by: {
+            kind: 'OFFICER',
+            staff_id: staff,
+            reason_code: 'CUSTODY_COUNT_WRONG',
+            outcome: 'NO_PARCELS',
+          },
+        }),
+        'required',
+      )?.closed_by,
+    ).toEqual({
+      kind: 'OFFICER',
+      staff_id: staff,
+      reason_code: 'CUSTODY_COUNT_WRONG',
+      outcome: 'NO_PARCELS',
+    });
+    for (const wrong of [
+      { kind: 'OFFICER', reason_code: 'RIDER_UNREACHABLE' },
+      { kind: 'OFFICER', staff_id: staff },
+      { kind: 'OFFICER', staff_id: staff, reason_code: 'rider unreachable' },
+      { kind: 'OFFICER', staff_id: staff, reason_code: 'RIDER_UNREACHABLE', outcome: 'LOST' },
+      { kind: 'OFFICER', staff_id: staff, reason_code: 'RIDER_UNREACHABLE', rider_id: rider },
+      { kind: 'SYSTEM', outcome: 'NO_PARCELS' },
+      { kind: 'RIDER', rider_id: rider, staff_id: staff },
+    ]) {
+      expect(
+        parseManifest({ ...manifestFixture(), closed_by: wrong }, 'required'),
         JSON.stringify(wrong),
       ).toBe(undefined);
     }

@@ -11,7 +11,8 @@ import type { RunCustody } from '../platform/domain-ports/run-custody.port.js';
  * progress whose **every stop is terminal, none of them collected, and no custody handover of it pending** is completed at the moment its last
  * stop turns terminal or its last pending handover resolves, with no hub handover and no intake, because nothing was collected (the
  * specification, section 22.2). A run that collected something is closed by the hub
- * handover of the custody holder and never by this.
+ * handover of the custody holder and never by this; **nor is a run whose custody was taken with parcels** (D-CL2, OB-S1-59): an accepted custody handover
+ * with a positive count holds it in progress for an officer, who closes it in the hub's name.
  *
  * **Who calls it.** Every act that turns a stop terminal in the transaction of that act, once the stop is written: the skip of Ops
  * (`skipPickupStop`) and the cancellation of a request (`cancelPickupRequest`, whose own skip of the stop is one such act), and the
@@ -90,6 +91,11 @@ export async function completeRunIfSettled(
   // record. It is asked of the custody domain through its port, in this transaction and **after the run's lock is held**: the acts that change a
   // run's custody take the run's lock first, so the answer cannot change under this completion. This file imports nothing of `fleet`.
   if (await custody.hasPendingHandover(handle, manifest.id)) return undefined;
+
+  // A run whose custody was taken with parcels is not one that collected nothing (D-CL2, OB-S1-59): the custody count and the stops' counts stay what each is, so it is
+  // not completed as empty; it waits, in progress, for an officer who closes it in the hub's name with what became of the parcels. Asked of the custody domain too, under
+  // the same lock; the manifest's guard holds it for every writer.
+  if (await custody.parcelsTaken(handle, manifest.id)) return undefined;
 
   // The lock first, and then the instant: the completion is stamped no earlier than anything that committed to the run while this waited. The system closes it (D-CL4).
   const completed = await tx.execute(sql`

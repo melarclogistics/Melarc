@@ -202,6 +202,12 @@ describe('the generated description of the real application', () => {
       ['/run-custody-handovers/{id}', ['get'], ['getRunCustodyHandover']],
       // S1.31: the custody holder's hub handover (the `hub` domain), which completes the run and opens one intake for each collected request.
       ['/pickup-manifests/{id}/hub-handover', ['post'], ['submitHubHandover']],
+      // SLICE-001 Stage 5, 1c (D-CL2): an officer's close of a run in the hub's name, where no rider can hand it over, and the form it is pre-filled with.
+      [
+        '/pickup-manifests/{id}/hub-handover/record',
+        ['get', 'post'],
+        ['getHubHandoverForm', 'recordHubHandover'],
+      ],
       // S1.32: the receiving side's reads (the awaiting-receive queue, one intake) and the advisory receive lock.
       ['/hub-intakes', ['get'], ['listHubIntakes']],
       ['/hub-intakes/{id}', ['get'], ['getHubIntake']],

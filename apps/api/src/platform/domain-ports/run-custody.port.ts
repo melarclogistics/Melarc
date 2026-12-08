@@ -41,6 +41,19 @@ export interface RunCustody {
    * (a rider reads the handovers it is a party to under `pickup.read`, migration 0180); a caller that is not a rider holds none.
    */
   heldByCaller(handle: TransactionHandle): Promise<readonly string[]>;
+
+  /**
+   * Whether an accepted custody handover of the run recorded parcels taken (D-CL2, OB-S1-59; `melarc.run_custody_parcels_taken`): the system then does not complete the run as one
+   * that collected nothing, and an officer closes it in the hub's name with what became of them. **Whichever party took them**: the database answers it for any caller whose own read
+   * shows the run (the capability `run_custody_check`), since a later receiver, in whose acceptance the completion is judged, is no party to an earlier handover and would not see it.
+   */
+  parcelsTaken(handle: TransactionHandle, runId: string): Promise<boolean>;
+
+  /**
+   * Where the hub holds the run's parcels (its latest completed custody handover was to the hub), the rider who gave them to the hub (`melarc.run_custody_hub_giver`): the one an
+   * intake the office declares in the hub's name names as the one who handed them over (D-CL2). `null` where the hub does not hold them. Read through the caller's own row-level security.
+   */
+  hubGiverOf(handle: TransactionHandle, runId: string): Promise<string | null>;
 }
 
 /** Who holds the parcels of a run in progress: a rider, by its identifier, or the hub (D-CL4). */

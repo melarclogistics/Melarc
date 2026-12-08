@@ -438,7 +438,7 @@ An operation is **`CRITICAL_WRITE`** when it changes or confirms **custody · mo
 
 **Every operation in [openapi.yaml](../contracts/openapi.yaml) carries exactly one class, and the implementation must verify it** — every catalogued id exists in the contract, every contract id is catalogued, and none is classified twice. **A new critical operation cannot be added without a performance classification.**
 
-**252 operations: 134 `CRITICAL_WRITE` · 0 `ASYNC` · 118 `NORMAL`.**
+**254 operations: 135 `CRITICAL_WRITE` · 0 `ASYNC` · 119 `NORMAL`.**
 
 | `operationId`| Class| Why|
 |---|---|---|
@@ -680,6 +680,8 @@ An operation is **`CRITICAL_WRITE`** when it changes or confirms **custody · mo
 | `submitBlindCount`| `CRITICAL_WRITE`| the blind count is authoritative and unrepeatable|
 | `updateVendorPickupLocation`| `NORMAL`| —|
 | `submitHubHandover`| `CRITICAL_WRITE`| custody returns to the Hub|
+| `recordHubHandover`| `CRITICAL_WRITE`| custody returns to the Hub in the hub's name: an officer closes a run no rider can (SLICE-001 Stage 5, 1c; D-CL2)|
+| `getHubHandoverForm`| `NORMAL`| — A read: what the officer's close is pre-filled with, the run's collected counts (D-CL2; `hub.handover.record`)|
 | `submitVendorContactAssistance`| `NORMAL`| records Vendor input synchronously; Ops decides authority later, and this call is not itself an asynchronous job|
 | `upsertReasonDefinition`| `CRITICAL_WRITE`| governs the Reason Catalogue every failure path cites|
 | `vendorSignIn`| `CRITICAL_WRITE`| authentication authority|

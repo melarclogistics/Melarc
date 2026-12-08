@@ -341,7 +341,8 @@ async function walk({ page, context, stack }: JourneyContext, day: string): Prom
     tokenOne,
     {
       // Nothing was collected on this run (every stop is skipped), so the receiver took no parcels: a count of three here would be a custody record
-      // that no stop explains, and a run the system then completes as empty (OB-S1-59). That case is pinned apart, in `pickup-run-completion.db.test.ts`.
+      // that no stop explains, and the run would then wait for an officer's close in the hub's name instead of completing (D-CL2, OB-S1-59). That case
+      // is pinned apart, in `pickup-run-completion.db.test.ts` and `run-office-close.db.test.ts`.
       body: { parcel_count_taken: 0 },
       headers: { 'if-match': read.etag ?? '', 'idempotency-key': randomUUID() },
     },

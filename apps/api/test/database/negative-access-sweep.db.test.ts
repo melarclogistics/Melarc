@@ -753,6 +753,8 @@ describe('the existence rule is asked about records that are real (the control o
       startRun: 'pickupManifest',
       submitBlindCount: 'pickupIntake',
       submitHubHandover: 'pickupManifest',
+      recordHubHandover: 'pickupManifest',
+      getHubHandoverForm: 'pickupManifest',
       verifyHandshake: 'pickupStop',
       waiveCancellationCharge: 'pickupRequest',
     });

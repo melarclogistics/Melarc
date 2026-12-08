@@ -15,15 +15,9 @@ import {
 } from 'drizzle-orm/pg-core';
 
 import { hub } from '../platform/database/schema/reference-data.js';
+import { RUN_CLOSE_OUTCOMES } from '../platform/domain-ports/run-access.port.js';
 import { riderIdentity } from '../staff/rider-identity.schema.js';
 import { staffIdentity } from '../staff/staff-identity.schema.js';
-
-/**
- * What an officer who closes a run in the hub's name records of a run on which nothing was collected while a custody handover took parcels (D-CL2, the Product Owner's
- * decision of 8 December 2026): there were no parcels (the count taken was a mistake), the parcels are at the hub, or the parcels are missing. A record and nothing else.
- */
-export const RUN_CLOSE_OUTCOMES = ['NO_PARCELS', 'PARCELS_AT_HUB', 'PARCELS_MISSING'] as const;
-export type RunCloseOutcome = (typeof RUN_CLOSE_OUTCOMES)[number];
 
 export const PICKUP_MANIFEST_STATES = [
   'DRAFT',

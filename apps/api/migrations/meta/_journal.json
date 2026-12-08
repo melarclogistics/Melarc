@@ -1282,6 +1282,13 @@
       "when": 1796745413492,
       "tag": "0182_close_in_the_hubs_name",
       "breakpoints": true
+    },
+    {
+      "idx": 183,
+      "version": "7",
+      "when": 1796747516893,
+      "tag": "0183_close_in_the_hubs_name_grants",
+      "breakpoints": true
     }
   ]
 }

@@ -10,10 +10,17 @@ import {
 import { OPERATION_RUNNER } from '../platform/authorization/authorization-providers.js';
 import { DatabaseService } from '../platform/database/database.service.js';
 import type { OperationRunner } from '../platform/authorization/operation-runner.js';
-import { RUN_ACCESS, type RunAccess } from '../platform/domain-ports/run-access.port.js';
+import {
+  RUN_ACCESS,
+  RUN_OFFICE_CLOSE,
+  type RunAccess,
+  type RunOfficeClose,
+} from '../platform/domain-ports/run-access.port.js';
 import { RUN_CUSTODY, type RunCustody } from '../platform/domain-ports/run-custody.port.js';
 import { ConfigurationReader } from '../platform/settings/configuration-reader.js';
+import { ReasonValidator } from '../platform/settings/reason-validator.js';
 import { HubBlindCounts } from './blind-count.service.js';
+import { HubHandoverRecords } from './hub-handover-record.service.js';
 import { HubHandovers } from './hub-handover.service.js';
 import { HubCheckIns } from './check-in.service.js';
 import { HubIntakes } from './hub-intakes.service.js';
@@ -29,6 +36,9 @@ import { ReceivingReads } from './receiving-reads.service.js';
 
 /** The injection token of the service of the hub handover (S1.31), which its controller asks for. */
 export const HUB_HANDOVERS = Symbol('HUB_HANDOVERS');
+
+/** The injection token of the service of the close of a run in the hub's name (Stage 5, 1c; D-CL2), which its controller asks for. */
+export const HUB_HANDOVER_RECORDS = Symbol('HUB_HANDOVER_RECORDS');
 
 /** The injection token of the service of the receiving side's reads and lock (S1.32), which its controller asks for. */
 export const HUB_INTAKES = Symbol('HUB_INTAKES');
@@ -101,6 +111,45 @@ export const hubProviders: readonly FactoryProvider[] = [
       optional(RUN_ACCESS),
       RUN_CUSTODY,
       optional(METRICS),
+    ],
+  },
+  {
+    // The close of a run in the hub's name (Stage 5, 1c; D-CL2): what the hub handover needs, the office half of the run port and the catalogue of reasons.
+    provide: HUB_HANDOVER_RECORDS,
+    useFactory: (
+      runner: OperationRunner | undefined,
+      audit: AuditWriter | undefined,
+      idempotency: IdempotencyStore | undefined,
+      clock: Clock | undefined,
+      runs: RunAccess | undefined,
+      offices: RunOfficeClose | undefined,
+      custody: RunCustody,
+    ): HubHandoverRecords | undefined =>
+      runner === undefined ||
+      audit === undefined ||
+      idempotency === undefined ||
+      clock === undefined ||
+      runs === undefined ||
+      offices === undefined
+        ? undefined
+        : new HubHandoverRecords({
+            runner,
+            audit,
+            idempotency,
+            clock,
+            runs,
+            offices,
+            custody,
+            reasons: new ReasonValidator(),
+          }),
+    inject: [
+      optional(OPERATION_RUNNER),
+      optional(AUDIT_WRITER),
+      optional(IDEMPOTENCY_STORE),
+      optional(CLOCK),
+      optional(RUN_ACCESS),
+      optional(RUN_OFFICE_CLOSE),
+      RUN_CUSTODY,
     ],
   },
   {
