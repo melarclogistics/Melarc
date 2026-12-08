@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -118,6 +118,14 @@ async function arrangeOrder(vendor: ArrangedVendor, hub: string): Promise<string
   }
   return id;
 }
+
+/**
+ * Twelve random letters, to make the words of a reason this file types unique from run to run. **Never a random identifier**: the screening of a note refuses a telephone number in any form a person
+ * in Ghana writes one, digits in groups included (`src/platform/audit/phone-in-text.ts`), and about one identifier in two hundred holds one (`...-4c00-9593-0884...` reads as 0095930884), so a
+ * reason that carried an identifier was now and then refused with nothing wrong (#120's first CI run, 8 December 2026: 963 of 200,000 such reasons hold a number, and none made of letters can).
+ */
+const letters = (): string =>
+  Array.from(randomBytes(12), (byte) => String.fromCharCode(97 + (byte % 26))).join('');
 
 /** A vendor's context, with the key of the operation it is in (none: the context of a request that holds no key). */
 const vendorContext = (vendor: ArrangedVendor, authorizationKey?: string): SecurityContext => ({
@@ -321,7 +329,7 @@ describe('the operational answer a hub’s officer is given, and what a vendor i
   // Break caught: a read of the vendor's own that carries its hold (a field, a flag, the reason an officer typed, a refusal that says why): telling the subject is the failure mode.
   it('lets a vendor with an open security hold sign in and read what it may, and not one of its reads says there is a hold or why (GBT-C10; AC-VSUSP-18, -19)', async () => {
     const vendor = await routes.vendor();
-    const reason = `A concern the vendor is not told ${randomUUID()}`;
+    const reason = `A concern the vendor is not told ${letters()}`;
     expect((await openHold(vendor, reason)).status).toBe(201);
     const browser = routes.browser(vendor.device.credential.token);
     expect((await routes.signIn(browser, vendor.row.accountIdentifier, vendor.secret)).status).toBe(
@@ -357,7 +365,7 @@ describe('the operational answer a hub’s officer is given, and what a vendor i
   // Break caught: a sign-in that tells a suspended vendor it is suspended (the reason, the grounds, a different refusal), so that the vendor reads its own suspension (D-08-07).
   it('tells a suspended vendor, at its next sign-in, exactly what a wrong secret is told (D-08-07)', async () => {
     const vendor = await routes.vendor();
-    expect((await suspend(vendor, `Six weeks unpaid ${randomUUID()}`)).status).toBe(200);
+    expect((await suspend(vendor, `Six weeks unpaid ${letters()}`)).status).toBe(200);
     const shape = (answer: TestResponse): unknown => {
       const strip = (value: unknown): unknown =>
         Array.isArray(value)
@@ -390,7 +398,7 @@ describe('the operational answer a hub’s officer is given, and what a vendor i
   // Break caught: an officer's read of a vendor that tells the officer of a hub more than the operational yes or no, so that the hold reaches the staff who may not read it (a refusal that says why, a field that names it).
   it('gives a hub’s Ops officer the operational yes or no of a vendor with an open hold and nothing that names why (GBT-L15)', async () => {
     const vendor = await routes.vendor();
-    const reason = `A concern the officer is not told ${randomUUID()}`;
+    const reason = `A concern the officer is not told ${letters()}`;
     expect((await openHold(vendor, reason)).status).toBe(201);
 
     const answer = await opsA.client.get(
@@ -439,7 +447,7 @@ describe('the grant, the recovery channel, the secret and the words of a reason 
     };
     const reasons: Record<string, string> = {};
     const why = (name: string): string => {
-      reasons[name] = `Because of ${name} ${randomUUID()}`;
+      reasons[name] = `Because of ${name} ${letters()}`;
       return reasons[name] ?? '';
     };
 
