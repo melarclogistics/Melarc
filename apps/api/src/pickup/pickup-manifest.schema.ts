@@ -17,7 +17,6 @@ import {
 import { hub } from '../platform/database/schema/reference-data.js';
 import { RUN_CLOSE_OUTCOMES } from '../platform/domain-ports/run-access.port.js';
 import { riderIdentity } from '../staff/rider-identity.schema.js';
-import { staffIdentity } from '../staff/staff-identity.schema.js';
 
 export const PICKUP_MANIFEST_STATES = [
   'DRAFT',
@@ -71,7 +70,9 @@ export const pickupManifest = pgTable(
     /**
      * An officer who closed the run in the hub's name (D-CL2, `hub.handover.record`, migration `0182`): `closed_by_type` is `OFFICER`, with the officer, the reason as it was given
      * (a code of `PICKUP_RUN_CLOSE`, its label and attribution, snapshotted as a skip's is), the note where one was given, and, for a run on which nothing was collected while a
-     * custody handover took parcels, what became of them (`RUN_CLOSE_OUTCOMES`). Written in the transaction of the close, and read by staff alone.
+     * custody handover took parcels, what became of them (`RUN_CLOSE_OUTCOMES`). Written in the transaction of the close, and read by staff alone. The officer is **not a foreign
+     * key**, as no staff actor of an operational record is (`created_by`, an intake's `counted_by` and `declared_by_staff_id`): the guard requires the officer acting, and the
+     * identity tables stay free to be reset whole (the bootstrap's tests truncate them).
      */
     closedByStaffId: uuid('closed_by_staff_id'),
     closeReasonSnapshot: jsonb('close_reason_snapshot'),
@@ -101,11 +102,6 @@ export const pickupManifest = pgTable(
       name: 'pickup_manifest_closed_by_rider_fkey',
       columns: [table.closedByRiderId],
       foreignColumns: [riderIdentity.id],
-    }).onDelete('restrict'),
-    foreignKey({
-      name: 'pickup_manifest_closed_by_staff_fkey',
-      columns: [table.closedByStaffId],
-      foreignColumns: [staffIdentity.id],
     }).onDelete('restrict'),
     uniqueIndex('pickup_manifest_code_key').on(table.code),
     // The target of the stop's foreign key to its manifest **and its hub**: a stop can never name another hub than its manifest's.

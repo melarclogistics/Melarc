@@ -7553,19 +7553,6 @@
           ],
           "onUpdate": "no action",
           "onDelete": "restrict"
-        },
-        "pickup_manifest_closed_by_staff_fkey": {
-          "name": "pickup_manifest_closed_by_staff_fkey",
-          "tableFrom": "pickup_manifest",
-          "columnsFrom": [
-            "closed_by_staff_id"
-          ],
-          "tableTo": "staff_identity",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "restrict"
         }
       },
       "compositePrimaryKeys": {},

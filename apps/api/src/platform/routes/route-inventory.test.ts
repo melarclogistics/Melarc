@@ -78,6 +78,7 @@ describe('the real application', () => {
       { method: 'GET', path: '/api/v1/pickup-failures' },
       { method: 'GET', path: '/api/v1/pickup-manifests' },
       { method: 'GET', path: '/api/v1/pickup-manifests/:id' },
+      { method: 'GET', path: '/api/v1/pickup-manifests/:id/hub-handover/record' },
       { method: 'GET', path: '/api/v1/pickup-requests' },
       { method: 'GET', path: '/api/v1/pickup-requests/:id' },
       { method: 'GET', path: '/api/v1/pickup-stops/:id' },
@@ -169,6 +170,7 @@ describe('the real application', () => {
       { method: 'POST', path: '/api/v1/pickup-manifests/:id/custody-handover/fail' },
       { method: 'POST', path: '/api/v1/pickup-manifests/:id/dispatch' },
       { method: 'POST', path: '/api/v1/pickup-manifests/:id/hub-handover' },
+      { method: 'POST', path: '/api/v1/pickup-manifests/:id/hub-handover/record' },
       { method: 'POST', path: '/api/v1/pickup-manifests/:id/start' },
       { method: 'POST', path: '/api/v1/pickup-requests' },
       { method: 'POST', path: '/api/v1/pickup-requests/:id/amend' },
@@ -600,6 +602,19 @@ describe('the real application', () => {
         permission: 'pickup.read',
         authenticated: {
           surfaces: ['OPS_PORTAL', 'RIDER_ANDROID'],
+          activity: 'qualifying',
+          record: { entity: 'pickup_manifest', param: 'id' },
+        },
+        credentialModes: new Set(['COOKIE', 'BEARER']),
+      },
+      // SLICE-001 Stage 5, 1c (D-CL2): what an officer's close in the hub's name is pre-filled with, under the act's own key, for a run of the officer's hubs.
+      {
+        method: 'GET',
+        path: '/api/v1/pickup-manifests/:id/hub-handover/record',
+        access: 'permission',
+        permission: 'hub.handover.record',
+        authenticated: {
+          surfaces: ['OPS_PORTAL'],
           activity: 'qualifying',
           record: { entity: 'pickup_manifest', param: 'id' },
         },
@@ -1554,6 +1569,20 @@ describe('the real application', () => {
         access: 'permission',
         permission: 'hub.handover.submit',
         authenticated: { surfaces: ['RIDER_ANDROID'], activity: 'qualifying' },
+        credentialModes: new Set(['COOKIE', 'BEARER']),
+      },
+      // SLICE-001 Stage 5, 1c (D-CL2): an officer closes a run in the hub's name where no rider can. The Ops Portal alone, with the run's record scope: a run of another hub is
+      // `HUB_SCOPE_VIOLATION` and one that does not exist `NOT_FOUND`, told by the guard.
+      {
+        method: 'POST',
+        path: '/api/v1/pickup-manifests/:id/hub-handover/record',
+        access: 'permission',
+        permission: 'hub.handover.record',
+        authenticated: {
+          surfaces: ['OPS_PORTAL'],
+          activity: 'qualifying',
+          record: { entity: 'pickup_manifest', param: 'id' },
+        },
         credentialModes: new Set(['COOKIE', 'BEARER']),
       },
       // S1.22: the rider starts the run it was given. It declares **no record scope**: a rider who is not the run's rider is told
