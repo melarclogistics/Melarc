@@ -18,10 +18,13 @@ export const OPERATIONS = {
   // The two recovery screens of the same family (S0.52a).
   recoveryRequest: 'POST /api/v1/auth/recovery/request',
   recoveryComplete: 'POST /api/v1/auth/recovery/complete',
-  // The three checks a link page makes when it opens (the Product Owner's order of 6 December 2026): reads that change nothing.
+  // The link to a first authenticator (D-09-22): the current password with the link.
+  beginFirstEnrolment: 'POST /api/v1/auth/staff/setup/authenticator/begin',
+  // The four checks a link page makes when it opens (the Product Owner's order of 6 December 2026; the first authenticator's since D-09-22): reads that change nothing.
   credentialSetupCheck: 'POST /api/v1/auth/staff/setup/credential/check',
   beginReenrolmentCheck: 'POST /api/v1/auth/staff/setup/mfa/begin/check',
   recoveryCompleteCheck: 'POST /api/v1/auth/recovery/complete/check',
+  firstEnrolmentCheck: 'POST /api/v1/auth/staff/setup/authenticator/check',
 } as const;
 
 export type OperationName = keyof typeof OPERATIONS;
@@ -31,6 +34,7 @@ export const LINK_CHECKS: readonly OperationName[] = [
   'credentialSetupCheck',
   'beginReenrolmentCheck',
   'recoveryCompleteCheck',
+  'firstEnrolmentCheck',
 ];
 
 /** A link is good unless a test says the check answers otherwise: `204`, no body. */
@@ -38,6 +42,7 @@ const LINK_IS_GOOD: Partial<Record<OperationName, Handler>> = {
   credentialSetupCheck: { status: 204 },
   beginReenrolmentCheck: { status: 204 },
   recoveryCompleteCheck: { status: 204 },
+  firstEnrolmentCheck: { status: 204 },
 };
 
 export interface Answer {

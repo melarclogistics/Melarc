@@ -56,6 +56,7 @@
 #   5.147.0 R    SLICE-001, the plan to close the slice, Stage 5, 1b (the Product Owner's decision D-CL3 of 5 December 2026; OB-S1-43, OB-S1-55): **custody only**. `arriveAtPickupStop`, `recordCollection`, `stageParcelPhotos` and `reportPickupFailure` declare `NOT_CUSTODY_HOLDER`: once a custody handover of the run is accepted, the rider who handed its parcels over is refused them, as is every rider of a run the hub holds (the rider reads its own handovers under those operations' keys, migration 0179). The handshake of a stop already counted is unchanged: the first rider finishes it. No field, schema or other operation changes
 #   5.148.0 R    SLICE-001, the plan to close the slice, Stage 5, 1b (the Product Owner's decision of 8 December 2026 on OB-S1-87, "b"): **the rider who holds a run's parcels by an accepted custody handover reads the run as the rider it is assigned to reads it**. `getPickupManifest`, `getPickupStop` and `listPickupManifests` serve it the run, its stops with their door details (`pickup_summary`) and the run's place on its list, under `pickup.read`, from the acceptance until it hands the parcels on (migration 0180), so that it reads the `ETag` that `submitHubHandover` takes as `If-Match`. The rider named on a handover still pending reads none of it, and the receiver still works no stop (custody only). No field, schema or other operation changes
 #   5.149.0 R    SLICE-001, the plan to close the slice, Stage 5, 1c (the Product Owner's decisions D-CL2 of 5 and 8 December 2026; OB-S1-48, OB-S1-59): **an officer closes a run in the hub's name** where no rider can. `recordHubHandover` (`POST /pickup-manifests/{id}/hub-handover/record`, the new key `hub.handover.record`: Senior Ops at their own hub, the Platform Admin at every hub; the Ops Portal alone) closes a run in progress whose stops are all terminal and whose custody is not pending: where something was collected and the hub holds the parcels, by the hub handover the rider could not submit (`rows`, the office's declaration, `HubIntakePreCount` in the answer); where nothing was collected and a custody handover took parcels, with what became of them (`outcome`), since the system no longer completes such a run as empty. A reason of the new catalogue `PICKUP_RUN_CLOSE` is required (`HubHandoverRecord`). `getHubHandoverForm` (`GET` of the same path, the same key) reads what the officer's form is pre-filled with: each collected request of the run with the count its collection recorded (`HubHandoverForm`). `PickupManifest.closed_by` gains `OFFICER` with `staff_id`, `reason_code` and `outcome` (staff only; migration 0182)
+#   5.150.0 Q    SLICE-009, D-09-22 (the Product Owner's decision of 6 December 2026 and his approval of the design on 8 December 2026): **a staff member's first authenticator**. New: `enrolStaffMfa` (`POST /ops/staff/{id}/mfa/enrol`, key `staff.mfa.enrol`: a Senior Ops for a person of its own hub, a Platform Admin for any; a reason; `If-Match`) sends an `ACTIVE` person in a role that signs in without an authenticator, who has a password and holds no `ACTIVE` factor, the one-use link to a first one (`MFA_FIRST_ENROLMENT`, a ninth `SetupGrant.purpose`), to the verified work email only; it creates no factor, ends no session and changes no role. `StaffIdentity.mfa_first_enrolment_state` (ELIGIBLE, NOT_ELIGIBLE) says when the link may be sent; `enrolStaffMfa` joins the identity operations of `listReasonDefinitions` and `ReasonDefinition`. New pre-authentication: `checkMfaFirstEnrolmentLink` (`POST /auth/staff/setup/authenticator/check`, `204`, the link's check when its page opens) and `beginMfaFirstEnrolment` (`POST /auth/staff/setup/authenticator/begin`): **the link and the person's current password** (checked as sign-in checks it, a wrong one counted toward the same lockout, `INVALID_CREDENTIALS`) provision a `PENDING` factor and the `MFA_ENROLMENT` continuation, which `completeMfaEnrolment` proves as it always has
 # Owns:   the authoritative FE–BE contract for the pickup → hub receiving → itemization thread
 # Governed by: PROJECT_MASTER_SPECIFICATION.md §39.1, §42; contracts/* for every referenced code
 #
@@ -66,7 +67,7 @@ openapi: 3.1.0
 
 info:
   title: Melarc Platform API
-  version: 5.149.0
+  version: 5.150.0
   summary: Pickup request through hub itemization.
   description: |
     Authoritative FE–BE contract per §39.1. Neither frontend nor backend may independently
@@ -10643,6 +10644,77 @@ paths:
         '422': { $ref: '#/components/responses/RuleViolation' }
         '429': { $ref: '#/components/responses/RateLimited' }
 
+  /ops/staff/{id}/mfa/enrol:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      operationId: enrolStaffMfa
+      x-permission: staff.mfa.enrol
+      x-error-codes:
+        [
+          CREDENTIAL_DELIVERY_FAILED,
+          CSRF_VALIDATION_FAILED,
+          HUB_SCOPE_VIOLATION,
+          NOT_FOUND,
+          PERMISSION_DENIED,
+          RATE_LIMITED,
+          REASON_NOT_ACTIVE,
+          REASON_REQUIRED,
+          SESSION_INVALID,
+          STATE_CONFLICT,
+          VALIDATION_FAILED,
+        ]
+      tags: [auth]
+      summary: Send a staff member the link to a first authenticator
+      description: |
+        `staff.mfa.enrol` - **a Senior Ops for a person of its own hub, a Platform Admin for a person of any hub** (D-09-22, the
+        Product Owner's decision of 8 December 2026). Mandatory reason; enhanced audit.
+
+        **Why it exists.** A role that needs an authenticator is given only to a person who already holds a proven one
+        (`authenticator_required`, 5.138.0), and nothing else gives a first one to a person who already has a password: the first
+        setup of a credential issues a factor for a privileged role only, and `resetStaffMfa` needs a factor to revoke.
+
+        **What it reaches.** An `ACTIVE` staff identity in a role that signs in without an authenticator, with an established
+        password and no `ACTIVE` factor (`StaffIdentity.mfa_first_enrolment_state` is `ELIGIBLE`). Anything else is
+        `STATE_CONFLICT`; one's own account is `STATE_CONFLICT` with the rule `act_on_oneself`. A person of another hub is
+        `HUB_SCOPE_VIOLATION` for an own-hub caller, and a person with no primary hub is reached by the all-hub scope alone
+        (`NOT_FOUND` otherwise).
+
+        **Effects.** One `MFA_FIRST_ENROLMENT` grant (one use, the lifetime of every setup link) is queued to the person's
+        **verified work email only**; a pending link of the same purpose ends `SUPERSEDED`, named by the new one. **It creates no
+        factor, ends no session and changes no role**: the person signs in as before until a role that needs an authenticator is
+        given, which is a decision of its own (`proposeBundleChange`, `approveBundleChange`). **Beginning the enrolment needs the
+        link and the person's current password** (`beginMfaFirstEnrolment`), and only a proven code activates the factor
+        (`completeMfaEnrolment`).
+
+        **Coalescing.** While the person's link is usable (`PENDING`, not past its end), nothing new is issued or queued: the call
+        answers the existing link's expiry with `coalesced: true`. A link that has run out ends `EXPIRED` when the next one is issued.
+
+        **Where `If-Match` comes from**: the ETag of `getStaffIdentity` on this record. A mismatch is `STATE_CONFLICT`.
+
+        **Delivery**: the link is queued as an encrypted, durable delivery job in this operation's own transaction and a separate
+        worker sends it; a message that cannot be queued is `CREDENTIAL_DELIVERY_FAILED`, and nothing is issued.
+      parameters: [{ $ref: '#/components/parameters/IfMatch' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MfaEnrol' }
+      responses:
+        '200':
+          description: |
+            Link queued to the work email - or, while the person's link is usable, that link's non-secret metadata returned and
+            nothing new issued.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MfaEnrolResult' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/RuleViolation' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
   /ops/staff/{id}/credential/setup/reissue:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     post:
@@ -11728,6 +11800,94 @@ paths:
         **It does not restart the link's clock.** A link keeps the lifetime it was issued with (`recovery_link_ttl_minutes`, 30 minutes), and neither opening the page nor any number of checks extends it: the check neither consumes the link nor gives it more time.
 
         **It is limited as `beginMfaReenrolment` is**: in the `rate_limit_recovery` bucket, under the same purpose-qualified digest of the bounded submitted token, so a check and the operation share one budget for one link. This is a browser pre-session request: the `Origin` must exactly match a configured allowlisted origin of the Ops Portal, and a missing, `null` or unlisted one is `403` `CSRF_VALIDATION_FAILED` before the grant is examined. A malformed body is `VALIDATION_FAILED` (`400`). The answer is not to be stored (`Cache-Control: no-store`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SetupLinkCheck' }
+      responses:
+        '204':
+          description: The link can be used now. Nothing was changed or spent
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '403': { $ref: '#/components/responses/OriginRefused' }
+        '422': { $ref: '#/components/responses/RuleViolation' }
+        '429': { $ref: '#/components/responses/RateLimitedAnonymous' }
+
+  /auth/staff/setup/authenticator/begin:
+    post:
+      operationId: beginMfaFirstEnrolment
+      # PRE-AUTHENTICATION. The person has a password and signs in without an authenticator; the link and the password begin a first one.
+      security: []
+      x-permission: none
+      x-error-codes:
+        [CSRF_VALIDATION_FAILED, INVALID_CREDENTIALS, RATE_LIMITED, SETUP_GRANT_INVALID, VALIDATION_FAILED]
+      tags: [auth]
+      summary: Begin a first authenticator with its link and the person's current password
+      description: |
+        Consumes an `MFA_FIRST_ENROLMENT` grant (sent by `enrolStaffMfa`, D-09-22) **together with the person's current password**,
+        and returns the provisioning material of a new authenticator.
+
+        **Why the password as well.** The link proves the mailbox, and the mailbox can already reset the password (self-service
+        recovery), so the link alone would let whoever controls it attach an authenticator to a person about to be given a role
+        that needs one. The password proves the person; an attacker with only the mailbox must first reset it, which signs the
+        person out and is recorded.
+
+        **The password is checked as `staffSignIn` checks it**: in a hash slot (none free is `RATE_LIMITED`, verified by nothing and
+        counted nowhere), with one derivation; **a wrong one counts toward the same lockout** and a lock is never announced. Every
+        refusal of the password is the one `INVALID_CREDENTIALS`, the count committed before the answer, and **the link stays
+        usable**. Every refusal of the link is the one `SETUP_GRANT_INVALID`, as for `beginMfaReenrolment`: an unknown, spent,
+        superseded or expired link, one of another purpose, or a person who is no longer `ACTIVE`, whose role now needs an
+        authenticator, or who now holds an `ACTIVE` one.
+
+        Effects: any unusable `PENDING` factor is superseded, a new `PENDING` MfaFactor is created, a secret is generated, the
+        `MFA_FIRST_ENROLMENT` grant is **consumed**, and a short-lived `MFA_ENROLMENT` continuation grant is issued.
+        **`MFA_FIRST_ENROLMENT` can never activate a factor**: activation requires the continuation plus a proven code at
+        completeMfaEnrolment. **No session is issued, no role changes, and the failed-attempt count is not cleared** (a complete
+        sign-in clears it): the person signs in as before until a role that needs an authenticator is given.
+
+        The grant arrives in the fragment of `/setup/authenticator` on the configured Ops origin (SECURITY_DESIGN 13.9a); the page
+        reads it once, removes it from the address at once and posts it here with the password. The rate limit is keyed on a
+        purpose-qualified digest of the bounded submitted token, shared with `checkMfaFirstEnrolmentLink`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MfaFirstEnrolmentBegin' }
+      responses:
+        '200':
+          description: New PENDING factor provisioned; continuation grant issued. No Session
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MfaFirstEnrolmentBegun' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '403': { $ref: '#/components/responses/OriginRefused' }
+        '422': { $ref: '#/components/responses/RuleViolation' }
+        '429': { $ref: '#/components/responses/RateLimitedAnonymous' }
+
+  /auth/staff/setup/authenticator/check:
+    post:
+      operationId: checkMfaFirstEnrolmentLink
+      # PRE-AUTHENTICATION. A read: the page of a first authenticator's link asks whether the link can be used, when the link opens.
+      security: []
+      x-permission: none
+      x-error-codes: [CSRF_VALIDATION_FAILED, RATE_LIMITED, SETUP_GRANT_INVALID, VALIDATION_FAILED]
+      tags: [auth]
+      summary: Ask whether a first authenticator's link can be used, when its page opens
+      description: |
+        **The check a page makes when its link opens** (D-09-22, as the three link checks of 5.140.0). The page of a first
+        authenticator's link (`/setup/authenticator`) reads the grant from the fragment, removes it from the address at once and asks
+        here before it draws the password form, so that no form is drawn for a link that cannot be used.
+
+        **It judges as `beginMfaFirstEnrolment` does before it spends anything**, by the same look: a grant of purpose
+        `MFA_FIRST_ENROLMENT` that is `PENDING` and not expired on the database's clock, for a staff identity that is `ACTIVE` and
+        has a password. Every link that cannot be used is the one `SETUP_GRANT_INVALID`. **It takes no password, changes nothing and
+        does not restart the link's clock.** It is limited as `beginMfaFirstEnrolment` is, in one budget for one link.
       requestBody:
         required: true
         content:
@@ -15541,6 +15701,7 @@ paths:
                 reregisterRiderDevice,
                 revokeRiderDevice,
                 proposeBundleChange,
+                enrolStaffMfa,
               ]
           description: >-
             Narrow to the ACTIVE reasons an identity operation accepts - the codes whose
@@ -17289,6 +17450,7 @@ components:
                     reregisterRiderDevice,
                     revokeRiderDevice,
                     proposeBundleChange,
+                    enrolStaffMfa,
                   ]
               branch:
                 type: [string, 'null']
@@ -22393,6 +22555,7 @@ components:
               STAFF_CREDENTIAL_SETUP,
               MFA_ENROLMENT,
               MFA_REENROLMENT,
+              MFA_FIRST_ENROLMENT,
               BOOTSTRAP_SETUP,
               RIDER_DEVICE_ENROLMENT,
               RIDER_DEVICE_REREGISTRATION,
@@ -24519,6 +24682,7 @@ components:
           role_bundle_id,
           mfa_enrolled,
           mfa_reset_state,
+          mfa_first_enrolment_state,
           created_by,
         ]
       properties:
@@ -24548,6 +24712,17 @@ components:
             catalogue for (listReasonDefinitions with operation=resetStaffMfa). The server revalidates
             when the reset is submitted. It is not actor-specific, and mfa_enrolled cannot stand in
             for it.
+        mfa_first_enrolment_state:
+          type: string
+          readOnly: true
+          enum: [ELIGIBLE, NOT_ELIGIBLE]
+          description: >-
+            Whether this identity may be sent the link to a first authenticator (enrolStaffMfa, D-09-22),
+            derived by the server by the same rule the operation applies: ELIGIBLE for an ACTIVE person
+            in a role that signs in without an authenticator, who has a password and holds no ACTIVE
+            factor; NOT_ELIGIBLE otherwise. A hint for the screen: NOT_ELIGIBLE hides the action. The
+            server revalidates when the link is sent. It is not actor-specific: the caller's key and
+            scope are the operation's to judge.
         created_by: { type: string, format: uuid }
         approved_by: { type: [string, 'null'], format: uuid }
       description: |
@@ -25272,6 +25447,51 @@ components:
         this response** - the acting Platform Admin must not be able to complete the target's
         enrolment.
 
+    MfaEnrol:
+      type: object
+      required: [reason_code]
+      additionalProperties: false
+      properties:
+        reason_code:
+          type: string
+          description: |
+            A code of the reason catalogue (`ReasonDefinition`), validated against the catalogue's
+            identity domain for this operation: empty is `REASON_REQUIRED`, and a code that is unknown,
+            retired, in another domain or not permitted for this operation is `REASON_NOT_ACTIVE`.
+        note:
+          type: string
+          maxLength: 1000
+          description: |
+            Free text that explains the act, kept on its audit event. **One line of at most 1000 characters** (counted in UTF-16 code units, as the audit counts them, so a note of characters outside the basic plane, emoji for one, can be refused as `maxLength` below 1000 of them) with no control character
+            (a line break or a tab included), no email address and no international telephone number: the audit screening of free text,
+            applied before the act so that a note it would refuse is `VALIDATION_FAILED` (`400`, naming `/note`) and never an
+            error after the act has begun. A note that is blank is kept as none. Mandatory where the reason's metadata says so
+            (`REASON_REQUIRED`).
+      description: |
+        **No destination and no factor field.** The link goes to the verified work email the record
+        holds; nothing in the request says where it goes, and nothing in it can make or prove a factor.
+
+    MfaEnrolResult:
+      type: object
+      required: [enrolment_grant_issued, coalesced, grant_expires_at]
+      properties:
+        enrolment_grant_issued:
+          type: boolean
+          description: True when this call queued a new link; false when the request was coalesced.
+        coalesced:
+          type: boolean
+          description: |
+            True when the person's link was still usable (pending, not past its end), so nothing new was
+            issued or queued.
+        grant_expires_at:
+          type: [string, 'null']
+          format: date-time
+          description: The expiry of the link that is usable now, new or existing. Non-secret metadata; the link itself is never returned.
+      description: |
+        The link to a first authenticator is delivered to the person's verified work email, **never
+        returned in this response**: the officer who sends it must not be able to begin the person's
+        enrolment.
+
     DeviceEnrolmentGrant:
       type: object
       required: [enrolment_uri, expires_at]
@@ -25540,6 +25760,37 @@ components:
         **No session, and no authentication readiness yet.** The factor is `PENDING` until a code is
         proven. A response that made the principal ready here would let a reset authorisation stand
         in for possession of the new authenticator.
+
+    MfaFirstEnrolmentBegin:
+      type: object
+      required: [setup_token, password]
+      additionalProperties: false
+      properties:
+        setup_token:
+          type: string
+          description: 'The MFA_FIRST_ENROLMENT grant sent by enrolStaffMfa.'
+        password:
+          type: string
+          maxLength: 128
+          description: |
+            The person's current password, capped at 128 as sent with no minimum (as `StaffSignIn`'s): a short guess is a wrong
+            password, and the server bounds it again after NFKC. Checked as sign-in checks it; never stored or echoed.
+      description: |
+        **No TOTP code.** This operation provisions a factor; it cannot activate one. Activation requires the continuation grant
+        plus a proven code at completeMfaEnrolment.
+
+    MfaFirstEnrolmentBegun:
+      type: object
+      required: [mfa_provisioning, mfa_setup_token]
+      properties:
+        mfa_provisioning:
+          $ref: '#/components/schemas/MfaProvisioning'
+        mfa_setup_token:
+          type: string
+          description: 'Short-lived MFA_ENROLMENT continuation grant. Ordinary security-link lifetime.'
+      description: |
+        **No session, and no change to how the person signs in.** The factor is `PENDING` until a code is proven, and the person's
+        role still signs in without one until a role that needs one is given.
 
     CsrfIssued:
       type: object

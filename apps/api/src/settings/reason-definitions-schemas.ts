@@ -22,6 +22,8 @@ export const REASON_OPERATIONS = [
   'revokeRiderDevice',
   // SLICE-009, Milestone D (contract 5.137.0): the proposal of a staff member's bundle change takes its reason from the BUNDLE_CHANGE domain.
   'proposeBundleChange',
+  // SLICE-009, D-09-22 (contract 5.150.0): the link to a first authenticator takes its reason from the STAFF_MFA_ENROLMENT domain.
+  'enrolStaffMfa',
 ] as const;
 
 /** The branches of an operation that narrow which reasons it accepts. */

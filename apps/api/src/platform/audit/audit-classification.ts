@@ -76,6 +76,8 @@ export const ENHANCED_CODES = [
   'auth.bootstrap.succeeded',
   'auth.session.authority_revoked',
   'auth.mfa.reenrolment_begun',
+  'auth.mfa.enrolment_sent',
+  'auth.mfa.first_enrolment_begun',
   'auth.hub_boundary.crossed',
   'pricing.correction.approved',
   'pricing.reprice.approved',
@@ -220,7 +222,8 @@ export type DiffRule = 'REQUIRED' | 'ABSENT' | 'OPTIONAL';
  * - An enhanced attempt that was `REJECTED`, `FAILED` or `REPLAYED` changed nothing: `ABSENT`.
  * - An enhanced event of the list above records no change: `ABSENT`.
  * - `auth.mfa.reset` that was `COALESCED` issued nothing and revoked nothing, so changed nothing; one that was `ISSUED` changed a
- *   factor, a grant or both: `REQUIRED`, in the shape `audit-mfa-reset.ts` states.
+ *   factor, a grant or both: `REQUIRED`, in the shape `audit-mfa-reset.ts` states. `auth.mfa.enrolment_sent` (D-09-22) the same way: a
+ *   coalesced send issued nothing, and one that was `ISSUED` created a link and may have superseded one.
  * - `auth.recovery.requested` that was `COALESCED` created no request, no link and no job: `ABSENT`; one that was `ISSUED` created a
  *   request and queued a job: `REQUIRED` when it is enhanced (an administrator initiated it), `OPTIONAL` when it is not.
  * - Any other enhanced event records the change it names and `REQUIRED` of a success. An ordinary event is `OPTIONAL`.
@@ -234,7 +237,7 @@ export function diffRuleFor(event: {
   const succeeded = event.outcome === 'SUCCEEDED' || event.outcome === 'RECONCILED';
   if (event.enhanced && !succeeded) return 'ABSENT';
   if (NO_DIFF.has(event.code)) return 'ABSENT';
-  if (event.code === 'auth.mfa.reset') {
+  if (event.code === 'auth.mfa.reset' || event.code === 'auth.mfa.enrolment_sent') {
     return event.resultingState === 'COALESCED' ? 'ABSENT' : 'REQUIRED';
   }
   if (event.code === 'auth.recovery.requested' && event.resultingState === 'COALESCED') {
@@ -295,6 +298,14 @@ export const EVENT_REQUIREMENTS: Readonly<Partial<Record<AuditEventCode, EventRe
   'auth.mfa.reset': {
     reason: true,
     previousState: ['ACTIVE_FACTOR', 'STRANDED_ENROLMENT', 'UNFINISHED_RESET'],
+    resultingState: ['ISSUED', 'COALESCED'],
+    relatedIdsPresent: true,
+    actorTypes: ['STAFF'],
+  },
+  // audit.md 5.4 (D-09-22): "An officer sent a staff member the link to a first authenticator, with the mandatory reason"; "resulting_state
+  // ISSUED ... or COALESCED"; the new link and the links it superseded in related_ids; a staff actor (Senior Ops or Platform Admin).
+  'auth.mfa.enrolment_sent': {
+    reason: true,
     resultingState: ['ISSUED', 'COALESCED'],
     relatedIdsPresent: true,
     actorTypes: ['STAFF'],

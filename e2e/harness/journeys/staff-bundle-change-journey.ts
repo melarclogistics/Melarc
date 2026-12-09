@@ -29,12 +29,14 @@ import { introduce, worldOf, type PersonState, type World } from './world.ts';
  * history, the proposal or the decision (*Olu Outside*, made with no primary hub: a profile made without choosing one is given the maker's hub when the maker has only one). **Another Senior Ops of the hub approves it**: the role changes, **every session of Lena ends as `AUTHORITY_CHANGED` in the act**, the event is written, the next page of her old browser is the sign-in page, a retry changes nothing more, and the
  * history names both officers, both roles and the reason. She signs in afresh.
  *
- * **Journey two, the privileged roles, both ways.** *Kwame Keeper* is a Senior Ops with an authenticator and a live session; *Nora Notes* is an Ops Staff member with a password, **no authenticator** and a live session. **A role that needs an authenticator is given only to a person who holds one** (the review of 6 December 2026, finding 1; D-09-22 is decided, 6 December 2026: how a person with a
- * password and no authenticator would ever enrol one is a later task, and until it exists the promotion is refused): a Senior Ops proposes to take Kwame down to Ops Staff, and **the raise of Nora to Senior Ops is refused in words and nothing is proposed** (no change, her role and her session as they were); the Senior Ops proposes Nora to Finance/Reconciliation instead, which needs no authenticator.
+ * **Journey two, the privileged roles, both ways.** *Kwame Keeper* is a Senior Ops with an authenticator and a live session; *Nora Notes* is an Ops Staff member with a password, **no authenticator** and a live session. **A role that needs an authenticator is given only to a person who holds one** (the review of 6 December 2026, finding 1): a
+ * Senior Ops proposes to take Kwame down to Ops Staff, and **the raise of Nora to Senior Ops is refused in words that point to the link to a first authenticator, and nothing is proposed** (no change, her role and her session as they were); the Senior Ops proposes Nora to Finance/Reconciliation instead, which needs no authenticator.
  * **Another Senior Ops is refused the demotion of Kwame, in words**, since a role that needs a Platform Admin is on its side, and nothing changes. A Platform Admin opens the decision on Kwame's change, **another tab of hers approves it**, and her confirmation is refused as a profile that changed: the page says so with *Reload*, offers no act until the record **and** the history are
  * read again, and shows Kwame down to Ops Staff, signed out of his privileged session once. **A change that moved under a decision is read again before anything is decided.** Kwame signs in as Ops Staff with his password alone, though his authenticator is still set up. **The way back**: a Senior Ops proposes Kwame's return to Senior Ops, the Platform Admin refuses it (nothing changes, the session stays, the proposal stays in the history
  * as refused), then **proposes it again and decides it herself** (the exception of the maker-checker rule: a Platform Admin may decide their own proposal), which **signs Kwame out of the session he held as Ops Staff**. His old browser is the sign-in page; **he signs in afresh with his password and the code of the authenticator he already holds**, and **acts in the new role**: he approves Nora's change to
- * Finance/Reconciliation, which an Ops Staff member cannot do, and Nora's old browser is the sign-in page and her password alone signs her in again.
+ * Finance/Reconciliation, which an Ops Staff member cannot do, and Nora's old browser is the sign-in page and her password alone signs her in again. **The link to a first authenticator (D-09-22)**: the Senior Ops of her hub sends Nora the link from her profile (nothing else about her changes); she opens
+ * it from her email, a wrong password is refused with the link still usable, **her own password begins the set-up and a code from its key proves it**, and her session is as it was. Then the raise she was refused is given: the Senior Ops proposes Senior Ops, a Platform Admin decides it,
+ * which ends her session, and **she signs in with her password and a code of the authenticator she set up herself**.
  *
  * **Where it stands in for the real path.** (1) The officers are made by the two Platform Admins through the real screens, as the standing journeys' are. (2) **"Another tab of hers" is a request the page itself makes** (`fromPage`, with the session's cookies and CSRF token), because one browser
  * holds one session and a second officer would need a second browser: the act is the real operation, on the version the page read. (3) The old session of a person is a browser's cookies kept and put back, as the standing journeys do it.
@@ -93,13 +95,29 @@ const DONE = {
   refused: (name: string): string => `The change of role for ${name} is refused. Nothing changed.`,
 };
 
+/**
+ * The link to a first authenticator (D-09-22): the act on the profile, its page and dialog, and the page the person opens from the email. words the Product Owner approved on 8 December 2026,
+ * named here, in `StaffMfaEnrolPage.tsx`, `SetupAuthenticatorPage.tsx`, `SetupMfaCompletePage.tsx`, `problem-copy.ts` and the reason of the seed.
+ */
+const FIRST = {
+  act: 'Send authenticator link',
+  send: 'Send link',
+  question: (name: string): string => `Send ${name} a link to set up an authenticator?`,
+  reason: 'A role that needs an authenticator is planned',
+  sent: 'Link sent',
+  heading: 'Set up your authenticator',
+  begin: 'Begin set-up',
+  wrongPassword: 'The password is not correct.',
+  signsInAsNow: /^You sign in as you do now, with your email and password\./,
+} as const;
+
 /** The refusals, in plain words (never a role's key). */
 const REFUSED = {
   ownProposal: 'You proposed this change, so another officer decides it. Nothing was changed.',
   platformAdmin: 'This change involves a role that needs a Platform Admin to decide it.',
   changed: 'This profile changed. Nothing was changed: reload it, then choose again.',
   noAuthenticator:
-    'This person has no authenticator set up, so they can’t be given a role that needs one. Nothing was changed.',
+    'This person has no authenticator set up, so they can’t be given a role that needs one. Send them an authenticator link from their profile first. Nothing was changed.',
 } as const;
 
 interface Made {
@@ -474,8 +492,8 @@ async function walkPrivilegedChanges(journey: JourneyContext): Promise<void> {
   await expect(awaiting(page)).toContainText(WORDS.fromTo(SENIOR, OPS_STAFF));
   await expect(awaiting(page)).toContainText(WORDS.platformAdmin);
 
-  // The raise of Nora to Senior Ops is refused, in words, **before anything is written** (finding 1 of the review of 6 December 2026): she has a password and no authenticator, so the role would end her session and leave her a second step she cannot take, with
-  // nobody able to enrol it (D-09-22, decided 6 December 2026: a later task). No change is proposed, her role and her session are as they were, and the panel is as it was.
+  // The raise of Nora to Senior Ops is refused, in words, **before anything is written** (finding 1 of the review of 6 December 2026): she has a password and no authenticator, so the role would end her session and leave her a second step she cannot take.
+  // The words point to the act that mends it, the link to a first authenticator (D-09-22, step 8). No change is proposed, her role and her session are as they were, and the panel is as it was.
   await openRecord(page, nora);
   await expect(roleNow(page)).toHaveText(OPS_STAFF);
   await propose(page, nora, SENIOR, 'Role change', true);
@@ -640,5 +658,64 @@ async function walkPrivilegedChanges(journey: JourneyContext): Promise<void> {
   await goToSignIn(page);
   await submitPassword(page, nora.person.workEmail, nora.password);
   await expectLanding(page, nora.person.fullName);
+  expect(await liveSessions(database, nora)).toBe(1);
+  await clearBrowser(context);
+
+  // ---- 8. The link to a first authenticator (D-09-22, AC-STAFFADM-26): Sam, a Senior Ops of Nora's hub, sends it from her profile, and nothing else about her changes. -----------------------------------
+  await signInAs(page, sam);
+  await openRecord(page, nora);
+  await expect(roleNow(page)).toHaveText(FINANCE);
+  await page.getByRole('link', { name: FIRST.act, exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name: FIRST.act })).toBeVisible();
+  await page.getByRole('button', { name: FIRST.send, exact: true }).click();
+  const sending = dialogOf(page, FIRST.question(nora.person.fullName));
+  await sending.getByRole('combobox', { name: WORDS.reason }).selectOption({ label: FIRST.reason });
+  await sending.getByRole('button', { name: FIRST.send, exact: true }).click();
+  await expect(page.getByRole('heading', { name: FIRST.sent })).toBeVisible();
+  const noraAsFinance = [
+    { live: false, reason: 'AUTHORITY_CHANGED' },
+    { live: true, reason: null },
+  ];
+  expect(await sessionsOf(database, nora)).toEqual(noraAsFinance);
+  await clearBrowser(context);
+
+  // ---- 9. Nora opens the link from her email (AC-STAFFADM-27). A wrong password is refused and the link stays usable; her own password begins the set-up, and a code from its key proves it. ------------
+  await page.goto('/sign-in');
+  await openLink(page, (await world.inbox.next({ to: nora.person.workEmail })).link);
+  await expect(page.getByRole('heading', { level: 1, name: FIRST.heading })).toBeVisible();
+  const current = page.getByLabel(/^Password/);
+  await current.fill(`${nora.password} (not hers)`);
+  await page.getByRole('button', { name: FIRST.begin, exact: true }).click();
+  await expect(page.getByText(FIRST.wrongPassword)).toBeVisible();
+  await current.fill(nora.password);
+  await page.getByRole('button', { name: FIRST.begin, exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Authenticator set-up' })).toBeVisible();
+  await enrolAuthenticator(page, nora);
+  // The confirmation says how she signs in now: as she did, until a role needs a code. Her session as Finance/Reconciliation is as it was.
+  await expect(page.getByText(FIRST.signsInAsNow)).toBeVisible();
+  expect(await sessionsOf(database, nora)).toEqual(noraAsFinance);
+  await clearBrowser(context);
+
+  // ---- 10. Now that she holds one, a role that needs an authenticator can be given to her (AC-STAFFADM-28): Sam proposes Senior Ops, and Tess decides it, which ends her session. -------------------------
+  await signInAs(page, sam);
+  await openRecord(page, nora);
+  await propose(page, nora, SENIOR, 'Role change', true);
+  await expect(page.getByText(DONE.proposed(nora.person.fullName, SENIOR))).toBeVisible();
+  await expect(awaiting(page)).toContainText(WORDS.fromTo(FINANCE, SENIOR));
+  await clearBrowser(context);
+  await signInAs(page, tess);
+  await openRecord(page, nora);
+  dialog = await openDecision(page, nora, 'approve');
+  await confirmIn(dialog, 'approve');
+  await expect(page.getByText(DONE.approved(nora.person.fullName, SENIOR))).toBeVisible();
+  await expect(roleNow(page)).toHaveText(SENIOR);
+  expect(await sessionsOf(database, nora)).toEqual([
+    { live: false, reason: 'AUTHORITY_CHANGED' },
+    { live: false, reason: 'AUTHORITY_CHANGED' },
+  ]);
+  await clearBrowser(context);
+
+  // ---- 11. Nora signs in through the two steps the role needs: her password, then a code of the authenticator she set up herself. -------------------------------------------------------
+  await signInAs(page, nora);
   expect(await liveSessions(database, nora)).toBe(1);
 }

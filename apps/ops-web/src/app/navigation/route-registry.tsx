@@ -41,6 +41,7 @@ import { SessionsPage } from '../pages/staff/SessionsPage';
 import { StaffCreatePage } from '../pages/staff/StaffCreatePage';
 import { StaffDetailPage } from '../pages/staff/StaffDetailPage';
 import { StaffListPage } from '../pages/staff/StaffListPage';
+import { StaffMfaEnrolPage } from '../pages/staff/StaffMfaEnrolPage';
 import { StaffMfaResetPage } from '../pages/staff/StaffMfaResetPage';
 import { RiderDetailPage } from '../pages/riders/RiderDetailPage';
 import { RiderDevicePage } from '../pages/riders/RiderDevicePage';
@@ -485,6 +486,13 @@ export const SIGNED_IN_ROUTES: readonly SignedInRoute[] = [
     path: '/admin/staff/:id/mfa/reset',
     element: <StaffMfaResetPage />,
     access: { permission: 'staff.mfa.reset' },
+    menu: null,
+  },
+  // D-09-22: the link to a first authenticator, a Senior Ops's for a person of its hub and a Platform Admin's for any.
+  {
+    path: '/admin/staff/:id/mfa/enrol',
+    element: <StaffMfaEnrolPage />,
+    access: { permission: 'staff.mfa.enrol' },
     menu: null,
   },
   // It names the person in its address, so a profile leads to it with the person chosen; the entry opens it with nobody chosen, and the

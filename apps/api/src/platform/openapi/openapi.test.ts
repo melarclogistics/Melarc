@@ -154,6 +154,9 @@ describe('the generated description of the real application', () => {
       ['/auth/staff/setup/mfa', ['post'], ['completeMfaEnrolment']],
       ['/auth/staff/setup/mfa/begin', ['post'], ['beginMfaReenrolment']],
       ['/auth/staff/setup/mfa/begin/check', ['post'], ['checkMfaReenrolmentLink']],
+      // D-09-22: a first authenticator's link, begun with the person's password, and its check.
+      ['/auth/staff/setup/authenticator/begin', ['post'], ['beginMfaFirstEnrolment']],
+      ['/auth/staff/setup/authenticator/check', ['post'], ['checkMfaFirstEnrolmentLink']],
       // S0.47: the vendor's own setup, beside the staff's.
       ['/auth/vendor/setup/credential', ['post'], ['completeVendorCredentialSetup']],
       // S0.48: the vendor sign-in; S0.49: the vendor's own browsers, registered in the same platform module.
@@ -327,6 +330,8 @@ describe('the generated description of the real application', () => {
       ['/auth/sessions', ['get'], ['listSessions']],
       ['/auth/sessions/{id}/revoke', ['post'], ['revokeSession']],
       ['/ops/staff/{id}/mfa/reset', ['post'], ['resetStaffMfa']],
+      // D-09-22: the link to a first authenticator.
+      ['/ops/staff/{id}/mfa/enrol', ['post'], ['enrolStaffMfa']],
       // The trusted browser, for a Platform Admin: another person's, listed and all removed.
       ['/ops/staff/{id}/trusted-browsers', ['get'], ['listStaffTrustedBrowsers']],
       ['/ops/staff/{id}/trusted-browsers/revoke', ['post'], ['revokeStaffTrustedBrowsers']],

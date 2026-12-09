@@ -14,6 +14,7 @@ import {
   parseAssignableBundles,
   parseBundleChange,
   parseBundleChangeList,
+  parseMfaEnrolResult,
   parseMfaResetResult,
   parseSessionRecord,
   parseSessionRecords,
@@ -68,6 +69,13 @@ describe('parseStaffIdentity: what is accepted', () => {
     },
   );
 
+  // D-09-22: whether the link to a first authenticator may be sent.
+  it.each(['ELIGIBLE', 'NOT_ELIGIBLE'])('accepts the first-enrolment state %s', (state) => {
+    expect(
+      parseStaffIdentity(record({ mfa_first_enrolment_state: state }))?.mfa_first_enrolment_state,
+    ).toBe(state);
+  });
+
   // Break caught: the guard copying the server's object through, so that a field it did not judge (a credential, if a server ever sent
   // one) reaches a screen.
   it('returns only the fields it has judged', () => {
@@ -111,6 +119,9 @@ describe('parseStaffIdentity: what is refused', () => {
     ['no enrolment flag', { mfa_enrolled: undefined }],
     ['an unknown reset state', { mfa_reset_state: 'MAYBE' }],
     ['no reset state', { mfa_reset_state: undefined }],
+    // Break caught (D-09-22): a state the screen does not know read as one that offers the act.
+    ['an unknown first-enrolment state', { mfa_first_enrolment_state: 'MAYBE' }],
+    ['no first-enrolment state', { mfa_first_enrolment_state: undefined }],
     ['a maker that is not a uuid', { created_by: 'me' }],
     ['no maker', { created_by: undefined }],
     ['an approver that is not a uuid', { approved_by: 'you' }],
@@ -366,6 +377,53 @@ describe('parseMfaResetResult', () => {
     ['an expiry that is not an instant', { sessions_terminated: 0, grant_expires_at: 'soon' }],
   ])('refuses %s', (_label, body) => {
     expect(parseMfaResetResult(body)).toBeUndefined();
+  });
+});
+
+describe('parseMfaEnrolResult', () => {
+  const answer = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
+    enrolment_grant_issued: true,
+    coalesced: false,
+    grant_expires_at: '2026-10-23T16:00:00Z',
+    ...overrides,
+  });
+
+  it('accepts a link that was sent, and one that was already on its way', () => {
+    expect(parseMfaEnrolResult(answer())).toEqual({
+      grantIssued: true,
+      coalesced: false,
+      grantExpiresAt: '2026-10-23T16:00:00Z',
+    });
+    expect(
+      parseMfaEnrolResult(answer({ enrolment_grant_issued: false, coalesced: true })),
+    ).toMatchObject({ grantIssued: false, coalesced: true });
+  });
+
+  // Break caught: a grant, a token or a link the server should never send being carried to the screen.
+  it('returns only the fields it has judged, and never a grant', () => {
+    const result = parseMfaEnrolResult(
+      answer({
+        setup_token: 'secret',
+        link: 'https://example.test/setup/authenticator#token=secret',
+      }),
+    );
+
+    expect(Object.keys(result ?? {}).sort()).toEqual([
+      'coalesced',
+      'grantExpiresAt',
+      'grantIssued',
+    ]);
+  });
+
+  // Break caught: an answer that is not the act's told as a link on its way. Both flags are the contract's required fields, so neither is taken as false when it is missing.
+  it.each([
+    ['null', null],
+    ['an empty object', {}],
+    ['an issued flag that is not a boolean', answer({ enrolment_grant_issued: 1 })],
+    ['no coalesced flag', answer({ coalesced: undefined })],
+    ['an expiry that is not an instant', answer({ grant_expires_at: 'soon' })],
+  ])('refuses %s', (_label, body) => {
+    expect(parseMfaEnrolResult(body)).toBeUndefined();
   });
 });
 

@@ -16,6 +16,9 @@ export const STAFF_ISSUING_KEY: Readonly<Partial<Record<SetupGrantPurpose, strin
     STAFF_CREDENTIAL_SETUP: 'staff.identity.approve',
     // `resetStaffMfa` issues the re-enrolment grant of its episode.
     MFA_REENROLMENT: 'staff.mfa.reset',
+    // `enrolStaffMfa` (D-09-22) issues the link to a first authenticator of a person who has a password and no factor (migration 0185
+    // binds the arms to the person the act has locked, in a role that signs in without one).
+    MFA_FIRST_ENROLMENT: 'staff.mfa.enrol',
     // `reissueVendorCredentialSetup` (S0.47) issues a vendor's setup grant again, under the approval authority of its organisation
     // (migration 0035 binds the arms to the account the act has locked).
     VENDOR_CREDENTIAL_SETUP: 'vendor.organization.approve',
@@ -28,13 +31,14 @@ export const STAFF_ISSUING_KEY: Readonly<Partial<Record<SetupGrantPurpose, strin
 
 /**
  * The grants a key may end while it is pending (and read, to know what it ends): the approval's key the staff credential setup it
- * issued; the reset's key the enrolment continuation and the re-enrolment grant of the identity whose factor it resets; each rider key the
- * pending device grant of its own purpose (the next one supersedes it).
+ * issued; the reset's key the enrolment continuation and the re-enrolment grant of the identity whose factor it resets; the first
+ * authenticator's key its own pending link (the next one supersedes it); each rider key the pending device grant of its own purpose.
  */
 const STAFF_ENDING_KEY: Readonly<Partial<Record<SetupGrantPurpose, string>>> = Object.freeze({
   STAFF_CREDENTIAL_SETUP: 'staff.identity.approve',
   MFA_ENROLMENT: 'staff.mfa.reset',
   MFA_REENROLMENT: 'staff.mfa.reset',
+  MFA_FIRST_ENROLMENT: 'staff.mfa.enrol',
   VENDOR_CREDENTIAL_SETUP: 'vendor.organization.approve',
   RIDER_DEVICE_ENROLMENT: 'staff.device.register',
   RIDER_DEVICE_REREGISTRATION: 'staff.device.reregister',

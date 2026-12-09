@@ -438,7 +438,7 @@ An operation is **`CRITICAL_WRITE`** when it changes or confirms **custody · mo
 
 **Every operation in [openapi.yaml](../contracts/openapi.yaml) carries exactly one class, and the implementation must verify it** — every catalogued id exists in the contract, every contract id is catalogued, and none is classified twice. **A new critical operation cannot be added without a performance classification.**
 
-**254 operations: 135 `CRITICAL_WRITE` · 0 `ASYNC` · 119 `NORMAL`.**
+**257 operations: 137 `CRITICAL_WRITE` · 0 `ASYNC` · 120 `NORMAL`.**
 
 | `operationId`| Class| Why|
 |---|---|---|
@@ -659,6 +659,9 @@ An operation is **`CRITICAL_WRITE`** when it changes or confirms **custody · mo
 | `requestVerificationFallback`| `CRITICAL_WRITE`| creates the authoritative audited fallback request feeding the controlled verification exception|
 | `reregisterRiderDevice`| `CRITICAL_WRITE`| rebinds a device identity|
 | `resetStaffMfa`| `CRITICAL_WRITE`| privileged security act|
+| `enrolStaffMfa`| `CRITICAL_WRITE`| security authority — sends the link to a first authenticator (D-09-22)|
+| `beginMfaFirstEnrolment`| `CRITICAL_WRITE`| security authority — begins a first authenticator with its link and the person's password (D-09-22)|
+| `checkMfaFirstEnrolmentLink`| `NORMAL`| — A read that changes nothing and provisions nothing: it judges a first authenticator's link as `beginMfaFirstEnrolment` does|
 | `resolveCashVariance`| `CRITICAL_WRITE`| cash reconciliation|
 | `resolveHubCashVariance`| `CRITICAL_WRITE`| cash reconciliation|
 | `reviseDeliveryCommitment`| `CRITICAL_WRITE`| revises an authoritative customer commitment, with attribution|

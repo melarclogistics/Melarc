@@ -101,6 +101,9 @@ export const IDENTITY_REASON_DOMAINS = [
   'RIDER_PROFILE_REJECTION',
   // Added on 5 December 2026 by SLICE-009, Milestone D (D-09-04): the reason of a bundle change's proposal; its three codes were approved by the Product Owner on 6 December 2026.
   'BUNDLE_CHANGE',
+  // Added on 8 December 2026 by SLICE-009, D-09-22: the reason of sending a staff member the link to a first authenticator (`enrolStaffMfa`);
+  // its one code was approved by the Product Owner the same day.
+  'STAFF_MFA_ENROLMENT',
 ] as const;
 export const REASON_DOMAINS = [...WORKFLOW_REASON_DOMAINS, ...IDENTITY_REASON_DOMAINS] as const;
 export const REASON_ATTRIBUTIONS = ['CUSTOMER', 'MELARC', 'EXTERNAL'] as const;

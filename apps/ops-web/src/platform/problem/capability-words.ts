@@ -57,6 +57,8 @@ const CAPABILITY = {
   'staff.identity.create': 'create a staff profile',
   'staff.identity.approve': 'approve or reject a staff profile',
   'staff.mfa.reset': 'reset an authenticator',
+  // D-09-22 (approved by the Product Owner on 8 December 2026).
+  'staff.mfa.enrol': 'send an authenticator link',
   'staff.session.revoke': 'end sessions',
   'staff.credential.recover': 'start a password recovery',
   'staff.device.register': 'register a rider’s device',

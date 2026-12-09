@@ -9,13 +9,15 @@ export const GRANT_PRINCIPAL_TYPES = ['STAFF', 'RIDER', 'VENDOR'] as const;
 export type GrantPrincipalType = (typeof GRANT_PRINCIPAL_TYPES)[number];
 
 /**
- * The eight purposes, in the order of domain-model.md §6.8. `VENDOR_CREDENTIAL_RECOVERY` is not one of them: it was withdrawn
- * (R1.3), because replacing a credential somebody already holds is a `RecoveryRequest`, not a grant.
+ * The nine purposes, in the order of domain-model.md §6.8. `VENDOR_CREDENTIAL_RECOVERY` is not one of them: it was withdrawn
+ * (R1.3), because replacing a credential somebody already holds is a `RecoveryRequest`, not a grant. `MFA_FIRST_ENROLMENT` is the
+ * first authenticator of a staff member who already has a password, in a role that signs in without one (D-09-22, 8 December 2026).
  */
 export const SETUP_GRANT_PURPOSES = [
   'STAFF_CREDENTIAL_SETUP',
   'MFA_ENROLMENT',
   'MFA_REENROLMENT',
+  'MFA_FIRST_ENROLMENT',
   'BOOTSTRAP_SETUP',
   'RIDER_DEVICE_ENROLMENT',
   'RIDER_DEVICE_REREGISTRATION',
@@ -28,7 +30,13 @@ export type SetupGrantPurpose = (typeof SETUP_GRANT_PURPOSES)[number];
 export const PURPOSES_OF_PRINCIPAL: Readonly<
   Record<GrantPrincipalType, readonly SetupGrantPurpose[]>
 > = {
-  STAFF: ['STAFF_CREDENTIAL_SETUP', 'MFA_ENROLMENT', 'MFA_REENROLMENT', 'BOOTSTRAP_SETUP'],
+  STAFF: [
+    'STAFF_CREDENTIAL_SETUP',
+    'MFA_ENROLMENT',
+    'MFA_REENROLMENT',
+    'MFA_FIRST_ENROLMENT',
+    'BOOTSTRAP_SETUP',
+  ],
   RIDER: ['RIDER_DEVICE_ENROLMENT', 'RIDER_DEVICE_REREGISTRATION'],
   VENDOR: ['VENDOR_CREDENTIAL_SETUP', 'VENDOR_DEVICE_ENROLMENT'],
 };
@@ -47,17 +55,18 @@ export const NO_EXPIRY_PURPOSE = 'BOOTSTRAP_SETUP';
  */
 export const SETUP_GRANT_LIFETIME_SETTING = 'recovery_link_ttl_minutes';
 
-/** The three purposes whose consumption creates a `PENDING` factor, and the one whose consumption, with a proven code, activates it. */
+/** The four purposes whose consumption creates a `PENDING` factor, and the one whose consumption, with a proven code, activates it. */
 export const FACTOR_CREATING_PURPOSES = [
   'STAFF_CREDENTIAL_SETUP',
   'BOOTSTRAP_SETUP',
   'MFA_REENROLMENT',
+  'MFA_FIRST_ENROLMENT',
 ] as const;
 export type FactorCreatingPurpose = (typeof FACTOR_CREATING_PURPOSES)[number];
 export const FACTOR_ACTIVATING_PURPOSE = 'MFA_ENROLMENT';
 
 /**
- * The continuation grant: issued when one of the three creating purposes is consumed, and the only purpose that names the grant whose
+ * The continuation grant: issued when one of the four creating purposes is consumed, and the only purpose that names the grant whose
  * consumption produced it (`continued_from_grant_id`).
  */
 export const CONTINUATION_PURPOSE = 'MFA_ENROLMENT';
@@ -88,6 +97,7 @@ export const MESSAGE_PURPOSES = [
   'STAFF_CREDENTIAL_SETUP',
   'VENDOR_CREDENTIAL_SETUP',
   'MFA_REENROLMENT',
+  'MFA_FIRST_ENROLMENT',
   'VENDOR_DEVICE_ENROLMENT',
 ] as const;
 
