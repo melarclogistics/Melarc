@@ -186,6 +186,34 @@ export const QUEUE_CHANGING_ACTS: readonly QueueChangingAct[] = [
     queues: ['STAFF_AWAITING_APPROVAL'],
     why: 'A profile approved or rejected leaves the approvers’ queue.',
   },
+  {
+    method: 'POST',
+    path: '/vendor-organizations',
+    operation: 'createVendorOrganization',
+    queues: ['VENDOR_AWAITING_APPROVAL'],
+    why: 'A new application is `PENDING_SENIOR_OPS_REVIEW` from creation (SLICE-008, D-08-12).',
+  },
+  {
+    method: 'POST',
+    path: '/vendor-organizations/{id}/decision',
+    operation: 'decideVendorOrganization',
+    queues: ['VENDOR_AWAITING_APPROVAL'],
+    why: 'An application approved or rejected leaves the approvers’ queue.',
+  },
+  {
+    method: 'POST',
+    path: '/ops/riders',
+    operation: 'createRiderIdentity',
+    queues: ['RIDER_AWAITING_APPROVAL'],
+    why: 'A new rider application is `PENDING_APPROVAL` from creation (SLICE-008, D-08-12).',
+  },
+  {
+    method: 'POST',
+    path: '/ops/riders/{riderId}/approve',
+    operation: 'approveRiderIdentity',
+    queues: ['RIDER_AWAITING_APPROVAL'],
+    why: 'An application approved or rejected leaves the approvers’ queue.',
+  },
 ];
 
 /** A call that can change something and changes no queue, and why. The test that reads the source needs every call of the API to be here or above. */
@@ -254,13 +282,6 @@ export const QUEUE_NEUTRAL_CALLS: readonly QueueNeutralCall[] = [
     ],
   ),
   ...neutral(
-    'Vendor onboarding (SLICE-008): an organization made and the decision on it. The applications waiting for a decision are not a queue the summary counts (D-08-12 asks whether they should be, and the owner has not decided), and an approved vendor enters no queue of the pickups or of the hub by being approved.',
-    [
-      ['POST', '/vendor-organizations', 'createVendorOrganization'],
-      ['POST', '/vendor-organizations/{id}/decision', 'decideVendorOrganization'],
-    ],
-  ),
-  ...neutral(
     'A vendor’s saved pickup locations (SLICE-008): made, changed, made the default and deactivated. None of the four writes a pickup request, a run or an intake, and no queue counts a saved location.',
     [
       ['POST', '/vendor-organizations/{id}/pickup-locations', 'createVendorPickupLocation'],
@@ -277,7 +298,7 @@ export const QUEUE_NEUTRAL_CALLS: readonly QueueNeutralCall[] = [
     ],
   ),
   ...neutral(
-    'A vendor’s standing (SLICE-008): the suspension, its lifting, the termination, the hub’s decision on a held item, the escalation of one and the vendor-level security hold with its clearing. They write the vendor’s own rows and a hold row beside an order and never the order, a pickup request, a run or an intake, so none moves a record into or out of a queue of the pickups or of the hub; the hub’s worklist of held items is a page and not a queue the menu counts (state-machines.md section 26).',
+    'A vendor’s standing (SLICE-008): the suspension, its lifting, the termination, the hub’s decision on a held item, the escalation of one and the vendor-level security hold with its clearing. They write the vendor’s own rows and a hold row beside an order and never the order, a pickup request, a run or an intake, so none moves a record into or out of a queue of the pickups or of the hub, and each starts from a vendor that is decided, so none enters or leaves the queue of applications awaiting approval; the hub’s worklist of held items is a page and not a queue the menu counts (state-machines.md section 26).',
     [
       ['POST', '/vendor-organizations/{id}/suspension', 'suspendVendor'],
       ['POST', '/vendor-organizations/{id}/suspension/lift', 'reactivateVendor'],
@@ -289,14 +310,7 @@ export const QUEUE_NEUTRAL_CALLS: readonly QueueNeutralCall[] = [
     ],
   ),
   ...neutral(
-    'Rider onboarding (SLICE-009): a rider made and the decision on it. The riders awaiting approval are not a queue the summary counts (D-09-18: My work does not list them in this milestone), and a rider approved enters no queue by being approved: a run waits for an assignment, not for a rider to exist.',
-    [
-      ['POST', '/ops/riders', 'createRiderIdentity'],
-      ['POST', '/ops/riders/{riderId}/approve', 'approveRiderIdentity'],
-    ],
-  ),
-  ...neutral(
-    'A rider’s standing (SLICE-009, Milestone B): availability, suspension, reactivation and offboarding. None moves a run, which only the custody handover Ops opens does (state-machines.md section 27, goods in hand): a run in progress stays one whatever its rider’s status, and no queue of the summary counts a rider, in any status.',
+    'A rider’s standing (SLICE-009, Milestone B): availability, suspension, reactivation and offboarding. None moves a run, which only the custody handover Ops opens does (state-machines.md section 27, goods in hand): a run in progress stays one whatever its rider’s status, and no queue of the summary counts a rider but the applications awaiting approval, which none of the four enters or leaves (each starts from a rider that is decided).',
     [
       ['POST', '/ops/riders/{riderId}/availability', 'setRiderAvailability'],
       ['POST', '/ops/riders/{riderId}/suspend', 'suspendRider'],

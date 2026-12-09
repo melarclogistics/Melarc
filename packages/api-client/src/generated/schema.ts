@@ -2,8 +2,8 @@
  * GENERATED FILE - DO NOT EDIT.
  *
  * Wire types for the Melarc API, generated from contracts/openapi.yaml:
- *   Melarc Platform API 5.150.0
- *   SHA-256 059e5f7c5fe5db670ae902f4e4d5387f414511aebf31a473591a4659b268d9a9 (of the contract, line endings normalized to LF)
+ *   Melarc Platform API 5.151.0
+ *   SHA-256 e0401d6390eea19e63dc70befa8908031f1c2e022cabfe972e328b734ed9e576 (of the contract, line endings normalized to LF)
  * Generator: openapi-typescript 7.13.0
  * Regenerate with: pnpm run api-client:generate
  */
@@ -4224,6 +4224,8 @@ export interface paths {
          *     | `PICKUP_UNMANIFESTED_POOL` | confirmed pickups not yet on a run | `listPickupRequests` with `state=CONFIRMED` and `manifested=false` | `pickup.read` | `confirmed_at` of the request |
          *     | `PICKUP_RUNS_IN_PROGRESS` | pickup runs in progress | `listPickupManifests` with `state=IN_PROGRESS` | `pickup.read` | `started_at` of the run |
          *     | `STAFF_AWAITING_APPROVAL` | staff profiles waiting for approval | `listStaffIdentities` with `status=PENDING_APPROVAL` | `staff.read` and `staff.identity.approve` | `created_at` of the profile |
+         *     | `VENDOR_AWAITING_APPROVAL` | vendor applications waiting for approval | `listVendorOrganizations` with `operational_status=PENDING_SENIOR_OPS_REVIEW` | `vendor.read` and `vendor.organization.approve` | `created_at` of the application |
+         *     | `RIDER_AWAITING_APPROVAL` | rider applications waiting for approval | `listRiders` with `status=PENDING_APPROVAL` | `dispatch.read` and `staff.identity.approve` | `created_at` of the application |
          *     | `HUB_RECEIVING_RUNS_WAITING` | runs waiting to be checked in at the hub (runs, never vendors or intakes) | `listReceivingRuns` with `view=waiting` | `hub.read` | `handed_over_at` of the run's intakes that still wait |
          *     | `HUB_MISSING_PARCELS_SEARCHING` | parcels missing from a vendor whose case a senior officer has yet to close (parcels, never vendors) | `listMissingParcels` with `view=searching` | `hub.read` | `missing_marked_at` of the parcel |
          *
@@ -4244,7 +4246,8 @@ export interface paths {
          *     `oldest_at`, never absent and never an error, and a queue the session may not read stays absent whatever the hub. A value that is not
          *     a UUID, or that is repeated, is `VALIDATION_FAILED` naming `hub_id`. The staff approver's queue counts profiles by their primary hub
          *     (as `listStaffIdentities` does with `hub_id`), so a profile with no primary hub is in the count with no `hub_id` for a session whose `staff.read`
-         *     grant is of every hub, and in the count of no hub: the counts of the hubs are not added up to the count of all hubs, by the server or by a client. The answer has the same shape,
+         *     grant is of every hub, and in the count of no hub: the counts of the hubs are not added up to the count of all hubs, by the server or by a client. The vendor and rider
+         *     approver's queues count by the vendor's responsible hub and the rider's primary hub, which every record has, so their counts of the hubs do add up to the count of all hubs. The answer has the same shape,
          *     names no hub, and still writes no audit event (`features/operations/hub-filters.md`).
          */
         get: operations["getQueueSummary"];
@@ -14082,7 +14085,7 @@ export interface components {
          *     the records it counts and the keys that admit it.
          * @enum {string}
          */
-        QueueId: "PICKUP_AWAITING_CONFIRMATION" | "PICKUP_CUTOFF_REVIEW" | "PICKUP_EXCEPTION_APPROVAL" | "PICKUP_UNMANIFESTED_POOL" | "PICKUP_RUNS_IN_PROGRESS" | "STAFF_AWAITING_APPROVAL" | "HUB_RECEIVING_RUNS_WAITING" | "HUB_MISSING_PARCELS_SEARCHING";
+        QueueId: "PICKUP_AWAITING_CONFIRMATION" | "PICKUP_CUTOFF_REVIEW" | "PICKUP_EXCEPTION_APPROVAL" | "PICKUP_UNMANIFESTED_POOL" | "PICKUP_RUNS_IN_PROGRESS" | "STAFF_AWAITING_APPROVAL" | "VENDOR_AWAITING_APPROVAL" | "RIDER_AWAITING_APPROVAL" | "HUB_RECEIVING_RUNS_WAITING" | "HUB_MISSING_PARCELS_SEARCHING";
         /** @description One queue's count and the moment its oldest record entered it, and nothing else: no record, code, name, hub, vendor or breakdown. */
         QueueSummaryEntry: {
             queue: components["schemas"]["QueueId"];
