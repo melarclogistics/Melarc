@@ -302,6 +302,13 @@ export const QUEUE_NEUTRAL_CALLS: readonly QueueNeutralCall[] = [
     [['PATCH', '/vendor-organizations/{id}/contact', 'correctVendorContact']],
   ),
   ...neutral(
+    'Blocking an ad-hoc sender and lifting the block (SLICE-008, D-08-09): a block stops a new booking and changes no record of a queue (a pickup already booked goes ahead), and its lift writes the block alone, so neither moves a request into or out of a queue of the pickups or of the hub.',
+    [
+      ['POST', '/ad-hoc-senders/{id}/blocks', 'blockAdHocSender'],
+      ['POST', '/ad-hoc-sender-blocks/{id}/lift', 'liftAdHocSenderBlock'],
+    ],
+  ),
+  ...neutral(
     'A vendor’s standing (SLICE-008): the suspension, its lifting, the termination, the hub’s decision on a held item, the escalation of one and the vendor-level security hold with its clearing. They write the vendor’s own rows and a hold row beside an order and never the order, a pickup request, a run or an intake, so none moves a record into or out of a queue of the pickups or of the hub, and each starts from a vendor that is decided, so none enters or leaves the queue of applications awaiting approval; the hub’s worklist of held items is a page and not a queue the menu counts (state-machines.md section 26).',
     [
       ['POST', '/vendor-organizations/{id}/suspension', 'suspendVendor'],

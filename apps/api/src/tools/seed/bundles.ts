@@ -429,6 +429,23 @@ export const CONTACT_CORRECTION_GRANTS: readonly GrantSeed[] = [
   ...staff(BUNDLE_IDS.platformAdmin, 'P', [['vendor.contact.correct', 'own']]),
 ];
 
+/**
+ * The keys of blocking an ad-hoc sender and of lifting the block (SLICE-008, D-08-09; permissions.md section 7; the Product Owner's approval of 9 December 2026): Senior Ops blocks a sender in its own hub and lifts a
+ * block of its hub (tier S), and the Platform Admin blocks everywhere and lifts any block, alone a platform-wide one (tier P, as GRANTS gives it). `vendor.sender_block.create` has been in the catalogue since the first
+ * seed and was granted to nobody (no operation used it); `vendor.sender_block.lift` is new. Ops Staff hold neither. Exported for the migration test: migration 0190 carries these rows, as written, for a database
+ * seeded before them, and puts the new key in its catalogue first.
+ */
+export const SENDER_BLOCK_GRANTS: readonly GrantSeed[] = [
+  ...staff(BUNDLE_IDS.seniorOps, 'S', [
+    ['vendor.sender_block.create', 'own'],
+    ['vendor.sender_block.lift', 'own'],
+  ]),
+  ...staff(BUNDLE_IDS.platformAdmin, 'P', [
+    ['vendor.sender_block.create', 'own'],
+    ['vendor.sender_block.lift', 'own'],
+  ]),
+];
+
 /** What a new database is seeded with. */
 export const GRANTS: readonly GrantSeed[] = platformAdminAtEveryHub([
   ...SLICE_000_GRANTS,
@@ -443,6 +460,7 @@ export const GRANTS: readonly GrantSeed[] = platformAdminAtEveryHub([
   ...RUN_CLOSE_GRANTS,
   ...FIRST_AUTHENTICATOR_GRANTS,
   ...CONTACT_CORRECTION_GRANTS,
+  ...SENDER_BLOCK_GRANTS,
 ]);
 
 export interface FixedPolicySeed {

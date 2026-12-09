@@ -318,6 +318,13 @@ describe('the generated description of the real application', () => {
       ['/pickup-requests/{id}/attempt-extension', ['post'], ['extendPickupAttempts']],
       ['/pickup-requests/{id}/escalate', ['post'], ['escalatePickupRequest']],
       ['/ad-hoc-senders', ['get'], ['findAdHocSender']],
+      // SLICE-008, D-08-09: the blocks of a walk-in sender, the block of one and the lift of a block.
+      [
+        '/ad-hoc-senders/{id}/blocks',
+        ['get', 'post'],
+        ['listAdHocSenderBlocks', 'blockAdHocSender'],
+      ],
+      ['/ad-hoc-sender-blocks/{id}/lift', ['post'], ['liftAdHocSenderBlock']],
       ['/reason-definitions', ['get'], ['listReasonDefinitions']],
       // S0.36: the maker creates the profile, the checker approves it, and a credential setup is re-issued.
       ['/staff-identities', ['get', 'post'], ['listStaffIdentities', 'createStaffIdentity']],

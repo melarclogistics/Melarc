@@ -45,6 +45,7 @@ describe('the real application', () => {
       { method: 'DELETE', path: '/api/v1/auth/session' },
       { method: 'DELETE', path: '/api/v1/auth/staff/trusted-browsers/:id' },
       { method: 'GET', path: '/api/v1/ad-hoc-senders' },
+      { method: 'GET', path: '/api/v1/ad-hoc-senders/:id/blocks' },
       { method: 'GET', path: '/api/v1/auth/session' },
       { method: 'GET', path: '/api/v1/auth/sessions' },
       { method: 'GET', path: '/api/v1/auth/staff/trusted-browsers' },
@@ -106,6 +107,8 @@ describe('the real application', () => {
       { method: 'PATCH', path: '/api/v1/orders/:id' },
       { method: 'PATCH', path: '/api/v1/vendor-organizations/:id/contact' },
       { method: 'PATCH', path: '/api/v1/vendor-pickup-locations/:id' },
+      { method: 'POST', path: '/api/v1/ad-hoc-sender-blocks/:id/lift' },
+      { method: 'POST', path: '/api/v1/ad-hoc-senders/:id/blocks' },
       { method: 'POST', path: '/api/v1/auth/recovery/complete' },
       { method: 'POST', path: '/api/v1/auth/recovery/complete/check' },
       { method: 'POST', path: '/api/v1/auth/recovery/request' },
@@ -252,6 +255,15 @@ describe('the real application', () => {
           surfaces: ['OPS_PORTAL'],
           activity: 'qualifying',
         },
+        credentialModes: new Set(['COOKIE']),
+      },
+      // SLICE-008, D-08-09: the blocks of one walk-in sender (read follows reach, by the policy and the service).
+      {
+        method: 'GET',
+        path: '/api/v1/ad-hoc-senders/:id/blocks',
+        access: 'permission',
+        permission: 'vendor.read',
+        authenticated: { surfaces: ['OPS_PORTAL'], activity: 'qualifying' },
         credentialModes: new Set(['COOKIE']),
       },
       {
@@ -879,6 +891,23 @@ describe('the real application', () => {
           surfaces: ['OPS_PORTAL', 'VENDOR_PWA'],
           activity: 'qualifying',
         },
+        credentialModes: new Set(['COOKIE', 'BEARER']),
+      },
+      // SLICE-008, D-08-09: the lift of a block, and the block of a walk-in sender; the service judges the reach (`PERMISSION_DENIED`, `INSUFFICIENT_AUTHORITY`) and a block the caller may not read is not found.
+      {
+        method: 'POST',
+        path: '/api/v1/ad-hoc-sender-blocks/:id/lift',
+        access: 'permission',
+        permission: 'vendor.sender_block.lift',
+        authenticated: { surfaces: ['OPS_PORTAL'], activity: 'qualifying' },
+        credentialModes: new Set(['COOKIE', 'BEARER']),
+      },
+      {
+        method: 'POST',
+        path: '/api/v1/ad-hoc-senders/:id/blocks',
+        access: 'permission',
+        permission: 'vendor.sender_block.create',
+        authenticated: { surfaces: ['OPS_PORTAL'], activity: 'qualifying' },
         credentialModes: new Set(['COOKIE', 'BEARER']),
       },
       // S0.51a: the completion of a recovery link, a page of both surfaces, limited per token in the recovery bucket.

@@ -202,4 +202,8 @@ export const IMPLEMENTED_OPERATIONS: readonly string[] = [
   'setParcelWaitingForVendor',
   // SLICE-008, D-08-15 (4): the correction of a vendor's business contact, by a Senior Ops or a Platform Admin.
   'correctVendorContact',
+  // SLICE-008, D-08-09: blocking an ad-hoc sender, the blocks of one sender and the lift of a block.
+  'blockAdHocSender',
+  'listAdHocSenderBlocks',
+  'liftAdHocSenderBlock',
 ];

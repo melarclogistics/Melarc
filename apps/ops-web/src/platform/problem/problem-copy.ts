@@ -6,6 +6,7 @@ import { StaleSessionError } from '../session/session-boundary';
 import { refusalText } from './capability-words';
 import { HUB_INTAKE_COPY } from './hub-intake-copy';
 import { RECEIVING_COPY } from './receiving-copy';
+import { SENDER_BLOCK_COPY } from './sender-block-copy';
 import { MANIFEST_COPY } from './manifest-copy';
 import { NOTIFICATION_COPY } from './notification-copy';
 import { ORDERS_COPY } from './orders-copy';
@@ -348,6 +349,7 @@ export const PROBLEM_COPY: readonly CopyRule[] = [
   ...VENDOR_ALLOWANCE_COPY,
   ...VENDOR_CONTACT_COPY,
   ...VENDOR_STANDING_COPY,
+  ...SENDER_BLOCK_COPY,
   ...RIDER_COPY,
   ...PICKUP_COPY,
   ...MANIFEST_COPY,

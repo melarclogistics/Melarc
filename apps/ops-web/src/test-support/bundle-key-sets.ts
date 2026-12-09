@@ -113,6 +113,12 @@ const FIRST_AUTHENTICATOR_KEYS = ['staff.mfa.enrol'] as const;
  */
 const CONTACT_CORRECTION_KEYS = ['vendor.contact.correct'] as const;
 
+/**
+ * The keys of blocking an ad-hoc sender and of lifting the block (SLICE-008, D-08-09; `SENDER_BLOCK_GRANTS` of the seed, permissions.md section 7, "S P · own hub, P at all hubs"): Senior Ops and the Platform Admin hold both,
+ * Ops Staff neither. No menu entry is behind them: they open the acts of the *Sender block* panel of a walk-in's request.
+ */
+const SENDER_BLOCK_KEYS = ['vendor.sender_block.create', 'vendor.sender_block.lift'] as const;
+
 export const BUNDLE_KEY_SETS = {
   'Ops Staff': [
     'dispatch.read',
@@ -140,6 +146,7 @@ export const BUNDLE_KEY_SETS = {
     ...RUN_CLOSE_KEYS,
     ...FIRST_AUTHENTICATOR_KEYS,
     ...CONTACT_CORRECTION_KEYS,
+    ...SENDER_BLOCK_KEYS,
     'dispatch.read',
     'permission.assignable_bundle.read',
     'settings.reason.read',
@@ -185,6 +192,7 @@ export const BUNDLE_KEY_SETS = {
     ...RUN_CLOSE_KEYS,
     ...FIRST_AUTHENTICATOR_KEYS,
     ...CONTACT_CORRECTION_KEYS,
+    ...SENDER_BLOCK_KEYS,
   ],
   'Finance/Reconciliation': ['pricing.read', 'vendor.read'],
 } as const satisfies Record<string, readonly string[]>;
