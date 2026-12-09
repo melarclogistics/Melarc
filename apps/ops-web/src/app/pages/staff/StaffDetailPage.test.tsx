@@ -1140,14 +1140,18 @@ describe('the profile: the other things to do with it', () => {
     expect(screen.queryByRole('link', { name: 'Send authenticator link' })).toBeNull();
   });
 
-  // Break caught (D-09-22): a first setup link offered for a person the record says has a password, which the server refuses. The record that says the person may be sent
-  // the link to a first authenticator says they have one.
-  it('offers no first setup link to a person who may be sent the link to a first authenticator, because they have a password', async () => {
+  // Break caught (D-09-22): the first setup link withdrawn from a person who may be sent the link to a first authenticator. It is offered by the rule it has always had (an
+  // active profile with no authenticator to reset), and the server answers a person who has a password (STATE_CONFLICT: the staff journey's refusal, which clicks it); the
+  // most acts a profile has at a time, three, are drawn beside the name.
+  it('puts the three acts of a profile that may be sent the link to a first authenticator in the header, the first setup link among them', async () => {
     open(RECOVERER, { [RECORD]: () => json(200, mayBeSentALink, etag('v2')) });
     await heading('Kofi Boateng');
 
-    expect(headerActs()).toEqual(['Start password recovery', 'Send authenticator link']);
-    expect(screen.queryByRole('button', { name: 'Send a new setup link' })).toBeNull();
+    expect(headerActs()).toEqual([
+      'Send a new setup link',
+      'Start password recovery',
+      'Send authenticator link',
+    ]);
   });
 
   it('links to the sessions of an active profile for a person who can end them', async () => {

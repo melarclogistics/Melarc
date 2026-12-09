@@ -121,13 +121,9 @@ function Profile({
 
   const waiting = identity.status === 'PENDING_APPROVAL';
   // A first setup link is for a profile that has no password (STATE_CONFLICT otherwise), and an authenticator that exists or is being
-  // set up belongs to a person who has one, as does a person who may be sent the link to a first authenticator (D-09-22): the record says
-  // no more than that, so the server decides the rest.
+  // set up belongs to a person who has one: the record says no more than that, so the server decides the rest.
   const mayReissue =
-    identity.status === 'ACTIVE' &&
-    canApprove &&
-    identity.mfa_reset_state === 'NOT_ELIGIBLE' &&
-    identity.mfa_first_enrolment_state === 'NOT_ELIGIBLE';
+    identity.status === 'ACTIVE' && canApprove && identity.mfa_reset_state === 'NOT_ELIGIBLE';
   const mayReset = identity.mfa_reset_state !== 'NOT_ELIGIBLE' && me.holds('staff.mfa.reset');
   // D-09-22: the link to a first authenticator, for a person the record says may be sent one (ACTIVE, a role that signs in without one, a password, no
   // authenticator); the hub of the person is the server's to judge against the officer's scope.
@@ -196,8 +192,8 @@ function Profile({
   ) : undefined;
 
   // The other acts do not compete with the decision: rejecting a profile that waits, and the acts on the person's credentials (a first setup link for a profile that has no password, a
-  // recovery of the password, the reset of an authenticator, and the link to a first one, the last two pages of their own). A profile has at most two of them at a time (the reset
-  // is a privileged person's and the link to a first authenticator another's), so they are drawn beside the name and not kept in a menu; each is passed in only when the session may take it.
+  // recovery of the password, the reset of an authenticator, and the link to a first one, the last two pages of their own). A profile has at most three of them at a time (the reset
+  // is a privileged person's, and it excludes both links), so they are drawn beside the name and not kept in a menu; each is passed in only when the session may take it.
   const others = [
     decide ? (
       <Button
