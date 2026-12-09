@@ -225,6 +225,8 @@ export const AUDIT_EVENT_CODES = [
   'vendor.security_hold.opened',
   'vendor.security_hold.cleared',
   'vendor.sender_block.created',
+  // D-08-09 (9 December 2026): the lift of a block on an ad-hoc sender, with the block's own reach.
+  'vendor.sender_block.lifted',
   'payment.cash.collected',
   'payment.cash.handover_opened',
   'payment.cash.custody_accepted',

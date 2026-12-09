@@ -69,6 +69,7 @@ export const PERMISSION_KEYS: readonly string[] = [
   'vendor.organization.terminate',
   'vendor.held_parcel.decide',
   'vendor.sender_block.create',
+  'vendor.sender_block.lift',
   'vendor.held_parcel.escalate',
   'vendor.security_hold.manage',
   'vendor.contact_assistance.submit',

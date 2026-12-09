@@ -34,6 +34,8 @@ export default defineConfig({
     './src/vendor/vendor-pickup-location.schema.ts',
     './src/vendor/vendor-financial-standing.schema.ts',
     './src/pickup/ad-hoc-sender.schema.ts',
+    // SLICE-008 (D-08-09): a block on an ad-hoc sender, hub-local or platform-wide, with its lift on the same record.
+    './src/pickup/ad-hoc-sender-block.schema.ts',
     './src/pickup/pickup-request.schema.ts',
     // SLICE-001 (S1.20): the manifest (a run) and its stops, each the claim on one request.
     './src/pickup/pickup-manifest.schema.ts',

@@ -1202,10 +1202,13 @@ Three rules from §35.12 constrain the vendor entities above and are easy to col
 | `grounds`| enum| no| §29.6's four grounds. **No new grounds are created**|
 | `reason`| text| no| Mandatory, per `MSC-DEC-258`|
 | `created_by`| uuid| no| Hub Senior Ops for `HUB_LOCAL`; Platform Admin for `PLATFORM_WIDE`|
+| `created_tier`| enum| no| `S` or `P`, the tier of the grant the maker acted under. **It fixes the reach** (`S` is `HUB_LOCAL`, `P` is `PLATFORM_WIDE`, a CHECK) and it is what makes the lift symmetric (added by `SLICE-008`, D-08-09)|
+| `created_at`| timestamptz| no||
+| `lifted_by` · `lifted_tier` · `lifted_at` · `lift_reason`| uuid · enum · timestamptz · text| yes| **Whole or absent**: who, at which tier, when and why come together, and the reason is mandatory. **A block a Platform Admin made is lifted at tier `P` alone.** A lifted block is final and stays on the record (`SLICE-008`, D-08-09; state-machines.md §29)|
 
 **Reach is a discriminator, never an inference.** The tempting representation is a single nullable `hub_id` where null means *everywhere* — and it fails on the property that matters: **a defect that fails to populate the hub silently escalates a hub-local block into a platform-wide ban.** That is the widest available outcome produced by the most ordinary available bug, on a record that stops a customer transacting. An explicit `scope` inverts it: a missing value is **invalid** rather than maximal.
 
-**A `HUB_LOCAL` block does not bind another hub**, and **reversal and reactivation stay deferred** — `OQ-033`, unchanged by R1.
+**A `HUB_LOCAL` block does not bind another hub**, and **a block is lifted on its own record** (`SLICE-008`, D-08-09, decided on 9 December 2026: [state-machines.md](state-machines.md) §29, `liftAdHocSenderBlock`, `vendor.sender_block.lift`): the reversal `OQ-033` left unspecified is specified for a sender's block, and for no other record. At most one block is active for a sender in a hub, and one for the platform.
 
 ### 6.10 Dispatch and delivery
 

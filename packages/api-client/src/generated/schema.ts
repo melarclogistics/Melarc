@@ -2,8 +2,8 @@
  * GENERATED FILE - DO NOT EDIT.
  *
  * Wire types for the Melarc API, generated from contracts/openapi.yaml:
- *   Melarc Platform API 5.152.0
- *   SHA-256 c8eeac8d5b7900260e9606d92bb500142289d57049c3065868609175d1795b1c (of the contract, line endings normalized to LF)
+ *   Melarc Platform API 5.153.0
+ *   SHA-256 ef97804c15f6444e4f55d43f272568b3555dde62d275b5b34b86e86b2db2fc7f (of the contract, line endings normalized to LF)
  * Generator: openapi-typescript 7.13.0
  * Regenerate with: pnpm run api-client:generate
  */
@@ -215,6 +215,13 @@ export interface paths {
          *     booking for itself, with no reason given: the hold is never told to the vendor, and not
          *     to an officer who may not read it. Nothing is written; a pickup booked before the hold
          *     goes ahead, and the vendor books again once the last open hold is cleared.
+         *
+         *     **A walk-in (`ADHOC_SENDER`) is judged after the hub's scope and the sender is found**: while
+         *     an active block on the sender stops this booking, **`SENDER_NOT_ELIGIBLE`** again (5.153.0;
+         *     D-08-09), with no reason given and nothing of the block told: a hub-local block stops the
+         *     bookings made in its hub and no other, a platform-wide one stops them in every hub. Nothing is
+         *     written; a pickup booked before the block goes ahead, and the sender books again once the
+         *     block is lifted. A sender who is new has no block.
          *
          *     **Idempotency-Key added 23 August.** `createPickupManifest` and `createDeliveryRun` both
          *     carried one; this - the highest-volume vendor-facing write in the product, submitted from
@@ -9950,6 +9957,76 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/ad-hoc-senders/{id}/blocks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The blocks recorded against one ad-hoc sender
+         * @description `vendor.read`, staff of the Ops Portal alone. **Read follows reach** (data-scope-registry.md,
+         *     `AdHocSenderBlock`): a `HUB_LOCAL` block is read by the staff of its hub and by an all-hub reader,
+         *     a `PLATFORM_WIDE` one by any staff reader of vendors; the vendor and the rider read none. A block
+         *     another hub's staff may not read is not in the list, and nothing says it exists. Every block of
+         *     the sender the caller may read, **active and lifted**, oldest first, a lifted one with who lifted
+         *     it and why. A sender that does not exist is `NOT_FOUND`; one with no block is an empty list.
+         */
+        get: operations["listAdHocSenderBlocks"];
+        put?: never;
+        /**
+         * Block an ad-hoc sender from new bookings
+         * @description `vendor.sender_block.create` (SLICE-008, D-08-09; `MSC-DEC-258`, `MSC-DEC-296`): **a hub's Senior Ops
+         *     blocks the sender in its own hub (`HUB_LOCAL`, naming the hub) and a Platform Admin everywhere
+         *     (`PLATFORM_WIDE`, naming none).** The reach is stated and never inferred from a missing hub; the other
+         *     pairing (a Senior Ops for the platform or for a hub outside its grant, a Platform Admin for one hub) is
+         *     `PERMISSION_DENIED`. One of §29.6's four grounds and **a reason, mandatory** (`REASON_REQUIRED`).
+         *     **It stops a new booking and nothing already booked**: `createPickupRequest` refuses the sender with
+         *     `SENDER_NOT_ELIGIBLE` (and no reason) in the block's hub, or in every hub for a platform-wide block.
+         *     It attaches to the sender, whose identity is the verified phone and never a name; the sender is not
+         *     told. **One block is active for a sender and a reach**: a second is `STATE_CONFLICT`, until the first
+         *     is lifted. One event, `vendor.sender_block.created`, **enhanced when platform-wide**.
+         */
+        post: operations["blockAdHocSender"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ad-hoc-sender-blocks/{id}/lift": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Lift a block on an ad-hoc sender
+         * @description `vendor.sender_block.lift` (SLICE-008, D-08-09; the reversal `OQ-033` left unspecified): **symmetric or
+         *     higher, as the lift of a vendor's suspension is** - a hub's Senior Ops lifts a block of its hub, and a
+         *     Platform Admin lifts any block and **alone a platform-wide one** (`INSUFFICIENT_AUTHORITY` for a Senior
+         *     Ops). A block the caller may not read (another hub's) is `NOT_FOUND`. **A reason is mandatory**
+         *     (`REASON_REQUIRED`). The sender may book again where the block reached; **the lifted block stays on the
+         *     record** with who lifted it, at which tier, when and why (`STATE_CONFLICT` refuses a block already
+         *     lifted). One event, `vendor.sender_block.lifted`, **enhanced when the block was platform-wide**.
+         */
+        post: operations["liftAdHocSenderBlock"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/vendor-organizations/{id}/pickup-locations": {
         parameters: {
             query?: never;
@@ -15684,6 +15761,52 @@ export interface components {
             /** @description The version of this item, the value to send as `If-Match` to decide or escalate it. It moves when the item's state or decision moves, and for nothing else. */
             version: string;
         };
+        /**
+         * @description **A block on an ad-hoc sender** (SLICE-008, D-08-09; domain-model.md section 6.9). It attaches to the
+         *     sender, whose identity is the verified phone, never a name. **Reach is a discriminator, never an
+         *     inference**: `scope` is stored, and `hub_id` is the hub of a `HUB_LOCAL` block and null for a
+         *     `PLATFORM_WIDE` one. A lifted block stays on the record with who lifted it and why. **Never read by the
+         *     sender**; read by the staff its reach reaches.
+         */
+        AdHocSenderBlock: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            readonly ad_hoc_sender_id: string;
+            /** @enum {string} */
+            readonly scope: "HUB_LOCAL" | "PLATFORM_WIDE";
+            /** Format: uuid */
+            readonly hub_id: string | null;
+            /** @enum {string} */
+            readonly grounds: "NON_PAYMENT_OVERDUE" | "SUSPECTED_FRAUD_OR_ABUSE" | "SAFETY_OR_LEGAL_VIOLATION" | "REPEATED_SERVICE_QUALITY_FAILURE";
+            readonly reason: string;
+            /** Format: uuid */
+            readonly created_by: string;
+            /** Format: date-time */
+            readonly created_at: string;
+            /** @enum {string} */
+            readonly standing: "ACTIVE" | "LIFTED";
+            /** Format: uuid */
+            readonly lifted_by: string | null;
+            /** Format: date-time */
+            readonly lifted_at: string | null;
+            readonly lift_reason: string | null;
+        };
+        /**
+         * @description The block of an ad-hoc sender (`blockAdHocSender`). **The reach is stated**: `HUB_LOCAL` names the
+         *     hub (a Senior Ops blocks one hub, its own) and `PLATFORM_WIDE` names none (a Platform Admin blocks
+         *     every hub); the grounds are one of §29.6's four and the reason is mandatory, free text, screened as the
+         *     other notes are.
+         */
+        AdHocSenderBlockCreate: {
+            /** @enum {string} */
+            scope: "HUB_LOCAL" | "PLATFORM_WIDE";
+            /** Format: uuid */
+            hub_id?: string;
+            /** @enum {string} */
+            grounds: "NON_PAYMENT_OVERDUE" | "SUSPECTED_FRAUD_OR_ABUSE" | "SAFETY_OR_LEGAL_VIOLATION" | "REPEATED_SERVICE_QUALITY_FAILURE";
+            reason: string;
+        } & (unknown & unknown);
         /**
          * @description **A vendor-level security/risk hold** (domain-model.md, machine at state-machines.md 21 -
          *     SIGNED, MSC-DEC-414). **Never readable by the vendor it concerns** (data-scope-registry.md
@@ -28895,6 +29018,174 @@ export interface operations {
             400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    listAdHocSenderBlocks: {
+        parameters: {
+            query?: {
+                page_size?: components["parameters"]["PageSize"];
+                page_token?: components["parameters"]["PageToken"];
+            };
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The blocks of this sender the caller may read */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["AdHocSenderBlock"][];
+                        next_page_token: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    blockAdHocSender: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Client-generated. **Required for every operation whose contract declares this parameter**;
+                 *     **all rider mutation commands declare it** unless an operation states otherwise. Same key
+                 *     and same payload replays the original result; same key with a different payload returns
+                 *     409 `IDEMPOTENCY_KEY_CONFLICT`.
+                 *
+                 *     **Rider commands carry it for connection resilience, not because the command is
+                 *     offline-capable** (see rule 4). Ops commands carry it where a repeated submission would
+                 *     otherwise repeat a side effect - `reassignPickupRequestHub`, `cancelPickupRequest`,
+                 *     `escalatePickupRequest`, `extendPickupAttempts`, `submitBlindCount`, `closeHubIntake`
+                 *     and `setManifestStopOrder` are the current examples (the last two added for their new
+                 *     audit events under CRIT-05/CRIT-09, not a repeatable business effect) - and it is why
+                 *     this description no longer says *rider* alone: **a parameter description narrower than
+                 *     the parameter's declared use is a contract disagreeing with itself.**
+                 *
+                 *     **Not every Ops mutation carries it, and the omission is deliberate where a guarded
+                 *     state transition creates no second record and repeats no charge** -
+                 *     `confirmPickupRequest` is the current example: `If-Match` alone already makes a stale
+                 *     retry fail cleanly, and confirmation reserves no credit and moves no money (§5.2.1).
+                 *
+                 *     **The key is scoped to the calling principal and the operation**, so a
+                 *     key chosen by one caller can never match another's. Clients need no coordination and
+                 *     may reuse any value they like across operations.
+                 *
+                 *     **R0 scoped it globally, and the consequence was not a collision.** Two vendors
+                 *     choosing `retry-1` on the same operation is expected behaviour for two independent
+                 *     clients; the second did not get an error, it got a **replay of the first vendor's
+                 *     stored result** - one caller receiving another's response body, through the mechanism
+                 *     that exists to make retries safe.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdHocSenderBlockCreate"];
+            };
+        };
+        responses: {
+            /** @description The sender is blocked */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdHocSenderBlock"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["RuleViolation"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    liftAdHocSenderBlock: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Client-generated. **Required for every operation whose contract declares this parameter**;
+                 *     **all rider mutation commands declare it** unless an operation states otherwise. Same key
+                 *     and same payload replays the original result; same key with a different payload returns
+                 *     409 `IDEMPOTENCY_KEY_CONFLICT`.
+                 *
+                 *     **Rider commands carry it for connection resilience, not because the command is
+                 *     offline-capable** (see rule 4). Ops commands carry it where a repeated submission would
+                 *     otherwise repeat a side effect - `reassignPickupRequestHub`, `cancelPickupRequest`,
+                 *     `escalatePickupRequest`, `extendPickupAttempts`, `submitBlindCount`, `closeHubIntake`
+                 *     and `setManifestStopOrder` are the current examples (the last two added for their new
+                 *     audit events under CRIT-05/CRIT-09, not a repeatable business effect) - and it is why
+                 *     this description no longer says *rider* alone: **a parameter description narrower than
+                 *     the parameter's declared use is a contract disagreeing with itself.**
+                 *
+                 *     **Not every Ops mutation carries it, and the omission is deliberate where a guarded
+                 *     state transition creates no second record and repeats no charge** -
+                 *     `confirmPickupRequest` is the current example: `If-Match` alone already makes a stale
+                 *     retry fail cleanly, and confirmation reserves no credit and moves no money (§5.2.1).
+                 *
+                 *     **The key is scoped to the calling principal and the operation**, so a
+                 *     key chosen by one caller can never match another's. Clients need no coordination and
+                 *     may reuse any value they like across operations.
+                 *
+                 *     **R0 scoped it globally, and the consequence was not a collision.** Two vendors
+                 *     choosing `retry-1` on the same operation is expected behaviour for two independent
+                 *     clients; the second did not get an error, it got a **replay of the first vendor's
+                 *     stored result** - one caller receiving another's response body, through the mechanism
+                 *     that exists to make retries safe.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The block is lifted */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdHocSenderBlock"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["RuleViolation"];
             429: components["responses"]["RateLimited"];
         };
     };

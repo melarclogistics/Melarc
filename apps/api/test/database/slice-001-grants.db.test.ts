@@ -13,6 +13,7 @@ import {
   REPRICE_GRANTS,
   RIDER_STANDING_GRANTS,
   RUN_CLOSE_GRANTS,
+  SENDER_BLOCK_GRANTS,
   SLICE_000_GRANTS,
   SLICE_001_GRANTS,
   VENDOR_ALLOWANCE_GRANTS,
@@ -72,7 +73,10 @@ import { clientFor, createTestDatabase, type TestDatabase } from './support/test
  * every hub, by the same rule and under the same claims, and writes the reason of the act; it is tested after 0183.
  *
  * Migration 0188 (D-08-15 (4), SLICE-008; the Product Owner's approval of 9 December 2026) puts the key of the correction of a vendor's business contact, `vendor.contact.correct`, in the catalogue and gives it
- * to Senior Ops at its hub and the Platform Admin at every hub, and to no one else (Ops Staff do not hold it), by the same rule and under the same claims; it is tested last, after 0186.
+ * to Senior Ops at its hub and the Platform Admin at every hub, and to no one else (Ops Staff do not hold it), by the same rule and under the same claims; it is tested after 0186.
+ *
+ * Migration 0190 (D-08-09, SLICE-008; the Product Owner's approval of 9 December 2026) gives the two keys of a sender's block, `vendor.sender_block.create` (in the catalogue since the first seed and granted to nobody)
+ * and `vendor.sender_block.lift` (new, put in the catalogue first), to Senior Ops at its hub and the Platform Admin at every hub, and to no one else, by the same rule and under the same claims; it is tested last, after 0188.
  *
  * The migration is applied here as the migrator applies it: the file's statements, as the migration login, in one transaction.
  */
@@ -89,6 +93,7 @@ const BUNDLE_CHANGE_MIGRATION = '0169_bundle_change_grants.sql';
 const RUN_CLOSE_MIGRATION = '0183_close_in_the_hubs_name_grants.sql';
 const FIRST_AUTHENTICATOR_MIGRATION = '0186_first_authenticator_grants.sql';
 const CONTACT_CORRECTION_MIGRATION = '0188_vendor_contact_correction_grants.sql';
+const SENDER_BLOCK_MIGRATION = '0190_ad_hoc_sender_block_grants.sql';
 
 /** The grants as the first two migrations leave them: what the owner's database held before the decision of 5 November 2026. */
 const HISTORY: readonly GrantSeed[] = [
@@ -124,6 +129,8 @@ const applyFirstAuthenticatorFile = (client: pg.Client): Promise<void> =>
   applyMigration(client, FIRST_AUTHENTICATOR_MIGRATION);
 const applyContactCorrectionFile = (client: pg.Client): Promise<void> =>
   applyMigration(client, CONTACT_CORRECTION_MIGRATION);
+const applySenderBlockFile = (client: pg.Client): Promise<void> =>
+  applyMigration(client, SENDER_BLOCK_MIGRATION);
 /** Every migration that carries grants, in the order the migrator runs them. */
 const applyBoth = async (client: pg.Client): Promise<void> => {
   await applyMigrationFile(client);
@@ -139,14 +146,22 @@ const applyBoth = async (client: pg.Client): Promise<void> => {
   await applyRunCloseFile(client);
   await applyFirstAuthenticatorFile(client);
   await applyContactCorrectionFile(client);
+  await applySenderBlockFile(client);
 };
 
 /**
  * What a new seed wrote on 5 November 2026, after migration 0075: the Platform Admin's operational grants at all hubs but `staff.device.reregister`,
  * which the decision of 6 November 2026 (migration 0077) then widened. `GRANTS` is the content since.
  */
-/** What a new seed wrote before the key of the correction of a vendor's business contact (D-08-15 (4), migration 0188): `GRANTS` without the key of `CONTACT_CORRECTION_GRANTS`. */
-const GRANTS_BEFORE_CONTACT_CORRECTION: readonly GrantSeed[] = GRANTS.filter(
+/** What a new seed wrote before the keys of a sender's block (D-08-09, migration 0190): `GRANTS` without the keys of `SENDER_BLOCK_GRANTS`. */
+const GRANTS_BEFORE_SENDER_BLOCK: readonly GrantSeed[] = GRANTS.filter(
+  (grant) =>
+    !SENDER_BLOCK_GRANTS.some(
+      (added) => added.bundleId === grant.bundleId && added.permissionKey === grant.permissionKey,
+    ),
+);
+/** What a new seed wrote before the key of the correction of a vendor's business contact (D-08-15 (4), migration 0188): `GRANTS` without the key of `CONTACT_CORRECTION_GRANTS` (nor the later keys of 0190). */
+const GRANTS_BEFORE_CONTACT_CORRECTION: readonly GrantSeed[] = GRANTS_BEFORE_SENDER_BLOCK.filter(
   (grant) =>
     !CONTACT_CORRECTION_GRANTS.some(
       (added) => added.bundleId === grant.bundleId && added.permissionKey === grant.permissionKey,
@@ -1529,7 +1544,8 @@ describe('a database seeded before SLICE-001 (the owner’s)', () => {
     // Break caught: the key given to a bundle the catalogue does not give it to (Ops Staff above all: the approver reviewed the contact, and an unreviewed change would undo that), the Platform Admin left at its own hub, or a scope or a tier that differs from the seed's.
     it('holds exactly the grants a new seed writes: the key for Senior Ops at its hub and for the Platform Admin at every hub, and no one else', async () => {
       const held = await grantsHeld(w.observer);
-      expect(held).toEqual(GRANTS.map(labelOf).toSorted());
+      // The keys of a sender's block come with migration 0190, below.
+      expect(held).toEqual(GRANTS_BEFORE_SENDER_BLOCK.map(labelOf).toSorted());
       expect(held.filter((label) => label.split('|')[1] === KEY)).toEqual(
         [
           `${BUNDLE_IDS.seniorOps}|${KEY}|own|any|S`,
@@ -1571,6 +1587,92 @@ describe('a database seeded before SLICE-001 (the owner’s)', () => {
       const grantsBefore = await grantsHeld(w.observer);
       const keys = await permissionCount(w.observer);
       await applyContactCorrectionFile(w.migration);
+      expect(await bundles(w.observer)).toEqual(bundlesBefore);
+      expect(await grantsHeld(w.observer)).toEqual(grantsBefore);
+      expect(await permissionCount(w.observer)).toBe(keys);
+    });
+  });
+
+  describe('once migration 0190 is applied (the keys of blocking an ad-hoc sender and of lifting the block, D-08-09)', () => {
+    const CREATE = 'vendor.sender_block.create';
+    const LIFT = 'vendor.sender_block.lift';
+    let revisionsBefore: { id: string; revision: number; reduction_floor: number }[];
+    let liveBefore: string[];
+    let heldBefore: string[];
+    let keysBefore: number;
+    beforeAll(async () => {
+      revisionsBefore = await bundles(w.observer);
+      heldBefore = await grantsHeld(w.observer);
+      keysBefore = await permissionCount(w.observer);
+      liveBefore = (
+        await w.observer.rows<{ id: string }>(
+          `select id from session where terminated_at is null order by id`,
+        )
+      ).map((row) => row.id);
+      await applySenderBlockFile(w.migration);
+    });
+
+    // Break caught (0160's failure on the owner's database): a key granted before it is in the catalogue, the old key written twice, or the new one put there under another domain.
+    it('puts the new key in the catalogue first, and leaves the old one as it was', async () => {
+      expect(await permissionCount(w.observer)).toBe(keysBefore + 1);
+      expect(
+        await w.observer.rows(
+          `select key, domain from permission where key = any($1) order by key`,
+          [[CREATE, LIFT]],
+        ),
+      ).toEqual([
+        { key: CREATE, domain: 'vendor' },
+        { key: LIFT, domain: 'vendor' },
+      ]);
+    });
+
+    // Break caught: a key given to a bundle the catalogue does not give it to (Ops Staff above all), the Platform Admin left at its own hub, or a scope or a tier that differs from the seed's.
+    it('holds exactly the grants a new seed writes: both keys for Senior Ops at its hub and for the Platform Admin at every hub, and no one else', async () => {
+      const held = await grantsHeld(w.observer);
+      expect(held).toEqual(GRANTS.map(labelOf).toSorted());
+      for (const key of [CREATE, LIFT]) {
+        expect(held.filter((label) => label.split('|')[1] === key)).toEqual(
+          [
+            `${BUNDLE_IDS.seniorOps}|${key}|own|any|S`,
+            `${BUNDLE_IDS.platformAdmin}|${key}|all|any|P`,
+          ].toSorted(),
+        );
+      }
+      expect(heldBefore.filter((label) => !held.includes(label))).toEqual([]);
+      expect(held.filter((label) => !heldBefore.includes(label))).toHaveLength(4);
+    });
+
+    // Break caught: a bundle raised that did not change, a bundle that gained a grant without a new revision, or a floor that rose (every session of the bundle would be ended).
+    it('raises the two bundles that gained the keys by one revision, leaves the others as they were, and moves no floor', async () => {
+      const gained = new Set<string>([BUNDLE_IDS.seniorOps, BUNDLE_IDS.platformAdmin]);
+      expect(await bundles(w.observer)).toEqual(
+        revisionsBefore.map((row) => ({
+          ...row,
+          revision: gained.has(row.id) ? row.revision + 1 : row.revision,
+        })),
+      );
+    });
+
+    // Break caught: an addition ending a session of someone who lost nothing.
+    it('ends no session', async () => {
+      expect(
+        (
+          await w.observer.rows<{ id: string }>(
+            `select id from session where terminated_at is null order by id`,
+          )
+        ).map((row) => row.id),
+      ).toEqual(liveBefore);
+      expect(
+        await w.observer.count('audit_event', { event_code: 'auth.session.authority_revoked' }),
+      ).toBe(0);
+    });
+
+    // Break caught: a migration that cannot run twice, or that writes a key or a grant again.
+    it('may run again: the second run changes nothing', async () => {
+      const bundlesBefore = await bundles(w.observer);
+      const grantsBefore = await grantsHeld(w.observer);
+      const keys = await permissionCount(w.observer);
+      await applySenderBlockFile(w.migration);
       expect(await bundles(w.observer)).toEqual(bundlesBefore);
       expect(await grantsHeld(w.observer)).toEqual(grantsBefore);
       expect(await permissionCount(w.observer)).toBe(keys);

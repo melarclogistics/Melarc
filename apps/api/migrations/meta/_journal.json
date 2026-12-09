@@ -1324,6 +1324,20 @@
       "when": 1796813319317,
       "tag": "0188_vendor_contact_correction_grants",
       "breakpoints": true
+    },
+    {
+      "idx": 189,
+      "version": "7",
+      "when": 1796818690011,
+      "tag": "0189_ad_hoc_sender_block",
+      "breakpoints": true
+    },
+    {
+      "idx": 190,
+      "version": "7",
+      "when": 1796818701078,
+      "tag": "0190_ad_hoc_sender_block_grants",
+      "breakpoints": true
     }
   ]
 }

@@ -59,6 +59,7 @@
 #   5.150.0 Q    SLICE-009, D-09-22 (the Product Owner's decision of 6 December 2026 and his approval of the design on 8 December 2026): **a staff member's first authenticator**. New: `enrolStaffMfa` (`POST /ops/staff/{id}/mfa/enrol`, key `staff.mfa.enrol`: a Senior Ops for a person of its own hub, a Platform Admin for any; a reason; `If-Match`) sends an `ACTIVE` person in a role that signs in without an authenticator, who has a password and holds no `ACTIVE` factor, the one-use link to a first one (`MFA_FIRST_ENROLMENT`, a ninth `SetupGrant.purpose`), to the verified work email only; it creates no factor, ends no session and changes no role. `StaffIdentity.mfa_first_enrolment_state` (ELIGIBLE, NOT_ELIGIBLE) says when the link may be sent; `enrolStaffMfa` joins the identity operations of `listReasonDefinitions` and `ReasonDefinition`. New pre-authentication: `checkMfaFirstEnrolmentLink` (`POST /auth/staff/setup/authenticator/check`, `204`, the link's check when its page opens) and `beginMfaFirstEnrolment` (`POST /auth/staff/setup/authenticator/begin`): **the link and the person's current password** (checked as sign-in checks it, a wrong one counted toward the same lockout, `INVALID_CREDENTIALS`) provision a `PENDING` factor and the `MFA_ENROLMENT` continuation, which `completeMfaEnrolment` proves as it always has
 #   5.151.0 N    SLICE-008, D-08-12 (the Product Owner's decision of 6 December 2026 and his approval of the design on 9 December 2026): **two more approver's queues for `getQueueSummary`**: `VENDOR_AWAITING_APPROVAL` (vendor applications waiting for approval: `listVendorOrganizations` with `operational_status=PENDING_SENIOR_OPS_REVIEW`; keys `vendor.read` and `vendor.organization.approve`) and `RIDER_AWAITING_APPROVAL` (rider applications waiting for approval: `listRiders` with `status=PENDING_APPROVAL`; keys `dispatch.read` and `staff.identity.approve`, the key `approveRiderIdentity` takes). Each is counted by the very filter its list takes, with the list's `hub_id`; `QueueId` gains the two values, after `STAFF_AWAITING_APPROVAL`. No key is added
 #   5.152.0 N    SLICE-008, D-08-15 (4) (the Product Owner's decision of 6 December 2026 and his approval of the design on 9 December 2026): **a vendor's business contact is corrected**. New: `correctVendorContact` (`PATCH /vendor-organizations/{id}/contact`, key `vendor.contact.correct`: a Senior Ops for a vendor of its own hub, a Platform Admin for any; a reason; `If-Match`) sets or removes `contact_phone` and `contact_email` of an `ACTIVE` or `SUSPENDED` vendor, leaving at least one; it touches nothing else (not the recovery channel of the vendor's sign-in, not its standing, not its decision) and writes one ordinary event (`vendor.organization.contact_corrected`) that names the fields and holds neither number. `VendorContactCorrection` is its body (migrations 0187 and 0188)
+#   5.153.0 N    SLICE-008, D-08-09 (the Product Owner's decision of 6 December 2026 and his approval of the design on 9 December 2026): **an ad-hoc sender is blocked, and the block is lifted**. New: `blockAdHocSender` (`POST /ad-hoc-senders/{id}/blocks`, key `vendor.sender_block.create`: a Senior Ops blocks the sender in its own hub, `HUB_LOCAL`; a Platform Admin everywhere, `PLATFORM_WIDE`; one of §29.6's four grounds and a reason; an `Idempotency-Key`), `liftAdHocSenderBlock` (`POST /ad-hoc-sender-blocks/{id}/lift`, the new key `vendor.sender_block.lift`: a hub's Senior Ops lifts a block of its hub, a Platform Admin any and alone a platform-wide one, `INSUFFICIENT_AUTHORITY` otherwise; a reason; an `Idempotency-Key`; a lifted block stays on the record) and `listAdHocSenderBlocks` (`GET /ad-hoc-senders/{id}/blocks`, `vendor.read`; read follows reach). `AdHocSenderBlock` is the record, with its reach stored and never inferred from a missing hub. **`createPickupRequest` refuses a walk-in under an active block, in the block's hub or in every hub, with `SENDER_NOT_ELIGIBLE` and no reason given** (the existing code, as the open security hold's; a pickup booked before the block goes ahead). Two events: `vendor.sender_block.created` (enhanced when platform-wide) and the new `vendor.sender_block.lifted` (the same). Migrations 0189 and 0190.
 # Owns:   the authoritative FE–BE contract for the pickup → hub receiving → itemization thread
 # Governed by: PROJECT_MASTER_SPECIFICATION.md §39.1, §42; contracts/* for every referenced code
 #
@@ -69,7 +70,7 @@ openapi: 3.1.0
 
 info:
   title: Melarc Platform API
-  version: 5.152.0
+  version: 5.153.0
   summary: Pickup request through hub itemization.
   description: |
     Authoritative FE–BE contract per §39.1. Neither frontend nor backend may independently
@@ -609,6 +610,13 @@ paths:
         booking for itself, with no reason given: the hold is never told to the vendor, and not
         to an officer who may not read it. Nothing is written; a pickup booked before the hold
         goes ahead, and the vendor books again once the last open hold is cleared.
+
+        **A walk-in (`ADHOC_SENDER`) is judged after the hub's scope and the sender is found**: while
+        an active block on the sender stops this booking, **`SENDER_NOT_ELIGIBLE`** again (5.153.0;
+        D-08-09), with no reason given and nothing of the block told: a hub-local block stops the
+        bookings made in its hub and no other, a platform-wide one stops them in every hub. Nothing is
+        written; a pickup booked before the block goes ahead, and the sender books again once the
+        block is lifted. A sender who is new has no block.
 
         **Idempotency-Key added 23 August.** `createPickupManifest` and `createDeliveryRun` both
         carried one; this - the highest-volume vendor-facing write in the product, submitted from
@@ -15062,6 +15070,148 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '429': { $ref: '#/components/responses/RateLimited' }
 
+  /ad-hoc-senders/{id}/blocks:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      operationId: listAdHocSenderBlocks
+      # SAFE READ. No CSRF: a synchronizer token defends state change, and a read changes none.
+      security:
+        - browserSession: []
+      x-permission: vendor.read
+      x-error-codes: [NOT_FOUND, PERMISSION_DENIED, RATE_LIMITED, SESSION_INVALID, VALIDATION_FAILED]
+      tags: [vendors]
+      summary: The blocks recorded against one ad-hoc sender
+      description: |
+        `vendor.read`, staff of the Ops Portal alone. **Read follows reach** (data-scope-registry.md,
+        `AdHocSenderBlock`): a `HUB_LOCAL` block is read by the staff of its hub and by an all-hub reader,
+        a `PLATFORM_WIDE` one by any staff reader of vendors; the vendor and the rider read none. A block
+        another hub's staff may not read is not in the list, and nothing says it exists. Every block of
+        the sender the caller may read, **active and lifted**, oldest first, a lifted one with who lifted
+        it and why. A sender that does not exist is `NOT_FOUND`; one with no block is an empty list.
+      parameters:
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageToken'
+      responses:
+        '200':
+          description: The blocks of this sender the caller may read
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_page_token]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/AdHocSenderBlock' }
+                  next_page_token: { type: [string, 'null'] }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+    post:
+      operationId: blockAdHocSender
+      x-permission: vendor.sender_block.create
+      x-error-codes:
+        [
+          CSRF_VALIDATION_FAILED,
+          IDEMPOTENCY_KEY_CONFLICT,
+          NOT_FOUND,
+          PERMISSION_DENIED,
+          RATE_LIMITED,
+          REASON_REQUIRED,
+          SESSION_INVALID,
+          STATE_CONFLICT,
+          VALIDATION_FAILED,
+        ]
+      tags: [vendors]
+      summary: Block an ad-hoc sender from new bookings
+      description: |
+        `vendor.sender_block.create` (SLICE-008, D-08-09; `MSC-DEC-258`, `MSC-DEC-296`): **a hub's Senior Ops
+        blocks the sender in its own hub (`HUB_LOCAL`, naming the hub) and a Platform Admin everywhere
+        (`PLATFORM_WIDE`, naming none).** The reach is stated and never inferred from a missing hub; the other
+        pairing (a Senior Ops for the platform or for a hub outside its grant, a Platform Admin for one hub) is
+        `PERMISSION_DENIED`. One of §29.6's four grounds and **a reason, mandatory** (`REASON_REQUIRED`).
+        **It stops a new booking and nothing already booked**: `createPickupRequest` refuses the sender with
+        `SENDER_NOT_ELIGIBLE` (and no reason) in the block's hub, or in every hub for a platform-wide block.
+        It attaches to the sender, whose identity is the verified phone and never a name; the sender is not
+        told. **One block is active for a sender and a reach**: a second is `STATE_CONFLICT`, until the first
+        is lifted. One event, `vendor.sender_block.created`, **enhanced when platform-wide**.
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdHocSenderBlockCreate' }
+      responses:
+        '201':
+          description: The sender is blocked
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdHocSenderBlock' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/RuleViolation' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /ad-hoc-sender-blocks/{id}/lift:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      operationId: liftAdHocSenderBlock
+      x-permission: vendor.sender_block.lift
+      x-error-codes:
+        [
+          CSRF_VALIDATION_FAILED,
+          IDEMPOTENCY_KEY_CONFLICT,
+          INSUFFICIENT_AUTHORITY,
+          NOT_FOUND,
+          PERMISSION_DENIED,
+          RATE_LIMITED,
+          REASON_REQUIRED,
+          SESSION_INVALID,
+          STATE_CONFLICT,
+          VALIDATION_FAILED,
+        ]
+      tags: [vendors]
+      summary: Lift a block on an ad-hoc sender
+      description: |
+        `vendor.sender_block.lift` (SLICE-008, D-08-09; the reversal `OQ-033` left unspecified): **symmetric or
+        higher, as the lift of a vendor's suspension is** - a hub's Senior Ops lifts a block of its hub, and a
+        Platform Admin lifts any block and **alone a platform-wide one** (`INSUFFICIENT_AUTHORITY` for a Senior
+        Ops). A block the caller may not read (another hub's) is `NOT_FOUND`. **A reason is mandatory**
+        (`REASON_REQUIRED`). The sender may book again where the block reached; **the lifted block stays on the
+        record** with who lifted it, at which tier, when and why (`STATE_CONFLICT` refuses a block already
+        lifted). One event, `vendor.sender_block.lifted`, **enhanced when the block was platform-wide**.
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              additionalProperties: false
+              properties:
+                reason: { type: string, minLength: 1, maxLength: 1000 }
+      responses:
+        '200':
+          description: The block is lifted
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdHocSenderBlock' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/RuleViolation' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
   /vendor-organizations/{id}/pickup-locations:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     post:
@@ -23801,6 +23951,84 @@ components:
         **What the hub that answers for a held item reads of it** (D-08-11, 30 November 2026): the item, the vendor's name, where it is, its state, the hub, the grounds category and for how long, and the decision
         about it. **Never the suspension's reason text and never who suspended**: the database gives the application's login no `SELECT` on those two columns of the hold. `VendorSuspensionHold` is the full
         record of domain-model.md 6.17, kept by the all-hub readers of vendors and read by no operation of this contract.
+
+    AdHocSenderBlock:
+      type: object
+      description: |
+        **A block on an ad-hoc sender** (SLICE-008, D-08-09; domain-model.md section 6.9). It attaches to the
+        sender, whose identity is the verified phone, never a name. **Reach is a discriminator, never an
+        inference**: `scope` is stored, and `hub_id` is the hub of a `HUB_LOCAL` block and null for a
+        `PLATFORM_WIDE` one. A lifted block stays on the record with who lifted it and why. **Never read by the
+        sender**; read by the staff its reach reaches.
+      required:
+        [
+          id,
+          ad_hoc_sender_id,
+          scope,
+          hub_id,
+          grounds,
+          reason,
+          created_by,
+          created_at,
+          standing,
+          lifted_by,
+          lifted_at,
+          lift_reason,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        ad_hoc_sender_id: { type: string, format: uuid, readOnly: true }
+        scope:
+          type: string
+          enum: [HUB_LOCAL, PLATFORM_WIDE]
+          readOnly: true
+        hub_id: { type: [string, 'null'], format: uuid, readOnly: true }
+        grounds:
+          type: string
+          enum:
+            - NON_PAYMENT_OVERDUE
+            - SUSPECTED_FRAUD_OR_ABUSE
+            - SAFETY_OR_LEGAL_VIOLATION
+            - REPEATED_SERVICE_QUALITY_FAILURE
+          readOnly: true
+        reason: { type: string, readOnly: true }
+        created_by: { type: string, format: uuid, readOnly: true }
+        created_at: { type: string, format: date-time, readOnly: true }
+        standing:
+          type: string
+          enum: [ACTIVE, LIFTED]
+          readOnly: true
+        lifted_by: { type: [string, 'null'], format: uuid, readOnly: true }
+        lifted_at: { type: [string, 'null'], format: date-time, readOnly: true }
+        lift_reason: { type: [string, 'null'], readOnly: true }
+
+    AdHocSenderBlockCreate:
+      type: object
+      description: |
+        The block of an ad-hoc sender (`blockAdHocSender`). **The reach is stated**: `HUB_LOCAL` names the
+        hub (a Senior Ops blocks one hub, its own) and `PLATFORM_WIDE` names none (a Platform Admin blocks
+        every hub); the grounds are one of §29.6's four and the reason is mandatory, free text, screened as the
+        other notes are.
+      required: [scope, grounds, reason]
+      additionalProperties: false
+      properties:
+        scope:
+          type: string
+          enum: [HUB_LOCAL, PLATFORM_WIDE]
+        hub_id: { type: string, format: uuid }
+        grounds:
+          type: string
+          enum:
+            - NON_PAYMENT_OVERDUE
+            - SUSPECTED_FRAUD_OR_ABUSE
+            - SAFETY_OR_LEGAL_VIOLATION
+            - REPEATED_SERVICE_QUALITY_FAILURE
+        reason: { type: string, minLength: 1, maxLength: 1000 }
+      allOf:
+        - if: { properties: { scope: { const: HUB_LOCAL } }, required: [scope] }
+          then: { required: [hub_id] }
+        - if: { properties: { scope: { const: PLATFORM_WIDE } }, required: [scope] }
+          then: { properties: { hub_id: { not: {} } } }
 
     SecurityRiskHold:
       type: object

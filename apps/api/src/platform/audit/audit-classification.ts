@@ -175,6 +175,11 @@ export const CONDITIONAL_CODES = {
     PLATFORM_WIDE: { enhanced: true, meaning: 'the block reaches the whole platform' },
     LOCAL: { enhanced: false, meaning: 'the block reaches one hub' },
   },
+  // The lift of a block has the reach of the block it lifts (D-08-09): lifting what stopped the whole platform is the act that puts a sender back.
+  'vendor.sender_block.lifted': {
+    PLATFORM_WIDE: { enhanced: true, meaning: 'the block lifted reached the whole platform' },
+    LOCAL: { enhanced: false, meaning: 'the block lifted reached one hub' },
+  },
   // Outside the row of audit.md section 5.4, which lists the event without a tier: AC-SLICE-000-99 says that when a Platform Admin
   // ends a shared vendor session with `revokeSession` (`ADMIN_REVOKED`) "an enhanced audit event is written", and section 6
   // category 6 (account status and credential administration) is why. Sign-out, expiry, a credential change, a suspension and the
