@@ -76,7 +76,7 @@ export const SETTING_VALUE_TYPES = [
  * 2 November 2026 (the S1.20 closeout) for the reason a manifest gives for each overdue request it carries over; its codes are the
  * Product Owner's and none is seeded, so a manifest holding an overdue request cannot be made until they are. `PICKUP_OVER_COUNT` was admitted on
  * 16 November 2026 (D-D5) for the reason of a count above the booking, the mirror of `PICKUP_SHORT_COUNT`; its three drafted codes are seeded. `PICKUP_RUN_CLOSE` was admitted on
- * 8 December 2026 (D-CL2: the Product Owner chose a reason from a list over a free note) for the reason an officer gives when closing a run in the hub's name; its drafted codes are seeded.
+ * 8 December 2026 (D-CL2: the Product Owner chose a reason from a list over a free note) for the reason an officer gives when closing a run in the hub's name; its codes, approved on 9 December 2026, are seeded.
  */
 export const WORKFLOW_REASON_DOMAINS = [
   'DELIVERY_FAILURE',

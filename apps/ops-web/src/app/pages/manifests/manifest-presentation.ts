@@ -98,7 +98,7 @@ export function runCloseOf(manifest: {
   return manifest.custody?.held_by === 'HUB' ? 'HUB_HANDOVER' : undefined;
 }
 
-/** What became of a run's parcels, as the officer chooses it and as the record tells it (D-CL2). Drafted with the build, 8 December 2026, for the Product Owner's approval. */
+/** What became of a run's parcels, as the officer chooses it and as the record tells it (D-CL2). Approved by the Product Owner on 9 December 2026. */
 export const RUN_CLOSE_OUTCOME_WORDS: Readonly<
   Record<RunCloseOutcome, { readonly label: string; readonly help: string }>
 > = {
