@@ -37,6 +37,7 @@ import { insertWithFreeIdentifier } from './vendor-account-identifier.js';
 import { credentialFactsOf } from './vendor-account-view.js';
 import { staleDecision } from './vendor-administration-metrics.js';
 import { lockVendorAccount, type LockedVendorFacts } from './vendor-locked-account.js';
+import { vendorOrganizationCriteria } from './vendor-organization-criteria.js';
 import {
   ORGANIZATION_COLUMNS,
   ORGANIZATION_SOURCE,
@@ -581,10 +582,7 @@ export class VendorOrganizations {
       async (handle) => {
         const result = await transactionOf(handle).execute(sql`
         select ${ORGANIZATION_COLUMNS} from ${ORGANIZATION_SOURCE}
-         where (${status}::text is null or o.operational_status = ${status}::text)
-           and (${hub}::uuid is null or o.responsible_hub_id = ${hub}::uuid)
-           and (${pattern}::text is null or o.legal_name ilike ${pattern}::text escape '\\'
-                or o.trading_name ilike ${pattern}::text escape '\\' or a.account_identifier ilike ${pattern}::text escape '\\')
+         where ${vendorOrganizationCriteria({ status, hubId: hub, pattern })}
            and (${afterMoment}::timestamptz is null or (o.created_at, o.id) > (${afterMoment}::timestamptz, ${afterId}::uuid))
          order by o.created_at, o.id
          limit ${size + 1}`);

@@ -126,6 +126,16 @@ const EVERY_QUEUE = [
     listKey: 'staff.read',
     decisionKey: 'staff.identity.approve',
   },
+  {
+    queue: 'VENDOR_AWAITING_APPROVAL',
+    listKey: 'vendor.read',
+    decisionKey: 'vendor.organization.approve',
+  },
+  {
+    queue: 'RIDER_AWAITING_APPROVAL',
+    listKey: 'dispatch.read',
+    decisionKey: 'staff.identity.approve',
+  },
   { queue: 'HUB_RECEIVING_RUNS_WAITING', listKey: 'hub.read' },
   { queue: 'HUB_MISSING_PARCELS_SEARCHING', listKey: 'hub.read' },
 ] as const;
@@ -158,6 +168,9 @@ describe('the queues a session is given', () => {
         held('pickup.exception.approve'),
         held('staff.read'),
         held('staff.identity.approve'),
+        held('vendor.read'),
+        held('vendor.organization.approve'),
+        held('dispatch.read'),
         held('hub.read'),
       ]),
       'c1',
@@ -200,7 +213,7 @@ describe('the queues a session is given', () => {
       counters: made,
     });
 
-    expect(await service.read(request([held('dispatch.read')]), 'c1')).toEqual({ queues: [] });
+    expect(await service.read(request([held('notification.read')]), 'c1')).toEqual({ queues: [] });
     expect(await service.read(request([]), 'c1')).toEqual({ queues: [] });
     expect(reader.readings).toEqual([]);
     expect(calls).toEqual([]);
@@ -221,6 +234,9 @@ describe('the queues a session is given', () => {
         held('pickup.exception.approve'),
         held('staff.read'),
         held('staff.identity.approve'),
+        held('vendor.read'),
+        held('vendor.organization.approve'),
+        held('dispatch.read'),
         held('hub.read'),
       ]),
       'c1',
@@ -487,17 +503,20 @@ describe('the hub filter (task C3)', () => {
   /** An identifier with letters in it, so that its capitals are another text and the same hub. */
   const LETTERED_HUB = 'a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d';
 
-  /** Every key the summary reads: pickup.read for five queues, staff.read for one and hub.read for two, so that there are three groups of counters and three transactions. */
+  /** Every key the summary reads: pickup.read for five queues, staff.read, vendor.read and dispatch.read for one each and hub.read for two, so that there are five groups of counters and five transactions. */
   const EVERY_KEY = [
     held('pickup.read'),
     held('pickup.exception.approve'),
     held('staff.read'),
     held('staff.identity.approve'),
+    held('vendor.read'),
+    held('vendor.organization.approve'),
+    held('dispatch.read'),
     held('hub.read'),
   ];
 
   /**
-   * The same five keys, each held at every hub. A hub that no set of hubs holds is then no reason to answer without counting (task A1), so these are
+   * The same eight keys, each held at every hub. A hub that no set of hubs holds is then no reason to answer without counting (task A1), so these are
    * the sessions of the tests that follow the filter into the counters; a session that holds its keys at its own hubs is the subject of the tests of
    * the shortcut, below.
    */
@@ -506,6 +525,9 @@ describe('the hub filter (task C3)', () => {
     held('pickup.exception.approve', 'all'),
     held('staff.read', 'all'),
     held('staff.identity.approve', 'all'),
+    held('vendor.read', 'all'),
+    held('vendor.organization.approve', 'all'),
+    held('dispatch.read', 'all'),
     held('hub.read', 'all'),
   ];
 
@@ -521,9 +543,9 @@ describe('the hub filter (task C3)', () => {
 
     await service.read(request(EVERYWHERE), 'c3', { hubId: FILTER_HUB });
 
-    // The arrangement is what the test says: the eight queues, each counted once, in three transactions (a group for each key).
+    // The arrangement is what the test says: the ten queues, each counted once, in five transactions (a group for each list key).
     expect(calls.map((call) => call.queue)).toEqual([...QUEUE_IDS]);
-    expect(new Set(calls.map((call) => call.handle)).size).toBe(3);
+    expect(new Set(calls.map((call) => call.handle)).size).toBe(5);
     expect(calls.map((call) => call.filter)).toEqual(QUEUE_IDS.map(() => ({ hubId: FILTER_HUB })));
   });
 
@@ -535,8 +557,10 @@ describe('the hub filter (task C3)', () => {
     { ...EVERY_QUEUE[3], result: { count: 7, oldestAt: new Date('2026-10-30T12:30:00.000Z') } },
     { ...EVERY_QUEUE[4], result: { count: 1, oldestAt: new Date('2026-11-05T07:45:00.000Z') } },
     { ...EVERY_QUEUE[5], result: { count: 4, oldestAt: new Date('2026-11-01T10:10:10.010Z') } },
-    { ...EVERY_QUEUE[6], result: { count: 5, oldestAt: new Date('2026-11-04T06:20:00.000Z') } },
-    { ...EVERY_QUEUE[7], result: { count: 0, oldestAt: null } },
+    { ...EVERY_QUEUE[6], result: { count: 6, oldestAt: new Date('2026-11-06T08:30:00.000Z') } },
+    { ...EVERY_QUEUE[7], result: { count: 1, oldestAt: new Date('2026-11-07T09:05:00.000Z') } },
+    { ...EVERY_QUEUE[8], result: { count: 5, oldestAt: new Date('2026-11-04T06:20:00.000Z') } },
+    { ...EVERY_QUEUE[9], result: { count: 0, oldestAt: null } },
   ];
   /** What the counters above answer, as the read answers it: written out, in the order of the contract's queues, the 0 with no moment. */
   const THE_ANSWER = {
@@ -547,6 +571,8 @@ describe('the hub filter (task C3)', () => {
       { queue: 'PICKUP_UNMANIFESTED_POOL', count: 7, oldest_at: '2026-10-30T12:30:00.000Z' },
       { queue: 'PICKUP_RUNS_IN_PROGRESS', count: 1, oldest_at: '2026-11-05T07:45:00.000Z' },
       { queue: 'STAFF_AWAITING_APPROVAL', count: 4, oldest_at: '2026-11-01T10:10:10.010Z' },
+      { queue: 'VENDOR_AWAITING_APPROVAL', count: 6, oldest_at: '2026-11-06T08:30:00.000Z' },
+      { queue: 'RIDER_AWAITING_APPROVAL', count: 1, oldest_at: '2026-11-07T09:05:00.000Z' },
       { queue: 'HUB_RECEIVING_RUNS_WAITING', count: 5, oldest_at: '2026-11-04T06:20:00.000Z' },
       { queue: 'HUB_MISSING_PARCELS_SEARCHING', count: 0 },
     ],
@@ -636,6 +662,9 @@ describe('the hub filter (task C3)', () => {
       held('pickup.exception.approve', 'all'),
       held('staff.read', 'all'),
       held('staff.identity.approve', 'own'),
+      held('vendor.read', 'own'),
+      held('vendor.organization.approve', 'all'),
+      held('dispatch.read', 'own'),
       held('hub.read', 'own'),
     ];
     const without = runner();
@@ -710,7 +739,7 @@ describe('the hub filter (task C3)', () => {
       counters: own.made,
     }).read(request(EVERY_KEY, [HUB]), 'c3', { hubId: HUB.toUpperCase() });
     expect(own.calls.map((call) => call.queue)).toEqual([...QUEUE_IDS]);
-    expect(ownReader.readings).toHaveLength(3);
+    expect(ownReader.readings).toHaveLength(5);
 
     const everywhere = counters(EVERY_QUEUE);
     const everywhereReader = runner();
@@ -720,7 +749,7 @@ describe('the hub filter (task C3)', () => {
       counters: everywhere.made,
     }).read(request(EVERYWHERE, []), 'c3', { hubId: FILTER_HUB });
     expect(everywhere.calls.map((call) => call.queue)).toEqual([...QUEUE_IDS]);
-    expect(everywhereReader.readings).toHaveLength(3);
+    expect(everywhereReader.readings).toHaveLength(5);
 
     // A session with no hub at all (an empty set reaches nothing): every queue it may read is 0 and nothing is counted.
     const none = counters(EVERY_QUEUE);
@@ -794,7 +823,7 @@ describe('the hub filter (task C3)', () => {
     });
 
     for (const hubId of ['not-a-uuid', '']) {
-      const error = await service.read(request([held('dispatch.read')]), 'c3', { hubId }).then(
+      const error = await service.read(request([held('notification.read')]), 'c3', { hubId }).then(
         () => undefined,
         (thrown: unknown) => thrown,
       );
@@ -847,13 +876,15 @@ describe('the hub filter (task C3)', () => {
 
     await service.read(request(EVERYWHERE), 'c3', { hubId: FILTER_HUB });
 
-    // One transaction for each key (pickup.read for five queues, staff.read for one, hub.read for two), each bounded once, before its first count.
-    expect(limits.map((limit) => limit.milliseconds)).toEqual([3000, 3000, 3000]);
-    expect(limits.map((limit) => limit.countsBefore)).toEqual([0, 5, 6]);
+    // One transaction for each key (pickup.read for five queues, staff.read, vendor.read and dispatch.read for one each, hub.read for two), each bounded once, before its first count.
+    expect(limits.map((limit) => limit.milliseconds)).toEqual([3000, 3000, 3000, 3000, 3000]);
+    expect(limits.map((limit) => limit.countsBefore)).toEqual([0, 5, 6, 7, 8]);
     expect(
       calls.map((call) => [
         call.queue,
-        ['first', 'second', 'third'][limits.findIndex((limit) => limit.handle === call.handle)],
+        ['first', 'second', 'third', 'fourth', 'fifth'][
+          limits.findIndex((limit) => limit.handle === call.handle)
+        ],
       ]),
     ).toEqual([
       ['PICKUP_AWAITING_CONFIRMATION', 'first'],
@@ -862,10 +893,12 @@ describe('the hub filter (task C3)', () => {
       ['PICKUP_UNMANIFESTED_POOL', 'first'],
       ['PICKUP_RUNS_IN_PROGRESS', 'first'],
       ['STAFF_AWAITING_APPROVAL', 'second'],
-      ['HUB_RECEIVING_RUNS_WAITING', 'third'],
-      ['HUB_MISSING_PARCELS_SEARCHING', 'third'],
+      ['VENDOR_AWAITING_APPROVAL', 'third'],
+      ['RIDER_AWAITING_APPROVAL', 'fourth'],
+      ['HUB_RECEIVING_RUNS_WAITING', 'fifth'],
+      ['HUB_MISSING_PARCELS_SEARCHING', 'fifth'],
     ]);
-    expect(calls.at(-1)?.handle).toBe(limits[2]?.handle);
+    expect(calls.at(-1)?.handle).toBe(limits[4]?.handle);
   });
 
   /** The sessions of the tests of the entries, and the queues each is given (written out, in the order of the contract). */
@@ -900,6 +933,22 @@ describe('the hub filter (task C3)', () => {
       'a session of the decision keys alone',
       [held('pickup.exception.approve'), held('staff.identity.approve')],
       [],
+    ],
+    // D-08-12: the vendors' and the riders' lists read without the key that decides them are no work; with it they are, and the staff queue (whose list key is not held) is not.
+    [
+      'a session of the vendor and rider lists’ keys alone',
+      [held('vendor.read'), held('dispatch.read')],
+      [],
+    ],
+    [
+      'a session of the vendor and rider approvals',
+      [
+        held('vendor.read'),
+        held('vendor.organization.approve'),
+        held('dispatch.read'),
+        held('staff.identity.approve'),
+      ],
+      ['VENDOR_AWAITING_APPROVAL', 'RIDER_AWAITING_APPROVAL'],
     ],
   ];
 

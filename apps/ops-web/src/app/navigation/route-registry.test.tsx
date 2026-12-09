@@ -249,7 +249,7 @@ describe('the real registry', () => {
   });
 
   // Break caught: Decisions gathering the staff approver's count: it stays on Staff, and a merged inbox is a later page that is not built.
-  it('gives each queue to one entry (the exceptions to Decisions, the confirmations to Requests, the runs to Pickup runs, the staff profiles to Staff, the runs that wait to Receiving, the parcels being searched for to Missing parcels), and no other entry carries a queue', () => {
+  it('gives each queue to one entry (the exceptions to Decisions, the confirmations to Requests, the runs to Pickup runs, the staff profiles to Staff, the vendor applications to Vendors, the rider applications to Riders, the runs that wait to Receiving, the parcels being searched for to Missing parcels), and no other entry carries a queue', () => {
     const queues = Object.fromEntries(
       navigationFor(Object.values(BUNDLE_KEY_SETS).flat(), SIGNED_IN_ROUTES)
         .groups.flatMap((group) => group.entries)
@@ -262,6 +262,8 @@ describe('the real registry', () => {
       Requests: 'PICKUP_AWAITING_CONFIRMATION',
       'Pickup runs': 'PICKUP_RUNS_IN_PROGRESS',
       Staff: 'STAFF_AWAITING_APPROVAL',
+      Vendors: 'VENDOR_AWAITING_APPROVAL',
+      Riders: 'RIDER_AWAITING_APPROVAL',
       Receiving: 'HUB_RECEIVING_RUNS_WAITING',
       'Missing parcels': 'HUB_MISSING_PARCELS_SEARCHING',
     });
