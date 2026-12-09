@@ -83,6 +83,8 @@ const CAPABILITY = {
   'vendor.suspension.create': 'suspend a vendor',
   'vendor.suspension.lift': 'lift a vendor’s suspension',
   'vendor.organization.terminate': 'end a vendor’s relationship',
+  // D-08-15 (4) (SLICE-008): drafted for the Product Owner's approval with the panel's words.
+  'vendor.contact.correct': 'correct a vendor’s business contact',
   'vendor.held_parcel.decide': 'decide what happens to a held item',
   'vendor.held_parcel.escalate': 'escalate a held item',
   'vendor.security_hold.manage': 'open or clear a security hold',

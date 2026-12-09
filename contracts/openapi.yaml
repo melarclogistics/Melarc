@@ -58,6 +58,7 @@
 #   5.149.0 R    SLICE-001, the plan to close the slice, Stage 5, 1c (the Product Owner's decisions D-CL2 of 5 and 8 December 2026; OB-S1-48, OB-S1-59): **an officer closes a run in the hub's name** where no rider can. `recordHubHandover` (`POST /pickup-manifests/{id}/hub-handover/record`, the new key `hub.handover.record`: Senior Ops at their own hub, the Platform Admin at every hub; the Ops Portal alone) closes a run in progress whose stops are all terminal and whose custody is not pending: where something was collected and the hub holds the parcels, by the hub handover the rider could not submit (`rows`, the office's declaration, `HubIntakePreCount` in the answer); where nothing was collected and a custody handover took parcels, with what became of them (`outcome`), since the system no longer completes such a run as empty. A reason of the new catalogue `PICKUP_RUN_CLOSE` is required (`HubHandoverRecord`). `getHubHandoverForm` (`GET` of the same path, the same key) reads what the officer's form is pre-filled with: each collected request of the run with the count its collection recorded (`HubHandoverForm`). `PickupManifest.closed_by` gains `OFFICER` with `staff_id`, `reason_code` and `outcome` (staff only; migration 0182)
 #   5.150.0 Q    SLICE-009, D-09-22 (the Product Owner's decision of 6 December 2026 and his approval of the design on 8 December 2026): **a staff member's first authenticator**. New: `enrolStaffMfa` (`POST /ops/staff/{id}/mfa/enrol`, key `staff.mfa.enrol`: a Senior Ops for a person of its own hub, a Platform Admin for any; a reason; `If-Match`) sends an `ACTIVE` person in a role that signs in without an authenticator, who has a password and holds no `ACTIVE` factor, the one-use link to a first one (`MFA_FIRST_ENROLMENT`, a ninth `SetupGrant.purpose`), to the verified work email only; it creates no factor, ends no session and changes no role. `StaffIdentity.mfa_first_enrolment_state` (ELIGIBLE, NOT_ELIGIBLE) says when the link may be sent; `enrolStaffMfa` joins the identity operations of `listReasonDefinitions` and `ReasonDefinition`. New pre-authentication: `checkMfaFirstEnrolmentLink` (`POST /auth/staff/setup/authenticator/check`, `204`, the link's check when its page opens) and `beginMfaFirstEnrolment` (`POST /auth/staff/setup/authenticator/begin`): **the link and the person's current password** (checked as sign-in checks it, a wrong one counted toward the same lockout, `INVALID_CREDENTIALS`) provision a `PENDING` factor and the `MFA_ENROLMENT` continuation, which `completeMfaEnrolment` proves as it always has
 #   5.151.0 N    SLICE-008, D-08-12 (the Product Owner's decision of 6 December 2026 and his approval of the design on 9 December 2026): **two more approver's queues for `getQueueSummary`**: `VENDOR_AWAITING_APPROVAL` (vendor applications waiting for approval: `listVendorOrganizations` with `operational_status=PENDING_SENIOR_OPS_REVIEW`; keys `vendor.read` and `vendor.organization.approve`) and `RIDER_AWAITING_APPROVAL` (rider applications waiting for approval: `listRiders` with `status=PENDING_APPROVAL`; keys `dispatch.read` and `staff.identity.approve`, the key `approveRiderIdentity` takes). Each is counted by the very filter its list takes, with the list's `hub_id`; `QueueId` gains the two values, after `STAFF_AWAITING_APPROVAL`. No key is added
+#   5.152.0 N    SLICE-008, D-08-15 (4) (the Product Owner's decision of 6 December 2026 and his approval of the design on 9 December 2026): **a vendor's business contact is corrected**. New: `correctVendorContact` (`PATCH /vendor-organizations/{id}/contact`, key `vendor.contact.correct`: a Senior Ops for a vendor of its own hub, a Platform Admin for any; a reason; `If-Match`) sets or removes `contact_phone` and `contact_email` of an `ACTIVE` or `SUSPENDED` vendor, leaving at least one; it touches nothing else (not the recovery channel of the vendor's sign-in, not its standing, not its decision) and writes one ordinary event (`vendor.organization.contact_corrected`) that names the fields and holds neither number. `VendorContactCorrection` is its body (migrations 0187 and 0188)
 # Owns:   the authoritative FE–BE contract for the pickup → hub receiving → itemization thread
 # Governed by: PROJECT_MASTER_SPECIFICATION.md §39.1, §42; contracts/* for every referenced code
 #
@@ -68,7 +69,7 @@ openapi: 3.1.0
 
 info:
   title: Melarc Platform API
-  version: 5.151.0
+  version: 5.152.0
   summary: Pickup request through hub itemization.
   description: |
     Authoritative FE–BE contract per §39.1. Neither frontend nor backend may independently
@@ -14439,6 +14440,59 @@ paths:
         '422': { $ref: '#/components/responses/RuleViolation' }
         '429': { $ref: '#/components/responses/RateLimited' }
 
+  /vendor-organizations/{id}/contact:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    patch:
+      operationId: correctVendorContact
+      x-permission: vendor.contact.correct
+      x-error-codes:
+        [
+          CSRF_VALIDATION_FAILED,
+          NOT_FOUND,
+          PERMISSION_DENIED,
+          RATE_LIMITED,
+          REASON_REQUIRED,
+          SESSION_INVALID,
+          STATE_CONFLICT,
+          VALIDATION_FAILED,
+        ]
+      tags: [vendors]
+      summary: Correct a vendor's business contact
+      description: |
+        `vendor.contact.correct` - a hub's Senior Ops at the organisation's responsible hub, or a Platform Admin at any hub (SLICE-008, D-08-15 (4); the Product Owner's approval of 9
+        December 2026). Ops Staff do not hold it: the approver reviewed the contact, and an unreviewed change would undo that.
+
+        **What it changes.** The vendor's business contact: `contact_phone` and `contact_email`, each a value to set or `null` to remove, at least one of the two named and at least one
+        of the two left. It is where the notices to the vendor that are not yet sent go (an escalation's) and the phone a booking takes as its default pickup phone. **It never touches the
+        recovery channel of the vendor's sign-in** (`vendor.credential.recover`, the Platform Admin's alone), nor its name, its standing or its decision.
+
+        **When.** The organisation is `ACTIVE` or `SUSPENDED`, where its notices go: one that waits for its decision (the approver judges the application as written), one that is
+        rejected and one that is terminated are `STATE_CONFLICT`, as is a version that is not the current one (`If-Match`, from `getVendorOrganization`; the header is required, and a request without it is `VALIDATION_FAILED`). An
+        organisation of another hub is `PERMISSION_DENIED` and one that does not exist `NOT_FOUND`. A request that names no field, that names what the vendor already has, that
+        would leave no contact or whose value is not a phone in international form or an address is `VALIDATION_FAILED`.
+
+        **The reason is mandatory** (`REASON_REQUIRED`): free text, screened as the other notes are. **One ordinary event** (`vendor.organization.contact_corrected`) records who
+        corrected, which fields changed (their names, never their values) and the reason; it holds neither number. The vendor is not told, and neither is the previous contact.
+      parameters: [{ $ref: '#/components/parameters/IfMatch' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/VendorContactCorrection' }
+      responses:
+        '200':
+          description: The contact corrected; the record as it now is
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VendorOrganization' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/RuleViolation' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
   /vendor-organizations/{id}/suspension:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     post:
@@ -16987,6 +17041,30 @@ components:
         **This records the decision and does not enforce the consequence** - state-machines.md
         8 branches `PRICED -> CREDIT_RESERVED` on allowance enabled, not OVERDUE and sufficient
         global exposure, and restating that here would create a second place for it to be wrong.
+
+    VendorContactCorrection:
+      type: object
+      required: [reason]
+      additionalProperties: false
+      description: |
+        The correction of a vendor's business contact (`correctVendorContact`; SLICE-008, D-08-15 (4)). Each contact is a value to set or `null` to remove; at least one of the two is
+        named, and the one the vendor is left with must exist (a vendor never holds neither). Nothing else of the vendor is here: no name, no recovery channel, no status.
+      properties:
+        contact_phone:
+          type: [string, 'null']
+          pattern: '^\+[1-9][0-9]{7,14}$'
+        contact_email:
+          type: [string, 'null']
+          minLength: 3
+          maxLength: 320
+          pattern: '^[^\s\u0000-\u001f\u007f@][^\s\u0000-\u001f\u007f@]*@[^\s\u0000-\u001f\u007f]*$'
+        reason:
+          type: string
+          maxLength: 1000
+          description: Why the contact is corrected; mandatory, free text, screened as the other notes are. It is kept on the audit event, which holds no number.
+      anyOf:
+        - required: [contact_phone]
+        - required: [contact_email]
 
     VendorSuspension:
       type: object

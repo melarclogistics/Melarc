@@ -104,6 +104,7 @@ describe('the real application', () => {
       { method: 'GET', path: '/livez' },
       { method: 'GET', path: '/readyz' },
       { method: 'PATCH', path: '/api/v1/orders/:id' },
+      { method: 'PATCH', path: '/api/v1/vendor-organizations/:id/contact' },
       { method: 'PATCH', path: '/api/v1/vendor-pickup-locations/:id' },
       { method: 'POST', path: '/api/v1/auth/recovery/complete' },
       { method: 'POST', path: '/api/v1/auth/recovery/complete/check' },
@@ -857,6 +858,15 @@ describe('the real application', () => {
           activity: 'qualifying',
           record: { entity: 'order', param: 'id' },
         },
+        credentialModes: new Set(['COOKIE', 'BEARER']),
+      },
+      // SLICE-008, D-08-15 (4): the correction of a vendor's business contact; the service judges the hub of the organisation (`PERMISSION_DENIED`) and tells one that does not exist (`NOT_FOUND`).
+      {
+        method: 'PATCH',
+        path: '/api/v1/vendor-organizations/:id/contact',
+        access: 'permission',
+        permission: 'vendor.contact.correct',
+        authenticated: { surfaces: ['OPS_PORTAL'], activity: 'qualifying' },
         credentialModes: new Set(['COOKIE', 'BEARER']),
       },
       // SLICE-008 Milestone B (S8.14): the edit of a saved location; the service tells another hub's location from one that does not exist.

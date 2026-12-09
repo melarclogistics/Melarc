@@ -399,6 +399,8 @@ describe('the generated description of the real application', () => {
         ['listSecurityRiskHolds', 'openSecurityRiskHold'],
       ],
       ['/security-holds/{id}/clear', ['post'], ['clearSecurityRiskHold']],
+      // SLICE-008, D-08-15 (4): the correction of a vendor's business contact (the follow-up task of 9 December 2026).
+      ['/vendor-organizations/{id}/contact', ['patch'], ['correctVendorContact']],
     ]);
     expect(document.servers).toEqual([{ url: '/api/v1' }]);
     expect(document.info.title).toContain('derived from the implementation');

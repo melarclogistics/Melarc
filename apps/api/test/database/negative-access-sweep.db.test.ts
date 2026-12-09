@@ -706,6 +706,7 @@ describe('the existence rule is asked about records that are real (the control o
       initiateRunCustodyHandover: 'pickupManifest',
       getStaffIdentity: 'staff',
       getVendorAccount: 'vendor',
+      correctVendorContact: 'vendorOrganization',
       decideVendorOrganization: 'vendorOrganization',
       disableVendorAllowance: 'vendorOrganization',
       enableVendorAllowance: 'vendorOrganization',

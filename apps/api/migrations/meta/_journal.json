@@ -1310,6 +1310,20 @@
       "when": 1796772235287,
       "tag": "0186_first_authenticator_grants",
       "breakpoints": true
+    },
+    {
+      "idx": 187,
+      "version": "7",
+      "when": 1796812006184,
+      "tag": "0187_vendor_contact_correction",
+      "breakpoints": true
+    },
+    {
+      "idx": 188,
+      "version": "7",
+      "when": 1796813319317,
+      "tag": "0188_vendor_contact_correction_grants",
+      "breakpoints": true
     }
   ]
 }
