@@ -209,6 +209,7 @@ export const AUDIT_EVENT_CODES = [
   'vendor.organization.created',
   'vendor.organization.approved',
   'vendor.organization.rejected',
+  'vendor.organization.contact_corrected',
   'vendor.allowance.enabled',
   'vendor.allowance.disabled',
   'vendor.pickup_location.created',

@@ -298,6 +298,10 @@ export const QUEUE_NEUTRAL_CALLS: readonly QueueNeutralCall[] = [
     ],
   ),
   ...neutral(
+    'The correction of a vendor’s business contact (SLICE-008, D-08-15 (4)): it rewrites the phone and the email of an `ACTIVE` or `SUSPENDED` organisation and nothing else, so it moves no record into or out of a queue of the pickups or of the hub, and, being refused for an application that waits, it does not enter or leave the queue of applications awaiting approval either.',
+    [['PATCH', '/vendor-organizations/{id}/contact', 'correctVendorContact']],
+  ),
+  ...neutral(
     'A vendor’s standing (SLICE-008): the suspension, its lifting, the termination, the hub’s decision on a held item, the escalation of one and the vendor-level security hold with its clearing. They write the vendor’s own rows and a hold row beside an order and never the order, a pickup request, a run or an intake, so none moves a record into or out of a queue of the pickups or of the hub, and each starts from a vendor that is decided, so none enters or leaves the queue of applications awaiting approval; the hub’s worklist of held items is a page and not a queue the menu counts (state-machines.md section 26).',
     [
       ['POST', '/vendor-organizations/{id}/suspension', 'suspendVendor'],

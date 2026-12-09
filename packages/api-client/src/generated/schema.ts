@@ -2,8 +2,8 @@
  * GENERATED FILE - DO NOT EDIT.
  *
  * Wire types for the Melarc API, generated from contracts/openapi.yaml:
- *   Melarc Platform API 5.151.0
- *   SHA-256 e0401d6390eea19e63dc70befa8908031f1c2e022cabfe972e328b734ed9e576 (of the contract, line endings normalized to LF)
+ *   Melarc Platform API 5.152.0
+ *   SHA-256 c8eeac8d5b7900260e9606d92bb500142289d57049c3065868609175d1795b1c (of the contract, line endings normalized to LF)
  * Generator: openapi-typescript 7.13.0
  * Regenerate with: pnpm run api-client:generate
  */
@@ -9552,6 +9552,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/vendor-organizations/{id}/contact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Correct a vendor's business contact
+         * @description `vendor.contact.correct` - a hub's Senior Ops at the organisation's responsible hub, or a Platform Admin at any hub (SLICE-008, D-08-15 (4); the Product Owner's approval of 9
+         *     December 2026). Ops Staff do not hold it: the approver reviewed the contact, and an unreviewed change would undo that.
+         *
+         *     **What it changes.** The vendor's business contact: `contact_phone` and `contact_email`, each a value to set or `null` to remove, at least one of the two named and at least one
+         *     of the two left. It is where the notices to the vendor that are not yet sent go (an escalation's) and the phone a booking takes as its default pickup phone. **It never touches the
+         *     recovery channel of the vendor's sign-in** (`vendor.credential.recover`, the Platform Admin's alone), nor its name, its standing or its decision.
+         *
+         *     **When.** The organisation is `ACTIVE` or `SUSPENDED`, where its notices go: one that waits for its decision (the approver judges the application as written), one that is
+         *     rejected and one that is terminated are `STATE_CONFLICT`, as is a version that is not the current one (`If-Match`, from `getVendorOrganization`; the header is required, and a request without it is `VALIDATION_FAILED`). An
+         *     organisation of another hub is `PERMISSION_DENIED` and one that does not exist `NOT_FOUND`. A request that names no field, that names what the vendor already has, that
+         *     would leave no contact or whose value is not a phone in international form or an address is `VALIDATION_FAILED`.
+         *
+         *     **The reason is mandatory** (`REASON_REQUIRED`): free text, screened as the other notes are. **One ordinary event** (`vendor.organization.contact_corrected`) records who
+         *     corrected, which fields changed (their names, never their values) and the reason; it holds neither number. The vendor is not told, and neither is the previous contact.
+         */
+        patch: operations["correctVendorContact"];
+        trace?: never;
+    };
     "/vendor-organizations/{id}/suspension": {
         parameters: {
             query?: never;
@@ -11040,6 +11076,16 @@ export interface components {
             /** @description The version of this allowance (5.128.0): the value to send as `If-Match` to enable or disable it. It moves when the state moves and for nothing else. Each act answers the new one as its `ETag`. */
             version: string;
         };
+        /**
+         * @description The correction of a vendor's business contact (`correctVendorContact`; SLICE-008, D-08-15 (4)). Each contact is a value to set or `null` to remove; at least one of the two is
+         *     named, and the one the vendor is left with must exist (a vendor never holds neither). Nothing else of the vendor is here: no name, no recovery channel, no status.
+         */
+        VendorContactCorrection: {
+            contact_phone?: string | null;
+            contact_email?: string | null;
+            /** @description Why the contact is corrected; mandatory, free text, screened as the other notes are. It is kept on the audit event, which holds no number. */
+            reason: string;
+        } | unknown | unknown;
         /**
          * @description **Four grounds and a reason, and the enum is closed.** 29.6 fixes the categories
          *     (29.6, MSC-DEC-168-169) and calls them "four starting grounds categories" - starting, and still
@@ -28342,6 +28388,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["VendorAccountAllowance"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["RuleViolation"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    correctVendorContact: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description ETag from the last read. A mismatch returns 409 `STATE_CONFLICT`. Version-based rather
+                 *     than state-based, so a concurrent change that does not alter state is still caught.
+                 */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VendorContactCorrection"];
+            };
+        };
+        responses: {
+            /** @description The contact corrected; the record as it now is */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VendorOrganization"];
                 };
             };
             400: components["responses"]["ValidationFailed"];

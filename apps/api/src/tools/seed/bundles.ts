@@ -418,6 +418,17 @@ export const FIRST_AUTHENTICATOR_GRANTS: readonly GrantSeed[] = [
   ...staff(BUNDLE_IDS.platformAdmin, 'P', [['staff.mfa.enrol', 'own']]),
 ];
 
+/**
+ * The key of the correction of a vendor's business contact (SLICE-008, D-08-15 (4); permissions.md section 7; the Product Owner's approval of 9 December 2026): Senior Ops
+ * corrects the contact of a vendor of its own hub (tier S) and the Platform Admin that of a vendor of any hub (tier P, as GRANTS gives it). The key is new; Ops Staff are not
+ * given it (the approver reviewed the contact, and an unreviewed change would undo that) and nobody else is. Exported for the migration test: migration 0188 carries these
+ * rows, as written, for a database seeded before them, and puts the key in its catalogue first.
+ */
+export const CONTACT_CORRECTION_GRANTS: readonly GrantSeed[] = [
+  ...staff(BUNDLE_IDS.seniorOps, 'S', [['vendor.contact.correct', 'own']]),
+  ...staff(BUNDLE_IDS.platformAdmin, 'P', [['vendor.contact.correct', 'own']]),
+];
+
 /** What a new database is seeded with. */
 export const GRANTS: readonly GrantSeed[] = platformAdminAtEveryHub([
   ...SLICE_000_GRANTS,
@@ -431,6 +442,7 @@ export const GRANTS: readonly GrantSeed[] = platformAdminAtEveryHub([
   ...BUNDLE_CHANGE_GRANTS,
   ...RUN_CLOSE_GRANTS,
   ...FIRST_AUTHENTICATOR_GRANTS,
+  ...CONTACT_CORRECTION_GRANTS,
 ]);
 
 export interface FixedPolicySeed {

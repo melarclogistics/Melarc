@@ -438,7 +438,7 @@ An operation is **`CRITICAL_WRITE`** when it changes or confirms **custody · mo
 
 **Every operation in [openapi.yaml](../contracts/openapi.yaml) carries exactly one class, and the implementation must verify it** — every catalogued id exists in the contract, every contract id is catalogued, and none is classified twice. **A new critical operation cannot be added without a performance classification.**
 
-**257 operations: 137 `CRITICAL_WRITE` · 0 `ASYNC` · 120 `NORMAL`.**
+**258 operations: 137 `CRITICAL_WRITE` · 0 `ASYNC` · 121 `NORMAL`.**
 
 | `operationId`| Class| Why|
 |---|---|---|
@@ -533,6 +533,7 @@ An operation is **`CRITICAL_WRITE`** when it changes or confirms **custody · mo
 | `createRiderIdentity`| `CRITICAL_WRITE`| creates a rider's identity under maker-checker|
 | `createRoadExpense`| `CRITICAL_WRITE`| money — records an expense obligation|
 | `createStaffIdentity`| `CRITICAL_WRITE`| creates an identity under maker-checker|
+| `correctVendorContact`| `NORMAL`| — Corrects the phone and the email of an `ACTIVE` or `SUSPENDED` vendor (`SLICE-008`, D-08-15 (4)); never the recovery channel of its sign-in, and no money moves and no custody changes|
 | `createVendorPickupLocation`| `NORMAL`| —|
 | `createVendorOrganization`| `CRITICAL_WRITE`| creates a vendor record and its shared portal account under maker-checker|
 | `deactivateCourierProvider`| `CRITICAL_WRITE`| withdraws an approval every registered handoff depends on|

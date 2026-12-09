@@ -2417,7 +2417,7 @@ invariant a convention rather than a structure, and the two records carry differ
 | `id`| uuid| no||
 | `responsible_hub_id`| uuid| no| The hub whose Senior Ops decides activation. **Fixes the own-hub scope** both `vendor.organization.create` and `.approve` resolve against|
 | `legal_name` / `trading_name`| text| no / yes||
-| `contact_phone` / `contact_email`| text| yes| **At least one required.** Distinct from `VendorCredential`'s recovery channel — a business contact is not an authentication channel|
+| `contact_phone` / `contact_email`| text| yes| **At least one required.** Distinct from `VendorCredential`'s recovery channel — a business contact is not an authentication channel. **Corrected after approval by `correctVendorContact`** (`vendor.contact.correct`; while `ACTIVE` or `SUSPENDED`, at least one left, never the recovery channel)|
 | `operational_status`| enum| no| `CREATED_BY_OPS` · `PENDING_SENIOR_OPS_REVIEW` · `ACTIVE` · `REJECTED` · `SUSPENDED` · `TERMINATED` (§36.12). **Exits from `SUSPENDED` and entries to `TERMINATED` were decided at `MSC-DEC-397`** (`OQ-033` closed 21 September 2026) and are reached by `suspendVendor`, `reactivateVendor` and `terminateVendor`; **the machine is tabled** at [state-machines.md](state-machines.md) §24.|
 | `created_by`| uuid| no| The authorised Ops actor. **Load-bearing, not provenance**: §35.12.2's exclusion is enforced against it and is auditable afterwards from the two actor fields together|
 | `created_at`| timestamptz| no||

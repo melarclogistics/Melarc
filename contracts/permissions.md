@@ -204,6 +204,7 @@ Legend: **A** Ops Staff · **S** Senior Ops · **P** Platform Admin · **V** Ven
 | `vendor.suspension.create`| S P| S: own hub, reason and audit · P: direct, all hubs| §29.6, `MSC-DEC-168`|
 | `vendor.suspension.lift`| S P| **S: own hub, and only where the suspension was created by hub Senior Ops** · **P: all hubs, and the only authority that can lift a Platform Admin suspension**| **Reactivation** (§29.6, `MSC-DEC-397`). **Symmetric or higher**: a hub suspension is liftable by that hub or by P; a P suspension only by P. Reason and audit mandatory. Lifting **resumes every remaining `HELD` hold in one act** — §29.6 already says the hold persists *until reactivation or a disposition decision*|
 | `vendor.organization.terminate`| **P only**| all hubs| **Ends the relationship, not the debt** (§29.6, `MSC-DEC-397`). Entered **only from `SUSPENDED`**, **only with no `VendorSuspensionHold` still `HELD`**, reason mandatory, enhanced audit. Outstanding obligations survive and stay payable|
+| `vendor.contact.correct`| **S P**| S: own hub · P: all hubs, each by the scope of its own grant (the Product Owner's approval of 9 December 2026, D-08-15 (4); Platform Admin status alone is no bypass)| **Corrects a vendor's business contact** (`correctVendorContact`): the phone and the email that the notices to the vendor not yet sent go to (an escalation's) and that a booking takes its default pickup phone from, while the organisation is `ACTIVE` or `SUSPENDED`. **Ops Staff do not hold it, deliberately**: the approver reviewed the contact, and an unreviewed change would undo that. Mandatory reason; **ordinary audit** (`vendor.organization.contact_corrected`: the names of the fields, never the numbers). **It never reaches the recovery channel of the vendor's sign-in** (`vendor.credential.recover`, the Platform Admin's alone), nor the vendor's name, its standing or its decision. The API's write is held by a policy (the key, the caller's hubs, an organisation that is `ACTIVE` or `SUSPENDED`) and, for every writer, by a trigger that moves a contact in no other standing and under no other key|
 | `vendor.held_parcel.decide`| S P| own hub · P: all hubs| Hold or return (§29.6, `MSC-DEC-142`)|
 | `vendor.sender_block.create`| S P| **S: `HUB_LOCAL`, own authorised hub only** · **P: `PLATFORM_WIDE`, all hubs**. Reason mandatory in both; **enhanced audit on the platform-wide act**| **Blocks an individual or ad-hoc sender from future bookings** on one of §29.6's four grounds (`MSC-DEC-258`, closing `OQ-038`). **Attaches to the verified phone identity** (§29.7, `MSC-DEC-172`), never a name — a block against a name blocks nobody. Refusal returns the existing `SENDER_SUSPENDED`. **Reversal is unspecified**: `OQ-033`, `SLICE-008`. Operation lands with that slice|
 | `vendor.held_parcel.escalate`| **P only**| all hubs| To claims or security. **A parcel-level act** — the vendor-level hold is `vendor.security_hold.manage`. *As built (SLICE-008, S8.23): the act records the notices §29.6 requires in its own transaction (the vendor's business contact and, where a delivery attempt had started, the recipient) and is refused when one cannot be recorded; it reads an order, its intake, its request and its vendor's organisation only inside the one function that writes them ([registry §7.4](data-scope-registry.md#74-the-reads-of-an-escalation-escalateheldparcel-slice-008-s823)).*|
@@ -282,10 +283,10 @@ Legend: **A** Ops Staff · **S** Senior Ops · **P** Platform Admin · **V** Ven
 
 || Count|
 |---|---|
-| Write/action **rows**| 115|
-| Write/action **keys**| 116|
+| Write/action **rows**| 116|
+| Write/action **keys**| 117|
 | Read keys| 16|
-| **Total grantable keys**| **132**|
+| **Total grantable keys**| **133**|
 
 Both numbers are correct answers to different questions, and **the key count is the one that matters** — a bundle holds keys, not rows. State which is meant whenever either is written. A check anchored on rows will report a false discrepancy here forever, which is the failure the standards warn about: a failing count check is a claim about the extraction as much as about the document.
 

@@ -200,4 +200,6 @@ export const IMPLEMENTED_OPERATIONS: readonly string[] = [
   'reverseOrderArrival',
   'correctOrderRecipient',
   'setParcelWaitingForVendor',
+  // SLICE-008, D-08-15 (4): the correction of a vendor's business contact, by a Senior Ops or a Platform Admin.
+  'correctVendorContact',
 ];
