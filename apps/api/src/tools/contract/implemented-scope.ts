@@ -151,6 +151,8 @@ export const IMPLEMENTED_OPERATIONS: readonly string[] = [
   'setManifestStopOrder',
   'signOut',
   'skipPickupStop',
+  // Stage 5, item 5 (D-CL5): the explicit return of a request to the pool after a skip because the run was cut short.
+  'returnPickupStopToPool',
   'staffSignIn',
   'startRun',
   'submitBlindCount',

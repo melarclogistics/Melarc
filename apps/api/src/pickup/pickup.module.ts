@@ -19,6 +19,7 @@ import { pickupRequestsProviders } from './pickup-requests-providers.js';
 import { PickupRunStartController } from './pickup-run-start.controller.js';
 import { PickupFailureController } from './pickup-failure.controller.js';
 import { PickupStopArrivalController } from './pickup-stop-arrival.controller.js';
+import { PickupStopReleaseController } from './pickup-stop-release.controller.js';
 import { PickupStopSkipController } from './pickup-stop-skip.controller.js';
 import { CollectionDisputeController } from './collection-dispute.controller.js';
 import { CollectionHandshakeController } from './collection-handshake.controller.js';
@@ -46,6 +47,7 @@ import { pickupStopEvidenceProviders } from './pickup-stop-evidence-providers.js
     PickupStopEvidenceController,
     PickupStopArrivalController,
     PickupStopSkipController,
+    PickupStopReleaseController,
     PickupFailureController,
     CollectionController,
     CollectionHandshakeController,

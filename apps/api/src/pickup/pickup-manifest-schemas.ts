@@ -86,6 +86,8 @@ const PICKUP_STOP = {
         skipped_at: { type: 'string', format: 'date-time' },
       },
     },
+    // Contract 5.155.0 (D-CL5): whether the stop's claim on its request has been released, for staff alone; a rider's read has none.
+    claim_released: { type: 'boolean' },
     pickup_summary: PICKUP_STOP_SUMMARY,
   },
 };
