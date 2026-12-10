@@ -310,7 +310,7 @@ describe('the repository (S1.52)', () => {
       new Set(inventory.criteria).size,
       'a criterion is defined twice',
     );
-    assert.equal(inventory.criteria.length, 106);
+    assert.equal(inventory.criteria.length, 107);
     assert.deepEqual(inventory.problems, []);
   });
 
