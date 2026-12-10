@@ -756,6 +756,7 @@ describe('the functions, as the catalogue and the posture check see them', () =>
       'melarc.intake_close_facts',
       'melarc.close_intake',
       'melarc.intake_summary',
+      'melarc.reopen_intake',
       // S1.39 (migration 0113): the portion of a locked price, the request and the decision of a payer correction and the payer edit before the freeze.
       'melarc.payer_portion',
       'melarc.request_payer_correction',

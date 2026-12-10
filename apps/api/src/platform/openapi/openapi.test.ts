@@ -228,6 +228,8 @@ describe('the generated description of the real application', () => {
       ['/hub-intakes/{id}/check-in', ['post'], ['finishCheckIn']],
       // S1.38: the close of an intake.
       ['/hub-intakes/{id}/close', ['post'], ['closeHubIntake']],
+      // Stage 5, item 2 (D-CL9): the reopen of a closed intake, registered after the close by the same controller.
+      ['/hub-intakes/{id}/reopen', ['post'], ['reopenHubIntake']],
       ['/hub-intakes/{id}/extra-parcels', ['post'], ['addExtraParcel']],
       ['/hub-intakes/{id}/correction', ['post'], ['correctIntakeCount']],
       // S1.36: the order made for a parcel (itemization), and its preview (Stage 7).

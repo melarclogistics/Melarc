@@ -243,6 +243,8 @@ export const APPROVED_DEFINER_EXECUTE: Readonly<Record<string, readonly string[]
     'melarc.intake_close_facts',
     'melarc.close_intake',
     'melarc.intake_summary',
+    // The reopen of a closed intake (migration `0191`, D-CL9): staff under `hub.intake.reopen`, the intake locked, the record of the close it undoes appended and its guard holding the rest for every writer.
+    'melarc.reopen_intake',
     // The payer correction and the payer edit (migration `0113`, S1.39): the portion of a locked price an arrangement gives the sender (immutable, the arithmetic of the freeze), the request and the decision of a
     // correction (staff under `pricing.correction.create` and `pricing.correction.approve`, the order locked first, the guards of the table and of the order holding every rule), and the edit of a request's payer
     // arrangement before the freeze (a vendor or staff under `pickup.request.create`).

@@ -2,8 +2,8 @@
  * GENERATED FILE - DO NOT EDIT.
  *
  * Wire types for the Melarc API, generated from contracts/openapi.yaml:
- *   Melarc Platform API 5.153.0
- *   SHA-256 ef97804c15f6444e4f55d43f272568b3555dde62d275b5b34b86e86b2db2fc7f (of the contract, line endings normalized to LF)
+ *   Melarc Platform API 5.154.0
+ *   SHA-256 49cb18a22c877289097bffc827133828fb1e54a6cdc1ea960873a5cb56eadd08 (of the contract, line endings normalized to LF)
  * Generator: openapi-typescript 7.13.0
  * Regenerate with: pnpm run api-client:generate
  */
@@ -1851,6 +1851,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/hub-intakes/{id}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reopen a closed intake, with a reason
+         * @description **5.154.0 (SLICE-001, Stage 5, item 2; D-CL9, the Product Owner's decisions of 5 and 9 December 2026; OB-S1-151).** Permission `hub.intake.reopen`:
+         *     **Senior Ops at their own hub and the Platform Admin at every hub, never Ops Staff** (`PERMISSION_DENIED` before the body is read, `HUB_SCOPE_VIOLATION`
+         *     for another hub's intake); for staff of the Ops Portal alone. A routine close is final, and this is the controlled way back: **a reason in words is
+         *     mandatory** (blank is `REASON_REQUIRED`; there is no catalogue), `If-Match` is the intake's `ETag` (`stale`), and the same key and body replay the
+         *     original answer.
+         *
+         *     The intake moves from `CLOSED` to `ITEMIZING` and **the close it undoes is kept**: who closed it, when, and any parity exception with its reason are
+         *     written to an appended record beside the reopen's own (who, the database's moment, why), and the intake's close facts are cleared so that the next close
+         *     makes its own. One enhanced event, `hub.intake.reopened`, records the reason, the states before and after and the close it undid. **Refused with
+         *     `STATE_CONFLICT`** (the rule in `details.rule`), for every writer: the intake is not closed (`not_closed`); an order of it has been paid for or reserved
+         *     (`order_progressed`) or dispatched (`order_dispatched`: a recipient who has been called and has confirmed does not stop a reopen); a payer correction
+         *     waits for a decision (`correction_open`). Where payment or dispatch has made an order irreversible the correction is a linked adjustment, which is not
+         *     built.
+         *
+         *     **The vendor is told nothing**, here or at the close that follows (a close after a reopen writes no second `intake.completed`). While the intake is
+         *     reopened `getIntakeSummary` finds none (an intake that is not closed does not exist for a vendor), and after the new close it reads as the corrected
+         *     summary, `version` 2. The answer is the intake as it now stands, `HubIntakeCheckIn` for a photo intake and `HubIntakePostCount` for a blind-count one,
+         *     with its new `ETag`.
+         */
+        post: operations["reopenHubIntake"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/intake-parcels/{parcel_id}/arrival": {
         parameters: {
             query?: never;
@@ -1995,7 +2035,7 @@ export interface paths {
          *     exception and **still have received parcels without an order**, newest close first, each with what the hub received, how
          *     many orders stand for those parcels, `outstanding_count`, the reason that was given, who closed it and when. What is
          *     left is counted now, so an intake with nothing left is not in the queue. A page follows another by `next_page_token`.
-         *     **Nothing here resolves the work**: the reopen of a closed intake, the report of a parcel found after the close and the
+         *     **Nothing here resolves the work**: the reopen of a closed intake is `reopenHubIntake` (5.154.0); the report of a parcel found after the close and the
          *     adjustment of an order that payment or dispatch made irreversible are not built (OB-S1-151). A hub that is not the
          *     caller's own is audited without contents, as every staff read is.
          */
@@ -12126,6 +12166,7 @@ export interface components {
             pickup_request_id: string;
             /** Format: date-time */
             closed_at: string;
+            version: number;
             orders: components["schemas"]["VendorOrderSummary"][];
         };
         VendorOrderSummary: {
@@ -13293,6 +13334,11 @@ export interface components {
             parcel_changes?: components["schemas"]["IntakeParcelChange"][];
             /** @description The correction of a blind-count intake (at most 2,147,483,647, the number the intake holds). Not allowed for a photo intake (`VALIDATION_FAILED`, rule `mode_mismatch`). */
             physical_count?: number;
+        };
+        /** @description The body of `reopenHubIntake` (D-CL9): the reason in words. The close it undoes, the officer and the moment are recorded by the database and the ledger, never sent. */
+        IntakeReopen: {
+            /** @description Mandatory, in words (blank is `REASON_REQUIRED`); there is no reason catalogue for a reopen. */
+            reason: string;
         };
         /** @description The answer of `recordParcelArrival` and `addExtraParcel`: the parcel as it now is and the vendor's counts after the act. */
         IntakeParcelAnswer: {
@@ -20010,6 +20056,78 @@ export interface operations {
         };
         responses: {
             /** @description Corrected */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HubIntakeCheckIn"] | components["schemas"]["HubIntakePostCount"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["RuleViolation"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    reopenHubIntake: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Client-generated. **Required for every operation whose contract declares this parameter**;
+                 *     **all rider mutation commands declare it** unless an operation states otherwise. Same key
+                 *     and same payload replays the original result; same key with a different payload returns
+                 *     409 `IDEMPOTENCY_KEY_CONFLICT`.
+                 *
+                 *     **Rider commands carry it for connection resilience, not because the command is
+                 *     offline-capable** (see rule 4). Ops commands carry it where a repeated submission would
+                 *     otherwise repeat a side effect - `reassignPickupRequestHub`, `cancelPickupRequest`,
+                 *     `escalatePickupRequest`, `extendPickupAttempts`, `submitBlindCount`, `closeHubIntake`
+                 *     and `setManifestStopOrder` are the current examples (the last two added for their new
+                 *     audit events under CRIT-05/CRIT-09, not a repeatable business effect) - and it is why
+                 *     this description no longer says *rider* alone: **a parameter description narrower than
+                 *     the parameter's declared use is a contract disagreeing with itself.**
+                 *
+                 *     **Not every Ops mutation carries it, and the omission is deliberate where a guarded
+                 *     state transition creates no second record and repeats no charge** -
+                 *     `confirmPickupRequest` is the current example: `If-Match` alone already makes a stale
+                 *     retry fail cleanly, and confirmation reserves no credit and moves no money (§5.2.1).
+                 *
+                 *     **The key is scoped to the calling principal and the operation**, so a
+                 *     key chosen by one caller can never match another's. Clients need no coordination and
+                 *     may reuse any value they like across operations.
+                 *
+                 *     **R0 scoped it globally, and the consequence was not a collision.** Two vendors
+                 *     choosing `retry-1` on the same operation is expected behaviour for two independent
+                 *     clients; the second did not get an error, it got a **replay of the first vendor's
+                 *     stored result** - one caller receiving another's response body, through the mechanism
+                 *     that exists to make retries safe.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description ETag from the last read. A mismatch returns 409 `STATE_CONFLICT`. Version-based rather
+                 *     than state-based, so a concurrent change that does not alter state is still caught.
+                 */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IntakeReopen"];
+            };
+        };
+        responses: {
+            /** @description Reopened */
             200: {
                 headers: {
                     ETag: components["headers"]["ETag"];

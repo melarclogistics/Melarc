@@ -143,6 +143,7 @@ describe('the real application', () => {
       { method: 'POST', path: '/api/v1/hub-intakes/:id/lock' },
       { method: 'POST', path: '/api/v1/hub-intakes/:id/orders' },
       { method: 'POST', path: '/api/v1/hub-intakes/:id/orders/preview' },
+      { method: 'POST', path: '/api/v1/hub-intakes/:id/reopen' },
       { method: 'POST', path: '/api/v1/ops/lookup' },
       // SLICE-009 Milestone A (S9.6, S9.7): the maker's act that makes a rider and the checker's that decides it.
       { method: 'POST', path: '/api/v1/ops/riders' },
@@ -1241,6 +1242,19 @@ describe('the real application', () => {
         path: '/api/v1/hub-intakes/:id/orders/preview',
         access: 'permission',
         permission: 'hub.intake.itemize',
+        authenticated: {
+          surfaces: ['OPS_PORTAL'],
+          activity: 'qualifying',
+          record: { entity: 'pickup_intake', param: 'id' },
+        },
+        credentialModes: new Set(['COOKIE', 'BEARER']),
+      },
+      // Stage 5, item 2 (D-CL9): the reopen of a closed intake, by Senior Ops at their own hub and the Platform Admin at every hub.
+      {
+        method: 'POST',
+        path: '/api/v1/hub-intakes/:id/reopen',
+        access: 'permission',
+        permission: 'hub.intake.reopen',
         authenticated: {
           surfaces: ['OPS_PORTAL'],
           activity: 'qualifying',

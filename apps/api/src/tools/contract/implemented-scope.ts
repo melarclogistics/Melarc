@@ -173,6 +173,8 @@ export const IMPLEMENTED_OPERATIONS: readonly string[] = [
   'itemizeOrder',
   // Stage 7, S1.37 and S1.38: the close of an intake, the vendor's summary of it and the read of an order.
   'closeHubIntake',
+  // Stage 5, item 2 (D-CL9): the controlled way back from a close.
+  'reopenHubIntake',
   'getIntakeSummary',
   'getOrder',
   'listOrderAmendments',

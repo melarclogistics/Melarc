@@ -20,6 +20,7 @@ import {
   CONTACT_CORRECTION_GRANTS,
   FIRST_AUTHENTICATOR_GRANTS,
   GRANTS,
+  INTAKE_REOPEN_GRANTS,
   NOTIFICATION_READ_GRANTS,
   REPRICE_GRANTS,
   BUNDLE_CHANGE_GRANTS,
@@ -92,7 +93,7 @@ const REPRICE_FIRST = 130;
 
 /**
  * What a new seed wrote before controlled repricing: `GRANTS` without the keys of `REPRICE_GRANTS` and of the grant sets added later still (`VENDOR_CREATE_GRANTS` of
- * migration 0136 to `SENDER_BLOCK_GRANTS` of migration 0190).
+ * migration 0136 to `INTAKE_REOPEN_GRANTS` of migration 0192).
  */
 const GRANTS_BEFORE_REPRICE: readonly GrantSeed[] = GRANTS.filter(
   (grant) =>
@@ -107,6 +108,7 @@ const GRANTS_BEFORE_REPRICE: readonly GrantSeed[] = GRANTS.filter(
       ...FIRST_AUTHENTICATOR_GRANTS,
       ...CONTACT_CORRECTION_GRANTS,
       ...SENDER_BLOCK_GRANTS,
+      ...INTAKE_REOPEN_GRANTS,
     ].some(
       (added) => added.bundleId === grant.bundleId && added.permissionKey === grant.permissionKey,
     ),

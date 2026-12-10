@@ -596,12 +596,13 @@ export const DESTINATION_ZONE_LIST_SCHEMA = described({
 /** The vendor-facing intake-completed and order summary (`IntakeSummary`, S1.38): the orders of the parcels that arrived and what a vendor may know of each, and nothing else. */
 export const INTAKE_SUMMARY_SCHEMA = described({
   type: 'object',
-  required: ['intake_id', 'pickup_request_id', 'closed_at', 'orders'],
+  required: ['intake_id', 'pickup_request_id', 'closed_at', 'version', 'orders'],
   additionalProperties: false,
   properties: {
     intake_id: UUID,
     pickup_request_id: UUID,
     closed_at: { type: 'string', format: 'date-time' },
+    version: { type: 'integer', minimum: 1 },
     orders: {
       type: 'array',
       items: {
