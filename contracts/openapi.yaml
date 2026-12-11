@@ -64,6 +64,7 @@
 #   5.155.0 R    SLICE-001, the plan to close the slice, Stage 5, item 5 (the Product Owner's decision D-CL5 of 5 December 2026; OB-S1-22): **Ops returns the request of a stop that was skipped because the run was cut short to the pool**. `returnPickupStopToPool` (`POST /pickup-stops/{id}/return-to-pool`, the key of the skip, `pickup.stop.skip`; the Ops Portal alone) takes a note in words, the stop's `ETag` and an `Idempotency-Key`, releases the stop's claim on its request, once and never undone, and lowers the rider commitment (`rider_assigned`) as the cancellation of a run does; the request stays `CONFIRMED` with its promise and attempt number and goes on the next run as a carry-over. Refused with `STATE_CONFLICT`: the stop was not skipped (`not_skipped`), the skip's reason was not `RUN_CUT_SHORT` (`not_run_cut_short`), the claim is released already (`already_released`), the request is no longer confirmed (`request_not_confirmed`), a stale `ETag` (`stale`). `PickupStop` gains `claim_released` (a boolean, for staff alone). Migration 0193.
 #   5.156.0 R    SLICE-001, the plan to close the slice, Stage 5, item 6a (the Product Owner's decision D-CL8 of 5 December 2026; OB-S1-149): **the officer confirms the premium of a delivery outside a corridor's batch day before an order is saved, and the API refuses the save without it**. `OrderPreview` gains `off_day_premium` (the amount of the price component `CORRIDOR_OFF_DAY_FEE`, or null) and `off_day_premium_confirmation_required` (a boolean: a new order that carries the premium, and an amendment that makes it new: the order carried none, another amount, or it is for another date); both are part of the terms the `terms_token` is of. `OrderItemize` and `OrderAmend` gain `off_day_premium_confirmed` (a boolean): required, as `true`, when the preview said the save must carry it (`VALIDATION_FAILED`, pointer `/off_day_premium_confirmed`, rule `required`, nothing made). The confirmation is kept in the order's history with the officer and the time: the audit event `pricing.off_day_premium.confirmed` (enhanced), written in the transaction of the save. No migration.
 #   5.157.0 B1   SLICE-002, Stage B, task B1 (the Product Owner's choice of 7 December 2026, option B): **`listRecipientConfirmations`, `getRecipientConfirmation` and `recordConfirmationAttempt` as built.** Each attempt of `RecipientConfirmation` now says which of the four outcomes it was and, for a call that did not reach the recipient, its reason (`reason_code`, `reason_label`, null otherwise), and `RecipientConfirmationItem` the last reason (`last_reason_code`, `last_reason_label`): Ops sees what holds a parcel, and dispatch can tell a NO_ANSWER from the reasons that hold it. **An address correction is kept from the day it is recorded**, as a location-change request (what was asked for; Ops decides it, `decideDeliveryLocationChange`): `corrected_address` is required on `address_correction` and refused on the other outcomes (`VALIDATION_FAILED`). The statuses the operations answer are declared as built: `listRecipientConfirmations` 403; `getRecipientConfirmation` 400, 403 and 404 (`NOT_FOUND`, `VALIDATION_FAILED`); `recordConfirmationAttempt` 400 and 404 (`NOT_FOUND` for an order the caller has no call for, `VALIDATION_FAILED`). The `state` filter of `listRecipientConfirmations` is repeated for each state (the form style's default), no longer one comma-separated value
+#   5.158.0 R    SLICE-001, the plan to close the slice, Stage 5, 8 (the Product Owner's decision D-CL24 of 6 December 2026; OB-S1-128): **`createPickupRequest.declared_package_count` has a maximum**, 2,147,483,647, the largest value of the database column and the maximum of the other inputs of 5.109.0. A number above it is `VALIDATION_FAILED` (pointer `/declared_package_count`, rule `maximum`) and no longer a server error (SQLSTATE 22003). Nothing else changes.
 # Owns:   the authoritative FE–BE contract for the pickup → hub receiving → itemization thread
 # Governed by: PROJECT_MASTER_SPECIFICATION.md §39.1, §42; contracts/* for every referenced code
 #
@@ -74,7 +75,7 @@ openapi: 3.1.0
 
 info:
   title: Melarc Platform API
-  version: 5.157.0
+  version: 5.158.0
   summary: Pickup request through hub itemization.
   description: |
     Authoritative FE–BE contract per §39.1. Neither frontend nor backend may independently
@@ -18235,7 +18236,9 @@ components:
         declared_package_count:
           type: integer
           minimum: 1
+          maximum: 2147483647
           description: |
+            **5.158.0 (D-CL24, OB-S1-128): at most 2,147,483,647**, the largest value of the database column, as the other inputs of 5.109.0: a number above it is `VALIDATION_FAILED` and no longer a server error (SQLSTATE 22003).
             Minimum 2 unless an approved one-package exception exists (§35.2.3). Accepting 1 here
             lets the server return `PICKUP_MINIMUM_NOT_MET` with its reason rather than a bare
             schema rejection, and lets an Ops session create the single-package request that the

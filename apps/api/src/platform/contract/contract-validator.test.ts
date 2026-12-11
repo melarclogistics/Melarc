@@ -1739,6 +1739,27 @@ describe('the real contract, enforced at run time', () => {
     expect(rules).toContain('/scheduled_service_date:format');
     expect(rules).toContain('/declared_package_count:minimum');
   });
+
+  // Break caught (D-CL24, OB-S1-128): a package count with no maximum, so that a number above the database column (SQLSTATE 22003) reaches the insert and comes back as a server error and not a refusal.
+  it('refuses a declared package count above the largest the database holds, and accepts that largest', () => {
+    const parts = { headers: { 'idempotency-key': 'k' }, hasBody: true };
+    const body = {
+      pickup_intent: 'OWN_PACKAGES',
+      vendor_organization_id: UUID,
+      scheduled_service_date: '2026-10-06',
+      default_payer_intent: 'RECIPIENT_PAYS',
+    };
+    const refused = real.validateRequest(
+      'createPickupRequest',
+      request({ ...parts, body: { ...body, declared_package_count: 2_147_483_648 } }),
+    );
+    expect(refused).toEqual([{ in: 'body', pointer: '/declared_package_count', rule: 'maximum' }]);
+    const allowed = real.validateRequest(
+      'createPickupRequest',
+      request({ ...parts, body: { ...body, declared_package_count: 2_147_483_647 } }),
+    );
+    expect(allowed).toEqual([]);
+  });
 });
 
 describe('text on the wire that the validator reads as another type', () => {

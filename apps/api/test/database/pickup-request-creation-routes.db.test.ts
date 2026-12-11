@@ -258,6 +258,16 @@ describe('a vendor books its own packages (AC-SLICE-001-69, -02)', () => {
     expect(codeOf(answer)).toBe('VALIDATION_FAILED');
   });
 
+  // Break caught (D-CL24, OB-S1-128): a package count with no maximum, so that a number above the database column (SQLSTATE 22003) is a server error and a request that makes nothing is not a refusal.
+  it('refuses a declared package count above the largest the database holds as a validation failure, not a server error', async () => {
+    const before = await count();
+    const answer = await book(browserOne, own({ declared_package_count: 2_147_483_648 }));
+    expect(answer.status).toBe(400);
+    expect(codeOf(answer)).toBe('VALIDATION_FAILED');
+    expect(JSON.stringify(answer.json())).toContain('/declared_package_count');
+    expect(await count()).toBe(before);
+  });
+
   // Break caught: the vendor's own phone not being reusable, and an invalid phone stored as the number rung for a pickup.
   it('needs a phone it can place: the booking’s own, since this vendor has none on record', async () => {
     const none = await book(browserOne, own({ primary_phone: undefined }));

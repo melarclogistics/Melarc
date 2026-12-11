@@ -576,6 +576,7 @@ export const PICKUP_REQUEST_CREATE_BODY = described({
     declared_package_count: {
       type: 'integer',
       minimum: 1,
+      maximum: 2147483647,
       description:
         'Minimum 2 unless an approved one-package exception exists (§35.2.3). Accepting 1 here\nlets the server return `PICKUP_MINIMUM_NOT_MET` with its reason rather than a bare\nschema rejection, and lets an Ops session create the single-package request that the\nexception then attaches to.\n',
     },
