@@ -143,6 +143,7 @@ describe('the real application', () => {
       { method: 'POST', path: '/api/v1/hub-intakes/:id/lock' },
       { method: 'POST', path: '/api/v1/hub-intakes/:id/orders' },
       { method: 'POST', path: '/api/v1/hub-intakes/:id/orders/preview' },
+      { method: 'POST', path: '/api/v1/hub-intakes/:id/reopen' },
       { method: 'POST', path: '/api/v1/ops/lookup' },
       // SLICE-009 Milestone A (S9.6, S9.7): the maker's act that makes a rider and the checker's that decides it.
       { method: 'POST', path: '/api/v1/ops/riders' },
@@ -200,6 +201,7 @@ describe('the real application', () => {
       { method: 'POST', path: '/api/v1/pickup-stops/:id/handshake/verify' },
       { method: 'POST', path: '/api/v1/pickup-stops/:id/parcel-photo-exception' },
       { method: 'POST', path: '/api/v1/pickup-stops/:id/parcel-photos' },
+      { method: 'POST', path: '/api/v1/pickup-stops/:id/return-to-pool' },
       { method: 'POST', path: '/api/v1/pickup-stops/:id/skip' },
       { method: 'POST', path: '/api/v1/security-holds/:id/clear' },
       { method: 'POST', path: '/api/v1/staff-identities' },
@@ -1248,6 +1250,19 @@ describe('the real application', () => {
         },
         credentialModes: new Set(['COOKIE', 'BEARER']),
       },
+      // Stage 5, item 2 (D-CL9): the reopen of a closed intake, by Senior Ops at their own hub and the Platform Admin at every hub.
+      {
+        method: 'POST',
+        path: '/api/v1/hub-intakes/:id/reopen',
+        access: 'permission',
+        permission: 'hub.intake.reopen',
+        authenticated: {
+          surfaces: ['OPS_PORTAL'],
+          activity: 'qualifying',
+          record: { entity: 'pickup_intake', param: 'id' },
+        },
+        credentialModes: new Set(['COOKIE', 'BEARER']),
+      },
       {
         method: 'POST',
         path: '/api/v1/ops/lookup',
@@ -1913,6 +1928,19 @@ describe('the real application', () => {
         access: 'permission',
         permission: 'pickup.collection.confirm',
         authenticated: { surfaces: ['RIDER_ANDROID'], activity: 'qualifying' },
+        credentialModes: new Set(['COOKIE', 'BEARER']),
+      },
+      // Stage 5, item 5 (D-CL5): Ops returns the request of a stop skipped because the run was cut short to the pool, under the key of the skip. The Ops Portal alone; it queues no envelope, so no provider-initiating ceiling.
+      {
+        method: 'POST',
+        path: '/api/v1/pickup-stops/:id/return-to-pool',
+        access: 'permission',
+        permission: 'pickup.stop.skip',
+        authenticated: {
+          surfaces: ['OPS_PORTAL'],
+          activity: 'qualifying',
+          record: { entity: 'pickup_stop', param: 'id' },
+        },
         credentialModes: new Set(['COOKIE', 'BEARER']),
       },
       // S1.23: Ops skips a stop. The Ops Portal alone (no rider bundle holds the key), the stop found or refused by the record-scope guard.

@@ -353,6 +353,22 @@ And a skip submitted with a DELIVERY_FAILURE code is refused with REASON_NOT_ACT
 
 **Governs:** `MSC-DEC-412`, `MSC-DEC-246`, state-machines.md §5, §4 · **Surface:** Melarc Ops, backend · **Test level:** integration · **Expected code on rejection:** `STOPS_UNRESOLVED`, `PERMISSION_DENIED`, `REASON_NOT_ACTIVE`
 
+### `AC-SLICE-001-108` — The request of a stop skipped because the run was cut short returns to the pool when Ops says so
+
+*The criterion was drafted on 10 December 2026 with the build of Stage 5, item 5 ([D-CL5](../../delivery/planning/SLICE-001-IMPLEMENTATION-PLAN.md#11-decisions-recorded)), and is shown to the Product Owner; it is not yet approved.*
+
+```text
+Given a stop that Ops skipped with the reason RUN_CUT_SHORT, whose request is still CONFIRMED,
+When Ops returns the request to the pool, with a note,
+Then the stop's claim on the request is released, once and never undone, and the request is on the pool again with the same promise and attempt number, committed to no rider,
+And the request goes on a later run as a carry-over, with a PICKUP_CARRYOVER reason where the run's day is later than its promise,
+And one audit event records the officer, the note and the stop, and nobody is told,
+And a stop skipped for any other reason, a stop whose claim is released already and a request cancelled meanwhile are refused with STATE_CONFLICT,
+And a blank note is refused with REASON_REQUIRED, a rider with PERMISSION_DENIED and an officer of another hub with HUB_SCOPE_VIOLATION.
+```
+
+**Governs:** D-CL5, OB-S1-22, state-machines.md §5 · **Surface:** Melarc Ops · **Test level:** database, screen · **Code:** `STATE_CONFLICT`, `REASON_REQUIRED`, `PERMISSION_DENIED`, `HUB_SCOPE_VIOLATION`
+
 ### `AC-SLICE-001-78` — A run with nothing collected completes itself, with no handover and no intake
 
 ```text

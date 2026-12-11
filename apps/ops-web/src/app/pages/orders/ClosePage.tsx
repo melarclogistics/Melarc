@@ -24,6 +24,7 @@ import { ActDialog } from '../manifests/ManifestActDialogs';
 import { recordPath } from '../receiving/receiving-presentation';
 import { WithRecord } from '../receiving/WithRecord';
 import { OrderPhoto } from './OrderPhoto';
+import { ReopenIntakeDialog } from './ReopenIntakeDialog';
 import { ordersPath, RECEIVING_PATH, summaryPath, TO_MAKE_CRUMB } from './orders-presentation';
 import { vendorFactsOf, type VendorFacts } from './vendor-facts';
 import './orders-pages.css';
@@ -152,6 +153,9 @@ function CloseForm({
   const [confirming, setConfirming] = useState<'parity' | 'exception' | undefined>(undefined);
   const [notice, setNotice] = useState<'changed' | 'stale' | undefined>(undefined);
   const [closed, setClosed] = useState<{ exception: boolean } | undefined>(undefined);
+  // The reopen of a closed vendor (D-CL9): the dialog is open, and the vendor was reopened here (the page then says so above the form).
+  const [reopening, setReopening] = useState(false);
+  const [reopened, setReopened] = useState(false);
   const form = useRef<HTMLFormElement>(null);
   if (me === undefined) return null;
   const mayClose = me.holds('hub.intake.close');
@@ -182,16 +186,47 @@ function CloseForm({
             ]}
           />
         )}
+        {me.holds('hub.intake.reopen') ? <p className="orders-note">{C.reopen.standing}</p> : null}
         <div className="orders-saved__acts">
           {me.holds('pickup.read') ? (
             <ButtonLink to={summaryPath(facts.id)} size="lg">
               {C.seeSummary}
             </ButtonLink>
           ) : null}
+          {me.holds('hub.intake.reopen') ? (
+            <Button
+              type="button"
+              variant="secondary"
+              size="lg"
+              onClick={() => {
+                setReopening(true);
+              }}
+            >
+              {C.reopen.act}
+            </Button>
+          ) : null}
           <ButtonLink to={ordersPath(facts.id)} variant="secondary" size="lg">
             {C.acts.cancel}
           </ButtonLink>
         </div>
+        {reopening ? (
+          <ReopenIntakeDialog
+            intakeId={facts.id}
+            version={facts.etag}
+            onCancel={() => {
+              setReopening(false);
+            }}
+            onDone={() => {
+              setReopening(false);
+              setReopened(true);
+              void refetchBoth();
+            }}
+            onReload={() => {
+              setReopening(false);
+              return refetchBoth();
+            }}
+          />
+        ) : null}
       </div>
     );
   }
@@ -288,6 +323,11 @@ function CloseForm({
 
   const alerts: ReactNode = (
     <>
+      {reopened ? (
+        <Alert variant="success" announce>
+          <p>{C.reopen.done}</p>
+        </Alert>
+      ) : null}
       {notice === undefined ? null : (
         <Alert variant="danger" announce>
           <p className="orders-review__changed-title">

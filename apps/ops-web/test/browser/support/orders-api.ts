@@ -1495,6 +1495,7 @@ async function answer(route: Route, state: OrdersApi, call: Call): Promise<void>
         intake_id: VENDOR_ID,
         pickup_request_id: vendorWire(w).pickup_request_id,
         closed_at: '2026-11-03T08:25:00.000Z',
+        version: 1,
         orders: w.orders.map((each) => ({
           id: each.id,
           code: each.code,

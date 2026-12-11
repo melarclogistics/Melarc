@@ -2,8 +2,8 @@
  * GENERATED FILE - DO NOT EDIT.
  *
  * Wire types for the Melarc API, generated from contracts/openapi.yaml:
- *   Melarc Platform API 5.153.0
- *   SHA-256 ef97804c15f6444e4f55d43f272568b3555dde62d275b5b34b86e86b2db2fc7f (of the contract, line endings normalized to LF)
+ *   Melarc Platform API 5.155.0
+ *   SHA-256 879a2be96178608177b96adc810f42f27e19327acba2f2afa400fedf7a6071d5 (of the contract, line endings normalized to LF)
  * Generator: openapi-typescript 7.13.0
  * Regenerate with: pnpm run api-client:generate
  */
@@ -1321,7 +1321,8 @@ export interface paths {
          *     a failed collection. **The request keeps the state it had** - Ops reschedule with 3's
          *     CONFIRMED to CANCELLED (replacement), which increments attempt_number, or cancel outright.
          *     Nothing is created automatically, because three of the four reasons reschedule and
-         *     STOP_RAISED_IN_ERROR must not re-raise the stop it removed.
+         *     STOP_RAISED_IN_ERROR must not re-raise the stop it removed. **For RUN_CUT_SHORT** Ops can instead
+         *     return the request to the pool with `returnPickupStopToPool` (5.155.0).
          *
          *     **What the act is, as built (S1.23).** `If-Match` is the stop's `ETag` (`getPickupStop`, or the
          *     answer of an earlier act on the stop); a stale, missing or foreign token is `STATE_CONFLICT`. The
@@ -1348,6 +1349,41 @@ export interface paths {
          *     `Idempotency-Key` is a request and takes another place, though it sends nothing again; a request the ceiling refuses takes no place in it (it has already taken one in the bucket).
          */
         post: operations["skipPickupStop"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/pickup-stops/{id}/return-to-pool": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ops returns the request of a stop skipped because the run was cut short to the pool
+         * @description **5.155.0 (SLICE-001, Stage 5, item 5; D-CL5, the Product Owner's decision of 5 December 2026; OB-S1-22).** Permission `pickup.stop.skip` (Ops Staff and Senior Ops at their own hub,
+         *     Platform Admin at all hubs; no new key: this is the one act the key of the skip now also admits); for staff of the Ops Portal alone, by the hubs of the grant.
+         *
+         *     A skip never releases the claim a stop holds on its request (the ruling of 1 November 2026), so a request whose stop was skipped cannot go on another run. When the stop was skipped because the run was cut short
+         *     (`RUN_CUT_SHORT`) Ops can return the request to the pool: **the claim is released, once and never undone**, with a note in words (blank is `REASON_REQUIRED`) and one audit event
+         *     (`pickup.stop.released`). The request returns **as it was**: still `CONFIRMED`, with the same promise and attempt number, and **its rider commitment ended** as when a run is cancelled
+         *     (the request is no longer committed to a rider, so a cancellation of it is as it was before the assignment). It goes on the next run as a carry-over, with a `PICKUP_CARRYOVER` reason where the
+         *     run's day is later than its promise. Nobody is told: the vendor was told of the skip.
+         *
+         *     **Allowed at any time after the skip**, a closed run included. **`STATE_CONFLICT`** (the rule in `details.rule`): a stale, missing or foreign `If-Match` (`stale`); the stop was not skipped
+         *     (`not_skipped`); it was skipped for another reason, whose requests are rescheduled by replacement or cancelled as before (`not_run_cut_short`); its claim is released already, by an earlier
+         *     return or by the cancellation of its run (`already_released`); the request was cancelled meanwhile (`request_not_confirmed`). The `Idempotency-Key` replays the original answer for a retry; the same
+         *     key for another stop or body is `IDEMPOTENCY_KEY_CONFLICT`. The answer is the stop, with `claim_released` true, and its new `ETag`.
+         */
+        post: operations["returnPickupStopToPool"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1851,6 +1887,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/hub-intakes/{id}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reopen a closed intake, with a reason
+         * @description **5.154.0 (SLICE-001, Stage 5, item 2; D-CL9, the Product Owner's decisions of 5 and 9 December 2026; OB-S1-151).** Permission `hub.intake.reopen`:
+         *     **Senior Ops at their own hub and the Platform Admin at every hub, never Ops Staff** (`PERMISSION_DENIED` before the body is read, `HUB_SCOPE_VIOLATION`
+         *     for another hub's intake); for staff of the Ops Portal alone. A routine close is final, and this is the controlled way back: **a reason in words is
+         *     mandatory** (blank is `REASON_REQUIRED`; there is no catalogue), `If-Match` is the intake's `ETag` (`stale`), and the same key and body replay the
+         *     original answer.
+         *
+         *     The intake moves from `CLOSED` to `ITEMIZING` and **the close it undoes is kept**: who closed it, when, and any parity exception with its reason are
+         *     written to an appended record beside the reopen's own (who, the database's moment, why), and the intake's close facts are cleared so that the next close
+         *     makes its own. One enhanced event, `hub.intake.reopened`, records the reason, the states before and after and the close it undid. **Refused with
+         *     `STATE_CONFLICT`** (the rule in `details.rule`), for every writer: the intake is not closed (`not_closed`); an order of it has been paid for or reserved
+         *     (`order_progressed`) or dispatched (`order_dispatched`: a recipient who has been called and has confirmed does not stop a reopen); a payer correction
+         *     waits for a decision (`correction_open`). Where payment or dispatch has made an order irreversible the correction is a linked adjustment, which is not
+         *     built.
+         *
+         *     **The vendor is told nothing**, here or at the close that follows (a close after a reopen writes no second `intake.completed`). While the intake is
+         *     reopened `getIntakeSummary` finds none (an intake that is not closed does not exist for a vendor), and after the new close it reads as the corrected
+         *     summary, `version` 2. The answer is the intake as it now stands, `HubIntakeCheckIn` for a photo intake and `HubIntakePostCount` for a blind-count one,
+         *     with its new `ETag`.
+         */
+        post: operations["reopenHubIntake"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/intake-parcels/{parcel_id}/arrival": {
         parameters: {
             query?: never;
@@ -1995,7 +2071,7 @@ export interface paths {
          *     exception and **still have received parcels without an order**, newest close first, each with what the hub received, how
          *     many orders stand for those parcels, `outstanding_count`, the reason that was given, who closed it and when. What is
          *     left is counted now, so an intake with nothing left is not in the queue. A page follows another by `next_page_token`.
-         *     **Nothing here resolves the work**: the reopen of a closed intake, the report of a parcel found after the close and the
+         *     **Nothing here resolves the work**: the reopen of a closed intake is `reopenHubIntake` (5.154.0); the report of a parcel found after the close and the
          *     adjustment of an order that payment or dispatch made irreversible are not built (OB-S1-151). A hub that is not the
          *     caller's own is audited without contents, as every staff read is.
          */
@@ -12126,6 +12202,7 @@ export interface components {
             pickup_request_id: string;
             /** Format: date-time */
             closed_at: string;
+            version: number;
             orders: components["schemas"]["VendorOrderSummary"][];
         };
         VendorOrderSummary: {
@@ -12785,6 +12862,11 @@ export interface components {
                 /** Format: date-time */
                 skipped_at?: string;
             } | null;
+            /**
+             * @description 5.155.0, D-CL5, **for staff only** (a rider's read has none): whether the stop's claim on its request has been released. A skip does not release it; the cancellation of the
+             *     stop's run does, and so does `returnPickupStopToPool` for a stop skipped because the run was cut short.
+             */
+            claim_released?: boolean;
             /** @description What the rider needs at the door, projected from the request: the registry denies a rider any read of the request itself, so this is the only place the stop shows it. It is made once, by `dispatchManifest`, for each stop still to be worked at that moment, and kept on the stop: absent before the dispatch and on a stop already resolved by then (a cancelled request is never sent to a rider), and never changed after. */
             pickup_summary?: components["schemas"]["PickupStopSummary"];
         };
@@ -13293,6 +13375,11 @@ export interface components {
             parcel_changes?: components["schemas"]["IntakeParcelChange"][];
             /** @description The correction of a blind-count intake (at most 2,147,483,647, the number the intake holds). Not allowed for a photo intake (`VALIDATION_FAILED`, rule `mode_mismatch`). */
             physical_count?: number;
+        };
+        /** @description The body of `reopenHubIntake` (D-CL9): the reason in words. The close it undoes, the officer and the moment are recorded by the database and the ledger, never sent. */
+        IntakeReopen: {
+            /** @description Mandatory, in words (blank is `REASON_REQUIRED`); there is no reason catalogue for a reopen. */
+            reason: string;
         };
         /** @description The answer of `recordParcelArrival` and `addExtraParcel`: the parcel as it now is and the vendor's counts after the act. */
         IntakeParcelAnswer: {
@@ -19460,6 +19547,81 @@ export interface operations {
             429: components["responses"]["RateLimited"];
         };
     };
+    returnPickupStopToPool: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Client-generated. **Required for every operation whose contract declares this parameter**;
+                 *     **all rider mutation commands declare it** unless an operation states otherwise. Same key
+                 *     and same payload replays the original result; same key with a different payload returns
+                 *     409 `IDEMPOTENCY_KEY_CONFLICT`.
+                 *
+                 *     **Rider commands carry it for connection resilience, not because the command is
+                 *     offline-capable** (see rule 4). Ops commands carry it where a repeated submission would
+                 *     otherwise repeat a side effect - `reassignPickupRequestHub`, `cancelPickupRequest`,
+                 *     `escalatePickupRequest`, `extendPickupAttempts`, `submitBlindCount`, `closeHubIntake`
+                 *     and `setManifestStopOrder` are the current examples (the last two added for their new
+                 *     audit events under CRIT-05/CRIT-09, not a repeatable business effect) - and it is why
+                 *     this description no longer says *rider* alone: **a parameter description narrower than
+                 *     the parameter's declared use is a contract disagreeing with itself.**
+                 *
+                 *     **Not every Ops mutation carries it, and the omission is deliberate where a guarded
+                 *     state transition creates no second record and repeats no charge** -
+                 *     `confirmPickupRequest` is the current example: `If-Match` alone already makes a stale
+                 *     retry fail cleanly, and confirmation reserves no credit and moves no money (§5.2.1).
+                 *
+                 *     **The key is scoped to the calling principal and the operation**, so a
+                 *     key chosen by one caller can never match another's. Clients need no coordination and
+                 *     may reuse any value they like across operations.
+                 *
+                 *     **R0 scoped it globally, and the consequence was not a collision.** Two vendors
+                 *     choosing `retry-1` on the same operation is expected behaviour for two independent
+                 *     clients; the second did not get an error, it got a **replay of the first vendor's
+                 *     stored result** - one caller receiving another's response body, through the mechanism
+                 *     that exists to make retries safe.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description ETag from the last read. A mismatch returns 409 `STATE_CONFLICT`. Version-based rather
+                 *     than state-based, so a concurrent change that does not alter state is still caught.
+                 */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Mandatory, in words (blank is REASON_REQUIRED): why the request is returned to the pool. */
+                    note: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The request is returned to the pool; the stop's claim is released */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PickupStop"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["RuleViolation"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
     listReceivingRuns: {
         parameters: {
             query?: {
@@ -20010,6 +20172,78 @@ export interface operations {
         };
         responses: {
             /** @description Corrected */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HubIntakeCheckIn"] | components["schemas"]["HubIntakePostCount"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["RuleViolation"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    reopenHubIntake: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Client-generated. **Required for every operation whose contract declares this parameter**;
+                 *     **all rider mutation commands declare it** unless an operation states otherwise. Same key
+                 *     and same payload replays the original result; same key with a different payload returns
+                 *     409 `IDEMPOTENCY_KEY_CONFLICT`.
+                 *
+                 *     **Rider commands carry it for connection resilience, not because the command is
+                 *     offline-capable** (see rule 4). Ops commands carry it where a repeated submission would
+                 *     otherwise repeat a side effect - `reassignPickupRequestHub`, `cancelPickupRequest`,
+                 *     `escalatePickupRequest`, `extendPickupAttempts`, `submitBlindCount`, `closeHubIntake`
+                 *     and `setManifestStopOrder` are the current examples (the last two added for their new
+                 *     audit events under CRIT-05/CRIT-09, not a repeatable business effect) - and it is why
+                 *     this description no longer says *rider* alone: **a parameter description narrower than
+                 *     the parameter's declared use is a contract disagreeing with itself.**
+                 *
+                 *     **Not every Ops mutation carries it, and the omission is deliberate where a guarded
+                 *     state transition creates no second record and repeats no charge** -
+                 *     `confirmPickupRequest` is the current example: `If-Match` alone already makes a stale
+                 *     retry fail cleanly, and confirmation reserves no credit and moves no money (§5.2.1).
+                 *
+                 *     **The key is scoped to the calling principal and the operation**, so a
+                 *     key chosen by one caller can never match another's. Clients need no coordination and
+                 *     may reuse any value they like across operations.
+                 *
+                 *     **R0 scoped it globally, and the consequence was not a collision.** Two vendors
+                 *     choosing `retry-1` on the same operation is expected behaviour for two independent
+                 *     clients; the second did not get an error, it got a **replay of the first vendor's
+                 *     stored result** - one caller receiving another's response body, through the mechanism
+                 *     that exists to make retries safe.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description ETag from the last read. A mismatch returns 409 `STATE_CONFLICT`. Version-based rather
+                 *     than state-based, so a concurrent change that does not alter state is still caught.
+                 */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IntakeReopen"];
+            };
+        };
+        responses: {
+            /** @description Reopened */
             200: {
                 headers: {
                     ETag: components["headers"]["ETag"];

@@ -8224,3 +8224,411 @@ describe('an order stays readable however long its history is (Run H, item 6; co
     }
   }, 300_000);
 });
+
+/**
+ * The reopen of a closed intake (SLICE-001, Stage 5, item 2; D-CL9, OB-S1-151; `reopenHubIntake`, `hub.intake.reopen`): Senior Ops at their own hub and the Platform Admin at every hub, with a reason in words,
+ * the close it undoes kept, the vendor told nothing, and the summary versioned. Against the real application and a real PostgreSQL.
+ */
+describe('the reopen of a closed intake (D-CL9, OB-S1-151, AC-SLICE-001-107)', () => {
+  const REOPEN = (id: string): string => `${ONE(id)}/reopen`;
+  const reopenWith = async (
+    actor: Actor,
+    id: string,
+    body_: unknown,
+    over: { etag?: string | null; key?: string | null } = {},
+  ): Promise<TestResponse> => {
+    const etag = over.etag === undefined ? (await read(actor, id)).etag : over.etag;
+    return actor.client.post(REOPEN(id), body_, {
+      origin: OPS,
+      headers: {
+        ...(etag === null ? {} : { 'If-Match': etag }),
+        ...(over.key === null ? {} : { 'Idempotency-Key': over.key ?? randomUUID() }),
+      },
+    });
+  };
+  const closeWithBody = async (actor: Actor, id: string, body_?: unknown): Promise<TestResponse> =>
+    actor.client.post(`${ONE(id)}/close`, body_, {
+      origin: OPS,
+      headers: { 'If-Match': (await read(actor, id)).etag, 'Idempotency-Key': randomUUID() },
+    });
+  /** An intake of two parcels, each with its order, closed by the officer. */
+  const closedIntake = async (): Promise<Arranged> => {
+    const intake = await cleared(2);
+    const [a, b] = intake.parcels as [Parcel, Parcel];
+    orderOf(await itemize(officer, intake.id, body(a.id)));
+    orderOf(await itemize(officer, intake.id, body(b.id)));
+    const closed = await closeWithBody(officer, intake.id);
+    expect(closed.status, closed.text).toBe(200);
+    return intake;
+  };
+  const intakeRow = async (id: string) =>
+    (
+      await routes.rows<{
+        state: string;
+        closed_at: Date | null;
+        closed_by: string | null;
+        parity_exception_id: string | null;
+        parity_exception_note: string | null;
+        reopen_count: number;
+      }>(
+        `select state, closed_at, closed_by, parity_exception_id, parity_exception_note, reopen_count from pickup_intake where id = $1`,
+        [id],
+      )
+    )[0];
+  const reopenRecords = (id: string) =>
+    routes.rows<{
+      sequence: number;
+      reopened_by: string;
+      reason: string;
+      closed_at: Date;
+      closed_by: string;
+      parity_exception_id: string | null;
+      parity_exception_note: string | null;
+    }>(
+      `select sequence, reopened_by, reason, closed_at, closed_by, parity_exception_id, parity_exception_note from pickup_intake_reopen where pickup_intake_id = $1 order by sequence`,
+      [id],
+    );
+  const reopenEvents = (id: string) =>
+    routes.rows<{ enhanced: boolean; note: string | null; before_after: Record<string, unknown> }>(
+      `select enhanced, note, before_after from audit_event where object_id = $1 and event_code = 'hub.intake.reopened' order by recorded_at, id`,
+      [id],
+    );
+  const summaryOf = async (id: string): Promise<TestResponse> => {
+    const browser = routes.browser(vendor.device.credential.token);
+    expect((await routes.signIn(browser, vendor.row.accountIdentifier, vendor.secret)).status).toBe(
+      200,
+    );
+    return browser.get(`${ONE(id)}/summary`);
+  };
+
+  // Break caught: a reopen that does not keep the close it undoes, that leaves the close facts standing, that does not count itself, or that is not audited with its reason; a second close that tells the vendor again,
+  // that makes a second call record for an order or that does not read as the corrected summary.
+  it('reopens a closed intake with a reason, keeps the close, and the next close reads as version two without a second notice (AC reopen)', async () => {
+    const intake = await closedIntake();
+    const senior = await routes.actor(BUNDLE_IDS.seniorOps, HUB_A);
+    const before = await intakeRow(intake.id);
+    expect(before).toMatchObject({ state: 'CLOSED', reopen_count: 0 });
+    expect((await summaryOf(intake.id)).json()).toMatchObject({ version: 1 });
+    const key = randomUUID();
+    const reopened = await reopenWith(
+      senior,
+      intake.id,
+      { reason: '  A parcel was found on the table  ' },
+      { key },
+    );
+    expect(reopened.status, reopened.text).toBe(200);
+    expect(reopened.header('etag')).toMatch(/^"[A-Za-z0-9_-]{43}"$/);
+    expect(reopened.json()).toMatchObject({ id: intake.id, state: 'ITEMIZING' });
+    // The close facts are cleared, the intake counts its reopen, and the record holds the close it undid, whole.
+    expect(await intakeRow(intake.id)).toMatchObject({
+      state: 'ITEMIZING',
+      closed_at: null,
+      closed_by: null,
+      parity_exception_id: null,
+      parity_exception_note: null,
+      reopen_count: 1,
+    });
+    const [record] = await reopenRecords(intake.id);
+    expect(record).toMatchObject({
+      sequence: 1,
+      reopened_by: senior.identity.id,
+      reason: 'A parcel was found on the table',
+      closed_by: officer.identity.id,
+      parity_exception_id: null,
+    });
+    expect(record?.closed_at.getTime()).toBe(before?.closed_at?.getTime());
+    // One enhanced event, with the reason as its note and the close it undid.
+    const events = await reopenEvents(intake.id);
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({ enhanced: true, note: 'A parcel was found on the table' });
+    expect(events[0]?.before_after).toMatchObject({
+      state: { before: 'CLOSED', after: 'ITEMIZING' },
+      reopen_count: { before: 0, after: 1 },
+      closed_by: { before: officer.identity.id, after: null },
+      closed_at: { after: null },
+    });
+    // The retry is the first answer and makes nothing twice.
+    const replay = await reopenWith(
+      senior,
+      intake.id,
+      { reason: '  A parcel was found on the table  ' },
+      {
+        key,
+        etag: reopened.header('etag') ?? '',
+      },
+    );
+    expect(replay.status, replay.text).toBe(200);
+    expect(replay.json()).toEqual(reopened.json());
+    expect(await reopenRecords(intake.id)).toHaveLength(1);
+    expect(await reopenEvents(intake.id)).toHaveLength(1);
+    // While it is reopened the vendor is shown no summary, as for any intake that is not closed.
+    expect((await summaryOf(intake.id)).status).toBe(404);
+    // The close that follows is a close of its own and tells nobody again; the call of each order is made once.
+    const request =
+      (
+        await routes.rows<{ pickup_request_id: string }>(
+          `select pickup_request_id from pickup_intake where id = $1`,
+          [intake.id],
+        )
+      )[0]?.pickup_request_id ?? '';
+    const calls = async (): Promise<number> =>
+      Number(
+        (
+          await routes.rows<{ n: string }>(
+            `select count(*)::text as n from recipient_confirmation c join "order" o on o.id = c.order_id where o.pickup_intake_id = $1`,
+            [intake.id],
+          )
+        )[0]?.n,
+      );
+    const notices = async (): Promise<number> =>
+      Number(
+        (
+          await routes.rows<{ n: string }>(
+            `select count(*)::text as n from outbox where aggregate_id = $1 and event_type = 'intake.completed'`,
+            [request],
+          )
+        )[0]?.n,
+      );
+    expect(await notices()).toBe(1);
+    const callsBefore = await calls();
+    const again = await closeWithBody(senior, intake.id);
+    expect(again.status, again.text).toBe(200);
+    expect(await intakeRow(intake.id)).toMatchObject({
+      state: 'CLOSED',
+      closed_by: senior.identity.id,
+      reopen_count: 1,
+    });
+    expect(await notices()).toBe(1);
+    expect(await calls()).toBe(callsBefore);
+    expect((await summaryOf(intake.id)).json()).toMatchObject({ version: 2 });
+    // The first close is still told: the record of the reopen holds it.
+    expect((await reopenRecords(intake.id))[0]?.closed_by).toBe(officer.identity.id);
+  }, 300_000);
+
+  // Break caught: a reopen that forgets the exception the close was made with.
+  it('keeps the parity exception and its reason of a close made with the exception', async () => {
+    const intake = await cleared(3);
+    const [a, b] = intake.parcels as [Parcel, Parcel, Parcel];
+    orderOf(await itemize(officer, intake.id, body(a.id)));
+    orderOf(await itemize(officer, intake.id, body(b.id)));
+    const senior = await routes.actor(BUNDLE_IDS.seniorOps, HUB_A);
+    const closure = (await senior.client.get(`${ONE(intake.id)}/closure`)).json() as {
+      assessment_token: string;
+    };
+    const closed = await closeWithBody(senior, intake.id, {
+      reviewed_assessment: closure.assessment_token,
+      parity_exception: { note: 'The third parcel is the vendor’s to bring' },
+    });
+    expect(closed.status, closed.text).toBe(200);
+    const exceptionId = (await intakeRow(intake.id))?.parity_exception_id;
+    expect(exceptionId).not.toBeNull();
+    expect((await reopenWith(senior, intake.id, { reason: 'The third parcel came' })).status).toBe(
+      200,
+    );
+    expect(await intakeRow(intake.id)).toMatchObject({
+      parity_exception_id: null,
+      parity_exception_note: null,
+    });
+    expect((await reopenRecords(intake.id))[0]).toMatchObject({
+      parity_exception_id: exceptionId,
+      parity_exception_note: 'The third parcel is the vendor’s to bring',
+    });
+    expect((await reopenEvents(intake.id))[0]?.before_after).toMatchObject({
+      parity_exception_id: { before: exceptionId, after: null },
+    });
+  }, 300_000);
+
+  // Break caught: the act open to Ops Staff (the key is Senior Ops's and the Platform Admin's), to the Senior Ops of another hub, or without a reason, an ETag or a key; a reopen of an intake that is not closed.
+  it('refuses Ops Staff, another hub, a blank reason, a stale or missing version and an intake that is not closed, and changes nothing', async () => {
+    const intake = await closedIntake();
+    const senior = await routes.actor(BUNDLE_IDS.seniorOps, HUB_A);
+    const seniorOfB = await routes.actor(BUNDLE_IDS.seniorOps, HUB_B);
+    expect(refusal(await reopenWith(officer, intake.id, { reason: 'Found one' }))).toEqual([
+      403,
+      'PERMISSION_DENIED',
+      undefined,
+    ]);
+    expect(
+      refusal(await reopenWith(seniorOfB, intake.id, { reason: 'Found one' }, { etag: '"x"' })),
+    ).toEqual([403, 'HUB_SCOPE_VIOLATION', undefined]);
+    expect(refusal(await reopenWith(senior, intake.id, { reason: '   ' }))[1]).toBe(
+      'REASON_REQUIRED',
+    );
+    expect(refusal(await reopenWith(senior, intake.id, {}))[0]).toBe(400);
+    expect(
+      refusal(await reopenWith(senior, intake.id, { reason: 'Found one' }, { etag: '"x"' })),
+    ).toEqual([409, 'STATE_CONFLICT', 'stale']);
+    expect(
+      (await reopenWith(senior, intake.id, { reason: 'Found one' }, { etag: null })).status,
+    ).toBeGreaterThanOrEqual(400);
+    expect(
+      (await reopenWith(senior, intake.id, { reason: 'Found one' }, { key: null })).status,
+    ).toBe(400);
+    expect(await intakeRow(intake.id)).toMatchObject({ state: 'CLOSED', reopen_count: 0 });
+    expect(await reopenRecords(intake.id)).toEqual([]);
+    // An intake that is not closed is not reopened.
+    const open = await cleared(2);
+    expect(refusal(await reopenWith(senior, open.id, { reason: 'Found one' }))).toEqual([
+      409,
+      'STATE_CONFLICT',
+      'not_closed',
+    ]);
+  }, 300_000);
+
+  // Break caught: a reopen that goes on over an order that has been paid for, reserved or dispatched, or over a payer correction waiting for a decision; and one that is stopped by a recipient who has been called and has
+  // confirmed (the Product Owner's answer of 9 December 2026: a reopen can happen even if a recipient has been called).
+  it('is refused over an order that was paid for, reserved or dispatched and over a payer correction waiting, and is not stopped by a recipient who confirmed', async () => {
+    const senior = await routes.actor(BUNDLE_IDS.seniorOps, HUB_A);
+    const arrange = async (set: string): Promise<Arranged> => {
+      const intake = await closedIntake();
+      await routes.admin.query('begin');
+      await routes.admin.query('set local session_replication_role = replica');
+      await routes.admin.query(
+        `update "order" set ${set} where id = (select id from "order" where pickup_intake_id = $1 order by id limit 1)`,
+        [intake.id],
+      );
+      await routes.admin.query('commit');
+      return intake;
+    };
+    const reserved = await arrange(`commercial_state = 'CREDIT_RESERVED'`);
+    expect(refusal(await reopenWith(senior, reserved.id, { reason: 'Found one' }))).toEqual([
+      409,
+      'STATE_CONFLICT',
+      'order_progressed',
+    ]);
+    const assigned = await arrange(`fulfilment_state = 'ASSIGNED'`);
+    expect(refusal(await reopenWith(senior, assigned.id, { reason: 'Found one' }))).toEqual([
+      409,
+      'STATE_CONFLICT',
+      'order_dispatched',
+    ]);
+    const attempted = await arrange(`delivery_attempt_count = 1`);
+    expect(refusal(await reopenWith(senior, attempted.id, { reason: 'Found one' }))).toEqual([
+      409,
+      'STATE_CONFLICT',
+      'order_dispatched',
+    ]);
+    // A payer correction waiting for a decision stops it (a request of the maker-checker record, made as the application cannot make it any more here: arranged as the other tests arrange a world).
+    const waiting = await closedIntake();
+    await routes.admin.query('begin');
+    await routes.admin.query('set local session_replication_role = replica');
+    await routes.admin.query(
+      `insert into payer_correction (id, order_id, responsible_hub_id, requested_by, previous_allocation, proposed, note)
+       select $2, o.id, o.responsible_hub_id, $3, '{}'::jsonb, '{}'::jsonb, 'Please change who pays'
+         from "order" o where o.pickup_intake_id = $1 order by o.id limit 1`,
+      [waiting.id, randomUUID(), officer.identity.id],
+    );
+    await routes.admin.query('commit');
+    expect(refusal(await reopenWith(senior, waiting.id, { reason: 'Found one' }))).toEqual([
+      409,
+      'STATE_CONFLICT',
+      'correction_open',
+    ]);
+    for (const intake of [reserved, assigned, attempted, waiting]) {
+      expect(await intakeRow(intake.id)).toMatchObject({ state: 'CLOSED', reopen_count: 0 });
+      expect(await reopenRecords(intake.id)).toEqual([]);
+    }
+    // A recipient called and confirmed (the order is READY_FOR_DISPATCH, on no sent run) does not stop the reopen.
+    const confirmed = await arrange(`fulfilment_state = 'READY_FOR_DISPATCH'`);
+    const done = await reopenWith(senior, confirmed.id, { reason: 'Found one' });
+    expect(done.status, done.text).toBe(200);
+    expect(await intakeRow(confirmed.id)).toMatchObject({ state: 'ITEMIZING', reopen_count: 1 });
+  }, 300_000);
+
+  // Break caught: the Platform Admin held to its own hub, a crossing that is not recorded, or a second reopen that overwrites the first record.
+  it('lets the Platform Admin reopen at any hub, records the crossing, and a second reopen is a second record', async () => {
+    const intake = await closedIntake();
+    const boss = await routes.actor(BUNDLE_IDS.platformAdmin, null);
+    const first = await reopenWith(boss, intake.id, { reason: 'Found one' });
+    expect(first.status, first.text).toBe(200);
+    const closed = await closeWithBody(boss, intake.id);
+    expect(closed.status, closed.text).toBe(200);
+    const second = await reopenWith(boss, intake.id, { reason: 'Found another' });
+    expect(second.status, second.text).toBe(200);
+    const records = await reopenRecords(intake.id);
+    expect(records.map((each) => [each.sequence, each.reason])).toEqual([
+      [1, 'Found one'],
+      [2, 'Found another'],
+    ]);
+    expect(records[1]?.closed_by).toBe(boss.identity.id);
+    expect(await intakeRow(intake.id)).toMatchObject({ state: 'ITEMIZING', reopen_count: 2 });
+    expect(
+      Number(
+        (
+          await routes.rows<{ n: string }>(
+            `select count(*)::text as n from audit_event where object_id = $1 and event_code = 'auth.hub_boundary.crossed'`,
+            [intake.id],
+          )
+        )[0]?.n,
+      ),
+    ).toBeGreaterThanOrEqual(1);
+  }, 300_000);
+
+  // Break caught: a way out of CLOSED that does not go through the reopen, a record that can be changed or removed, a count that moves on its own: held by the database for every writer.
+  it('holds the rules for every writer: no other way out of CLOSED, a record that is never changed, a count that moves with a reopen alone', async () => {
+    const intake = await closedIntake();
+    const attempt = async (
+      statement: string,
+      parameters: unknown[] = [intake.id],
+    ): Promise<string> => {
+      await routes.admin.query('begin');
+      try {
+        await routes.admin.query(statement, parameters);
+        return 'allowed';
+      } catch (error) {
+        return (error as Error).message;
+      } finally {
+        await routes.admin.query('rollback');
+      }
+    };
+    // The guard is the table owner's trigger, so the superuser is held to it too (the replication role is not set here).
+    expect(
+      await attempt(
+        `update pickup_intake set state = 'ITEMIZING', closed_at = null, closed_by = null where id = $1`,
+      ),
+    ).toMatch(/reopened to ITEMIZING by the officer who holds the key/);
+    expect(await attempt(`update pickup_intake set reopen_count = 1 where id = $1`)).toMatch(
+      /count of reopens moves/,
+    );
+    const senior = await routes.actor(BUNDLE_IDS.seniorOps, HUB_A);
+    // The officer of the key, and no record of the reopen: the move is refused, whoever writes it (the record is what the guard looks for, and it holds the very facts the move clears).
+    const keyed = async (statement: string): Promise<string> => {
+      await routes.admin.query('begin');
+      try {
+        await routes.admin.query(
+          `select set_config('melarc.principal_type', 'STAFF', true), set_config('melarc.authorization_key', 'hub.intake.reopen', true), set_config('melarc.principal_id', $1, true)`,
+          [senior.identity.id],
+        );
+        await routes.admin.query(statement, [intake.id]);
+        return 'allowed';
+      } catch (error) {
+        return (error as Error).message;
+      } finally {
+        await routes.admin.query('rollback');
+      }
+    };
+    expect(
+      await keyed(
+        `update pickup_intake set state = 'ITEMIZING', closed_at = null, closed_by = null, reopen_count = reopen_count + 1 where id = $1`,
+      ),
+    ).toMatch(/kept whole in the record of the reopen/);
+    // Nor to another state than ITEMIZING, nor with the close facts left standing.
+    expect(
+      await keyed(
+        `update pickup_intake set state = 'READY_FOR_ITEMIZATION', closed_at = null, closed_by = null where id = $1`,
+      ),
+    ).toMatch(/reopened to ITEMIZING by the officer who holds the key/);
+    expect(
+      await keyed(
+        `update pickup_intake set state = 'ITEMIZING', reopen_count = reopen_count + 1 where id = $1`,
+      ),
+    ).toMatch(/a reopen clears the facts of the close/);
+    expect((await reopenWith(senior, intake.id, { reason: 'Found one' })).status).toBe(200);
+    expect(
+      await attempt(`update pickup_intake_reopen set reason = 'else' where pickup_intake_id = $1`),
+    ).toMatch(/appended and never changed or removed/);
+    expect(await attempt(`delete from pickup_intake_reopen where pickup_intake_id = $1`)).toMatch(
+      /appended and never changed or removed/,
+    );
+  }, 300_000);
+});

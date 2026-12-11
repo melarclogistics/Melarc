@@ -82,6 +82,16 @@ describe('a stop', () => {
     expect(JSON.stringify(stop)).not.toContain('contact_phone');
   });
 
+  // Break caught: the staff-only claim of a stop dropped (the page could not tell a held request from a released one), or a value that is not a boolean taken for one.
+  it('keeps whether the claim is released where the answer says it, and refuses a value that is not a boolean', () => {
+    expect(parseStop(stopFixture({ claim_released: false }))?.claim_released).toBe(false);
+    expect(parseStop(stopFixture({ claim_released: true }))?.claim_released).toBe(true);
+    // A rider's read, or a build before it, says nothing: the stop has none.
+    expect(parseStop(stopFixture())).not.toHaveProperty('claim_released');
+    expect(parseStop({ ...stopFixture(), claim_released: 'yes' })).toBeUndefined();
+    expect(parseStop({ ...stopFixture(), claim_released: null })).toBeUndefined();
+  });
+
   it('reads a skip with the officer’s note, and a system skip with none', () => {
     const byOfficer = parseStop(
       stopFixture({

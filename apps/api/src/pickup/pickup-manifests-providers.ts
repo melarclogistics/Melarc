@@ -25,6 +25,7 @@ import { PickupManifestPlanning } from './pickup-manifest-planning.service.js';
 import { PickupFailures } from './pickup-failure.service.js';
 import { PickupManifestsService } from './pickup-manifests.service.js';
 import { PickupRunExecution } from './pickup-run-execution.service.js';
+import { PickupStopRelease } from './pickup-stop-release.service.js';
 import { PickupStopSkip } from './pickup-stop-skip.service.js';
 
 /** The injection token of the service of `createPickupManifest` (S1.20), which its controller asks for. */
@@ -41,6 +42,9 @@ export const PICKUP_RUN_EXECUTION = Symbol('PICKUP_RUN_EXECUTION');
 
 /** The injection token of the service of Ops's skip of a stop (S1.23), which its controller asks for. */
 export const PICKUP_STOP_SKIP = Symbol('PICKUP_STOP_SKIP');
+
+/** The injection token of the service of Ops's return of a request to the pool (D-CL5), which its controller asks for. */
+export const PICKUP_STOP_RELEASE = Symbol('PICKUP_STOP_RELEASE');
 
 /** The injection token of the service of the rider's count at the door (S1.26), which its controller asks for. */
 export const PICKUP_COLLECTION = Symbol('PICKUP_COLLECTION');
@@ -173,6 +177,19 @@ export const pickupManifestsProviders: readonly FactoryProvider[] = [
       optional(CLOCK),
       optional(RUN_ACCESS),
     ],
+  },
+  {
+    // Ops's return of a request to the pool (D-CL5): the runner, the audit and the idempotency store. It writes the release of a stop's claim and the mark of the request and tells nobody.
+    provide: PICKUP_STOP_RELEASE,
+    useFactory: (
+      runner: OperationRunner | undefined,
+      audit: AuditWriter | undefined,
+      idempotency: IdempotencyStore | undefined,
+    ): PickupStopRelease | undefined =>
+      runner === undefined || audit === undefined || idempotency === undefined
+        ? undefined
+        : new PickupStopRelease({ runner, audit, idempotency }),
+    inject: [optional(OPERATION_RUNNER), optional(AUDIT_WRITER), optional(IDEMPOTENCY_STORE)],
   },
   {
     // The rider's report of a failed stop (S1.28): the runner, the audit, the idempotency store, the reason catalogue, the run port for the completion of the
