@@ -438,7 +438,7 @@ An operation is **`CRITICAL_WRITE`** when it changes or confirms **custody · mo
 
 **Every operation in [openapi.yaml](../contracts/openapi.yaml) carries exactly one class, and the implementation must verify it** — every catalogued id exists in the contract, every contract id is catalogued, and none is classified twice. **A new critical operation cannot be added without a performance classification.**
 
-**261 operations: 139 `CRITICAL_WRITE` · 0 `ASYNC` · 122 `NORMAL`.**
+**262 operations: 140 `CRITICAL_WRITE` · 0 `ASYNC` · 122 `NORMAL`.**
 
 | `operationId`| Class| Why|
 |---|---|---|
@@ -512,6 +512,7 @@ An operation is **`CRITICAL_WRITE`** when it changes or confirms **custody · mo
 | `clearOutboundForDispatch`| `CRITICAL_WRITE`| opens the handoff record that fixes the commercial mode; a re-dispatch is the outbound counterpart of `scheduleRedelivery`|
 | `closeDeliveryStopDelivered`| `CRITICAL_WRITE`| final handover; custody ends|
 | `closeHubIntake`| `CRITICAL_WRITE`| itemization closes and becomes authoritative|
+| `reopenHubIntake`| `CRITICAL_WRITE`| a closed intake goes back to itemizing, and the close it undoes is kept: an officer's reopen with a reason|
 | `closeReturnHandover`| `CRITICAL_WRITE`| final handover to the outbound transport; custody ends, mirroring `closeDeliveryStopDelivered`|
 | `completeAdditionalDeviceEnrolment`| `CRITICAL_WRITE`| registers an additional browser credential — the `RegisteredDevice` is authoritative and created in the request|
 | `completeCredentialRecovery`| `CRITICAL_WRITE`| security authority — establishes a credential|

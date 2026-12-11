@@ -275,6 +275,7 @@ export const QUEUE_NEUTRAL_CALLS: readonly QueueNeutralCall[] = [
       ['POST', '/orders/{id}/recipient-correction', 'correctOrderRecipient'],
       ['PUT', '/intake-parcels/{parcel_id}/waiting-for-vendor', 'setParcelWaitingForVendor'],
       ['POST', '/hub-intakes/{id}/close', 'closeHubIntake'],
+      ['POST', '/hub-intakes/{id}/reopen', 'reopenHubIntake'],
       ['POST', '/orders/{id}/payer-correction', 'requestPayerCorrection'],
       ['POST', '/payer-corrections/{id}/decision', 'approvePayerCorrection'],
       ['POST', '/orders/{id}/terms-change', 'requestOrderTermsChange'],

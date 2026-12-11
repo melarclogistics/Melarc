@@ -45,6 +45,7 @@ const CAPABILITY = {
   'hub.intake.itemize': 'make orders for the parcels received at a hub',
   'hub.intake.close': 'close a vendor once its orders are made',
   'hub.intake.close_exception': 'close a vendor that still has parcels without an order',
+  'hub.intake.reopen': 'reopen a closed vendor',
   'pricing.read': 'see the price of an order',
   'pricing.correction.create': 'ask for a change of who pays for an order',
   'pricing.correction.approve': 'decide a change of who pays for an order',

@@ -44,8 +44,8 @@ Hub receiving is **the custody boundary** between rider road operations and Mela
 | Melarc Rider| Rider| Submit the handover after all stops are terminal; correct the pre-filled count before submission| `hub.handover.submit` — owned completed run|
 | Melarc Ops| Ops Staff| See the queue of runs, a run and the missing list| `hub.read`|
 | Melarc Ops| Ops Staff| Open a run; check in a vendor's parcels (tap each photo, or confirm "All N here"); add a parcel that is not on the list; record a damaged parcel; check in a missing parcel that is found; finish a vendor; type the count of a stop with no photos; hold the advisory lock| `hub.intake.count`|
-| Melarc Ops| Senior Ops| Decide a case (still searching, accept, write off, record that the vendor was told); correct a count or a check-in with a reason| `hub.osd.adjudicate`|
-| Melarc Ops| Platform Admin| The same as Senior Ops; reopen a closed intake — privileged and audited| `hub.osd.adjudicate`, `hub.intake.reopen`|
+| Melarc Ops| Senior Ops| Decide a case (still searching, accept, write off, record that the vendor was told); correct a count or a check-in with a reason; **reopen a closed intake at their own hub, with a reason** (D-CL9) — privileged and audited| `hub.osd.adjudicate`, `hub.intake.reopen`|
+| Melarc Ops| Platform Admin| The same as Senior Ops, at every hub| `hub.osd.adjudicate`, `hub.intake.reopen`|
 | Melarc Vendor| Vendor account| **Receives the intake-completed and order summary only.** The check-in, the rider declaration, discrepancy evidence and internal adjudication are Ops-only (§22.9)| —|
 
 No new permission key is made: each new act uses the key of the kind of act it is ([§8](#8-permissions--pointer)).
@@ -108,7 +108,7 @@ The `details.rule` of every `STATE_CONFLICT` below is in [errors-and-enums.md](.
 | Same idempotency key, different rows| Refused| `IDEMPOTENCY_KEY_CONFLICT`|
 | Run with nothing collected| No handover and no intake: System completes the run (`MSC-DEC-416`, [pickup-manifest.md](../pickup/pickup-manifest.md))| —|
 | Rider offline at handover| Queues and retries under the approved offline interaction (§22.2) — Version 1's one offline command. Each intake keeps the device's capture time apart from the server's receipt (§35.3.9)| —|
-| Reopen a closed intake| Platform Admin only, privileged and audited (§36.6)| `PERMISSION_DENIED`|
+| Reopen a closed intake| Senior Ops at their own hub and Platform Admin at every hub, with a reason in words; privileged and audited (§36.6; D-CL9, the Product Owner's decisions of 5 and 9 December 2026). Ops Staff: `PERMISSION_DENIED`; another hub's intake: `HUB_SCOPE_VIOLATION`| `PERMISSION_DENIED`|
 
 ### 5.3 What this feature must never do
 
@@ -212,7 +212,7 @@ Non-obvious: `receiving_mode` is fixed by the handover; `rider_declared_count` i
 | `hub.read`| Ops, Senior Ops, Platform Admin| own hub (Platform Admin: all hubs). The queue of runs, a run, an intake and the missing list||
 | `hub.intake.count`| Ops, Senior Ops, Platform Admin| own hub (Platform Admin: all hubs). The check-in acts, an extra, a condition, the blind count||
 | `hub.osd.adjudicate`| **Senior Ops, Platform Admin** — not Ops Staff| own hub (Platform Admin: all hubs). The decision and the correction of a count or a check-in||
-| `hub.intake.reopen`| **Platform Admin only**| all hubs||
+| `hub.intake.reopen`| **Senior Ops, Platform Admin** — not Ops Staff| own hub (Platform Admin: all hubs). The reopen of a closed intake, with a reason (`reopenHubIntake`)||
 
 ## 9. Settings — *pointer*
 
@@ -585,7 +585,7 @@ The blind-count guarantee of a blind-count intake is enforced **structurally** �
 
 | Surface| Status| Gap|
 |---|---|---|
-| Melarc Ops| 🟢 built: the blind-count screens (S1.35, Run C); **the receiving by run** (S1.35a to S1.35c: the queue by run, the run page and its check-in, the extras and the damage dialog, the senior's decision and the missing list, the camera and the photo grid); the itemizing and the close of a vendor (Stage 7)| The reopen of a closed intake (the plan's `D-CL9`, a later build)|
+| Melarc Ops| 🟢 built: the blind-count screens (S1.35, Run C); **the receiving by run** (S1.35a to S1.35c: the queue by run, the run page and its check-in, the extras and the damage dialog, the senior's decision and the missing list, the camera and the photo grid); the itemizing and the close of a vendor (Stage 7)| The report of a parcel found after the close and the linked adjustment (OB-S1-151, scheduled). **Built (Stage 5, item 2):** the reopen of a closed intake, in the Ops Portal's close page|
 | Melarc Rider| ⚪ not built| Handover submission|
 | Melarc Vendor| ⚪ not built| Summary only|
 | Recipient channel| N/A| —|

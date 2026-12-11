@@ -663,6 +663,7 @@ describe('the existence rule is asked about records that are real (the control o
       approvePayerCorrection: 'payerCorrection',
       requestPayerCorrection: 'order',
       closeHubIntake: 'pickupIntake',
+      reopenHubIntake: 'pickupIntake',
       getIntakeSummary: 'pickupIntake',
       getOrder: 'order',
       amendOrder: 'order',

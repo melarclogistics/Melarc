@@ -37,6 +37,7 @@ import type {
   HubCheckIns,
   IntakeCloseBody,
   IntakeCorrectionBody,
+  IntakeReopenBody,
   ParcelAnswer,
   ParcelArrivalBody,
 } from './check-in.service.js';
@@ -49,6 +50,7 @@ import {
   INTAKE_CORRECTION_BODY,
   INTAKE_CORRECTED_SCHEMA,
   INTAKE_PARCEL_ANSWER_SCHEMA,
+  INTAKE_REOPEN_BODY,
   PARCEL_ARRIVAL_BODY,
 } from './receiving-schemas.js';
 
@@ -186,6 +188,50 @@ export class CheckInController {
       ifMatch,
       idempotencyKey,
       fingerprint: fingerprintOfRequest(request, 'closeHubIntake'),
+    });
+    response.setHeader('ETag', done.etag);
+    return done.intake;
+  }
+
+  @Post('hub-intakes/:id/reopen')
+  @HttpCode(200)
+  @ContractOperation('reopenHubIntake')
+  @ApiParam({ name: 'id', schema: { type: 'string', format: 'uuid' } })
+  @ApiHeader({ name: 'Idempotency-Key', required: true, schema: IDEMPOTENCY_KEY_SCHEMA })
+  @ApiHeader({ name: 'If-Match', required: true, schema: IF_MATCH_SCHEMA })
+  @ApiBody({ schema: INTAKE_REOPEN_BODY })
+  @ApiResponse({ status: 200, schema: INTAKE_CORRECTED_SCHEMA, headers: ETAG_HEADERS })
+  @DescribeErrors(
+    ErrorCode.CsrfValidationFailed,
+    ErrorCode.HubScopeViolation,
+    ErrorCode.IdempotencyKeyConflict,
+    ErrorCode.NotFound,
+    ErrorCode.PermissionDenied,
+    ErrorCode.ReasonRequired,
+    ErrorCode.SessionInvalid,
+    ErrorCode.StateConflict,
+    ErrorCode.ValidationFailed,
+  )
+  @RequiresPermission('hub.intake.reopen', {
+    surfaces: ['OPS_PORTAL'],
+    activity: 'qualifying',
+    record: { entity: 'pickup_intake', param: 'id' },
+  })
+  async reopen(
+    @Authorized() authorized: AuthorizedRequest,
+    @Param('id') id: string,
+    @Body() body: IntakeReopenBody,
+    @Headers('if-match') ifMatch: string | undefined,
+    @Headers('idempotency-key') idempotencyKey: string,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<CheckedIntake['intake']> {
+    if (this.checkIns === undefined) throw new OperationUnavailableError('reopenHubIntake');
+    const done = await this.checkIns.reopen(authorized, correlation(), id, {
+      body,
+      ifMatch,
+      idempotencyKey,
+      fingerprint: fingerprintOfRequest(request, 'reopenHubIntake'),
     });
     response.setHeader('ETag', done.etag);
     return done.intake;

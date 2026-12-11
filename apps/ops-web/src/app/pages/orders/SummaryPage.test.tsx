@@ -91,6 +91,24 @@ describe('the summary of a vendor counted without photos (Run G1, Part 2, item 9
   });
 });
 
+describe('the summary of a vendor that was reopened and closed again (D-CL9)', () => {
+  // Break caught: a corrected summary that reads as the first, or a first summary that claims to be corrected.
+  it('says which version it is only when it is a corrected one', async () => {
+    open({ [SUMMARY]: () => json(200, summaryOf('officer', { version: 2 })) });
+    expect(
+      await screen.findByText(
+        'Corrected: this vendor was reopened and closed again. This is version 2.',
+      ),
+    ).toBeVisible();
+  });
+
+  it('says nothing of a version for a summary that was never corrected', async () => {
+    open();
+    await screen.findByRole('table', { name: 'Order' });
+    expect(screen.queryByText(/Corrected: this vendor was reopened/)).toBeNull();
+  });
+});
+
 describe('the summary of a closed vendor', () => {
   // Break caught: a summary that draws what the receiving side holds (the rider's number, the parcels, the count), a price worked out by the page, or an identifier on the screen.
   it('lists the orders made and where each stands, with the price the server gave, and nothing of the receiving side', async () => {

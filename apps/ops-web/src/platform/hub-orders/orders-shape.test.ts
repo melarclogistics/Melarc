@@ -11,6 +11,7 @@ import {
   parseCandidates,
   parseZoneList,
   parseClosed,
+  parseReopened,
   parseClosedExceptionPage,
   parseClosure,
   parseCorrection,
@@ -454,6 +455,17 @@ describe('the close', () => {
   });
 });
 
+describe('what a reopen answers', () => {
+  // Break caught: a reopen taken for done on an answer that is still a closed vendor, or on another vendor's.
+  it('accepts a vendor that is being itemized again and nothing else', () => {
+    const id = '01a124d3-7400-7e71-bd8d-a560d31a60e3';
+    expect(parseReopened({ id, state: 'ITEMIZING' })?.id).toBe(id);
+    expect(parseReopened({ id, state: 'CLOSED' })).toBeUndefined();
+    expect(parseReopened({ id: 'x', state: 'ITEMIZING' })).toBeUndefined();
+    expect(parseReopened(null)).toBeUndefined();
+  });
+});
+
 describe('the summary of a closed vendor', () => {
   // Break caught: a price drawn for a reader who was not given one, or a price that was given and is lost.
   it('keeps a price where the server gave one and none where it did not', () => {
@@ -482,6 +494,20 @@ describe('the summary of a closed vendor', () => {
         (order) => order.price_in_force === null,
       ),
     ).toBe(true);
+  });
+
+  // Break caught: the version of a corrected summary dropped (a reopen and a new close would read as the first), or a summary with no version accepted.
+  it('keeps the version of the summary and refuses a summary with none, or one that is not a whole number from one', () => {
+    expect(parseSummary(load('summary-officer'))?.version).toBe(1);
+    const corrected = copy(load('summary-officer')) as Record<string, unknown>;
+    corrected.version = 2;
+    expect(parseSummary(corrected)?.version).toBe(2);
+    for (const bad of [undefined, 0, 1.5, '2', null]) {
+      const given = copy(load('summary-officer')) as Record<string, unknown>;
+      if (bad === undefined) delete given.version;
+      else given.version = bad;
+      expect(parseSummary(given)).toBeUndefined();
+    }
   });
 
   it('refuses a summary with a price that is not money, or the same order twice', () => {
