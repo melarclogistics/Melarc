@@ -74,6 +74,9 @@ Desktop.ini
 # Output of the local code-graph tool (graphify): generated per machine, rebuilt from the source
 graphify-out/
 
+# Output of the Playwright MCP browser tool (page snapshots, screenshots, console logs): written per machine while a page is inspected
+.playwright-mcp/
+
 # Local archives and scratch exports
 *.zip
 *.tar
