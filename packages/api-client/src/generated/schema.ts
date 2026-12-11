@@ -2,8 +2,8 @@
  * GENERATED FILE - DO NOT EDIT.
  *
  * Wire types for the Melarc API, generated from contracts/openapi.yaml:
- *   Melarc Platform API 5.157.0
- *   SHA-256 3ed50f345324bd98c9a111f20a4559efa6d19ee5d8848892d2bd441d9087ca4d (of the contract, line endings normalized to LF)
+ *   Melarc Platform API 5.158.0
+ *   SHA-256 2f5b3052923900bd3248ef07c69a4b55e5de31c6ff34e58406a8be15d5214586 (of the contract, line endings normalized to LF)
  * Generator: openapi-typescript 7.13.0
  * Regenerate with: pnpm run api-client:generate
  */
@@ -11669,7 +11669,8 @@ export interface components {
              */
             scheduled_service_date: string;
             /**
-             * @description Minimum 2 unless an approved one-package exception exists (§35.2.3). Accepting 1 here
+             * @description **5.158.0 (D-CL24, OB-S1-128): at most 2,147,483,647**, the largest value of the database column, as the other inputs of 5.109.0: a number above it is `VALIDATION_FAILED` and no longer a server error (SQLSTATE 22003).
+             *     Minimum 2 unless an approved one-package exception exists (§35.2.3). Accepting 1 here
              *     lets the server return `PICKUP_MINIMUM_NOT_MET` with its reason rather than a bare
              *     schema rejection, and lets an Ops session create the single-package request that the
              *     exception then attaches to.
