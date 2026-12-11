@@ -299,7 +299,7 @@ function OrderForm({
         itemizeOrder(
           client,
           facts.id,
-          saveBodyOf(command.values, parcelId, command.token),
+          saveBodyOf(command.values, parcelId, command.token, command.offDayPremiumConfirmed),
           command.version,
           key,
         ),

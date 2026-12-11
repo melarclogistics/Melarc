@@ -72,5 +72,7 @@
       "carrier_waybill": null
     }
   },
-  "terms_token": "849aad4cbbba97e174822eec8710d36206adf53e7a6398407943a8239063af6f"
+  "terms_token": "849aad4cbbba97e174822eec8710d36206adf53e7a6398407943a8239063af6f",
+  "off_day_premium": null,
+  "off_day_premium_confirmation_required": false
 }

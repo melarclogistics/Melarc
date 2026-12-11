@@ -34,6 +34,8 @@ const terms = (): Omit<OrderPreviewView, 'terms_token' | 'current'> => ({
   },
   is_high_value: false,
   high_value_surcharge: null,
+  off_day_premium: null,
+  off_day_premium_confirmation_required: false,
   destination_zone_snapshot: { scope: 'SERVICE_AREA', zone_id: 'zone-a' },
   destination_zone_resolution: 'SERVER_RESOLVED',
   delivery: {
@@ -81,6 +83,17 @@ describe('the token of the terms an officer was shown', () => {
     [
       'the high-value status',
       (each: ReturnType<typeof terms>) => ({ ...each, is_high_value: true }),
+    ],
+    [
+      'the premium of a delivery off its corridor’s batch day (D-CL8)',
+      (each: ReturnType<typeof terms>) => ({ ...each, off_day_premium: money(8000) }),
+    ],
+    [
+      'whether the save must be confirmed for that premium (D-CL8)',
+      (each: ReturnType<typeof terms>) => ({
+        ...each,
+        off_day_premium_confirmation_required: true,
+      }),
     ],
     [
       'the payer',

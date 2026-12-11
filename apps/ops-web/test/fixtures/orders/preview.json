@@ -60,5 +60,7 @@
     "commercial_state_after_confirmation": "NO_VENDOR_CHARGE"
   },
   "current": null,
-  "terms_token": "bb094ee369d4c254760fdfe5d576d0d47d3168071cc5ee2f4b0b026484519e61"
+  "terms_token": "bb094ee369d4c254760fdfe5d576d0d47d3168071cc5ee2f4b0b026484519e61",
+  "off_day_premium": null,
+  "off_day_premium_confirmation_required": false
 }

@@ -67,7 +67,9 @@
           "commercial_state_after_confirmation": "PAYMENT_REQUIRED"
         },
         "current": null,
-        "terms_token": "61a4d1487779380f57b99f997335456376529124bd7f129a8f7197a886f3fb1f"
+        "terms_token": "61a4d1487779380f57b99f997335456376529124bd7f129a8f7197a886f3fb1f",
+        "off_day_premium": null,
+        "off_day_premium_confirmation_required": false
       }
     },
     "request_id": "7f8a3fd7-e8e1-4b1d-9de2-46e8535b5723"

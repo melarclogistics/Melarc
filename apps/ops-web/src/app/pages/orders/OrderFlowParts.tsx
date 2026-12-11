@@ -107,6 +107,8 @@ export function FlowActions({
   const total =
     price.kind === 'ready' ? formatMinor(price.terms.total.amount_minor, 'GHS') : undefined;
   const changed = price.kind === 'ready' && price.earlier !== undefined;
+  // D-CL8: a premium that is new to the order is saved only once the officer confirmed it for the terms on the screen.
+  const premiumOpen = price.kind === 'ready' && flow.offDay.required && !flow.offDay.confirmed;
   return (
     <>
       {command.phase === 'unknown' ? (
@@ -155,6 +157,11 @@ export function FlowActions({
               {WORDS.form.price.failedBesideSave}
             </p>
           ) : null}
+          {premiumOpen ? (
+            <p className="orders-note" id="orders-save-premium">
+              {WORDS.form.price.premiumBesideSave}
+            </p>
+          ) : null}
           {typed === '' ? null : (
             <p className="orders-typed" id="orders-typed">
               <span className="orders-typed__label">{WORDS.form.typed}</span> {typed}
@@ -170,11 +177,13 @@ export function FlowActions({
               price.kind === 'checking' ||
               price.kind === 'refused' ||
               price.kind === 'failed' ||
+              premiumOpen ||
               held ||
               gate.busy
             }
             aria-describedby={[
               ...(price.kind === 'failed' ? ['orders-save-why'] : []),
+              ...(premiumOpen ? ['orders-save-premium'] : []),
               ...(typed === '' ? [] : ['orders-typed']),
               'orders-form-gate',
             ].join(' ')}

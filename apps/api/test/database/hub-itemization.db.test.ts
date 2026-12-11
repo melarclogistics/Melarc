@@ -286,29 +286,74 @@ async function reviewedItemization(
   actor: Actor,
   intakeId: string,
   given: unknown,
+  confirm = true,
 ): Promise<unknown> {
   if (typeof given !== 'object' || given === null || 'reviewed_terms' in given) return given;
-  const preview = await actor.client.post(`${ONE(intakeId)}/orders/preview`, given, {
+  // The confirmation of an off-day premium (D-CL8) is of the save and a preview takes none: a body that carries one is previewed without it.
+  const { off_day_premium_confirmed: explicit, ...forPreview } = given as Record<string, unknown>;
+  const preview = await actor.client.post(`${ONE(intakeId)}/orders/preview`, forPreview, {
     origin: OPS,
   });
-  const token =
-    preview.status === 200 ? (preview.json() as { terms_token: string }).terms_token : NO_PREVIEW;
-  return { ...given, reviewed_terms: token };
+  const answer =
+    preview.status === 200
+      ? (preview.json() as {
+          terms_token: string;
+          off_day_premium_confirmation_required?: boolean;
+        })
+      : undefined;
+  return {
+    ...forPreview,
+    ...confirmationOf(explicit, confirm, answer?.off_day_premium_confirmation_required),
+    reviewed_terms: answer?.terms_token ?? NO_PREVIEW,
+  };
 }
 
+/**
+ * What a screen sends of the confirmation of an off-day premium (D-CL8): what the test said, or `true` when the preview said the save must carry it, and nothing otherwise. A test about the refusal asks
+ * for `confirm: false` and the body then carries no confirmation at all.
+ */
+const confirmationOf = (
+  explicit: unknown,
+  confirm: boolean,
+  required: boolean | undefined,
+): Record<string, unknown> =>
+  explicit !== undefined
+    ? { off_day_premium_confirmed: explicit }
+    : confirm && required === true
+      ? { off_day_premium_confirmed: true }
+      : {};
+
 /** The same for an amendment, through the preview of an amendment. */
-async function reviewedAmendment(actor: Actor, orderId: string, given: unknown): Promise<unknown> {
+async function reviewedAmendment(
+  actor: Actor,
+  orderId: string,
+  given: unknown,
+  confirm = true,
+): Promise<unknown> {
   if (typeof given !== 'object' || given === null || 'reviewed_terms' in given) return given;
-  // The preview takes what an amendment changes, without the reason and the token that are the save's.
+  // The preview takes what an amendment changes, without the reason, the token and the confirmation that are the save's.
   const patch = Object.fromEntries(
-    Object.entries(given).filter(([member]) => member !== 'note' && member !== 'reviewed_terms'),
+    Object.entries(given).filter(
+      ([member]) =>
+        member !== 'note' && member !== 'reviewed_terms' && member !== 'off_day_premium_confirmed',
+    ),
   );
   const preview = await actor.client.post(`${API}/orders/${orderId}/amendment-preview`, patch, {
     origin: OPS,
   });
-  const token =
-    preview.status === 200 ? (preview.json() as { terms_token: string }).terms_token : NO_PREVIEW;
-  return { ...given, reviewed_terms: token };
+  const answer =
+    preview.status === 200
+      ? (preview.json() as {
+          terms_token: string;
+          off_day_premium_confirmation_required?: boolean;
+        })
+      : undefined;
+  const { off_day_premium_confirmed: explicit, ...rest } = given as Record<string, unknown>;
+  return {
+    ...rest,
+    ...confirmationOf(explicit, confirm, answer?.off_day_premium_confirmation_required),
+    reviewed_terms: answer?.terms_token ?? NO_PREVIEW,
+  };
 }
 
 /** The officer itemizes, on the `ETag` of the read unless the test says otherwise, and on the terms of the preview of the same body unless it says `review: false`. */
@@ -316,10 +361,11 @@ async function itemize(
   actor: Actor,
   intakeId: string,
   given: unknown,
-  over: { etag?: string | null; key?: string | null; review?: boolean } = {},
+  over: { etag?: string | null; key?: string | null; review?: boolean; confirm?: boolean } = {},
 ): Promise<TestResponse> {
   const etag = over.etag === undefined ? (await read(actor, intakeId)).etag : over.etag;
-  const sent = over.review === false ? given : await reviewedItemization(actor, intakeId, given);
+  const sent =
+    over.review === false ? given : await reviewedItemization(actor, intakeId, given, over.confirm);
   return actor.client.post(ORDERS(intakeId), sent, {
     origin: OPS,
     headers: {
@@ -8631,4 +8677,210 @@ describe('the reopen of a closed intake (D-CL9, OB-S1-151, AC-SLICE-001-107)', (
       /appended and never changed or removed/,
     );
   }, 300_000);
+});
+
+describe('the confirmation of an off-day premium (D-CL8, OB-S1-149, AC-SLICE-001-109)', () => {
+  const KASOA_RECIPIENT = {
+    name: 'Esi',
+    phone: '0201234567',
+    location: { address: 'Plot 4, Kasoa' },
+  };
+  /** A day after `after` (the custody day when none is given) that is neither the corridor's batch day (a Friday) nor a Sunday: a delivery to a corridor on it is priced at the corridor's off-day fee. */
+  const offDayAfter = (custody: Date, after?: string): string => {
+    let day = addCalendarDays(after ?? hubCalendarDate(custody), 1);
+    while (weekdayOf(day) === 'FRI' || weekdayOf(day) === 'SUN') day = addCalendarDays(day, 1);
+    return day;
+  };
+  interface Recorded {
+    readonly enhanced: boolean;
+    readonly actor_id: string;
+    readonly recorded_at: Date;
+    readonly detail: Record<string, unknown>;
+    readonly before_after: Record<string, unknown>;
+  }
+  /** The confirmations kept with an order, oldest first: the officer is the event's actor and the time is its own. */
+  const confirmations = (orderId: string): Promise<Recorded[]> =>
+    routes.rows<Recorded>(
+      `select enhanced, actor_id, recorded_at, detail, before_after from audit_event where object_id = $1 and event_code = 'pricing.off_day_premium.confirmed' order by recorded_at, id`,
+      [orderId],
+    );
+  const kinds = (order: Order): string[] =>
+    order.price_components_snapshot.components.map((component) => component.kind);
+
+  // Break caught: a premium the officer was never asked to confirm; a save that goes through without the confirmation, or with a `false`; a confirmation that is not kept with the officer and the time; a retry that records it twice.
+  it('shows the premium, refuses the save without the confirmation, and keeps the confirmation with the officer and the time', async () => {
+    const intake = await cleared(2);
+    const [a] = intake.parcels as [Parcel, Parcel];
+    const requested = offDayAfter(intake.custody);
+    const asked = body(a.id, { recipient: KASOA_RECIPIENT, requested_delivery_date: requested });
+    // The preview says it with the amount, and says the save must carry the confirmation.
+    expect(await previewOf(officer, intake.id, asked)).toMatchObject({
+      off_day_premium: { amount_minor: 8000, currency: 'GHS' },
+      off_day_premium_confirmation_required: true,
+    });
+    // The save without it, or with it false, is refused on the member, and nothing is made.
+    expect(firstViolation(await itemize(officer, intake.id, asked, { confirm: false }))).toEqual([
+      400,
+      '/off_day_premium_confirmed',
+      'required',
+    ]);
+    expect(
+      firstViolation(
+        await itemize(officer, intake.id, { ...asked, off_day_premium_confirmed: false }),
+      ),
+    ).toEqual([400, '/off_day_premium_confirmed', 'required']);
+    expect(await countOrders(intake.id)).toBe(0);
+    // With it, the order is made at the off-day fee, and the confirmation is kept: enhanced, by the officer, at a moment, with what was agreed and the date it was agreed for.
+    const key = randomUUID();
+    const etag = (await read(officer, intake.id)).etag;
+    const sent = await reviewedItemization(officer, intake.id, asked);
+    expect(sent).toMatchObject({ off_day_premium_confirmed: true });
+    const order = orderOf(await itemize(officer, intake.id, sent, { etag, key, review: false }));
+    expect(kinds(order)).toEqual(['CORRIDOR_OFF_DAY_FEE']);
+    const [kept, ...more] = await confirmations(order.id);
+    expect(more).toEqual([]);
+    expect(kept).toMatchObject({
+      enhanced: true,
+      actor_id: officer.identity.id,
+      detail: {
+        off_day_premium_minor: 8000,
+        requested_delivery_date: requested,
+        act: 'ORDER_MADE',
+      },
+      before_after: {
+        off_day_premium_minor: { before: null, after: 8000 },
+        requested_delivery_date: { before: null, after: requested },
+      },
+    });
+    expect(kept?.recorded_at).toBeInstanceOf(Date);
+    // A retry under the same key answers the order that was made and records nothing twice.
+    const replay = await itemize(officer, intake.id, sent, { etag, key, review: false });
+    expect(replay.status, replay.text).toBe(201);
+    expect((replay.json() as Order).id).toBe(order.id);
+    expect(await confirmations(order.id)).toHaveLength(1);
+  }, 120_000);
+
+  // Break caught: a delivery on the batch day, or in the area on any day, asked to be confirmed; a confirmation sent where the terms carry no premium kept as if it had been needed.
+  it('asks nothing where the delivery is not off its corridor’s batch day, and a confirmation sent there is of nothing', async () => {
+    const intake = await cleared(2);
+    const [a, b] = intake.parcels as [Parcel, Parcel];
+    // A corridor on its batch day (no date asked): nothing to confirm.
+    const batch = body(a.id, { recipient: KASOA_RECIPIENT });
+    expect(await previewOf(officer, intake.id, batch)).toMatchObject({
+      off_day_premium: null,
+      off_day_premium_confirmation_required: false,
+    });
+    const first = orderOf(await itemize(officer, intake.id, batch, { confirm: false }));
+    expect(kinds(first)).toEqual(['SERVICE_AREA_BASE_FEE']);
+    // The area on a day that would be off a corridor's batch day: it has no off-day fee, and a `true` sent with it is kept nowhere.
+    const inArea = body(b.id, { requested_delivery_date: offDayAfter(intake.custody) });
+    expect(await previewOf(officer, intake.id, inArea)).toMatchObject({
+      off_day_premium: null,
+      off_day_premium_confirmation_required: false,
+    });
+    const second = orderOf(
+      await itemize(officer, intake.id, { ...inArea, off_day_premium_confirmed: true }),
+    );
+    expect(kinds(second)).toEqual(['SERVICE_AREA_BASE_FEE']);
+    expect(await confirmations(first.id)).toEqual([]);
+    expect(await confirmations(second.id)).toEqual([]);
+  }, 120_000);
+
+  // Break caught: an amendment that makes a premium new (the date, then another date) let through without the confirmation; or one that leaves the premium and the date as they were asked again; or an amendment's confirmation that is not kept.
+  it('asks an amendment to confirm only what it makes new, and keeps each confirmation', async () => {
+    const intake = await opened(2);
+    const [a] = intake.parcels as [Parcel, Parcel];
+    const made = orderOf(
+      await itemize(officer, intake.id, body(a.id, { recipient: KASOA_RECIPIENT })),
+    );
+    expect(kinds(made)).toEqual(['SERVICE_AREA_BASE_FEE']);
+    const ORDER = `${API}/orders/${made.id}`;
+    const etagOfOrder = async (): Promise<string> =>
+      (await officer.client.get(ORDER)).header('etag') ?? '';
+    const amend = async (
+      patch: Record<string, unknown>,
+      confirm: boolean,
+    ): Promise<TestResponse> => {
+      const etag = await etagOfOrder();
+      return officer.client.request('PATCH', ORDER, {
+        body: await reviewedAmendment(officer, made.id, patch, confirm),
+        origin: OPS,
+        headers: { 'If-Match': etag, 'Idempotency-Key': randomUUID() },
+      });
+    };
+    const shownOf = (patch: Record<string, unknown>): Promise<unknown> =>
+      amendmentPreviewOf(officer, made.id, patch);
+
+    // The order is asked to be delivered on a day off its batch day: the premium is new, and the save must carry the confirmation.
+    const first = offDayAfter(intake.custody);
+    const ask = { note: 'The recipient asked for an earlier day', requested_delivery_date: first };
+    expect(await shownOf({ requested_delivery_date: first })).toMatchObject({
+      off_day_premium: { amount_minor: 8000 },
+      off_day_premium_confirmation_required: true,
+    });
+    expect(firstViolation(await amend(ask, false))).toEqual([
+      400,
+      '/off_day_premium_confirmed',
+      'required',
+    ]);
+    expect((await confirmations(made.id)).length).toBe(0);
+    expect(((await officer.client.get(ORDER)).json() as Order).requested_delivery_date).toBeNull();
+    const asked = await amend(ask, true);
+    expect(asked.status, asked.text).toBe(200);
+    expect(kinds(asked.json() as Order)).toEqual(['CORRIDOR_OFF_DAY_FEE']);
+
+    // A correction of something else leaves the premium and the date as they were: the premium is shown, and nothing more is asked or kept.
+    expect(await shownOf({ size_class: 'MEDIUM' })).toMatchObject({
+      off_day_premium: { amount_minor: 8000 },
+      off_day_premium_confirmation_required: false,
+    });
+    const resized = await amend(
+      { note: 'It is larger than it looked', size_class: 'MEDIUM' },
+      false,
+    );
+    expect(resized.status, resized.text).toBe(200);
+    expect(await confirmations(made.id)).toHaveLength(1);
+
+    // The same premium for another day is a new agreement: asked again.
+    const second = offDayAfter(intake.custody, first);
+    expect(await shownOf({ requested_delivery_date: second })).toMatchObject({
+      off_day_premium_confirmation_required: true,
+    });
+    const other = { note: 'And not that day, the next', requested_delivery_date: second };
+    expect(firstViolation(await amend(other, false))).toEqual([
+      400,
+      '/off_day_premium_confirmed',
+      'required',
+    ]);
+    expect((await amend(other, true)).status).toBe(200);
+
+    // Back to the batch day (no date asked): no premium, nothing to confirm, and nothing is kept.
+    expect(await shownOf({ requested_delivery_date: null })).toMatchObject({
+      off_day_premium: null,
+      off_day_premium_confirmation_required: false,
+    });
+    const back = await amend(
+      { note: 'The batch day suits them', requested_delivery_date: null },
+      false,
+    );
+    expect(back.status, back.text).toBe(200);
+
+    const kept = await confirmations(made.id);
+    expect(kept).toHaveLength(2);
+    expect(kept[0]).toMatchObject({
+      actor_id: officer.identity.id,
+      detail: { act: 'ORDER_AMENDED', requested_delivery_date: first },
+      before_after: {
+        off_day_premium_minor: { before: null, after: 8000 },
+        requested_delivery_date: { before: null, after: first },
+      },
+    });
+    expect(kept[1]).toMatchObject({
+      detail: { act: 'ORDER_AMENDED', requested_delivery_date: second },
+      before_after: {
+        off_day_premium_minor: { before: 8000, after: 8000 },
+        requested_delivery_date: { before: first, after: second },
+      },
+    });
+  }, 180_000);
 });

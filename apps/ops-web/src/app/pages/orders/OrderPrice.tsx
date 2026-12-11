@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 
 import { Button } from '../../../components/ui/button/Button';
+import { Checkbox } from '../../../components/ui/checkbox/Checkbox';
 import { DescriptionList } from '../../../components/ui/description-list/DescriptionList';
 import { formatMinor } from '../../../components/ui/money/money-value';
 import { ORDERS_WORDS as WORDS } from '../../../platform/problem/orders-copy';
@@ -77,6 +78,24 @@ export function OrderPrice({
             )}
           </>
         )}
+        {price.kind === 'ready' && flow.offDay.required && flow.offDay.amount !== null ? (
+          // D-CL8: the premium of a delivery outside its corridor's batch day was agreed outside the system; the officer says so for these terms, and the API refuses the save without it.
+          <div className="orders-premium">
+            <p className="orders-note" id="orders-premium-notice">
+              {P.premium(formatMinor(flow.offDay.amount.amount_minor, 'GHS'))}
+            </p>
+            <Checkbox
+              name="offDayPremiumConfirmed"
+              size="lg"
+              label={P.premiumConfirm}
+              help={P.premiumConfirmHelp}
+              checked={flow.offDay.confirmed}
+              onChange={(event) => {
+                flow.offDay.confirm(event.target.checked);
+              }}
+            />
+          </div>
+        ) : null}
       </div>
     </section>
   );
