@@ -499,6 +499,23 @@ And a recipient who has been called and has confirmed does not stop the reopen.
 
 **Governs:** D-CL9, §36.6, OB-S1-151 · **Surface:** Melarc Ops · **Test level:** API, database · **Code:** `PERMISSION_DENIED`, `HUB_SCOPE_VIOLATION`, `REASON_REQUIRED`, `STATE_CONFLICT`
 
+### `AC-SLICE-001-109` — An off-day premium is confirmed by the officer before an order that carries it is saved
+
+*The criterion was drafted on 11 December 2026 with the build of Stage 5, item 6a ([D-CL8](../../delivery/planning/SLICE-001-IMPLEMENTATION-PLAN.md#11-decisions-recorded), OB-S1-149), and is shown to the Product Owner; it is not yet approved.*
+
+```text
+Given a delivery that a corridor is asked for on a day other than its batch day, which is accepted and priced with the corridor's off-day fee,
+When an officer checks the price of the order,
+Then the answer names the premium with its amount and says whether the save must carry the officer's confirmation that it has been agreed (the agreement is made outside the system: the vendor asked and the recipient agreed, or the officer called the recipient),
+And a new order that carries the premium is refused with VALIDATION_FAILED, pointer /off_day_premium_confirmed, rule required, unless the save says the premium was agreed, and nothing is made,
+And the confirmation is kept with the officer and the time, in one audit event,
+And a change to an order asks again only for a premium it makes new (the order carried none, or another amount, or the same premium for another date): a change that leaves the premium and the date as they were asks nothing more,
+And an order whose terms carry no premium is saved without one, and nothing is recorded,
+And a save on terms that moved is refused as terms_changed before the confirmation is judged.
+```
+
+**Governs:** D-CL8, OB-S1-149 · **Surface:** Melarc Ops · **Test level:** unit, API, database, component · **Code:** `VALIDATION_FAILED`, `STATE_CONFLICT`
+
 ---
 
 ## 14. Open questions blocking this feature

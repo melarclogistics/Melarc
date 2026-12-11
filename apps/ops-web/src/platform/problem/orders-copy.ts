@@ -257,6 +257,14 @@ export const ORDERS_WORDS = {
       /** Beside the save, which cannot be pressed while the price could not be checked (Run G1, Part 2, item 8): the price column that explains it is a screen above at 768 px. */
       failedBesideSave: 'The price could not be checked, so the order cannot be saved yet.',
       kept: 'Your entries are kept.',
+      /** D-CL8: the delivery is outside its corridor's batch day, so the price carries a premium that was agreed outside the system (drafted: the words are the owner's to approve). */
+      premium: (amount: string): string =>
+        `This delivery is outside its corridor’s batch day, so an off-day premium of ${amount} is added to the price.`,
+      premiumConfirm: 'The premium has been agreed',
+      premiumConfirmHelp:
+        'The vendor asked and the recipient agreed, or you called the recipient. Your name and the time are kept with the order.',
+      /** Beside the save, which cannot be pressed until the premium is confirmed. */
+      premiumBesideSave: 'Confirm that the premium has been agreed before you save.',
     },
     /** The line above the save: what was typed, so that the officer reads what is about to be saved. */
     typed: 'What you typed',

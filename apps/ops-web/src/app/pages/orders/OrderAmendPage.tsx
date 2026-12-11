@@ -227,6 +227,7 @@ function AmendForm({
             amendPatchOf(mirror.current.initial, command.values, mirror.current.recipient),
             command.values.reason,
             command.token,
+            command.offDayPremiumConfirmed,
           ),
           command.version,
           key,

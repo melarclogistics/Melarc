@@ -54,6 +54,11 @@ export interface OrderCommand {
   readonly token: string;
   /** The version the act takes (`If-Match`), exactly as it was read. */
   readonly version: string;
+  /**
+   * D-CL8: the officer's confirmation that the off-day premium on the screen was agreed. True only when the server said the save must carry it **and** the officer ticked it for the terms the save is made on;
+   * a retry of a lost answer sends the same.
+   */
+  readonly offDayPremiumConfirmed: boolean;
 }
 
 export interface OrderFlowConfig {
@@ -140,12 +145,26 @@ interface Answer {
   readonly problem?: Problem;
 }
 
+/**
+ * The confirmation of an off-day premium (D-CL8, 5 December 2026), as the flow holds it. **`required` and `amount` are the server's word for the terms on the screen** (`off_day_premium_confirmation_required`,
+ * `off_day_premium`): the browser decides nothing of it. `confirmed` is the officer's tick **for these terms**: other terms (a new price, a premium that changed at the save, another date) take it off, so an officer
+ * confirms the premium that is on the screen and never one that went before.
+ */
+export interface OffDayConfirmation {
+  readonly required: boolean;
+  readonly amount: TermsView['off_day_premium'];
+  readonly confirmed: boolean;
+  readonly confirm: (confirmed: boolean) => void;
+}
+
 export interface OrderFlow {
   readonly price: PriceState;
   /** The save, and its states (`sending`, `unknown`, `refused`, `conflict`). */
   readonly command: ConfirmedCommand<OrderCommand>;
-  /** Whether the save may be pressed now: the price on the screen is the price of what is entered, and nothing is being sent. */
+  /** Whether the save may be pressed now: the price on the screen is the price of what is entered, the premium on it (if any) is confirmed, and nothing is being sent. */
   readonly pressable: boolean;
+  /** The off-day premium of the price on the screen, and the officer's confirmation of it. */
+  readonly offDay: OffDayConfirmation;
   /** The refusal of the price, if the server refused to work it out: the form tells it on the field it names. */
   readonly checkProblem: Problem | undefined;
   /** The zones for the officer to choose one from: the ones an address matched with each other (the server's own, from the refusal), or the hub's zones for an address that matches none. */
@@ -197,6 +216,12 @@ export function useOrderFlow(config: OrderFlowConfig, values: OrderFormValues): 
   const waitAbort = useRef<AbortController | undefined>(undefined);
   /** The record had to be read again and the read failed: no save is offered on the version of the read before. */
   const [rereadFailed, setRereadFailed] = useState<Problem | undefined>(undefined);
+  /** The `terms_token` of the terms the officer confirmed the off-day premium of (D-CL8): a tick is of one set of terms, and other terms are not confirmed. */
+  const [confirmedFor, setConfirmedFor] = useState<string | undefined>(undefined);
+  const confirmedForRef = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    confirmedForRef.current = confirmedFor;
+  });
 
   const rereadFailedRef = useRef(rereadFailed);
   useEffect(() => {
@@ -397,7 +422,15 @@ export function useOrderFlow(config: OrderFlowConfig, values: OrderFormValues): 
   useEffect(() => {
     shown.current = forThese ? answer : undefined;
   });
-  const pressable = price.kind === 'ready' && !command.locked && rereadFailed === undefined;
+  // D-CL8: the premium of the price on the screen, as the server named it, and whether the officer confirmed it **for these terms**. A premium that is new to the order is not saved unconfirmed.
+  const readyTerms = price.kind === 'ready' ? price.terms : undefined;
+  const premiumRequired = readyTerms?.off_day_premium_confirmation_required === true;
+  const premiumConfirmed = readyTerms !== undefined && confirmedFor === readyTerms.terms_token;
+  const pressable =
+    price.kind === 'ready' &&
+    !command.locked &&
+    rereadFailed === undefined &&
+    (!premiumRequired || premiumConfirmed);
   const checkProblem = forThese ? answer.problem : undefined;
 
   const checkAgain = useCallback((): void => {
@@ -425,10 +458,14 @@ export function useOrderFlow(config: OrderFlowConfig, values: OrderFormValues): 
     if (performance.now() < armedUntil.current || rereadFailedRef.current !== undefined) return;
     const onScreen = shown.current;
     if (onScreen?.terms === undefined || desired.current?.key !== onScreen.key) return;
+    // D-CL8: a premium that is new to the order is saved only once the officer confirmed it for these terms, and the save then says so.
+    const confirmationNeeded = onScreen.terms.off_day_premium_confirmation_required;
+    if (confirmationNeeded && confirmedForRef.current !== onScreen.terms.terms_token) return;
     void command.submit({
       values: entered.current,
       token: onScreen.terms.terms_token,
       version: latest.current.version(),
+      offDayPremiumConfirmed: confirmationNeeded,
     });
   }, [command]);
 
@@ -436,6 +473,14 @@ export function useOrderFlow(config: OrderFlowConfig, values: OrderFormValues): 
     price,
     command,
     pressable,
+    offDay: {
+      required: premiumRequired,
+      amount: readyTerms?.off_day_premium ?? null,
+      confirmed: premiumConfirmed,
+      confirm: (confirmed: boolean): void => {
+        setConfirmedFor(confirmed && readyTerms !== undefined ? readyTerms.terms_token : undefined);
+      },
+    },
     checkProblem,
     candidates,
     zonesWhy: offer?.why ?? 'ambiguous',

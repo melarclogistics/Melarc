@@ -179,6 +179,8 @@ export const AUDIT_EVENT_CODES = [
   'pricing.reprice.approved',
   'pricing.size_class.selected',
   'pricing.carrier_cost.captured',
+  // D-CL8 (5 December 2026): the officer's confirmation that the premium of a delivery off a corridor's batch day was agreed.
+  'pricing.off_day_premium.confirmed',
   'order.delivery_date.overridden',
   'order.amendment.recorded',
   'order.arrival.reversed',

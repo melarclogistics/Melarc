@@ -2004,3 +2004,76 @@ describe('a refresh that fails while an officer is typing', () => {
     expect(sent(SAVE)[1]?.headers.get('If-Match')).toBe('"v2"');
   });
 });
+
+describe('an off-day premium (D-CL8, 5 December 2026; OB-S1-149; AC-SLICE-001-109)', () => {
+  const PREMIUM = { amount_minor: 1500, currency: 'GHS' };
+  const withPremium = (token = TOKEN) =>
+    termsOf({ off_day_premium: PREMIUM, off_day_premium_confirmation_required: true }, 3500, token);
+
+  // Break caught: a premium the officer is never told of, a save that can be pressed before the premium is confirmed, a confirmation that is sent as the officer's own choice and not the server's, or one that is not sent when the officer gave it.
+  it('names the premium with its amount, keeps the save shut until the officer confirms it, and saves with the confirmation', async () => {
+    const { user } = open({
+      [PREVIEW]: () => json(200, withPremium()),
+      [SAVE]: () => json(201, SAVED('11111111-2222-4333-8444-555555555555'), { ETag: '"o1"' }),
+    });
+    await fillIn(user);
+
+    expect(await screen.findByText(/an off-day premium of GH₵15\.00 is added/)).toBeVisible();
+    const save = await pricedSaveAtOnce();
+    expect(save).toBeDisabled();
+    expect(
+      screen.getByText('Confirm that the premium has been agreed before you save.'),
+    ).toBeVisible();
+    const tick = screen.getByRole('checkbox', { name: /The premium has been agreed/ });
+    expect(tick).not.toBeChecked();
+
+    await user.click(tick);
+    expect(tick).toBeChecked();
+    expect(await pricedSave()).toBeEnabled();
+    await user.click(await pricedSave());
+    expect(await screen.findByText('Order ACC-OR-2CD3FG is saved.')).toBeVisible();
+    expect(await bodyOf(sent(SAVE)[0])).toMatchObject({
+      reviewed_terms: TOKEN,
+      off_day_premium_confirmed: true,
+    });
+    expect(document.body.textContent).not.toMatch(FORBIDDEN);
+  });
+
+  // Break caught: a confirmation asked, or sent as false, where the terms carry no premium.
+  it('asks nothing where the terms carry no premium, and sends no confirmation', async () => {
+    const { user } = open({
+      [SAVE]: () => json(201, SAVED('11111111-2222-4333-8444-555555555555'), { ETag: '"o1"' }),
+    });
+    await fillIn(user);
+    expect(await pricedSaveAtOnce()).toBeEnabled();
+    expect(screen.queryByRole('checkbox', { name: /premium/ })).toBeNull();
+    await user.click(await pricedSave());
+    expect(await screen.findByText('Order ACC-OR-2CD3FG is saved.')).toBeVisible();
+    expect(await bodyOf(sent(SAVE)[0])).not.toHaveProperty('off_day_premium_confirmed');
+  });
+
+  // Break caught: a tick that outlives the terms it was given for, so that a premium that moved (or came) after the officer confirmed another is saved as confirmed.
+  it('takes the confirmation off when the terms move, so that the officer confirms the premium that is on the screen', async () => {
+    let previews = 0;
+    const { user } = open({
+      [PREVIEW]: () => {
+        previews += 1;
+        return json(200, previews === 1 ? withPremium() : withPremium(NEW_TOKEN));
+      },
+    });
+    await fillIn(user);
+    await user.click(await screen.findByRole('checkbox', { name: /The premium has been agreed/ }));
+    expect(screen.getByRole('checkbox', { name: /The premium has been agreed/ })).toBeChecked();
+
+    await user.click(screen.getByRole('radio', { name: 'Small' }));
+    await waitFor(() => {
+      expect(previews).toBe(2);
+    }, PRICE_WAIT);
+    await waitFor(() => {
+      expect(
+        screen.getByRole('checkbox', { name: /The premium has been agreed/ }),
+      ).not.toBeChecked();
+    }, PRICE_WAIT);
+    expect(await pricedSaveAtOnce()).toBeDisabled();
+  });
+});

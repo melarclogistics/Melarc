@@ -83,6 +83,7 @@ export const ENHANCED_CODES = [
   'pricing.reprice.approved',
   'pricing.size_class.selected',
   'pricing.carrier_cost.captured',
+  'pricing.off_day_premium.confirmed',
   'order.amendment.recorded',
   'order.arrival.reversed',
   'staff.identity.approved',

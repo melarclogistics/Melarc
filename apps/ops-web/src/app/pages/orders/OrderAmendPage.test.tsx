@@ -224,6 +224,29 @@ describe('changing an order, and checking the price first', () => {
     }
   });
 
+  // Break caught (D-CL8, AC-SLICE-001-109): a change that makes an off-day premium new saved without the officer's confirmation, or one the officer gave that is not sent.
+  it('asks the officer to confirm an off-day premium the change makes new, and saves with the confirmation', async () => {
+    const { user } = open({
+      [PREVIEW]: () =>
+        json(200, {
+          ...previewOf(),
+          off_day_premium: { amount_minor: 1500, currency: 'GHS' },
+          off_day_premium_confirmation_required: true,
+        }),
+      [SAVE]: () => json(200, SAVED(), { ETag: '"o2"' }),
+    });
+    await changeSize(user);
+
+    expect(
+      await screen.findByText(/an off-day premium of GH₵15\.00 is added/, {}, PRICE_WAIT),
+    ).toBeVisible();
+    expect(await pricedSaveAtOnce()).toBeDisabled();
+    await user.click(screen.getByRole('checkbox', { name: /The premium has been agreed/ }));
+    await user.click(await pricedSave());
+    expect(await screen.findByText(`Order ${CODE} was changed.`)).toBeVisible();
+    expect(await bodyOf(sent(SAVE)[0])).toMatchObject({ off_day_premium_confirmed: true });
+  });
+
   // Break caught: a recipient sent as separate members (the contract takes it whole), or a phone sent as it was read and not as typed.
   it('sends the recipient whole when any part of it was changed', async () => {
     const { user } = open({ [SAVE]: () => json(200, SAVED(), { ETag: '"o2"' }) });
