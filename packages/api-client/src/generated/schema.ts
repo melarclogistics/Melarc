@@ -2,8 +2,8 @@
  * GENERATED FILE - DO NOT EDIT.
  *
  * Wire types for the Melarc API, generated from contracts/openapi.yaml:
- *   Melarc Platform API 5.155.0
- *   SHA-256 879a2be96178608177b96adc810f42f27e19327acba2f2afa400fedf7a6071d5 (of the contract, line endings normalized to LF)
+ *   Melarc Platform API 5.156.0
+ *   SHA-256 d900d5525e232273c0941f07f78a683d016bdc92bb37f8f8c7d9ce967ee645d6 (of the contract, line endings normalized to LF)
  * Generator: openapi-typescript 7.13.0
  * Regenerate with: pnpm run api-client:generate
  */
@@ -13404,6 +13404,8 @@ export interface components {
         OrderItemize: {
             /** @description The `terms_token` of the `previewOrder` the officer read. **Required** (`VALIDATION_FAILED`, rule `required`); a token that is not the terms as they are now is `STATE_CONFLICT`, rule `terms_changed`. */
             reviewed_terms: string;
+            /** @description **5.156.0 (D-CL8, the Product Owner's decision of 5 December 2026; OB-S1-149).** The officer's confirmation that **the premium of a delivery outside a corridor's batch day has been agreed** (the agreement is made outside the system: the vendor asked and the recipient agreed, or the officer called the recipient). **Required, as `true`, when the preview said so** (`OrderPreview.off_day_premium_confirmation_required`; `VALIDATION_FAILED`, pointer `/off_day_premium_confirmed`, rule `required`, and nothing is made). It is judged after the terms are: a save on terms that moved is `terms_changed` first. Where the terms carry no premium it changes nothing and nothing is recorded. The confirmation is kept in the order's history with the officer and the time (the audit event `pricing.off_day_premium.confirmed`). A preview takes none. */
+            off_day_premium_confirmed?: boolean;
             /**
              * Format: uuid
              * @description The parcel the order is made for (D-D6, 5.110.0): required for an intake checked in against door photos (`VALIDATION_FAILED`, rule `parcel_required`, otherwise), never given for an intake counted blind (`parcel_not_allowed`). One order for a parcel, held by the database: a parcel of another intake is `unknown_parcel`, a second order for the same parcel is `STATE_CONFLICT` (`parcel_ordered`), and a missing or void parcel has none (`parcel_missing`, `parcel_void`).
@@ -13562,6 +13564,8 @@ export interface components {
             note: string;
             /** @description The `terms_token` of the `previewOrderAmendment` the officer read. **Required** (`VALIDATION_FAILED`, rule `required`). */
             reviewed_terms: string;
+            /** @description **5.156.0 (D-CL8; OB-S1-149).** The officer's confirmation that **the premium of a delivery outside a corridor's batch day has been agreed** (as on `OrderItemize`). **Required, as `true`, when the preview of the amendment said so** (`OrderPreview.off_day_premium_confirmation_required`): when the amendment **makes the premium new**, because the order carried none, or carried another amount, or the premium is for another date. An amendment that leaves the premium and the date as they were asks nothing more (the agreement was made for that date at that amount). Refused otherwise with `VALIDATION_FAILED`, pointer `/off_day_premium_confirmed`, rule `required`, and nothing is changed. The confirmation is kept with the officer and the time (`pricing.off_day_premium.confirmed`). A preview takes none. */
+            off_day_premium_confirmed?: boolean;
             recipient?: {
                 name: string;
                 /** @description E.164, normalised. As-entered form retained server-side. */
@@ -13698,6 +13702,10 @@ export interface components {
             };
             is_high_value: boolean;
             high_value_surcharge: components["schemas"]["Money"] | null;
+            /** @description **5.156.0 (D-CL8).** The premium of a delivery outside a corridor's batch day, as the terms carry it (the amount of the price component `CORRIDOR_OFF_DAY_FEE`), or null. The order form says so with the amount, and the officer confirms that it has been agreed before saving. */
+            off_day_premium: components["schemas"]["Money"] | null;
+            /** @description **5.156.0 (D-CL8).** Whether the save of these terms must carry `off_day_premium_confirmed: true`: a new order that carries the premium, and an amendment that makes it new (the order carried none, or another amount, or the premium is for another date). An amendment that leaves the premium and the date as they were asks nothing more. Part of the terms the `terms_token` is of. */
+            off_day_premium_confirmation_required: boolean;
             destination_zone_snapshot: components["schemas"]["DestinationZoneSnapshot"];
             /** @enum {string} */
             destination_zone_resolution: "SERVER_RESOLVED" | "EXPLICITLY_AUTHORIZED";

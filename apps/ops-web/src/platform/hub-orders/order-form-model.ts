@@ -264,13 +264,21 @@ export function previewBodyOf(values: OrderFormValues, parcelId: string | null):
   };
 }
 
-/** The body of the save: the same facts, with the digest of the terms the officer reviewed. */
+/**
+ * The body of the save: the same facts, with the digest of the terms the officer reviewed and, **only when the officer confirmed it**, the confirmation that the off-day premium the terms carry was agreed
+ * (D-CL8): the member is never sent as `false`, and never for terms that carry no premium to confirm (the flow asks for it only when the server said the save must carry it).
+ */
 export function saveBodyOf(
   values: OrderFormValues,
   parcelId: string | null,
   token: string,
+  offDayPremiumConfirmed = false,
 ): OrderSaveBody {
-  return { ...previewBodyOf(values, parcelId), reviewed_terms: token };
+  return {
+    ...previewBodyOf(values, parcelId),
+    reviewed_terms: token,
+    ...(offDayPremiumConfirmed ? { off_day_premium_confirmed: true } : {}),
+  };
 }
 
 // ---- Changing an order --------------------------------------------------------------------------------------------------------------------------
@@ -496,13 +504,19 @@ export function mergeLatest(
 /** Whether an amendment would change nothing: the officer is told before anything is sent. */
 export const isEmptyPatch = (patch: AmendPreviewBody): boolean => Object.keys(patch).length === 0;
 
-/** The body of the amendment's save: the patch, the reason and the digest of the terms reviewed. */
+/** The body of the amendment's save: the patch, the reason, the digest of the terms reviewed and, only when the officer confirmed it, the confirmation of an off-day premium the amendment makes new (D-CL8). */
 export function amendSaveBodyOf(
   patch: AmendPreviewBody,
   reason: string,
   token: string,
+  offDayPremiumConfirmed = false,
 ): AmendSaveBody {
-  return { ...patch, note: reason.trim(), reviewed_terms: token };
+  return {
+    ...patch,
+    note: reason.trim(),
+    reviewed_terms: token,
+    ...(offDayPremiumConfirmed ? { off_day_premium_confirmed: true } : {}),
+  };
 }
 
 /** What the officer is asked for the proposal of a payer correction: the intent and the numbers that go with it, never a portion of the price. */

@@ -115,6 +115,16 @@ const REVIEWED_TERMS = {
   description: 'The `terms_token` of the preview the officer read.',
 } as const;
 
+/**
+ * The officer's confirmation that the premium of a delivery outside a corridor's batch day has been agreed (D-CL8, `OrderPreview.off_day_premium`): **required, as `true`, when the terms of the save carry it**
+ * (`OrderPreview.off_day_premium_confirmation_required`; `VALIDATION_FAILED`, pointer `/off_day_premium_confirmed`, rule `required`). It is of the save: a preview, which writes nothing, takes none.
+ */
+const OFF_DAY_PREMIUM_CONFIRMED = {
+  type: 'boolean',
+  description:
+    'The officer confirms that the off-day premium the preview shows has been agreed: required, as true, when the preview says so.',
+} as const;
+
 /** What the officer judged and transcribed of an order, and nothing that is the server's to derive: the members of `itemizeOrder` and of `previewOrder`. */
 const ITEMIZE_PROPERTIES = {
   parcel_id: {
@@ -152,7 +162,11 @@ export const ORDER_ITEMIZE_BODY = described({
   type: 'object',
   required: ['recipient', 'reviewed_terms'],
   additionalProperties: false,
-  properties: { reviewed_terms: REVIEWED_TERMS, ...ITEMIZE_PROPERTIES },
+  properties: {
+    reviewed_terms: REVIEWED_TERMS,
+    off_day_premium_confirmed: OFF_DAY_PREMIUM_CONFIRMED,
+    ...ITEMIZE_PROPERTIES,
+  },
 });
 
 /**
@@ -191,6 +205,7 @@ export const ORDER_AMEND_BODY = described({
   properties: {
     note: { type: 'string', minLength: 1 },
     reviewed_terms: REVIEWED_TERMS,
+    off_day_premium_confirmed: OFF_DAY_PREMIUM_CONFIRMED,
     ...AMEND_PROPERTIES,
   },
 });
@@ -289,6 +304,8 @@ export const ORDER_PREVIEW_SCHEMA = described({
     'price',
     'is_high_value',
     'high_value_surcharge',
+    'off_day_premium',
+    'off_day_premium_confirmation_required',
     'destination_zone_snapshot',
     'destination_zone_resolution',
     'delivery',
@@ -327,6 +344,8 @@ export const ORDER_PREVIEW_SCHEMA = described({
     },
     is_high_value: { type: 'boolean' },
     high_value_surcharge: orNull(MONEY),
+    off_day_premium: orNull(MONEY),
+    off_day_premium_confirmation_required: { type: 'boolean' },
     destination_zone_snapshot: DESTINATION_ZONE_SNAPSHOT,
     destination_zone_resolution: {
       type: 'string',

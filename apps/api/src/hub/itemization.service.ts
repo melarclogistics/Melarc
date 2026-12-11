@@ -5,7 +5,10 @@ import { sql } from 'drizzle-orm';
 import { noteRefusal } from '../platform/audit/audit-record.js';
 import { requiredNote } from '../platform/audit/required-note.js';
 import { randomUUIDv7 } from '../platform/auth/crypto/uuid-v7.js';
-import type { AuditWriter } from '../platform/auth/ports/audit-writer.port.js';
+import type {
+  AuditJsonObject,
+  AuditWriter,
+} from '../platform/auth/ports/audit-writer.port.js';
 import type { Clock } from '../platform/auth/ports/clock.port.js';
 import type { IdempotencyStore } from '../platform/auth/ports/idempotency-store.port.js';
 import type { TransactionHandle } from '../platform/auth/ports/unit-of-work.port.js';
@@ -32,6 +35,7 @@ import { resolveZone, type LocationText } from '../pricing/zone-resolver.js';
 import { receivingRefusalOf } from './check-in.service.js';
 import { noteHubCrossing } from './hub-crossing.js';
 import { hubIntakeEtagMatches } from './hub-intake-etag.js';
+import { componentsOfSnapshot, offDayPremiumOf } from './off-day-premium.js';
 import { orderEtagMatches, orderEtagOf } from './order-reads.service.js';
 import { loadOrder, orderViewOf, type OrderRow, type OrderView } from './order-view.js';
 import { recordCommercialGate } from './order-confirmation.js';
@@ -62,6 +66,8 @@ export interface ItemizationOptions {
  */
 export interface ItemizeBody {
   readonly reviewed_terms?: string;
+  /** D-CL8: the officer's confirmation that the off-day premium the terms carry was agreed. Of the save only: a preview takes none. */
+  readonly off_day_premium_confirmed?: boolean;
   readonly parcel_id?: string;
   readonly recipient: {
     readonly name: string;
@@ -123,6 +129,8 @@ export interface AmendBody {
   readonly note: string;
   /** The `terms_token` of the amendment's preview the officer read (the review of 20 November 2026, finding 3). */
   readonly reviewed_terms?: string;
+  /** D-CL8: the officer's confirmation that an off-day premium the amendment makes new was agreed. Of the save only. */
+  readonly off_day_premium_confirmed?: boolean;
   readonly recipient?: ItemizeBody['recipient'];
   readonly size_class?: ItemizeBody['size_class'];
   readonly carrier_cost?: ItemizeBody['carrier_cost'] | null;
@@ -176,7 +184,10 @@ interface PayerPreviewRow {
 }
 
 /** The body of `previewOrderAmendment`: what an amendment says, without the reason (a preview writes nothing) and without the token it will be given. */
-export type AmendPreviewBody = Omit<AmendBody, 'note' | 'reviewed_terms'> & {
+export type AmendPreviewBody = Omit<
+  AmendBody,
+  'note' | 'reviewed_terms' | 'off_day_premium_confirmed'
+> & {
   readonly note?: string;
 };
 
@@ -222,6 +233,16 @@ export interface OrderPreviewView {
   };
   readonly is_high_value: boolean;
   readonly high_value_surcharge: { readonly amount_minor: number; readonly currency: 'GHS' } | null;
+  /**
+   * D-CL8 (5 December 2026): the premium of a delivery outside a corridor's batch day, as the terms carry it (the amount of the price component `CORRIDOR_OFF_DAY_FEE`), or null. The order form says so
+   * with the amount, and the officer confirms that the premium has been agreed before saving.
+   */
+  readonly off_day_premium: MoneyView | null;
+  /**
+   * Whether the save of these terms must carry `off_day_premium_confirmed: true`: a new order that carries the premium, and an amendment that makes it new (the order carried none, or another amount, or it is
+   * for another date). An amendment that leaves the premium and the date as they were asks nothing more. The save refuses without it (`VALIDATION_FAILED`, rule `required`).
+   */
+  readonly off_day_premium_confirmation_required: boolean;
   readonly destination_zone_snapshot: Record<string, unknown>;
   readonly destination_zone_resolution: 'SERVER_RESOLVED' | 'EXPLICITLY_AUTHORIZED';
   readonly delivery: {
@@ -433,6 +454,7 @@ export class HubItemization {
           order: null,
         });
         this.#requireReviewed(body.reviewed_terms, terms);
+        this.#requireOffDayConfirmation(body.off_day_premium_confirmed, terms);
 
         const origin = await this.#originOf(tx, id, config, source.origin_location);
         const orderId = randomUUIDv7(clock);
@@ -562,6 +584,16 @@ export class HubItemization {
             },
           });
         }
+        // D-CL8: the officer's confirmation of an off-day premium, kept with the order, the officer and the moment (nothing is written where the terms carry none).
+        await this.#recordOffDayConfirmation(handle, {
+          terms,
+          priced,
+          orderId: made.order_id,
+          hubId,
+          relatedIds: related,
+          before: null,
+          act: 'ORDER_MADE',
+        });
         if (made.frozen) {
           await audit.write(handle, {
             code: 'pricing.price.locked',
@@ -787,6 +819,16 @@ export class HubItemization {
     const surcharge = priced.snapshot.components.find(
       (component) => component.kind === 'HIGH_VALUE_SURCHARGE',
     );
+    // D-CL8: the premium of a delivery off its corridor's batch day, and whether this save must be confirmed. An order that is not made yet has no terms held; an amendment compares with the order as it stands.
+    const premium = offDayPremiumOf(
+      { components: priced.snapshot.components, requestedDate: priced.dates.requestedDate },
+      order === null
+        ? null
+        : {
+            components: componentsOfSnapshot(order.view.price_components_snapshot),
+            requestedDate: order.view.requested_delivery_date,
+          },
+    );
     const terms: Omit<OrderPreviewView, 'terms_token' | 'current'> = {
       intake_id: intakeId,
       parcel_id: parcelId,
@@ -815,6 +857,8 @@ export class HubItemization {
       },
       is_high_value: priced.isHighValue,
       high_value_surcharge: surcharge === undefined ? null : money(surcharge.amount_minor),
+      off_day_premium: premium.amountMinor === null ? null : money(premium.amountMinor),
+      off_day_premium_confirmation_required: premium.confirmationRequired,
       destination_zone_snapshot: priced.destinationSnapshot as unknown as Record<string, unknown>,
       destination_zone_resolution: priced.destinationResolution,
       delivery: {
@@ -884,6 +928,68 @@ export class HubItemization {
       'What confirming gives is not what was reviewed: the terms are shown again',
       { rule: 'terms_changed', current_terms: terms },
     );
+  }
+
+  /**
+   * D-CL8 (5 December 2026, OB-S1-149): the terms the officer reviewed carry the premium of a delivery outside a corridor's batch day, and the order form says so with the amount. **The save refuses without
+   * the officer's confirmation that it has been agreed** (`VALIDATION_FAILED`, pointer `/off_day_premium_confirmed`, rule `required`), and nothing is made. It is judged after the terms are (`#requireReviewed`):
+   * an officer who is shown other terms reads them and confirms the premium they carry, not the one that went before. A confirmation where the terms carry no premium is of nothing, and is not recorded.
+   */
+  #requireOffDayConfirmation(given: boolean | undefined, terms: OrderPreviewView): void {
+    if (terms.off_day_premium_confirmation_required && given !== true) {
+      throw invalid('/off_day_premium_confirmed', 'required');
+    }
+  }
+
+  /**
+   * The confirmation of the premium, **kept in the order's history with the officer and the time** (D-CL8): the audit event of the transaction of the save, so that the order and its record commit together.
+   * The actor is the officer and the moment is the event's; the event says what was agreed (the amount, and the date it was agreed for) beside what the order carried before.
+   */
+  async #recordOffDayConfirmation(
+    handle: TransactionHandle,
+    given: {
+      readonly terms: OrderPreviewView;
+      readonly priced: PricedOrder;
+      readonly orderId: string;
+      readonly hubId: string;
+      readonly relatedIds: AuditJsonObject;
+      /** The order as it stood before an amendment; none for an order that has just been made. */
+      readonly before: OrderView | null;
+      readonly act: 'ORDER_MADE' | 'ORDER_AMENDED';
+    },
+  ): Promise<void> {
+    const { terms, priced, before } = given;
+    if (!terms.off_day_premium_confirmation_required || terms.off_day_premium === null) return;
+    const held =
+      before === null
+        ? undefined
+        : componentsOfSnapshot(before.price_components_snapshot).find(
+            (component) => component.kind === 'CORRIDOR_OFF_DAY_FEE',
+          );
+    await this.#options.audit.write(handle, {
+      code: 'pricing.off_day_premium.confirmed',
+      enhanced: true,
+      outcome: 'SUCCEEDED',
+      object: { type: 'Order', id: given.orderId },
+      responsibleHubId: given.hubId,
+      relatedIds: given.relatedIds,
+      beforeAfter: {
+        off_day_premium_minor: {
+          before: held?.amount_minor ?? null,
+          after: terms.off_day_premium.amount_minor,
+        },
+        requested_delivery_date: {
+          before: before?.requested_delivery_date ?? null,
+          after: priced.dates.requestedDate,
+        },
+      },
+      detail: {
+        off_day_premium_minor: terms.off_day_premium.amount_minor,
+        requested_delivery_date: priced.dates.requestedDate,
+        committed_date: priced.dates.committedDate,
+        act: given.act,
+      },
+    });
   }
 
   /** The hub of the order, in the caller's hubs (a miss is `NOT_FOUND`). */
@@ -1021,6 +1127,7 @@ export class HubItemization {
           },
         );
         this.#requireReviewed(request.body.reviewed_terms, plan.terms);
+        this.#requireOffDayConfirmation(request.body.off_day_premium_confirmed, plan.terms);
         const { row, before, merged, checked, priced } = plan;
         const given = {
           recipient: {
@@ -1129,6 +1236,16 @@ export class HubItemization {
             detail: { size_class: String(merged.size_class) },
           });
         }
+        // D-CL8: the confirmation of a premium the amendment made new (the order carried none, another amount, or it is for another date), kept with the officer and the moment.
+        await this.#recordOffDayConfirmation(handle, {
+          terms: plan.terms,
+          priced,
+          orderId,
+          hubId,
+          relatedIds: related,
+          before,
+          act: 'ORDER_AMENDED',
+        });
         const answer: AmendResult = {
           order: view,
           etag: orderEtagOf(view, Number(stored.version)),

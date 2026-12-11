@@ -480,6 +480,10 @@ export interface TermsView {
   readonly components: readonly PriceComponentView[];
   readonly is_high_value: boolean;
   readonly high_value_surcharge: MoneyView | null;
+  /** D-CL8: the premium of a delivery outside a corridor's batch day, as the terms carry it, or null. The form says so with the amount. */
+  readonly off_day_premium: MoneyView | null;
+  /** D-CL8: whether the save must carry the officer's confirmation that the premium was agreed (a premium that is new to the order). */
+  readonly off_day_premium_confirmation_required: boolean;
   readonly destination: DestinationView;
   readonly delivery: DeliveryView;
   readonly payer: PayerTermsView;
@@ -603,6 +607,8 @@ export function parseTerms(body: unknown): TermsView | undefined {
   const price = isRecord(body.price) ? body.price : undefined;
   const total = price === undefined ? undefined : parseMoney(price.total);
   const surcharge = optional(body.high_value_surcharge, parseMoney);
+  const premium = optional(body.off_day_premium, parseMoney);
+  const premiumConfirmation = flag(body.off_day_premium_confirmation_required);
   const destination = parseDestination(
     body.destination_zone_snapshot,
     body.destination_zone_resolution,
@@ -625,6 +631,10 @@ export function parseTerms(body: unknown): TermsView | undefined {
     !Array.isArray(price.components) ||
     price.components.length > MAX_COMPONENTS ||
     surcharge === undefined ||
+    premium === undefined ||
+    premiumConfirmation === undefined ||
+    // A confirmation is asked for a premium that is shown: the officer is never asked to confirm an amount the screen does not name.
+    (premiumConfirmation && premium === null) ||
     destination === undefined ||
     delivery === undefined ||
     payer === undefined ||
@@ -656,6 +666,8 @@ export function parseTerms(body: unknown): TermsView | undefined {
     components,
     is_high_value: highValue,
     high_value_surcharge: surcharge,
+    off_day_premium: premium,
+    off_day_premium_confirmation_required: premiumConfirmation,
     destination,
     delivery,
     payer,
