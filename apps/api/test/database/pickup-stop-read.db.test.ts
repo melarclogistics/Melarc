@@ -6,6 +6,7 @@ import type { TestClient, TestResponse } from '../../src/test-support/test-clien
 import { BUNDLE_IDS } from '../../src/tools/seed/bundles.js';
 import { manifestDays, type ManifestDays } from './support/manifest-days.js';
 import { grant, newBundle } from './support/policy-fixtures.js';
+import { asTheRiderReadsIt } from './support/rider-view.js';
 import { arrangeRun, arrangedRider, type ArrangedRun } from './support/runs.js';
 import { seedHubConfiguration } from './support/seeded.js';
 import { API, HUB_A, HUB_B, OPS, codeOf, type Actor } from './support/staff-routes.js';
@@ -142,11 +143,14 @@ describe('getPickupStop: what it shows', () => {
       (await ops.client.get(MANIFEST(arranged.manifest.id))).json() as Manifest
     ).stops.find((each) => each.id === stop.id);
     expect(stopOf(staff)).toEqual(inManifest);
-    expect(stopOf(rider)).toEqual(inManifest);
+    // The rider's is the same stop less the member that is staff's alone (D-CL5, `claim_released`).
+    expect(stopOf(rider)).toEqual(asTheRiderReadsIt(inManifest));
+    expect(Object.keys(stopOf(rider))).not.toContain('claim_released');
     // The closed projection of the contract, and no other member: the request, the vendor, the payer and the price are not here.
     expect(Object.keys(stopOf(staff)).toSorted()).toEqual(
       [
         'arrived_at',
+        'claim_released',
         'failure',
         'failure_category',
         'id',

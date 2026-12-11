@@ -18,6 +18,7 @@ import {
 import { insertPickupRequest, pickupRequestRow } from './support/pickups.js';
 import { arrangedRider } from './support/runs.js';
 import { grant, newBundle } from './support/policy-fixtures.js';
+import { asTheRiderReadsIt } from './support/rider-view.js';
 import { insertRider, insertRiderDevice, riderRow } from './support/riders.js';
 import { API, HUB_A, HUB_B, OPS, codeOf, type Actor } from './support/staff-routes.js';
 import {
@@ -1498,7 +1499,7 @@ describe('a rider reads a run from its dispatch, while it is assigned to it', ()
     const staffRead = await ops.client.get(ONE(dispatched.manifest.id));
     const riderRead = await rider.client.get(ONE(dispatched.manifest.id));
     expect(riderRead.header('etag')).toBe(staffRead.header('etag'));
-    expect(riderRead.json()).toEqual(staffRead.json());
+    expect(riderRead.json()).toEqual(asTheRiderReadsIt(staffRead.json()));
 
     // The runs it may not read are answered as an id that matches nothing, in everything but the request's own identifier.
     const nothing = shapeOf(await rider.client.get(ONE(randomUUID())));
