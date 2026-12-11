@@ -59,6 +59,8 @@ type Queue =
   | 'PICKUP_UNMANIFESTED_POOL'
   | 'PICKUP_RUNS_IN_PROGRESS'
   | 'STAFF_AWAITING_APPROVAL'
+  | 'VENDOR_AWAITING_APPROVAL'
+  | 'RIDER_AWAITING_APPROVAL'
   | 'HUB_RECEIVING_RUNS_WAITING'
   | 'HUB_MISSING_PARCELS_SEARCHING';
 
@@ -80,6 +82,12 @@ interface ManifestItem {
   readonly started_at: string | null;
 }
 interface StaffItem {
+  readonly id: string;
+}
+interface VendorItem {
+  readonly created_at: string;
+}
+interface RiderItem {
   readonly id: string;
 }
 interface ReceivingRunItem {
@@ -113,6 +121,17 @@ const QUEUES: readonly QueueDefinition[] = [
     listKey: 'staff.read',
     decisionKey: 'staff.identity.approve',
   },
+  // SLICE-008, D-08-12: the two approver's queues of the applications of vendors and of riders. A rider is approved with the staff key.
+  {
+    queue: 'VENDOR_AWAITING_APPROVAL',
+    listKey: 'vendor.read',
+    decisionKey: 'vendor.organization.approve',
+  },
+  {
+    queue: 'RIDER_AWAITING_APPROVAL',
+    listKey: 'dispatch.read',
+    decisionKey: 'staff.identity.approve',
+  },
   // S1.35b: the receiving side's two queues. This file arranges no intake (the pickup and staff records are its subject), so their entries are 0 here and are compared with their lists all the same; the
   // runs and parcels that make them more than 0 are arranged in `hub-receiving-reads.db.test.ts`, which compares them with the lists again.
   { queue: 'HUB_RECEIVING_RUNS_WAITING', listKey: 'hub.read' },
@@ -122,6 +141,9 @@ const QUEUES: readonly QueueDefinition[] = [
 let routes: StaffRoutes;
 const requests: Record<string, string> = {};
 const staff: Record<string, string> = {};
+/** The applications that wait for a decision, by the name the file uses for them (D-08-12). */
+const vendorsWaiting: Record<string, string> = {};
+const ridersWaiting: Record<string, string> = {};
 
 /** A page of any of the three lists, read by an actor through HTTP; the status is kept, because a list the session may not read is refused. */
 async function everyItemOf(
@@ -155,6 +177,14 @@ const manifestsOf = async (actor: Actor, path: string) => {
 const staffOf = async (actor: Actor, path: string) => {
   const read = await everyItemOf(actor, path);
   return { status: read.status, items: read.items as readonly StaffItem[] };
+};
+const vendorsOf = async (actor: Actor, path: string) => {
+  const read = await everyItemOf(actor, path);
+  return { status: read.status, items: read.items as readonly VendorItem[] };
+};
+const ridersOf = async (actor: Actor, path: string) => {
+  const read = await everyItemOf(actor, path);
+  return { status: read.status, items: read.items as readonly RiderItem[] };
 };
 const runsOf = async (actor: Actor, path: string) => {
   const read = await everyItemOf(actor, path);
@@ -248,6 +278,35 @@ async function fromTheList(
           : (
               await routes.rows<{ created_at: Date }>(
                 `select created_at from staff_identity where id = any($1::uuid[])`,
+                [ids],
+              )
+            ).map((row) => row.created_at.toISOString());
+      return { status: list.status, entry: entry(moments, list.items.length) };
+    }
+    case 'VENDOR_AWAITING_APPROVAL': {
+      // The vendor approvals page's own filter: the applications that wait for a decision (`operational_status`).
+      const list = await vendorsOf(
+        actor,
+        '/vendor-organizations?operational_status=PENDING_SENIOR_OPS_REVIEW',
+      );
+      return {
+        status: list.status,
+        entry: entry(
+          list.items.map((item) => item.created_at),
+          list.items.length,
+        ),
+      };
+    }
+    case 'RIDER_AWAITING_APPROVAL': {
+      const list = await ridersOf(actor, '/ops/riders?status=PENDING_APPROVAL');
+      // A rider's summary carries no creation moment: it is read, for the riders the list returned, from the table.
+      const ids = list.items.map((item) => item.id);
+      const moments =
+        ids.length === 0
+          ? []
+          : (
+              await routes.rows<{ created_at: Date }>(
+                `select created_at from rider_identity where id = any($1::uuid[])`,
                 [ids],
               )
             ).map((row) => row.created_at.toISOString());
@@ -479,6 +538,27 @@ beforeAll(async () => {
       credentialEstablishedAt: null,
     }),
   );
+
+  // ---- The applications waiting for approval (D-08-12): two vendors and two riders at hub A, one of each at hub B (hub B first, so that the oldest of
+  // the whole is hub B's and a leak of a hub's moment into another's would show); and one rejected application of each at hub A, which is no work.
+  for (const [name, hub] of [
+    ['b.only', HUB_B],
+    ['a.first', HUB_A],
+    ['a.second', HUB_A],
+  ] as const) {
+    const vendor = await insertVendor(
+      routes.admin,
+      vendorRow({ hubId: hub, organizationStatus: 'PENDING_SENIOR_OPS_REVIEW' }),
+    );
+    vendorsWaiting[name] = vendor.organizationId;
+    const rider = await insertRider(
+      routes.admin,
+      riderRow({ hubId: hub, status: 'PENDING_APPROVAL' }),
+    );
+    ridersWaiting[name] = rider.id;
+  }
+  await insertVendor(routes.admin, vendorRow({ hubId: HUB_A, organizationStatus: 'REJECTED' }));
+  await insertRider(routes.admin, riderRow({ hubId: HUB_A, status: 'REJECTED' }));
 }, 180_000);
 
 afterAll(async () => {
@@ -502,12 +582,15 @@ describe('a count is what its list returns', () => {
             grant('pickup.exception.approve', 'all'),
             grant('staff.read', 'all'),
             grant('staff.identity.approve', 'all'),
+            grant('vendor.read', 'all'),
+            grant('vendor.organization.approve', 'all'),
+            grant('dispatch.read', 'all'),
           ]),
           HUB_A,
         ),
     ],
     [
-      'a bundle that reads the pickups at its hub and the staff at all of them',
+      'a bundle that reads the pickups and the vendors at its hub and the staff and the riders at all of them',
       async () =>
         routes.actor(
           await newBundle(routes.admin, [
@@ -515,6 +598,9 @@ describe('a count is what its list returns', () => {
             grant('pickup.exception.approve', 'all'),
             grant('staff.read', 'all'),
             grant('staff.identity.approve', 'own'),
+            grant('vendor.read', 'own'),
+            grant('vendor.organization.approve', 'all'),
+            grant('dispatch.read', 'all'),
           ]),
           HUB_B,
         ),
@@ -594,7 +680,7 @@ describe('the figures a reader can check by eye', () => {
   });
 
   // Break caught: the approver's staff queue counted outside the approver's hub, or shown to a session that cannot approve.
-  it('are, for a Senior Ops user of the first hub, the officer’s queues and the two profiles waiting at its hub', async () => {
+  it('are, for a Senior Ops user of the first hub, the officer’s queues and the profiles and applications waiting at its hub', async () => {
     const { queues } = await summaryOf(await routes.seniorOps(HUB_A));
 
     expect(queues.map((entry) => [entry.queue, entry.count])).toEqual([
@@ -604,11 +690,20 @@ describe('the figures a reader can check by eye', () => {
       ['PICKUP_UNMANIFESTED_POOL', 4],
       ['PICKUP_RUNS_IN_PROGRESS', 2],
       ['STAFF_AWAITING_APPROVAL', 2],
+      // Two vendors and two riders wait at the first hub; the rejected application of each is no work (D-08-12), and the other hub's is not this officer's.
+      ['VENDOR_AWAITING_APPROVAL', 2],
+      ['RIDER_AWAITING_APPROVAL', 2],
       ['HUB_RECEIVING_RUNS_WAITING', 0],
       ['HUB_MISSING_PARCELS_SEARCHING', 0],
     ]);
     expect(entryFor(queues, 'STAFF_AWAITING_APPROVAL')?.oldest_at).toBe(
       await staffCreatedAt(staff['a.first']),
+    );
+    expect(entryFor(queues, 'VENDOR_AWAITING_APPROVAL')?.oldest_at).toBe(
+      await vendorCreatedAt(vendorsWaiting['a.first']),
+    );
+    expect(entryFor(queues, 'RIDER_AWAITING_APPROVAL')?.oldest_at).toBe(
+      await riderCreatedAt(ridersWaiting['a.first']),
     );
   });
 
@@ -625,6 +720,8 @@ describe('the figures a reader can check by eye', () => {
       ['PICKUP_UNMANIFESTED_POOL', 5],
       ['PICKUP_RUNS_IN_PROGRESS', 3],
       ['STAFF_AWAITING_APPROVAL', 4],
+      ['VENDOR_AWAITING_APPROVAL', 3],
+      ['RIDER_AWAITING_APPROVAL', 3],
       ['HUB_RECEIVING_RUNS_WAITING', 0],
       ['HUB_MISSING_PARCELS_SEARCHING', 0],
     ]);
@@ -633,6 +730,13 @@ describe('the figures a reader can check by eye', () => {
     expect(entryFor(queues, 'PICKUP_RUNS_IN_PROGRESS')?.oldest_at).toBe(T.startedB.toISOString());
     expect(entryFor(queues, 'STAFF_AWAITING_APPROVAL')?.oldest_at).toBe(
       await staffCreatedAt(staff['a.first']),
+    );
+    // The applications of the second hub were made first: the oldest of every hub is theirs.
+    expect(entryFor(queues, 'VENDOR_AWAITING_APPROVAL')?.oldest_at).toBe(
+      await vendorCreatedAt(vendorsWaiting['b.only']),
+    );
+    expect(entryFor(queues, 'RIDER_AWAITING_APPROVAL')?.oldest_at).toBe(
+      await riderCreatedAt(ridersWaiting['b.only']),
     );
   });
 
@@ -643,6 +747,9 @@ describe('the figures a reader can check by eye', () => {
       grant('pickup.exception.approve', 'all'),
       grant('staff.read', 'all'),
       grant('staff.identity.approve', 'all'),
+      grant('vendor.read', 'all'),
+      grant('vendor.organization.approve', 'all'),
+      grant('dispatch.read', 'all'),
     ]);
     const { queues } = await summaryOf(await routes.actor(bundle, HUB_A));
 
@@ -653,6 +760,8 @@ describe('the figures a reader can check by eye', () => {
       ['PICKUP_UNMANIFESTED_POOL', 5],
       ['PICKUP_RUNS_IN_PROGRESS', 3],
       ['STAFF_AWAITING_APPROVAL', 4],
+      ['VENDOR_AWAITING_APPROVAL', 3],
+      ['RIDER_AWAITING_APPROVAL', 3],
     ]);
     expect(entryFor(queues, 'PICKUP_CUTOFF_REVIEW')?.oldest_at).toBe(T.lateB.toISOString());
     expect(entryFor(queues, 'PICKUP_UNMANIFESTED_POOL')?.oldest_at).toBe(T.poolB.toISOString());
@@ -795,7 +904,12 @@ describe('what a session is given depends on its keys, entry by entry', () => {
   // Break caught: an approver's queue shown to a session that holds the list's key and not the decision key.
   it('has no entry for an approver’s queue to a session that reads the list and cannot decide', async () => {
     const readers = await routes.actor(
-      await newBundle(routes.admin, [grant('pickup.read', 'own'), grant('staff.read', 'own')]),
+      await newBundle(routes.admin, [
+        grant('pickup.read', 'own'),
+        grant('staff.read', 'own'),
+        grant('vendor.read', 'own'),
+        grant('dispatch.read', 'own'),
+      ]),
       HUB_A,
     );
     const { queues } = await summaryOf(readers);
@@ -811,6 +925,16 @@ describe('what a session is given depends on its keys, entry by entry', () => {
       (await readers.client.get(`${API}/staff-identities?status=PENDING_APPROVAL`)).status,
     ).toBe(200);
     expect(
+      (
+        await readers.client.get(
+          `${API}/vendor-organizations?operational_status=PENDING_SENIOR_OPS_REVIEW`,
+        )
+      ).status,
+    ).toBe(200);
+    expect((await readers.client.get(`${API}/ops/riders?status=PENDING_APPROVAL`)).status).toBe(
+      200,
+    );
+    expect(
       (await readers.client.get(`${API}/pickup-requests?one_package_exception_state=REQUESTED`))
         .status,
     ).toBe(200);
@@ -823,12 +947,18 @@ describe('what a session is given depends on its keys, entry by entry', () => {
       grant('pickup.exception.approve', 'all'),
       grant('staff.read', 'own'),
       grant('staff.identity.approve', 'all'),
+      grant('vendor.read', 'own'),
+      grant('vendor.organization.approve', 'all'),
+      grant('dispatch.read', 'own'),
     ]);
     const { queues } = await summaryOf(await routes.actor(bundle, HUB_A));
 
-    // The exceptions of the first hub only (2), not the three of both; the profiles of the first hub only (2), not the four.
+    // The exceptions of the first hub only (2), not the three of both; the profiles of the first hub only (2), not the four; the applications of
+    // the first hub only (2 and 2), not the three of both, whatever the decision keys reach.
     expect(entryFor(queues, 'PICKUP_EXCEPTION_APPROVAL')?.count).toBe(2);
     expect(entryFor(queues, 'STAFF_AWAITING_APPROVAL')?.count).toBe(2);
+    expect(entryFor(queues, 'VENDOR_AWAITING_APPROVAL')?.count).toBe(2);
+    expect(entryFor(queues, 'RIDER_AWAITING_APPROVAL')?.count).toBe(2);
   });
 
   // Break caught: a session with no hub counted as though it reached them all (an empty set is no hub, never every hub).
@@ -1053,5 +1183,23 @@ async function staffCreatedAt(id: string | undefined): Promise<string> {
     [id],
   );
   if (row === undefined) throw new Error('no such profile was arranged');
+  return row.created_at.toISOString();
+}
+
+async function vendorCreatedAt(id: string | undefined): Promise<string> {
+  const [row] = await routes.rows<{ created_at: Date }>(
+    `select created_at from vendor_organization where id = $1`,
+    [id],
+  );
+  if (row === undefined) throw new Error('no such application was arranged');
+  return row.created_at.toISOString();
+}
+
+async function riderCreatedAt(id: string | undefined): Promise<string> {
+  const [row] = await routes.rows<{ created_at: Date }>(
+    `select created_at from rider_identity where id = $1`,
+    [id],
+  );
+  if (row === undefined) throw new Error('no such application was arranged');
   return row.created_at.toISOString();
 }

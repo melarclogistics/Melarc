@@ -250,6 +250,45 @@ describe('the password a person types', () => {
     expect(whereIs(PASSWORD, GRANT)).toEqual([]);
   });
 
+  // D-09-22: the link to a first authenticator asks for the person's **current** password, a credential that opens the account today.
+  const FIRST_CHECK = 'POST /auth/staff/setup/authenticator/check';
+  const FIRST_BEGIN = 'POST /auth/staff/setup/authenticator/begin';
+
+  // Break caught: the current password left in a cache, a storage, the address or the field once the server has answered, or carried by the material handed to `/setup/mfa`.
+  it('on the link to a first authenticator, is in the field while typed and in the request body once, and nowhere else, then gone', async () => {
+    api = installFakeApi({
+      [FIRST_CHECK]: linkCanBeUsed,
+      [FIRST_BEGIN]: () =>
+        json(200, { mfa_provisioning: { otpauth_uri: URI }, mfa_setup_token: CONTINUATION }),
+    });
+    const { user } = renderApp(`/setup/authenticator#token=${GRANT}`, probed);
+    await user.type(await screen.findByLabelText('Password (required)'), PASSWORD);
+    expect(whereIs(PASSWORD)).toEqual(['page']);
+
+    await user.click(screen.getByRole('button', { name: 'Begin set-up' }));
+    await screen.findByRole('region', { name: 'Authenticator set-up' });
+
+    expect(whereIs(PASSWORD)).toEqual([]);
+    expect(whereIs(GRANT)).toEqual([]);
+    expect((await bodiesOf()).filter((body) => body.includes(PASSWORD))).toHaveLength(1);
+    expect(requestsWithout(PASSWORD)).toBe(true);
+    expect(requestsWithout(GRANT)).toBe(true);
+  });
+
+  it('on the link to a first authenticator, is not echoed or kept when it is refused', async () => {
+    api = installFakeApi({
+      [FIRST_CHECK]: linkCanBeUsed,
+      [FIRST_BEGIN]: () => errorResponse(422, 'INVALID_CREDENTIALS'),
+    });
+    const { user } = renderApp(`/setup/authenticator#token=${GRANT}`, probed);
+    await user.type(await screen.findByLabelText('Password (required)'), PASSWORD);
+
+    await user.click(screen.getByRole('button', { name: 'Begin set-up' }));
+    await screen.findByText('The password is not correct.');
+
+    expect(whereIs(PASSWORD)).toEqual([]);
+  });
+
   // Break caught: the password of a refused sign-in left in the field, or in the page.
   it('is emptied from the field of a refused sign-in', async () => {
     api = installFakeApi({ [SIGN_IN]: () => errorResponse(401, 'INVALID_CREDENTIALS') });

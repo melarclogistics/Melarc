@@ -34,6 +34,7 @@ export const EVERYTHING = [
   'staff.read',
   'staff.identity.create',
   'staff.identity.approve',
+  'staff.mfa.enrol',
   'staff.mfa.reset',
   'staff.session.revoke',
   'permission.assignable_bundle.read',
@@ -114,6 +115,8 @@ export interface Identity {
   primary_hub_id: string | null;
   mfa_enrolled: boolean;
   mfa_reset_state: 'FACTOR_ACTIVE' | 'ENROLMENT_UNFINISHED' | 'NOT_ELIGIBLE';
+  /** Whether the link to a first authenticator may be sent (D-09-22). */
+  mfa_first_enrolment_state: 'ELIGIBLE' | 'NOT_ELIGIBLE';
   created_by: string;
   approved_by: string | null;
   /** Not part of the wire: the server's own count of changes, which the stand-in turns into the `ETag`. */
@@ -131,6 +134,7 @@ export function kofi(overrides: Partial<Identity> = {}): Identity {
     primary_hub_id: IDS.hub,
     mfa_enrolled: false,
     mfa_reset_state: 'NOT_ELIGIBLE',
+    mfa_first_enrolment_state: 'NOT_ELIGIBLE',
     created_by: IDS.maker,
     approved_by: null,
     version: 1,
@@ -295,6 +299,7 @@ function wire(identity: Identity): Omit<Identity, 'version'> {
     primary_hub_id,
     mfa_enrolled,
     mfa_reset_state,
+    mfa_first_enrolment_state,
     created_by,
     approved_by,
   } = identity;
@@ -308,6 +313,7 @@ function wire(identity: Identity): Omit<Identity, 'version'> {
     primary_hub_id,
     mfa_enrolled,
     mfa_reset_state,
+    mfa_first_enrolment_state,
     created_by,
     approved_by,
   };
@@ -330,6 +336,14 @@ const REASONS: Record<string, { code: string; label: string; branch: string | nu
     { code: 'EMAIL_LOST', label: 'The first email was lost', branch: null },
   ],
   resetStaffMfa: [{ code: 'PHONE_LOST', label: 'The phone was lost', branch: null }],
+  // D-09-22: the one reason of the link to a first authenticator (approved by the Product Owner on 8 December 2026).
+  enrolStaffMfa: [
+    {
+      code: 'MFA_ROLE_NEEDS_AUTHENTICATOR',
+      label: 'A role that needs an authenticator is planned',
+      branch: null,
+    },
+  ],
   revokeSession: [{ code: 'DEVICE_LOST', label: 'The device was lost', branch: null }],
   // The three reasons of a change of role (D-09-04): the `BUNDLE_CHANGE` domain's, permitted for the proposal alone.
   proposeBundleChange: [
@@ -698,11 +712,11 @@ async function answer(route: Route, state: StaffApi, call: Call): Promise<void> 
   }
 
   const act =
-    /^\/api\/v1\/(?:staff-identities\/([^/]+)\/approve|ops\/staff\/([^/]+)\/credential\/setup\/reissue|ops\/staff\/([^/]+)\/mfa\/reset)$/.exec(
+    /^\/api\/v1\/(?:staff-identities\/([^/]+)\/approve|ops\/staff\/([^/]+)\/credential\/setup\/reissue|ops\/staff\/([^/]+)\/mfa\/reset|ops\/staff\/([^/]+)\/mfa\/enrol)$/.exec(
       path,
     );
   if (method === 'POST' && act) {
-    const found = find(act[1] ?? act[2] ?? act[3] ?? '');
+    const found = find(act[1] ?? act[2] ?? act[3] ?? act[4] ?? '');
     if (found === undefined) return route.fulfill(error(404, 'NOT_FOUND'));
     if (w.moveVersionBeforeNextAct === true) {
       found.version += 1;
@@ -740,6 +754,20 @@ async function answer(route: Route, state: StaffApi, call: Call): Promise<void> 
           issued_at: '2026-10-23T08:00:00Z',
           expires_at: '2026-10-23T08:30:00Z',
           token: PLANTED,
+        },
+      });
+    }
+    if (act[4] !== undefined) {
+      // The link to a first authenticator (D-09-22): sent to the person's work email, never in the answer. The stand-in plants one where a real server never puts it.
+      return route.fulfill({
+        status: 200,
+        headers: JSON_HEADERS,
+        json: {
+          enrolment_grant_issued: true,
+          coalesced: false,
+          grant_expires_at: '2026-10-23T08:30:00Z',
+          setup_token: PLANTED,
+          link: `https://ops.example.test/setup/authenticator#token=${PLANTED}`,
         },
       });
     }

@@ -12,7 +12,12 @@ import { BUNDLE_IDS, GRANTS } from '../../src/tools/seed/bundles.js';
 import { activateFactor, factorRow, insertFactor } from './support/credentials.js';
 import { arrangedFixedSession } from './support/http-sessions.js';
 import { insertManifest, insertStop, manifestRow, stopRow } from './support/manifests.js';
-import { insertPickupRequest, insertVendorLocation, pickupRequestRow } from './support/pickups.js';
+import {
+  insertAdHocSender,
+  insertPickupRequest,
+  insertVendorLocation,
+  pickupRequestRow,
+} from './support/pickups.js';
 import { insertRider, insertRiderDevice, riderRow } from './support/riders.js';
 import {
   API,
@@ -371,6 +376,15 @@ beforeAll(async () => {
     [officer.identity.id, factor.id],
   );
 
+  // A walk-in sender, and a hub-local block on it in the other hub (SLICE-008, D-08-09): a block of Hub B is read, and so lifted, by the staff of Hub B and an all-hub reader alone.
+  const walkIn = await insertAdHocSender(routes.admin);
+  const blockOfHubB = randomUUID();
+  await routes.admin.query(
+    `insert into ad_hoc_sender_block (id, ad_hoc_sender_id, scope, hub_id, grounds, reason, created_by, created_tier)
+     values ($1, $2, 'HUB_LOCAL', $3, 'SUSPECTED_FRAUD_OR_ABUSE', 'Arranged for the sweep', $4, 'S')`,
+    [blockOfHubB, walkIn.id, HUB_B, randomUUID()],
+  );
+
   theirs = {
     // A staff record (the officer's), a rider who is not this rider, a vendor account and a browser of another vendor, a session, and a
     // trusted browser of the officer.
@@ -397,6 +411,8 @@ beforeAll(async () => {
     // A held item of the first hub and a security hold of another vendor (SLICE-008 Milestone D): arranged past the foreign keys of the order and the suspension, which these reads never follow.
     vendorSuspensionHold: await insertHeldItem(routes.admin, vendorC.organizationId),
     securityRiskHold: await insertSecurityHold(routes.admin, vendorC.organizationId),
+    adHocSender: walkIn.id,
+    adHocSenderBlock: blockOfHubB,
   };
 });
 
@@ -427,6 +443,9 @@ function kindOf(operation: Operation): string {
   if (operation.path.startsWith('/vendor-pickup-locations/')) return 'vendorPickupLocation';
   if (operation.path.startsWith('/vendor-suspension-holds/')) return 'vendorSuspensionHold';
   if (operation.path.startsWith('/security-holds/')) return 'securityRiskHold';
+  // SLICE-008, D-08-09: a walk-in sender is addressed by the blocks of the sender, and a block by its lift.
+  if (operation.path.startsWith('/ad-hoc-senders/')) return 'adHocSender';
+  if (operation.path.startsWith('/ad-hoc-sender-blocks/')) return 'adHocSenderBlock';
   // The derived eligibility of a vendor names the organisation (S8.17).
   if (operation.path.startsWith('/vendors/')) return 'vendorOrganization';
   if (operation.path.startsWith('/evidence/')) return 'evidence';
@@ -615,6 +634,8 @@ const TABLE_OF: Readonly<Record<string, string>> = {
   vendorPickupLocation: 'vendor_pickup_location',
   vendorSuspensionHold: 'vendor_suspension_hold',
   securityRiskHold: 'security_risk_hold',
+  adHocSender: 'ad_hoc_sender',
+  adHocSenderBlock: 'ad_hoc_sender_block',
   evidence: 'evidence',
 };
 
@@ -706,6 +727,10 @@ describe('the existence rule is asked about records that are real (the control o
       initiateRunCustodyHandover: 'pickupManifest',
       getStaffIdentity: 'staff',
       getVendorAccount: 'vendor',
+      correctVendorContact: 'vendorOrganization',
+      blockAdHocSender: 'adHocSender',
+      listAdHocSenderBlocks: 'adHocSender',
+      liftAdHocSenderBlock: 'adHocSenderBlock',
       decideVendorOrganization: 'vendorOrganization',
       disableVendorAllowance: 'vendorOrganization',
       enableVendorAllowance: 'vendorOrganization',
@@ -740,6 +765,7 @@ describe('the existence rule is asked about records that are real (the control o
       requestSmsHandshakeFallback: 'pickupStop',
       reregisterRiderDevice: 'rider',
       resetStaffMfa: 'staff',
+      enrolStaffMfa: 'staff',
       resolveCutoffException: 'pickupRequest',
       resolveHandshake: 'pickupStop',
       revokeRiderDevice: 'rider',

@@ -14,8 +14,10 @@ import {
 } from './platform/domain-ports/record-lookup.port.js';
 import { RUN_ACCESS, RUN_OFFICE_CLOSE } from './platform/domain-ports/run-access.port.js';
 import { RUN_CUSTODY, type RunCustody } from './platform/domain-ports/run-custody.port.js';
+import { riderQueueCounters } from './staff/rider-queue-counter.adapter.js';
 import { staffQueueCounters } from './staff/staff-queue-counter.adapter.js';
 import { staffRecordLookupSources } from './staff/staff-record-lookup.adapter.js';
+import { vendorQueueCounters } from './vendor/vendor-queue-counter.adapter.js';
 import { vendorRecordLookupSources } from './vendor/vendor-record-lookup.adapter.js';
 
 /**
@@ -27,9 +29,9 @@ import { vendorRecordLookupSources } from './vendor/vendor-record-lookup.adapter
  * Global, so that a domain module asks for the token and does not import the module that provides it (a module import would be the dependency again).
  * The run port is `undefined` where it cannot be built (an application composed without the ledger), and a service that needs it then fails closed.
  *
- * It also joins the counters of the queues to the one read that counts them (task C1): `pickup`, `staff` and `hub` each own the queues they
- * count, and `platform/queue-summary/` calls them through the port `platform/domain-ports/queue-counter.port.ts` defines, without importing
- * any of the three.
+ * It also joins the counters of the queues to the one read that counts them (task C1): `pickup`, `staff` (its staff profiles and its riders), `vendor` and
+ * `hub` each own the queues they count, and `platform/queue-summary/` calls them through the port `platform/domain-ports/queue-counter.port.ts`
+ * defines, without importing any of them.
  *
  * And the sources of the records a lookup finds (task C2): `pickup`, `vendor`, `dispatch` and `staff` each own the kinds of record they search,
  * and `platform/lookup/` calls them through the port `platform/domain-ports/record-lookup.port.ts` defines, without importing any of the four.
@@ -51,6 +53,8 @@ import { vendorRecordLookupSources } from './vendor/vendor-record-lookup.adapter
       useFactory: (): readonly QueueCounter[] => [
         ...pickupQueueCounters(),
         ...staffQueueCounters(),
+        ...riderQueueCounters(),
+        ...vendorQueueCounters(),
         ...hubQueueCounters(),
       ],
     },

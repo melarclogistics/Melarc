@@ -3,6 +3,10 @@ import { sql } from 'drizzle-orm';
 import { isUuid } from '../../database/transaction-context.js';
 import { transactionOf } from '../../database/transaction-handle.js';
 import type { TransactionHandle } from '../ports/unit-of-work.port.js';
+import {
+  decideMfaFirstEnrolmentState,
+  type MfaFirstEnrolmentState,
+} from './mfa-first-enrolment-state.js';
 
 /**
  * The one rule that says whether a staff identity's second factor can be reset, and which branch of the reset it is (S0.35;
@@ -81,11 +85,13 @@ export function decideMfaResetState(facts: ResetFacts): MfaResetState {
   return 'NOT_ELIGIBLE';
 }
 
-/** What a read of a staff identity shows of its factors, beside the rule's answer. */
+/** What a read of a staff identity shows of its factors, beside the rules' answers. */
 export interface MfaPosture {
   /** A proven (`ACTIVE`) factor exists. Never settable by a caller, and never a stand-in for `resetState`. */
   readonly mfaEnrolled: boolean;
   readonly resetState: MfaResetState;
+  /** Whether the link to a first authenticator may be sent (D-09-22), by `decideMfaFirstEnrolmentState` on the same facts. */
+  readonly firstEnrolmentState: MfaFirstEnrolmentState;
 }
 
 interface FactRow {
@@ -179,6 +185,7 @@ export async function mfaPostureOf(
     postures.set(id, {
       mfaEnrolled: facts.hasActiveFactor,
       resetState: decideMfaResetState(facts),
+      firstEnrolmentState: decideMfaFirstEnrolmentState(facts),
     });
   }
   return postures;

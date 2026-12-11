@@ -35,8 +35,10 @@ describe('the vocabulary of an MFA factor (domain-model.md §6.8 `MfaFactor`, st
 
   // Break caught: a factor's creating purposes drifting from the grant's: the column is the purpose of the grant whose consumption
   // created the factor, so the two lists are one.
-  it('records as its creating purpose one of the three purposes that create a factor, and no other', () => {
+  it('records as its creating purpose one of the four purposes that create a factor, and no other', () => {
     expect([...FACTOR_CREATED_BY_PURPOSES]).toEqual([...FACTOR_CREATING_PURPOSES]);
+    // D-09-22: the first authenticator of a person who already has a password is the fourth.
+    expect(FACTOR_CREATED_BY_PURPOSES).toContain('MFA_FIRST_ENROLMENT');
   });
 
   // Break caught: the time step of the last accepted code stored in a form that does not compare, so that replay protection fails.

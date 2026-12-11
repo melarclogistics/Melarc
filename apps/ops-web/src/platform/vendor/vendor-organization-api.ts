@@ -118,6 +118,31 @@ export async function createVendorOrganization(
   return organization;
 }
 
+/**
+ * `correctVendorContact`: the business contact the body names (a value to set, `null` to remove one; at least one named) with the reason, on the version of the organisation the page read, answered with the record as it now is.
+ * It never reaches the recovery channel of the vendor's sign-in: that is another act's.
+ */
+export async function correctVendorContact(
+  client: ApiClient,
+  id: string,
+  version: string,
+  body: {
+    readonly contact_phone?: string | null;
+    readonly contact_email?: string | null;
+    readonly reason: string;
+  },
+): Promise<VendorOrganizationView> {
+  const answer = answerOf(
+    await client.PATCH('/vendor-organizations/{id}/contact', {
+      params: { path: { id }, header: { 'If-Match': version } },
+      body,
+    }),
+  );
+  const organization = parseVendorOrganization(answer.data);
+  if (organization === undefined) throw unexpectedResponse(answer.status);
+  return organization;
+}
+
 export type VendorDecision =
   | { readonly approved: true; readonly deliveryChannel: 'PHONE' | 'EMAIL' }
   | { readonly approved: false; readonly reason: string };

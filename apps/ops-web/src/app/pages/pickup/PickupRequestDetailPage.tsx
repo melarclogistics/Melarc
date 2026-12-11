@@ -40,6 +40,7 @@ import { AttemptChain } from './AttemptChain';
 import { EstimateSummary } from './EstimateSummary';
 import { CancelRequestDialog, CutoffDialog, NoteActDialog } from './PickupActDialogs';
 import { ConfirmPickupDialog } from './PickupQueuePanel';
+import { SenderBlockPanel } from './SenderBlockPanel';
 import {
   actorText,
   cancelledByText,
@@ -759,6 +760,13 @@ function Request({
             <Panel title="Attempts" headingLevel={2}>
               <AttemptChain request={request} />
             </Panel>
+            {/* The block on a walk-in sender (SLICE-008, D-08-09): read by a reader of vendors, made and lifted by the holders of its keys. */}
+            {request.pickup_intent === 'ADHOC_SENDER' && request.ad_hoc_sender_id !== undefined ? (
+              <SenderBlockPanel
+                senderId={request.ad_hoc_sender_id}
+                hubId={request.responsible_hub_id}
+              />
+            ) : null}
           </>
         }
         // Beside the work where the page has room (from 1280px of window), after it where it has not: who to reach and who pays, the history, and what is related.

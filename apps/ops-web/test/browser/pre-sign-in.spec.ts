@@ -13,7 +13,8 @@ import {
 import { accountButton } from './support/shell';
 
 /**
- * The five pre-sign-in screens in a real browser (S0.43): `/sign-in`, `/sign-in/mfa`, `/setup/credential`, `/setup/mfa` and `/setup/mfa/complete`.
+ * The five pre-sign-in screens in a real browser (S0.43): `/sign-in`, `/sign-in/mfa`, `/setup/credential`, `/setup/mfa` and `/setup/mfa/complete`; and the link to a first
+ * authenticator, `/setup/authenticator` (D-09-22).
  * What jsdom cannot show is here: the fragment read and removed by a real history, the headers a real browser sends (the real `Origin`, no
  * `Referer`), a QR code that an independent decoder reads from what the browser *painted*, the keyboard in each engine, the layout at 320 px and
  * at enlarged text, and the contrast of everything with a form or a secret showing.
@@ -92,6 +93,48 @@ async function toTheAuthenticator(page: Page): Promise<PreSignInApi> {
   await expect(page.getByRole('region', { name: 'Authenticator set-up' })).toBeVisible();
   return api;
 }
+
+/** D-09-22: the link to a first authenticator, the person's current password, and the authenticator screen with the material it handed over. */
+async function toAFirstAuthenticator(page: Page): Promise<PreSignInApi> {
+  const api = await stubPreSignInApi(page, {
+    beginFirstEnrolment: {
+      status: 200,
+      json: { mfa_provisioning: { otpauth_uri: URI }, mfa_setup_token: CONTINUATION },
+    },
+    enrolment: { status: 200, json: { authentication_ready: true } },
+  });
+  await page.goto(`/setup/authenticator#token=${GRANT}`);
+  await field(page, 'Password (required)').fill(PASSWORD);
+  await page.getByRole('button', { name: 'Begin set-up' }).click();
+  await expect(page.getByRole('region', { name: 'Authenticator set-up' })).toBeVisible();
+  return api;
+}
+
+test.describe('the link to a first authenticator (D-09-22, AC-STAFFADM-27)', () => {
+  // Break caught (GBT-W16; D-09-22): the link or the current password carried anywhere but the body of the one request that spends them, the link left in the address, or
+  // either kept in a storage once the authenticator is shown.
+  test('checks the link, then sends the link and the password in the body of one request, and hands the authenticator over', async ({
+    page,
+  }) => {
+    const api = await toAFirstAuthenticator(page);
+
+    await expect(page).toHaveURL('/setup/mfa');
+    for (const check of checksOf(api, 'firstEnrolmentCheck')) {
+      expect(check.body).toEqual({ setup_token: GRANT });
+      expect(check.referer).toBeUndefined();
+    }
+    expect(api.acts).toHaveLength(1);
+    expect(api.acts[0]?.operation).toBe('beginFirstEnrolment');
+    expect(api.acts[0]?.body).toEqual({ setup_token: GRANT, password: PASSWORD });
+    expect(api.acts[0]?.referer).toBeUndefined();
+    expect(api.acts[0]?.search).toBe('');
+    const markup = await page.evaluate(() => document.documentElement.outerHTML);
+    expect(markup).not.toContain(GRANT);
+    expect(markup).not.toContain(PASSWORD);
+    expect(await storedAnything(page)).toEqual(NOTHING_STORED);
+    expect(api.unexpected).toEqual([]);
+  });
+});
 
 test.describe('a link page: the grant in the fragment (GBT-W16, the page’s half)', () => {
   // Break caught: the grant left in the address or in the history after it was read, or a link that redeems itself by being opened.
@@ -1064,6 +1107,36 @@ const STATES: { name: string; reach: (page: Page) => Promise<void> }[] = [
       await expect(
         page.getByRole('heading', { level: 1, name: 'Your authenticator is set up' }),
       ).toBeVisible();
+    },
+  },
+  // D-09-22: the link to a first authenticator, its refusal of a wrong password, and the confirmation of a person whose role signs in without a code.
+  {
+    name: 'the link to a first authenticator',
+    reach: async (page) => {
+      await stubPreSignInApi(page, {});
+      await page.goto(`/setup/authenticator#token=${GRANT}`);
+      await expect(field(page, 'Password (required)')).toBeVisible();
+    },
+  },
+  {
+    name: 'the link to a first authenticator after a wrong password',
+    reach: async (page) => {
+      await stubPreSignInApi(page, {
+        beginFirstEnrolment: errorAnswer(422, 'INVALID_CREDENTIALS'),
+      });
+      await page.goto(`/setup/authenticator#token=${GRANT}`);
+      await field(page, 'Password (required)').fill(PASSWORD);
+      await page.getByRole('button', { name: 'Begin set-up' }).click();
+      await expect(field(page, 'Password (required)')).toHaveAttribute('aria-invalid', 'true');
+    },
+  },
+  {
+    name: 'the confirmation of a first authenticator',
+    reach: async (page) => {
+      await toAFirstAuthenticator(page);
+      await field(page, 'Authenticator code (required)').fill(CODE);
+      await page.getByRole('button', { name: 'Finish set-up' }).click();
+      await expect(page.getByText(/You sign in as you do now/)).toBeVisible();
     },
   },
 ];

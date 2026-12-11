@@ -360,7 +360,7 @@ export const MANIFEST_COPY: readonly CopyRule[] = [
   },
   { operation: 'failRunCustodyHandover', code: 'REASON_REQUIRED', text: NOTE_NEEDED },
   { operation: 'failRunCustodyHandover', code: 'VALIDATION_FAILED', text: NOTE_REFUSED },
-  // An officer's close of a run in the hub's name (SLICE-001 Stage 5, 1c; D-CL2): drafted with the build, 8 December 2026, for the Product Owner's approval.
+  // An officer's close of a run in the hub's name (SLICE-001 Stage 5, 1c; D-CL2): approved by the Product Owner on 9 December 2026.
   { operation: 'getHubHandoverForm', text: 'What was collected on this run could not be loaded.' },
   {
     operation: 'getHubHandoverForm',
