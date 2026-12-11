@@ -12,6 +12,7 @@ import {
   type Handler,
 } from '../../../test-support/fake-api';
 import { renderApp } from '../../../test-support/render-app';
+import { containing } from '../../../test-support/containing';
 
 /**
  * `/setup/authenticator` (`checkMfaFirstEnrolmentLink`, `beginMfaFirstEnrolment`; D-09-22, AC-STAFFADM-27). A staff member whose role signs in without an authenticator opens the link an
@@ -149,7 +150,7 @@ describe('the password that proves it is the person', () => {
 
     const field = await passwordField();
     await waitFor(() => {
-      expect(field).toHaveAccessibleDescription(expect.stringContaining(NOT_CORRECT));
+      expect(field).toHaveAccessibleDescription(containing(NOT_CORRECT));
     });
     expect(field).toHaveAttribute('aria-invalid', 'true');
     expect(field).toHaveValue('');
@@ -164,9 +165,7 @@ describe('the password that proves it is the person', () => {
 
     await begin(view, '');
 
-    expect(await passwordField()).toHaveAccessibleDescription(
-      expect.stringContaining('Enter your password.'),
-    );
+    expect(await passwordField()).toHaveAccessibleDescription(containing('Enter your password.'));
     expect(begins()).toHaveLength(0);
   });
 

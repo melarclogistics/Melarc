@@ -15,6 +15,7 @@ import {
 } from '../../../test-support/pickup-fixture';
 import { renderApp } from '../../../test-support/render-app';
 import { etag, refusal, sessionWith, staffApi } from '../../../test-support/staff-api';
+import { containing } from '../../../test-support/containing';
 
 /**
  * `/pickup-requests/{id}/exception` (`requestOnePackageException`; S1.19; AC-SLICE-001-03): the maker's half of the one-package exception,
@@ -328,7 +329,7 @@ describeInterfaceStates('The one-package exception', {
         expect(phone).toHaveFocus();
       });
       expect(phone).toHaveAccessibleDescription(
-        expect.stringContaining('Enter the recipient’s phone number, with the country code.'),
+        containing('Enter the recipient’s phone number, with the country code.'),
       );
     },
   },
