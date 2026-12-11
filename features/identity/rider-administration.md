@@ -16,7 +16,7 @@ A hub needs real riders without a database edit. Until this feature a rider is a
 
 **In scope:** `createRiderIdentity`, `approveRiderIdentity`, `setRiderAvailability`, `suspendRider`, `reactivateRider`, `offboardRider` and the reads that serve them (the roster, a rider's record and its version).
 
-**Out of scope:** the device binding, the enrolment, the replacement and the revocation of a rider's handset, which are [rider-authentication.md](rider-authentication.md)'s and built in `SLICE-000`; **a rider's employment, service-area, shift and training fields** (§30.4, no entity: D-09-12); **correcting a rider's name, phone or hub** (D-09-12); the motorcycle of an offboarded rider (`SLICE-011`); the notice to a hub's Senior Ops when another hub's officer replaces a rider's device (a later task of the Product Owner's of 6 November 2026); a count of riders awaiting approval on *My work* (D-09-18); the Rider app's screens (`SLICE-016`).
+**Out of scope:** the device binding, the enrolment, the replacement and the revocation of a rider's handset, which are [rider-authentication.md](rider-authentication.md)'s and built in `SLICE-000`; **a rider's employment, service-area, shift and training fields** (§30.4, no entity: D-09-12); **correcting a rider's name, phone or hub** (D-09-12); the motorcycle of an offboarded rider (`SLICE-011`); the notice to a hub's Senior Ops when another hub's officer replaces a rider's device (a later task of the Product Owner's of 6 November 2026); a count of riders awaiting approval on *My work* (D-09-18; built on 9 December 2026 with SLICE-008's D-08-12); the Rider app's screens (`SLICE-016`).
 
 ## 2. Governing requirements
 

@@ -25,7 +25,7 @@ import {
 
 /**
  * The six signed-in screens (S0.44) in a real browser: the landing, `/admin/staff` with the approver's queue, `/admin/staff/new`,
- * `/admin/staff/{id}`, `/admin/staff/{id}/mfa/reset` and `/admin/sessions`. What jsdom cannot show is here: the native modal dialog (the page
+ * `/admin/staff/{id}`, `/admin/staff/{id}/mfa/reset` and `/admin/sessions`; and `/admin/staff/{id}/mfa/enrol` (D-09-22). What jsdom cannot show is here: the native modal dialog (the page
  * behind it inert, Tab kept inside it, focus given back to what opened it), the move of focus to a new page's heading, the exact `If-Match` a
  * real browser sends, times shown in Accra whatever the machine's zone, the keyboard order and the focus ring, and every screen with axe at the
  * verified widths.
@@ -85,6 +85,18 @@ const working = (overrides: Partial<Identity> = {}): Identity =>
 /** A person's authority (SLICE-009, Milestone D): the keys of an officer who proposes and decides a change of role, and the panel where the acts are. */
 const ROLE_OFFICER = [...EVERYTHING, ...AUTHORITY];
 const authorityPanel = (page: Page) => page.getByRole('region', { name: 'Authority' });
+/** D-09-22: an active person in a role that signs in without an authenticator, who has a password and none: the person the link to a first one may be sent to. */
+const mayBeSentALink = (): Identity =>
+  kofi({ status: 'ACTIVE', approved_by: IDS.me, mfa_first_enrolment_state: 'ELIGIBLE' });
+/** Sends the link to a first authenticator from its page, with its one reason. */
+async function sendTheLink(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Send link' }).click();
+  const dialog = page.getByRole('alertdialog');
+  await dialog
+    .getByRole('combobox', { name: 'Reason (required)' })
+    .selectOption('MFA_ROLE_NEEDS_AUTHENTICATOR');
+  await dialog.getByRole('button', { name: 'Send link' }).click();
+}
 
 test.describe('moving through the screens', () => {
   // Break caught: a navigation that leaves focus where the link was, so that a screen reader says nothing about the new page.
@@ -579,6 +591,33 @@ test.describe('a credential has nowhere to go', () => {
     ).toEqual({ local: 0, session: 0, databases: 0 });
     expect(acts(api)[0]?.ifMatch).toBe('"v1"');
     expect(acts(api)[0]?.idempotencyKey).toBeUndefined();
+    expect(watch.problems).toEqual([]);
+  });
+
+  // Break caught (D-09-22, AC-STAFFADM-26, ops-portal.md section 7): the link to a first authenticator shown to the officer who sent it, who could then begin another person's enrolment with
+  // it. The stand-in plants one in the answer.
+  test('the link to a first authenticator says where it went and until when, and never the link', async ({
+    page,
+  }) => {
+    const { api, watch } = await open(page, `${KOFI}/mfa/enrol`, {
+      identities: [mayBeSentALink()],
+    });
+
+    await sendTheLink(page);
+
+    await expect(page.getByRole('heading', { name: 'Link sent' })).toBeVisible();
+    await expect(
+      page.getByText(
+        'A link to set up an authenticator is on its way to kofi.boateng@example.test. It works until 23 Oct, 08:30.',
+      ),
+    ).toBeVisible();
+    expect(await page.content()).not.toContain(PLANTED);
+    await expect(page.locator('input, textarea, canvas, code')).toHaveCount(0);
+    expect(acts(api)).toHaveLength(1);
+    expect(acts(api)[0]?.path).toBe(`/api/v1/ops/staff/${IDS.kofi}/mfa/enrol`);
+    expect(acts(api)[0]?.ifMatch).toBe('"v1"');
+    expect(acts(api)[0]?.idempotencyKey).toBeUndefined();
+    expect(acts(api)[0]?.body).toEqual({ reason_code: 'MFA_ROLE_NEEDS_AUTHENTICATOR' });
     expect(watch.problems).toEqual([]);
   });
 
@@ -1229,6 +1268,32 @@ const STATES: { name: string; reach: (page: Page) => Promise<void>; setup?: Part
       await expect(dialog.getByText(CHANGED)).toBeVisible();
       await dialog.getByRole('button', { name: 'Cancel' }).click();
       await expect(page.getByRole('button', { name: 'Reload', exact: true })).toBeVisible();
+    },
+  },
+  // D-09-22: the link to a first authenticator, from the profile of a person who may be sent it to the act's own page and its outcome.
+  {
+    name: 'a profile that may be sent the link to a first authenticator',
+    reach: async (page) => {
+      await open(page, KOFI, { identities: [mayBeSentALink()] });
+      await expect(page.getByRole('link', { name: 'Send authenticator link' })).toBeVisible();
+    },
+  },
+  {
+    name: 'the link to a first authenticator with its question open',
+    reach: async (page) => {
+      await open(page, `${KOFI}/mfa/enrol`, { identities: [mayBeSentALink()] });
+      await page.getByRole('button', { name: 'Send link' }).click();
+      await expect(
+        page.getByRole('alertdialog').getByRole('combobox', { name: 'Reason (required)' }),
+      ).toBeVisible();
+    },
+  },
+  {
+    name: 'a link to a first authenticator that is sent',
+    reach: async (page) => {
+      await open(page, `${KOFI}/mfa/enrol`, { identities: [mayBeSentALink()] });
+      await sendTheLink(page);
+      await expect(page.getByRole('heading', { name: 'Link sent' })).toBeVisible();
     },
   },
 ];

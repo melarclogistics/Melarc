@@ -358,7 +358,7 @@ Parsed from the contract, because the contract is what generates clients.
 
 ## 20. Family R — AdHocSender block reach
 
-Two reach levels and exactly two. **Reversal and reactivation are not tested because that behavior has not yet been specified.**
+Two reach levels and exactly two. **The lift of a block was specified on 9 December 2026 (`SLICE-008`, D-08-09, [state-machines.md](../contracts/state-machines.md) §29): `GBT-R9` to `GBT-R12` test it.**
 
 | ID| Setup| Actor| Attempts| Expected| Layer|
 |---|---|---|---|---|---|
@@ -370,6 +370,10 @@ Two reach levels and exactly two. **Reversal and reactivation are not tested bec
 | `GBT-R6`| That block exists| Sender| Book in any hub| **Refused everywhere**| `APP`|
 | `GBT-R7`| A block row| —| Inspect the representation| Explicit `scope` discriminator. **Platform-wide reach is never inferred from a null `hub_id`**| `CONSTRAINT`|
 | `GBT-R8`| A block row with `scope` absent| Any writer| Persist| **Rejected as invalid** — a missing value is never maximal| `CONSTRAINT`|
+| `GBT-R9`| A `HUB_LOCAL` block of Hub A exists| Hub A Senior Ops| Lift it| **Succeeds** with a mandatory reason; the block stays on the record; the sender books in Hub A again| `APP`|
+| `GBT-R10`| A `PLATFORM_WIDE` block exists| Hub A Senior Ops, then Platform Admin| Lift it| **Denied** to the Senior Ops (`INSUFFICIENT_AUTHORITY`); **succeeds** for the Platform Admin, with enhanced audit| `APP` + `CONSTRAINT`|
+| `GBT-R11`| A `HUB_LOCAL` block of Hub A exists| Hub B Senior Ops| Lift it| **Not found**: a hub-local block is read, and so lifted, by the staff of its hub and by an all-hub reader alone| `APP` + `RLS`|
+| `GBT-R12`| A block exists, or has been lifted| Any writer, the owner of the table included| Change its reach, grounds or reason, change a lifted block, or delete one| **Refused**: a block stays as it was made and a lifted one is final| `CONSTRAINT`|
 
 ## 21. Family S — Persistent-table classification
 
@@ -576,7 +580,7 @@ Throughout: a Staff Session holds **Grant A** — a permission with **`ALL`** Hu
 | O — Settings values| 7| Canonical security-sensitive settings|
 | P — Encryption at rest| 6| Required encrypted storage classes|
 | Q — OpenAPI topology| 15| Server topology, cookies and generated-client routing|
-| R — AdHocSender block reach| 8| Sender-block scope and enforcement|
+| R — AdHocSender block reach| 12| Sender-block scope, enforcement and lift|
 | S — Persistent-table classification| 5| Complete business/technical table classification|
 | T — Audit integrity| 10| Tamper-evident audit verification|
 | U — Secret and telemetry redaction| 10| Secret exclusion from logs, traces and error sinks|
@@ -587,7 +591,7 @@ Throughout: a Staff Session holds **Grant A** — a permission with **`ALL`** Hu
 | Z — Technical-table discovery and cross-document consistency| 13| Retained-specification and contract consistency|
 | SB — Sender-block reach and disclosure| 11| Sender-block reach versus disclosure|
 | GS — Operation-bound grant scope| 14| Operation-resolved permission and Hub scope|
-| **Total**| **312**||
+| **Total**| **316**||
 
 ### 31.1 What this matrix does not cover, stated rather than implied
 
@@ -595,7 +599,7 @@ Throughout: a Staff Session holds **Grant A** — a permission with **`ALL`** Hu
 - **Evidence retrieval tests in Family N are executable** because `createEvidenceRetrievalAuthorization` exists. **Storage-service binding, retention and deletion remain unresolved implementation dependencies** and must not be treated as settled behavior.
 - **Family K's migration choreography is a procedure, not an automated test**, and its evidence is a recorded deployment runbook result.
 - **No test asserts tamper _prevention_.** Family T proves detection. The mechanism is **tamper-evident**, and nothing here claims more than the storage and KMS provide.
-- **Reversal and reactivation of a sender block are not tested because that behavior has not yet been specified.**
+- **A lifted block is final**: reactivating it is not a thing the product does. A sender blocked again is a new block (`GBT-R12`).
 - **Alert thresholds, load volumes and performance percentiles are read from their retained owning specifications.** Tests must not hard-code historical audit values when the canonical architecture or settings source provides the current requirement.
 
 ### 31.2 Implementation status

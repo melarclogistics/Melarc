@@ -24,8 +24,8 @@ const MIGRATIONS = resolve(import.meta.dirname, '../../../migrations');
 
 /**
  * The seed plan of a database as it was seeded on 27 October 2026: **the catalogue of that day** (`EARLIER_PERMISSION_KEYS`, frozen: no `pickup.handshake.resolve`, no key of a later slice), the
- * SLICE-000 grants, the twelve identity reasons only (the workflow reasons came with SLICE-001, and the two of a rider's rejection and the three of a bundle change's proposal, whose domains a schema of
- * that day does not allow, with SLICE-009) and the fixed policy at revision 1. *Until 7 December 2026 the catalogue was today's less one key, so a migration that granted a key of a later slice without
+ * SLICE-000 grants, the twelve identity reasons only (the workflow reasons came with SLICE-001, and the two of a rider's rejection, the three of a bundle change's proposal and the one of a first
+ * authenticator's link, whose domains a schema of that day does not allow, with SLICE-009) and the fixed policy at revision 1. *Until 7 December 2026 the catalogue was today's less one key, so a migration that granted a key of a later slice without
  * inserting it (`0160`) passed here and failed on the owner's database (the SLICE-009 findings, item 8).*
  */
 export function earlierSeedPlan(): SeedPlan {
@@ -40,9 +40,9 @@ export function earlierSeedPlan(): SeedPlan {
       ),
       reason_code: IDENTITY_REASONS.filter(
         (reason) =>
-          !(['RIDER_PROFILE_REJECTION', 'BUNDLE_CHANGE'] as readonly string[]).includes(
-            reason.domain,
-          ),
+          !(
+            ['RIDER_PROFILE_REJECTION', 'BUNDLE_CHANGE', 'STAFF_MFA_ENROLMENT'] as readonly string[]
+          ).includes(reason.domain),
       ).map((reason) => reasonCodeRow(reason)),
       // The old seed named no revision: a fixed policy started at 1, whatever the build declared (migration 0046 changed that).
       fixed_permission_policy: (plan.payload.fixed_permission_policy ?? []).map((row) => ({

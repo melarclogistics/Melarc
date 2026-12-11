@@ -438,7 +438,7 @@ An operation is **`CRITICAL_WRITE`** when it changes or confirms **custody · mo
 
 **Every operation in [openapi.yaml](../contracts/openapi.yaml) carries exactly one class, and the implementation must verify it** — every catalogued id exists in the contract, every contract id is catalogued, and none is classified twice. **A new critical operation cannot be added without a performance classification.**
 
-**254 operations: 135 `CRITICAL_WRITE` · 0 `ASYNC` · 119 `NORMAL`.**
+**261 operations: 139 `CRITICAL_WRITE` · 0 `ASYNC` · 122 `NORMAL`.**
 
 | `operationId`| Class| Why|
 |---|---|---|
@@ -533,6 +533,8 @@ An operation is **`CRITICAL_WRITE`** when it changes or confirms **custody · mo
 | `createRiderIdentity`| `CRITICAL_WRITE`| creates a rider's identity under maker-checker|
 | `createRoadExpense`| `CRITICAL_WRITE`| money — records an expense obligation|
 | `createStaffIdentity`| `CRITICAL_WRITE`| creates an identity under maker-checker|
+| `blockAdHocSender`| `CRITICAL_WRITE`| stops a customer transacting: a block on an ad-hoc sender, in one hub or in every hub (`SLICE-008`, D-08-09)|
+| `correctVendorContact`| `NORMAL`| — Corrects the phone and the email of an `ACTIVE` or `SUSPENDED` vendor (`SLICE-008`, D-08-15 (4)); never the recovery channel of its sign-in, and no money moves and no custody changes|
 | `createVendorPickupLocation`| `NORMAL`| —|
 | `createVendorOrganization`| `CRITICAL_WRITE`| creates a vendor record and its shared portal account under maker-checker|
 | `deactivateCourierProvider`| `CRITICAL_WRITE`| withdraws an approval every registered handoff depends on|
@@ -659,6 +661,9 @@ An operation is **`CRITICAL_WRITE`** when it changes or confirms **custody · mo
 | `requestVerificationFallback`| `CRITICAL_WRITE`| creates the authoritative audited fallback request feeding the controlled verification exception|
 | `reregisterRiderDevice`| `CRITICAL_WRITE`| rebinds a device identity|
 | `resetStaffMfa`| `CRITICAL_WRITE`| privileged security act|
+| `enrolStaffMfa`| `CRITICAL_WRITE`| security authority — sends the link to a first authenticator (D-09-22)|
+| `beginMfaFirstEnrolment`| `CRITICAL_WRITE`| security authority — begins a first authenticator with its link and the person's password (D-09-22)|
+| `checkMfaFirstEnrolmentLink`| `NORMAL`| — A read that changes nothing and provisions nothing: it judges a first authenticator's link as `beginMfaFirstEnrolment` does|
 | `resolveCashVariance`| `CRITICAL_WRITE`| cash reconciliation|
 | `resolveHubCashVariance`| `CRITICAL_WRITE`| cash reconciliation|
 | `reviseDeliveryCommitment`| `CRITICAL_WRITE`| revises an authoritative customer commitment, with attribution|
@@ -689,6 +694,8 @@ An operation is **`CRITICAL_WRITE`** when it changes or confirms **custody · mo
 | `addDeliveryStops`| `NORMAL`| — Adds orders to a DRAFT run (SLICE-002, Stage A); no money moves and no custody changes|
 | `addPickupStops`| `NORMAL`| — Adds requests to a DRAFT manifest (SLICE-002, Stage A); no money moves and no custody changes|
 | `cancelDeliveryRun`| `NORMAL`| — A DRAFT run only (SLICE-002, Stage A); its orders are released in the state they had, and no money moves|
+| `liftAdHocSenderBlock`| `CRITICAL_WRITE`| lets a blocked customer transact again, at the tier that blocked it or above (`SLICE-008`, D-08-09)|
+| `listAdHocSenderBlocks`| `NORMAL`| — A read: the blocks of one sender the caller may read, by reach (`SLICE-008`, D-08-09; `vendor.read`)|
 | `listReadyPool`| `NORMAL`| — A read: the orders a delivery run may be built from (SLICE-002, Stage A; `dispatch.read`)|
 | `listRecipientConfirmations`| `NORMAL`| — A read: the confirmations to work, the escalations and a rider's calls (SLICE-002, Stage A; `dispatch.read`)|
 | `removeDeliveryStop`| `NORMAL`| — A DRAFT run only (SLICE-002, Stage A); the stop is skipped as `STOP_REMOVED`, never deleted|

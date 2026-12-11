@@ -923,7 +923,7 @@ describe('approve or refuse the change awaiting a decision', () => {
     // The review of 6 December 2026, finding 1 (D-09-22, decided 6 December 2026): the role needs an authenticator the person has not set up; the profile did not change, so the page does not ask the officer to reload it.
     [
       'authenticator_required',
-      'This person has no authenticator set up, so they can’t be given a role that needs one. Nothing was changed.',
+      'This person has no authenticator set up, so they can’t be given a role that needs one. Send them an authenticator link from their profile first. Nothing was changed.',
     ],
   ])(
     'tells a decision refused for the rule %s in its own words, in the dialog, and changes nothing on the page',

@@ -76,7 +76,7 @@ export const SETTING_VALUE_TYPES = [
  * 2 November 2026 (the S1.20 closeout) for the reason a manifest gives for each overdue request it carries over; its codes are the
  * Product Owner's and none is seeded, so a manifest holding an overdue request cannot be made until they are. `PICKUP_OVER_COUNT` was admitted on
  * 16 November 2026 (D-D5) for the reason of a count above the booking, the mirror of `PICKUP_SHORT_COUNT`; its three drafted codes are seeded. `PICKUP_RUN_CLOSE` was admitted on
- * 8 December 2026 (D-CL2: the Product Owner chose a reason from a list over a free note) for the reason an officer gives when closing a run in the hub's name; its drafted codes are seeded.
+ * 8 December 2026 (D-CL2: the Product Owner chose a reason from a list over a free note) for the reason an officer gives when closing a run in the hub's name; its codes, approved on 9 December 2026, are seeded.
  */
 export const WORKFLOW_REASON_DOMAINS = [
   'DELIVERY_FAILURE',
@@ -101,6 +101,9 @@ export const IDENTITY_REASON_DOMAINS = [
   'RIDER_PROFILE_REJECTION',
   // Added on 5 December 2026 by SLICE-009, Milestone D (D-09-04): the reason of a bundle change's proposal; its three codes were approved by the Product Owner on 6 December 2026.
   'BUNDLE_CHANGE',
+  // Added on 8 December 2026 by SLICE-009, D-09-22: the reason of sending a staff member the link to a first authenticator (`enrolStaffMfa`);
+  // its one code was approved by the Product Owner the same day.
+  'STAFF_MFA_ENROLMENT',
 ] as const;
 export const REASON_DOMAINS = [...WORKFLOW_REASON_DOMAINS, ...IDENTITY_REASON_DOMAINS] as const;
 export const REASON_ATTRIBUTIONS = ['CUSTOMER', 'MELARC', 'EXTERNAL'] as const;

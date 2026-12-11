@@ -312,6 +312,8 @@ describe('who can reach the bootstrap, and by what', () => {
       'melarc.vendor_security_hold_open',
       // D-08-13 (migration 0175): whether a vendor is under an open security hold, for the booking that refuses it.
       'melarc.vendor_booking_hold_open',
+      // D-08-09 (migration 0189): whether a walk-in sender is blocked from booking in a hub, for the booking that refuses it.
+      'melarc.ad_hoc_sender_booking_block_open',
       // SLICE-008, Milestone D (migration 0155, S8.23): the notices of an escalation, for the item just escalated.
       'melarc.record_escalation_notices',
       // Run D, S1.35b (migration 0107): the queue by run, the missing parcels and the codes of runs.

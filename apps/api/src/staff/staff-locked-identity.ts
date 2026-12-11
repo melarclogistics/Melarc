@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 
 import type { StaleRefusal } from '../platform/auth/identity-administration/identity-administration-metrics.js';
+import { decideMfaFirstEnrolmentState } from '../platform/auth/mfa/mfa-first-enrolment-state.js';
 import {
   decideMfaResetState,
   loadLockedFacts,
@@ -46,6 +47,7 @@ export async function lockStaffIdentity(
   const view = viewOf(row, {
     mfaEnrolled: facts.hasActiveFactor,
     resetState: decideMfaResetState(facts),
+    firstEnrolmentState: decideMfaFirstEnrolmentState(facts),
   });
   return { row, facts, view, etag: staffIdentityEtagOf(view, row.version) };
 }

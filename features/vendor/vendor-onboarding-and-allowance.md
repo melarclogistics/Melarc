@@ -124,6 +124,8 @@ elsewhere.*
 | The decision arrives on a record not in `PENDING_SENIOR_OPS_REVIEW`| Refused — `STATE_CONFLICT`|
 | A rejected vendor asks to reapply| **A new `createVendorOrganization`.** `REJECTED` stays terminal and no operation returns it to review — decided at `MSC-DEC-397`, where linking attempts is duplicate detection's job (§18.2, still downstream)|
 | An approved vendor must be reactivated after suspension| **`reactivateVendor`**, built at Pass 2 and decided at `MSC-DEC-397` — symmetric or higher. Suspension and reactivation are [vendor-suspension.md](vendor-suspension.md)'s, not this feature's|
+| A vendor's business contact is wrong after its approval| **`correctVendorContact`** (`SLICE-008`, D-08-15 (4), built on 9 December 2026; `vendor.contact.correct`: Senior Ops at the organisation's hub, Platform Admin at any hub; **Ops Staff do not hold it**, because the approver reviewed the contact): the phone and the email, each a value or `null` to remove it, at least one left, with a mandatory reason, on the version read, while the organisation is `ACTIVE` or `SUSPENDED`. **Never the recovery channel of the vendor's sign-in.** One ordinary event, `vendor.organization.contact_corrected`, names the fields and never the numbers|
+| The correction arrives on an application that waits, on a rejected or a terminated vendor, or on a version that is not the current one| Refused — `STATE_CONFLICT` (the approver judges the application as written; a rejection and a termination are final). Another hub's organisation is `PERMISSION_DENIED`; no reason is `REASON_REQUIRED`; a request that changes nothing, would leave no contact or holds a value that is not a phone or an address is `VALIDATION_FAILED`|
 
 ### 5.3 What this feature must never do
 

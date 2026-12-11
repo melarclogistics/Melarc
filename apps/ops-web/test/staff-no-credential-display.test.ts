@@ -259,12 +259,13 @@ describe('the identity screens and a credential', () => {
     ).toEqual(['organization.recovery_email', 'values.recovery_phone']);
   });
 
-  // Break caught: a text field or a password field on a screen that is not a form for one.
+  // Break caught: a text field or a password field on a screen that is not a form for one. **`VendorContactPanel`** (SLICE-008, D-08-15 (4), the correction of a vendor's business contact) is one: it types a phone and an
+  // address, as `VendorNewPage` does, and no credential (the setup-link pair is named by the one form above and by nothing else).
   it('draw no password field and no field named for a credential', () => {
     const offending = files
       .filter(
         (file) =>
-          !/StaffCreatePage|StaffListPage|VendorListPage|VendorNewPage|VendorApprovalsPage|VendorApplicationPage|VendorLocationsPanel/.test(
+          !/StaffCreatePage|StaffListPage|VendorListPage|VendorNewPage|VendorApprovalsPage|VendorApplicationPage|VendorLocationsPanel|VendorContactPanel/.test(
             file.path,
           ),
       )

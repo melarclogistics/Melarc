@@ -27,11 +27,15 @@ import { SESSION_PRINCIPAL_TIERS } from '../platform/authorization/tier-policy.j
 import { RequiresPermission } from '../platform/routes/access-declaration.js';
 import { IF_MATCH_SCHEMA } from './staff-identity-administration-schemas.js';
 import {
+  STAFF_MFA_ENROL,
   STAFF_MFA_RESET,
   STAFF_SESSION_ADMINISTRATION,
 } from './staff-session-administration-providers.js';
+import type { MfaEnrolView, StaffMfaEnrol } from './staff-mfa-enrol.service.js';
 import type { MfaResetView, StaffMfaReset } from './staff-mfa-reset.service.js';
 import {
+  MFA_ENROL_BODY,
+  MFA_ENROL_RESULT,
   MFA_RESET_BODY,
   MFA_RESET_RESULT,
   SESSION_LIST_SCHEMA,
@@ -193,5 +197,57 @@ export class StaffMfaResetController {
       return Promise.reject(new OperationUnavailableError('resetStaffMfa'));
     }
     return this.service.reset(authorized, correlation(), id, ifMatch, body);
+  }
+}
+
+/**
+ * `POST /ops/staff/{id}/mfa/enrol` (D-09-22, `enrolStaffMfa`): a Senior Ops (for a person of its own hub) or a Platform Admin (for a
+ * person of any hub) sends a staff member in a role that signs in without an authenticator, who has a password and none, the link to a
+ * first one. It takes the `If-Match` of the person's read, answers whether a link was queued and when it ends, and **never** the link, a
+ * seed or a QR; it creates no factor, ends no session and changes no role.
+ */
+@Controller('ops/staff')
+export class StaffMfaEnrolController {
+  constructor(
+    @Optional()
+    @Inject(STAFF_MFA_ENROL)
+    private readonly service: StaffMfaEnrol | undefined,
+  ) {}
+
+  @Post(':id/mfa/enrol')
+  @HttpCode(200)
+  @ContractOperation('enrolStaffMfa')
+  @ApiParam({ name: 'id', schema: { type: 'string', format: 'uuid' } })
+  @ApiHeader({ name: 'If-Match', required: true, schema: IF_MATCH_SCHEMA })
+  @ApiBody({ schema: MFA_ENROL_BODY })
+  @ApiResponse({ status: 200, schema: MFA_ENROL_RESULT })
+  @DescribeErrors(
+    ErrorCode.CredentialDeliveryFailed,
+    ErrorCode.CsrfValidationFailed,
+    ErrorCode.HubScopeViolation,
+    ErrorCode.NotFound,
+    ErrorCode.PermissionDenied,
+    ErrorCode.ReasonNotActive,
+    ErrorCode.ReasonRequired,
+    ErrorCode.SessionInvalid,
+    ErrorCode.StateConflict,
+    ErrorCode.ValidationFailed,
+  )
+  @RequiresPermission('staff.mfa.enrol', {
+    surfaces: ['OPS_PORTAL'],
+    activity: 'qualifying',
+    record: { entity: 'staff_identity', param: 'id' },
+    tier: { rule: 'staff_identity_bundle' },
+  })
+  enrol(
+    @Authorized() authorized: AuthorizedRequest,
+    @Param('id') id: string,
+    @Body() body: { readonly reason_code: string; readonly note?: string },
+    @Headers('if-match') ifMatch: string | undefined,
+  ): Promise<MfaEnrolView> {
+    if (this.service === undefined) {
+      return Promise.reject(new OperationUnavailableError('enrolStaffMfa'));
+    }
+    return this.service.enrol(authorized, correlation(), id, ifMatch, body);
   }
 }

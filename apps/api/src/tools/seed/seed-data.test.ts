@@ -34,6 +34,9 @@ import {
   NOTIFICATION_READ_GRANTS,
   REPRICE_GRANTS,
   BUNDLE_CHANGE_GRANTS,
+  CONTACT_CORRECTION_GRANTS,
+  SENDER_BLOCK_GRANTS,
+  FIRST_AUTHENTICATOR_GRANTS,
   RIDER_STANDING_GRANTS,
   RUN_CLOSE_GRANTS,
   SLICE_000_GRANTS,
@@ -228,6 +231,14 @@ describe('the bundles', () => {
     // SLICE-001, Stage 5, 1c (D-CL2, approved on 8 December 2026): the key of the close of a run in the hub's name, granted by migration 0183 and the list RUN_CLOSE_GRANTS: Senior Ops at its hub
     // and the Platform Admin at every hub, and not Ops Staff.
     const SLICE_001_RUN_CLOSE_KEYS = ['hub.handover.record'];
+    // D-09-22 (SLICE-009, 8 December 2026): the key of a first authenticator, granted by migration 0186 and the list FIRST_AUTHENTICATOR_GRANTS: Senior Ops at its hub and the Platform Admin at every hub.
+    const SLICE_009_FIRST_AUTHENTICATOR_KEYS = ['staff.mfa.enrol'];
+    // D-08-15 (4) (SLICE-008, 9 December 2026): the key of the correction of a vendor's business contact, granted by migration 0188 and the list CONTACT_CORRECTION_GRANTS: Senior Ops at its hub and the Platform
+    // Admin at every hub, and not Ops Staff (the approver reviewed the contact).
+    const SLICE_008_CONTACT_CORRECTION_KEYS = ['vendor.contact.correct'];
+    // D-08-09 (SLICE-008, 9 December 2026): the keys of blocking an ad-hoc sender and of lifting the block, granted by migration 0190 and the list SENDER_BLOCK_GRANTS: Senior Ops at its hub and the Platform Admin at
+    // every hub, and not Ops Staff. `vendor.sender_block.create` was in the catalogue since the first seed and granted to nobody; `vendor.sender_block.lift` is new.
+    const SLICE_008_SENDER_BLOCK_KEYS = ['vendor.sender_block.create', 'vendor.sender_block.lift'];
     const SLICE_KEYS = [
       ...SLICE_000_KEYS,
       ...SLICE_001_KEYS,
@@ -239,6 +250,9 @@ describe('the bundles', () => {
       ...SLICE_009_STANDING_KEYS,
       ...SLICE_009_BUNDLE_CHANGE_KEYS,
       ...SLICE_001_RUN_CLOSE_KEYS,
+      ...SLICE_009_FIRST_AUTHENTICATOR_KEYS,
+      ...SLICE_008_CONTACT_CORRECTION_KEYS,
+      ...SLICE_008_SENDER_BLOCK_KEYS,
     ];
 
     it('name only keys of the catalogue, once per bundle', () => {
@@ -389,6 +403,34 @@ describe('the bundles', () => {
           expect(scopeOf(bundle, key), `${bundle} ${key}`).toBeUndefined();
         }
       }
+      // The key of a first authenticator (D-09-22, the Product Owner's decision of 8 December 2026): Senior Ops at its hub and the Platform Admin at every hub; Ops Staff, Finance, the Rider and the Vendor never.
+      for (const key of SLICE_009_FIRST_AUTHENTICATOR_KEYS) {
+        expect(scopeOf('opsStaff', key), key).toBeUndefined();
+        expect(scopeOf('seniorOps', key), key).toBe('own');
+        expect(scopeOf('platformAdmin', key), key).toBe('all');
+        for (const bundle of ['finance', 'rider', 'vendor'] as const) {
+          expect(scopeOf(bundle, key), `${bundle} ${key}`).toBeUndefined();
+        }
+      }
+      // The key of the correction of a vendor's business contact (D-08-15 (4), the Product Owner's approval of 9 December 2026): Senior Ops at its hub and the Platform Admin at every hub; Ops Staff, Finance, the Rider and the Vendor never.
+      for (const key of SLICE_008_CONTACT_CORRECTION_KEYS) {
+        expect(scopeOf('opsStaff', key), key).toBeUndefined();
+        expect(scopeOf('seniorOps', key), key).toBe('own');
+        expect(scopeOf('platformAdmin', key), key).toBe('all');
+        for (const bundle of ['finance', 'rider', 'vendor'] as const) {
+          expect(scopeOf(bundle, key), `${bundle} ${key}`).toBeUndefined();
+        }
+      }
+      // The keys of blocking a sender and of lifting the block (D-08-09, the Product Owner's approval of 9 December 2026): Senior Ops at its hub and the Platform Admin at every hub; Ops Staff, Finance, the Rider and the
+      // Vendor hold neither.
+      for (const key of SLICE_008_SENDER_BLOCK_KEYS) {
+        expect(scopeOf('opsStaff', key), key).toBeUndefined();
+        expect(scopeOf('seniorOps', key), key).toBe('own');
+        expect(scopeOf('platformAdmin', key), key).toBe('all');
+        for (const bundle of ['finance', 'rider', 'vendor'] as const) {
+          expect(scopeOf(bundle, key), `${bundle} ${key}`).toBeUndefined();
+        }
+      }
       // vendor.organization.approve stays Senior Ops's and Platform Admin's: Ops Staff create and never decide.
       expect(scopeOf('opsStaff', 'vendor.organization.approve')).toBeUndefined();
       expect(scopeOf('seniorOps', 'vendor.organization.approve')).toBe('own');
@@ -441,6 +483,9 @@ describe('the bundles', () => {
         ...RIDER_STANDING_GRANTS,
         ...BUNDLE_CHANGE_GRANTS,
         ...RUN_CLOSE_GRANTS,
+        ...FIRST_AUTHENTICATOR_GRANTS,
+        ...CONTACT_CORRECTION_GRANTS,
+        ...SENDER_BLOCK_GRANTS,
       ];
       expect(GRANTS.map((grant) => `${grant.bundleId}|${grant.permissionKey}`)).toEqual(
         before.map((grant) => `${grant.bundleId}|${grant.permissionKey}`),
@@ -654,9 +699,10 @@ describe('the identity reasons (domain-model.md section 3.9)', () => {
   const doc = parseIdentityReasons(DOMAIN_MODEL);
 
   // Break caught: a reason the document does not list, a label that drifted, or a permitted operation that is not the document's.
-  // Twelve rows were approved and seeded on 8 October 2026; `SLICE-009` (4 December 2026) adds the two codes of a rider's rejection and (5 December 2026, Milestone D) the three of a bundle change's proposal, approved by the Product Owner on 6 December 2026 (D-09-04).
-  it('are the seventeen rows of the document: code, domain, label, permitted operations', () => {
-    expect(doc).toHaveLength(17);
+  // Twelve rows were approved and seeded on 8 October 2026; `SLICE-009` (4 December 2026) adds the two codes of a rider's rejection and (5 December 2026, Milestone D) the three of a bundle change's proposal, approved by the Product Owner on 6 December 2026 (D-09-04),
+  // and (8 December 2026, D-09-22) the one of a first authenticator's link, approved by him the same day.
+  it('are the eighteen rows of the document: code, domain, label, permitted operations', () => {
+    expect(doc).toHaveLength(18);
     expect(IDENTITY_REASONS.map((reason) => reason.code).toSorted()).toEqual(
       doc.map((row) => row.code).toSorted(),
     );
@@ -670,14 +716,14 @@ describe('the identity reasons (domain-model.md section 3.9)', () => {
     }
   });
 
-  it('cover the eight identity domains, and no workflow domain', () => {
+  it('cover the nine identity domains, and no workflow domain', () => {
     expect(new Set(IDENTITY_REASONS.map((reason) => reason.domain))).toEqual(
       new Set(IDENTITY_REASON_DOMAINS),
     );
   });
 
-  // Break caught: the flags "For all seventeen" gives, written wrong (a note required where none is, an attribution other than MELARC).
-  it('carry the flags the document gives all seventeen', () => {
+  // Break caught: the flags "For all eighteen" gives, written wrong (a note required where none is, an attribution other than MELARC).
+  it('carry the flags the document gives all eighteen', () => {
     for (const reason of IDENTITY_REASONS) {
       expect(reason, reason.code).toMatchObject({
         active: true,

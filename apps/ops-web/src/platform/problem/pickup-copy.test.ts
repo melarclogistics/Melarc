@@ -128,7 +128,7 @@ describe('the words of the rules', () => {
     [
       'createPickupRequest',
       'SENDER_NOT_ELIGIBLE',
-      /^This vendor may not book pickups now, so nothing was booked\. Pickups already booked for them go ahead\.$/,
+      /^This sender may not book pickups now, so nothing was booked\. Pickups already booked for them go ahead\.$/,
     ],
     ['createPickupRequest', 'VALUE_DECLARATION_REQUIRED', /acknowledgement/],
     ['createPickupRequest', 'DESTINATION_UNRESOLVED', /no default saved location/],
@@ -143,13 +143,13 @@ describe('the words of the rules', () => {
     expect(problemOf(refused(code, 422), { operation }).message).toMatch(words);
   });
 
-  // D-08-13: the refusal of a vendor under an open security hold gives no reason. Break caught: words that tell an officer who may not read holds that there is one, or that call it a suspension.
-  it('says a vendor may not book now and not why', () => {
+  // D-08-13 and D-08-09: the refusal of a vendor under an open security hold, and of a walk-in under a block, gives no reason. Break caught: words that tell an officer who may not read holds or blocks that there is one, or that call it a suspension.
+  it('says a sender may not book now and not why', () => {
     const message = problemOf(refused('SENDER_NOT_ELIGIBLE', 422), {
       operation: 'createPickupRequest',
     }).message;
 
-    expect(message).toMatch(/^This vendor may not book pickups now/);
+    expect(message).toMatch(/^This sender may not book pickups now/);
     expect(message).not.toMatch(/hold|security|risk|suspend|why|because/i);
   });
 

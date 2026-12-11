@@ -19,6 +19,8 @@ export interface LinkTemplates {
   readonly ops: {
     readonly setupCredential: string;
     readonly setupMfa: string;
+    /** The link to a first authenticator of a staff member who already has a password (D-09-22, `MFA_FIRST_ENROLMENT`). */
+    readonly setupAuthenticator: string;
     readonly recovery: string;
   };
   readonly vendor: {
@@ -42,6 +44,7 @@ export function linkTemplates(origins: { ops: string; vendor: string }): LinkTem
     ops: {
       setupCredential: at(origins.ops, '/setup/credential'),
       setupMfa: at(origins.ops, '/setup/mfa'),
+      setupAuthenticator: at(origins.ops, '/setup/authenticator'),
       recovery: at(origins.ops, '/recovery/complete'),
     },
     vendor: {
