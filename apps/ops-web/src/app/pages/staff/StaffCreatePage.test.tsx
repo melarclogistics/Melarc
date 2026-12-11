@@ -22,6 +22,7 @@ import {
   STAFF_ID,
   staffIdentityFixture,
 } from '../../../test-support/staff-fixture';
+import { containing } from '../../../test-support/containing';
 import { wcagViolations } from '../../../test-support/wcag';
 import { cannotText } from '../../../platform/problem/capability-words';
 
@@ -403,8 +404,8 @@ describe('the staff creation form: what is checked before anything is sent', () 
 
     await view.user.click(submit());
 
-    expect(screen.getByRole('textbox', { name: /Phone/ })).toHaveAccessibleDescription(
-      expect.not.stringContaining('not-a-number'),
+    expect(screen.getByRole('textbox', { name: /Phone/ })).not.toHaveAccessibleDescription(
+      containing('not-a-number'),
     );
   });
 

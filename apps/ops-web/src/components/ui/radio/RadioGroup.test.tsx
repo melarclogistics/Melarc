@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { RadioGroup, type RadioGroupProps } from './RadioGroup';
+import { containing } from '../../../test-support/containing';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -91,12 +92,8 @@ describe('RadioGroup: what it is', () => {
 
     for (const radio of screen.getAllByRole('radio')) {
       expect(radio).toHaveAttribute('aria-invalid', 'true');
-      expect(radio).toHaveAccessibleDescription(
-        expect.stringContaining('Choose one of the demo choices.'),
-      );
-      expect(radio).toHaveAccessibleDescription(
-        expect.stringContaining('Demo help for the group.'),
-      );
+      expect(radio).toHaveAccessibleDescription(containing('Choose one of the demo choices.'));
+      expect(radio).toHaveAccessibleDescription(containing('Demo help for the group.'));
     }
     expect(screen.getByText('Choose one of the demo choices.')).toBeVisible();
   });

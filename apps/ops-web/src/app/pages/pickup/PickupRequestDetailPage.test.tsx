@@ -24,6 +24,7 @@ import {
 import { renderApp } from '../../../test-support/render-app';
 import { etag, refusal, sessionWith, staffApi } from '../../../test-support/staff-api';
 import { cannotText } from '../../../platform/problem/capability-words';
+import { containing } from '../../../test-support/containing';
 
 /**
  * `/pickup-requests/{id}` (`getPickupRequest` and the acts on one request; S1.19). Every act sends the version the page read and, where its
@@ -1404,9 +1405,7 @@ describeInterfaceStates('The pickup request', {
       await waitFor(() => {
         expect(note).toHaveAttribute('aria-invalid', 'true');
       });
-      expect(note).toHaveAccessibleDescription(
-        expect.stringContaining('The note was not accepted.'),
-      );
+      expect(note).toHaveAccessibleDescription(containing('The note was not accepted.'));
       // The refusal says what to change, and never repeats what was written.
       expect(
         within(dialog).getByText('Check the note marked below: it was not accepted as written.'),

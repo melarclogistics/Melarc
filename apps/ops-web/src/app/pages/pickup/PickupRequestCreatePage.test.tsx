@@ -23,6 +23,7 @@ import { renderApp } from '../../../test-support/render-app';
 import { etag, refusal, sessionWith, staffApi } from '../../../test-support/staff-api';
 import { vendorAccountFixture } from '../../../test-support/vendor-fixture';
 import { cannotText } from '../../../platform/problem/capability-words';
+import { containing } from '../../../test-support/containing';
 
 /**
  * `/pickup-requests/new` (`createPickupRequest`; S1.19; AC-SLICE-001-69 to 72, 81). The intent is chosen first and decides the rest; the
@@ -166,9 +167,7 @@ describe('booking: the intent comes first', () => {
     await waitFor(() => {
       expect(first).toHaveFocus();
     });
-    expect(first).toHaveAccessibleDescription(
-      expect.stringContaining('Choose what is being booked.'),
-    );
+    expect(first).toHaveAccessibleDescription(containing('Choose what is being booked.'));
     expect(creates()).toHaveLength(0);
   });
 });
@@ -549,9 +548,7 @@ describe('booking a walk-in sender: the hub', () => {
       expect(hub).toHaveFocus();
     });
     expect(hub).toHaveAttribute('aria-invalid', 'true');
-    expect(hub).toHaveAccessibleDescription(
-      expect.stringContaining('Choose the hub this booking is made in.'),
-    );
+    expect(hub).toHaveAccessibleDescription(containing('Choose the hub this booking is made in.'));
     expect(creates()).toHaveLength(0);
   });
 
@@ -586,7 +583,7 @@ describe('booking a walk-in sender: the hub', () => {
 
     expect(hubField()).toBeDisabled();
     expect(hubField()).toHaveAccessibleDescription(
-      expect.stringContaining('Your session lists no hub to choose from.'),
+      containing('Your session lists no hub to choose from.'),
     );
     await send(user);
 
@@ -645,9 +642,7 @@ describe('booking a walk-in sender: the hub', () => {
     await waitFor(() => {
       expect(hub).toHaveFocus();
     });
-    expect(hub).toHaveAccessibleDescription(
-      expect.stringContaining('Choose the hub this booking is made in.'),
-    );
+    expect(hub).toHaveAccessibleDescription(containing('Choose the hub this booking is made in.'));
     expect(screen.queryByRole('alert')).toBeNull();
   });
 });
@@ -702,7 +697,7 @@ describe('booking: the date, the payer and the value', () => {
     const share = screen.getByRole('textbox', { name: /The sender’s share, as a percentage/ });
     await user.type(share, '120');
     await send(user);
-    expect(share).toHaveAccessibleDescription(expect.stringContaining('from 0 to 100'));
+    expect(share).toHaveAccessibleDescription(containing('from 0 to 100'));
     expect(creates()).toHaveLength(0);
 
     await user.clear(share);
@@ -815,9 +810,7 @@ describe('booking: what the server says', () => {
     await waitFor(() => {
       expect(packages).toHaveFocus();
     });
-    expect(packages).toHaveAccessibleDescription(
-      expect.stringContaining('a whole number of at least 1'),
-    );
+    expect(packages).toHaveAccessibleDescription(containing('a whole number of at least 1'));
   });
 });
 
@@ -860,7 +853,7 @@ describeInterfaceStates('The booking', {
       await waitFor(() => {
         expect(search).toHaveFocus();
       });
-      expect(search).toHaveAccessibleDescription(expect.stringContaining('Choose the vendor.'));
+      expect(search).toHaveAccessibleDescription(containing('Choose the vendor.'));
       expect(screen.getByRole('textbox', { name: /Number of packages/ })).toHaveAttribute(
         'aria-invalid',
         'true',

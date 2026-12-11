@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { wcagViolations } from '../../../test-support/wcag';
 import { EvidenceUpload, type EvidenceUploadProps } from './EvidenceUpload';
+import { containing } from '../../../test-support/containing';
 
 const ID_ONE = '0c1d2e3f-4a5b-4c6d-8e7f-000000000001';
 const ID_TWO = '0c1d2e3f-4a5b-4c6d-8e7f-000000000002';
@@ -237,7 +238,7 @@ describe('EvidenceUpload', () => {
     const { input } = harness({ required: true, error: 'Add at least one photo.' });
 
     expect(input).toBeInvalid();
-    expect(input).toHaveAccessibleDescription(expect.stringContaining('Add at least one photo.'));
+    expect(input).toHaveAccessibleDescription(containing('Add at least one photo.'));
     expect(screen.getByText('(required)')).toBeVisible();
   });
 
