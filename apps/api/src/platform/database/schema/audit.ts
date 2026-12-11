@@ -92,6 +92,12 @@ export const auditEvent = pgTable(
     uniqueIndex('audit_event_flagged_upload_once')
       .on(table.objectId)
       .where(sql`${table.eventCode} = 'pickup.evidence.flagged'`),
+    // One count event for a record, for every writer (D-CL17, OB-S1-61; migration 0197): a rider with a real record who writes the same true `pickup.collection.recorded` again from direct SQL duplicated the history, because
+    // every member of the event is bound to the stored record and nothing held the number. A second is the unique violation (23505), the administrator's statement included; the index is partial, so no other event of the
+    // record, and no other record's, is touched.
+    uniqueIndex('audit_event_collection_recorded_once')
+      .on(table.objectId)
+      .where(sql`${table.eventCode} = 'pickup.collection.recorded'`),
     check(
       'audit_event_code_grammar',
       sql`${table.eventCode} ~ '^[a-z]+\\.[a-z0-9_]+\\.[a-z0-9_]+$'`,
