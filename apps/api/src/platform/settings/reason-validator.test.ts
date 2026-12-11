@@ -251,12 +251,13 @@ describe('the metadata that makes a field mandatory (§35.9.2)', () => {
 
 describe('which domain an operation takes its reason from', () => {
   // Break caught: the operation-to-domain table drifting from the document that owns it (a Family Z comparison is in the database test).
-  it('knows the eleven identity operations and their eight domains', () => {
+  it('knows the twelve identity operations and their nine domains', () => {
     expect(IDENTITY_OPERATION_DOMAINS).toEqual({
       revokeSession: 'SESSION_REVOCATION',
       approveStaffIdentity: 'STAFF_PROFILE_REJECTION',
       approveRiderIdentity: 'RIDER_PROFILE_REJECTION',
       resetStaffMfa: 'STAFF_MFA_RESET',
+      enrolStaffMfa: 'STAFF_MFA_ENROLMENT',
       reissueStaffCredentialSetup: 'CREDENTIAL_ADMINISTRATION',
       reissueVendorCredentialSetup: 'CREDENTIAL_ADMINISTRATION',
       recoverStaffCredential: 'CREDENTIAL_ADMINISTRATION',

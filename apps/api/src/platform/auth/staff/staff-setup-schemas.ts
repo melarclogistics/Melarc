@@ -86,6 +86,31 @@ export const MFA_REENROLMENT_BEGUN: SchemaObject = {
   },
 };
 
+/**
+ * The body of `beginMfaFirstEnrolment` (D-09-22): the link's token and **the person's current password**, which the link alone does not
+ * prove. The password is capped at 128 as sent with no minimum, as the sign-in's is: a short guess is a wrong password, and the service
+ * bounds it again after NFKC.
+ */
+export const MFA_FIRST_ENROLMENT_BEGIN_BODY: SchemaObject = {
+  type: 'object',
+  required: ['setup_token', 'password'],
+  additionalProperties: false,
+  properties: {
+    setup_token: SETUP_TOKEN,
+    password: { type: 'string', maxLength: 128 },
+  },
+};
+
+/** What a first authenticator's begin gives back: the provisioning material and the continuation, as a re-enrolment's begin does. */
+export const MFA_FIRST_ENROLMENT_BEGUN: SchemaObject = {
+  type: 'object',
+  required: ['mfa_provisioning', 'mfa_setup_token'],
+  properties: {
+    mfa_provisioning: MFA_PROVISIONING_SCHEMA,
+    mfa_setup_token: SETUP_TOKEN,
+  },
+};
+
 /** `no-store`, on every response that carries a credential or a secret (Product decision, 8 October 2026). */
 export const NO_STORE_HEADERS = {
   'Cache-Control': {

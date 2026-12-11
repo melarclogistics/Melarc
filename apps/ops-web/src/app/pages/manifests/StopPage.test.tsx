@@ -929,3 +929,116 @@ describeInterfaceStates('the stop page', {
     },
   },
 });
+
+describe('returning the request of a skipped stop to the pool (D-CL5, AC-SLICE-001-108)', () => {
+  const RETURN = `POST /pickup-stops/${STOP_ONE_ID}/return-to-pool`;
+  const SKIPPER = ['pickup.read', 'pickup.stop.skip'];
+  const skipped = (overrides: Record<string, unknown> = {}): Response =>
+    stopAnswer({
+      state: 'SKIPPED',
+      skipped: { reason_code: 'RUN_CUT_SHORT', skipped_at: '2026-11-04T10:00:00Z' },
+      claim_released: false,
+      ...overrides,
+    });
+  const noPhotos = () => json(200, evidenceListFixture());
+  const returnButton = () =>
+    screen.queryByRole('button', { name: 'Return the request to the pool' });
+
+  // Break caught: the act sent with no note, without the version read or without a key; a page that does not say it was done, or does not read the stop again.
+  it('offers the return, asks why in words, sends it on the version read, and says it was done', async () => {
+    let released = false;
+    const { user } = open(
+      noPhotos,
+      SKIPPER,
+      {
+        [RETURN]: () => {
+          released = true;
+          return json(
+            200,
+            stopFixture({
+              state: 'SKIPPED',
+              skipped: { reason_code: 'RUN_CUT_SHORT', skipped_at: '2026-11-04T10:00:00Z' },
+              claim_released: true,
+            }),
+            etag('v2'),
+          );
+        },
+      },
+      () => (released ? skipped({ claim_released: true }) : skipped()),
+    );
+    expect(
+      await screen.findByText('This stop still holds its request, so no other run can take it.'),
+    ).toBeVisible();
+    await user.click(await screen.findByRole('button', { name: 'Return the request to the pool' }));
+    const asked = within(await screen.findByRole('alertdialog'));
+    expect(asked.getByText('Return the request to the pool?')).toBeVisible();
+    // Nothing is sent before the officer has said why.
+    await user.click(asked.getByRole('button', { name: 'Return the request' }));
+    expect(
+      await asked.findByText('Write why the request is being returned to the pool.'),
+    ).toBeVisible();
+    expect(api.requests.filter((request) => request.method === 'POST')).toHaveLength(0);
+    await user.type(
+      asked.getByLabelText(/Why is the request being returned\?/),
+      'The rider could not finish the run',
+    );
+    await user.click(asked.getByRole('button', { name: 'Return the request' }));
+
+    expect(
+      await screen.findByText('The request was returned to the pool. It can go on the next run.'),
+    ).toBeVisible();
+    const sent = api.requests.find((request) => request.method === 'POST');
+    expect(sent?.headers.get('If-Match')).toBe('"v1"');
+    expect(sent?.headers.get('Idempotency-Key')).toMatch(/^[0-9a-f-]{36}$/);
+    expect(await sent?.clone().json()).toEqual({ note: 'The rider could not finish the run' });
+    // The stop is read again, and the act is no longer offered.
+    expect(
+      await screen.findByText('This stop no longer holds its request: it can go on another run.'),
+    ).toBeVisible();
+    expect(returnButton()).toBeNull();
+  });
+
+  // Break caught: the act drawn for an account without the key, for a stop skipped for another reason, one whose claim is released already, or one not skipped.
+  it.each([
+    ['an account without the key', READER, () => skipped()],
+    [
+      'a stop skipped for another reason',
+      SKIPPER,
+      () =>
+        skipped({
+          skipped: { reason_code: 'VENDOR_REQUESTED_SKIP', skipped_at: '2026-11-04T10:00:00Z' },
+        }),
+    ],
+    ['a stop whose claim is released already', SKIPPER, () => skipped({ claim_released: true })],
+    ['a stop that was not skipped', SKIPPER, () => stopAnswer({ claim_released: false })],
+  ])('does not offer the return to %s', async (_who, keys, stop) => {
+    open(noPhotos, keys, {}, stop);
+    await screen.findByRole('heading', { level: 1, name: 'Stop 1' });
+    expect(returnButton()).toBeNull();
+  });
+
+  // Break caught: a refusal shown in the API's words, or as a failure of the page that loses the note.
+  it.each([
+    ['not_run_cut_short', /skipped for another reason than the run being cut short/],
+    ['already_released', /returned to the pool already, or its run was cancelled/],
+    ['request_not_confirmed', /pickup request was cancelled/],
+  ])('says in the officer’s words why a return was refused (%s)', async (rule, words) => {
+    const { user } = open(
+      noPhotos,
+      SKIPPER,
+      {
+        [RETURN]: () =>
+          json(409, { code: 'STATE_CONFLICT', message: 'x', request_id: 'r4', details: { rule } }),
+      },
+      () => skipped(),
+    );
+    await user.click(await screen.findByRole('button', { name: 'Return the request to the pool' }));
+    const asked = within(await screen.findByRole('alertdialog'));
+    await user.type(
+      asked.getByLabelText(/Why is the request being returned\?/),
+      'The run was cut short',
+    );
+    await user.click(asked.getByRole('button', { name: 'Return the request' }));
+    expect(await asked.findByText(words)).toBeVisible();
+  });
+});

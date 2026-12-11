@@ -154,6 +154,9 @@ describe('the generated description of the real application', () => {
       ['/auth/staff/setup/mfa', ['post'], ['completeMfaEnrolment']],
       ['/auth/staff/setup/mfa/begin', ['post'], ['beginMfaReenrolment']],
       ['/auth/staff/setup/mfa/begin/check', ['post'], ['checkMfaReenrolmentLink']],
+      // D-09-22: a first authenticator's link, begun with the person's password, and its check.
+      ['/auth/staff/setup/authenticator/begin', ['post'], ['beginMfaFirstEnrolment']],
+      ['/auth/staff/setup/authenticator/check', ['post'], ['checkMfaFirstEnrolmentLink']],
       // S0.47: the vendor's own setup, beside the staff's.
       ['/auth/vendor/setup/credential', ['post'], ['completeVendorCredentialSetup']],
       // S0.48: the vendor sign-in; S0.49: the vendor's own browsers, registered in the same platform module.
@@ -225,6 +228,8 @@ describe('the generated description of the real application', () => {
       ['/hub-intakes/{id}/check-in', ['post'], ['finishCheckIn']],
       // S1.38: the close of an intake.
       ['/hub-intakes/{id}/close', ['post'], ['closeHubIntake']],
+      // Stage 5, item 2 (D-CL9): the reopen of a closed intake, registered after the close by the same controller.
+      ['/hub-intakes/{id}/reopen', ['post'], ['reopenHubIntake']],
       ['/hub-intakes/{id}/extra-parcels', ['post'], ['addExtraParcel']],
       ['/hub-intakes/{id}/correction', ['post'], ['correctIntakeCount']],
       // S1.36: the order made for a parcel (itemization), and its preview (Stage 7).
@@ -275,6 +280,8 @@ describe('the generated description of the real application', () => {
       ['/pickup-stops/{id}/evidence', ['get'], ['listPickupStopEvidence']],
       ['/pickup-stops/{id}/arrive', ['post'], ['arriveAtPickupStop']],
       ['/pickup-stops/{id}/skip', ['post'], ['skipPickupStop']],
+      // Stage 5, item 5 (D-CL5): the return of the request of a skipped stop to the pool, registered after the skip by the next controller.
+      ['/pickup-stops/{id}/return-to-pool', ['post'], ['returnPickupStopToPool']],
       // S1.28: the rider's report that a stop failed.
       ['/pickup-stops/{id}/fail', ['post'], ['reportPickupFailure']],
       // S1.26: the rider's count at the door.
@@ -315,6 +322,13 @@ describe('the generated description of the real application', () => {
       ['/pickup-requests/{id}/attempt-extension', ['post'], ['extendPickupAttempts']],
       ['/pickup-requests/{id}/escalate', ['post'], ['escalatePickupRequest']],
       ['/ad-hoc-senders', ['get'], ['findAdHocSender']],
+      // SLICE-008, D-08-09: the blocks of a walk-in sender, the block of one and the lift of a block.
+      [
+        '/ad-hoc-senders/{id}/blocks',
+        ['get', 'post'],
+        ['listAdHocSenderBlocks', 'blockAdHocSender'],
+      ],
+      ['/ad-hoc-sender-blocks/{id}/lift', ['post'], ['liftAdHocSenderBlock']],
       ['/reason-definitions', ['get'], ['listReasonDefinitions']],
       // S0.36: the maker creates the profile, the checker approves it, and a credential setup is re-issued.
       ['/staff-identities', ['get', 'post'], ['listStaffIdentities', 'createStaffIdentity']],
@@ -327,6 +341,8 @@ describe('the generated description of the real application', () => {
       ['/auth/sessions', ['get'], ['listSessions']],
       ['/auth/sessions/{id}/revoke', ['post'], ['revokeSession']],
       ['/ops/staff/{id}/mfa/reset', ['post'], ['resetStaffMfa']],
+      // D-09-22: the link to a first authenticator.
+      ['/ops/staff/{id}/mfa/enrol', ['post'], ['enrolStaffMfa']],
       // The trusted browser, for a Platform Admin: another person's, listed and all removed.
       ['/ops/staff/{id}/trusted-browsers', ['get'], ['listStaffTrustedBrowsers']],
       ['/ops/staff/{id}/trusted-browsers/revoke', ['post'], ['revokeStaffTrustedBrowsers']],
@@ -394,6 +410,8 @@ describe('the generated description of the real application', () => {
         ['listSecurityRiskHolds', 'openSecurityRiskHold'],
       ],
       ['/security-holds/{id}/clear', ['post'], ['clearSecurityRiskHold']],
+      // SLICE-008, D-08-15 (4): the correction of a vendor's business contact (the follow-up task of 9 December 2026).
+      ['/vendor-organizations/{id}/contact', ['patch'], ['correctVendorContact']],
     ]);
     expect(document.servers).toEqual([{ url: '/api/v1' }]);
     expect(document.info.title).toContain('derived from the implementation');

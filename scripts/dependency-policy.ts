@@ -6,9 +6,9 @@
  *     alias, git URL, tarball URL, `file:` or `link:`, so what runs is what was reviewed and a lockfile refresh
  *     cannot move it;
  *   - nothing rewrites what the lockfile resolves or what the install does: no overrides, resolutions, patches,
- *     package extensions or pnpmfile, in package.json files, pnpm-workspace.yaml, the lockfile or on disk, with ONE recorded
+ *     package extensions or pnpmfile, in package.json files, pnpm-workspace.yaml, the lockfile or on disk, except a recorded
  *     exception (OVERRIDE_EXCEPTIONS): an exact selector and an exact version, in pnpm-workspace.yaml and the lockfile alone,
- *     which is itself a finding once it is stale;
+ *     which is itself a finding once it is stale; none is recorded today, so any override is a finding;
  *   - the audit's own settings are no way round it: `auditConfig` in pnpm-workspace.yaml may hold only a recorded, time-bounded audit exception
  *     (AUDIT_EXCEPTIONS: the advisory, its reason, its owner and the day it lapses), which is itself a finding once it has lapsed or applies to nothing;
  *     none is recorded today, so any `auditConfig` is a finding;
@@ -55,12 +55,15 @@ export interface PolicyInputs {
   today: string;
   /** The audit exceptions the policy allows: the recorded ones (AUDIT_EXCEPTIONS) when absent. Only a test names others, to keep the mechanism proved while none is recorded. */
   auditExceptions?: Readonly<Record<string, AuditException>>;
+  /** The override exceptions the policy allows: the recorded ones (OVERRIDE_EXCEPTIONS) when absent. Only a test names others, to keep the mechanism proved while none is recorded. */
+  overrideExceptions?: Readonly<Record<string, OverrideException>>;
 }
 
 /**
- * The one override the policy allows, and why. An override rewrites what the lockfile resolves, so each is a reviewed exception: the exact
+ * The overrides the policy allows, and why; none is recorded today (the one there was, multer under @nestjs/platform-express, was removed
+ * on 11 December 2026 when 12.6.3 supplied multer 2.5.0). An override rewrites what the lockfile resolves, so each is a reviewed exception: the exact
  * selector and the exact version, nothing wider, in `pnpm-workspace.yaml` and the lockfile only, with the advisory it answers and the
- * condition on which it goes. `findPolicyProblems` refuses any other override, and refuses this one when it has gone stale.
+ * condition on which it goes. `findPolicyProblems` refuses any other override, and refuses a recorded one when it has gone stale.
  */
 export interface OverrideException {
   /** The dependency the override sets. */
@@ -74,17 +77,7 @@ export interface OverrideException {
   readonly removeWhen: string;
 }
 
-export const OVERRIDE_EXCEPTIONS: Readonly<Record<string, OverrideException>> = {
-  '@nestjs/platform-express@12.1.2>multer': {
-    dependency: 'multer',
-    version: '2.5.0',
-    parent: '@nestjs/platform-express@12.1.2',
-    advisory: 'GHSA-q7qp-rjg7-q26m',
-    why: '@nestjs/platform-express pins multer to exactly 2.4.0 (12.1.2, 12.1.3 and 12.2.0), which the advisory (denial of service, fixed in 2.5.0) affects, and the audit stage fails on a high finding. The API has no upload route.',
-    removeWhen:
-      'a @nestjs/platform-express release supplies a patched compatible multer (2.5.0 or later): upgrade it, delete the override from pnpm-workspace.yaml and run pnpm install.',
-  },
-};
+export const OVERRIDE_EXCEPTIONS: Readonly<Record<string, OverrideException>> = {};
 
 /**
  * The audit exceptions the policy allows, and why; none is recorded today. The dependency audit (`pnpm audit --audit-level high`, a required job that runs on every run) fails on a high advisory, and the
@@ -162,11 +155,15 @@ const SETTING_MAPS = ['pnpm', 'config', 'settings'];
  * Whether `value` is the recorded exception and nothing else: the same selectors and the same exact versions, no more and no fewer. A range,
  * another selector, the same selector beside another override, or an empty map are not.
  */
-function isRecordedException(value: unknown): boolean {
+function isRecordedException(
+  value: unknown,
+  exceptions: Readonly<Record<string, OverrideException>>,
+): boolean {
   if (!isRecord(value)) return false;
-  const recorded = Object.entries(OVERRIDE_EXCEPTIONS);
+  const recorded = Object.entries(exceptions);
   const given = Object.keys(value);
   return (
+    recorded.length > 0 &&
     given.length === recorded.length &&
     recorded.every(([selector, exception]) => value[selector] === exception.version)
   );
@@ -217,6 +214,7 @@ function forbiddenSettings(
   document: unknown,
   allowed: AllowedSettings = {},
   exceptions: Readonly<Record<string, AuditException>> = AUDIT_EXCEPTIONS,
+  overrides: Readonly<Record<string, OverrideException>> = OVERRIDE_EXCEPTIONS,
 ): PolicyProblem[] {
   if (!isRecord(document)) return [];
   const maps: [prefix: string, map: unknown][] = [
@@ -234,7 +232,7 @@ function forbiddenSettings(
             topLevel &&
             ((key === 'overrides' &&
               allowed.overrides === true &&
-              isRecordedException(settings[key])) ||
+              isRecordedException(settings[key], overrides)) ||
               (key === 'auditConfig' &&
                 allowed.auditConfig === true &&
                 isRecordedAuditConfig(settings[key], exceptions)))
@@ -245,7 +243,9 @@ function forbiddenSettings(
         message:
           `${where} sets ${prefix}${key}: nothing may rewrite what is resolved or what an install does.` +
           (topLevel && key === 'overrides' && allowed.overrides === true
-            ? ` The one override allowed is the recorded exception (${Object.keys(OVERRIDE_EXCEPTIONS).join(', ')}), written exactly and alone.`
+            ? Object.keys(overrides).length === 0
+              ? ' No override is recorded (OVERRIDE_EXCEPTIONS is empty): resolve the finding another way, or record the exception there first, with its advisory and the condition on which it goes.'
+              : ` The one override allowed is the recorded exception (${Object.keys(overrides).join(', ')}), written exactly and alone.`
             : '') +
           (topLevel && key === 'auditConfig' && allowed.auditConfig === true
             ? auditSettingAdvice(exceptions)
@@ -260,16 +260,20 @@ function forbiddenSettings(
  * version it sets. A stale exception is a finding, so that it is removed or reviewed when the thing it answers moves, and does not stay as
  * an override nobody remembers.
  */
-function exceptionProblems(workspaceYaml: string, lockfileText: string): PolicyProblem[] {
+function exceptionProblems(
+  workspaceYaml: string,
+  lockfileText: string,
+  overrides: Readonly<Record<string, OverrideException>>,
+): PolicyProblem[] {
   const workspace: unknown = parse(workspaceYaml);
   const lock: unknown = parse(lockfileText);
-  const inWorkspace = isRecord(workspace) && isRecordedException(workspace.overrides);
-  const inLock = isRecord(lock) && isRecordedException(lock.overrides);
+  const inWorkspace = isRecord(workspace) && isRecordedException(workspace.overrides, overrides);
+  const inLock = isRecord(lock) && isRecordedException(lock.overrides, overrides);
   if (!inWorkspace && !inLock) return [];
 
   const problems: PolicyProblem[] = [];
-  const selectors = Object.keys(OVERRIDE_EXCEPTIONS).join(', ');
-  const advisories = Object.values(OVERRIDE_EXCEPTIONS)
+  const selectors = Object.keys(overrides).join(', ');
+  const advisories = Object.values(overrides)
     .map((exception) => exception.advisory)
     .join(', ');
   if (inWorkspace !== inLock) {
@@ -281,7 +285,7 @@ function exceptionProblems(workspaceYaml: string, lockfileText: string): PolicyP
 
   const packages = isRecord(lock) && isRecord(lock.packages) ? lock.packages : {};
   const snapshots = isRecord(lock) && isRecord(lock.snapshots) ? lock.snapshots : {};
-  for (const [selector, exception] of Object.entries(OVERRIDE_EXCEPTIONS)) {
+  for (const [selector, exception] of Object.entries(overrides)) {
     if (!(exception.parent in packages)) {
       problems.push({
         code: 'STALE_EXCEPTION',
@@ -388,6 +392,7 @@ function specifierProblems(path: string, json: unknown): PolicyProblem[] {
 function workspaceProblems(
   yaml: string,
   exceptions: Readonly<Record<string, AuditException>>,
+  overrides: Readonly<Record<string, OverrideException>>,
 ): PolicyProblem[] {
   const workspace: unknown = parse(yaml);
   const problems = forbiddenSettings(
@@ -395,6 +400,7 @@ function workspaceProblems(
     workspace,
     { overrides: true, auditConfig: true },
     exceptions,
+    overrides,
   );
   const settings = isRecord(workspace) ? workspace : {};
 
@@ -504,7 +510,11 @@ function packageProblems(lock: Record<string, unknown>): PolicyProblem[] {
   return problems;
 }
 
-function lockProblems(text: string, directories: readonly string[]): PolicyProblem[] {
+function lockProblems(
+  text: string,
+  directories: readonly string[],
+  overrides: Readonly<Record<string, OverrideException>>,
+): PolicyProblem[] {
   const lock: unknown = parse(text);
   const importers = isRecord(lock) && isRecord(lock.importers) ? lock.importers : {};
   const packages = isRecord(lock) && isRecord(lock.packages) ? lock.packages : {};
@@ -521,7 +531,7 @@ function lockProblems(text: string, directories: readonly string[]): PolicyProbl
     ];
   }
   return [
-    ...forbiddenSettings('pnpm-lock.yaml', lock, { overrides: true }),
+    ...forbiddenSettings('pnpm-lock.yaml', lock, { overrides: true }, AUDIT_EXCEPTIONS, overrides),
     ...importerProblems(lock, directories),
     ...packageProblems(lock),
   ];
@@ -530,14 +540,15 @@ function lockProblems(text: string, directories: readonly string[]): PolicyProbl
 /** Every way the dependency policy is broken; empty means it holds. */
 export function findPolicyProblems(inputs: PolicyInputs): PolicyProblem[] {
   const auditExceptions = inputs.auditExceptions ?? AUDIT_EXCEPTIONS;
+  const overrideExceptions = inputs.overrideExceptions ?? OVERRIDE_EXCEPTIONS;
   return [
     ...Object.entries(inputs.packageJsons).flatMap(([path, json]) => [
       ...specifierProblems(path, json),
       ...forbiddenSettings(path, json),
     ]),
-    ...workspaceProblems(inputs.workspaceYaml, auditExceptions),
-    ...lockProblems(inputs.lockfile, inputs.workspaceDirectories),
-    ...exceptionProblems(inputs.workspaceYaml, inputs.lockfile),
+    ...workspaceProblems(inputs.workspaceYaml, auditExceptions, overrideExceptions),
+    ...lockProblems(inputs.lockfile, inputs.workspaceDirectories, overrideExceptions),
+    ...exceptionProblems(inputs.workspaceYaml, inputs.lockfile, overrideExceptions),
     ...auditExceptionProblems(inputs.workspaceYaml, inputs.lockfile, inputs.today, auditExceptions),
     ...inputs.customisationFiles.map((file) => ({
       code: 'CUSTOMISATION_FILE' as const,

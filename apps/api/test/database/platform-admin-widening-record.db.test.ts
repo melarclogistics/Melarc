@@ -17,12 +17,16 @@ import { MIGRATIONS_FOLDER, runMigrations } from '../../src/tools/database/run-m
 import { MIGRATION_ROLE } from '../../src/tools/database/safety.js';
 import {
   BUNDLE_IDS,
+  CONTACT_CORRECTION_GRANTS,
+  FIRST_AUTHENTICATOR_GRANTS,
   GRANTS,
+  INTAKE_REOPEN_GRANTS,
   NOTIFICATION_READ_GRANTS,
   REPRICE_GRANTS,
   BUNDLE_CHANGE_GRANTS,
   RIDER_STANDING_GRANTS,
   RUN_CLOSE_GRANTS,
+  SENDER_BLOCK_GRANTS,
   SLICE_000_GRANTS,
   SLICE_001_GRANTS,
   VENDOR_ALLOWANCE_GRANTS,
@@ -89,7 +93,7 @@ const REPRICE_FIRST = 130;
 
 /**
  * What a new seed wrote before controlled repricing: `GRANTS` without the keys of `REPRICE_GRANTS` and of the grant sets added later still (`VENDOR_CREATE_GRANTS` of
- * migration 0136 to `RUN_CLOSE_GRANTS` of migration 0183).
+ * migration 0136 to `INTAKE_REOPEN_GRANTS` of migration 0192).
  */
 const GRANTS_BEFORE_REPRICE: readonly GrantSeed[] = GRANTS.filter(
   (grant) =>
@@ -101,6 +105,10 @@ const GRANTS_BEFORE_REPRICE: readonly GrantSeed[] = GRANTS.filter(
       ...RIDER_STANDING_GRANTS,
       ...BUNDLE_CHANGE_GRANTS,
       ...RUN_CLOSE_GRANTS,
+      ...FIRST_AUTHENTICATOR_GRANTS,
+      ...CONTACT_CORRECTION_GRANTS,
+      ...SENDER_BLOCK_GRANTS,
+      ...INTAKE_REOPEN_GRANTS,
     ].some(
       (added) => added.bundleId === grant.bundleId && added.permissionKey === grant.permissionKey,
     ),

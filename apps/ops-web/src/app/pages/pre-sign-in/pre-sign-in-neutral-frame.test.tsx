@@ -133,12 +133,18 @@ describe('the setup screens, which are reached by a grant', () => {
     ['a credential link with no grant', '/setup/credential'],
     ['the begin button of a re-enrolment link', `/setup/mfa#token=${GRANT}`],
     ['an authenticator screen with nothing to set up', '/setup/mfa'],
+    [
+      'the password form of the link to a first authenticator',
+      `/setup/authenticator#token=${GRANT}`,
+    ],
+    ['a link to a first authenticator with no grant', '/setup/authenticator'],
   ];
 
   it.each(entries)('are in the neutral frame: %s', async (_name, entry) => {
     api = installFakeApi({
       'POST /auth/staff/setup/credential/check': linkCanBeUsed,
       'POST /auth/staff/setup/mfa/begin/check': linkCanBeUsed,
+      'POST /auth/staff/setup/authenticator/check': linkCanBeUsed,
     });
     renderApp(entry);
     await screen.findAllByRole('heading', { level: 1 });

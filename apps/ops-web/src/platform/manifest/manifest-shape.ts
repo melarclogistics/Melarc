@@ -98,6 +98,8 @@ export interface StopView {
   readonly arrived_at?: string;
   readonly failure_category?: FailureCategory;
   readonly skipped?: SkipView;
+  /** Whether the stop's claim on its request is released (D-CL5, contract 5.155.0): staff alone are told; a stop read without it has none. */
+  readonly claim_released?: boolean;
   readonly pickup_summary?: StopSummaryView;
 }
 
@@ -395,7 +397,15 @@ export function parseStop(body: unknown): StopView | undefined {
   );
   const skipped = optional(body.skipped, parseSkip);
   const summary = optional(body.pickup_summary, parseSummary);
+  // Told to staff alone, so it is there as a boolean or not at all.
+  const released =
+    body.claim_released === undefined
+      ? null
+      : typeof body.claim_released === 'boolean'
+        ? body.claim_released
+        : undefined;
   if (
+    released === undefined ||
     id === undefined ||
     manifest === undefined ||
     request === undefined ||
@@ -419,6 +429,7 @@ export function parseStop(body: unknown): StopView | undefined {
     ...(arrived === null ? {} : { arrived_at: arrived }),
     ...(category === null ? {} : { failure_category: category }),
     ...(skipped === null ? {} : { skipped }),
+    ...(released === null ? {} : { claim_released: released }),
     ...(summary === null ? {} : { pickup_summary: summary }),
   };
 }

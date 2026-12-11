@@ -56,6 +56,7 @@ export const SETUP_GRANT_SCHEMA = described({
         'STAFF_CREDENTIAL_SETUP',
         'MFA_ENROLMENT',
         'MFA_REENROLMENT',
+        'MFA_FIRST_ENROLMENT',
         'BOOTSTRAP_SETUP',
         'RIDER_DEVICE_ENROLMENT',
         'RIDER_DEVICE_REREGISTRATION',

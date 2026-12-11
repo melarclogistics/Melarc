@@ -2,19 +2,23 @@
  * The closed sets of the durable credential-delivery job (SECURITY_DESIGN.md §13.9a; state-machines.md §22; plan S0.17). The
  * table repeats every set as a CHECK, and a test compares the two, so the code and the database cannot drift apart.
  *
- * **What is the contract's and what is chosen here.** The seven states, the four kinds, the two channels and the two redemption
+ * **What is the contract's and what is chosen here.** The seven states, the five kinds, the two channels and the two redemption
  * records are the documents'. The set of *outcome classes* is the one thing the documents leave to the build ("a closed,
  * non-secret `outcome_class`"; `DESTINATION_NOT_ALLOWED` is the only class they name, approved 9 October 2026): the rest are the
  * smallest set that tells an operator why a job ended and what the alerts count, and they are listed for the Product Owner in
  * plan section 7.14. A class never carries a destination, a link, a token, a provider's message or an identifier.
  */
 
-/** What the message is for (SECURITY_DESIGN.md §13.9a: `SETUP_GRANT`, `RECOVERY_LINK`, `DEVICE_GRANT` or `MFA_REENROLMENT`). */
+/**
+ * What the message is for (SECURITY_DESIGN.md §13.9a: `SETUP_GRANT`, `RECOVERY_LINK`, `DEVICE_GRANT`, `MFA_REENROLMENT` or
+ * `MFA_FIRST_ENROLMENT`, the link to the first authenticator of a staff member who already has a password, D-09-22).
+ */
 export const DELIVERY_KINDS = [
   'SETUP_GRANT',
   'RECOVERY_LINK',
   'DEVICE_GRANT',
   'MFA_REENROLMENT',
+  'MFA_FIRST_ENROLMENT',
 ] as const;
 export type DeliveryKind = (typeof DELIVERY_KINDS)[number];
 
@@ -31,6 +35,7 @@ export const REDEMPTION_TYPE_OF_KIND: Readonly<Record<DeliveryKind, RedemptionRe
   RECOVERY_LINK: 'RECOVERY_REQUEST',
   DEVICE_GRANT: 'SETUP_GRANT',
   MFA_REENROLMENT: 'SETUP_GRANT',
+  MFA_FIRST_ENROLMENT: 'SETUP_GRANT',
 };
 
 /**

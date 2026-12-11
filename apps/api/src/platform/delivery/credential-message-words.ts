@@ -173,6 +173,30 @@ export const CREDENTIAL_WORDINGS: readonly CredentialWording[] = [
     approvedOn: '2026-12-05',
     approvedDigest: '6a694d34b4c503d9a783d0e13e3c688877a71cde001e27f3f9d790dcd3671b93',
   },
+  {
+    // D-09-22 (8 December 2026): the link to a first authenticator, to a staff member's verified work email only (no text: a staff member's
+    // link never travels by SMS).
+    kind: 'MFA_FIRST_ENROLMENT',
+    channel: 'EMAIL',
+    version: 1,
+    subject: 'Set up your Melarc sign-in code',
+    wording: lines(
+      'Hello,',
+      '',
+      'Use the link below to set up a sign-in code for your Melarc account.',
+      '',
+      '{link}',
+      '',
+      `${WORKS_ONCE} If you did not ask for this, tell the person who manages your account and do not share the link.`,
+      '',
+      'Melarc',
+    ),
+    accountWording: null,
+    // Approved by the Product Owner on 8 December 2026, for exactly these words.
+    approvedBy: 'Mathias Elorm, Product Owner',
+    approvedOn: '2026-12-08',
+    approvedDigest: '1e490fd98e8f99a6949030c01c775ded622a5d8c092c24206b550ae3ee7abef2',
+  },
 ];
 
 /** The digest of a wording's words: the approval is bound to it, so a changed word is a draft again whether or not the version was raised. */

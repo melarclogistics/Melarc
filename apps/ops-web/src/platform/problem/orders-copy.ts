@@ -708,6 +708,23 @@ export const ORDERS_WORDS = {
     seeAllOutstanding: 'See them in the orders',
     paymentStill:
       'Closing is not payment and does not send anything out. Orders that wait for payment stay blocked until they are paid.',
+    // The reopen of a closed vendor (SLICE-001, Stage 5, item 2; D-CL9). Drafted with the build, 9 December 2026, for the Product Owner's approval.
+    reopen: {
+      standing: 'A senior officer can reopen this vendor if something was missed.',
+      act: 'Reopen this vendor',
+      title: 'Reopen this vendor?',
+      description:
+        'The vendor is open again, so its orders can be changed. The first close stays on record. The vendor is told nothing, and its summary is not shown until you close it again.',
+      reasonLabel: 'Why is the vendor being reopened?',
+      reasonHelp: 'For example: a parcel was found after the close. It is kept with the act.',
+      reasonRequired: 'Write why the vendor is being reopened.',
+      confirm: 'Reopen the vendor',
+      cancel: 'Cancel',
+      sending: 'Reopening the vendor…',
+      done: 'The vendor was reopened. Change its orders, then close it again.',
+      unknown:
+        'We could not tell whether the vendor was reopened. Look at the vendor before you try again.',
+    },
     acts: {
       close: 'Close this vendor',
       closeWithException: 'Close with a reason',
@@ -783,6 +800,10 @@ export const ORDERS_WORDS = {
     noPrices: 'Prices are not shown to your account. You can see the orders and where each stands.',
     empty: 'This vendor closed with no orders.',
     closedAt: 'Closed',
+    // The summary after a reopen and a new close (D-CL9): the corrected one, and which it is.
+    version: 'Version',
+    corrected: (version: number): string =>
+      `Corrected: this vendor was reopened and closed again. This is version ${String(version)}.`,
     said: {
       title: 'What was said about this',
       none: 'No message about this has been recorded yet.',
@@ -1963,6 +1984,62 @@ export const ORDERS_COPY: readonly CopyRule[] = [
   },
   {
     operation: 'closeHubIntake',
+    code: 'IDEMPOTENCY_KEY_CONFLICT',
+    text: 'This request clashed with an earlier attempt. Read the vendor again before you try again.',
+  },
+  // Reopening a closed vendor.
+  { operation: 'reopenHubIntake', text: 'The vendor was not reopened.' },
+  {
+    operation: 'reopenHubIntake',
+    code: 'PERMISSION_DENIED',
+    // What a senior officer decides is never answered with "ask an administrator" (OB-S1-111): the words say who does it.
+    text: 'A senior officer reopens a closed vendor. Ask one to do it.',
+  },
+  { operation: 'reopenHubIntake', code: 'NOT_FOUND', text: VENDOR_NOT_FOUND },
+  { operation: 'reopenHubIntake', code: 'HUB_SCOPE_VIOLATION', text: OTHER_HUB },
+  {
+    operation: 'reopenHubIntake',
+    code: 'REASON_REQUIRED',
+    text: 'Write why the vendor is being reopened.',
+  },
+  { operation: 'reopenHubIntake', code: 'VALIDATION_FAILED', text: NOTE_REFUSED },
+  {
+    operation: 'reopenHubIntake',
+    code: 'STATE_CONFLICT',
+    text: 'The vendor is not as it was when you read it, so it was not reopened. Read it again.',
+  },
+  {
+    operation: 'reopenHubIntake',
+    context: 'stale',
+    code: 'STATE_CONFLICT',
+    text: 'The vendor changed since you read it, so it was not reopened. Read it again.',
+  },
+  {
+    operation: 'reopenHubIntake',
+    context: 'not_closed',
+    code: 'STATE_CONFLICT',
+    text: 'This vendor is not closed, so there is nothing to reopen.',
+  },
+  {
+    operation: 'reopenHubIntake',
+    context: 'order_progressed',
+    code: 'STATE_CONFLICT',
+    text: 'An order of this vendor has been paid for or reserved, so the vendor cannot be reopened here.',
+  },
+  {
+    operation: 'reopenHubIntake',
+    context: 'order_dispatched',
+    code: 'STATE_CONFLICT',
+    text: 'An order of this vendor has been sent out, so the vendor cannot be reopened here.',
+  },
+  {
+    operation: 'reopenHubIntake',
+    context: 'correction_open',
+    code: 'STATE_CONFLICT',
+    text: 'A change of who pays is waiting for a decision. Decide it first, then reopen the vendor.',
+  },
+  {
+    operation: 'reopenHubIntake',
     code: 'IDEMPOTENCY_KEY_CONFLICT',
     text: 'This request clashed with an earlier attempt. Read the vendor again before you try again.',
   },

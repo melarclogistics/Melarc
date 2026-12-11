@@ -34,6 +34,7 @@ function representationOf(view: StaffIdentityView): readonly unknown[] {
     primary_hub_id: view.primary_hub_id,
     mfa_enrolled: view.mfa_enrolled,
     mfa_reset_state: view.mfa_reset_state,
+    mfa_first_enrolment_state: view.mfa_first_enrolment_state,
     created_by: view.created_by,
     approved_by: view.approved_by,
   };

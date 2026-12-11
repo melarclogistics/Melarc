@@ -49,6 +49,7 @@ const OPERATIONS = [
   'decideOrderTermsChange',
   'getIntakeClosure',
   'closeHubIntake',
+  'reopenHubIntake',
   'getIntakeSummary',
   'listClosedIntakeExceptions',
   'listHubIntakes',

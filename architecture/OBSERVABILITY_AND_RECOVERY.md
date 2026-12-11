@@ -438,7 +438,7 @@ An operation is **`CRITICAL_WRITE`** when it changes or confirms **custody · mo
 
 **Every operation in [openapi.yaml](../contracts/openapi.yaml) carries exactly one class, and the implementation must verify it** — every catalogued id exists in the contract, every contract id is catalogued, and none is classified twice. **A new critical operation cannot be added without a performance classification.**
 
-**254 operations: 135 `CRITICAL_WRITE` · 0 `ASYNC` · 119 `NORMAL`.**
+**263 operations: 141 `CRITICAL_WRITE` · 0 `ASYNC` · 122 `NORMAL`.**
 
 | `operationId`| Class| Why|
 |---|---|---|
@@ -512,6 +512,7 @@ An operation is **`CRITICAL_WRITE`** when it changes or confirms **custody · mo
 | `clearOutboundForDispatch`| `CRITICAL_WRITE`| opens the handoff record that fixes the commercial mode; a re-dispatch is the outbound counterpart of `scheduleRedelivery`|
 | `closeDeliveryStopDelivered`| `CRITICAL_WRITE`| final handover; custody ends|
 | `closeHubIntake`| `CRITICAL_WRITE`| itemization closes and becomes authoritative|
+| `reopenHubIntake`| `CRITICAL_WRITE`| a closed intake goes back to itemizing, and the close it undoes is kept: an officer's reopen with a reason|
 | `closeReturnHandover`| `CRITICAL_WRITE`| final handover to the outbound transport; custody ends, mirroring `closeDeliveryStopDelivered`|
 | `completeAdditionalDeviceEnrolment`| `CRITICAL_WRITE`| registers an additional browser credential — the `RegisteredDevice` is authoritative and created in the request|
 | `completeCredentialRecovery`| `CRITICAL_WRITE`| security authority — establishes a credential|
@@ -533,6 +534,8 @@ An operation is **`CRITICAL_WRITE`** when it changes or confirms **custody · mo
 | `createRiderIdentity`| `CRITICAL_WRITE`| creates a rider's identity under maker-checker|
 | `createRoadExpense`| `CRITICAL_WRITE`| money — records an expense obligation|
 | `createStaffIdentity`| `CRITICAL_WRITE`| creates an identity under maker-checker|
+| `blockAdHocSender`| `CRITICAL_WRITE`| stops a customer transacting: a block on an ad-hoc sender, in one hub or in every hub (`SLICE-008`, D-08-09)|
+| `correctVendorContact`| `NORMAL`| — Corrects the phone and the email of an `ACTIVE` or `SUSPENDED` vendor (`SLICE-008`, D-08-15 (4)); never the recovery channel of its sign-in, and no money moves and no custody changes|
 | `createVendorPickupLocation`| `NORMAL`| —|
 | `createVendorOrganization`| `CRITICAL_WRITE`| creates a vendor record and its shared portal account under maker-checker|
 | `deactivateCourierProvider`| `CRITICAL_WRITE`| withdraws an approval every registered handoff depends on|
@@ -647,6 +650,7 @@ An operation is **`CRITICAL_WRITE`** when it changes or confirms **custody · mo
 | `listSecurityRiskHolds`| `NORMAL`| —|
 | `stageParcelPhotos`| `NORMAL`| puts the photos of a count aside in a batch (D-E1); no custody passes and no money moves: the count is the `CRITICAL_WRITE`|
 | `skipPickupStop`| `CRITICAL_WRITE`| **Terminal for the stop, and it unblocks run completion** — §4's guard needs every stop terminal. Notifies the Vendor|
+| `returnPickupStopToPool`| `CRITICAL_WRITE`| releases the claim a skipped stop holds on its request and ends the rider commitment: the request is back on the pool, once and never undone|
 | `requestAccountingExport`| `CRITICAL_WRITE`| writes the `AccountingExport` record that authorises payment facts to leave the platform, under an Enhanced audit event (§38.5 category 8) — classified with `createEvidence`, which carries the class for issuing a short-lived single-object capability. **This operation is substantively `ASYNC` and the class could not be applied**: its authoritative work completes after the response, `status` advances `REQUESTED → GENERATED`/`FAILED` with no caller present, and `getAccountingExport` is the completion-polling path — but contract-consistency validation's `HANDLE` rule is unsatisfiable by any operation in this contract (see the `ASYNC` note above). **Reversible in one line if that rule is widened**|
 | `requestAdditionalDeviceGrant`| `CRITICAL_WRITE`| security authority — the authoritative `SetupGrant` is created in the request, the same reasoning `requestCredentialRecovery` uses and the same reason a `202` does not make it `ASYNC`|
 | `requestCredentialRecovery`| `CRITICAL_WRITE`| security authority — where the principal exists the authoritative `RecoveryRequest` is created in the request|
@@ -659,6 +663,9 @@ An operation is **`CRITICAL_WRITE`** when it changes or confirms **custody · mo
 | `requestVerificationFallback`| `CRITICAL_WRITE`| creates the authoritative audited fallback request feeding the controlled verification exception|
 | `reregisterRiderDevice`| `CRITICAL_WRITE`| rebinds a device identity|
 | `resetStaffMfa`| `CRITICAL_WRITE`| privileged security act|
+| `enrolStaffMfa`| `CRITICAL_WRITE`| security authority — sends the link to a first authenticator (D-09-22)|
+| `beginMfaFirstEnrolment`| `CRITICAL_WRITE`| security authority — begins a first authenticator with its link and the person's password (D-09-22)|
+| `checkMfaFirstEnrolmentLink`| `NORMAL`| — A read that changes nothing and provisions nothing: it judges a first authenticator's link as `beginMfaFirstEnrolment` does|
 | `resolveCashVariance`| `CRITICAL_WRITE`| cash reconciliation|
 | `resolveHubCashVariance`| `CRITICAL_WRITE`| cash reconciliation|
 | `reviseDeliveryCommitment`| `CRITICAL_WRITE`| revises an authoritative customer commitment, with attribution|
@@ -689,6 +696,8 @@ An operation is **`CRITICAL_WRITE`** when it changes or confirms **custody · mo
 | `addDeliveryStops`| `NORMAL`| — Adds orders to a DRAFT run (SLICE-002, Stage A); no money moves and no custody changes|
 | `addPickupStops`| `NORMAL`| — Adds requests to a DRAFT manifest (SLICE-002, Stage A); no money moves and no custody changes|
 | `cancelDeliveryRun`| `NORMAL`| — A DRAFT run only (SLICE-002, Stage A); its orders are released in the state they had, and no money moves|
+| `liftAdHocSenderBlock`| `CRITICAL_WRITE`| lets a blocked customer transact again, at the tier that blocked it or above (`SLICE-008`, D-08-09)|
+| `listAdHocSenderBlocks`| `NORMAL`| — A read: the blocks of one sender the caller may read, by reach (`SLICE-008`, D-08-09; `vendor.read`)|
 | `listReadyPool`| `NORMAL`| — A read: the orders a delivery run may be built from (SLICE-002, Stage A; `dispatch.read`)|
 | `listRecipientConfirmations`| `NORMAL`| — A read: the confirmations to work, the escalations and a rider's calls (SLICE-002, Stage A; `dispatch.read`)|
 | `removeDeliveryStop`| `NORMAL`| — A DRAFT run only (SLICE-002, Stage A); the stop is skipped as `STOP_REMOVED`, never deleted|
