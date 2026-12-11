@@ -19,11 +19,17 @@ import type { PickupManifestView, PickupStopView } from './pickup-manifest-view.
 const DOMAIN = 'melarc.pickup-manifest-etag.v1';
 
 /**
+ * The member of a stop the digest leaves out (D-CL5, contract 5.155.0): `claim_released` is staff's alone and is written only with a change of the stop's row, which moves its version, so the
+ * digest moves with it already; hashed, it would give staff a token of their own for every stop and move the token of a stop a rolling release serves from the build before.
+ */
+type LeftOutOfTheStopDigest = Extract<keyof PickupStopView, 'claim_released'>;
+
+/**
  * Every member of a stop, in the order that is hashed. The record type has exactly the keys of the view, so a member added to the view (or
  * taken from it) stops this file from building until the digest says what it does about it.
  */
 export function stopRepresentationOf(stop: PickupStopView): readonly unknown[] {
-  const fields: Record<keyof PickupStopView, unknown> = {
+  const fields: Record<Exclude<keyof PickupStopView, LeftOutOfTheStopDigest>, unknown> = {
     id: stop.id,
     pickup_manifest_id: stop.pickup_manifest_id,
     pickup_request_id: stop.pickup_request_id,

@@ -167,6 +167,13 @@ export const QUEUE_CHANGING_ACTS: readonly QueueChangingAct[] = [
   },
   {
     method: 'POST',
+    path: '/pickup-stops/{id}/return-to-pool',
+    operation: 'returnPickupStopToPool',
+    queues: ['PICKUP_UNMANIFESTED_POOL'],
+    why: 'The request of a skipped stop is released from the run that held it and is on the pool of confirmed requests no run holds again (D-CL5).',
+  },
+  {
+    method: 'POST',
     path: '/orders/{id}/arrival-reversal',
     operation: 'reverseOrderArrival',
     queues: ['HUB_MISSING_PARCELS_SEARCHING'],
@@ -275,6 +282,7 @@ export const QUEUE_NEUTRAL_CALLS: readonly QueueNeutralCall[] = [
       ['POST', '/orders/{id}/recipient-correction', 'correctOrderRecipient'],
       ['PUT', '/intake-parcels/{parcel_id}/waiting-for-vendor', 'setParcelWaitingForVendor'],
       ['POST', '/hub-intakes/{id}/close', 'closeHubIntake'],
+      ['POST', '/hub-intakes/{id}/reopen', 'reopenHubIntake'],
       ['POST', '/orders/{id}/payer-correction', 'requestPayerCorrection'],
       ['POST', '/payer-corrections/{id}/decision', 'approvePayerCorrection'],
       ['POST', '/orders/{id}/terms-change', 'requestOrderTermsChange'],

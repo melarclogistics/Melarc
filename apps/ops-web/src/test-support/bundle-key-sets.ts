@@ -102,6 +102,12 @@ const BUNDLE_CHANGE_KEYS = ['permission.bundle.approve', 'permission.bundle.assi
 const RUN_CLOSE_KEYS = ['hub.handover.record'] as const;
 
 /**
+ * The key of the reopen of a closed intake (SLICE-001 Stage 5, item 2; `INTAKE_REOPEN_GRANTS` of the seed, permissions.md section 7; D-CL9): Senior Ops and the Platform Admin hold it, Ops Staff do not. It opens
+ * the act *Reopen this vendor* of the close page, and no menu entry or route.
+ */
+const INTAKE_REOPEN_KEYS = ['hub.intake.reopen'] as const;
+
+/**
  * The key of the link to a first authenticator (D-09-22; `FIRST_AUTHENTICATOR_GRANTS` of the seed, permissions.md section 7, "S P · own hub, P at all hubs"): Senior Ops and the Platform Admin
  * hold it, Ops Staff do not. No menu entry is behind it: it opens an act of a staff record.
  */
@@ -144,6 +150,7 @@ export const BUNDLE_KEY_SETS = {
     ...RIDER_STANDING_KEYS,
     ...BUNDLE_CHANGE_KEYS,
     ...RUN_CLOSE_KEYS,
+    ...INTAKE_REOPEN_KEYS,
     ...FIRST_AUTHENTICATOR_KEYS,
     ...CONTACT_CORRECTION_KEYS,
     ...SENDER_BLOCK_KEYS,
@@ -190,6 +197,7 @@ export const BUNDLE_KEY_SETS = {
     ...RIDER_STANDING_KEYS,
     ...BUNDLE_CHANGE_KEYS,
     ...RUN_CLOSE_KEYS,
+    ...INTAKE_REOPEN_KEYS,
     ...FIRST_AUTHENTICATOR_KEYS,
     ...CONTACT_CORRECTION_KEYS,
     ...SENDER_BLOCK_KEYS,

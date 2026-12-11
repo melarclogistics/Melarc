@@ -8,6 +8,7 @@ import {
   parseZoneList,
   parseClosed,
   parseClosure,
+  parseReopened,
   parseCorrection,
   parseTermsChange,
   type TermsChangeView,
@@ -393,6 +394,31 @@ export async function closeIntake(
     }
     throw error;
   }
+}
+
+/**
+ * `reopenHubIntake` (`hub.intake.reopen`): a senior officer reopens a closed vendor, with a reason, on the vendor's `If-Match` and under an `Idempotency-Key`. The vendor goes back to being
+ * itemized and the close it undoes is kept; the API answers the intake as it now stands.
+ */
+export async function reopenIntake(
+  client: ApiClient,
+  intakeId: string,
+  reason: string,
+  version: string,
+  idempotencyKey: string,
+): Promise<void> {
+  const answer = answerOf(
+    await client.POST('/hub-intakes/{id}/reopen', {
+      params: {
+        path: { id: intakeId },
+        header: { 'Idempotency-Key': idempotencyKey, 'If-Match': version },
+      },
+      body: { reason },
+    }),
+  );
+  const reopened = parseReopened(answer.data);
+  if (reopened?.id.toLowerCase() !== intakeId.toLowerCase())
+    throw unexpectedResponse(answer.status);
 }
 
 // ---- Who pays after the freeze -------------------------------------------------------------------------------------------------------------------

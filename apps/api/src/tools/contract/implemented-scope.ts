@@ -151,6 +151,8 @@ export const IMPLEMENTED_OPERATIONS: readonly string[] = [
   'setManifestStopOrder',
   'signOut',
   'skipPickupStop',
+  // Stage 5, item 5 (D-CL5): the explicit return of a request to the pool after a skip because the run was cut short.
+  'returnPickupStopToPool',
   'staffSignIn',
   'startRun',
   'submitBlindCount',
@@ -173,6 +175,8 @@ export const IMPLEMENTED_OPERATIONS: readonly string[] = [
   'itemizeOrder',
   // Stage 7, S1.37 and S1.38: the close of an intake, the vendor's summary of it and the read of an order.
   'closeHubIntake',
+  // Stage 5, item 2 (D-CL9): the controlled way back from a close.
+  'reopenHubIntake',
   'getIntakeSummary',
   'getOrder',
   'listOrderAmendments',

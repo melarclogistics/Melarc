@@ -202,6 +202,30 @@ export async function skipPickupStop(
   return stop;
 }
 
+/**
+ * `returnPickupStopToPool` (`pickup.stop.skip`; D-CL5): Ops returns the request of a stop skipped because the run was cut short to the pool, with a note, on the version of the stop read. The answer is the
+ * stop, its claim released.
+ */
+export async function returnPickupStopToPool(
+  client: ApiClient,
+  id: string,
+  version: string,
+  note: string,
+  idempotencyKey: string,
+): Promise<StopView> {
+  const answer = answerOf(
+    await client.POST('/pickup-stops/{id}/return-to-pool', {
+      params: { path: { id }, header: { 'Idempotency-Key': idempotencyKey, 'If-Match': version } },
+      body: { note },
+    }),
+  );
+  const stop = parseStop(answer.data);
+  if (stop?.id.toLowerCase() !== id.toLowerCase() || stop.claim_released !== true) {
+    throw unexpectedResponse(answer.status);
+  }
+  return stop;
+}
+
 /** Where custody is to go: to another rider, or to the hub (exactly one, as the schema has it). */
 export type HandoverDestination =
   | { readonly riderId: string; readonly hubId?: never }

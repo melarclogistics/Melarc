@@ -44,6 +44,7 @@ export const AUDIT_EVENT_CODES = [
   'pickup.stop.partially_collected',
   'pickup.stop.failed',
   'pickup.stop.skipped',
+  'pickup.stop.released',
   'pickup.handshake.generated',
   'pickup.handshake.delivered',
   'pickup.handshake.verified',

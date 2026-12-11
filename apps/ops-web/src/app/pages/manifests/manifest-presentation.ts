@@ -98,6 +98,25 @@ export function runCloseOf(manifest: {
   return manifest.custody?.held_by === 'HUB' ? 'HUB_HANDOVER' : undefined;
 }
 
+/**
+ * The words of the return of a request to the pool (D-CL5), on the page of a stop skipped because the run was cut short. Drafted with the build, 10 December 2026, for the Product Owner's approval.
+ */
+export const RETURN_TO_POOL_WORDS = {
+  act: 'Return the request to the pool',
+  title: 'Return the request to the pool?',
+  description:
+    'The run was cut short, so this pickup was not done. The request goes back to the pool of requests that no run holds, with the same promise and no rider, and can go on the next run. This cannot be undone.',
+  noteLabel: 'Why is the request being returned?',
+  noteHelp: 'For example: the rider could not finish the run. It is kept with the act.',
+  noteRequired: 'Write why the request is being returned to the pool.',
+  confirm: 'Return the request',
+  cancel: 'Cancel',
+  done: 'The request was returned to the pool. It can go on the next run.',
+  held: 'This stop still holds its request, so no other run can take it.',
+  released: 'This stop no longer holds its request: it can go on another run.',
+  claimLabel: 'Its request',
+} as const;
+
 /** What became of a run's parcels, as the officer chooses it and as the record tells it (D-CL2). Approved by the Product Owner on 9 December 2026. */
 export const RUN_CLOSE_OUTCOME_WORDS: Readonly<
   Record<RunCloseOutcome, { readonly label: string; readonly help: string }>

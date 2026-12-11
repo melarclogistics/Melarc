@@ -1,8 +1,9 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLocation, useParams } from 'react-router';
 
 import { PageHeading } from '../../../components/PageHeading';
 import { Alert } from '../../../components/ui/alert/Alert';
+import { Button } from '../../../components/ui/button/Button';
 import { ButtonLink } from '../../../components/ui/button/ButtonLink';
 import { DescriptionList } from '../../../components/ui/description-list/DescriptionList';
 import { ForbiddenPage } from '../../../components/ui/forbidden-state/ForbiddenState';
@@ -24,10 +25,12 @@ import { formatInstant } from '../../../platform/time/format-time';
 import { UUID } from '../staff/WithProfile';
 import {
   FAILURE_LABELS,
+  RETURN_TO_POOL_WORDS,
   skipReasonText,
   STOP_STATUS_MAP,
   stopStatusOf,
 } from './manifest-presentation';
+import { ReturnToPoolDialog } from './ReturnToPoolDialog';
 import { StopPhotos } from './StopPhotos';
 import { useFocusFallenToHeading } from './WithManifest';
 import '../pickup/pickup-pages.css';
@@ -77,14 +80,20 @@ function Stop({
   record,
   runCode,
   code,
+  onChanged,
 }: {
   readonly manifestId: string;
   readonly stopId: string;
   readonly record: StopRecord;
   readonly runCode: string | undefined;
   readonly code: string | undefined;
+  /** The stop changed under an act of this page: it is read again. */
+  readonly onChanged: () => unknown;
 }) {
   const me = useSignedInSession();
+  // The return of the request to the pool (D-CL5): the dialog is open, and the request was returned from here (the page then says so).
+  const [returning, setReturning] = useState(false);
+  const [returned, setReturned] = useState(false);
   const location = useLocation();
   const letThrough = (location.state as LetThroughState | null)?.letThrough === true;
   const noticeBox = useRef<HTMLDivElement>(null);
@@ -109,6 +118,12 @@ function Stop({
     exception === null &&
     freshest !== undefined &&
     !everyParcelPhotoIsIn(freshest.parcel_photos);
+  // The act is offered to a holder of the key of the skip, for a stop skipped because the run was cut short whose claim on its request is not released: the server judges the rest, in words.
+  const mayReturn =
+    me.holds('pickup.stop.skip') &&
+    stop.state === 'SKIPPED' &&
+    stop.skipped?.reason_code === 'RUN_CUT_SHORT' &&
+    stop.claim_released === false;
   const label = `Stop ${String(stop.sequence)}`;
 
   return (
@@ -133,9 +148,28 @@ function Stop({
               ),
             }
           : {}),
+        ...(mayReturn
+          ? {
+              secondary: (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => {
+                    setReturning(true);
+                  }}
+                >
+                  {RETURN_TO_POOL_WORDS.act}
+                </Button>
+              ),
+            }
+          : {}),
       }}
       notice={
-        letThrough ? (
+        returned ? (
+          <Alert variant="success" announce>
+            <p>{RETURN_TO_POOL_WORDS.done}</p>
+          </Alert>
+        ) : letThrough ? (
           <div className="pickup-notice" ref={noticeBox} tabIndex={-1}>
             <Alert variant="success">
               <p>
@@ -145,7 +179,29 @@ function Stop({
           </div>
         ) : undefined
       }
-      main={<StopPhotos evidence={evidence} />}
+      main={
+        <>
+          <StopPhotos evidence={evidence} />
+          {returning ? (
+            <ReturnToPoolDialog
+              stopId={stopId}
+              version={record.etag}
+              onCancel={() => {
+                setReturning(false);
+              }}
+              onDone={() => {
+                setReturning(false);
+                setReturned(true);
+                void onChanged();
+              }}
+              onReload={() => {
+                setReturning(false);
+                return onChanged();
+              }}
+            />
+          ) : null}
+        </>
+      }
       side={
         <Panel title="The stop" headingLevel={2}>
           <DescriptionList
@@ -182,6 +238,16 @@ function Stop({
                 ? []
                 : [{ label: 'Failure', value: FAILURE_LABELS[stop.failure_category] }]),
               ...(skipLine === undefined ? [] : [{ label: 'Skipped', value: skipLine }]),
+              ...(stop.state === 'SKIPPED' && stop.claim_released !== undefined
+                ? [
+                    {
+                      label: RETURN_TO_POOL_WORDS.claimLabel,
+                      value: stop.claim_released
+                        ? RETURN_TO_POOL_WORDS.released
+                        : RETURN_TO_POOL_WORDS.held,
+                    },
+                  ]
+                : []),
             ]}
           />
         </Panel>
@@ -241,6 +307,7 @@ function Reading({ manifestId, stopId }: { readonly manifestId: string; readonly
             record={stopRecord}
             runCode={runCode}
             code={code}
+            onChanged={() => stopQuery.refetch()}
           />
         </>
       ) : (

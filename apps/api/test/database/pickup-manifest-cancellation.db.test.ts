@@ -16,6 +16,7 @@ import {
   type StopState,
 } from './support/manifests.js';
 import { insertPickupRequest, pickupRequestRow } from './support/pickups.js';
+import { asTheRiderReadsIt } from './support/rider-view.js';
 import { insertRider, insertRiderDevice, riderRow } from './support/riders.js';
 import { seedHubConfiguration } from './support/seeded.js';
 import { API, HUB_A, OPS, codeOf, type Actor } from './support/staff-routes.js';
@@ -548,7 +549,7 @@ describe('the office cancels a request that a dispatched manifest holds', () => 
     // What the rider reads is what Ops reads.
     const staff = await readManifest(manifest.id);
     expect(staff.header('etag')).toBe(after.header('etag'));
-    expect(staff.json()).toEqual(after.json());
+    expect(asTheRiderReadsIt(staff.json())).toEqual(after.json());
     // The rider's list still carries the run.
     const listed = await rider.client.get(`${LIST}?page_size=100`);
     expect((listed.json() as { items: { id: string }[] }).items.map((item) => item.id)).toContain(
