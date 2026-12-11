@@ -20,6 +20,9 @@ export const STAFF_STATUSES = [
 
 export const MFA_RESET_STATES = ['FACTOR_ACTIVE', 'ENROLMENT_UNFINISHED', 'NOT_ELIGIBLE'] as const;
 
+/** Whether the link to a first authenticator may be sent (D-09-22, `StaffIdentity.mfa_first_enrolment_state`): the server's rule, a hint for the screen. */
+export const MFA_FIRST_ENROLMENT_STATES = ['ELIGIBLE', 'NOT_ELIGIBLE'] as const;
+
 export const PRINCIPAL_TYPES = ['STAFF', 'RIDER', 'VENDOR'] as const;
 
 const SESSION_STATES = ['ACTIVE', 'TERMINATED'] as const;
@@ -50,10 +53,15 @@ export const STAFF_FIELDS = {
       'role_bundle_id',
       'mfa_enrolled',
       'mfa_reset_state',
+      'mfa_first_enrolment_state',
       'created_by',
     ],
     optional: ['phone', 'primary_hub_id', 'approved_by'],
-    enums: { status: STAFF_STATUSES, mfa_reset_state: MFA_RESET_STATES },
+    enums: {
+      status: STAFF_STATUSES,
+      mfa_reset_state: MFA_RESET_STATES,
+      mfa_first_enrolment_state: MFA_FIRST_ENROLMENT_STATES,
+    },
   },
   AssignableStaffRoleBundle: {
     required: ['id', 'name', 'requires_platform_admin_approval'],
@@ -146,6 +154,15 @@ export interface StaffIdentityPageView {
   readonly items: readonly StaffIdentityView[];
   /** The token of the next page, or nothing when this is the last. */
   readonly nextPageToken: string | null;
+}
+
+/** What sending the link to a first authenticator came to (D-09-22): whether a link was queued and when the usable one lapses, never the link. */
+export interface MfaEnrolOutcome {
+  /** This call queued a new link. */
+  readonly grantIssued: boolean;
+  /** The person's link was still usable, so nothing new was sent. */
+  readonly coalesced: boolean;
+  readonly grantExpiresAt: string | null;
 }
 
 /** What a reset came to, without anything that could open an account: counts, and when the grant that is usable now lapses. */
@@ -278,6 +295,7 @@ export function parseStaffIdentity(body: unknown): StaffIdentityView | undefined
     approvedBy === undefined ||
     !isOneOf(STAFF_STATUSES, body.status) ||
     !isOneOf(MFA_RESET_STATES, body.mfa_reset_state) ||
+    !isOneOf(MFA_FIRST_ENROLMENT_STATES, body.mfa_first_enrolment_state) ||
     typeof body.mfa_enrolled !== 'boolean'
   ) {
     return undefined;
@@ -290,6 +308,7 @@ export function parseStaffIdentity(body: unknown): StaffIdentityView | undefined
     role_bundle_id: bundle,
     mfa_enrolled: body.mfa_enrolled,
     mfa_reset_state: body.mfa_reset_state,
+    mfa_first_enrolment_state: body.mfa_first_enrolment_state,
     created_by: createdBy,
     // A field the answer left out stays left out; one it set to null is null.
     ...(body.phone === undefined ? {} : { phone }),
@@ -397,6 +416,21 @@ export function parseSessionRecords(body: unknown): SessionRecordView[] | undefi
     sessions.push(session);
   }
   return sessions;
+}
+
+/**
+ * What sending the link to a first authenticator came to (D-09-22, `MfaEnrolResult`). Nothing that could begin the person's enrolment is read:
+ * the link goes to their work email and is never in the answer, and if a server sent one anyway there is nowhere for it to go.
+ */
+export function parseMfaEnrolResult(body: unknown): MfaEnrolOutcome | undefined {
+  if (!isRecord(body)) return undefined;
+  const issued = body.enrolment_grant_issued;
+  const coalesced = body.coalesced;
+  const expiresAt = optional(body.grant_expires_at, instantOf);
+  if (typeof issued !== 'boolean' || typeof coalesced !== 'boolean' || expiresAt === undefined) {
+    return undefined;
+  }
+  return { grantIssued: issued, coalesced, grantExpiresAt: expiresAt };
 }
 
 /**

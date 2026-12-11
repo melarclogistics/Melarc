@@ -45,6 +45,7 @@ describe('the real application', () => {
       { method: 'DELETE', path: '/api/v1/auth/session' },
       { method: 'DELETE', path: '/api/v1/auth/staff/trusted-browsers/:id' },
       { method: 'GET', path: '/api/v1/ad-hoc-senders' },
+      { method: 'GET', path: '/api/v1/ad-hoc-senders/:id/blocks' },
       { method: 'GET', path: '/api/v1/auth/session' },
       { method: 'GET', path: '/api/v1/auth/sessions' },
       { method: 'GET', path: '/api/v1/auth/staff/trusted-browsers' },
@@ -104,7 +105,10 @@ describe('the real application', () => {
       { method: 'GET', path: '/livez' },
       { method: 'GET', path: '/readyz' },
       { method: 'PATCH', path: '/api/v1/orders/:id' },
+      { method: 'PATCH', path: '/api/v1/vendor-organizations/:id/contact' },
       { method: 'PATCH', path: '/api/v1/vendor-pickup-locations/:id' },
+      { method: 'POST', path: '/api/v1/ad-hoc-sender-blocks/:id/lift' },
+      { method: 'POST', path: '/api/v1/ad-hoc-senders/:id/blocks' },
       { method: 'POST', path: '/api/v1/auth/recovery/complete' },
       { method: 'POST', path: '/api/v1/auth/recovery/complete/check' },
       { method: 'POST', path: '/api/v1/auth/recovery/request' },
@@ -112,6 +116,8 @@ describe('the real application', () => {
       { method: 'POST', path: '/api/v1/auth/rider/sign-in' },
       { method: 'POST', path: '/api/v1/auth/rider/sign-in/challenge' },
       { method: 'POST', path: '/api/v1/auth/sessions/:id/revoke' },
+      { method: 'POST', path: '/api/v1/auth/staff/setup/authenticator/begin' },
+      { method: 'POST', path: '/api/v1/auth/staff/setup/authenticator/check' },
       { method: 'POST', path: '/api/v1/auth/staff/setup/credential' },
       { method: 'POST', path: '/api/v1/auth/staff/setup/credential/check' },
       { method: 'POST', path: '/api/v1/auth/staff/setup/mfa' },
@@ -151,6 +157,7 @@ describe('the real application', () => {
       { method: 'POST', path: '/api/v1/ops/riders/:riderId/suspend' },
       { method: 'POST', path: '/api/v1/ops/staff/:id/credential/recover' },
       { method: 'POST', path: '/api/v1/ops/staff/:id/credential/setup/reissue' },
+      { method: 'POST', path: '/api/v1/ops/staff/:id/mfa/enrol' },
       { method: 'POST', path: '/api/v1/ops/staff/:id/mfa/reset' },
       { method: 'POST', path: '/api/v1/ops/staff/:id/trusted-browsers/revoke' },
       { method: 'POST', path: '/api/v1/ops/vendors/:id/credential/recover' },
@@ -248,6 +255,15 @@ describe('the real application', () => {
           surfaces: ['OPS_PORTAL'],
           activity: 'qualifying',
         },
+        credentialModes: new Set(['COOKIE']),
+      },
+      // SLICE-008, D-08-09: the blocks of one walk-in sender (read follows reach, by the policy and the service).
+      {
+        method: 'GET',
+        path: '/api/v1/ad-hoc-senders/:id/blocks',
+        access: 'permission',
+        permission: 'vendor.read',
+        authenticated: { surfaces: ['OPS_PORTAL'], activity: 'qualifying' },
         credentialModes: new Set(['COOKIE']),
       },
       {
@@ -856,6 +872,15 @@ describe('the real application', () => {
         },
         credentialModes: new Set(['COOKIE', 'BEARER']),
       },
+      // SLICE-008, D-08-15 (4): the correction of a vendor's business contact; the service judges the hub of the organisation (`PERMISSION_DENIED`) and tells one that does not exist (`NOT_FOUND`).
+      {
+        method: 'PATCH',
+        path: '/api/v1/vendor-organizations/:id/contact',
+        access: 'permission',
+        permission: 'vendor.contact.correct',
+        authenticated: { surfaces: ['OPS_PORTAL'], activity: 'qualifying' },
+        credentialModes: new Set(['COOKIE', 'BEARER']),
+      },
       // SLICE-008 Milestone B (S8.14): the edit of a saved location; the service tells another hub's location from one that does not exist.
       {
         method: 'PATCH',
@@ -866,6 +891,23 @@ describe('the real application', () => {
           surfaces: ['OPS_PORTAL', 'VENDOR_PWA'],
           activity: 'qualifying',
         },
+        credentialModes: new Set(['COOKIE', 'BEARER']),
+      },
+      // SLICE-008, D-08-09: the lift of a block, and the block of a walk-in sender; the service judges the reach (`PERMISSION_DENIED`, `INSUFFICIENT_AUTHORITY`) and a block the caller may not read is not found.
+      {
+        method: 'POST',
+        path: '/api/v1/ad-hoc-sender-blocks/:id/lift',
+        access: 'permission',
+        permission: 'vendor.sender_block.lift',
+        authenticated: { surfaces: ['OPS_PORTAL'], activity: 'qualifying' },
+        credentialModes: new Set(['COOKIE', 'BEARER']),
+      },
+      {
+        method: 'POST',
+        path: '/api/v1/ad-hoc-senders/:id/blocks',
+        access: 'permission',
+        permission: 'vendor.sender_block.create',
+        authenticated: { surfaces: ['OPS_PORTAL'], activity: 'qualifying' },
         credentialModes: new Set(['COOKIE', 'BEARER']),
       },
       // S0.51a: the completion of a recovery link, a page of both surfaces, limited per token in the recovery bucket.
@@ -928,6 +970,21 @@ describe('the real application', () => {
           tier: { rule: 'session_principal' },
         },
         credentialModes: new Set(['COOKIE', 'BEARER']),
+      },
+      // D-09-22: a first authenticator's link, begun with the person's password, and the check its page makes when it opens; one budget for one link.
+      {
+        method: 'POST',
+        path: '/api/v1/auth/staff/setup/authenticator/begin',
+        access: 'anonymous',
+        bucket: 'rate_limit_recovery',
+        client: OPS_BROWSER,
+      },
+      {
+        method: 'POST',
+        path: '/api/v1/auth/staff/setup/authenticator/check',
+        access: 'anonymous',
+        bucket: 'rate_limit_recovery',
+        client: OPS_BROWSER,
       },
       {
         method: 'POST',
@@ -1327,6 +1384,20 @@ describe('the real application', () => {
         path: '/api/v1/ops/staff/:id/credential/setup/reissue',
         access: 'permission',
         permission: 'staff.identity.approve',
+        authenticated: {
+          surfaces: ['OPS_PORTAL'],
+          activity: 'qualifying',
+          record: { entity: 'staff_identity', param: 'id' },
+          tier: { rule: 'staff_identity_bundle' },
+        },
+        credentialModes: new Set(['COOKIE', 'BEARER']),
+      },
+      // D-09-22: the link to a first authenticator, a Senior Ops's at its own hub and a Platform Admin's at every hub; the tier of the person's bundle is judged as the other staff acts judge it.
+      {
+        method: 'POST',
+        path: '/api/v1/ops/staff/:id/mfa/enrol',
+        access: 'permission',
+        permission: 'staff.mfa.enrol',
         authenticated: {
           surfaces: ['OPS_PORTAL'],
           activity: 'qualifying',

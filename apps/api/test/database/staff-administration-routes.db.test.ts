@@ -268,6 +268,7 @@ describe('createStaffIdentity (AC-SLICE-000-33, -116, -117, -129)', () => {
       primary_hub_id: HUB_A,
       mfa_enrolled: false,
       mfa_reset_state: 'NOT_ELIGIBLE',
+      mfa_first_enrolment_state: 'NOT_ELIGIBLE',
       created_by: maker.identity.id,
       approved_by: null,
     });

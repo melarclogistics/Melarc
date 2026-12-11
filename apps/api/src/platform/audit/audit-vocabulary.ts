@@ -59,6 +59,8 @@ export const AUDIT_OBJECT_TYPES = [
   'SecurityRiskHold',
   // SLICE-009, Milestone D (S9.27, migration 0167): a staff member's bundle change, the object of `permission.bundle.assign_requested`, `permission.bundle.assigned` and `permission.bundle.change_refused` (audit.md section 5.6; domain-model.md section 6.8.2).
   'BundleChange',
+  // SLICE-008 (D-08-09, migration 0189): a block on an ad-hoc sender, the object of `vendor.sender_block.created` and `vendor.sender_block.lifted` (audit.md section 5.6a; domain-model.md section 6.9).
+  'AdHocSenderBlock',
 ] as const;
 
 export type AuditObjectType = (typeof AUDIT_OBJECT_TYPES)[number];

@@ -169,12 +169,17 @@ describe('the delivery worker’s composition (S0.18)', () => {
   // Break caught: a real provider selected and silently replaced by the capture adapter (a message that reaches nobody, reported as a
   // delivery), or composed over words nobody approved (a draft sent to a real person). The words are the Product Owner's to approve, so the worker
   // does not start with a real credential channel until every kind it carries has approved words, and it names the channel and the kinds.
+  // The link to a first authenticator (D-09-22) travels by e-mail alone, so it is among the e-mail's kinds and not among the text's.
   it.each([
-    ['EMAIL', emailOnlyEnv],
-    ['SMS', smsOnlyEnv],
+    [
+      'EMAIL',
+      emailOnlyEnv,
+      ['MFA_FIRST_ENROLMENT', 'MFA_REENROLMENT', 'RECOVERY_LINK', 'SETUP_GRANT'],
+    ],
+    ['SMS', smsOnlyEnv, ['MFA_REENROLMENT', 'RECOVERY_LINK', 'SETUP_GRANT']],
   ] as const)(
     'refuses to compose a real provider for the %s channel over drafts, naming the channel and the kinds',
-    (channel, env) => {
+    (channel, env, kinds) => {
       const attempt = () => composeProviders(configFor(stagingEnv(env)), clock, overDrafts);
 
       expect(attempt).toThrow(CredentialWordingNotApprovedError);
@@ -183,11 +188,7 @@ describe('the delivery worker’s composition (S0.18)', () => {
       } catch (error) {
         const refused = error as CredentialWordingNotApprovedError;
         expect(refused.channel).toBe(channel);
-        expect(refused.kinds.toSorted()).toEqual([
-          'MFA_REENROLMENT',
-          'RECOVERY_LINK',
-          'SETUP_GRANT',
-        ]);
+        expect(refused.kinds.toSorted()).toEqual(kinds);
         expect(refused.message).toContain(`DELIVERY_${channel}_ADAPTER`);
         for (const secret of ['example.test', 'SENTINEL', 'Melarc <']) {
           expect(refused.message).not.toContain(secret);

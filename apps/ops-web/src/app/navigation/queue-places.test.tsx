@@ -34,6 +34,8 @@ const KEYS_OF: Readonly<Record<QueueName, readonly string[]>> = {
   PICKUP_UNMANIFESTED_POOL: ['pickup.read'],
   PICKUP_RUNS_IN_PROGRESS: ['pickup.read'],
   STAFF_AWAITING_APPROVAL: ['staff.read', 'staff.identity.approve'],
+  VENDOR_AWAITING_APPROVAL: ['vendor.read', 'vendor.organization.approve'],
+  RIDER_AWAITING_APPROVAL: ['dispatch.read', 'staff.identity.approve'],
   HUB_RECEIVING_RUNS_WAITING: ['hub.read'],
   HUB_MISSING_PARCELS_SEARCHING: ['hub.read'],
 };
@@ -127,6 +129,8 @@ describe('the registry and the queues', () => {
       '/approvals': 'PICKUP_EXCEPTION_APPROVAL',
       '/manifests': 'PICKUP_RUNS_IN_PROGRESS',
       '/admin/staff': 'STAFF_AWAITING_APPROVAL',
+      '/admin/vendors': 'VENDOR_AWAITING_APPROVAL',
+      '/admin/riders': 'RIDER_AWAITING_APPROVAL',
       '/receiving': 'HUB_RECEIVING_RUNS_WAITING',
       '/missing-parcels': 'HUB_MISSING_PARCELS_SEARCHING',
     });

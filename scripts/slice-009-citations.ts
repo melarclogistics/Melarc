@@ -1,5 +1,5 @@
 /**
- * The citation inventory of SLICE-009, rider and staff administration (S9.31): every one of the 52 acceptance criteria the slice owns (`AC-RIDER-01` to `-27` and `AC-STAFFADM-01` to `-25`, the headings of
+ * The citation inventory of SLICE-009, rider and staff administration (S9.31): every one of the 55 acceptance criteria the slice owns (`AC-RIDER-01` to `-27` and `AC-STAFFADM-01` to `-28`, the last three since D-09-22, the headings of
  * `features/identity/rider-administration.md` and `features/identity/staff-administration.md`) is cited by at least one test that runs, or is named as owed. It is the inventory of `slice-001-citations.ts` (S1.52),
  * generalised to a slice by its identifiers and the criteria it owes elsewhere, as `slice-008-citations.ts` takes it: the rules, and what a citation is and is not, are written there. **A citation is an inventory and not
  * a proof**: whether a test proves what it cites is reviewed in each task's handoff.

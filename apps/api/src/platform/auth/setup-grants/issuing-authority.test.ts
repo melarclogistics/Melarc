@@ -26,6 +26,7 @@ const system = (taskCapability: 'authentication' | 'rate_limit'): SecurityContex
 
 const APPROVE = 'staff.identity.approve';
 const RESET = 'staff.mfa.reset';
+const ENROL = 'staff.mfa.enrol';
 const VENDOR_APPROVE = 'vendor.organization.approve';
 const REGISTER = 'staff.device.register';
 const REREGISTER = 'staff.device.reregister';
@@ -66,6 +67,8 @@ describe('who may issue a setup grant', () => {
 
     expect(issuing(APPROVE)).toEqual(['STAFF_CREDENTIAL_SETUP']);
     expect(issuing(RESET)).toEqual(['MFA_REENROLMENT']);
+    // D-09-22: the link to a first authenticator, under the key of its own act (a first factor is not a reset).
+    expect(issuing(ENROL)).toEqual(['MFA_FIRST_ENROLMENT']);
     // S0.47: `reissueVendorCredentialSetup` issues the vendor's setup grant under the approval authority of a vendor organisation.
     expect(issuing(VENDOR_APPROVE)).toEqual(['VENDOR_CREDENTIAL_SETUP']);
     // S0.53: the rider's two device grants, each under the key of its own act (a first binding is not a replacement).
@@ -75,6 +78,7 @@ describe('who may issue a setup grant', () => {
     expect(STAFF_ISSUING_KEY).toEqual({
       STAFF_CREDENTIAL_SETUP: APPROVE,
       MFA_REENROLMENT: RESET,
+      MFA_FIRST_ENROLMENT: ENROL,
       VENDOR_CREDENTIAL_SETUP: VENDOR_APPROVE,
       RIDER_DEVICE_ENROLMENT: REGISTER,
       RIDER_DEVICE_REREGISTRATION: REREGISTER,
@@ -88,6 +92,8 @@ describe('who may issue a setup grant', () => {
 
     expect(ending(APPROVE)).toEqual(['STAFF_CREDENTIAL_SETUP']);
     expect(ending(RESET)).toEqual(['MFA_ENROLMENT', 'MFA_REENROLMENT']);
+    // The first authenticator's key ends its own pending link only: never the reset's grants, nor an enrolment continuation.
+    expect(ending(ENROL)).toEqual(['MFA_FIRST_ENROLMENT']);
     expect(ending(VENDOR_APPROVE)).toEqual(['VENDOR_CREDENTIAL_SETUP']);
     expect(ending(REGISTER)).toEqual(['RIDER_DEVICE_ENROLMENT']);
     expect(ending(REREGISTER)).toEqual(['RIDER_DEVICE_REREGISTRATION']);
@@ -125,6 +131,7 @@ describe('who may issue a setup grant', () => {
   it('lets a staff context queue and cancel a message under an issuing key or a recovery key only', () => {
     expect(mayQueueGrantMessage(staff(APPROVE))).toBe(true);
     expect(mayQueueGrantMessage(staff(RESET))).toBe(true);
+    expect(mayQueueGrantMessage(staff(ENROL))).toBe(true);
     expect(mayQueueGrantMessage(staff(VENDOR_APPROVE))).toBe(true);
     for (const key of RECOVER_KEYS) expect(mayQueueGrantMessage(staff(key))).toBe(true);
     for (const key of OTHER_KEYS.filter((key) => !RECOVER_KEYS.includes(key))) {
