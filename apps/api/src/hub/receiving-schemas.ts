@@ -447,6 +447,22 @@ export const HUB_INTAKE_VIEW_SCHEMA = described({
   },
 });
 
+/**
+ * What `acquireIntakeLock` answers (contract 5.159.0; D-CL25, OB-S1-129): **the state of the advisory receive lock and nothing of the intake**: no parcel, photo, count or name. The page asks again every minute
+ * while it is open, and an intake of 5,000 parcels is about 1.2 MB each time; the intake is read with `getHubIntake`, which stays whole.
+ */
+export const HUB_INTAKE_LOCK_SCHEMA = described({
+  type: 'object',
+  required: ['id', 'state', 'count_phase', 'active_receiver_id', 'lock_acquired_at'],
+  properties: {
+    id: UUID,
+    state: STATE,
+    count_phase: { type: 'string', enum: ['PRE_COUNT', 'POST_COUNT', 'CHECK_IN'] },
+    active_receiver_id: NULLABLE_UUID,
+    lock_acquired_at: NULLABLE_DATE_TIME,
+  },
+});
+
 /** The page of `listHubIntakes`. */
 export const HUB_INTAKE_PAGE_SCHEMA = described({
   type: 'object',

@@ -20,6 +20,7 @@ import {
   RUN_ID,
   blindVendorFixture,
   checkInFixture,
+  lockStateOf,
   parcelFixture,
   photoLinkHandlers,
   photoVendorFixture,
@@ -72,7 +73,7 @@ function open(handlers: Record<string, Handler> = {}, keys: readonly string[] = 
   api = installFakeApi(
     staffApi(sessionWith(keys, { authorized_hubs: [ACCRA] }), {
       [READ]: () => json(200, preCountFixture(), V1),
-      [LOCK]: () => json(200, preCountFixture()),
+      [LOCK]: () => json(200, lockStateOf(INTAKE_ID, { count_phase: 'PRE_COUNT' })),
       // The vendor's name is the run's: a vendor counted without photos carries none of its own.
       [`GET /receiving-runs/${MANIFEST_ID}`]: () => json(200, blindRun),
       ...handlers,

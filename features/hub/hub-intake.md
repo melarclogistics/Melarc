@@ -330,7 +330,7 @@ And if both submit a count regardless, exactly one succeeds and the other receiv
 
 **Governs:** §22.8, §35.5.6 · **Surface:** Melarc Ops · **Test level:** API · **Code:** `STATE_CONFLICT`
 
-**Executable since `MSC-DEC-416`**: `acquireIntakeLock` takes the lock and shows who holds it. Until then no operation acquired it, and this criterion had nothing to run against. In photo mode "submit a count" reads "finish the vendor".
+**Executable since `MSC-DEC-416`**: `acquireIntakeLock` takes the lock and shows who holds it (since contract 5.159.0, D-CL25, it answers **the state of the lock and not the intake**: the intake it is, where it stands, its phase, the holder and the moment, so that the page that asks every minute does not carry a large intake each time; the intake is read with `getHubIntake`). Until then no operation acquired it, and this criterion had nothing to run against. In photo mode "submit a count" reads "finish the vendor".
 
 ### `AC-SLICE-001-44` — The rider may correct the pre-filled count
 

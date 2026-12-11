@@ -241,13 +241,17 @@ describe('the blind count and the contract', () => {
   });
 
   // Break caught: a list or a read that stops telling a counted intake from one that has not been counted (the page tells them apart by this member alone).
-  it('has the intake told counted or not by `count_phase`, in the read and the lock', () => {
-    for (const operationId of ['getHubIntake', 'acquireIntakeLock']) {
-      const text = JSON.stringify(operationNamed(operationId));
-      expect(text, operationId).toContain('HubIntakePreCount');
-      expect(text, operationId).toContain('HubIntakePostCount');
-      expect(text, operationId).toContain('count_phase');
-    }
+  it('has the intake told counted or not by `count_phase` in the read, and the lock answer only its own state (5.159.0, D-CL25)', () => {
+    const read = JSON.stringify(operationNamed('getHubIntake'));
+    expect(read).toContain('HubIntakePreCount');
+    expect(read).toContain('HubIntakePostCount');
+    expect(read).toContain('count_phase');
+    // The lock is asked again every minute: its answer is the state of the lock and carries none of the intake (no parcel, photo, count or name).
+    const lock = JSON.stringify(operationNamed('acquireIntakeLock'));
+    expect(lock).toContain('HubIntakeLock');
+    expect(lock).not.toContain('HubIntakePreCount');
+    expect(lock).not.toContain('HubIntakePostCount');
+    expect(lock).not.toContain('HubIntakeCheckIn');
     expect([...COUNT_PHASES].toSorted()).toEqual(['POST_COUNT', 'PRE_COUNT']);
   });
 

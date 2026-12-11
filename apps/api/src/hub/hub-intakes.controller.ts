@@ -27,10 +27,15 @@ import { DescribeErrors } from '../platform/openapi/described-errors.js';
 import { DescribeSecurity } from '../platform/openapi/operation-statements.js';
 import { RequiresPermission } from '../platform/routes/access-declaration.js';
 import { INTAKE_STATES } from './hub-intake-schemas.js';
-import { HUB_INTAKE_PAGE_SCHEMA, HUB_INTAKE_VIEW_SCHEMA } from './receiving-schemas.js';
+import {
+  HUB_INTAKE_LOCK_SCHEMA,
+  HUB_INTAKE_PAGE_SCHEMA,
+  HUB_INTAKE_VIEW_SCHEMA,
+} from './receiving-schemas.js';
 import { HUB_INTAKES } from './hub-providers.js';
 import type {
   HubIntakeFilter,
+  HubIntakeLockView,
   HubIntakePage,
   HubIntakeShape,
   HubIntakes,
@@ -149,7 +154,7 @@ export class HubIntakesController {
   @HttpCode(200)
   @ContractOperation('acquireIntakeLock')
   @ApiParam({ name: 'id', schema: { type: 'string', format: 'uuid' } })
-  @ApiResponse({ status: 200, schema: HUB_INTAKE_VIEW_SCHEMA })
+  @ApiResponse({ status: 200, schema: HUB_INTAKE_LOCK_SCHEMA })
   @DescribeErrors(
     ErrorCode.CsrfValidationFailed,
     ErrorCode.HubScopeViolation,
@@ -166,7 +171,7 @@ export class HubIntakesController {
   acquireLock(
     @Authorized() authorized: AuthorizedRequest,
     @Param('id') id: string,
-  ): Promise<HubIntakeShape> {
+  ): Promise<HubIntakeLockView> {
     if (this.intakes === undefined) {
       return Promise.reject(new OperationUnavailableError('acquireIntakeLock'));
     }

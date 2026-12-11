@@ -9,6 +9,8 @@ import type { Route } from '@playwright/test';
  * the answer under the contract's name, so that a test can show the page refuses it whole. Every parcel carries an object key planted where the contract never has one.
  */
 const JSON_HEADERS = { 'content-type': 'application/json', 'cache-control': 'no-store' };
+/** The officer who holds a vendor's lock in this stand-in (a lock answers its holder as an identifier and no name: contract 5.159.0). */
+const LOCK_HOLDER_ID = '8a1f2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d';
 
 export type ParcelState = 'EXPECTED' | 'ARRIVED' | 'MISSING' | 'VOID';
 export type VendorState =
@@ -509,7 +511,17 @@ export async function answerRuns(
       };
       context.note(`lock ${lockId}`);
     }
-    return send(ok(checkInWire(found.run, found.vendor)));
+    // The state of the lock and nothing of the intake (contract 5.159.0, D-CL25).
+    const wire = checkInWire(found.run, found.vendor);
+    return send(
+      ok({
+        id: wire.id,
+        state: wire.state,
+        count_phase: wire.count_phase,
+        active_receiver_id: LOCK_HOLDER_ID,
+        lock_acquired_at: found.vendor.lock.openedAt,
+      }),
+    );
   }
 
   const arrivalId = /^\/api\/v1\/intake-parcels\/([0-9a-f-]{36})\/arrival$/.exec(path)?.[1];

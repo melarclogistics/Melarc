@@ -20,6 +20,7 @@ import {
   photoVendorFixture,
   runFixture,
   uuid,
+  lockStateOf,
 } from '../../../test-support/receiving-fixture';
 import { renderWithProviders } from '../../../test-support/render-providers';
 import type { RunPageView } from '../../../platform/hub-receiving/receiving-shape';
@@ -116,8 +117,7 @@ describe('the taps of two vendors', () => {
     ];
     open({
       [RUN_READ]: () => json(200, runFixture([photoVendorFixture(3), sheaVendor])),
-      [`POST /hub-intakes/${SHEA_INTAKE_ID}/lock`]: () =>
-        json(200, { ...sheaVendor, id: SHEA_INTAKE_ID, count_phase: 'CHECK_IN' }),
+      [`POST /hub-intakes/${SHEA_INTAKE_ID}/lock`]: () => json(200, lockStateOf(SHEA_INTAKE_ID)),
       [arrival(1)]: async () => {
         await held;
         return answerFor([arrivedParcel(1), parcelFixture(2), parcelFixture(3)], 0, '"kente-2"');

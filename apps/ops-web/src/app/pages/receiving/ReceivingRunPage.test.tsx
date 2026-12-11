@@ -31,6 +31,7 @@ import {
   photoVendorFixture,
   runFixture,
   uuid,
+  lockStateOf,
 } from '../../../test-support/receiving-fixture';
 import { renderApp } from '../../../test-support/render-app';
 import { refusal, sessionWith, staffApi } from '../../../test-support/staff-api';
@@ -452,7 +453,7 @@ describe('"All N here"', () => {
         return json(200, read === 1 ? run : afterwards);
       },
       handlers: {
-        [lockOf(KENTE_INTAKE_ID)]: () => json(200, checkInFixture(all)),
+        [lockOf(KENTE_INTAKE_ID)]: () => json(200, lockStateOf(KENTE_INTAKE_ID)),
         [finishOf(KENTE_INTAKE_ID)]: finished,
       },
     });
@@ -488,7 +489,7 @@ describe('"The count is different": a tap on each parcel that is here', () => {
   it('takes the lock when the first act on the vendor is finishing it', async () => {
     const { user } = open({
       handlers: {
-        [lockOf(KENTE_INTAKE_ID)]: () => json(200, checkInFixture([parcelFixture(1)])),
+        [lockOf(KENTE_INTAKE_ID)]: () => json(200, lockStateOf(KENTE_INTAKE_ID)),
         [finishOf(KENTE_INTAKE_ID)]: () =>
           json(
             200,
@@ -538,7 +539,7 @@ describe('"The count is different": a tap on each parcel that is here', () => {
   it('sends the tap with the desired state, takes the lock, and draws what the API answered', async () => {
     const { user } = open({
       handlers: {
-        [lockOf(KENTE_INTAKE_ID)]: () => json(200, checkInFixture([parcelFixture(1)])),
+        [lockOf(KENTE_INTAKE_ID)]: () => json(200, lockStateOf(KENTE_INTAKE_ID)),
         [taps(1)]: () => tapAnswer([arrivedParcel(1), parcelFixture(2), parcelFixture(3)], 0),
       },
     });
@@ -568,7 +569,7 @@ describe('"The count is different": a tap on each parcel that is here', () => {
         photoVendorFixture(3, {}, [arrivedParcel(1), parcelFixture(2), parcelFixture(3)]),
       ]),
       handlers: {
-        [lockOf(KENTE_INTAKE_ID)]: () => json(200, checkInFixture([parcelFixture(1)])),
+        [lockOf(KENTE_INTAKE_ID)]: () => json(200, lockStateOf(KENTE_INTAKE_ID)),
         [taps(1)]: () => {
           state = 'EXPECTED';
           return tapAnswer([parcelFixture(1), parcelFixture(2), parcelFixture(3)], 0);
@@ -617,7 +618,7 @@ describe('"The count is different": a tap on each parcel that is here', () => {
             : run,
         ),
       handlers: {
-        [lockOf(KENTE_INTAKE_ID)]: () => json(200, checkInFixture(parcels)),
+        [lockOf(KENTE_INTAKE_ID)]: () => json(200, lockStateOf(KENTE_INTAKE_ID)),
         [finishOf(KENTE_INTAKE_ID)]: () => {
           finishedYet = true;
           return json(
@@ -658,7 +659,7 @@ describe('"The count is different": a tap on each parcel that is here', () => {
   it('says why a tap was refused, where the officer is looking, and leaves the parcel as it was', async () => {
     const { user } = open({
       handlers: {
-        [lockOf(KENTE_INTAKE_ID)]: () => json(200, checkInFixture([parcelFixture(1)])),
+        [lockOf(KENTE_INTAKE_ID)]: () => json(200, lockStateOf(KENTE_INTAKE_ID)),
         [taps(1)]: () => refusal(409, 'STATE_CONFLICT', { rule: 'check_in_finished' }),
       },
     });
@@ -831,7 +832,7 @@ describe('one parcel, opened', () => {
     const { user } = open({
       run,
       handlers: {
-        [lockOf(KENTE_INTAKE_ID)]: () => json(200, checkInFixture(parcels)),
+        [lockOf(KENTE_INTAKE_ID)]: () => json(200, lockStateOf(KENTE_INTAKE_ID)),
         [arrivalOf(missing.id)]: () => tapAnswer(found, 2, '"kente-2"'),
       },
     });
@@ -874,7 +875,7 @@ describe('one parcel, opened', () => {
     const { user } = open({
       run: runFixture([photoVendorFixture(3, {}, withExtra)]),
       handlers: {
-        [lockOf(KENTE_INTAKE_ID)]: () => json(200, checkInFixture(withExtra)),
+        [lockOf(KENTE_INTAKE_ID)]: () => json(200, lockStateOf(KENTE_INTAKE_ID)),
         [arrivalOf(extraParcel(4).id)]: () => tapAnswer(voided, 3),
       },
     });
@@ -1123,7 +1124,7 @@ describe('a photo taken at the hub: a parcel that is not on the list, and damage
         ...store(EXTRA_PHOTO, 'OSD'),
         // The new parcel's tile draws its photo, which is asked for like every other.
         ...photoLinkHandlers([extra]),
-        [lockOf(KENTE_INTAKE_ID)]: () => json(200, checkInFixture(parcels)),
+        [lockOf(KENTE_INTAKE_ID)]: () => json(200, lockStateOf(KENTE_INTAKE_ID)),
         [extraRoute]: () =>
           json(200, {
             parcel: extra,
@@ -1180,7 +1181,7 @@ describe('a photo taken at the hub: a parcel that is not on the list, and damage
   const addedAnswer = (): Record<string, Handler> => ({
     ...store(EXTRA_PHOTO, 'OSD'),
     ...photoLinkHandlers([extra]),
-    [lockOf(KENTE_INTAKE_ID)]: () => json(200, checkInFixture(parcels)),
+    [lockOf(KENTE_INTAKE_ID)]: () => json(200, lockStateOf(KENTE_INTAKE_ID)),
     [extraRoute]: () =>
       json(200, {
         parcel: extra,
@@ -1316,7 +1317,7 @@ describe('a photo taken at the hub: a parcel that is not on the list, and damage
       },
       handlers: {
         ...store(DAMAGE_PHOTO, 'CONDITION'),
-        [lockOf(KENTE_INTAKE_ID)]: () => json(200, checkInFixture(parcels)),
+        [lockOf(KENTE_INTAKE_ID)]: () => json(200, lockStateOf(KENTE_INTAKE_ID)),
         [conditionRoute]: () =>
           json(
             200,
@@ -1444,7 +1445,7 @@ describe('a lost connection', () => {
     let attempt = 0;
     const { user } = open({
       handlers: {
-        [lockOf(KENTE_INTAKE_ID)]: () => json(200, checkInFixture([parcelFixture(1)])),
+        [lockOf(KENTE_INTAKE_ID)]: () => json(200, lockStateOf(KENTE_INTAKE_ID)),
         [arrivalOf(parcelFixture(1).id)]: () => {
           attempt += 1;
           return attempt === 1
@@ -1536,7 +1537,7 @@ describeInterfaceStates('the run’s page', {
     test: async () => {
       const { user } = open({
         handlers: {
-          [lockOf(KENTE_INTAKE_ID)]: () => json(200, checkInFixture([parcelFixture(1)])),
+          [lockOf(KENTE_INTAKE_ID)]: () => json(200, lockStateOf(KENTE_INTAKE_ID)),
           [finishOf(KENTE_INTAKE_ID)]: () => refusal(409, 'STATE_CONFLICT', { rule: 'stale' }),
         },
       });

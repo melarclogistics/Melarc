@@ -22,15 +22,24 @@ import {
  * vendor's `ETag`); the finish of a vendor takes an `Idempotency-Key` and the vendor's `ETag`; an extra takes a key and no version; the condition takes both; a senior's correction takes both.
  */
 
+/** The phases an intake is read in, as the lock's answer says them (the contract's `HubIntakeLock.count_phase`). */
+const LOCK_PHASES = ['PRE_COUNT', 'POST_COUNT', 'CHECK_IN'] as const;
+
 /** The advisory lock: taken on the officer's first act on a vendor and kept while the page is open and visible. It decides nothing; the answer is only judged to be this intake's. */
 export async function acquireReceivingLock(client: ApiClient, intakeId: string): Promise<void> {
   const answer = answerOf(
     await client.POST('/hub-intakes/{id}/lock', { params: { path: { id: intakeId } } }),
   );
+  // The state of the lock and nothing of the intake (contract 5.159.0, D-CL25): the intake it is, where it stands, the phase it is read in, who holds the lock and since when.
+  const lock = answer.data;
   if (
-    !isRecord(answer.data) ||
-    typeof answer.data.id !== 'string' ||
-    answer.data.id.toLowerCase() !== intakeId.toLowerCase()
+    !isRecord(lock) ||
+    typeof lock.id !== 'string' ||
+    lock.id.toLowerCase() !== intakeId.toLowerCase() ||
+    typeof lock.state !== 'string' ||
+    !(LOCK_PHASES as readonly unknown[]).includes(lock.count_phase) ||
+    (lock.active_receiver_id !== null && typeof lock.active_receiver_id !== 'string') ||
+    (lock.lock_acquired_at !== null && typeof lock.lock_acquired_at !== 'string')
   ) {
     throw unexpectedResponse(answer.status);
   }

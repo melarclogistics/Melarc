@@ -8,6 +8,7 @@ import { ApiException } from '../platform/http/api-exception.js';
 import { ErrorCode } from '../platform/http/error-codes.js';
 import { decodePageToken, encodePageToken } from '../platform/http/page-token.js';
 import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from '../platform/http/pagination.js';
+import { timestampOf } from '../platform/database/timestamps.js';
 import { primaryHubOfStaff } from '../platform/lookup/primary-hub.js';
 import { noteHubCrossing } from './hub-crossing.js';
 import { INTAKE_STATES } from './hub-intake-schemas.js';
@@ -38,6 +39,26 @@ export interface HubIntakeFilter {
 
 /** An intake as a read answers it: a photo intake is `HubIntakeCheckIn` (the door photos are the receiving officer's reference, D-D1), a blind-count intake `HubIntakePreCount` and then `HubIntakePostCount`. */
 export type HubIntakeShape = HubIntakeView | HubIntakeCheckInView;
+
+/**
+ * What `acquireIntakeLock` answers (contract 5.159.0; D-CL25, OB-S1-129): **the state of the lock and not the intake**. The page asks for it again every minute while it is open, and an intake of 5,000 parcels is about 1.2 MB
+ * each time, so it carries which intake it is, where the intake stands, the phase it is read in, and who holds the lock since when: nothing of a parcel, a photo, a count or a name.
+ */
+export interface HubIntakeLockView {
+  readonly id: string;
+  readonly state: ReceivingIntakeRow['state'];
+  readonly count_phase: 'PRE_COUNT' | 'POST_COUNT' | 'CHECK_IN';
+  readonly active_receiver_id: string | null;
+  readonly lock_acquired_at: string | null;
+}
+
+/** The phase an intake is read in: a photo intake is `CHECK_IN` throughout (Run D, D-D1); a blind-count one is `PRE_COUNT` until its count and `POST_COUNT` after. */
+const phaseOf = (row: ReceivingIntakeRow): HubIntakeLockView['count_phase'] =>
+  row.receiving_mode === 'PHOTO_CHECK_IN'
+    ? 'CHECK_IN'
+    : row.state === 'AWAITING_COUNT'
+      ? 'PRE_COUNT'
+      : 'POST_COUNT';
 
 /**
  * What a vendor's row of Orders to make says besides the vendor (D-S7-6 and D-S7-7), for the vendors in the states where orders are made: how many orders stand, how many received parcels still need one (null while a
@@ -260,7 +281,7 @@ export class HubIntakes {
     authorized: AuthorizedRequest,
     correlationId: string,
     id: string,
-  ): Promise<HubIntakeShape> {
+  ): Promise<HubIntakeLockView> {
     refuseNotStaff(authorized);
     const receiver = authorized.session.principalId.toLowerCase();
     return this.#options.runner.mutate(authorized, correlationId, async (handle) => {
@@ -289,8 +310,15 @@ export class HubIntakes {
         if (updated === undefined) throw new Error('The lock of an intake could not be taken');
         row = { ...updated, lockable: true };
       }
-      const loaded = await loadIntakes(tx, [row], receiver);
-      return shapeOf(loaded, row);
+      // The state of the lock, from the row the statement already holds (D-CL25): nothing of the intake is loaded, so the cost of the answer does not grow with its parcels.
+      return {
+        id: row.id,
+        state: row.state,
+        count_phase: phaseOf(row),
+        active_receiver_id: row.active_receiver_id,
+        lock_acquired_at:
+          row.lock_acquired_at === null ? null : timestampOf(row.lock_acquired_at).toISOString(),
+      };
     });
   }
 }

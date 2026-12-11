@@ -8,6 +8,7 @@ import {
   arrivedParcel,
   countsOf,
   extraParcel,
+  lockStateOf,
   parcelFixture,
   uuid,
 } from '../../test-support/receiving-fixture';
@@ -89,9 +90,9 @@ const counts = {
 };
 
 describe('acquireReceivingLock', () => {
-  it('posts to the lock with no body, no key and no version, and accepts the intake as the answer', async () => {
+  it('posts to the lock with no body, no key and no version, and accepts the state of the lock as the answer', async () => {
     api = installFakeApi({
-      [`POST /hub-intakes/${KENTE_INTAKE_ID}/lock`]: () => json(200, record()),
+      [`POST /hub-intakes/${KENTE_INTAKE_ID}/lock`]: () => json(200, lockStateOf(KENTE_INTAKE_ID)),
     });
     await acquireReceivingLock(client(), KENTE_INTAKE_ID);
     expect(last().method).toBe('POST');
@@ -100,10 +101,29 @@ describe('acquireReceivingLock', () => {
     expect(await last().clone().text()).toBe('');
   });
 
+  // Break caught (D-CL25): an answer that is not the lock's state taken for it: the members of the lock missing or of another kind (the page would keep a lock it cannot read), or a phase the contract does not have.
+  it.each([
+    ['no state', { state: undefined }],
+    ['a phase that is not the contract’s', { count_phase: 'SOMETHING_ELSE' }],
+    ['a holder that is a number', { active_receiver_id: 7 }],
+    ['a moment that is missing', { lock_acquired_at: undefined }],
+  ] as const)(
+    'reads an answer with %s as an answer that is not the API’s',
+    async (_label, over) => {
+      api = installFakeApi({
+        [`POST /hub-intakes/${KENTE_INTAKE_ID}/lock`]: () =>
+          json(200, lockStateOf(KENTE_INTAKE_ID, over)),
+      });
+      await expect(acquireReceivingLock(client(), KENTE_INTAKE_ID)).rejects.toMatchObject({
+        kind: 'unexpected-response',
+      });
+    },
+  );
+
   // Break caught: the lock of another intake taken as the lock of the one asked about.
   it('reads an answer for another intake as an answer that is not the API’s', async () => {
     api = installFakeApi({
-      [`POST /hub-intakes/${KENTE_INTAKE_ID}/lock`]: () => json(200, record({ id: uuid(0x55, 9) })),
+      [`POST /hub-intakes/${KENTE_INTAKE_ID}/lock`]: () => json(200, lockStateOf(uuid(0x55, 9))),
     });
     await expect(acquireReceivingLock(client(), KENTE_INTAKE_ID)).rejects.toMatchObject({
       kind: 'unexpected-response',
