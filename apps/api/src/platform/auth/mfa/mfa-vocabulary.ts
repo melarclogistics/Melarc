@@ -13,7 +13,7 @@ export type FactorType = (typeof FACTOR_TYPES)[number];
 export const FACTOR_STATUSES = ['PENDING', 'ACTIVE', 'REVOKED'] as const;
 export type FactorStatus = (typeof FACTOR_STATUSES)[number];
 
-/** The purpose of the grant whose consumption created the factor: the three creating purposes, which are the grant's own. */
+/** The purpose of the grant whose consumption created the factor: the four creating purposes, which are the grant's own. */
 export const FACTOR_CREATED_BY_PURPOSES = FACTOR_CREATING_PURPOSES;
 
 /**

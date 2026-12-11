@@ -36,7 +36,7 @@
   "dependencies": {
     "@nestjs/common": "12.6.3",
     "@nestjs/core": "12.1.2",
-    "@nestjs/platform-express": "12.1.2",
+    "@nestjs/platform-express": "12.6.3",
     "@nestjs/swagger": "12.1.1",
     "ajv": "8.20.0",
     "ajv-formats": "3.0.1",

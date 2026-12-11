@@ -2,8 +2,8 @@
  * GENERATED FILE - DO NOT EDIT.
  *
  * Wire types for the Melarc API, generated from contracts/openapi.yaml:
- *   Melarc Platform API 5.149.0
- *   SHA-256 38698a2de92789bff399258b3428caf6f74e8b2b92b8623ccca71af444519520 (of the contract, line endings normalized to LF)
+ *   Melarc Platform API 5.155.0
+ *   SHA-256 879a2be96178608177b96adc810f42f27e19327acba2f2afa400fedf7a6071d5 (of the contract, line endings normalized to LF)
  * Generator: openapi-typescript 7.13.0
  * Regenerate with: pnpm run api-client:generate
  */
@@ -215,6 +215,13 @@ export interface paths {
          *     booking for itself, with no reason given: the hold is never told to the vendor, and not
          *     to an officer who may not read it. Nothing is written; a pickup booked before the hold
          *     goes ahead, and the vendor books again once the last open hold is cleared.
+         *
+         *     **A walk-in (`ADHOC_SENDER`) is judged after the hub's scope and the sender is found**: while
+         *     an active block on the sender stops this booking, **`SENDER_NOT_ELIGIBLE`** again (5.153.0;
+         *     D-08-09), with no reason given and nothing of the block told: a hub-local block stops the
+         *     bookings made in its hub and no other, a platform-wide one stops them in every hub. Nothing is
+         *     written; a pickup booked before the block goes ahead, and the sender books again once the
+         *     block is lifted. A sender who is new has no block.
          *
          *     **Idempotency-Key added 23 August.** `createPickupManifest` and `createDeliveryRun` both
          *     carried one; this - the highest-volume vendor-facing write in the product, submitted from
@@ -1314,7 +1321,8 @@ export interface paths {
          *     a failed collection. **The request keeps the state it had** - Ops reschedule with 3's
          *     CONFIRMED to CANCELLED (replacement), which increments attempt_number, or cancel outright.
          *     Nothing is created automatically, because three of the four reasons reschedule and
-         *     STOP_RAISED_IN_ERROR must not re-raise the stop it removed.
+         *     STOP_RAISED_IN_ERROR must not re-raise the stop it removed. **For RUN_CUT_SHORT** Ops can instead
+         *     return the request to the pool with `returnPickupStopToPool` (5.155.0).
          *
          *     **What the act is, as built (S1.23).** `If-Match` is the stop's `ETag` (`getPickupStop`, or the
          *     answer of an earlier act on the stop); a stale, missing or foreign token is `STATE_CONFLICT`. The
@@ -1341,6 +1349,41 @@ export interface paths {
          *     `Idempotency-Key` is a request and takes another place, though it sends nothing again; a request the ceiling refuses takes no place in it (it has already taken one in the bucket).
          */
         post: operations["skipPickupStop"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/pickup-stops/{id}/return-to-pool": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ops returns the request of a stop skipped because the run was cut short to the pool
+         * @description **5.155.0 (SLICE-001, Stage 5, item 5; D-CL5, the Product Owner's decision of 5 December 2026; OB-S1-22).** Permission `pickup.stop.skip` (Ops Staff and Senior Ops at their own hub,
+         *     Platform Admin at all hubs; no new key: this is the one act the key of the skip now also admits); for staff of the Ops Portal alone, by the hubs of the grant.
+         *
+         *     A skip never releases the claim a stop holds on its request (the ruling of 1 November 2026), so a request whose stop was skipped cannot go on another run. When the stop was skipped because the run was cut short
+         *     (`RUN_CUT_SHORT`) Ops can return the request to the pool: **the claim is released, once and never undone**, with a note in words (blank is `REASON_REQUIRED`) and one audit event
+         *     (`pickup.stop.released`). The request returns **as it was**: still `CONFIRMED`, with the same promise and attempt number, and **its rider commitment ended** as when a run is cancelled
+         *     (the request is no longer committed to a rider, so a cancellation of it is as it was before the assignment). It goes on the next run as a carry-over, with a `PICKUP_CARRYOVER` reason where the
+         *     run's day is later than its promise. Nobody is told: the vendor was told of the skip.
+         *
+         *     **Allowed at any time after the skip**, a closed run included. **`STATE_CONFLICT`** (the rule in `details.rule`): a stale, missing or foreign `If-Match` (`stale`); the stop was not skipped
+         *     (`not_skipped`); it was skipped for another reason, whose requests are rescheduled by replacement or cancelled as before (`not_run_cut_short`); its claim is released already, by an earlier
+         *     return or by the cancellation of its run (`already_released`); the request was cancelled meanwhile (`request_not_confirmed`). The `Idempotency-Key` replays the original answer for a retry; the same
+         *     key for another stop or body is `IDEMPOTENCY_KEY_CONFLICT`. The answer is the stop, with `claim_released` true, and its new `ETag`.
+         */
+        post: operations["returnPickupStopToPool"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1844,6 +1887,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/hub-intakes/{id}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reopen a closed intake, with a reason
+         * @description **5.154.0 (SLICE-001, Stage 5, item 2; D-CL9, the Product Owner's decisions of 5 and 9 December 2026; OB-S1-151).** Permission `hub.intake.reopen`:
+         *     **Senior Ops at their own hub and the Platform Admin at every hub, never Ops Staff** (`PERMISSION_DENIED` before the body is read, `HUB_SCOPE_VIOLATION`
+         *     for another hub's intake); for staff of the Ops Portal alone. A routine close is final, and this is the controlled way back: **a reason in words is
+         *     mandatory** (blank is `REASON_REQUIRED`; there is no catalogue), `If-Match` is the intake's `ETag` (`stale`), and the same key and body replay the
+         *     original answer.
+         *
+         *     The intake moves from `CLOSED` to `ITEMIZING` and **the close it undoes is kept**: who closed it, when, and any parity exception with its reason are
+         *     written to an appended record beside the reopen's own (who, the database's moment, why), and the intake's close facts are cleared so that the next close
+         *     makes its own. One enhanced event, `hub.intake.reopened`, records the reason, the states before and after and the close it undid. **Refused with
+         *     `STATE_CONFLICT`** (the rule in `details.rule`), for every writer: the intake is not closed (`not_closed`); an order of it has been paid for or reserved
+         *     (`order_progressed`) or dispatched (`order_dispatched`: a recipient who has been called and has confirmed does not stop a reopen); a payer correction
+         *     waits for a decision (`correction_open`). Where payment or dispatch has made an order irreversible the correction is a linked adjustment, which is not
+         *     built.
+         *
+         *     **The vendor is told nothing**, here or at the close that follows (a close after a reopen writes no second `intake.completed`). While the intake is
+         *     reopened `getIntakeSummary` finds none (an intake that is not closed does not exist for a vendor), and after the new close it reads as the corrected
+         *     summary, `version` 2. The answer is the intake as it now stands, `HubIntakeCheckIn` for a photo intake and `HubIntakePostCount` for a blind-count one,
+         *     with its new `ETag`.
+         */
+        post: operations["reopenHubIntake"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/intake-parcels/{parcel_id}/arrival": {
         parameters: {
             query?: never;
@@ -1988,7 +2071,7 @@ export interface paths {
          *     exception and **still have received parcels without an order**, newest close first, each with what the hub received, how
          *     many orders stand for those parcels, `outstanding_count`, the reason that was given, who closed it and when. What is
          *     left is counted now, so an intake with nothing left is not in the queue. A page follows another by `next_page_token`.
-         *     **Nothing here resolves the work**: the reopen of a closed intake, the report of a parcel found after the close and the
+         *     **Nothing here resolves the work**: the reopen of a closed intake is `reopenHubIntake` (5.154.0); the report of a parcel found after the close and the
          *     adjustment of an order that payment or dispatch made irreversible are not built (OB-S1-151). A hub that is not the
          *     caller's own is audited without contents, as every staff read is.
          */
@@ -4224,6 +4307,8 @@ export interface paths {
          *     | `PICKUP_UNMANIFESTED_POOL` | confirmed pickups not yet on a run | `listPickupRequests` with `state=CONFIRMED` and `manifested=false` | `pickup.read` | `confirmed_at` of the request |
          *     | `PICKUP_RUNS_IN_PROGRESS` | pickup runs in progress | `listPickupManifests` with `state=IN_PROGRESS` | `pickup.read` | `started_at` of the run |
          *     | `STAFF_AWAITING_APPROVAL` | staff profiles waiting for approval | `listStaffIdentities` with `status=PENDING_APPROVAL` | `staff.read` and `staff.identity.approve` | `created_at` of the profile |
+         *     | `VENDOR_AWAITING_APPROVAL` | vendor applications waiting for approval | `listVendorOrganizations` with `operational_status=PENDING_SENIOR_OPS_REVIEW` | `vendor.read` and `vendor.organization.approve` | `created_at` of the application |
+         *     | `RIDER_AWAITING_APPROVAL` | rider applications waiting for approval | `listRiders` with `status=PENDING_APPROVAL` | `dispatch.read` and `staff.identity.approve` | `created_at` of the application |
          *     | `HUB_RECEIVING_RUNS_WAITING` | runs waiting to be checked in at the hub (runs, never vendors or intakes) | `listReceivingRuns` with `view=waiting` | `hub.read` | `handed_over_at` of the run's intakes that still wait |
          *     | `HUB_MISSING_PARCELS_SEARCHING` | parcels missing from a vendor whose case a senior officer has yet to close (parcels, never vendors) | `listMissingParcels` with `view=searching` | `hub.read` | `missing_marked_at` of the parcel |
          *
@@ -4244,7 +4329,8 @@ export interface paths {
          *     `oldest_at`, never absent and never an error, and a queue the session may not read stays absent whatever the hub. A value that is not
          *     a UUID, or that is repeated, is `VALIDATION_FAILED` naming `hub_id`. The staff approver's queue counts profiles by their primary hub
          *     (as `listStaffIdentities` does with `hub_id`), so a profile with no primary hub is in the count with no `hub_id` for a session whose `staff.read`
-         *     grant is of every hub, and in the count of no hub: the counts of the hubs are not added up to the count of all hubs, by the server or by a client. The answer has the same shape,
+         *     grant is of every hub, and in the count of no hub: the counts of the hubs are not added up to the count of all hubs, by the server or by a client. The vendor and rider
+         *     approver's queues count by the vendor's responsible hub and the rider's primary hub, which every record has, so their counts of the hubs do add up to the count of all hubs. The answer has the same shape,
          *     names no hub, and still writes no audit event (`features/operations/hub-filters.md`).
          */
         get: operations["getQueueSummary"];
@@ -6882,6 +6968,55 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/ops/staff/{id}/mfa/enrol": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send a staff member the link to a first authenticator
+         * @description `staff.mfa.enrol` - **a Senior Ops for a person of its own hub, a Platform Admin for a person of any hub** (D-09-22, the
+         *     Product Owner's decision of 8 December 2026). Mandatory reason; enhanced audit.
+         *
+         *     **Why it exists.** A role that needs an authenticator is given only to a person who already holds a proven one
+         *     (`authenticator_required`, 5.138.0), and nothing else gives a first one to a person who already has a password: the first
+         *     setup of a credential issues a factor for a privileged role only, and `resetStaffMfa` needs a factor to revoke.
+         *
+         *     **What it reaches.** An `ACTIVE` staff identity in a role that signs in without an authenticator, with an established
+         *     password and no `ACTIVE` factor (`StaffIdentity.mfa_first_enrolment_state` is `ELIGIBLE`). Anything else is
+         *     `STATE_CONFLICT`; one's own account is `STATE_CONFLICT` with the rule `act_on_oneself`. A person of another hub is
+         *     `HUB_SCOPE_VIOLATION` for an own-hub caller, and a person with no primary hub is reached by the all-hub scope alone
+         *     (`NOT_FOUND` otherwise).
+         *
+         *     **Effects.** One `MFA_FIRST_ENROLMENT` grant (one use, the lifetime of every setup link) is queued to the person's
+         *     **verified work email only**; a pending link of the same purpose ends `SUPERSEDED`, named by the new one. **It creates no
+         *     factor, ends no session and changes no role**: the person signs in as before until a role that needs an authenticator is
+         *     given, which is a decision of its own (`proposeBundleChange`, `approveBundleChange`). **Beginning the enrolment needs the
+         *     link and the person's current password** (`beginMfaFirstEnrolment`), and only a proven code activates the factor
+         *     (`completeMfaEnrolment`).
+         *
+         *     **Coalescing.** While the person's link is usable (`PENDING`, not past its end), nothing new is issued or queued: the call
+         *     answers the existing link's expiry with `coalesced: true`. A link that has run out ends `EXPIRED` when the next one is issued.
+         *
+         *     **Where `If-Match` comes from**: the ETag of `getStaffIdentity` on this record. A mismatch is `STATE_CONFLICT`.
+         *
+         *     **Delivery**: the link is queued as an encrypted, durable delivery job in this operation's own transaction and a separate
+         *     worker sends it; a message that cannot be queued is `CREDENTIAL_DELIVERY_FAILED`, and nothing is issued.
+         */
+        post: operations["enrolStaffMfa"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/ops/staff/{id}/credential/setup/reissue": {
         parameters: {
             query?: never;
@@ -7606,6 +7741,76 @@ export interface paths {
          *     **It is limited as `beginMfaReenrolment` is**: in the `rate_limit_recovery` bucket, under the same purpose-qualified digest of the bounded submitted token, so a check and the operation share one budget for one link. This is a browser pre-session request: the `Origin` must exactly match a configured allowlisted origin of the Ops Portal, and a missing, `null` or unlisted one is `403` `CSRF_VALIDATION_FAILED` before the grant is examined. A malformed body is `VALIDATION_FAILED` (`400`). The answer is not to be stored (`Cache-Control: no-store`).
          */
         post: operations["checkMfaReenrolmentLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/staff/setup/authenticator/begin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Begin a first authenticator with its link and the person's current password
+         * @description Consumes an `MFA_FIRST_ENROLMENT` grant (sent by `enrolStaffMfa`, D-09-22) **together with the person's current password**,
+         *     and returns the provisioning material of a new authenticator.
+         *
+         *     **Why the password as well.** The link proves the mailbox, and the mailbox can already reset the password (self-service
+         *     recovery), so the link alone would let whoever controls it attach an authenticator to a person about to be given a role
+         *     that needs one. The password proves the person; an attacker with only the mailbox must first reset it, which signs the
+         *     person out and is recorded.
+         *
+         *     **The password is checked as `staffSignIn` checks it**: in a hash slot (none free is `RATE_LIMITED`, verified by nothing and
+         *     counted nowhere), with one derivation; **a wrong one counts toward the same lockout** and a lock is never announced. Every
+         *     refusal of the password is the one `INVALID_CREDENTIALS`, the count committed before the answer, and **the link stays
+         *     usable**. Every refusal of the link is the one `SETUP_GRANT_INVALID`, as for `beginMfaReenrolment`: an unknown, spent,
+         *     superseded or expired link, one of another purpose, or a person who is no longer `ACTIVE`, whose role now needs an
+         *     authenticator, or who now holds an `ACTIVE` one.
+         *
+         *     Effects: any unusable `PENDING` factor is superseded, a new `PENDING` MfaFactor is created, a secret is generated, the
+         *     `MFA_FIRST_ENROLMENT` grant is **consumed**, and a short-lived `MFA_ENROLMENT` continuation grant is issued.
+         *     **`MFA_FIRST_ENROLMENT` can never activate a factor**: activation requires the continuation plus a proven code at
+         *     completeMfaEnrolment. **No session is issued, no role changes, and the failed-attempt count is not cleared** (a complete
+         *     sign-in clears it): the person signs in as before until a role that needs an authenticator is given.
+         *
+         *     The grant arrives in the fragment of `/setup/authenticator` on the configured Ops origin (SECURITY_DESIGN 13.9a); the page
+         *     reads it once, removes it from the address at once and posts it here with the password. The rate limit is keyed on a
+         *     purpose-qualified digest of the bounded submitted token, shared with `checkMfaFirstEnrolmentLink`.
+         */
+        post: operations["beginMfaFirstEnrolment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/staff/setup/authenticator/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask whether a first authenticator's link can be used, when its page opens
+         * @description **The check a page makes when its link opens** (D-09-22, as the three link checks of 5.140.0). The page of a first
+         *     authenticator's link (`/setup/authenticator`) reads the grant from the fragment, removes it from the address at once and asks
+         *     here before it draws the password form, so that no form is drawn for a link that cannot be used.
+         *
+         *     **It judges as `beginMfaFirstEnrolment` does before it spends anything**, by the same look: a grant of purpose
+         *     `MFA_FIRST_ENROLMENT` that is `PENDING` and not expired on the database's clock, for a staff identity that is `ACTIVE` and
+         *     has a password. Every link that cannot be used is the one `SETUP_GRANT_INVALID`. **It takes no password, changes nothing and
+         *     does not restart the link's clock.** It is limited as `beginMfaFirstEnrolment` is, in one budget for one link.
+         */
+        post: operations["checkMfaFirstEnrolmentLink"];
         delete?: never;
         options?: never;
         head?: never;
@@ -9430,6 +9635,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/vendor-organizations/{id}/contact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Correct a vendor's business contact
+         * @description `vendor.contact.correct` - a hub's Senior Ops at the organisation's responsible hub, or a Platform Admin at any hub (SLICE-008, D-08-15 (4); the Product Owner's approval of 9
+         *     December 2026). Ops Staff do not hold it: the approver reviewed the contact, and an unreviewed change would undo that.
+         *
+         *     **What it changes.** The vendor's business contact: `contact_phone` and `contact_email`, each a value to set or `null` to remove, at least one of the two named and at least one
+         *     of the two left. It is where the notices to the vendor that are not yet sent go (an escalation's) and the phone a booking takes as its default pickup phone. **It never touches the
+         *     recovery channel of the vendor's sign-in** (`vendor.credential.recover`, the Platform Admin's alone), nor its name, its standing or its decision.
+         *
+         *     **When.** The organisation is `ACTIVE` or `SUSPENDED`, where its notices go: one that waits for its decision (the approver judges the application as written), one that is
+         *     rejected and one that is terminated are `STATE_CONFLICT`, as is a version that is not the current one (`If-Match`, from `getVendorOrganization`; the header is required, and a request without it is `VALIDATION_FAILED`). An
+         *     organisation of another hub is `PERMISSION_DENIED` and one that does not exist `NOT_FOUND`. A request that names no field, that names what the vendor already has, that
+         *     would leave no contact or whose value is not a phone in international form or an address is `VALIDATION_FAILED`.
+         *
+         *     **The reason is mandatory** (`REASON_REQUIRED`): free text, screened as the other notes are. **One ordinary event** (`vendor.organization.contact_corrected`) records who
+         *     corrected, which fields changed (their names, never their values) and the reason; it holds neither number. The vendor is not told, and neither is the previous contact.
+         */
+        patch: operations["correctVendorContact"];
+        trace?: never;
+    };
     "/vendor-organizations/{id}/suspension": {
         parameters: {
             query?: never;
@@ -9786,6 +10027,76 @@ export interface paths {
         get: operations["findAdHocSender"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ad-hoc-senders/{id}/blocks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The blocks recorded against one ad-hoc sender
+         * @description `vendor.read`, staff of the Ops Portal alone. **Read follows reach** (data-scope-registry.md,
+         *     `AdHocSenderBlock`): a `HUB_LOCAL` block is read by the staff of its hub and by an all-hub reader,
+         *     a `PLATFORM_WIDE` one by any staff reader of vendors; the vendor and the rider read none. A block
+         *     another hub's staff may not read is not in the list, and nothing says it exists. Every block of
+         *     the sender the caller may read, **active and lifted**, oldest first, a lifted one with who lifted
+         *     it and why. A sender that does not exist is `NOT_FOUND`; one with no block is an empty list.
+         */
+        get: operations["listAdHocSenderBlocks"];
+        put?: never;
+        /**
+         * Block an ad-hoc sender from new bookings
+         * @description `vendor.sender_block.create` (SLICE-008, D-08-09; `MSC-DEC-258`, `MSC-DEC-296`): **a hub's Senior Ops
+         *     blocks the sender in its own hub (`HUB_LOCAL`, naming the hub) and a Platform Admin everywhere
+         *     (`PLATFORM_WIDE`, naming none).** The reach is stated and never inferred from a missing hub; the other
+         *     pairing (a Senior Ops for the platform or for a hub outside its grant, a Platform Admin for one hub) is
+         *     `PERMISSION_DENIED`. One of §29.6's four grounds and **a reason, mandatory** (`REASON_REQUIRED`).
+         *     **It stops a new booking and nothing already booked**: `createPickupRequest` refuses the sender with
+         *     `SENDER_NOT_ELIGIBLE` (and no reason) in the block's hub, or in every hub for a platform-wide block.
+         *     It attaches to the sender, whose identity is the verified phone and never a name; the sender is not
+         *     told. **One block is active for a sender and a reach**: a second is `STATE_CONFLICT`, until the first
+         *     is lifted. One event, `vendor.sender_block.created`, **enhanced when platform-wide**.
+         */
+        post: operations["blockAdHocSender"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ad-hoc-sender-blocks/{id}/lift": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Lift a block on an ad-hoc sender
+         * @description `vendor.sender_block.lift` (SLICE-008, D-08-09; the reversal `OQ-033` left unspecified): **symmetric or
+         *     higher, as the lift of a vendor's suspension is** - a hub's Senior Ops lifts a block of its hub, and a
+         *     Platform Admin lifts any block and **alone a platform-wide one** (`INSUFFICIENT_AUTHORITY` for a Senior
+         *     Ops). A block the caller may not read (another hub's) is `NOT_FOUND`. **A reason is mandatory**
+         *     (`REASON_REQUIRED`). The sender may book again where the block reached; **the lifted block stays on the
+         *     record** with who lifted it, at which tier, when and why (`STATE_CONFLICT` refuses a block already
+         *     lifted). One event, `vendor.sender_block.lifted`, **enhanced when the block was platform-wide**.
+         */
+        post: operations["liftAdHocSenderBlock"];
         delete?: never;
         options?: never;
         head?: never;
@@ -10919,6 +11230,16 @@ export interface components {
             version: string;
         };
         /**
+         * @description The correction of a vendor's business contact (`correctVendorContact`; SLICE-008, D-08-15 (4)). Each contact is a value to set or `null` to remove; at least one of the two is
+         *     named, and the one the vendor is left with must exist (a vendor never holds neither). Nothing else of the vendor is here: no name, no recovery channel, no status.
+         */
+        VendorContactCorrection: {
+            contact_phone?: string | null;
+            contact_email?: string | null;
+            /** @description Why the contact is corrected; mandatory, free text, screened as the other notes are. It is kept on the audit event, which holds no number. */
+            reason: string;
+        } | unknown | unknown;
+        /**
          * @description **Four grounds and a reason, and the enum is closed.** 29.6 fixes the categories
          *     (29.6, MSC-DEC-168-169) and calls them "four starting grounds categories" - starting, and still
          *     four. A free-text grounds field would let a fifth arrive without a decision.
@@ -11187,7 +11508,7 @@ export interface components {
             /** @description Identity domains only; **null for every other domain**. The operations - and, where a reason is narrower than its operation, the branch - that accept this reason, read from the authoritative reason registry (domain-model.md 3.9). Seeded and never writable through this contract, so it is absent from ReasonDefinitionWrite. A hint for the screen: the server decides at use, and a reason used outside its operation or branch is REASON_NOT_ACTIVE. */
             readonly permittedOperations: {
                 /** @enum {string} */
-                operationId: "revokeSession" | "approveStaffIdentity" | "approveRiderIdentity" | "resetStaffMfa" | "reissueStaffCredentialSetup" | "reissueVendorCredentialSetup" | "recoverStaffCredential" | "recoverVendorCredential" | "reregisterRiderDevice" | "revokeRiderDevice" | "proposeBundleChange";
+                operationId: "revokeSession" | "approveStaffIdentity" | "approveRiderIdentity" | "resetStaffMfa" | "reissueStaffCredentialSetup" | "reissueVendorCredentialSetup" | "recoverStaffCredential" | "recoverVendorCredential" | "reregisterRiderDevice" | "revokeRiderDevice" | "proposeBundleChange" | "enrolStaffMfa";
                 /** @enum {string|null} */
                 branch: "APPROVAL_REJECTED" | "FACTOR_ACTIVE" | "ENROLMENT_UNFINISHED" | null;
             }[] | null;
@@ -11881,6 +12202,7 @@ export interface components {
             pickup_request_id: string;
             /** Format: date-time */
             closed_at: string;
+            version: number;
             orders: components["schemas"]["VendorOrderSummary"][];
         };
         VendorOrderSummary: {
@@ -12540,6 +12862,11 @@ export interface components {
                 /** Format: date-time */
                 skipped_at?: string;
             } | null;
+            /**
+             * @description 5.155.0, D-CL5, **for staff only** (a rider's read has none): whether the stop's claim on its request has been released. A skip does not release it; the cancellation of the
+             *     stop's run does, and so does `returnPickupStopToPool` for a stop skipped because the run was cut short.
+             */
+            claim_released?: boolean;
             /** @description What the rider needs at the door, projected from the request: the registry denies a rider any read of the request itself, so this is the only place the stop shows it. It is made once, by `dispatchManifest`, for each stop still to be worked at that moment, and kept on the stop: absent before the dispatch and on a stop already resolved by then (a cancelled request is never sent to a rider), and never changed after. */
             pickup_summary?: components["schemas"]["PickupStopSummary"];
         };
@@ -13048,6 +13375,11 @@ export interface components {
             parcel_changes?: components["schemas"]["IntakeParcelChange"][];
             /** @description The correction of a blind-count intake (at most 2,147,483,647, the number the intake holds). Not allowed for a photo intake (`VALIDATION_FAILED`, rule `mode_mismatch`). */
             physical_count?: number;
+        };
+        /** @description The body of `reopenHubIntake` (D-CL9): the reason in words. The close it undoes, the officer and the moment are recorded by the database and the ledger, never sent. */
+        IntakeReopen: {
+            /** @description Mandatory, in words (blank is `REASON_REQUIRED`); there is no reason catalogue for a reopen. */
+            reason: string;
         };
         /** @description The answer of `recordParcelArrival` and `addExtraParcel`: the parcel as it now is and the vendor's counts after the act. */
         IntakeParcelAnswer: {
@@ -13963,7 +14295,7 @@ export interface components {
          *     the records it counts and the keys that admit it.
          * @enum {string}
          */
-        QueueId: "PICKUP_AWAITING_CONFIRMATION" | "PICKUP_CUTOFF_REVIEW" | "PICKUP_EXCEPTION_APPROVAL" | "PICKUP_UNMANIFESTED_POOL" | "PICKUP_RUNS_IN_PROGRESS" | "STAFF_AWAITING_APPROVAL" | "HUB_RECEIVING_RUNS_WAITING" | "HUB_MISSING_PARCELS_SEARCHING";
+        QueueId: "PICKUP_AWAITING_CONFIRMATION" | "PICKUP_CUTOFF_REVIEW" | "PICKUP_EXCEPTION_APPROVAL" | "PICKUP_UNMANIFESTED_POOL" | "PICKUP_RUNS_IN_PROGRESS" | "STAFF_AWAITING_APPROVAL" | "VENDOR_AWAITING_APPROVAL" | "RIDER_AWAITING_APPROVAL" | "HUB_RECEIVING_RUNS_WAITING" | "HUB_MISSING_PARCELS_SEARCHING";
         /** @description One queue's count and the moment its oldest record entered it, and nothing else: no record, code, name, hub, vendor or breakdown. */
         QueueSummaryEntry: {
             queue: components["schemas"]["QueueId"];
@@ -14702,7 +15034,7 @@ export interface components {
             /** Format: uuid */
             principal_id: string;
             /** @enum {string} */
-            purpose: "STAFF_CREDENTIAL_SETUP" | "MFA_ENROLMENT" | "MFA_REENROLMENT" | "BOOTSTRAP_SETUP" | "RIDER_DEVICE_ENROLMENT" | "RIDER_DEVICE_REREGISTRATION" | "VENDOR_CREDENTIAL_SETUP" | "VENDOR_DEVICE_ENROLMENT";
+            purpose: "STAFF_CREDENTIAL_SETUP" | "MFA_ENROLMENT" | "MFA_REENROLMENT" | "MFA_FIRST_ENROLMENT" | "BOOTSTRAP_SETUP" | "RIDER_DEVICE_ENROLMENT" | "RIDER_DEVICE_REREGISTRATION" | "VENDOR_CREDENTIAL_SETUP" | "VENDOR_DEVICE_ENROLMENT";
             /** @enum {string} */
             state: "PENDING" | "CONSUMED" | "EXPIRED" | "SUPERSEDED";
             /** Format: date-time */
@@ -15517,6 +15849,52 @@ export interface components {
             version: string;
         };
         /**
+         * @description **A block on an ad-hoc sender** (SLICE-008, D-08-09; domain-model.md section 6.9). It attaches to the
+         *     sender, whose identity is the verified phone, never a name. **Reach is a discriminator, never an
+         *     inference**: `scope` is stored, and `hub_id` is the hub of a `HUB_LOCAL` block and null for a
+         *     `PLATFORM_WIDE` one. A lifted block stays on the record with who lifted it and why. **Never read by the
+         *     sender**; read by the staff its reach reaches.
+         */
+        AdHocSenderBlock: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            readonly ad_hoc_sender_id: string;
+            /** @enum {string} */
+            readonly scope: "HUB_LOCAL" | "PLATFORM_WIDE";
+            /** Format: uuid */
+            readonly hub_id: string | null;
+            /** @enum {string} */
+            readonly grounds: "NON_PAYMENT_OVERDUE" | "SUSPECTED_FRAUD_OR_ABUSE" | "SAFETY_OR_LEGAL_VIOLATION" | "REPEATED_SERVICE_QUALITY_FAILURE";
+            readonly reason: string;
+            /** Format: uuid */
+            readonly created_by: string;
+            /** Format: date-time */
+            readonly created_at: string;
+            /** @enum {string} */
+            readonly standing: "ACTIVE" | "LIFTED";
+            /** Format: uuid */
+            readonly lifted_by: string | null;
+            /** Format: date-time */
+            readonly lifted_at: string | null;
+            readonly lift_reason: string | null;
+        };
+        /**
+         * @description The block of an ad-hoc sender (`blockAdHocSender`). **The reach is stated**: `HUB_LOCAL` names the
+         *     hub (a Senior Ops blocks one hub, its own) and `PLATFORM_WIDE` names none (a Platform Admin blocks
+         *     every hub); the grounds are one of §29.6's four and the reason is mandatory, free text, screened as the
+         *     other notes are.
+         */
+        AdHocSenderBlockCreate: {
+            /** @enum {string} */
+            scope: "HUB_LOCAL" | "PLATFORM_WIDE";
+            /** Format: uuid */
+            hub_id?: string;
+            /** @enum {string} */
+            grounds: "NON_PAYMENT_OVERDUE" | "SUSPECTED_FRAUD_OR_ABUSE" | "SAFETY_OR_LEGAL_VIOLATION" | "REPEATED_SERVICE_QUALITY_FAILURE";
+            reason: string;
+        } & (unknown & unknown);
+        /**
          * @description **A vendor-level security/risk hold** (domain-model.md, machine at state-machines.md 21 -
          *     SIGNED, MSC-DEC-414). **Never readable by the vendor it concerns** (data-scope-registry.md
          *     4.3). An OPEN hold stops new business and keeps work in flight.
@@ -16242,6 +16620,11 @@ export interface components {
              * @enum {string}
              */
             readonly mfa_reset_state: "FACTOR_ACTIVE" | "ENROLMENT_UNFINISHED" | "NOT_ELIGIBLE";
+            /**
+             * @description Whether this identity may be sent the link to a first authenticator (enrolStaffMfa, D-09-22), derived by the server by the same rule the operation applies: ELIGIBLE for an ACTIVE person in a role that signs in without an authenticator, who has a password and holds no ACTIVE factor; NOT_ELIGIBLE otherwise. A hint for the screen: NOT_ELIGIBLE hides the action. The server revalidates when the link is sent. It is not actor-specific: the caller's key and scope are the operation's to judge.
+             * @enum {string}
+             */
+            readonly mfa_first_enrolment_state: "ELIGIBLE" | "NOT_ELIGIBLE";
             /** Format: uuid */
             created_by: string;
             /** Format: uuid */
@@ -16790,6 +17173,45 @@ export interface components {
             grant_expires_at?: string | null;
         };
         /**
+         * @description **No destination and no factor field.** The link goes to the verified work email the record
+         *     holds; nothing in the request says where it goes, and nothing in it can make or prove a factor.
+         */
+        MfaEnrol: {
+            /**
+             * @description A code of the reason catalogue (`ReasonDefinition`), validated against the catalogue's
+             *     identity domain for this operation: empty is `REASON_REQUIRED`, and a code that is unknown,
+             *     retired, in another domain or not permitted for this operation is `REASON_NOT_ACTIVE`.
+             */
+            reason_code: string;
+            /**
+             * @description Free text that explains the act, kept on its audit event. **One line of at most 1000 characters** (counted in UTF-16 code units, as the audit counts them, so a note of characters outside the basic plane, emoji for one, can be refused as `maxLength` below 1000 of them) with no control character
+             *     (a line break or a tab included), no email address and no international telephone number: the audit screening of free text,
+             *     applied before the act so that a note it would refuse is `VALIDATION_FAILED` (`400`, naming `/note`) and never an
+             *     error after the act has begun. A note that is blank is kept as none. Mandatory where the reason's metadata says so
+             *     (`REASON_REQUIRED`).
+             */
+            note?: string;
+        };
+        /**
+         * @description The link to a first authenticator is delivered to the person's verified work email, **never
+         *     returned in this response**: the officer who sends it must not be able to begin the person's
+         *     enrolment.
+         */
+        MfaEnrolResult: {
+            /** @description True when this call queued a new link; false when the request was coalesced. */
+            enrolment_grant_issued: boolean;
+            /**
+             * @description True when the person's link was still usable (pending, not past its end), so nothing new was
+             *     issued or queued.
+             */
+            coalesced: boolean;
+            /**
+             * Format: date-time
+             * @description The expiry of the link that is usable now, new or existing. Non-secret metadata; the link itself is never returned.
+             */
+            grant_expires_at: string | null;
+        };
+        /**
          * @description **The in-person enrolment handoff**.
          *
          *     **This schema previously returned `expires_at` and nothing else**, on the reasoning that
@@ -17011,6 +17433,28 @@ export interface components {
          *     in for possession of the new authenticator.
          */
         MfaReenrolmentBegun: {
+            mfa_provisioning: components["schemas"]["MfaProvisioning"];
+            /** @description Short-lived MFA_ENROLMENT continuation grant. Ordinary security-link lifetime. */
+            mfa_setup_token: string;
+        };
+        /**
+         * @description **No TOTP code.** This operation provisions a factor; it cannot activate one. Activation requires the continuation grant
+         *     plus a proven code at completeMfaEnrolment.
+         */
+        MfaFirstEnrolmentBegin: {
+            /** @description The MFA_FIRST_ENROLMENT grant sent by enrolStaffMfa. */
+            setup_token: string;
+            /**
+             * @description The person's current password, capped at 128 as sent with no minimum (as `StaffSignIn`'s): a short guess is a wrong
+             *     password, and the server bounds it again after NFKC. Checked as sign-in checks it; never stored or echoed.
+             */
+            password: string;
+        };
+        /**
+         * @description **No session, and no change to how the person signs in.** The factor is `PENDING` until a code is proven, and the person's
+         *     role still signs in without one until a role that needs one is given.
+         */
+        MfaFirstEnrolmentBegun: {
             mfa_provisioning: components["schemas"]["MfaProvisioning"];
             /** @description Short-lived MFA_ENROLMENT continuation grant. Ordinary security-link lifetime. */
             mfa_setup_token: string;
@@ -19103,6 +19547,81 @@ export interface operations {
             429: components["responses"]["RateLimited"];
         };
     };
+    returnPickupStopToPool: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Client-generated. **Required for every operation whose contract declares this parameter**;
+                 *     **all rider mutation commands declare it** unless an operation states otherwise. Same key
+                 *     and same payload replays the original result; same key with a different payload returns
+                 *     409 `IDEMPOTENCY_KEY_CONFLICT`.
+                 *
+                 *     **Rider commands carry it for connection resilience, not because the command is
+                 *     offline-capable** (see rule 4). Ops commands carry it where a repeated submission would
+                 *     otherwise repeat a side effect - `reassignPickupRequestHub`, `cancelPickupRequest`,
+                 *     `escalatePickupRequest`, `extendPickupAttempts`, `submitBlindCount`, `closeHubIntake`
+                 *     and `setManifestStopOrder` are the current examples (the last two added for their new
+                 *     audit events under CRIT-05/CRIT-09, not a repeatable business effect) - and it is why
+                 *     this description no longer says *rider* alone: **a parameter description narrower than
+                 *     the parameter's declared use is a contract disagreeing with itself.**
+                 *
+                 *     **Not every Ops mutation carries it, and the omission is deliberate where a guarded
+                 *     state transition creates no second record and repeats no charge** -
+                 *     `confirmPickupRequest` is the current example: `If-Match` alone already makes a stale
+                 *     retry fail cleanly, and confirmation reserves no credit and moves no money (§5.2.1).
+                 *
+                 *     **The key is scoped to the calling principal and the operation**, so a
+                 *     key chosen by one caller can never match another's. Clients need no coordination and
+                 *     may reuse any value they like across operations.
+                 *
+                 *     **R0 scoped it globally, and the consequence was not a collision.** Two vendors
+                 *     choosing `retry-1` on the same operation is expected behaviour for two independent
+                 *     clients; the second did not get an error, it got a **replay of the first vendor's
+                 *     stored result** - one caller receiving another's response body, through the mechanism
+                 *     that exists to make retries safe.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description ETag from the last read. A mismatch returns 409 `STATE_CONFLICT`. Version-based rather
+                 *     than state-based, so a concurrent change that does not alter state is still caught.
+                 */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Mandatory, in words (blank is REASON_REQUIRED): why the request is returned to the pool. */
+                    note: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The request is returned to the pool; the stop's claim is released */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PickupStop"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["RuleViolation"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
     listReceivingRuns: {
         parameters: {
             query?: {
@@ -19653,6 +20172,78 @@ export interface operations {
         };
         responses: {
             /** @description Corrected */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HubIntakeCheckIn"] | components["schemas"]["HubIntakePostCount"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["RuleViolation"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    reopenHubIntake: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Client-generated. **Required for every operation whose contract declares this parameter**;
+                 *     **all rider mutation commands declare it** unless an operation states otherwise. Same key
+                 *     and same payload replays the original result; same key with a different payload returns
+                 *     409 `IDEMPOTENCY_KEY_CONFLICT`.
+                 *
+                 *     **Rider commands carry it for connection resilience, not because the command is
+                 *     offline-capable** (see rule 4). Ops commands carry it where a repeated submission would
+                 *     otherwise repeat a side effect - `reassignPickupRequestHub`, `cancelPickupRequest`,
+                 *     `escalatePickupRequest`, `extendPickupAttempts`, `submitBlindCount`, `closeHubIntake`
+                 *     and `setManifestStopOrder` are the current examples (the last two added for their new
+                 *     audit events under CRIT-05/CRIT-09, not a repeatable business effect) - and it is why
+                 *     this description no longer says *rider* alone: **a parameter description narrower than
+                 *     the parameter's declared use is a contract disagreeing with itself.**
+                 *
+                 *     **Not every Ops mutation carries it, and the omission is deliberate where a guarded
+                 *     state transition creates no second record and repeats no charge** -
+                 *     `confirmPickupRequest` is the current example: `If-Match` alone already makes a stale
+                 *     retry fail cleanly, and confirmation reserves no credit and moves no money (§5.2.1).
+                 *
+                 *     **The key is scoped to the calling principal and the operation**, so a
+                 *     key chosen by one caller can never match another's. Clients need no coordination and
+                 *     may reuse any value they like across operations.
+                 *
+                 *     **R0 scoped it globally, and the consequence was not a collision.** Two vendors
+                 *     choosing `retry-1` on the same operation is expected behaviour for two independent
+                 *     clients; the second did not get an error, it got a **replay of the first vendor's
+                 *     stored result** - one caller receiving another's response body, through the mechanism
+                 *     that exists to make retries safe.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description ETag from the last read. A mismatch returns 409 `STATE_CONFLICT`. Version-based rather
+                 *     than state-based, so a concurrent change that does not alter state is still caught.
+                 */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IntakeReopen"];
+            };
+        };
+        responses: {
+            /** @description Reopened */
             200: {
                 headers: {
                     ETag: components["headers"]["ETag"];
@@ -25234,6 +25825,49 @@ export interface operations {
             429: components["responses"]["RateLimited"];
         };
     };
+    enrolStaffMfa: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description ETag from the last read. A mismatch returns 409 `STATE_CONFLICT`. Version-based rather
+                 *     than state-based, so a concurrent change that does not alter state is still caught.
+                 */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MfaEnrol"];
+            };
+        };
+        responses: {
+            /**
+             * @description Link queued to the work email - or, while the person's link is usable, that link's non-secret metadata returned and
+             *     nothing new issued.
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MfaEnrolResult"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["RuleViolation"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
     reissueStaffCredentialSetup: {
         parameters: {
             query?: never;
@@ -25924,6 +26558,62 @@ export interface operations {
         };
     };
     checkMfaReenrolmentLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetupLinkCheck"];
+            };
+        };
+        responses: {
+            /** @description The link can be used now. Nothing was changed or spent */
+            204: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["ValidationFailed"];
+            403: components["responses"]["OriginRefused"];
+            422: components["responses"]["RuleViolation"];
+            429: components["responses"]["RateLimitedAnonymous"];
+        };
+    };
+    beginMfaFirstEnrolment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MfaFirstEnrolmentBegin"];
+            };
+        };
+        responses: {
+            /** @description New PENDING factor provisioned; continuation grant issued. No Session */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MfaFirstEnrolmentBegun"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            403: components["responses"]["OriginRefused"];
+            422: components["responses"]["RuleViolation"];
+            429: components["responses"]["RateLimitedAnonymous"];
+        };
+    };
+    checkMfaFirstEnrolmentLink: {
         parameters: {
             query?: never;
             header?: never;
@@ -28066,6 +28756,46 @@ export interface operations {
             429: components["responses"]["RateLimited"];
         };
     };
+    correctVendorContact: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description ETag from the last read. A mismatch returns 409 `STATE_CONFLICT`. Version-based rather
+                 *     than state-based, so a concurrent change that does not alter state is still caught.
+                 */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VendorContactCorrection"];
+            };
+        };
+        responses: {
+            /** @description The contact corrected; the record as it now is */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VendorOrganization"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["RuleViolation"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
     suspendVendor: {
         parameters: {
             query?: never;
@@ -28522,6 +29252,174 @@ export interface operations {
             400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    listAdHocSenderBlocks: {
+        parameters: {
+            query?: {
+                page_size?: components["parameters"]["PageSize"];
+                page_token?: components["parameters"]["PageToken"];
+            };
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The blocks of this sender the caller may read */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["AdHocSenderBlock"][];
+                        next_page_token: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    blockAdHocSender: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Client-generated. **Required for every operation whose contract declares this parameter**;
+                 *     **all rider mutation commands declare it** unless an operation states otherwise. Same key
+                 *     and same payload replays the original result; same key with a different payload returns
+                 *     409 `IDEMPOTENCY_KEY_CONFLICT`.
+                 *
+                 *     **Rider commands carry it for connection resilience, not because the command is
+                 *     offline-capable** (see rule 4). Ops commands carry it where a repeated submission would
+                 *     otherwise repeat a side effect - `reassignPickupRequestHub`, `cancelPickupRequest`,
+                 *     `escalatePickupRequest`, `extendPickupAttempts`, `submitBlindCount`, `closeHubIntake`
+                 *     and `setManifestStopOrder` are the current examples (the last two added for their new
+                 *     audit events under CRIT-05/CRIT-09, not a repeatable business effect) - and it is why
+                 *     this description no longer says *rider* alone: **a parameter description narrower than
+                 *     the parameter's declared use is a contract disagreeing with itself.**
+                 *
+                 *     **Not every Ops mutation carries it, and the omission is deliberate where a guarded
+                 *     state transition creates no second record and repeats no charge** -
+                 *     `confirmPickupRequest` is the current example: `If-Match` alone already makes a stale
+                 *     retry fail cleanly, and confirmation reserves no credit and moves no money (§5.2.1).
+                 *
+                 *     **The key is scoped to the calling principal and the operation**, so a
+                 *     key chosen by one caller can never match another's. Clients need no coordination and
+                 *     may reuse any value they like across operations.
+                 *
+                 *     **R0 scoped it globally, and the consequence was not a collision.** Two vendors
+                 *     choosing `retry-1` on the same operation is expected behaviour for two independent
+                 *     clients; the second did not get an error, it got a **replay of the first vendor's
+                 *     stored result** - one caller receiving another's response body, through the mechanism
+                 *     that exists to make retries safe.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdHocSenderBlockCreate"];
+            };
+        };
+        responses: {
+            /** @description The sender is blocked */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdHocSenderBlock"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["RuleViolation"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    liftAdHocSenderBlock: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Client-generated. **Required for every operation whose contract declares this parameter**;
+                 *     **all rider mutation commands declare it** unless an operation states otherwise. Same key
+                 *     and same payload replays the original result; same key with a different payload returns
+                 *     409 `IDEMPOTENCY_KEY_CONFLICT`.
+                 *
+                 *     **Rider commands carry it for connection resilience, not because the command is
+                 *     offline-capable** (see rule 4). Ops commands carry it where a repeated submission would
+                 *     otherwise repeat a side effect - `reassignPickupRequestHub`, `cancelPickupRequest`,
+                 *     `escalatePickupRequest`, `extendPickupAttempts`, `submitBlindCount`, `closeHubIntake`
+                 *     and `setManifestStopOrder` are the current examples (the last two added for their new
+                 *     audit events under CRIT-05/CRIT-09, not a repeatable business effect) - and it is why
+                 *     this description no longer says *rider* alone: **a parameter description narrower than
+                 *     the parameter's declared use is a contract disagreeing with itself.**
+                 *
+                 *     **Not every Ops mutation carries it, and the omission is deliberate where a guarded
+                 *     state transition creates no second record and repeats no charge** -
+                 *     `confirmPickupRequest` is the current example: `If-Match` alone already makes a stale
+                 *     retry fail cleanly, and confirmation reserves no credit and moves no money (§5.2.1).
+                 *
+                 *     **The key is scoped to the calling principal and the operation**, so a
+                 *     key chosen by one caller can never match another's. Clients need no coordination and
+                 *     may reuse any value they like across operations.
+                 *
+                 *     **R0 scoped it globally, and the consequence was not a collision.** Two vendors
+                 *     choosing `retry-1` on the same operation is expected behaviour for two independent
+                 *     clients; the second did not get an error, it got a **replay of the first vendor's
+                 *     stored result** - one caller receiving another's response body, through the mechanism
+                 *     that exists to make retries safe.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The block is lifted */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdHocSenderBlock"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["RuleViolation"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -29052,7 +29950,7 @@ export interface operations {
                 /** @description Narrow to the reasons valid at one recipient-contact checkpoint - the codes whose validCheckpoints contains this value. **This is the filter that makes REASON_NOT_VALID_FOR_CHECKPOINT avoidable at the screen** rather than discoverable only by submitting and being refused. */
                 checkpoint?: "PRE_DISPATCH" | "NEXT_STOP" | "DOORSTEP";
                 /** @description Narrow to the ACTIVE reasons an identity operation accepts - the codes whose permittedOperations names this operationId. **This is the filter the reason picker of every Ops screen that acts on another principal uses**, so it offers only reasons the operation will not refuse as REASON_NOT_ACTIVE. */
-                operation?: "revokeSession" | "approveStaffIdentity" | "approveRiderIdentity" | "resetStaffMfa" | "reissueStaffCredentialSetup" | "reissueVendorCredentialSetup" | "recoverStaffCredential" | "recoverVendorCredential" | "reregisterRiderDevice" | "revokeRiderDevice" | "proposeBundleChange";
+                operation?: "revokeSession" | "approveStaffIdentity" | "approveRiderIdentity" | "resetStaffMfa" | "reissueStaffCredentialSetup" | "reissueVendorCredentialSetup" | "recoverStaffCredential" | "recoverVendorCredential" | "reregisterRiderDevice" | "revokeRiderDevice" | "proposeBundleChange" | "enrolStaffMfa";
                 /** @description Valid only with `operation`. Keeps the reasons whose entry for that operation names this branch or names none. APPROVAL_REJECTED is the `approved: false` branch of approveStaffIdentity; FACTOR_ACTIVE and ENROLMENT_UNFINISHED are the branches of resetStaffMfa, chosen from `StaffIdentity.mfa_reset_state`. */
                 branch?: "APPROVAL_REJECTED" | "FACTOR_ACTIVE" | "ENROLMENT_UNFINISHED";
             };

@@ -66,22 +66,23 @@ describe('the repository (S9.31)', () => {
   const inventory = readInventory(root, SLICE_009);
 
   // Break caught: a criterion of the slice that no running test cites, or a test that cites a criterion the slice does not define.
-  it('cites every one of the 52 criteria by a test that runs, but the one that is owed, and cites nothing the slice does not define', () => {
+  it('cites every one of the 55 criteria by a test that runs, but the one that is owed, and cites nothing the slice does not define', () => {
     assert.equal(
       inventory.criteria.length,
       new Set(inventory.criteria).size,
       'a criterion is defined twice',
     );
-    assert.equal(inventory.criteria.length, 52);
+    assert.equal(inventory.criteria.length, 55);
     assert.deepEqual(inventory.problems, []);
   });
 
-  // The two features state 27 and 25: a family that read none would be a slice with fewer criteria and the same green, and a criterion deleted from a feature would leave a gap in the numbers.
-  it('reads the 27 criteria of rider administration and the 25 of staff administration, with no number missing', () => {
+  // The two features state 27 and 28 (25, and three since D-09-22): a family that read none would be a slice with fewer criteria and the same green, and a criterion deleted from a feature would leave a gap in the numbers.
+  it('reads the 27 criteria of rider administration and the 28 of staff administration, with no number missing', () => {
     const of = (prefix: string): string[] =>
       inventory.criteria.filter((criterion) => criterion.startsWith(prefix)).toSorted();
     assert.deepEqual(of('AC-RIDER-'), sequence('AC-RIDER-', 27));
-    assert.deepEqual(of('AC-STAFFADM-'), sequence('AC-STAFFADM-', 25));
+    // D-09-22 (8 December 2026) added AC-STAFFADM-26 to -28.
+    assert.deepEqual(of('AC-STAFFADM-'), sequence('AC-STAFFADM-', 28));
     assert.equal(
       readCriteria(['### `AC-RIDER-01` — one\n### `AC-VSUSP-01` — not this slice\n'], family)
         .length,

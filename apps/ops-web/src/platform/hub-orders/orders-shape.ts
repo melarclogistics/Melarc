@@ -1337,6 +1337,13 @@ export function parseClosed(body: unknown): ClosedView | undefined {
   return id === undefined ? undefined : { id };
 }
 
+/** What a reopen answers (`reopenHubIntake`): the intake as it now stands, being itemized again. */
+export function parseReopened(body: unknown): ClosedView | undefined {
+  if (!isRecord(body) || body.state !== 'ITEMIZING') return undefined;
+  const id = uuidOf(body.id);
+  return id === undefined ? undefined : { id };
+}
+
 /** One close that left work (`listClosedIntakeExceptions`). */
 export interface ClosedExceptionView {
   readonly intake_id: string;
@@ -1440,6 +1447,8 @@ export interface SummaryView {
   readonly intake_id: string;
   readonly pickup_request_id: string;
   readonly closed_at: string;
+  /** 1 for a vendor closed once; each reopen and new close makes the next (D-CL9). */
+  readonly version: number;
   readonly orders: readonly SummaryOrderView[];
 }
 
@@ -1449,7 +1458,10 @@ export function parseSummary(body: unknown): SummaryView | undefined {
   const intakeId = uuidOf(body.intake_id);
   const request = uuidOf(body.pickup_request_id);
   const closedAt = instantOf(body.closed_at);
+  const version = body.version;
   if (intakeId === undefined || request === undefined || closedAt === undefined) return undefined;
+  if (typeof version !== 'number' || !Number.isSafeInteger(version) || version < 1)
+    return undefined;
   const orders: SummaryOrderView[] = [];
   const seen = new Set<string>();
   for (const entry of body.orders as unknown[]) {
@@ -1493,7 +1505,13 @@ export function parseSummary(body: unknown): SummaryView | undefined {
       commercial_state: state,
     });
   }
-  return { intake_id: intakeId, pickup_request_id: request, closed_at: closedAt, orders };
+  return {
+    intake_id: intakeId,
+    pickup_request_id: request,
+    closed_at: closedAt,
+    version,
+    orders,
+  };
 }
 
 // ---- The payer corrections ----------------------------------------------------------------------------------------------------------------------

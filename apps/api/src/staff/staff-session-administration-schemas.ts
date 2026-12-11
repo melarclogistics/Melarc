@@ -55,3 +55,25 @@ export const MFA_RESET_RESULT = described({
     grant_expires_at: { type: ['string', 'null'], format: 'date-time' },
   },
 });
+
+/** The body of `enrolStaffMfa` (D-09-22): a reason and an optional note; no destination and no factor field. */
+export const MFA_ENROL_BODY = described({
+  type: 'object',
+  required: ['reason_code'],
+  additionalProperties: false,
+  properties: {
+    reason_code: { type: 'string' },
+    note: { type: 'string', maxLength: NOTE_MAX_LENGTH },
+  },
+});
+
+/** What the link's sending gives back: whether one was queued and when it ends, never the link, a seed or a QR. */
+export const MFA_ENROL_RESULT = described({
+  type: 'object',
+  required: ['enrolment_grant_issued', 'coalesced', 'grant_expires_at'],
+  properties: {
+    enrolment_grant_issued: { type: 'boolean' },
+    coalesced: { type: 'boolean' },
+    grant_expires_at: { type: ['string', 'null'], format: 'date-time' },
+  },
+});

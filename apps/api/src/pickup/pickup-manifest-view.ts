@@ -103,6 +103,11 @@ export interface PickupStopView {
   readonly failure_category: PickupFailureCategory | null;
   readonly failure: StopFailureView | null;
   readonly skipped: StopSkipView | null;
+  /**
+   * Whether the stop's claim on its request has been released (D-CL5, contract 5.155.0), **for staff only**: a stop skipped because the run was cut short can have its request returned to the pool. Absent
+   * for a rider's read, which is told nothing of the office's work on a stop.
+   */
+  readonly claim_released?: boolean;
   /** Present once the manifest is dispatched, for the stops that were to be worked then; absent, not null, otherwise (the contract's type is the object). */
   readonly pickup_summary?: PickupStopSummaryView;
 }
@@ -189,6 +194,8 @@ export interface PickupStopRow {
   readonly failure_reason_snapshot: StopFailureSnapshot | null;
   readonly skip_snapshot: StopSkipSnapshot | null;
   readonly pickup_summary: PickupStopSummaryView | null;
+  /** Whether the claim is released, read for staff and null for any other principal (D-CL5); a row built by hand may leave it out. */
+  readonly claim_released?: boolean | null;
 }
 
 /**
@@ -216,7 +223,8 @@ export const MANIFEST_COLUMNS: SQL = sql.raw(`
 export const STOP_COLUMNS: SQL = sql.raw(`
   id, pickup_manifest_id, pickup_request_id, sequence, state, arrived_at, failure_category, failure_reason_snapshot,
   CASE WHEN melarc.principal_type() = 'STAFF' THEN skip_snapshot ELSE skip_snapshot - 'note' END AS skip_snapshot,
-  pickup_summary`);
+  pickup_summary,
+  CASE WHEN melarc.principal_type() = 'STAFF' THEN (released_at IS NOT NULL) END AS claim_released`);
 
 const instant = (value: string | Date): string =>
   (value instanceof Date ? value : new Date(value)).toISOString();
@@ -279,6 +287,9 @@ export function stopViewOf(row: PickupStopRow): PickupStopView {
     failure_category: row.failure_category,
     failure: failureViewOf(row.failure_reason_snapshot),
     skipped: skipViewOf(row.skip_snapshot),
+    ...(row.claim_released === undefined || row.claim_released === null
+      ? {}
+      : { claim_released: row.claim_released }),
     ...(row.pickup_summary === null ? {} : { pickup_summary: summaryViewOf(row.pickup_summary) }),
   };
 }

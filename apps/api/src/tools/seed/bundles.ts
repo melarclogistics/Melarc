@@ -182,7 +182,7 @@ const fixedAudience = (
  * `pickup.exception.approve`, which the Product Owner gave to every Ops Staff member on 29 October 2026 (D-14: the bundle holds it, and
  * the approving actor is audited; a requester still cannot approve their own request unless a Platform Admin). Not here, because the
  * operation waits for another slice or a decision: `pickup.request.reassign_hub` (SLICE-014), `pickup.request.override_window` and
- * `hub.parcel.assess_handling` (their own slices, D-09), `hub.intake.reopen` (deferred, D-07), `hub.setting.*` and `pricing.structure.*`
+ * `hub.parcel.assess_handling` (their own slices, D-09), `hub.intake.reopen` (Ops Staff do not hold it: `INTAKE_REOPEN_GRANTS`), `hub.setting.*` and `pricing.structure.*`
  * (no hub administration, D-02), the custody keys of a delivery
  * run's return (`return`, `receive`, `variance_resolve`). `pricing.reprice.*` is granted by `REPRICE_GRANTS` below (S1.39g).
  */
@@ -398,6 +398,16 @@ export const BUNDLE_CHANGE_GRANTS: readonly GrantSeed[] = [
 ];
 
 /**
+ * The key of the reopen of a closed intake (SLICE-001, Stage 5, item 2; D-CL9; permissions.md section 7; the Product Owner's decisions of 5 and 9 December 2026): `hub.intake.reopen` has been in the catalogue since
+ * the first seed and was granted to nobody (D-07 deferred it); Senior Ops now holds it at its own hub (tier S) and the Platform Admin at every hub (tier P, as GRANTS gives it). Ops Staff do not hold it, nor does
+ * anyone else. Exported for the migration test: migration 0192 carries these rows (the Platform Admin's at every hub, as written there) for a database seeded before them.
+ */
+export const INTAKE_REOPEN_GRANTS: readonly GrantSeed[] = [
+  ...staff(BUNDLE_IDS.seniorOps, 'S', [['hub.intake.reopen', 'own']]),
+  ...staff(BUNDLE_IDS.platformAdmin, 'P', [['hub.intake.reopen', 'own']]),
+];
+
+/**
  * The key of the close of a run in the hub's name (SLICE-001, Stage 5, 1c; D-CL2; permissions.md section 7; the Product Owner's approval of 8 December 2026): `hub.handover.record` is a new key,
  * held by Senior Ops at its own hub (tier S) and the Platform Admin at every hub (tier P, as GRANTS gives it). Ops Staff do not hold it, nor does anyone else. Exported for the migration test:
  * migration 0183 carries these rows (the Platform Admin's at every hub, as written there) for a database seeded before them.
@@ -405,6 +415,45 @@ export const BUNDLE_CHANGE_GRANTS: readonly GrantSeed[] = [
 export const RUN_CLOSE_GRANTS: readonly GrantSeed[] = [
   ...staff(BUNDLE_IDS.seniorOps, 'S', [['hub.handover.record', 'own']]),
   ...staff(BUNDLE_IDS.platformAdmin, 'P', [['hub.handover.record', 'own']]),
+];
+
+/**
+ * The key of a first authenticator (SLICE-009, D-09-22; permissions.md section 7; the Product Owner's decision of 8 December 2026): Senior Ops
+ * sends the link to a person of its own hub (tier S) and the Platform Admin to a person of any hub (tier P, as GRANTS gives it). The key is new;
+ * nobody else is given it. Exported for the migration test: migration 0186 carries these rows, as written, for a database seeded before them,
+ * and puts the key in its catalogue first.
+ */
+export const FIRST_AUTHENTICATOR_GRANTS: readonly GrantSeed[] = [
+  ...staff(BUNDLE_IDS.seniorOps, 'S', [['staff.mfa.enrol', 'own']]),
+  ...staff(BUNDLE_IDS.platformAdmin, 'P', [['staff.mfa.enrol', 'own']]),
+];
+
+/**
+ * The key of the correction of a vendor's business contact (SLICE-008, D-08-15 (4); permissions.md section 7; the Product Owner's approval of 9 December 2026): Senior Ops
+ * corrects the contact of a vendor of its own hub (tier S) and the Platform Admin that of a vendor of any hub (tier P, as GRANTS gives it). The key is new; Ops Staff are not
+ * given it (the approver reviewed the contact, and an unreviewed change would undo that) and nobody else is. Exported for the migration test: migration 0188 carries these
+ * rows, as written, for a database seeded before them, and puts the key in its catalogue first.
+ */
+export const CONTACT_CORRECTION_GRANTS: readonly GrantSeed[] = [
+  ...staff(BUNDLE_IDS.seniorOps, 'S', [['vendor.contact.correct', 'own']]),
+  ...staff(BUNDLE_IDS.platformAdmin, 'P', [['vendor.contact.correct', 'own']]),
+];
+
+/**
+ * The keys of blocking an ad-hoc sender and of lifting the block (SLICE-008, D-08-09; permissions.md section 7; the Product Owner's approval of 9 December 2026): Senior Ops blocks a sender in its own hub and lifts a
+ * block of its hub (tier S), and the Platform Admin blocks everywhere and lifts any block, alone a platform-wide one (tier P, as GRANTS gives it). `vendor.sender_block.create` has been in the catalogue since the first
+ * seed and was granted to nobody (no operation used it); `vendor.sender_block.lift` is new. Ops Staff hold neither. Exported for the migration test: migration 0190 carries these rows, as written, for a database
+ * seeded before them, and puts the new key in its catalogue first.
+ */
+export const SENDER_BLOCK_GRANTS: readonly GrantSeed[] = [
+  ...staff(BUNDLE_IDS.seniorOps, 'S', [
+    ['vendor.sender_block.create', 'own'],
+    ['vendor.sender_block.lift', 'own'],
+  ]),
+  ...staff(BUNDLE_IDS.platformAdmin, 'P', [
+    ['vendor.sender_block.create', 'own'],
+    ['vendor.sender_block.lift', 'own'],
+  ]),
 ];
 
 /** What a new database is seeded with. */
@@ -419,6 +468,10 @@ export const GRANTS: readonly GrantSeed[] = platformAdminAtEveryHub([
   ...RIDER_STANDING_GRANTS,
   ...BUNDLE_CHANGE_GRANTS,
   ...RUN_CLOSE_GRANTS,
+  ...FIRST_AUTHENTICATOR_GRANTS,
+  ...CONTACT_CORRECTION_GRANTS,
+  ...SENDER_BLOCK_GRANTS,
+  ...INTAKE_REOPEN_GRANTS,
 ]);
 
 export interface FixedPolicySeed {

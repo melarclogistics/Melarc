@@ -25,6 +25,8 @@ export const QUEUE_IDS = [
   'PICKUP_UNMANIFESTED_POOL',
   'PICKUP_RUNS_IN_PROGRESS',
   'STAFF_AWAITING_APPROVAL',
+  'VENDOR_AWAITING_APPROVAL',
+  'RIDER_AWAITING_APPROVAL',
   'HUB_RECEIVING_RUNS_WAITING',
   'HUB_MISSING_PARCELS_SEARCHING',
 ] as const;
@@ -57,7 +59,7 @@ export interface QueueSummaryView {
   readonly incomplete: boolean;
 }
 
-/** There are six queues; an answer with many more entries than the contract has queues is not the API's. */
+/** There are ten queues; an answer with many more entries than the contract has queues is not the API's. */
 const MAX_ENTRIES = QUEUE_IDS.length * 4;
 
 function entryOf(body: unknown): QueueCountView | 'unknown-queue' | undefined {

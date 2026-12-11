@@ -27,6 +27,8 @@ import { FocusedRegion, FormNotice, noticeOf, type Notice } from './notice';
 import {
   ENROLLED_STATE,
   ENROLLING_STATE,
+  FIRST_ENROLLED_STATE,
+  isFirstEnrolment,
   usePreSignInFlow,
   wasEnrolling,
 } from './pre-sign-in-flow';
@@ -181,7 +183,11 @@ function SetupMfaOpening({ grant }: { readonly grant: GrantToken }) {
       if (!parseMfaEnrolmentResult(answer.data)) throw unexpectedResponse(answer.status);
       setLeaving(true);
       enrolment.clear();
-      void navigate(SETUP_MFA_COMPLETE_PATH, { replace: true, state: ENROLLED_STATE });
+      // A first authenticator (D-09-22) is told as one: the person's role signs in without a code, and the confirmation says so.
+      void navigate(SETUP_MFA_COMPLETE_PATH, {
+        replace: true,
+        state: isFirstEnrolment(location.state) ? FIRST_ENROLLED_STATE : ENROLLED_STATE,
+      });
       return 'accepted';
     } catch (error) {
       if (!flow.current()) {
@@ -314,10 +320,18 @@ function SetupMfaOpening({ grant }: { readonly grant: GrantToken }) {
         <PageHeading>Your authenticator is not set up yet</PageHeading>
         <FormPage>
           <p>The code for your authenticator is shown once, and it is no longer on this screen.</p>
-          <p>
-            You cannot sign in until your authenticator is set up. Ask an administrator to reset
-            your authenticator; they will send you a new link.
-          </p>
+          {isFirstEnrolment(location.state) ? (
+            // A first authenticator (D-09-22): the person's role signs in without one, and a reset is not theirs. The words were approved by the Product Owner on 8 December 2026.
+            <p>
+              You can still sign in as you do now. To set up an authenticator, ask the person who
+              manages your account to send you a new link.
+            </p>
+          ) : (
+            <p>
+              You cannot sign in until your authenticator is set up. Ask an administrator to reset
+              your authenticator; they will send you a new link.
+            </p>
+          )}
         </FormPage>
       </>
     );

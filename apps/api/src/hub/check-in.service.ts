@@ -17,6 +17,7 @@ import {
   guardRuleIn,
   serverErrorIn,
 } from '../platform/database/database-failures.js';
+import { timestampOf } from '../platform/database/timestamps.js';
 import { transactionOf } from '../platform/database/transaction-handle.js';
 import { ApiException } from '../platform/http/api-exception.js';
 import { ErrorCode } from '../platform/http/error-codes.js';
@@ -77,6 +78,11 @@ export interface CheckedIntake {
   readonly etag: string;
 }
 
+/** The body of `reopenHubIntake`: the reason in words (D-CL9). */
+export interface IntakeReopenBody {
+  readonly reason: string;
+}
+
 /** The body of `closeHubIntake`: nothing, or the approved exception to parity with its reason (S1.38). */
 export interface IntakeCloseBody {
   /** The `assessment_token` of the closure the officer read: required with the exception, and when given it must be what a close would find now. */
@@ -118,6 +124,7 @@ const OPERATIONS = {
   finish: 'finishCheckIn',
   extra: 'addExtraParcel',
   correct: 'correctIntakeCount',
+  reopen: 'reopenHubIntake',
 } as const;
 
 const MAX_PHYSICAL_COUNT = 2_147_483_647;
@@ -720,6 +727,88 @@ export class HubCheckIns {
           itemized_count: facts.ordered,
           closed_from: moved.previous_state,
           parity_met: parity,
+        },
+      });
+      const answer: CheckedIntake = { intake: after.view, etag: after.etag };
+      await this.#complete(handle, scope, answer);
+      return answer;
+    });
+  }
+
+  /**
+   * `reopenHubIntake` (SLICE-001, Stage 5, item 2; `hub.intake.reopen`, Senior Ops at their own hub and the Platform Admin at every hub; D-CL9, OB-S1-151; features/hub/hub-intake.md): **a closed intake is
+   * reopened, with a reason in words, and the close it undoes is kept.** One operation of the database (`melarc.reopen_intake`, migration 0191) appends the record of the reopen (who, the database's moment,
+   * why, and the close facts it clears: the moment, the officer and any parity exception), moves the intake from `CLOSED` to `ITEMIZING` and counts the reopen; this layer judges the retry
+   * (`Idempotency-Key`), the reason (`REASON_REQUIRED`), the intake under its lock (`NOT_FOUND`; the route's guard has told `HUB_SCOPE_VIOLATION` for another hub's) and its `ETag`
+   * (`STATE_CONFLICT`, rule `stale`), asks the operation and writes the event. **Refused, `STATE_CONFLICT`, by the database for every writer:** an intake that is not closed (`not_closed`), an order that
+   * has been paid for or reserved (`order_progressed`) or dispatched (`order_dispatched`: a recipient who has been called and has confirmed does not stop a reopen), and a payer correction waiting for
+   * a decision (`correction_open`). The event is `hub.intake.reopened` (enhanced: the reason as its note, the states before and after, the reopen's number and the close it undid). The vendor is told
+   * nothing, here or at the close that follows (D-CL9: a reopen never resends the first notice), and the summary reads as version two after that close.
+   */
+  async reopen(
+    authorized: AuthorizedRequest,
+    correlationId: string,
+    id: string,
+    request: {
+      readonly body: IntakeReopenBody;
+      readonly ifMatch: string | undefined;
+      readonly idempotencyKey: string;
+      readonly fingerprint: string;
+    },
+  ): Promise<CheckedIntake> {
+    this.#requireStaff(authorized);
+    this.#requireKey(request.idempotencyKey);
+    const caller = authorized.session.principalId.toLowerCase();
+    // A blank reason explains nothing and is REASON_REQUIRED, not a malformed body; then the ledger's own screening of what a person wrote.
+    const reason = requiredNote(request.body.reason).trim();
+    return this.#options.runner.mutate(authorized, correlationId, async (handle) => {
+      const tx = transactionOf(handle);
+      const { replay, scope } = await this.#begin(handle, authorized, OPERATIONS.reopen, request);
+      if (replay !== undefined) return replay;
+      const row = await this.#lock(handle, authorized, id);
+      await this.#requireCurrent(tx, row, request.ifMatch, authorized);
+      let moved:
+        | {
+            reopen_sequence: number;
+            closed_at_was: string | Date;
+            closed_by_was: string;
+            parity_exception_id_was: string | null;
+          }
+        | undefined;
+      try {
+        const done = await tx.execute(
+          sql`select reopen_sequence, closed_at_was, closed_by_was, parity_exception_id_was from melarc.reopen_intake(${id}::uuid, ${reason}::text)`,
+        );
+        moved = done.rows[0] as typeof moved;
+      } catch (error) {
+        throw receivingRefusalOf(error, '/reason') ?? error;
+      }
+      if (moved === undefined) throw new Error('A locked intake was not reopened');
+      const after = await this.#reload(tx, id, caller);
+      await this.#options.audit.write(handle, {
+        code: 'hub.intake.reopened',
+        enhanced: true,
+        outcome: 'SUCCEEDED',
+        object: { type: 'PickupIntake', id },
+        responsibleHubId: after.row.responsible_hub_id,
+        previousState: 'CLOSED',
+        resultingState: after.row.state,
+        note: reason,
+        beforeAfter: {
+          state: { before: 'CLOSED', after: after.row.state },
+          reopen_count: { before: moved.reopen_sequence - 1, after: moved.reopen_sequence },
+          closed_at: { before: timestampOf(moved.closed_at_was).toISOString(), after: null },
+          closed_by: { before: moved.closed_by_was, after: null },
+          parity_exception_id: { before: moved.parity_exception_id_was, after: null },
+        },
+        relatedIds: {
+          pickup_manifest_id: after.row.pickup_manifest_id,
+          pickup_request_id: after.row.pickup_request_id,
+        },
+        detail: {
+          receiving_mode: row.receiving_mode,
+          reopen_sequence: moved.reopen_sequence,
+          closed_with_exception: moved.parity_exception_id_was !== null,
         },
       });
       const answer: CheckedIntake = { intake: after.view, etag: after.etag };

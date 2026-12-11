@@ -28,6 +28,8 @@ export function staffIdentityFixture(
     primary_hub_id: HUB_ID,
     mfa_enrolled: false,
     mfa_reset_state: 'NOT_ELIGIBLE',
+    // D-09-22: a pending profile cannot be sent the link to a first authenticator; a test of the act says ELIGIBLE.
+    mfa_first_enrolment_state: 'NOT_ELIGIBLE',
     created_by: MAKER_ID,
     approved_by: null,
     ...overrides,

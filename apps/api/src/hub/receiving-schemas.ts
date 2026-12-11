@@ -457,6 +457,17 @@ export const HUB_INTAKE_PAGE_SCHEMA = described({
   },
 });
 
+/**
+ * The body of `reopenHubIntake` (SLICE-001, Stage 5, item 2; D-CL9): the reason in words, which a blank one is `REASON_REQUIRED` and which the ledger screens as it screens any note a person wrote. The answer
+ * is the intake as it now stands (`INTAKE_CORRECTED_SCHEMA`): reopened, it is being itemized again.
+ */
+export const INTAKE_REOPEN_BODY = described({
+  type: 'object',
+  required: ['reason'],
+  additionalProperties: false,
+  properties: { reason: { type: 'string', minLength: 1, maxLength: 1000 } },
+});
+
 /** The `assessment_token` of the closure the officer read (the review of 20 November 2026, finding 6). */
 const REVIEWED_ASSESSMENT = {
   type: 'string',

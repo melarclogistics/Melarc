@@ -34,6 +34,7 @@ import { hubNameOf } from '../staff/staff-presentation';
 import { UUID } from '../staff/WithProfile';
 import { ApplicationFacts } from './ApplicationFacts';
 import { VendorAllowancePanel, VendorEligibilityPanel } from './VendorAllowancePanel';
+import { VendorContactPanel } from './VendorContactPanel';
 import { VendorSecurityHoldsPanel, VendorSuspensionPanel } from './VendorStandingPanels';
 import { VendorLocationsPanel } from './VendorLocationsPanel';
 import {
@@ -308,6 +309,8 @@ function Account({
               ) : null}
             </Panel>
             <ApplicationSection organizationId={account.vendor_organization_id} />
+            {/* The business contact (SLICE-008, D-08-15 (4)): read and corrected on its own, for the holders of `vendor.contact.correct` alone. */}
+            <VendorContactPanel organizationId={account.vendor_organization_id} />
             {/* The saved pickup locations (SLICE-008, Milestone B): read and changed on their own, apart from the account's sign-in. */}
             <VendorLocationsPanel
               organizationId={account.vendor_organization_id}

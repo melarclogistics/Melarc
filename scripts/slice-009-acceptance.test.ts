@@ -74,7 +74,8 @@ describe('the acceptance record of SLICE-009 is what the repository gives (S9.34
     const table = criteriaTable(root);
     const lines = table.split('\n');
     const rows = criteriaOf(root);
-    assert.equal(rows.length, 52);
+    // 52, and since D-09-22 (8 December 2026) the three of a first authenticator, which no row of the walk names (an identifier written here would be read as a citation).
+    assert.equal(rows.length, 55);
     for (const row of rows) {
       assert.ok(
         lines.some((each) => each.startsWith(`| \`${row.id}\`|`)),

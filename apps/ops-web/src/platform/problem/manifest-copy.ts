@@ -259,6 +259,58 @@ export const MANIFEST_COPY: readonly CopyRule[] = [
   },
   { operation: 'skipPickupStop', code: 'VALIDATION_FAILED', text: NOTE_REFUSED },
 
+  // Returning the request of a skipped stop to the pool (SLICE-001, Stage 5, item 5; D-CL5). Drafted with the build, 10 December 2026, for the Product Owner's approval.
+  { operation: 'returnPickupStopToPool', text: 'The request was not returned to the pool.' },
+  {
+    operation: 'returnPickupStopToPool',
+    code: 'PERMISSION_DENIED',
+    text: 'Your account can’t return a request to the pool. Ask an administrator for access.',
+  },
+  { operation: 'returnPickupStopToPool', code: 'HUB_SCOPE_VIOLATION', text: OTHER_HUB_STOP },
+  { operation: 'returnPickupStopToPool', code: 'NOT_FOUND', text: 'This stop could not be found.' },
+  { operation: 'returnPickupStopToPool', code: 'REASON_REQUIRED', text: NOTE_NEEDED },
+  { operation: 'returnPickupStopToPool', code: 'VALIDATION_FAILED', text: NOTE_REFUSED },
+  {
+    operation: 'returnPickupStopToPool',
+    code: 'STATE_CONFLICT',
+    text: 'The request was not returned: the stop changed after you opened it. Reload it to see where it stands.',
+  },
+  {
+    operation: 'returnPickupStopToPool',
+    context: 'stale',
+    code: 'STATE_CONFLICT',
+    text: 'The stop changed after you opened it, so the request was not returned. Reload it to see where it stands.',
+  },
+  {
+    operation: 'returnPickupStopToPool',
+    context: 'not_skipped',
+    code: 'STATE_CONFLICT',
+    text: 'This stop was not skipped, so its request cannot be returned to the pool.',
+  },
+  {
+    operation: 'returnPickupStopToPool',
+    context: 'not_run_cut_short',
+    code: 'STATE_CONFLICT',
+    text: 'This stop was skipped for another reason than the run being cut short. Its request is rescheduled or cancelled, not returned to the pool.',
+  },
+  {
+    operation: 'returnPickupStopToPool',
+    context: 'already_released',
+    code: 'STATE_CONFLICT',
+    text: 'This request is no longer held by this stop: it was returned to the pool already, or its run was cancelled.',
+  },
+  {
+    operation: 'returnPickupStopToPool',
+    context: 'request_not_confirmed',
+    code: 'STATE_CONFLICT',
+    text: 'The pickup request was cancelled, so it does not go back to the pool.',
+  },
+  {
+    operation: 'returnPickupStopToPool',
+    code: 'IDEMPOTENCY_KEY_CONFLICT',
+    text: 'This request clashed with an earlier attempt. Reload the stop before you try again.',
+  },
+
   // The custody handover, Ops's side.
   { operation: 'initiateRunCustodyHandover', text: 'The handover was not opened.' },
   {
@@ -360,7 +412,7 @@ export const MANIFEST_COPY: readonly CopyRule[] = [
   },
   { operation: 'failRunCustodyHandover', code: 'REASON_REQUIRED', text: NOTE_NEEDED },
   { operation: 'failRunCustodyHandover', code: 'VALIDATION_FAILED', text: NOTE_REFUSED },
-  // An officer's close of a run in the hub's name (SLICE-001 Stage 5, 1c; D-CL2): drafted with the build, 8 December 2026, for the Product Owner's approval.
+  // An officer's close of a run in the hub's name (SLICE-001 Stage 5, 1c; D-CL2): approved by the Product Owner on 9 December 2026.
   { operation: 'getHubHandoverForm', text: 'What was collected on this run could not be loaded.' },
   {
     operation: 'getHubHandoverForm',

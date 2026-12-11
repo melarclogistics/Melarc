@@ -124,9 +124,9 @@ Each row below gives the criteria it is made of and where each runs, and has a c
 
 <!-- summary:begin (written by scripts/slice-009-acceptance.ts) -->
 
-**52 criteria: 51 cited by a test that runs, 1 owed (`AC-STAFFADM-25`) and not counted as evidenced.** The criteria each kind of test cites (a criterion may be cited by several kinds): database 51, unit 1, screen 18, browser 15, journey 38.
+**55 criteria: 54 cited by a test that runs, 1 owed (`AC-STAFFADM-25`) and not counted as evidenced.** The criteria each kind of test cites (a criterion may be cited by several kinds): database 54, unit 1, screen 20, browser 17, journey 41.
 
-The rows of the four scripts name every criterion but `AC-RIDER-11`, `AC-RIDER-26`, `AC-RIDER-27`, `AC-STAFFADM-25`, which only the tests of the table below prove.
+The rows of the four scripts name every criterion but `AC-RIDER-11`, `AC-RIDER-26`, `AC-RIDER-27`, `AC-STAFFADM-25`, `AC-STAFFADM-26`, `AC-STAFFADM-27`, `AC-STAFFADM-28`, which only the tests of the table below prove.
 
 <!-- summary:end -->
 
@@ -186,6 +186,9 @@ The rows of the four scripts name every criterion but `AC-RIDER-11`, `AC-RIDER-2
 | `AC-STAFFADM-23`| staff-administration| the permission-review history lists every proposal| D2, DE9| database, screen, journey| 4|
 | `AC-STAFFADM-24`| staff-administration| every holder of the proposing key can read the version it needs| D1, DE9| database, journey| 3|
 | `AC-STAFFADM-25`| staff-administration| OWED: removing a permission from a bundle takes effect with no code change| —| **owed**| —|
+| `AC-STAFFADM-26`| staff-administration| the link to a first authenticator is sent by an officer of the person's hub, and changes nothing else| —| database, screen, browser, journey| 5|
+| `AC-STAFFADM-27`| staff-administration| the person proves it is them with the link, their current password and a code| —| database, screen, browser, journey| 4|
+| `AC-STAFFADM-28`| staff-administration| once the person holds an authenticator, a role that needs one can be given| —| database, journey| 2|
 
 <!-- criteria:end -->
 
@@ -213,7 +216,7 @@ The rows of the four scripts name every criterion but `AC-RIDER-11`, `AC-RIDER-2
 - **The motorcycle of an offboarded rider** is `SLICE-011`'s formal transfer, and **the reassignment of a dispatched run whose rider can no longer start it** (a breakdown before the start) is `SLICE-011`'s too: until then the supported way out is to cancel the run and plan its requests again.
 - **Not yet approved by the owner:** the page rows and transition tables of Milestones B, C and D (D-09-15, D-09-16). Every word of every screen and refusal (D-09-17) and the vocabularies (D-09-04: the rejection reasons, the four suspension grounds, the termination reasons, the two trusted-browser causes, the three reasons of a bundle change and the audit codes `staff.identity.reactivated` and `permission.bundle.change_refused`) were approved on 6 December 2026.
 - **Findings the owner decides** (each is in the plan's [current position](SLICE-009-IMPLEMENTATION-PLAN.md#10-current-position)): who a Platform Admin is (both authorities of recovery, at tier `P` for all hubs); what a successor's *ready* and *signed in* mean; that a reactivation takes no lock on the set of administrators and is judged once the person's row is locked; that **an approval of a bundle change ends a person's sessions and not their trusted browsers**; that **an open proposal for a person who is then suspended or offboarded stays `PROPOSED`** until the person is active again; that a Senior Ops decides only the changes between Ops Staff and Finance/Reconciliation; and the key of the bundle change that Ops Staff no longer hold (D-09-09 (c)).
-- **A rider awaiting approval is not counted on *My work*** (D-09-18): it changes `getQueueSummary` and needs a definition in the reporting data dictionary first.
+- **A rider awaiting approval is counted on *My work*** since 9 December 2026 (D-09-18, built with SLICE-008's D-08-12 as `RIDER_AWAITING_APPROVAL`; its criteria are `AC-QSUM-02` and `-04`, outside this slice's walk).
 - **The thresholds and the severity of the alert rules of S9.33 are provisional launch defaults** that telemetry recalibrates, and the rule on a sign-in refused for a standing is not written (the refusal is the rule working).
 - **Hosted evidence is the owner's:** the hosted run of the final tree (the full run: Firefox, WebKit, the HTTPS journeys), the development-server variants of the browser specs and the owner's walk. **The release gates G1 to G5 are not waived.**
 - **The signature** of this record, and the passing of Gates A to E, are the Product Owner's.

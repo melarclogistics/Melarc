@@ -154,7 +154,7 @@ An external review found that the API was not yet a workflow an officer could re
 6. **Take back a mistaken arrival** (`reverseOrderArrival`): a senior, with a reason, while nothing has been paid for, reserved or dispatched: the order is `REVERSED` and keeps its price and trail, the parcel is missing, the count is recomputed, the intake returns to reconciliation. **The intake begins `ITEMIZING` at its first confirmed order.**
 7. **Close and communicate** (`closeHubIntake`): the close writes the envelope `intake.completed` in its own transaction; the messages (an individual sender's text, a registered vendor's feed entry) are the lane's, in words the Product Owner approved on 22 November 2026 (OB-S1-153: the hub "has finished checking in pickup {code}", true of a close with every order and of a close with the approved exception; an unapproved wording is still held back by the lane).
 
-**Not built, and stated:** reopening a closed intake and a parcel found missing after the close (OB-S1-151: decided on 22 November 2026, scheduled and not built: a routine close stays final; staff report a late discovery to a named owner with a recorded outcome; a reopen is the Platform Admin's, with a reason and the original close kept; a linked adjustment where payment, a reservation or a dispatch must stand); who asked for a delivery date (OB-S1-149); the reversal of an order that has been paid for, reserved or dispatched (no payment or dispatch exists yet).
+**Reopening a closed intake is built** (Stage 5, item 2; D-CL9, the Product Owner's decisions of 5 and 9 December 2026: `reopenHubIntake`, `hub.intake.reopen`, Senior Ops at their own hub and the Platform Admin at every hub, with a reason in words and the original close kept; [`AC-SLICE-001-107`](#ac-slice-001-107--a-closed-intake-is-reopened-by-a-senior-officer-with-a-reason-and-the-close-is-kept)). **Not built, and stated:** the report of a parcel found missing after the close (OB-S1-151: decided on 22 November 2026, scheduled and not built: a routine close stays final; staff report a late discovery to a named owner with a recorded outcome; a linked adjustment where payment, a reservation or a dispatch must stand); who asked for a delivery date (OB-S1-149); the reversal of an order that has been paid for, reserved or dispatched (no payment or dispatch exists yet).
 
 ### 5.7 What the review of 21 November 2026 added, as built (Stage 7; [plan S1.39d](../../delivery/planning/SLICE-001-IMPLEMENTATION-PLAN.md))
 
@@ -481,6 +481,23 @@ And parity at close counts the parcels that arrived plus the accepted extras.
 ```
 
 **Governs:** D-D6, §22.7, §23.10 · **Surface:** Melarc Ops · **Test level:** API, database · **Status:** specified (Run D); built by Stage 7 (S1.36 to S1.40), whose screens are S1.40's.
+
+### `AC-SLICE-001-107` — A closed intake is reopened by a senior officer, with a reason, and the close is kept
+
+*The criterion was drafted on 9 December 2026 with the build of Stage 5, item 2 ([D-CL9](../../delivery/planning/SLICE-001-IMPLEMENTATION-PLAN.md#11-decisions-recorded)), and is shown to the Product Owner; it is not yet approved.*
+
+```text
+Given an intake that was closed with its orders, none of them paid for, reserved or dispatched,
+When a Senior Ops of its hub, or a Platform Admin, reopens it with a reason in words,
+Then the intake is being itemized again, and the close it undid (who closed it, when, and any parity exception with its reason) is kept on a record of the reopen that is never changed,
+And one enhanced audit event names the reason and the close,
+And the vendor is told nothing: no notice is sent, no summary is shown while the intake is reopened, and after the next close the summary reads as version 2, with no second "intake completed" notice,
+And Ops Staff attempting it receive PERMISSION_DENIED, a Senior Ops of another hub HUB_SCOPE_VIOLATION, and a blank reason REASON_REQUIRED,
+And an intake that is not closed, one with an order paid for, reserved or dispatched, and one with a payer correction waiting, are refused with STATE_CONFLICT,
+And a recipient who has been called and has confirmed does not stop the reopen.
+```
+
+**Governs:** D-CL9, §36.6, OB-S1-151 · **Surface:** Melarc Ops · **Test level:** API, database · **Code:** `PERMISSION_DENIED`, `HUB_SCOPE_VIOLATION`, `REASON_REQUIRED`, `STATE_CONFLICT`
 
 ---
 

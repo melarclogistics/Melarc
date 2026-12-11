@@ -13,6 +13,8 @@ import {
   CREDENTIAL_SETUP_RESULT,
   MFA_ENROLMENT_BODY,
   MFA_ENROLMENT_RESULT,
+  MFA_FIRST_ENROLMENT_BEGIN_BODY,
+  MFA_FIRST_ENROLMENT_BEGUN,
   MFA_REENROLMENT_BEGIN_BODY,
   MFA_REENROLMENT_BEGUN,
   NO_STORE_HEADERS,
@@ -36,6 +38,10 @@ interface MfaReenrolmentBody {
 }
 interface SetupLinkCheckBody {
   readonly setup_token: string;
+}
+interface MfaFirstEnrolmentBody {
+  readonly setup_token: string;
+  readonly password: string;
 }
 
 interface ProvisioningBody {
@@ -186,6 +192,53 @@ export class StaffSetupController {
   @Anonymous(setupTokenLimit('MFA_REENROLMENT'), OPS_BROWSER)
   async checkMfaReenrolmentLink(@Body() body: SetupLinkCheckBody): Promise<void> {
     await this.#service().checkMfaReenrolmentLink({ setupToken: body.setup_token });
+  }
+
+  /** D-09-22: the link to a first authenticator and the person's current password begin it; one bucket with its check, as a re-enrolment's. */
+  @Post('authenticator/begin')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @ContractOperation('beginMfaFirstEnrolment')
+  @ApiBody({ schema: MFA_FIRST_ENROLMENT_BEGIN_BODY })
+  @ApiResponse({ status: 200, schema: MFA_FIRST_ENROLMENT_BEGUN, headers: NO_STORE_HEADERS })
+  @DescribeErrors(
+    ErrorCode.CsrfValidationFailed,
+    ErrorCode.InvalidCredentials,
+    ErrorCode.RateLimited,
+    ErrorCode.SetupGrantInvalid,
+    ErrorCode.ValidationFailed,
+  )
+  @Anonymous(setupTokenLimit('MFA_FIRST_ENROLMENT'), OPS_BROWSER)
+  async beginMfaFirstEnrolment(@Body() body: MfaFirstEnrolmentBody): Promise<ProvisioningBody> {
+    const outcome = await this.#service().beginMfaFirstEnrolment({
+      setupToken: body.setup_token,
+      password: body.password,
+    });
+    return {
+      mfa_provisioning: { otpauth_uri: outcome.otpauthUri },
+      mfa_setup_token: outcome.mfaSetupToken,
+    };
+  }
+
+  @Post('authenticator/check')
+  @HttpCode(204)
+  @Header('Cache-Control', 'no-store')
+  @ContractOperation('checkMfaFirstEnrolmentLink')
+  @ApiBody({ schema: SETUP_LINK_CHECK_BODY })
+  @ApiResponse({
+    status: 204,
+    description: 'The link can be used now. Nothing was changed or spent.',
+    headers: NO_STORE_HEADERS,
+  })
+  @DescribeErrors(
+    ErrorCode.CsrfValidationFailed,
+    ErrorCode.RateLimited,
+    ErrorCode.SetupGrantInvalid,
+    ErrorCode.ValidationFailed,
+  )
+  @Anonymous(setupTokenLimit('MFA_FIRST_ENROLMENT'), OPS_BROWSER)
+  async checkMfaFirstEnrolmentLink(@Body() body: SetupLinkCheckBody): Promise<void> {
+    await this.#service().checkMfaFirstEnrolmentLink({ setupToken: body.setup_token });
   }
 
   #service(): StaffSetupService {

@@ -130,3 +130,25 @@ export const VENDOR_ORGANIZATION_DECISION_BODY = described({
   if: { properties: { approved: { const: true } }, required: ['approved'] },
   then: { required: ['delivery_channel'] },
 });
+
+/**
+ * `VendorContactCorrection` (SLICE-008, D-08-15 (4); contract 5.152.0): each contact is a value to set or `null` to remove, **at least one of the two is named** (a request that names none
+ * is refused by the schema, and one that would leave the vendor with none by the act), and the reason is mandatory (`REASON_REQUIRED`) and bounded as every reason is. Nothing else of the
+ * vendor is here: no name, no recovery channel and no status.
+ */
+export const VENDOR_CONTACT_CORRECTION_BODY = described({
+  type: 'object',
+  required: ['reason'],
+  additionalProperties: false,
+  properties: {
+    contact_phone: { type: ['string', 'null'], pattern: INTERNATIONAL_PHONE },
+    contact_email: {
+      type: ['string', 'null'],
+      minLength: 3,
+      maxLength: 320,
+      pattern: ADDRESS,
+    },
+    reason: { type: 'string', maxLength: REASON_MAX_LENGTH },
+  },
+  anyOf: [{ required: ['contact_phone'] }, { required: ['contact_email'] }],
+});

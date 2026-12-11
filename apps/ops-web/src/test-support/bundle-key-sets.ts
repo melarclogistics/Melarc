@@ -101,6 +101,30 @@ const BUNDLE_CHANGE_KEYS = ['permission.bundle.approve', 'permission.bundle.assi
  */
 const RUN_CLOSE_KEYS = ['hub.handover.record'] as const;
 
+/**
+ * The key of the reopen of a closed intake (SLICE-001 Stage 5, item 2; `INTAKE_REOPEN_GRANTS` of the seed, permissions.md section 7; D-CL9): Senior Ops and the Platform Admin hold it, Ops Staff do not. It opens
+ * the act *Reopen this vendor* of the close page, and no menu entry or route.
+ */
+const INTAKE_REOPEN_KEYS = ['hub.intake.reopen'] as const;
+
+/**
+ * The key of the link to a first authenticator (D-09-22; `FIRST_AUTHENTICATOR_GRANTS` of the seed, permissions.md section 7, "S P · own hub, P at all hubs"): Senior Ops and the Platform Admin
+ * hold it, Ops Staff do not. No menu entry is behind it: it opens an act of a staff record.
+ */
+const FIRST_AUTHENTICATOR_KEYS = ['staff.mfa.enrol'] as const;
+
+/**
+ * The key of the correction of a vendor's business contact (SLICE-008, D-08-15 (4); `CONTACT_CORRECTION_GRANTS` of the seed, permissions.md section 7, "S P · own hub, P at all hubs"): Senior Ops and the Platform Admin hold it,
+ * Ops Staff do not (the approver reviewed the contact). No menu entry is behind it: it opens an act of a vendor's record.
+ */
+const CONTACT_CORRECTION_KEYS = ['vendor.contact.correct'] as const;
+
+/**
+ * The keys of blocking an ad-hoc sender and of lifting the block (SLICE-008, D-08-09; `SENDER_BLOCK_GRANTS` of the seed, permissions.md section 7, "S P · own hub, P at all hubs"): Senior Ops and the Platform Admin hold both,
+ * Ops Staff neither. No menu entry is behind them: they open the acts of the *Sender block* panel of a walk-in's request.
+ */
+const SENDER_BLOCK_KEYS = ['vendor.sender_block.create', 'vendor.sender_block.lift'] as const;
+
 export const BUNDLE_KEY_SETS = {
   'Ops Staff': [
     'dispatch.read',
@@ -126,6 +150,10 @@ export const BUNDLE_KEY_SETS = {
     ...RIDER_STANDING_KEYS,
     ...BUNDLE_CHANGE_KEYS,
     ...RUN_CLOSE_KEYS,
+    ...INTAKE_REOPEN_KEYS,
+    ...FIRST_AUTHENTICATOR_KEYS,
+    ...CONTACT_CORRECTION_KEYS,
+    ...SENDER_BLOCK_KEYS,
     'dispatch.read',
     'permission.assignable_bundle.read',
     'settings.reason.read',
@@ -169,6 +197,10 @@ export const BUNDLE_KEY_SETS = {
     ...RIDER_STANDING_KEYS,
     ...BUNDLE_CHANGE_KEYS,
     ...RUN_CLOSE_KEYS,
+    ...INTAKE_REOPEN_KEYS,
+    ...FIRST_AUTHENTICATOR_KEYS,
+    ...CONTACT_CORRECTION_KEYS,
+    ...SENDER_BLOCK_KEYS,
   ],
   'Finance/Reconciliation': ['pricing.read', 'vendor.read'],
 } as const satisfies Record<string, readonly string[]>;
