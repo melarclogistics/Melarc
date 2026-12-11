@@ -11,6 +11,7 @@ import { isUuid } from '../platform/database/transaction-context.js';
 import { transactionOf } from '../platform/database/transaction-handle.js';
 import { ApiException } from '../platform/http/api-exception.js';
 import { ErrorCode } from '../platform/http/error-codes.js';
+import { riderCriteria } from '../staff/rider-criteria.js';
 import { detailOfRow, type RiderDetailView } from '../staff/rider-detail.js';
 import {
   RIDER_COLUMNS,
@@ -152,10 +153,7 @@ export class RidersService {
       async (handle) => {
         const result = await transactionOf(handle).execute(sql`
         select ${RIDER_COLUMNS} from ${RIDER_SOURCE}
-         where (${status}::text is null or r.status = ${status}::text)
-           and (${hub}::uuid is null or r.primary_hub_id = ${hub}::uuid)
-           and (${pattern}::text is null or r.full_name ilike ${pattern}::text escape '\\'
-                or r.phone ilike ${pattern}::text escape '\\')
+         where ${riderCriteria({ status, hubId: hub, pattern })}
            and (${afterMoment}::timestamptz is null or (r.created_at, r.id) > (${afterMoment}::timestamptz, ${afterId}::uuid))
          order by r.created_at, r.id
          limit ${size + 1}`);

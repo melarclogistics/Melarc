@@ -148,6 +148,8 @@ describe('the words of the link pages', () => {
     'completeMfaEnrolment',
     'checkStaffCredentialSetupLink',
     'checkMfaReenrolmentLink',
+    'beginMfaFirstEnrolment',
+    'checkMfaFirstEnrolmentLink',
   ])(
     'words a grant that cannot be used the same way for %s, and says nothing of which way it failed',
     (operation) => {
@@ -171,11 +173,12 @@ describe('the words of the link pages', () => {
     expect(checked).toBe(RECOVERY_LINK_CANNOT_BE_USED);
   });
 
-  // The three checks (the Product Owner's wording, 6 December 2026).
+  // The four checks (the Product Owner's wording, 6 December 2026; the link to a first authenticator's since D-09-22).
   const CHECKS = [
     'checkStaffCredentialSetupLink',
     'checkMfaReenrolmentLink',
     'checkCredentialRecoveryLink',
+    'checkMfaFirstEnrolmentLink',
   ];
 
   // Break caught: a check that got no answer worded as a verdict on the link, or as a success.
@@ -245,6 +248,10 @@ describe('the words of the link pages', () => {
       'We could not confirm whether this started. Try again. If the link is then refused, ask for a new one.',
     ],
     [
+      'beginMfaFirstEnrolment',
+      'We could not confirm whether this started. Try again. If the link is then refused, ask for a new one.',
+    ],
+    [
       'completeMfaEnrolment',
       'We could not confirm whether your authenticator was set up. Try a new code. If the link is then refused, try signing in.',
     ],
@@ -252,14 +259,16 @@ describe('the words of the link pages', () => {
     expect(copyFor({ operation, context: 'unknown-outcome' })).toBe(text);
   });
 
-  it.each(['completeStaffCredentialSetup', 'beginMfaReenrolment', 'completeMfaEnrolment'])(
-    'asks the person to wait when too many attempts were made at %s',
-    (operation) => {
-      expect(problemOf(refused('RATE_LIMITED', 429), { operation }).message).toBe(
-        'Too many attempts. Wait a minute, then try again.',
-      );
-    },
-  );
+  it.each([
+    'completeStaffCredentialSetup',
+    'beginMfaReenrolment',
+    'beginMfaFirstEnrolment',
+    'completeMfaEnrolment',
+  ])('asks the person to wait when too many attempts were made at %s', (operation) => {
+    expect(problemOf(refused('RATE_LIMITED', 429), { operation }).message).toBe(
+      'Too many attempts. Wait a minute, then try again.',
+    );
+  });
 
   it.each(['completeStaffCredentialSetup', 'beginMfaReenrolment', 'completeMfaEnrolment'])(
     'says the request could not be verified for %s',
@@ -269,6 +278,22 @@ describe('the words of the link pages', () => {
       );
     },
   );
+
+  // D-09-22 (the words approved by the Product Owner on 8 December 2026). Break caught: a wrong password on the link to a first authenticator told as a dead link (the
+  // person would ask for a new one they do not need), or a lock told apart from a wrong password to a person who has not proved one.
+  it('says the password is not correct on the link to a first authenticator, whatever made it so, and never that the link is bad', () => {
+    const message = problemOf(refused('INVALID_CREDENTIALS', 422), {
+      operation: 'beginMfaFirstEnrolment',
+    }).message;
+    expect(message).toBe('The password is not correct.');
+    expect(message).not.toMatch(/link|lock/i);
+    expect(
+      problemOf(refused('VALIDATION_FAILED'), {
+        operation: 'beginMfaFirstEnrolment',
+        context: 'password',
+      }).message,
+    ).toBe('A password has at most 128 characters.');
+  });
 });
 
 describe('the failure of a pre-sign-in call is never the server’s text', () => {

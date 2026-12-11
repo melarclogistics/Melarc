@@ -65,6 +65,9 @@ describe('Cache-Control: no-store (audit C-cache)', () => {
     ['checkStaffCredentialSetupLink', 204],
     ['checkMfaReenrolmentLink', 204],
     ['checkCredentialRecoveryLink', 204],
+    // D-09-22: the first authenticator's begin, which returns the material of a factor, and its link's check.
+    ['beginMfaFirstEnrolment', 200],
+    ['checkMfaFirstEnrolmentLink', 204],
   ];
   const NO_STORE_OPERATIONS = NO_STORE.map(([operationId]) => operationId);
 

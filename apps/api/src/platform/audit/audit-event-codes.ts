@@ -163,6 +163,10 @@ export const AUDIT_EVENT_CODES = [
   'auth.device.proof_failed',
   'auth.session.authority_revoked',
   'auth.mfa.reenrolment_begun',
+  // D-09-22 (8 December 2026): the link to a first authenticator sent, begun with the person's password, and refused for a wrong one.
+  'auth.mfa.enrolment_sent',
+  'auth.mfa.first_enrolment_begun',
+  'auth.mfa.first_enrolment_refused',
   'auth.csrf.rejected',
   'auth.hub_boundary.crossed',
   'pricing.price.calculated',
@@ -205,6 +209,7 @@ export const AUDIT_EVENT_CODES = [
   'vendor.organization.created',
   'vendor.organization.approved',
   'vendor.organization.rejected',
+  'vendor.organization.contact_corrected',
   'vendor.allowance.enabled',
   'vendor.allowance.disabled',
   'vendor.pickup_location.created',
@@ -220,6 +225,8 @@ export const AUDIT_EVENT_CODES = [
   'vendor.security_hold.opened',
   'vendor.security_hold.cleared',
   'vendor.sender_block.created',
+  // D-08-09 (9 December 2026): the lift of a block on an ad-hoc sender, with the block's own reach.
+  'vendor.sender_block.lifted',
   'payment.cash.collected',
   'payment.cash.handover_opened',
   'payment.cash.custody_accepted',

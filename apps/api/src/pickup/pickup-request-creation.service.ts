@@ -480,6 +480,7 @@ export class PickupRequestCreation {
         select id, name, phone, state, pickup_location from ad_hoc_sender where id = ${body.ad_hoc_sender_id}::uuid`);
       const sender = found.rows[0] as unknown as SenderRow | undefined;
       if (sender === undefined) throw violation('/ad_hoc_sender_id', 'enum');
+      await this.#requireNotBlocked(handle, sender.id, hubId);
       return {
         organisationId: null,
         adHocSenderId: sender.id,
@@ -540,6 +541,7 @@ export class PickupRequestCreation {
         'That phone already identifies a sender: find it by phone and book for it by its id',
       );
     }
+    await this.#requireNotBlocked(handle, sender.id, hubId);
     return {
       organisationId: null,
       adHocSenderId: sender.id,
@@ -549,6 +551,27 @@ export class PickupRequestCreation {
       storedLocation: sender.pickup_location,
       created: false,
     };
+  }
+
+  /**
+   * **A walk-in under an active block is not booked** (D-08-09, the Product Owner's decision of 6 December 2026 and his approval of the design on 9 December 2026; `GBT-R2`, `GBT-R3`, `GBT-R6`): a hub-local
+   * block stops the bookings made in its hub and no other, a platform-wide one stops them in every hub, and the answer is `SENDER_NOT_ELIGIBLE` with **no reason given**: not the grounds, not the reach and not that
+   * a block exists is told to an officer who may not read it. Asked of the database after the hub's scope and the sender are found, so that it tells nobody anything they were not already told; a pickup booked
+   * before the block is not this act's and goes ahead.
+   */
+  async #requireNotBlocked(
+    handle: TransactionHandle,
+    senderId: string,
+    hubId: string,
+  ): Promise<void> {
+    const read = await transactionOf(handle).execute(
+      sql`select melarc.ad_hoc_sender_booking_block_open(${senderId}::uuid, ${hubId}::uuid) as blocked`,
+    );
+    const blocked = (read.rows[0] as { blocked: boolean | null } | undefined)?.blocked;
+    if (typeof blocked !== 'boolean') {
+      throw new Error('A walk-in sender was booked for without its block standing');
+    }
+    if (blocked) throw ApiException.of(ErrorCode.SenderNotEligible, 'The sender cannot book now');
   }
 
   /** The places of the request, from the intent: where the rider goes, where the sender is, the saved location chosen, the destination. */

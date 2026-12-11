@@ -46,10 +46,11 @@ const wordsOfRow = (document: string, heading: string, field: string): string[] 
 describe('the vocabulary of a setup grant (domain-model.md §6.8, state-machines.md §19)', () => {
   // Break caught: the list drifting from the document, a purpose added or dropped in one place and not the other. The table repeats
   // the list as a CHECK and `setup-grant-schema.db.test.ts` holds the table to it.
-  it('has the eight purposes of the SetupGrant record, in its order', () => {
+  it('has the nine purposes of the SetupGrant record, in its order', () => {
     const documented = wordsOfRow(DOMAIN_MODEL, '#### `SetupGrant`', 'purpose');
 
-    expect(documented).toHaveLength(8);
+    // The ninth, `MFA_FIRST_ENROLMENT`, is D-09-22's (8 December 2026): the first authenticator of a person who already has a password.
+    expect(documented).toHaveLength(9);
     expect([...SETUP_GRANT_PURPOSES]).toEqual(documented);
     // `VENDOR_CREDENTIAL_RECOVERY` was withdrawn from this enum (domain-model.md §6.8, R1.3).
     expect(SETUP_GRANT_PURPOSES).not.toContain('VENDOR_CREDENTIAL_RECOVERY');
@@ -72,6 +73,7 @@ describe('the vocabulary of a setup grant (domain-model.md §6.8, state-machines
       'STAFF_CREDENTIAL_SETUP',
       'MFA_ENROLMENT',
       'MFA_REENROLMENT',
+      'MFA_FIRST_ENROLMENT',
       'BOOTSTRAP_SETUP',
     ]);
     expect(PURPOSES_OF_PRINCIPAL.RIDER).toEqual([
@@ -91,20 +93,21 @@ describe('the vocabulary of a setup grant (domain-model.md §6.8, state-machines
     expect(DOMAIN_MODEL).toMatch(/\*\*Null only for `BOOTSTRAP_SETUP`\*\*/);
   });
 
-  // Break caught (state-machines.md §18): a fourth purpose that creates a factor, or a second that activates one. BOOTSTRAP_SETUP never
+  // Break caught (state-machines.md §18): a fifth purpose that creates a factor, or a second that activates one. BOOTSTRAP_SETUP never
   // activates, because it alone has no expiry.
-  it('has three purposes that create a factor and one that activates it', () => {
+  it('has four purposes that create a factor and one that activates it', () => {
     expect([...FACTOR_CREATING_PURPOSES]).toEqual([
       'STAFF_CREDENTIAL_SETUP',
       'BOOTSTRAP_SETUP',
       'MFA_REENROLMENT',
+      'MFA_FIRST_ENROLMENT',
     ]);
     expect(FACTOR_ACTIVATING_PURPOSE).toBe('MFA_ENROLMENT');
     expect(FACTOR_CREATING_PURPOSES).not.toContain(FACTOR_ACTIVATING_PURPOSE);
-    expect(STATE_MACHINES).toMatch(/\*\*Three creating purposes, one activating purpose\.\*\*/);
+    expect(STATE_MACHINES).toMatch(/\*\*Four creating purposes, one activating purpose\.\*\*/);
   });
 
-  it('has a continuation that follows the three creating purposes and is itself the activating grant', () => {
+  it('has a continuation that follows the four creating purposes and is itself the activating grant', () => {
     expect(CONTINUATION_PURPOSE).toBe(FACTOR_ACTIVATING_PURPOSE);
     expect([...CONTINUED_FROM_PURPOSES].toSorted()).toEqual(
       [...FACTOR_CREATING_PURPOSES].toSorted(),
@@ -123,8 +126,9 @@ describe('the vocabulary of a setup grant (domain-model.md §6.8, state-machines
   // Break caught (SECURITY_DESIGN.md §13.9a: "four grants do not travel as messages and never enter this port"): the bootstrap secret,
   // the continuation and the two rider grants queued for delivery, which would put a credential the design hands over some other way
   // into a job and a provider.
-  it('lets four purposes travel as a message and four never do', () => {
+  it('lets five purposes travel as a message and four never do', () => {
     expect([...MESSAGE_PURPOSES].toSorted()).toEqual([
+      'MFA_FIRST_ENROLMENT',
       'MFA_REENROLMENT',
       'STAFF_CREDENTIAL_SETUP',
       'VENDOR_CREDENTIAL_SETUP',

@@ -12,16 +12,18 @@ export const KEYS = {
     'staff.read',
     'staff.identity.create',
     'staff.identity.approve',
+    'staff.mfa.enrol',
     'staff.mfa.reset',
     'staff.session.revoke',
     'permission.assignable_bundle.read',
     'settings.reason.read',
   ],
-  /** Reads staff and decides on profiles (a Senior Ops): no reset of an authenticator. */
+  /** Reads staff and decides on profiles (a Senior Ops): sends the link to a first authenticator (D-09-22), and resets none. */
   approver: [
     'staff.read',
     'staff.identity.create',
     'staff.identity.approve',
+    'staff.mfa.enrol',
     'staff.session.revoke',
     'permission.assignable_bundle.read',
     'settings.reason.read',

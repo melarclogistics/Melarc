@@ -93,11 +93,18 @@ describe('the shapes the guards assume', () => {
       maxLength?: number;
     };
     expect(signIn.maxLength).toBe(128);
+    // D-09-22: the current password on the link to a first authenticator is bounded as the sign-in's is, and the page checks it the same way.
+    const current = schemaNamed('MfaFirstEnrolmentBegin').properties.password as Schema & {
+      minLength?: number;
+      maxLength?: number;
+    };
+    expect(current.maxLength).toBe(128);
+    expect(current.minLength).toBeUndefined();
   });
 
   // Break caught: a screen that calls an operation the contract says needs a session, or a pre-session operation that is not anonymous
   // (the pages of this task are reached with no session at all).
-  it('has all five operations as anonymous, pre-session ones', () => {
+  it('has all seven operations as anonymous, pre-session ones', () => {
     const operations = new Map<string, { path: string; security: unknown[] | undefined }>();
     for (const [path, item] of Object.entries(document.paths)) {
       for (const operation of Object.values(item)) {
@@ -112,6 +119,8 @@ describe('the shapes the guards assume', () => {
       'completeStaffCredentialSetup',
       'beginMfaReenrolment',
       'completeMfaEnrolment',
+      'checkMfaFirstEnrolmentLink',
+      'beginMfaFirstEnrolment',
     ]) {
       const operation = operations.get(id);
       expect(operation, id).toBeDefined();
@@ -124,5 +133,11 @@ describe('the shapes the guards assume', () => {
     );
     expect(operations.get('beginMfaReenrolment')?.path).toBe('/auth/staff/setup/mfa/begin');
     expect(operations.get('completeMfaEnrolment')?.path).toBe('/auth/staff/setup/mfa');
+    expect(operations.get('checkMfaFirstEnrolmentLink')?.path).toBe(
+      '/auth/staff/setup/authenticator/check',
+    );
+    expect(operations.get('beginMfaFirstEnrolment')?.path).toBe(
+      '/auth/staff/setup/authenticator/begin',
+    );
   });
 });

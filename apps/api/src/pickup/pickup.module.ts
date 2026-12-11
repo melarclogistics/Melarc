@@ -1,5 +1,7 @@
 import { Module } from '@nestjs/common';
 
+import { AdHocSenderBlocksController } from './ad-hoc-sender-blocks.controller.js';
+import { adHocSenderBlocksProviders } from './ad-hoc-sender-blocks-providers.js';
 import { AdHocSendersController } from './ad-hoc-senders.controller.js';
 import { CutoffExceptionController } from './cutoff-exception.controller.js';
 import { OnePackageExceptionController } from './one-package-exception.controller.js';
@@ -57,9 +59,11 @@ import { pickupStopEvidenceProviders } from './pickup-stop-evidence-providers.js
     PickupRequestAmendmentController,
     PickupRequestChainController,
     AdHocSendersController,
+    AdHocSenderBlocksController,
   ],
   providers: [
     ...pickupRequestsProviders,
+    ...adHocSenderBlocksProviders,
     ...pickupManifestsProviders,
     ...pickupOpsWorkListsProviders,
     ...pickupStopEvidenceProviders,

@@ -357,8 +357,9 @@ describe('every identity reason against every identity operation (Family O5)', (
     );
 
     expect(IDENTITY_OPERATION_DOMAINS).toEqual(identityOnly);
-    // Twelve rows were seeded on 8 October 2026; `SLICE-009` (4 December 2026) adds the two codes of a rider's rejection and (5 December 2026, Milestone D) the three of a bundle change's proposal (D-09-04, approved by the Product Owner on 6 December 2026).
-    expect(documented).toHaveLength(17);
+    // Twelve rows were seeded on 8 October 2026; `SLICE-009` (4 December 2026) adds the two codes of a rider's rejection and (5 December 2026, Milestone D) the three of a bundle change's proposal (D-09-04, approved by the Product Owner on 6 December 2026),
+    // and (8 December 2026, D-09-22) the one of a first authenticator's link, approved by him the same day.
+    expect(documented).toHaveLength(18);
   });
 
   // Break caught: any reason accepted for an operation (or a branch of it) that the document's list for it does not name.
