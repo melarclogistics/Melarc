@@ -522,6 +522,12 @@ test.describe('ordering, assigning and dispatching a run', () => {
     await dialog.getByRole('button', { name: 'Cancel the pickup run' }).click();
 
     await expect(page.getByText(/The pickup run is cancelled\./)).toBeVisible();
+    // The moment of the cancellation, from the answer (D-CL13).
+    await expect(
+      page
+        .getByRole('list', { name: 'History of this pickup run, oldest first' })
+        .getByText('Cancelled', { exact: true }),
+    ).toBeVisible();
     const cancel = callTo(api, 'POST', '/cancel')[0];
     expect(cancel?.ifMatch).toBe('"m1"');
     expect(cancel?.idempotencyKey).toMatch(KEY);
@@ -658,6 +664,8 @@ test.describe('skipping a stop', () => {
     await page.getByRole('alertdialog').getByRole('button', { name: 'Skip the stop' }).click();
 
     await expect(page.getByText('Completed', { exact: true }).first()).toBeVisible();
+    // Who closed it (D-CL4), from the run read again.
+    await expect(page.getByText('The system, because nothing was collected')).toBeVisible();
     await expect(page.getByText('Skipped by Ops: Demo: the run was cut short.')).toBeVisible();
     expect(api.world.manifests[0]?.state).toBe('COMPLETED');
   });
@@ -711,6 +719,9 @@ test.describe('the custody handover (written from the contract; answered by the 
     expect(accepted?.ifMatch).toBe('"h1"');
     expect(accepted?.idempotencyKey).toMatch(KEY);
     expect(accepted?.body).toEqual({ parcel_count_taken: 7 });
+    // The hub holds the run now (D-CL4): the run read again says so, and no handover is offered from it.
+    await expect(page.getByText(/The hub holds the parcels of this run\./)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Open a custody handover' })).toHaveCount(0);
     expect(await page.locator('body').innerText()).not.toContain(String(PLANTED_HUB_COUNT));
     expect(await page.content()).not.toContain(String(PLANTED_HUB_COUNT));
     expect(api.unexpected).toEqual([]);

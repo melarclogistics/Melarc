@@ -6,8 +6,10 @@ import { describe, expect, it } from 'vitest';
 import {
   IDENTITY_ACCESS_REMOVAL_ACTS,
   IDENTITY_DECISION_ACTS,
+  SESSION_PRINCIPALS,
   SUCCESSOR_REFUSAL_RULES,
   type IdentityDecisionAct,
+  type SessionPrincipal,
 } from '../auth/identity-administration/identity-administration-vocabulary.js';
 import {
   ESCALATION_NOTICE_RULES,
@@ -834,8 +836,25 @@ describe('the alert rules of vendor administration (SLICE-008, S8.30)', () => {
     }
   });
 
-  // Each API instance is judged by its own counters, as every rule of this file is (the plan is one API); a quiet instance does not hide a faulty one.
-  it('reads every instance of the API and fires when any one has the fault', () => {
+  // The four rules judge the whole service (D-08-15 (3), the Product Owner's ruling of 6 December 2026, as SLICE-009's stale-decision rule does). Break caught: a figure the document states for the service
+  // evaluated for each process, so that three refusals counted by one API process and two by another (five, to the officers who met them) never page; and a quiet instance hiding a faulty one.
+  it('counts the stale decisions of the whole service: three on one instance and two on another are five, two and two are not, and five on one are five', () => {
+    expect(
+      firing([
+        decisions(0, {}, 'api-1'),
+        decisions(0, {}, 'api-2'),
+        decisions(10, { APPLICATION: 3 }, 'api-1'),
+        decisions(10, { SUSPENSION: 2 }, 'api-2'),
+      ]),
+    ).toEqual(['vendor_decisions_conflicting']);
+    expect(
+      firing([
+        decisions(0, {}, 'api-1'),
+        decisions(0, {}, 'api-2'),
+        decisions(10, { APPLICATION: 2 }, 'api-1'),
+        decisions(10, { SUSPENSION: 2 }, 'api-2'),
+      ]),
+    ).toEqual([]);
     expect(
       firing([
         decisions(0, {}, 'api-1'),
@@ -845,6 +864,27 @@ describe('the alert rules of vendor administration (SLICE-008, S8.30)', () => {
       ]),
     ).toEqual(['vendor_decisions_conflicting']);
   });
+
+  // Break caught: an instance that stopped answering with a finding counted keeping the alert firing for as long as it says nothing, its last growth judged in a window that ends at its own last reading. Here
+  // api-2 counted its finding 25 minutes ago and has said nothing since: the finding is not in the service's last quarter of an hour. The same finding counted by an instance that still answers pages.
+  it.each([
+    ['vendor_decisions_conflicting', conflicts('APPLICATION'), 5],
+    ['vendor_suspension_held_nothing', suspensions('HELD_NOTHING'), 1],
+    ['vendor_escalation_refused_for_notice', refusals(ESCALATION_NOTICE_RULES[0]), 1],
+    ['vendor_notice_email_not_delivered', suppressed('CHANNEL_NOT_AVAILABLE'), 1],
+  ] as const)(
+    'counts for %s an instance that has said nothing for the whole window as having counted nothing in it',
+    (id, series, count) => {
+      const history = [
+        scrape(0, { [series]: 0 }, 'api-1'),
+        scrape(0, { [series]: 0 }, 'api-2'),
+        scrape(5, { [series]: count }, 'api-2'),
+        scrape(30, { [series]: 0 }, 'api-1'),
+      ];
+      expect(firing(history)).toEqual([]);
+      expect(firing([...history, scrape(31, { [series]: count }, 'api-1')])).toEqual([id]);
+    },
+  );
 
   // Break caught: the setup link of an approved vendor that is never delivered paging twice, once as the credential rows' dead letter and once as a rule of this slice's. The vendor rules read no credential
   // series, so a credential message that failed fires the credential rows alone.
@@ -1123,12 +1163,14 @@ describe('the alert rules of identity administration (SLICE-009, S9.33)', () => 
     ).toEqual(['identity_decisions_conflicting']);
   });
 
-  it('are the four rules of the Identity administration row, with the runbook of section 4.3f and their severities', () => {
+  it('are the six rules of the Identity administration row, with the runbook of section 4.3f and their severities', () => {
     const rules = ALERT_RULES.filter((rule) => rule.alert === 'Identity administration');
     expect(rules.map((rule) => [rule.id, rule.severity, rule.runbook]).toSorted()).toEqual([
       ['identity_access_removal_failed', 'SEV-2', '§4.3f'],
       ['identity_access_removal_outcome_unknown', 'SEV-2', '§4.3f'],
       ['identity_decisions_conflicting', 'SEV-3', '§4.3f'],
+      ['identity_session_outlives_bundle', 'SEV-2', '§4.3f'],
+      ['identity_session_outlives_standing', 'SEV-2', '§4.3f'],
       ['staff_offboarding_refused_for_successors', 'SEV-3', '§4.3f'],
     ]);
   });
@@ -1152,14 +1194,16 @@ describe('the alert rules of identity administration (SLICE-009, S9.33)', () => 
     expect(table).toContain("**its commit's outcome not known: the act may have succeeded**");
     expect(table).toContain("**the figure of five is the service's**");
     expect(table).toContain(
-      '**An act that succeeded and left a session usable raises nothing here**',
+      '**a session that nothing ended, of a person who is not active or issued from a bundle the person no longer holds**',
     );
+    expect(table).toContain('**any one is a page**');
     expect(table).toContain(
       "**A sign-in refused because the person's standing forbids it is counted and not paged**",
     );
     expect(table).toContain(
       'Severity SEV-3 for the first two conditions, SEV-2 for the third and the fourth',
     );
+    expect(table).toContain('SEV-2 at any value above zero for the fifth (D-09-23)');
     expect(thresholds).toContain(
       '**five or more** decisions on riders, staff members or bundle changes refused as stale in 15 minutes',
     );
@@ -1169,17 +1213,96 @@ describe('the alert rules of identity administration (SLICE-009, S9.33)', () => 
     expect(thresholds).toContain(
       "**any** act that ends a person's access and failed operationally in 15 minutes",
     );
-    // The two SEV-3 conditions are in the SEV-3 column and the failed act in the SEV-2 column of the table of section 3.2.
+    expect(thresholds).toContain(
+      '**any** session that nothing ended of a person who is not active, or of a staff member under a bundle the person no longer holds, at the latest reading',
+    );
+    // The two SEV-3 conditions are in the SEV-3 column, and the failed act and the session that outlived its person in the SEV-2 column of the table of section 3.2.
     const columns = thresholds.split('|').map((cell) => cell.trim());
     expect(columns[2]).toContain('five or more');
     expect(columns[2]).toContain('bootstrap administrator');
     expect(columns[3]).toContain('failed operationally');
+    expect(columns[3]).toContain('session that nothing ended');
     expect(document).toContain(
       '### 4.3f An identity administration act was refused as stale or failed, or a retirement was refused for want of successors',
     );
     expect(document).toContain('`identity_sign_in_refused_for_standing_total{principal,standing}`');
+    expect(document).toContain('5. **A session outlived its person');
     for (const rule of ALERT_RULES.filter((each) => each.alert === 'Identity administration')) {
       expect(document, rule.id).toContain(rule.runbook.replace('§', '### '));
+    }
+  });
+});
+
+describe('the alert rules of the session standing check (D-09-23)', () => {
+  const standing = (principal: SessionPrincipal) =>
+    `identity_sessions_outliving_standing{principal="${principal}"}`;
+  const BUNDLE = 'identity_sessions_outliving_bundle';
+  /** One reading of the worker's two gauges, every kind of person served, at the figures given (zero otherwise). */
+  const reading = (
+    minutes: number,
+    figures: Partial<Record<SessionPrincipal | 'bundle', number>> = {},
+    instance = 'worker-1',
+  ): Scrape =>
+    scrape(
+      minutes,
+      {
+        ...Object.fromEntries(
+          SESSION_PRINCIPALS.map((principal) => [standing(principal), figures[principal] ?? 0]),
+        ),
+        [BUNDLE]: figures.bundle ?? 0,
+      },
+      instance,
+    );
+
+  // Break caught: a working platform paged (a rule that fires at zero), or a rule that waits for a window before it pages for a person who must not be working and can.
+  it('fires nothing while every count is zero, and fires at the first reading above zero', () => {
+    expect(firing([reading(0), reading(5), reading(10)])).toEqual([]);
+    expect(firing([reading(0, { STAFF: 1 })])).toEqual(['identity_session_outlives_standing']);
+  });
+
+  // Break caught: a kind of person the rule does not read (a vendor's session left behind would never page), a severity read as a warning, or a standing read as a bundle.
+  it.each(SESSION_PRINCIPALS)(
+    'fires, as SEV-2, for a session of a %s that outlived the person’s standing, and not as a bundle',
+    (principal) => {
+      const history = [reading(0), reading(5, { [principal]: 1 })];
+      expect(firing(history)).toEqual(['identity_session_outlives_standing']);
+      expect(firingAlerts(history).map((rule) => rule.severity)).toEqual(['SEV-2']);
+    },
+  );
+
+  // Break caught: the bundle not read, a severity read as a warning, or a bundle read as a standing.
+  it('fires, as SEV-2, for a staff session that outlived the person’s bundle, and not as a standing', () => {
+    const history = [reading(0), reading(5, { bundle: 2 })];
+    expect(firing(history)).toEqual(['identity_session_outlives_bundle']);
+    expect(firingAlerts(history).map((rule) => rule.severity)).toEqual(['SEV-2']);
+  });
+
+  // Break caught: a rule that keeps paging after the session was ended (one that reads the history and not the latest reading).
+  it('falls quiet at the first reading that is zero again', () => {
+    expect(firing([reading(0, { RIDER: 1, bundle: 1 }), reading(5)])).toEqual([]);
+  });
+
+  // Break caught: a quiet worker hiding one that found a session, or a process that serves no such gauge (the API) read as one that found something.
+  it('reads every instance, fires when any one serves a figure above zero, and reads a process that serves no such gauge as nothing', () => {
+    expect(firing([reading(0, {}, 'worker-1'), reading(0, { VENDOR: 1 }, 'worker-2')])).toEqual([
+      'identity_session_outlives_standing',
+    ]);
+    expect(
+      firing([
+        scrape(0, { 'identity_decision_conflicts_total{act="RIDER_DECISION"}': 0 }, 'api-1'),
+      ]),
+    ).toEqual([]);
+  });
+
+  // Break caught: a rule reading a gauge the catalogue does not define, which a renamed series would leave silent for ever.
+  it('reads the two gauges the catalogue defines', () => {
+    const source = readFileSync(resolve(import.meta.dirname, 'alert-rules.ts'), 'utf8');
+    for (const name of [
+      'identity_sessions_outliving_standing',
+      'identity_sessions_outliving_bundle',
+    ] as const) {
+      expect(source, name).toContain(`'${name}'`);
+      expect(METRIC_DEFINITIONS[name].kind, name).toBe('gauge');
     }
   });
 });

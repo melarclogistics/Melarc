@@ -32,6 +32,11 @@ export const WORKER_EVIDENCE_VALIDATION_ROLE = 'melarc_worker_cap_evidence_valid
  * privilege on any table: the function runs as the owner and the policies that admit its statements name the capability and the owner.
  */
 export const WORKER_PICKUP_BACKSTOP_ROLE = 'melarc_worker_cap_pickup_backstop';
+/**
+ * The grant set of the session standing check (D-09-23, the production detector of a session that outlived its person's standing or bundle): the same login, a further capability, and the one privilege of executing
+ * `melarc.sessions_outliving_access`, which reads and writes nothing else. It holds no privilege on any table: the function runs as the owner and the policies that admit its statements name the capability and the owner.
+ */
+export const WORKER_SESSION_STANDING_CHECK_ROLE = 'melarc_worker_cap_session_standing_check';
 export const PROVISIONING_ROLE = 'melarc_provisioning';
 /**
  * The role migrations run as (SECURITY_DESIGN.md §14.17a). `tools/database/safety.ts` holds the same string, because it cannot

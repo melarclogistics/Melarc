@@ -1,7 +1,13 @@
 import { screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { formatInstant } from '../../../platform/time/format-time';
+
+// The real formatter, watched: what the history draws is told by the instants it formats (the history's memo, the SLICE-009 findings, item 5). Everything else of it is the real one.
+vi.mock('../../../platform/time/format-time', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../../../platform/time/format-time')>();
+  return { ...original, formatInstant: vi.fn(original.formatInstant) };
+});
 import { installFakeApi, json, type FakeApi, type Handler } from '../../../test-support/fake-api';
 import {
   describeInterfaceStates,
@@ -431,6 +437,20 @@ describe('propose a new role', () => {
   const reasonOf = (confirm: HTMLElement) =>
     within(confirm).getByRole('combobox', { name: /Reason/ });
   const noteOf = (confirm: HTMLElement) => within(confirm).getByRole('textbox', { name: /Note/ });
+
+  // Break caught (the SLICE-009 findings, item 5, the Product Owner's ruling of 7 December 2026): the whole history drawn again on every key typed in the dialog, which a long history makes slow.
+  it('does not draw the history again while a note is typed', async () => {
+    const history = Array.from({ length: 3 }, () =>
+      decidedChangeFixture({ id: crypto.randomUUID() }),
+    );
+    const { view, confirm } = await begin({}, history);
+    const drawn = vi.mocked(formatInstant).mock.calls.length;
+
+    await view.user.type(noteOf(confirm), 'Takes on the hub');
+
+    expect(noteOf(confirm)).toHaveValue('Takes on the hub');
+    expect(vi.mocked(formatInstant).mock.calls.length).toBe(drawn);
+  });
 
   // Break caught: the role in force offered as a new one (the server refuses it), a privileged role not marked, a reason from another domain, or a choice made for the officer.
   it('offers every assignable role but the one in force, marks the ones a Platform Admin decides, and reads the reasons of a change of role', async () => {
@@ -897,13 +917,13 @@ describe('approve or refuse the change awaiting a decision', () => {
   it.each([
     [
       'last_platform_admin',
-      'This is the last active administrator. Someone else must hold that authority before this account is changed to a role without it.',
+      'This is the last administrator who can sign in. Another administrator must be able to sign in before this account is changed to a role without it.',
     ],
     ['act_on_oneself', 'You can’t do this to your own account.'],
     // The review of 6 December 2026, finding 1 (D-09-22, decided 6 December 2026): the role needs an authenticator the person has not set up; the profile did not change, so the page does not ask the officer to reload it.
     [
       'authenticator_required',
-      'This person has no authenticator set up, so they can’t be given a role that needs one. Nothing was changed.',
+      'This person has no authenticator set up, so they can’t be given a role that needs one. Send them an authenticator link from their profile first. Nothing was changed.',
     ],
   ])(
     'tells a decision refused for the rule %s in its own words, in the dialog, and changes nothing on the page',

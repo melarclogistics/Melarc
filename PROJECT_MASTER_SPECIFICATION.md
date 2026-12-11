@@ -1099,8 +1099,9 @@ Recipients are not Melarc account holders in the current product baseline. Recip
 
 ### Delivery-day confirmation call
 
-- Worked by authorized Ops users.
-- Is mandatory before a doorstep parcel enters a delivery run, regardless of payer.
+- Worked by authorized Ops users. The assigned Rider makes the first call, from the calls of a run assigned to it, a draft run included, and Ops may call too and need not (the Product Owner, 6 December 2026).
+- Is mandatory before a doorstep parcel leaves the hub, regardless of payer; a parcel may be planned onto a draft run before the call, and the run is not dispatched while it has not been called or its call awaits an Ops decision (the Product Owner, 6 December 2026; amends "enters a delivery run").
+- A call that got no answer may still go with its run when Ops keeps it, because most recipients call back; the next-stop call is its second chance. Ops must choose for each unanswered parcel, keep it or take it off, before the run is dispatched, and a parcel taken off returns to the ready pool only when Ops has resolved whatever holds it (the Product Owner, 6 December 2026).
 - Acts as the dispatch gate; authorized Ops handles unreachable exceptions.
 - Records confirmed, reschedule, address correction, or unreachable.
 - May capture a refined-location note.
@@ -1405,7 +1406,7 @@ Merchandise COD must not be captured because Melarc does not collect vendor prod
 - The Version 1 base delivery fee is a **flat fee for the destination's service area, independent of the origin zone and of parcel size** (`MSC-DEC-207`). The launch hub has three service areas: Accra & Tema, Amasaman & Environs, and Kasoa Corridor. The zone answers whether an address is served, in which service area and on which days; it is no longer half of a price lookup. A parcel delivered outside the service area is priced as the third-party carrier's actual charge plus a flat Melarc margin plus the size surcharge (Section 23.4, `MSC-DEC-210`).
 - Two of the seven zones — Amasaman & Environs and Kasoa Corridor — are corridors: a delivery into either is priced at that corridor's base fee on its batch day and at its off-day fee on any other day (Section 23.11). As an origin they carry no special price.
 - The base fee is not calculated from live distance in Version 1.
-- Save/final pricing is blocked until both the origin and destination resolve to an active zone (or, for a corridor destination, an active corridor) belonging to the responsible hub.
+- Save/final pricing is blocked until the destination resolves to an active zone (or, for a corridor destination, an active corridor) belonging to the responsible hub. **The origin never blocks a price** (Product Owner decision, 6 December 2026, `D-CL55` of the SLICE-001 plan): it is resolved and kept as the origin-zone bullet below says, and an origin that cannot be placed is recorded as unresolved.
 - Ambiguous resolution requires a clear authorized selection; out-of-coverage addresses cannot be priced under the normal flow.
 - Zone resolution and pricing are server-validated even when the frontend provides live feedback.
 - The system preserves the hub, origin zone, destination zone, and, for each price component, the setting key, version and value used for the parcel.
@@ -1497,9 +1498,10 @@ Dispatch management prepares a priced, hub-held order to leave Melarc custody on
 ## 24.2 Recipient confirmation queue
 
 - Orders enter with `delivery_confirmation_status = pending` at itemization close.
-- Ops works call attempts and records a fixed outcome.
-- `confirmed` makes the order run-eligible.
-- Reschedule, address correction, and unreachable hold the order.
+- The assigned Rider makes the first call, from the calls of a run assigned to it, a draft run included; Ops may call too, and need not. Both record a fixed outcome on one record (the Product Owner, 6 December 2026; amends "Ops works call attempts").
+- `confirmed` clears the order for dispatch (the Product Owner, 6 December 2026: confirmation gates dispatch, not planning).
+- A confirmation stands until something it confirmed changes (the committed delivery date, the destination or the recipient's contact), which returns it to pending; it never expires with time (the Product Owner, 6 December 2026).
+- Reschedule, address correction, and unreachable hold the order; an unreachable with no answer on a stop of a run may go with the run when Ops keeps it (Ops must choose for each, keep or take off), the next-stop call being its second chance, and a held order taken off a run returns to the pool only when Ops has resolved it (the Product Owner, 6 December 2026).
 - Attempts are logged.
 - Unreachable after the approved cap enters a senior decision queue.
 - A refined-location note may be saved and copied onto the delivery stop.
@@ -1510,9 +1512,9 @@ If the corrected address resolves to another zone after price freeze, Ops reques
 
 - Version 1 supports Melarc doorstep delivery and approved third-party courier/station handoff.
 - Authorized Ops selects or corrects the final lane after itemization using confirmed destination and serviceability.
-- Only payment-cleared or credit-approved, confirmed, available orders appear in the doorstep ready pool; recipient confirmation is required regardless of payer.
+- Only payment-cleared or credit-approved, available orders appear in the doorstep ready pool; recipient confirmation is required regardless of payer, and is checked at dispatch, not here (the Product Owner, 6 December 2026: the rider makes the first call on the draft run; amends "confirmed" as a pool condition).
 - Pool may be filtered by lane and operational groupings.
-- Adding a stop rechecks confirmation, availability, and lane compatibility.
+- Adding a stop rechecks the payment gate, availability, and lane compatibility (the Product Owner, 6 December 2026: confirmation is rechecked at dispatch).
 - Lane changes and race conditions must fail visibly or follow a controlled, audited correction path.
 
 A courier run may mix registered and informal handoff-mode stops, and may mix `STATION_DROP` and `MELARC_COVERED_THIRD_PARTY_DELIVERY` commercial-mode stops — Ops is not required to build separate runs for either axis.
@@ -1526,6 +1528,7 @@ A courier run may mix registered and informal handoff-mode stops, and may mix `S
 - Manually orders/reorders stops.
 - Copies refined-location notes to stops.
 - May safely swap riders, re-homing stop routing data according to the final domain design.
+- While the run is a draft, may add stops, take a stop off (it is skipped, never deleted, and its order released) or cancel the run; the same holds for a draft pickup manifest (the Product Owner, 6 December 2026).
 
 ## 24.5 Atomic dispatch
 
@@ -1533,8 +1536,8 @@ Dispatch must be all-or-nothing:
 
 - Revalidate rider activity.
 - Revalidate courier activity where applicable.
-- Revalidate every order’s credit/payment gate, readiness, and availability.
-- Commit run/order/stop state changes together.
+- Revalidate every order’s credit/payment gate, readiness, and availability, and every doorstep order's recipient call: confirmed, or no answer on a stop the dispatch keeps; never an unanswered stop Ops has not chosen for, uncalled, or awaiting an Ops decision (the Product Owner, 6 December 2026).
+- Commit run/order/stop state changes together: the orders become assigned at dispatch and out for delivery when the rider starts the run (the Product Owner, 6 December 2026).
 - Roll back all changes if one validation fails.
 - Send one run-level rider notification after success.
 
@@ -2026,7 +2029,7 @@ Offboarding a staff member or rider immediately revokes system access and creden
 | Pickup counted short (MSC-DEC-194) | Ops feed: the office is told in the system when the shortfall is recorded (AC-SLICE-001-21); no text, no count, no raw note |
 | Pickup counted over (D-D5) | Ops feed: the office is told in the system when a count above the booking is recorded (the Product Owner, 16 November 2026: title "Pickup counted over", the count over the booking and the reason as a token); no text, no raw note |
 | Failure escalation | Senior Ops internal queue/notification |
-| Hub handover submitted | Ops receive queue |
+| Hub handover submitted | Ops receive queue. The receiving queue (`listReceivingRuns`, with its counter `HUB_RECEIVING_RUNS_WAITING`) is the notice of a handover: no feed entry or text is sent for it in V1 (the Product Owner, 5 December 2026) |
 | Intake completed | Registered vendor in-app order summary; ad-hoc tracking SMS |
 | Repricing (S1.39g, `MSC-DEC-207`) | The affected party of a confirmed order whose price changed because its delivery address moved to another service area: registered vendor in-app feed; ad-hoc sender SMS; the recipient by SMS; each only when that payer's own portion changes, and a text names the payer's own new amount. Written in the transaction of the decision; the six wordings were approved on 28 November 2026 and a text is sent only while it is still true (the payer's own portion is the amount it states and no later notice of the same payer was written for the order: otherwise it is held back as overtaken and the change says so). **An SMS names the order and the payer's own new amount, and no address and no link; the registered vendor's entry in the app names no amount.** What became of each notice is told on the change and on the correction |
 | Payer correction (S1.39, Run K) | Each payer of a confirmed order whose own portion of the price changed because an approved payer correction moved it: the recipient by SMS, the sender by SMS (an individual) or in the app feed (a registered vendor, which names no amount), written in the transaction of the approval; the wording is held until approved. A payer's own new amount is the one amount a text may say, and a payer whose portion did not move is told nothing |

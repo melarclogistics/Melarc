@@ -6,7 +6,14 @@ import { groupedKey } from '../../../platform/secrets/otpauth';
 import { MAX_HOLD_MS } from '../../../platform/secrets/use-transient-secret';
 import { useSessionStore } from '../../../platform/session/session-context';
 import type { SessionStore } from '../../../platform/session/session-store';
-import { errorResponse, installFakeApi, json, type FakeApi } from '../../../test-support/fake-api';
+import {
+  errorResponse,
+  installFakeApi,
+  json,
+  linkCanBeUsed,
+  routesOf,
+  type FakeApi,
+} from '../../../test-support/fake-api';
 import { renderApp } from '../../../test-support/render-app';
 import { sessionFixture } from '../../../test-support/session-fixture';
 import { PreSignInFlowLayout } from './PreSignInFlowLayout';
@@ -33,6 +40,8 @@ const CHALLENGE_ID = '5e1d7a90-2b4c-4f63-8a15-9c0e3d7b6f42';
 const CODE = '482916';
 
 const SETUP = 'POST /auth/staff/setup/credential';
+/** The check a link page makes when it opens (6 December 2026): the link carries the grant in the body of this request and of the act, and in nothing else. */
+const CHECK = 'POST /auth/staff/setup/credential/check';
 const ENROL = 'POST /auth/staff/setup/mfa';
 const SIGN_IN = 'POST /auth/staff/sign-in';
 const SECOND_STEP = 'POST /auth/staff/sign-in/mfa';
@@ -132,7 +141,7 @@ const requestsWithout = (value: string): boolean =>
 
 /** The new employee's whole first part: the link, the password, and the answer that holds the seed. */
 async function throughTheFirstPassword(held?: Promise<Response>) {
-  api = installFakeApi({ [SETUP]: () => held ?? json(200, PRIVILEGED) });
+  api = installFakeApi({ [CHECK]: linkCanBeUsed, [SETUP]: () => held ?? json(200, PRIVILEGED) });
   const view = renderApp(`/setup/credential#token=${GRANT}`, probed);
   await view.user.type(await screen.findByLabelText('New password (required)'), PASSWORD);
   await view.user.click(screen.getByRole('button', { name: 'Set password' }));
@@ -142,7 +151,7 @@ async function throughTheFirstPassword(held?: Promise<Response>) {
 describe('the sentinels are findable', () => {
   // Break caught: a search that cannot find what it looks for, which passes whatever the page does.
   it('finds a planted value on the page where it legitimately is', async () => {
-    api = installFakeApi();
+    api = installFakeApi({ [CHECK]: linkCanBeUsed });
     const { user } = renderApp(`/setup/credential#token=${GRANT}`, probed);
     await user.type(await screen.findByLabelText('New password (required)'), PASSWORD);
 
@@ -153,35 +162,39 @@ describe('the sentinels are findable', () => {
 describe('the grant a link carries', () => {
   // Break caught (GBT-W16): the grant in the address, the history, a storage, a cache or a log after it was read.
   it('is nowhere once it has been read: not the address, the history state, a storage, a cache, the title or the console', async () => {
-    api = installFakeApi();
+    api = installFakeApi({ [CHECK]: linkCanBeUsed });
     renderApp(`/setup/credential#token=${GRANT}`, probed);
     await screen.findByRole('heading', { name: 'Set your password' });
 
     expect(whereIs(GRANT)).toEqual([]);
   });
 
-  // Break caught (GBT-W16): the grant sent anywhere but the body of the one request that redeems it.
-  it('is in the body of the one request that redeems it, and in no address or header', async () => {
+  // Break caught (GBT-W16): the grant sent anywhere but the body of the two requests that use it: the check that asks whether it can be used,
+  // and the act that uses it.
+  it('is in the body of the check and of the one request that redeems it, and in no address or header', async () => {
     await throughTheFirstPassword();
     await screen.findByRole('region', { name: 'Authenticator set-up' });
 
     const bodies = await bodiesOf();
-    expect(bodies.filter((body) => body.includes(GRANT))).toHaveLength(1);
+    expect(bodies.filter((body) => body.includes(GRANT))).toHaveLength(2);
+    expect(
+      routesOf(api.requests.filter((request, index) => bodies[index]?.includes(GRANT) === true)),
+    ).toEqual([CHECK, SETUP]);
     expect(requestsWithout(GRANT)).toBe(true);
     expect(whereIs(GRANT)).toEqual([]);
   });
 
-  // Break caught (GBT-W16): a link opened and abandoned that has still sent something.
-  it('is sent nowhere when the link is only opened', async () => {
-    api = installFakeApi();
+  // Break caught (GBT-W16): a link opened and abandoned that has still sent something but the check, which spends nothing.
+  it('spends nothing when the link is only opened: the one request is the check', async () => {
+    api = installFakeApi({ [CHECK]: linkCanBeUsed });
     renderApp(`/setup/credential#token=${GRANT}`, probed);
     await screen.findByRole('heading', { name: 'Set your password' });
 
-    expect(api.requests).toHaveLength(0);
+    expect(routesOf(api.requests)).toEqual([CHECK]);
   });
 
   it('is gone from memory when the page is hidden, and the form cannot be sent', async () => {
-    api = installFakeApi();
+    api = installFakeApi({ [CHECK]: linkCanBeUsed });
     renderApp(`/setup/credential#token=${GRANT}`, probed);
     await screen.findByRole('heading', { name: 'Set your password' });
 
@@ -195,7 +208,7 @@ describe('the grant a link carries', () => {
 
   it('is gone from memory when the time a page may hold a secret is up', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    api = installFakeApi();
+    api = installFakeApi({ [CHECK]: linkCanBeUsed });
     renderApp(`/setup/credential#token=${GRANT}`, probed);
     await screen.findByRole('heading', { name: 'Set your password' });
 
@@ -210,7 +223,7 @@ describe('the grant a link carries', () => {
 describe('the password a person types', () => {
   // Break caught: a password left in a cache, a storage or the address, or in the field after the server has answered it.
   it('is in the field while typed and in the request body once, and nowhere else, then gone', async () => {
-    api = installFakeApi({ [SETUP]: () => json(200, PRIVILEGED) });
+    api = installFakeApi({ [CHECK]: linkCanBeUsed, [SETUP]: () => json(200, PRIVILEGED) });
     const { user } = renderApp(`/setup/credential#token=${GRANT}`, probed);
     await user.type(await screen.findByLabelText('New password (required)'), PASSWORD);
     expect(whereIs(PASSWORD)).toEqual(['page']);
@@ -224,7 +237,10 @@ describe('the password a person types', () => {
   });
 
   it('is not echoed or kept when the grant is refused', async () => {
-    api = installFakeApi({ [SETUP]: () => errorResponse(401, 'SETUP_GRANT_INVALID') });
+    api = installFakeApi({
+      [CHECK]: linkCanBeUsed,
+      [SETUP]: () => errorResponse(401, 'SETUP_GRANT_INVALID'),
+    });
     const { user } = renderApp(`/setup/credential#token=${GRANT}`, probed);
     await user.type(await screen.findByLabelText('New password (required)'), PASSWORD);
 
@@ -232,6 +248,45 @@ describe('the password a person types', () => {
     await screen.findByRole('heading', { name: 'This link cannot be used' });
 
     expect(whereIs(PASSWORD, GRANT)).toEqual([]);
+  });
+
+  // D-09-22: the link to a first authenticator asks for the person's **current** password, a credential that opens the account today.
+  const FIRST_CHECK = 'POST /auth/staff/setup/authenticator/check';
+  const FIRST_BEGIN = 'POST /auth/staff/setup/authenticator/begin';
+
+  // Break caught: the current password left in a cache, a storage, the address or the field once the server has answered, or carried by the material handed to `/setup/mfa`.
+  it('on the link to a first authenticator, is in the field while typed and in the request body once, and nowhere else, then gone', async () => {
+    api = installFakeApi({
+      [FIRST_CHECK]: linkCanBeUsed,
+      [FIRST_BEGIN]: () =>
+        json(200, { mfa_provisioning: { otpauth_uri: URI }, mfa_setup_token: CONTINUATION }),
+    });
+    const { user } = renderApp(`/setup/authenticator#token=${GRANT}`, probed);
+    await user.type(await screen.findByLabelText('Password (required)'), PASSWORD);
+    expect(whereIs(PASSWORD)).toEqual(['page']);
+
+    await user.click(screen.getByRole('button', { name: 'Begin set-up' }));
+    await screen.findByRole('region', { name: 'Authenticator set-up' });
+
+    expect(whereIs(PASSWORD)).toEqual([]);
+    expect(whereIs(GRANT)).toEqual([]);
+    expect((await bodiesOf()).filter((body) => body.includes(PASSWORD))).toHaveLength(1);
+    expect(requestsWithout(PASSWORD)).toBe(true);
+    expect(requestsWithout(GRANT)).toBe(true);
+  });
+
+  it('on the link to a first authenticator, is not echoed or kept when it is refused', async () => {
+    api = installFakeApi({
+      [FIRST_CHECK]: linkCanBeUsed,
+      [FIRST_BEGIN]: () => errorResponse(422, 'INVALID_CREDENTIALS'),
+    });
+    const { user } = renderApp(`/setup/authenticator#token=${GRANT}`, probed);
+    await user.type(await screen.findByLabelText('Password (required)'), PASSWORD);
+
+    await user.click(screen.getByRole('button', { name: 'Begin set-up' }));
+    await screen.findByText('The password is not correct.');
+
+    expect(whereIs(PASSWORD)).toEqual([]);
   });
 
   // Break caught: the password of a refused sign-in left in the field, or in the page.
@@ -274,6 +329,7 @@ describe('the seed an authenticator is set up with', () => {
   // Break caught: the seed still there at completion.
   it('is gone from the page at completion', async () => {
     api = installFakeApi({
+      [CHECK]: linkCanBeUsed,
       [SETUP]: () => json(200, PRIVILEGED),
       [ENROL]: () => json(200, { authentication_ready: true }),
     });
@@ -341,6 +397,7 @@ describe('the seed an authenticator is set up with', () => {
   // Break caught: the seed or the grant written to the console by a diagnostic, or to the text of an error.
   it('is in no log line of the whole run', async () => {
     api = installFakeApi({
+      [CHECK]: linkCanBeUsed,
       [SETUP]: () => json(200, PRIVILEGED),
       [ENROL]: () => errorResponse(401, 'MFA_PROOF_INVALID'),
     });
@@ -369,7 +426,7 @@ describe('a seed whose answer arrives late (U02 of 23 October 2026), on the real
     });
     const view = await throughTheFirstPassword(gate);
     await waitFor(() => {
-      expect(api.requests.some((request) => request.method === 'POST')).toBe(true);
+      expect(routesOf(api.requests)).toContain(SETUP);
     });
     return {
       ...view,

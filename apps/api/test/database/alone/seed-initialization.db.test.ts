@@ -16,6 +16,7 @@ import {
   WORKER_NOTIFICATION_ROLE,
   WORKER_PICKUP_BACKSTOP_ROLE,
   WORKER_RUNTIME_ROLE,
+  WORKER_SESSION_STANDING_CHECK_ROLE,
 } from '../../../src/platform/database/technical-roles.js';
 import { catalogViolations } from '../../../src/tools/database/catalog-invariants.js';
 import { BUNDLE_IDS } from '../../../src/tools/seed/bundles.js';
@@ -737,6 +738,10 @@ describe('the functions, as the catalogue and the posture check see them', () =>
       'melarc.create_vendor_suspension_holds',
       'melarc.vendor_hold_hub',
       'melarc.vendor_security_hold_open',
+      // D-08-13 (migration 0175): whether a vendor is under an open security hold, for the booking that refuses it.
+      'melarc.vendor_booking_hold_open',
+      // D-08-09 (migration 0189): whether a walk-in sender is blocked from booking in a hub, for the booking that refuses it.
+      'melarc.ad_hoc_sender_booking_block_open',
       // SLICE-008, Milestone D (migration 0155, S8.23): the notices of an escalation, for the item just escalated.
       'melarc.record_escalation_notices',
       // Run D, S1.35b (migration 0107): the queue by run, the missing parcels and the codes of runs.
@@ -797,6 +802,8 @@ describe('the functions, as the catalogue and the posture check see them', () =>
       // SLICE-009, Milestone B (migration 0162): whether a rider holds a pickup run in progress, one boolean, for the officers who read riders and stand them.
       'melarc.rider_holds_run',
       'melarc.rider_standing_runs',
+      // SLICE-001 Stage 5, 1c (migration 0182; D-CL2): whether a custody handover of a run took parcels, whichever party took them, one boolean, for a caller whose own read shows the run.
+      'melarc.run_custody_parcels_taken',
       'melarc.end_vendor_outstanding_credentials',
       // SLICE-009, Milestone C (migration 0164): what a suspension and an offboarding of a staff member judge, and the cleanup an offboarding owes.
       'melarc.staff_standing_facts',
@@ -805,6 +812,8 @@ describe('the functions, as the catalogue and the posture check see them', () =>
       'melarc.staff_bundle_changes',
       // The review of 6 December 2026, finding 1 (migration 0170): whether the person holds a proven authenticator, asked by the guard of the bundle change for the identity the approval has locked.
       'melarc.staff_has_active_factor',
+      // SLICE-002, task A2 (migration 0172): whether the current rider holds the call of an order, one boolean, for the policies of the confirmation and the attempt.
+      'melarc.rider_holds_call',
     ]);
     // And the notification lane's, through its grant set and through the worker login that inherits it (the check asks both): the one operation that tells a
     // handshake its code was accepted by the provider (0070), and the one that gives the lane the number a fallback code is texted to (0073, F-23).
@@ -821,13 +830,19 @@ describe('the functions, as the catalogue and the posture check see them', () =>
     expect(APPROVED_DEFINER_EXECUTE[WORKER_PICKUP_BACKSTOP_ROLE]).toEqual([
       'melarc.failure_backstop_escalate',
     ]);
-    // The worker login holds both lanes' operations through the two roles it inherits.
+    // And the session standing check's (D-09-23, migration 0181): the one read-only count of the sessions that outlived their person, executable by its capability role alone and,
+    // through it, by the worker login that inherits it.
+    expect(APPROVED_DEFINER_EXECUTE[WORKER_SESSION_STANDING_CHECK_ROLE]).toEqual([
+      'melarc.sessions_outliving_access',
+    ]);
+    // The worker login holds the lanes' operations and the check's read through the roles it inherits.
     expect(APPROVED_DEFINER_EXECUTE[WORKER_RUNTIME_ROLE]).toEqual([
       'melarc.handshake_mark_delivered',
       'melarc.notification_handshake_number',
       'melarc.notification_party_notice',
       'melarc.notification_escalation_notice',
       'melarc.failure_backstop_escalate',
+      'melarc.sessions_outliving_access',
     ]);
     expect(Object.keys(APPROVED_DEFINER_EXECUTE).toSorted()).toEqual(
       [
@@ -835,6 +850,7 @@ describe('the functions, as the catalogue and the posture check see them', () =>
         PROVISIONING_ROLE,
         WORKER_NOTIFICATION_ROLE,
         WORKER_PICKUP_BACKSTOP_ROLE,
+        WORKER_SESSION_STANDING_CHECK_ROLE,
         WORKER_RUNTIME_ROLE,
       ].toSorted(),
     );

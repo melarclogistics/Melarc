@@ -6,6 +6,7 @@ import {
   IDENTITY_ACCESS_REMOVAL_ACTS,
   IDENTITY_ACCESS_REMOVAL_OUTCOMES,
   IDENTITY_DECISION_ACTS,
+  SESSION_PRINCIPALS,
   SIGN_IN_PRINCIPALS,
   SIGN_IN_STANDINGS,
   SUCCESSOR_REFUSAL_RULES,
@@ -434,6 +435,28 @@ export const METRIC_DEFINITIONS = Object.freeze({
     labels: { principal: SIGN_IN_PRINCIPALS, standing: SIGN_IN_STANDINGS },
     description:
       'Sign-ins refused because the person’s standing forbids them, by principal and standing.',
+  }),
+  /**
+   * The sessions no act has ended of a person who is not `ACTIVE` (D-09-23, the production detector; OBSERVABILITY_AND_RECOVERY.md section 3): a staff member or a rider whose status is not `ACTIVE`, or a vendor account that is
+   * `SUSPENDED`. **It must be zero**: every act that ends someone's access ends all their unended sessions in its own transaction, so any other figure is a session that outlived its person's standing, whichever act or path left
+   * it. Read through the session standing check (`melarc.sessions_outliving_access`) at every read of the worker's private metrics endpoint, and always served, one series for each kind of person; a read that fails makes the
+   * endpoint answer `503`, never a zero. Closed principals, no identifier: which person is found by the runbook's step (section 4.3f), never here.
+   */
+  identity_sessions_outliving_standing: define({
+    kind: 'gauge',
+    labels: { principal: SESSION_PRINCIPALS },
+    description:
+      'Sessions no act has ended of a person who is not active, by kind of person; zero in a working platform.',
+  }),
+  /**
+   * The sessions no act has ended of a staff member that were issued from a bundle other than the one the person holds now (D-09-23): **it must be zero**, because the approval of a bundle change ends every session of the person
+   * (`AUTHORITY_CHANGED`) and a session is issued only under the bundle the person holds. Read as the gauge above, and served at every read. No label: which person is found by the runbook's step (section 4.3f).
+   */
+  identity_sessions_outliving_bundle: define({
+    kind: 'gauge',
+    labels: {},
+    description:
+      'Staff sessions no act has ended that were issued from a bundle the person no longer holds; zero in a working platform.',
   }),
 }) satisfies Readonly<Record<string, MetricDefinition>>;
 

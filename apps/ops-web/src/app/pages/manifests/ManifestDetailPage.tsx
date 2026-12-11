@@ -33,7 +33,7 @@ import { formatInstant } from '../../../platform/time/format-time';
 import { NoteActDialog } from '../pickup/PickupActDialogs';
 import { serviceDateText } from '../pickup/pickup-presentation';
 import { hubNameOf } from '../staff/staff-presentation';
-import { CustodySection, RiderName } from './CustodySection';
+import { ClosedInHubsName, CustodySection, RiderName } from './CustodySection';
 import { AssignRiderDialog, DispatchDialog } from './ManifestActDialogs';
 import { MANIFEST_STATE_MAP, MANIFEST_STATE_SENTENCES, stopsText } from './manifest-presentation';
 import type { SkippedState } from './StopSkipPage';
@@ -110,9 +110,9 @@ function stagesOf(manifest: ManifestView): {
 }
 
 /**
- * What the record itself says happened, with when: the run made (`created_at`, contract 5.100.0), a rider assigned, dispatched, started, completed. **Only the dated facts of the record,
- * and nothing invented**: the read carries no moment of the run's cancellation (a cancelled run says so in its state and its words; the moment is an open item of the manifests slice,
- * OB-S1-79), and a history that names who did each act would need a read of the run's audit trail, which the pickup API does not offer to an Ops session (a later contract task,
+ * What the record itself says happened, with when: the run made (`created_at`, contract 5.100.0), a rider assigned, dispatched, started, completed, or cancelled (`cancelled_at`,
+ * contract 5.146.0, D-CL13: a run cancelled before the moment was stored, with no event to read it from, says so in its state alone). **Only the dated facts of the record, and
+ * nothing invented**: a history that names who did each act would need a read of the run's audit trail, which the pickup API does not offer to an Ops session (a later contract task,
  * IMPLEMENTATION_PLAN section 3a). Oldest first, the latest marked.
  */
 function historyOf(manifest: ManifestView): readonly TimelineEntry[] {
@@ -122,6 +122,7 @@ function historyOf(manifest: ManifestView): readonly TimelineEntry[] {
     ['dispatched', 'Dispatched', manifest.dispatched_at],
     ['started', 'Started', manifest.started_at],
     ['completed', 'Completed', manifest.completed_at],
+    ['cancelled', 'Cancelled', manifest.cancelled_at],
   ] as const;
   const dated = facts.flatMap(([key, title, at]) => (at === undefined ? [] : [{ key, title, at }]));
   const ordered = [...dated].sort((first, second) => Date.parse(first.at) - Date.parse(second.at));
@@ -331,6 +332,39 @@ function Manifest({
       value: riderId === undefined ? 'No rider assigned yet' : <RiderName id={riderId} />,
     },
     { label: 'Stops', value: stopsText(manifest.stops.length) },
+    // Who holds the parcels of a run in progress, and who closed a completed one (D-CL4): stated to staff by the API, and drawn only where it says them.
+    ...(manifest.custody === undefined
+      ? []
+      : [
+          {
+            label: 'Parcels held by',
+            value:
+              manifest.custody.held_by === 'HUB' ? (
+                'The hub'
+              ) : (
+                <RiderName id={manifest.custody.rider_id} />
+              ),
+          },
+        ]),
+    ...(manifest.closed_by === undefined
+      ? []
+      : [
+          {
+            label: 'Closed by',
+            value:
+              manifest.closed_by.kind === 'SYSTEM' ? (
+                'The system, because nothing was collected'
+              ) : manifest.closed_by.kind === 'OFFICER' ? (
+                // An officer's close in the hub's name (D-CL2): who, why and, where nothing was collected, what became of the parcels.
+                <ClosedInHubsName closedBy={manifest.closed_by} />
+              ) : (
+                <>
+                  <RiderName id={manifest.closed_by.rider_id} />
+                  {', who handed the parcels in at the hub'}
+                </>
+              ),
+          },
+        ]),
   ];
 
   return (

@@ -346,6 +346,7 @@ test.describe('the short counts and the collection disputes', () => {
     });
   }
 
+  // AC-SLICE-001-103: a difference shows what was counted of what was booked, and its kind.
   // Break caught: an act drawn that the API does not have, or a price, a total or a fee on a count.
   test('show what was counted and offer no act, with no sentence about the list', async ({
     page,
@@ -373,6 +374,7 @@ test.describe('the short counts and the collection disputes', () => {
     expect(watch.problems).toEqual([]);
   });
 
+  // AC-SLICE-001-103: the kind of difference narrows the list to one of the two, as the API's own filter.
   // Break caught (D-D5): a kind of difference chosen that is not put in the address, not sent to the API as its own filter, or not told on the screen.
   test('filter the kind of difference, in the address and as the API’s own filter, and say it in a chip', async ({
     page,

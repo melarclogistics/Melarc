@@ -114,8 +114,116 @@ export interface ManifestView {
   readonly completed_at?: string;
   /** The moment the run was made (contract 5.100.0): always there, read and held here, and drawn by no screen yet. */
   readonly created_at: string;
+  /** The moment the run was cancelled (contract 5.146.0): on a cancelled run, where the record holds it. */
+  readonly cancelled_at?: string;
+  /** Who closed a completed run (contract 5.146.0), stated to staff alone: its custody holder by the hub handover, or the system because nothing was collected. */
+  readonly closed_by?: ClosedByView;
+  /** Who holds a run in progress's parcels (contract 5.146.0), stated to staff alone: a rider, or the hub. */
+  readonly custody?: CustodyView;
   /** In their sequence. A list of manifests carries none (`getPickupManifest` does), and then this is absent. */
   readonly stops?: readonly StopView[];
+}
+
+/** What became of the parcels of a run an officer closed in the hub's name, where nothing was collected while a custody handover took parcels (contract 5.149.0; D-CL2). */
+export type RunCloseOutcome = NonNullable<NonNullable<ManifestBody['closed_by']>['outcome']>;
+export const RUN_CLOSE_OUTCOMES = [
+  'NO_PARCELS',
+  'PARCELS_AT_HUB',
+  'PARCELS_MISSING',
+] as const satisfies readonly RunCloseOutcome[];
+
+export type ClosedByView =
+  | { readonly kind: 'RIDER'; readonly rider_id: string }
+  | { readonly kind: 'SYSTEM' }
+  | {
+      readonly kind: 'OFFICER';
+      readonly staff_id: string;
+      readonly reason_code: string;
+      readonly outcome?: RunCloseOutcome;
+    };
+export type CustodyView =
+  { readonly held_by: 'RIDER'; readonly rider_id: string } | { readonly held_by: 'HUB' };
+
+export const CLOSED_BY_KINDS = [
+  'RIDER',
+  'SYSTEM',
+  'OFFICER',
+] as const satisfies readonly NonNullable<ManifestBody['closed_by']>['kind'][];
+export const CUSTODY_HOLDERS = ['RIDER', 'HUB'] as const satisfies readonly NonNullable<
+  ManifestBody['custody']
+>['held_by'][];
+
+/**
+ * Who closed a run, as the contract states it: its kind; the rider where the kind is a rider's; the officer, the reason code it gave and, where one was recorded, the outcome where the
+ * kind is an officer's (contract 5.149.0, D-CL2); and nothing else of any kind.
+ */
+function closedByOf(value: unknown): ClosedByView | undefined {
+  if (!isRecord(value) || !isOneOf(CLOSED_BY_KINDS, value.kind)) return undefined;
+  const officerFields =
+    value.staff_id !== undefined || value.reason_code !== undefined || value.outcome !== undefined;
+  if (value.kind === 'SYSTEM') {
+    return value.rider_id === undefined && !officerFields ? { kind: 'SYSTEM' } : undefined;
+  }
+  if (value.kind === 'OFFICER') {
+    const staff = uuidOf(value.staff_id);
+    const reason = value.reason_code;
+    const outcome = value.outcome;
+    if (
+      staff === undefined ||
+      value.rider_id !== undefined ||
+      typeof reason !== 'string' ||
+      reason.length > MAX_CODE_LENGTH ||
+      !REASON_CODE.test(reason) ||
+      !(outcome === undefined || isOneOf(RUN_CLOSE_OUTCOMES, outcome))
+    ) {
+      return undefined;
+    }
+    return {
+      kind: 'OFFICER',
+      staff_id: staff,
+      reason_code: reason,
+      ...(outcome === undefined ? {} : { outcome }),
+    };
+  }
+  const rider = uuidOf(value.rider_id);
+  return rider === undefined || officerFields ? undefined : { kind: 'RIDER', rider_id: rider };
+}
+
+/** One row of what the officer's close in the hub's name is pre-filled with: a collected request and the count its collection recorded (`getHubHandoverForm`). */
+export interface HubHandoverFormRow {
+  readonly pickup_request_id: string;
+  readonly collected_count: number;
+}
+
+/**
+ * The form of the close in the hub's name (`getHubHandoverForm`, contract 5.149.0; D-CL2): one row for each collected request of the run, none for a run that collected nothing, or
+ * nothing when the answer is not that. A request named twice, or a count the database cannot hold, is not the API's answer. **The count is the pre-fill of the office's declaration**
+ * and is told as what was counted at the stop, never as the hub's count.
+ */
+export function parseHubHandoverForm(body: unknown): readonly HubHandoverFormRow[] | undefined {
+  if (!isRecord(body) || !Array.isArray(body.rows) || body.rows.length > MAX_STOPS) {
+    return undefined;
+  }
+  const rows: HubHandoverFormRow[] = [];
+  const seen = new Set<string>();
+  for (const entry of body.rows as unknown[]) {
+    if (!isRecord(entry)) return undefined;
+    const request = uuidOf(entry.pickup_request_id);
+    if (request === undefined || seen.has(request) || !isCount(entry.collected_count)) {
+      return undefined;
+    }
+    seen.add(request);
+    rows.push({ pickup_request_id: request, collected_count: entry.collected_count });
+  }
+  return rows;
+}
+
+/** Who holds a run's parcels, as the contract states it: the hub, or a rider and which. */
+function custodyOf(value: unknown): CustodyView | undefined {
+  if (!isRecord(value) || !isOneOf(CUSTODY_HOLDERS, value.held_by)) return undefined;
+  if (value.held_by === 'HUB') return value.rider_id === undefined ? { held_by: 'HUB' } : undefined;
+  const rider = uuidOf(value.rider_id);
+  return rider === undefined ? undefined : { held_by: 'RIDER', rider_id: rider };
 }
 
 export interface ManifestPageView {
@@ -157,6 +265,9 @@ export const MANIFEST_FIELDS = {
       'started_at',
       'stops',
       'completed_at',
+      'cancelled_at',
+      'closed_by',
+      'custody',
     ],
     enums: { state: MANIFEST_STATES },
   },
@@ -191,6 +302,11 @@ export const MANIFEST_FIELDS = {
     ],
     optional: [],
     enums: { state: HANDOVER_STATES },
+  },
+  HubHandoverForm: {
+    required: ['rows'],
+    optional: [],
+    enums: {},
   },
 } as const;
 
@@ -326,6 +442,9 @@ export function parseManifest(
   const startedAt = optional(body.started_at, instantOf);
   const completedAt = optional(body.completed_at, instantOf);
   const createdAt = instantOf(body.created_at);
+  const cancelledAt = optional(body.cancelled_at, instantOf);
+  const closedBy = optional(body.closed_by, closedByOf);
+  const custody = optional(body.custody, custodyOf);
   if (
     id === undefined ||
     hub === undefined ||
@@ -338,7 +457,10 @@ export function parseManifest(
     dispatchedAt === undefined ||
     startedAt === undefined ||
     completedAt === undefined ||
-    createdAt === undefined
+    createdAt === undefined ||
+    cancelledAt === undefined ||
+    closedBy === undefined ||
+    custody === undefined
   ) {
     return undefined;
   }
@@ -378,6 +500,9 @@ export function parseManifest(
     ...(startedAt === null ? {} : { started_at: startedAt }),
     ...(completedAt === null ? {} : { completed_at: completedAt }),
     created_at: createdAt,
+    ...(cancelledAt === null ? {} : { cancelled_at: cancelledAt }),
+    ...(closedBy === null ? {} : { closed_by: closedBy }),
+    ...(custody === null ? {} : { custody }),
     ...(parsedStops === undefined ? {} : { stops: parsedStops }),
   };
 }

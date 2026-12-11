@@ -4,11 +4,13 @@ import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { serverErrorIn } from '../../src/platform/database/database-failures.js';
+import { MIGRATION_ROLE } from '../../src/tools/database/safety.js';
 import { BUNDLE_IDS } from '../../src/tools/seed/bundles.js';
 import {
   toContextSettings,
   type SecurityContext,
 } from '../../src/platform/database/transaction-context.js';
+import { applyMigration } from './support/earlier-seed.js';
 import { handOver } from './support/handed-over.js';
 import { waitUntilBlockedBy } from './support/lock-wait.js';
 import { manifestDays, type ManifestDays } from './support/manifest-days.js';
@@ -1195,6 +1197,74 @@ describe('the close of an intake is held by the database for every writer (S1.38
     expect(await run(senior, closing(intake.id, principal, exceptionOf('Not needed')))).toMatch(
       /^23514:.*not got parity/,
     );
+  });
+});
+
+describe('the close makes the recipient confirmation of each doorstep order it counts (SLICE-002, task A2; migrations 0173 and 0174)', () => {
+  interface ConfirmationRow {
+    readonly order_id: string;
+    readonly state: string;
+    readonly responsible_hub_id: string;
+  }
+  const confirmationsOf = (orderIds: readonly string[]): Promise<ConfirmationRow[]> =>
+    routes.rows<ConfirmationRow>(
+      `select order_id, state, responsible_hub_id from recipient_confirmation where order_id = any($1) order by order_id`,
+      [orderIds],
+    );
+  const awaiting = (...orderIds: string[]): ConfirmationRow[] =>
+    orderIds
+      .toSorted()
+      .map((order_id) => ({ order_id, state: 'AWAITING_ATTEMPT', responsible_hub_id: HUB_A }));
+  const close = async (intakeId: string): Promise<void> => {
+    rowsOf(
+      await attempt(
+        staff('hub.intake.close', [HUB_A]),
+        `select previous_state from melarc.close_intake('${intakeId}', null, null)`,
+      ),
+    );
+  };
+
+  // Break caught: a close that leaves a doorstep order with no record of its call (it could never be dispatched), writes one before the close,
+  // or gives one to a third-party order, which takes no call (state-machines.md section 9: Intake CLOSED; lane = DOORSTEP).
+  it('writes one AWAITING_ATTEMPT confirmation for each doorstep order, in the transaction of the close, and none for a third-party order', async () => {
+    const intake = await clearedPhotoIntake(3);
+    const one = await orderFor(intake, present(intake.parcels, 0));
+    const two = await orderFor(intake, present(intake.parcels, 1));
+    const outbound = await orderFor(intake, present(intake.parcels, 2), {
+      lane: 'THIRD_PARTY_HANDOFF',
+      commercial_mode: 'STATION_DROP',
+    });
+    expect(await confirmationsOf([one.id, two.id, outbound.id])).toEqual([]);
+
+    await close(intake.id);
+    expect(await confirmationsOf([one.id, two.id, outbound.id])).toEqual(awaiting(one.id, two.id));
+  });
+
+  // Break caught: a database whose intakes were closed before the close made the record, whose doorstep orders would never get one; or a backfill
+  // that writes one twice, or one for an order whose intake is still open.
+  it('gives the doorstep orders of an intake closed earlier their confirmation, once, and nothing to an open intake (migration 0174)', async () => {
+    const closed = await clearedPhotoIntake(2);
+    const one = await orderFor(closed, present(closed.parcels, 0));
+    const two = await orderFor(closed, present(closed.parcels, 1));
+    await close(closed.id);
+    const open = await clearedPhotoIntake(1);
+    const waiting = await orderFor(open, present(open.parcels, 0));
+    // As a close before migration 0173 left them: no record of the call.
+    await routes.admin.query(`delete from recipient_confirmation where order_id = any($1)`, [
+      [one.id, two.id],
+    ]);
+    expect(await confirmationsOf([one.id, two.id, waiting.id])).toEqual([]);
+
+    const migration = clientFor(routes.database.urlFor(MIGRATION_ROLE));
+    await migration.connect();
+    try {
+      await applyMigration(migration, '0174_recipient_confirmation_backfill.sql');
+      expect(await confirmationsOf([one.id, two.id, waiting.id])).toEqual(awaiting(one.id, two.id));
+      await applyMigration(migration, '0174_recipient_confirmation_backfill.sql');
+      expect(await confirmationsOf([one.id, two.id, waiting.id])).toEqual(awaiting(one.id, two.id));
+    } finally {
+      await migration.end();
+    }
   });
 });
 

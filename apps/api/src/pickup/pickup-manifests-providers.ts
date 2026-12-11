@@ -12,6 +12,7 @@ import { OPERATION_RUNNER } from '../platform/authorization/authorization-provid
 import type { OperationRunner } from '../platform/authorization/operation-runner.js';
 import type { AppConfig } from '../platform/config/load-config.js';
 import { RUN_ACCESS, type RunAccess } from '../platform/domain-ports/run-access.port.js';
+import { RUN_CUSTODY, type RunCustody } from '../platform/domain-ports/run-custody.port.js';
 import { OutboxWriter } from '../platform/notifications/outbox-writer.js';
 import { APP_CONFIG } from '../platform/platform.tokens.js';
 import { ReasonValidator } from '../platform/settings/reason-validator.js';
@@ -118,17 +119,27 @@ export const pickupManifestsProviders: readonly FactoryProvider[] = [
     inject: [optional(OPERATION_RUNNER), optional(AUDIT_WRITER), optional(CLOCK)],
   },
   {
-    // The rider's start of a run and arrival at a stop (S1.22): the runner, the audit and the idempotency store of the arrival's retry.
+    // The rider's start of a run and arrival at a stop (S1.22): the runner, the audit and the idempotency store of the arrival's retry, and the custody port, which says
+    // whether the rider still holds the run (D-CL3).
     provide: PICKUP_RUN_EXECUTION,
     useFactory: (
       runner: OperationRunner | undefined,
       audit: AuditWriter | undefined,
       idempotency: IdempotencyStore | undefined,
+      custody: RunCustody | undefined,
     ): PickupRunExecution | undefined =>
-      runner === undefined || audit === undefined || idempotency === undefined
+      runner === undefined ||
+      audit === undefined ||
+      idempotency === undefined ||
+      custody === undefined
         ? undefined
-        : new PickupRunExecution({ runner, audit, idempotency }),
-    inject: [optional(OPERATION_RUNNER), optional(AUDIT_WRITER), optional(IDEMPOTENCY_STORE)],
+        : new PickupRunExecution({ runner, audit, idempotency, custody }),
+    inject: [
+      optional(OPERATION_RUNNER),
+      optional(AUDIT_WRITER),
+      optional(IDEMPOTENCY_STORE),
+      optional(RUN_CUSTODY),
+    ],
   },
   {
     // Ops's skip of a stop (S1.23): the runner, the audit, the idempotency store, the reason catalogue, the clock for the envelope of the
@@ -164,46 +175,69 @@ export const pickupManifestsProviders: readonly FactoryProvider[] = [
     ],
   },
   {
-    // The rider's report of a failed stop (S1.28): the runner, the audit, the idempotency store, the reason catalogue, and the run port for the completion of the
-    // run when the failed stop was its last and nothing was collected.
+    // The rider's report of a failed stop (S1.28): the runner, the audit, the idempotency store, the reason catalogue, the run port for the completion of the
+    // run when the failed stop was its last and nothing was collected, and the custody port, which says whether the rider still holds the run (D-CL3).
     provide: PICKUP_FAILURES,
     useFactory: (
       runner: OperationRunner | undefined,
       audit: AuditWriter | undefined,
       idempotency: IdempotencyStore | undefined,
       runs: RunAccess | undefined,
+      custody: RunCustody | undefined,
     ): PickupFailures | undefined =>
-      runner === undefined || audit === undefined || idempotency === undefined || runs === undefined
+      runner === undefined ||
+      audit === undefined ||
+      idempotency === undefined ||
+      runs === undefined ||
+      custody === undefined
         ? undefined
-        : new PickupFailures({ runner, audit, idempotency, reasons: new ReasonValidator(), runs }),
+        : new PickupFailures({
+            runner,
+            audit,
+            idempotency,
+            reasons: new ReasonValidator(),
+            runs,
+            custody,
+          }),
     inject: [
       optional(OPERATION_RUNNER),
       optional(AUDIT_WRITER),
       optional(IDEMPOTENCY_STORE),
       optional(RUN_ACCESS),
+      optional(RUN_CUSTODY),
     ],
   },
   {
-    // The rider's count at the door (S1.26): the runner, the audit, the idempotency store, the clock for the identifier of the record, and the
-    // reason catalogue of the short count.
+    // The rider's count at the door (S1.26): the runner, the audit, the idempotency store, the clock for the identifier of the record, the
+    // reason catalogue of the short count, and the custody port, which says whether the rider still holds the run (D-CL3).
     provide: PICKUP_COLLECTION,
     useFactory: (
       runner: OperationRunner | undefined,
       audit: AuditWriter | undefined,
       idempotency: IdempotencyStore | undefined,
       clock: Clock | undefined,
+      custody: RunCustody | undefined,
     ): Collections | undefined =>
       runner === undefined ||
       audit === undefined ||
       idempotency === undefined ||
-      clock === undefined
+      clock === undefined ||
+      custody === undefined
         ? undefined
-        : new Collections({ runner, audit, idempotency, clock, reasons: new ReasonValidator() }),
+        : new Collections({
+            runner,
+            audit,
+            idempotency,
+            clock,
+            reasons: new ReasonValidator(),
+            custody,
+          }),
     inject: [
       optional(OPERATION_RUNNER),
       optional(AUDIT_WRITER),
       optional(IDEMPOTENCY_STORE),
       optional(CLOCK),
+      optional(RUN_CUSTODY),
     ],
   },
   {
@@ -260,10 +294,11 @@ export const pickupManifestsProviders: readonly FactoryProvider[] = [
     useFactory: (
       runner: OperationRunner | undefined,
       audit: AuditWriter | undefined,
+      custody: RunCustody | undefined,
     ): PickupManifestsService | undefined =>
-      runner === undefined || audit === undefined
+      runner === undefined || audit === undefined || custody === undefined
         ? undefined
-        : new PickupManifestsService({ runner, audit }),
-    inject: [optional(OPERATION_RUNNER), optional(AUDIT_WRITER)],
+        : new PickupManifestsService({ runner, audit, custody }),
+    inject: [optional(OPERATION_RUNNER), optional(AUDIT_WRITER), optional(RUN_CUSTODY)],
   },
 ];

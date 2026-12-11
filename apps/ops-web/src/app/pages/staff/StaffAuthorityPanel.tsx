@@ -1,5 +1,5 @@
 import type { UseQueryResult } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 
 import { Alert } from '../../../components/ui/alert/Alert';
 import { Button } from '../../../components/ui/button/Button';
@@ -153,8 +153,11 @@ function changeFacts(change: BundleChangeView): DescriptionItem[] {
   ];
 }
 
-/** The history of the person's changes of role, newest first as the server ordered them: the state in words, from what to what, why, and who proposed and who decided each, when. */
-function History({
+/**
+ * The history of the person's changes of role, newest first as the server ordered them: the state in words, from what to what, why, and who proposed and who decided each, when. **Memoized**: it is
+ * drawn again when the history read or the name changes, and not on each key typed in a dialog of the panel (the Product Owner's ruling of 7 December 2026, the SLICE-009 findings, item 5).
+ */
+const History = memo(function History({
   name,
   changes,
 }: {
@@ -201,7 +204,7 @@ function History({
       )}
     </section>
   );
-}
+});
 
 /**
  * A person's authority on their record (surfaces/ops-portal.md, `/admin/staff/{id}`; SLICE-009, Milestone D, S9.29; the sibling of the *Standing* panel, `StaffStandingPanel`, whose pattern it adapts: a

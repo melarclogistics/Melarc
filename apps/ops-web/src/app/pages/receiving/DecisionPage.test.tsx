@@ -19,7 +19,7 @@ import {
   parcelFixture,
   photoLinkHandlers,
 } from '../../../test-support/receiving-fixture';
-import { renderApp } from '../../../test-support/render-app';
+import { PAGE_CHANGE_WAIT, renderApp } from '../../../test-support/render-app';
 import { refusal, sessionWith, staffApi } from '../../../test-support/staff-api';
 
 /**
@@ -144,6 +144,7 @@ const afterDecision = (outcome: string) =>
   });
 
 describe('the form: the facts first, then the decision', () => {
+  // AC-SLICE-001-99: "Still searching" is offered first, and no outcome is chosen for the senior officer.
   it('shows what happened to the vendor before the decision, and offers the outcomes in the order of the floor, none chosen', async () => {
     open();
 
@@ -248,7 +249,9 @@ describe('the form: the facts first, then the decision', () => {
   it('cancels back to the vendor with a button, without sending anything', async () => {
     const { user } = open();
     await user.click(await screen.findByRole('button', { name: 'Cancel' }));
-    expect(await screen.findByRole('heading', { level: 1, name: KENTE_INTAKE_CODE })).toBeVisible();
+    expect(
+      await screen.findByRole('heading', { level: 1, name: KENTE_INTAKE_CODE }, PAGE_CHANGE_WAIT),
+    ).toBeVisible();
     expect(requestsTo(DECIDE)).toHaveLength(0);
   });
 
@@ -343,7 +346,9 @@ describe('the decision', () => {
     expect(await sent?.clone().json()).toEqual({ outcome: 'WRITTEN_OFF', note: REASON });
     expect(sent?.headers.get('If-Match')).toBe('"v1"');
     expect(sent?.headers.get('Idempotency-Key')).toBeNull();
-    expect(await screen.findByText('Your decision is recorded.')).toBeVisible();
+    expect(
+      await screen.findByText('Your decision is recorded.', {}, PAGE_CHANGE_WAIT),
+    ).toBeVisible();
     expect(screen.getByRole('heading', { level: 1, name: KENTE_INTAKE_CODE })).toBeVisible();
   });
 

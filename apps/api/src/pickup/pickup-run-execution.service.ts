@@ -5,9 +5,11 @@ import type { IdempotencyStore } from '../platform/auth/ports/idempotency-store.
 import type { AuthorizedRequest } from '../platform/authorization/authorized-request.js';
 import type { OperationRunner } from '../platform/authorization/operation-runner.js';
 import { transactionOf } from '../platform/database/transaction-handle.js';
+import type { RunCustody } from '../platform/domain-ports/run-custody.port.js';
 import { ApiException } from '../platform/http/api-exception.js';
 import { ErrorCode } from '../platform/http/error-codes.js';
 import { isIdempotencyKey } from '../platform/idempotency/idempotency-scope.js';
+import { requireCustodyHolder } from './custody-only.js';
 import { hubToday } from './pickup-hub-day.js';
 import { pickupManifestEtagOf } from './pickup-manifest-etag.js';
 import { loadManifest, requireCurrentManifest } from './pickup-manifest-loader.js';
@@ -27,6 +29,8 @@ export interface PickupRunExecutionOptions {
   readonly runner: Pick<OperationRunner, 'mutate'>;
   readonly audit: AuditWriter;
   readonly idempotency: IdempotencyStore;
+  /** Who holds the run's parcels now: a rider who has handed them away arrives at no stop (D-CL3, `custody-only.ts`). */
+  readonly custody: Pick<RunCustody, 'holderOf'>;
 }
 
 export interface StartedRun {
@@ -84,7 +88,8 @@ const notTheRidersWork = (): ApiException =>
  *   A run that has started goes on past midnight and is not touched by the day ending.
  * - **`arriveAtPickupStop`** is a stop `PENDING` becoming `ARRIVED` with the moment, in any order. It is judged under the stop's lock: that
  *   the stop is the rider's (`NOT_ASSIGNED_RIDER`); that its run has started (`MANIFEST_NOT_STARTED` for a run that is only dispatched,
- *   `STATE_CONFLICT` for one that is over); and that the stop is still to be worked (`STATE_CONFLICT`: a stop skipped because its request was
+ *   `STATE_CONFLICT` for one that is over); that the rider still holds the run's parcels (`NOT_CUSTODY_HOLDER`: custody only, D-CL3,
+ *   `custody-only.ts`); and that the stop is still to be worked (`STATE_CONFLICT`: a stop skipped because its request was
  *   cancelled is never arrived at from an outdated screen). **A retry is not a second arrival**: the `Idempotency-Key` replays the answer, and
  *   another key on a stop already arrived at is `STATE_CONFLICT`. **It locks the stop alone**, which is the whole of the order of locks for the
  *   acts on one request (the request, then its stop, and never the manifest): the rider does not read the request (the registry), the
@@ -250,6 +255,8 @@ export class PickupRunExecution {
       if (run.state !== 'IN_PROGRESS') {
         throw ApiException.of(ErrorCode.StateConflict, 'The run is over');
       }
+      // Custody only (D-CL3): a rider who has handed the run's parcels away, or whose run the hub holds, arrives at no stop of it.
+      await requireCustodyHolder(this.#options.custody, handle, stop.pickup_manifest_id, riderId);
       if (stop.state !== 'PENDING') {
         throw ApiException.of(
           ErrorCode.StateConflict,

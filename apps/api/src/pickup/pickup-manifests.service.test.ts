@@ -11,7 +11,9 @@ import { registerTransactionFacts } from '../platform/database/transaction-facts
 import { bindTransactionHandle } from '../platform/database/transaction-handle.js';
 import { ApiException } from '../platform/http/api-exception.js';
 import { encodePageToken } from '../platform/http/page-token.js';
+import type { RunCustody, RunCustodyHolding } from '../platform/domain-ports/run-custody.port.js';
 import { PICKUP_MANIFEST_STATES } from './pickup-manifest.schema.js';
+import type { PickupManifestRow } from './pickup-manifest-view.js';
 import {
   PickupManifestsService,
   type PickupManifestListFilter,
@@ -24,6 +26,18 @@ import {
  * This proves the refusal, with no statement attempted.
  */
 const AUDIT = {} as AuditWriter;
+
+/** What the reads ask of the custody port. */
+type CustodyPort = Pick<RunCustody, 'holdingsOf' | 'heldByCaller'>;
+
+/**
+ * A custody port that knows no holder, and no run a rider holds by a handover: the reads below that are not about custody need one, and none of them names a run in
+ * progress.
+ */
+const NO_CUSTODY: CustodyPort = {
+  holdingsOf: () => Promise.resolve(new Map<string, RunCustodyHolding>()),
+  heldByCaller: () => Promise.resolve([] as readonly string[]),
+};
 
 /** A hub as the contract writes one (task C3: `hub_id`, a filter beside `state` and `service_date`), with letters in it so that its capitals are another text. */
 const HUB = '0191a4f8-6c2e-7a3e-8f10-5d6c7b8a9e01';
@@ -57,7 +71,7 @@ function service(): { readonly manifests: PickupManifestsService; readonly reads
     },
   } as unknown as Pick<OperationRunner, 'read'>;
   return {
-    manifests: new PickupManifestsService({ runner, audit: AUDIT }),
+    manifests: new PickupManifestsService({ runner, audit: AUDIT, custody: NO_CUSTODY }),
     reads: () => reads,
   };
 }
@@ -214,6 +228,7 @@ async function attempt(
   principalType: 'STAFF' | 'RIDER',
   filter: PickupManifestListFilter,
   authorized: AuthorizedRequest = asked(principalType),
+  custody: CustodyPort = NO_CUSTODY,
 ): Promise<{
   readonly answer: unknown;
   readonly statements: readonly { readonly sql: string; readonly params: readonly unknown[] }[];
@@ -244,7 +259,7 @@ async function attempt(
       return work(handle, decision);
     },
   } as unknown as Pick<OperationRunner, 'read'>;
-  const manifests = new PickupManifestsService({ runner, audit: AUDIT });
+  const manifests = new PickupManifestsService({ runner, audit: AUDIT, custody });
 
   const answer = await manifests.list(authorized, 'correlation', filter);
   return {
@@ -262,12 +277,18 @@ async function listStatement(
   principalType: 'STAFF' | 'RIDER',
   filter: PickupManifestListFilter,
   authorized: AuthorizedRequest = asked(principalType),
+  custody: CustodyPort = NO_CUSTODY,
 ): Promise<{
   readonly sql: string;
   readonly params: readonly unknown[];
   readonly received: readonly AuthorizedRequest[];
 }> {
-  const { answer, statements, received } = await attempt(principalType, filter, authorized);
+  const { answer, statements, received } = await attempt(
+    principalType,
+    filter,
+    authorized,
+    custody,
+  );
   expect(answer).toEqual({ items: [], next_page_token: null });
   const listing = statements.filter((query) => /\bfrom\s+pickup_manifest\b/.test(query.sql));
   expect(listing, 'the statements it ran').toHaveLength(1);
@@ -471,5 +492,177 @@ describe('the statement of the manifest list, with a hub (task C3)', () => {
     expect(query.sql).toMatch(/\(created_at, id\) > \(\$\d+::timestamptz, \$\d+::uuid\)/);
     expect(query.params).toContain(createdAt);
     expect(query.params).toContain(after);
+  });
+});
+
+/**
+ * Who holds the parcels of a run in progress (D-CL4, contract 5.146.0): the custody's to say, so the reads ask its port (`RunCustody.holdingsOf`), on their own
+ * transaction, and tell staff alone. Two runs in progress and one dispatched, of the reader's own hub; the port knows a rider for the first and the hub for the last.
+ */
+describe('who holds the parcels, told to staff alone through the custody port (D-CL4)', () => {
+  const FIRST = '5eed0700-0000-4000-8000-0000000000a1';
+  const SECOND = '5eed0700-0000-4000-8000-0000000000a2';
+  const THIRD = '5eed0700-0000-4000-8000-0000000000a3';
+  const HOLDER = '5eed0900-0000-4000-8000-0000000000a1';
+  const row = (id: string, state: PickupManifestRow['state']): PickupManifestRow => ({
+    id,
+    code: 'ACC-MF-7K3M9Q',
+    state,
+    service_date: '2031-06-02',
+    responsible_hub_id: HUB,
+    assigned_rider_id: HOLDER,
+    assigned_at: '2031-06-01 09:00:00+00',
+    dispatched_at: '2031-06-01 10:00:00+00',
+    started_at: state === 'IN_PROGRESS' ? '2031-06-02 08:00:00+00' : null,
+    completed_at: null,
+    version: 3,
+    created_at: '2031-06-01 08:00:00+00',
+    created_at_text: '2031-06-01 08:00:00+00',
+    cancelled_at: null,
+    closed_by_type: null,
+    closed_by_rider_id: null,
+    closed_by_staff_id: null,
+    close_reason_code: null,
+    close_outcome: null,
+  });
+  const ROWS = [row(FIRST, 'IN_PROGRESS'), row(SECOND, 'DISPATCHED'), row(THIRD, 'IN_PROGRESS')];
+
+  /** The service on fakes: the runs above for a statement of the runs, none for one of the stops, the reader's own hub for its identity; and what the port was asked. */
+  function reads(): { readonly manifests: PickupManifestsService; readonly questions: string[][] } {
+    const questions: string[][] = [];
+    const transaction = {
+      execute: (statement: SQL) => {
+        const text = dialect.sqlToQuery(statement).sql;
+        if (/\bfrom\s+staff_identity\b/.test(text)) {
+          return Promise.resolve({ rows: [{ primary_hub_id: HUB }] });
+        }
+        if (/\bfrom\s+pickup_manifest\s+where\s+id\b/.test(text)) {
+          return Promise.resolve({ rows: ROWS.slice(0, 1) });
+        }
+        return Promise.resolve({ rows: /\bfrom\s+pickup_manifest\b/.test(text) ? ROWS : [] });
+      },
+    } as unknown as DatabaseTransaction;
+    registerTransactionFacts(transaction, {
+      statementsSinceContext: () => 1,
+      markContextApplied: () => undefined,
+      appliedContext: () => CONTEXT,
+    });
+    const handle = bindTransactionHandle(transaction);
+    const runner = {
+      read: (
+        decision: AuthorizedRequest,
+        _correlationId: string,
+        work: (handle: unknown, authorized: AuthorizedRequest) => Promise<unknown>,
+      ) => work(handle, decision),
+    } as unknown as Pick<OperationRunner, 'read'>;
+    const custody = {
+      holdingsOf: (given: unknown, runIds: readonly string[]) => {
+        expect(given, 'the read’s own transaction').toBe(handle);
+        questions.push([...runIds]);
+        return Promise.resolve(
+          new Map<string, RunCustodyHolding>([
+            [FIRST, { held_by: 'RIDER', rider_id: HOLDER }],
+            [THIRD, { held_by: 'HUB' }],
+          ]),
+        );
+      },
+      heldByCaller: () => Promise.resolve([] as readonly string[]),
+    };
+    return { manifests: new PickupManifestsService({ runner, audit: AUDIT, custody }), questions };
+  }
+
+  // Break caught: custody read for a run that is not in progress, or not asked of the port at all (the run's own statement naming the custody's functions instead,
+  // which `architecture.test.ts` refuses), or a holder the port answered left off the run it belongs to.
+  it('asks the port for the runs in progress of a staff read, and states on each what it answers', async () => {
+    const { manifests, questions } = reads();
+
+    const list = await manifests.list(asked('STAFF'), 'correlation', {});
+    expect(questions).toEqual([[FIRST, THIRD]]);
+    expect(list.items.map((item) => item.custody)).toEqual([
+      { held_by: 'RIDER', rider_id: HOLDER },
+      undefined,
+      { held_by: 'HUB' },
+    ]);
+
+    const one = await manifests.get(asked('STAFF'), 'correlation', FIRST);
+    expect(questions).toEqual([[FIRST, THIRD], [FIRST]]);
+    expect(one.manifest.custody).toEqual({ held_by: 'RIDER', rider_id: HOLDER });
+  });
+
+  // Break caught (`AC-SLICE-001-80`): who holds a run's parcels told to a rider, which would tell it of a colleague; or the port asked on a rider's read at all.
+  it('never asks the port on a rider’s read, and tells a rider no holder', async () => {
+    const { manifests, questions } = reads();
+
+    const list = await manifests.list(asked('RIDER'), 'correlation', {});
+    const one = await manifests.get(asked('RIDER'), 'correlation', FIRST);
+
+    expect(questions).toEqual([]);
+    expect(list.items.some((item) => 'custody' in item)).toBe(false);
+    expect('custody' in one.manifest).toBe(false);
+  });
+});
+
+/**
+ * The runs a rider holds by an accepted custody handover (OB-S1-87, the Product Owner's decision of 8 December 2026, contract 5.148.0): the custody's to say, so the
+ * rider's list asks its port (`RunCustody.heldByCaller`) on the read's own transaction, and names them in its statement beside its assignment, so that a run taken
+ * over is on the list of the rider who holds it and is found by its key and not by a walk of a hub. The policies still decide (the database test of the custody
+ * proves what each rider is shown); this proves what the statement names.
+ */
+describe('the runs a rider holds by an accepted custody handover, named in its list (OB-S1-87)', () => {
+  const HELD = [
+    '5eed0700-0000-4000-8000-0000000000b1',
+    '5eed0700-0000-4000-8000-0000000000b2',
+  ] as const;
+
+  /** A custody port for which the caller holds `held`, and the handles it was asked on. */
+  function holding(held: readonly string[]): {
+    readonly custody: CustodyPort;
+    readonly asks: unknown[];
+  } {
+    const asks: unknown[] = [];
+    return {
+      asks,
+      custody: {
+        holdingsOf: () => Promise.resolve(new Map<string, RunCustodyHolding>()),
+        heldByCaller: (handle: unknown) => {
+          asks.push(handle);
+          return Promise.resolve(held);
+        },
+      },
+    };
+  }
+
+  // Break caught: a run taken over left off the list of the rider who holds it (the assignment alone named, which the policy of the holder can no longer widen), the
+  // held runs named in place of the assignment (the rider's own runs lost), or bound as anything but the one array of identifiers the statement casts.
+  it('names the runs the rider holds beside its assignment, bound as one array', async () => {
+    const port = holding(HELD);
+
+    const query = await listStatement('RIDER', {}, asked('RIDER'), port.custody);
+
+    const named =
+      /\(assigned_rider_id = melarc\.current_rider_id\(\) or id = any\(\$(\d+)::uuid\[\]\)\)/.exec(
+        query.sql,
+      );
+    expect(named, query.sql).not.toBeNull();
+    expect(query.params[Number(named?.[1]) - 1]).toBe(`{${HELD.join(',')}}`);
+    expect(port.asks).toHaveLength(1);
+  });
+
+  // Break caught: the held runs named for a rider that holds none (an array the planner reads for nothing), or the assignment lost with them.
+  it('names the assignment alone for a rider that holds no run by a handover', async () => {
+    const query = await listStatement('RIDER', { hubId: HUB }, asked('RIDER'), holding([]).custody);
+
+    expect(query.sql).toMatch(/\bassigned_rider_id\s*=\s*melarc\.current_rider_id\(\)/);
+    expect(query.sql).not.toMatch(/\bid = any\(/);
+  });
+
+  // Break caught: the port asked on a staff read (staff read the runs of their hubs, and a staff caller holds no run), or a staff list narrowed to runs held by a rider.
+  it('does not ask the port on a staff read, whose statement names no run', async () => {
+    const port = holding(HELD);
+
+    const query = await listStatement('STAFF', {}, asked('STAFF'), port.custody);
+
+    expect(port.asks).toEqual([]);
+    expect(query.sql).not.toMatch(/\bid = any\(/);
   });
 });

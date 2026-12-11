@@ -138,14 +138,19 @@ function Application({
   const bothKindsRegistered = organization.has_recovery_phone && organization.has_recovery_email;
   const name = organization.legal_name;
 
-  function reload(): Promise<unknown> {
-    setChanged(false);
+  async function reload(): Promise<unknown> {
     setPending(undefined);
-    return query.refetch();
+    const read = await query.refetch();
+    // The warning goes with a read of the application that succeeded, and with nothing less: not with the start of one (the SLICE-009 findings, item 4, 7 December 2026). A read that fails
+    // replaces the page with its failure, and a read that mends draws it afresh.
+    if (read.isSuccess) setChanged(false);
+    return read;
   }
 
   function review(event: SubmitEvent<HTMLFormElement>): void {
     event.preventDefault();
+    // Nothing is decided on what was not read again: the review waits for the read.
+    if (changed) return;
     const found: { choice?: string; channel?: string; reason?: string } = {};
     if (choice === null) found.choice = wordsFor('choice');
     if (choice === 'approve' && kind === null) found.channel = wordsFor('channel');
@@ -252,7 +257,12 @@ function Application({
           </Field>
         ) : null}
         <div className="vendor-decision__actions">
-          <Button type="submit">Review the decision</Button>
+          {/* While the page knows the application changed, the review waits for the read: what was typed stays, and the line says why (the Product Owner's ruling and words of 7 December 2026, the SLICE-009 findings, item 3). */}
+          {changed ? (
+            <p>Read the application again before you decide.</p>
+          ) : (
+            <Button type="submit">Review the decision</Button>
+          )}
         </div>
       </form>
     </Panel>

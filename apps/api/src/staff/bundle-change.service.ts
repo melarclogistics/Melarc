@@ -483,7 +483,7 @@ export class BundleChanges {
     if ((keeps.rows[0] as { keeps: boolean } | undefined)?.keeps === true) return;
     if (standing.other_active_platform_admins === 0) {
       throw ruleRefusal(
-        'This is the last active Platform Admin: someone else must hold that authority before this account is changed to a bundle without it',
+        'This is the last Platform Admin who can sign in: another must be able to sign in before this account is changed to a bundle without it',
         'last_platform_admin',
       );
     }

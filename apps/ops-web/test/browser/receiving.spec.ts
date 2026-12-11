@@ -210,6 +210,7 @@ test.describe('the receiving queue, by run', () => {
 });
 
 test.describe('the run’s page: All N here', () => {
+  // AC-SLICE-001-92: each vendor of the run is a section with its name and the number of its parcels photographed at the door.
   // Break caught: a confirmation in other words than the owner's, a Cancel that is not a button, a number sent that is not the number shown, a key or a version missing, or a lock taken by opening the page.
   test('asks in the owner’s words, sends the number shown with a key and the vendor’s version, and takes the lock only on the act', async ({
     page,
@@ -240,6 +241,7 @@ test.describe('the run’s page: All N here', () => {
     expect(opened.watch.problems).toEqual([]);
   });
 
+  // AC-SLICE-001-92: the door photos are the section's thumbnails, each drawn from an address of its own.
   // Break caught: the photos drawn before they are near, or a picture whose address is shown as text.
   test('draws each parcel’s photo from an address of its own and shows no address', async ({
     page,
@@ -258,6 +260,8 @@ test.describe('the run’s page: All N here', () => {
 });
 
 test.describe('the run’s page: the count is different', () => {
+  // AC-SLICE-001-94: the officer taps the parcels found and finishes the vendor; the parcel not tapped is shown missing with its picture, and the vendor goes to a senior
+  // officer (the counts and the state are the API's, `hub-check-in.db.test.ts`).
   // Break caught: a tap that sends a key or a version (it states a desired state), a tile that is a toggle before the officer chose, a finish that sends a number, a parcel not tapped that is not missing.
   test('taps each parcel that is here, finishes the vendor as tapped, and shows what is missing with its photo', async ({
     page,
@@ -329,6 +333,7 @@ test.describe('the run’s page: the count is different', () => {
 });
 
 test.describe('the run’s page: a finished run', () => {
+  // AC-SLICE-001-97: the summary says to check the rider's bag, what each vendor came to and the picture of what is missing.
   // Break caught: a finished run that leaves the officer to work out the next step, or that does not show the rider the picture of what is missing.
   test('leads with the rider’s bag, says what each vendor came to, and shows the missing parcel’s photo', async ({
     page,
@@ -348,6 +353,50 @@ test.describe('the run’s page: a finished run', () => {
     expect(opened.api.unexpected).toEqual([]);
   });
 
+  // AC-SLICE-001-97: with a parcel missing, one extra and one damaged, the summary says each: the extra and the damaged parcel inside the count of the ones checked in, the
+  // missing one beside it with its picture. Every figure is the API's (the stand-in derives the counts from the parcels, as the database does); the officer types none.
+  // Break caught: a summary that leaves out the extra or the damaged parcel, or tells them beside the count as parcels more.
+  test('tells an extra and a damaged parcel inside the count of the ones checked in, and the missing one with its picture', async ({
+    page,
+  }) => {
+    const runs = world().runs;
+    const vendor = runs[1]?.vendors[0];
+    if (vendor === undefined) throw new Error('the world holds no vendor');
+    const arrived = {
+      state: 'ARRIVED',
+      arrivedBy: 'Synthetic Officer',
+      arrivedAt: '2026-11-03T08:20:00Z',
+    } as const;
+    vendor.parcels = [
+      parcelRow(3, 1, arrived),
+      parcelRow(3, 2, { state: 'MISSING', missingAt: '2026-11-03T08:20:00Z' }),
+      parcelRow(3, 3, {
+        ...arrived,
+        condition: {
+          condition: 'DAMAGED',
+          note: null,
+          evidence_ids: [],
+          recorded_by_name: 'Synthetic Officer',
+          recorded_at: '2026-11-03T08:21:00Z',
+        },
+      }),
+      parcelRow(3, 4, { ...arrived, origin: 'HUB_EXTRA' }),
+    ];
+    vendor.received = 3;
+    const opened = await open(page, runPath(RUNS.decision), { runs });
+    const summary = page.getByRole('region', { name: 'Before the rider leaves' });
+
+    await expect(summary.getByText('Check the rider’s bag before they leave.')).toBeVisible();
+    await expect(
+      summary.getByText('Yaw Textiles: 3 checked in (1 not on the list, 1 damaged), 1 missing'),
+    ).toBeVisible();
+    await expect(
+      summary.getByRole('list', { name: 'Photos of Yaw Textiles’s missing parcels' }),
+    ).toBeVisible();
+    expect(opened.api.unexpected).toEqual([]);
+  });
+
+  // AC-SLICE-001-94: a missing parcel that is found is checked in while the case is open, and the vendor stays with a senior officer.
   // Break caught: a missing parcel that cannot be found again, or a found parcel that closes the case (a senior officer closes it).
   test('checks a missing parcel in when it is found, and the case stays open', async ({ page }) => {
     const opened = await open(page, runPath(RUNS.decision));
@@ -371,6 +420,7 @@ test.describe('the run’s page: a finished run', () => {
 });
 
 test.describe('the run’s page: a vendor counted without photos', () => {
+  // AC-SLICE-001-92: a vendor whose stop Ops let through without photos shows none, and is counted blind (AC-SLICE-001-98).
   // Break caught (D-D3): the rider's number, or a photo, on the page of a vendor whose photos Ops excused: not in a response, not on the page, not in the title, the accessible tree or the console.
   test('says one line, offers the count, and shows nothing of the rider’s number', async ({
     page,
@@ -411,6 +461,7 @@ test.describe('the run’s page: a vendor counted without photos', () => {
 test.describe('the run’s page: a photo taken at the hub', () => {
   const PHOTO = { name: 'parcel.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('photo') };
 
+  // AC-SLICE-001-95: a parcel with no door photo is added with a photo taken at the hub, stored before it is cited and refused without one, and goes to a senior officer.
   // Break caught: a parcel added with no photo, a photo cited before it is stored, an upload that carries credentials or a referrer, or an extra sent with a version.
   test('adds a parcel that is not on the list: the photo is stored in its three steps, then cited once', async ({
     page,
@@ -1216,6 +1267,7 @@ test.describe('the record of a vendor counted without photos', () => {
     expect(opened.api.unexpected).toEqual([]);
   });
 
+  // AC-SLICE-001-92: each door photo opens with a retrieval authorization of its own.
   // Break caught: the door photos drawn with a picture before one is opened, an authorization asked for ahead of the officer, an address or a key shown, or one kept after it is closed.
   test('opens the door photos one at a time, each with an authorization of its own, loaded from the page’s origin, and drops it on close', async ({
     page,
@@ -1390,6 +1442,7 @@ test.describe('the record of a vendor checked in against its door photos', () =>
 });
 
 test.describe('the decision', () => {
+  // AC-SLICE-001-99: the case closes when a senior officer writes the missing parcel off.
   // Break caught: the decision sent with a key (the operation declares none), without the version, or without the reason; "vendor told" offered before a write-off, or sending anything.
   test('writes off what is missing on the version read and under no key, then records that the vendor was told, once', async ({
     page,
@@ -1515,6 +1568,7 @@ test.describe('the correction of a count', () => {
 });
 
 test.describe('the list of missing parcels', () => {
+  // AC-SLICE-001-99: while the case is open the parcel is in the list with its picture, its vendor, its run and how long it has been missing.
   // Break caught: a parcel found and checked in with no tap (a request that is not the run's), the list not read again, or the parcel's photo drawn from an address the page shows.
   test('shows the parcel being searched for with its photo, opens it, and checks it in when it is found', async ({
     page,
@@ -1527,6 +1581,13 @@ test.describe('the list of missing parcels', () => {
     const list = table(page, 'Missing parcels');
     await expect(list).toContainText('Yaw Textiles');
     await expect(list).toContainText('ACC-MF-4PX8RT');
+    // How long it has been missing is a column of its own, filled for the parcel. Its words move with the clock, so only their form is held.
+    const headers = await list.getByRole('columnheader').allInnerTexts();
+    const missingFor = headers.findIndex((text) => text.trim() === 'Missing for');
+    expect(missingFor).toBeGreaterThanOrEqual(0);
+    await expect(list.getByRole('row').nth(1).locator('th, td').nth(missingFor)).toHaveText(
+      /\d+ (minutes?|hours?|days)/,
+    );
     await page.getByRole('button', { name: 'Open the missing parcel from Yaw Textiles' }).click();
     await expect(
       page.getByRole('img', { name: 'Photo of a parcel from Yaw Textiles' }),

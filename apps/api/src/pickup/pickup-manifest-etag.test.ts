@@ -22,6 +22,12 @@ const MANIFEST: PickupManifestRow = {
   version: 1,
   created_at: new Date('2026-11-02T09:00:00.000Z'),
   created_at_text: '2026-11-02 09:00:00+00',
+  cancelled_at: null,
+  closed_by_type: null,
+  closed_by_rider_id: null,
+  closed_by_staff_id: null,
+  close_reason_code: null,
+  close_outcome: null,
 };
 
 const stop = (position: number, overrides: Partial<PickupStopRow> = {}): PickupStopRow => ({
@@ -51,6 +57,27 @@ describe('the ETag of a pickup manifest', () => {
 
   it('is the same for the same representation and version, every time', () => {
     expect(pickupManifestEtagOf(view(), 4)).toBe(pickupManifestEtagOf(view(), 4));
+  });
+
+  // Break caught (D-CL4, D-CL13): a token of staff's own, because who holds the parcels or who closed the run (stated to staff alone) was hashed: the receiving rider then hands a run
+  // in on a token no read of its own gives it (OB-S1-87), and a rolling release refuses acts on runs the build before hashed otherwise.
+  it('is not moved by who holds the parcels, who closed the run or when it was cancelled, so no reader holds a token of its own for them', () => {
+    const rider = '5eed0900-0000-4000-8000-000000000001';
+    const inProgress = view({ state: 'IN_PROGRESS' });
+    const tokens = new Set(
+      [
+        inProgress,
+        { ...inProgress, custody: { held_by: 'RIDER' as const, rider_id: rider } },
+        { ...inProgress, custody: { held_by: 'HUB' as const } },
+      ].map((each) => pickupManifestEtagOf(each, 3)),
+    );
+    expect(tokens.size).toBe(1);
+    expect(pickupManifestEtagOf(view({ state: 'COMPLETED', closed_by_type: 'SYSTEM' }), 3)).toBe(
+      pickupManifestEtagOf(view({ state: 'COMPLETED' }), 3),
+    );
+    expect(
+      pickupManifestEtagOf(view({ state: 'CANCELLED', cancelled_at: '2026-11-03 12:00:00+00' }), 3),
+    ).toBe(pickupManifestEtagOf(view({ state: 'CANCELLED' }), 3));
   });
 
   // Break caught: a token that does not move with the record's version, so that a change to the row that the representation does not show

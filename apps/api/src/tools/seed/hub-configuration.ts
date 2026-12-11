@@ -8,11 +8,11 @@ import { HUBS } from './hubs.js';
  * confirmed hub-scoped values of sections 7.2 and 7.3, for the Accra hub. `seed-data.test.ts` reads settings.md and fails when this
  * list and the document's confirmed values differ, so a value changes in the document and here in one change.
  *
- * **Only what the document confirms, with the value it gives, and the one development value the Product Owner decided** (`intake_lock_idle_ttl_minutes`, fifteen minutes, decision D-13 of
- * 29 October 2026: `PROVISIONAL` in the document, not citable as product policy, seeded so that a development and a test database have an idle time to judge a takeover by; the launch value
- * stays the owner's). An `OPEN` key is absent (the fuel-record thresholds). `MELARC_HIGH_VALUE_TIERS` is seeded since decision D-06 (29 October 2026) made the surcharge its own component of the
+ * **Only what the document confirms, with the value it gives** (the idle time of the receive lock, `intake_lock_idle_ttl_minutes`, fifteen minutes, was a development value of decision D-13 of
+ * 29 October 2026, seeded so that a development and a test database have an idle time to judge a takeover by, and is confirmed as the launch value: the Product Owner, 6 December 2026, D-CL32).
+ * An `OPEN` key is absent (the fuel-record thresholds). `MELARC_HIGH_VALUE_TIERS` is seeded since decision D-06 (29 October 2026) made the surcharge its own component of the
  * price (S1.36): its bands are read as the amount a declared value must be **above** (the document's "GH₵500–2,000" and "above GH₵2,000"; exactly GH₵500 is below the first band and exactly
- * GH₵2,000 is still in it: a reading, surfaced for the Product Owner's confirmation). A missing value fails visibly where it is needed (`SETTING_MISSING`); none is invented.
+ * GH₵2,000 is still in it, as the Product Owner confirmed on 6 December 2026). A missing value fails visibly where it is needed (`SETTING_MISSING`); none is invented.
  * **No zone alias is seeded**: the data that places an address in a zone is the Product Owner's to supply (OB-S1-02).
  *
  * Money is integer pesewas (GH₵35 is 3500). A per-service-area value has one row per service area, named by `scopeRef`; a base fee
@@ -117,7 +117,7 @@ export const HUB_SETTINGS: readonly HubSettingSeed[] = [
   wide('size_class_surcharges', { SMALL: 0, MEDIUM: 2000, LARGE: 3000 }, 'pesewas by size class'),
   wide('outside_accra_margin', 3000, 'pesewas'),
   // D-06 (29 October 2026; S1.36): the high-value surcharge, its own component of the price. GH₵500–2,000 is GH₵10 and above GH₵2,000 is GH₵20: each band is the amount a declared value must be ABOVE
-  // (a reading of the document's words, as the declaration rule reads its threshold: exactly GH₵500 is below the first band and exactly GH₵2,000 is still in it), and the first is
+  // (the document's words, read as the declaration rule reads its threshold and confirmed by the Product Owner on 6 December 2026: exactly GH₵500 is below the first band and exactly GH₵2,000 is still in it), and the first is
   // `value_declaration_threshold` ("bands begin at the threshold"). `hub-configuration.test.ts` holds both to the document.
   wide(
     'MELARC_HIGH_VALUE_TIERS',
@@ -133,7 +133,7 @@ export const HUB_SETTINGS: readonly HubSettingSeed[] = [
   wide('MELARC_MAX_PICKUP_ATTEMPTS', 3, 'attempts'),
   wide('auto_reschedule', false, 'switch'),
   wide('stale_failure_backstop_hours', 24, 'hours'),
-  // A development value (D-13, 29 October 2026; S1.32): the idle minutes after which another receiver may take over an intake's advisory lock. The launch value stays the owner's.
+  // Fifteen minutes: a development value from 29 October 2026 (D-13; S1.32), confirmed as the launch value on 6 December 2026 (D-CL32): the idle minutes after which another receiver may take over an intake's advisory lock.
   wide('intake_lock_idle_ttl_minutes', 15, 'minutes'),
   wide('pickup_service_window_start', '11:00', 'time of day, Africa/Accra'),
   wide('pickup_service_window_end', '16:00', 'time of day, Africa/Accra'),

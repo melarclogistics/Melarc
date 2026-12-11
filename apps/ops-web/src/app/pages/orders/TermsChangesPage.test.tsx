@@ -169,8 +169,9 @@ describe('a change opened beside the list', () => {
       }),
     );
     expect(await screen.findByText('Price after')).toBeVisible();
+    // On a corridor's batch day a move into the corridor keeps the price, so the words say the price is worked out again and never that it changes (D-08-15).
     expect(factOf('What changes')).toHaveTextContent(
-      'New price. The new address is in another service area',
+      'New price. The new address is in another service area, so the price is worked out again.',
     );
     expect(factOf('Price now')).toHaveTextContent('GH₵35.00');
     expect(factOf('Price after')).toHaveTextContent('GH₵80.00');

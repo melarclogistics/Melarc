@@ -44,7 +44,8 @@ beforeAll(async () => {
     `insert into reason_code (code, domain, label, attribution, active, permitted_operations)
      values ('RETIRED_SESSION_REASON', 'SESSION_REVOCATION', 'A retired session reason', 'MELARC', false, ARRAY['revokeSession'])`,
   );
-  // A reason of a workflow domain, which no slice seeds yet: the unfiltered read carries it with no permitted operations.
+  // A reason of a workflow domain that no slice seeds yet (DELIVERY_FAILURE), and one more reason of the recipient-contact domain beside the five that SLICE-002's task A0 seeds, offered at the door
+  // alone: the unfiltered read carries both with no permitted operations.
   await admin.query(
     `insert into reason_code (code, domain, valid_checkpoints, label, attribution, consumes_delivery_attempt, active)
      values ('NO_ANSWER_AT_DOOR', 'RECIPIENT_CONTACT', ARRAY['DOORSTEP'], 'No answer at the door', 'CUSTOMER', true, true),
@@ -175,17 +176,36 @@ describe.each(STAFF_BUNDLES)(
       ).toEqual([]);
     });
 
-    // Break caught: the domain and checkpoint filters not narrowing, or a checkpoint matching a reason that has none.
+    // Break caught: the domain and checkpoint filters not narrowing, a checkpoint matching a reason that has none (a reason of another domain), or the door-only reason offered before dispatch
+    // (the picker of the checkpoint before dispatch and the picker of the next stop have seven reasons to offer and the door has eight: the five of MSC-DEC-409 and the three of the Product
+    // Owner's decisions of 7 December 2026, and this file's own fixture is the ninth of the domain and of the door).
     it('narrows by domain and by checkpoint', async () => {
       const client = await asStaff(bundle);
+      const beforeTheDoor = [
+        'CONTACT_NOT_POSSIBLE_MELARC',
+        'NOT_REACHABLE',
+        'NO_ANSWER',
+        'NUMBER_INCORRECT',
+        'PHONE_SWITCHED_OFF',
+        'RECIPIENT_DECLINED',
+        'WENT_TO_VOICEMAIL',
+      ];
+      const atTheDoor = [
+        'CONTACT_NOT_POSSIBLE_MELARC',
+        'NOT_REACHABLE',
+        'NO_ANSWER',
+        'NO_ANSWER_AT_DOOR',
+        'NUMBER_INCORRECT',
+        'PHONE_SWITCHED_OFF',
+        'RECIPIENT_DECLINED',
+        'RECIPIENT_NOT_AT_LOCATION',
+        'WENT_TO_VOICEMAIL',
+      ];
 
-      expect(codesOf(await client.get(`${PATH}?domain=RECIPIENT_CONTACT`))).toEqual([
-        'NO_ANSWER_AT_DOOR',
-      ]);
-      expect(codesOf(await client.get(`${PATH}?checkpoint=DOORSTEP`))).toEqual([
-        'NO_ANSWER_AT_DOOR',
-      ]);
-      expect(codesOf(await client.get(`${PATH}?checkpoint=PRE_DISPATCH`))).toEqual([]);
+      expect(codesOf(await client.get(`${PATH}?domain=RECIPIENT_CONTACT`))).toEqual(atTheDoor);
+      expect(codesOf(await client.get(`${PATH}?checkpoint=DOORSTEP`))).toEqual(atTheDoor);
+      expect(codesOf(await client.get(`${PATH}?checkpoint=PRE_DISPATCH`))).toEqual(beforeTheDoor);
+      expect(codesOf(await client.get(`${PATH}?checkpoint=NEXT_STOP`))).toEqual(beforeTheDoor);
       expect(codesOf(await client.get(`${PATH}?domain=NO_SUCH_DOMAIN`))).toEqual([]);
     });
 

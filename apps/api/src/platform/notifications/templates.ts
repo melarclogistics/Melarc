@@ -154,6 +154,8 @@ export const TEMPLATES: readonly Template[] = [
   },
   {
     // Run K: the registered vendor's entry in the app for the same fact. An entry names no amount: the vendor opens the order.
+    // SUPERSEDED by version 2 (D-CL10, OB-S1-181): the entry's subject is the pickup and it carries no order's reference, so it cannot say which order to open. It stays so that
+    // a notification recorded under version 1 reads back as it was said.
     kind: 'ORDER_PAYER_CHANGED_VENDOR_FEED',
     version: 1,
     title: 'What you pay has changed',
@@ -164,6 +166,19 @@ export const TEMPLATES: readonly Template[] = [
     approvedBy: 'Mathias Elorm, Product Owner',
     approvedOn: '2026-11-28',
     approvedDigest: '4d5ff5cf25f517659dd2cc5e3db409acccd9632c6d9bf4268de4955f637db009',
+  },
+  {
+    // The same entry naming the pickup and not an order (D-CL10, OB-S1-181): the order's reference as a closed parameter comes with the Vendor's screens (SLICE-015), where
+    // the clickable entry belongs. Approved by the Product Owner on 5 December 2026, for exactly these words.
+    kind: 'ORDER_PAYER_CHANGED_VENDOR_FEED',
+    version: 2,
+    title: 'What you pay has changed',
+    wording:
+      'What you pay for a parcel of your pickup {code} has changed. Open the pickup to see the amount.',
+    placeholders: ['code'],
+    approvedBy: 'Mathias Elorm, Product Owner',
+    approvedOn: '2026-12-05',
+    approvedDigest: '008ff1ecf5cbc5efbc8f80bed2b00b3065a7dc711089ed897b3aca8a117ef563',
   },
   {
     // The registered vendor's feed entry for the same fact.
@@ -337,43 +352,44 @@ export const TEMPLATES: readonly Template[] = [
     approvedDigest: 'c1bfcb12d2a9112df7354269441253bd57b90b095c3ff7ba18087f18b3a86185',
   },
   {
-    // SLICE-008, S8.23: DRAFT. The text to the vendor's business phone when a held parcel of its is escalated to a manual claims and security hold (the Product Owner's decision of 3 December 2026). It names the order and
-    // says only that the office has approved an exception for it: no reason, no grounds, no word of a suspension, no name and no link. Not approved: the lane holds it back until the Product Owner approves exactly these words.
+    // SLICE-008, S8.23: the text to the vendor's business phone when a held parcel of its is escalated to a manual claims and security hold (the Product Owner's decision of 3 December 2026). It names the order and
+    // says only that the office has approved an exception for it: no reason, no grounds, no word of a suspension, no name and no link. Approved by the Product Owner on 6 December 2026, as written (D-08-04).
     kind: 'HELD_PARCEL_ESCALATED_VENDOR_SMS',
     version: 1,
     title: null,
     wording:
       'Melarc: our office has approved an exception for order {order}, which is held at our hub. Please contact us about it.',
     placeholders: ['order'],
-    approvedBy: null,
-    approvedOn: null,
-    approvedDigest: null,
+    approvedBy: 'Mathias Elorm, Product Owner',
+    approvedOn: '2026-12-06',
+    approvedDigest: 'a3a19fcf4f2457539fc84b7525fe686744a05f825e53b5bc12d612dd3c9212b1',
   },
   {
-    // SLICE-008, S8.23: DRAFT. The same notice by email, to the vendor's business email where no business phone is registered. The title is the subject line and carries no placeholder. Not approved, and an email is only
-    // captured until an email provider exists (gate G3).
+    // SLICE-008, S8.23: the same notice by email, to the vendor's business email where no business phone is registered. The title is the subject line and carries no placeholder. Approved by the Product Owner on
+    // 6 December 2026, as written (D-08-04). An email reaches a real inbox where the worker has a real email provider (Resend), the capture folder where the worker captures, and is held back
+    // (`CHANNEL_NOT_AVAILABLE`) where the worker sends real texts and has no email provider (`delivery-worker-runtime.ts`).
     kind: 'HELD_PARCEL_ESCALATED_VENDOR_EMAIL',
     version: 1,
     title: 'A held parcel: exception approved',
     wording:
       'Melarc: our office has approved an exception for order {order}, which is held at our hub. Please contact us about it.',
     placeholders: ['order'],
-    approvedBy: null,
-    approvedOn: null,
-    approvedDigest: null,
+    approvedBy: 'Mathias Elorm, Product Owner',
+    approvedOn: '2026-12-06',
+    approvedDigest: '4cd9d35e2abc2c3e176aab45d0e57da432ee91fe9ffeffa13a144df3f447d23b',
   },
   {
-    // SLICE-008, S8.23: DRAFT. The text to the recipient of the parcel, written only where a delivery attempt had already started. It names the order and says it will not be delivered for now and that the sender has been told:
-    // nothing of the vendor's account, the reason or a link. Not approved: the lane holds it back until the Product Owner approves exactly these words.
+    // SLICE-008, S8.23: the text to the recipient of the parcel, written only where a delivery attempt had already started. It names the order and says it will not be delivered for now and that the sender has been told:
+    // nothing of the vendor's account, the reason or a link. Approved by the Product Owner on 6 December 2026, as written (D-08-04).
     kind: 'HELD_PARCEL_ESCALATED_RECIPIENT',
     version: 1,
     title: null,
     wording:
       'Melarc: order {order} will not be delivered for now. It is held at our hub and the sender has been told.',
     placeholders: ['order'],
-    approvedBy: null,
-    approvedOn: null,
-    approvedDigest: null,
+    approvedBy: 'Mathias Elorm, Product Owner',
+    approvedOn: '2026-12-06',
+    approvedDigest: '239d11e010a9c19b1c26a1a839a2c00857ae38352bca010b8bea1707fed19558',
   },
 ];
 

@@ -113,9 +113,11 @@ const ALLOWED_PORT_IMPLEMENTATIONS: readonly string[] = [
   'platform/notifications/resend.text-message-sender.adapter.ts',
   'staff/postgres.rider-identity-directory.adapter.ts',
   'staff/postgres.staff-identity-directory.adapter.ts',
+  'staff/rider-queue-counter.adapter.ts',
   'staff/staff-queue-counter.adapter.ts',
   'staff/staff-record-lookup.adapter.ts',
   'vendor/postgres.vendor-account-directory.adapter.ts',
+  'vendor/vendor-queue-counter.adapter.ts',
   'vendor/vendor-record-lookup.adapter.ts',
 ];
 
@@ -171,9 +173,11 @@ const DOMAIN_ADAPTERS: readonly string[] = [
   'pickup/pickup-record-lookup.adapter.ts',
   'staff/postgres.rider-identity-directory.adapter.ts',
   'staff/postgres.staff-identity-directory.adapter.ts',
+  'staff/rider-queue-counter.adapter.ts',
   'staff/staff-queue-counter.adapter.ts',
   'staff/staff-record-lookup.adapter.ts',
   'vendor/postgres.vendor-account-directory.adapter.ts',
+  'vendor/vendor-queue-counter.adapter.ts',
   'vendor/vendor-record-lookup.adapter.ts',
 ];
 const DESCRIBE_ADAPTERS = 'platform/auth/describe/describe-ports.adapter.ts';
@@ -1537,7 +1541,7 @@ describe('pickup and fleet meet only through ports', () => {
   const FLEET_NAMES_A_PICKUP_TABLE =
     /\b(?:from|join|update|into)\s+(?:public\.)?pickup_(?:manifest|stop|request)\b/i;
   const PICKUP_NAMES_A_CUSTODY_TABLE =
-    /\b(?:from|join|update|into)\s+(?:public\.)?run_custody_handover\b|\bmelarc\.run_custody_holder\b/i;
+    /\b(?:from|join|update|into)\s+(?:public\.)?run_custody_handover\b|\bmelarc\.run_custody_(?:holder|with_hub)\b/i;
   const COMPOSITION_ROOT = ['app.module.ts', 'domain-ports.module.ts'];
 
   const importsOf = (text: string): string[] =>
@@ -1695,6 +1699,7 @@ describe('pickup and fleet meet only through ports', () => {
       'select 1 from run_custody_handover h where true',
       'join public.run_custody_handover on true',
       'select melarc.run_custody_holder($1)',
+      'select melarc.run_custody_with_hub($1)',
     ]) {
       expect(PICKUP_NAMES_A_CUSTODY_TABLE.test(text), text).toBe(true);
     }
@@ -1729,6 +1734,8 @@ describe('pickup and fleet meet only through ports', () => {
       'hub/hub-queue-counters.adapter.ts',
       'pickup/pickup-queue-counters.adapter.ts',
       'staff/staff-queue-counter.adapter.ts',
+      'staff/rider-queue-counter.adapter.ts',
+      'vendor/vendor-queue-counter.adapter.ts',
       'platform/domain-ports/queue-counter.port.ts',
       // Task C2: the sources of the lookup are called with the caller's handle, under the context of the kind's key, and open none of their own.
       'pickup/pickup-record-lookup.adapter.ts',

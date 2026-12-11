@@ -74,8 +74,10 @@ projection that answers *may this vendor book today* without disclosing why not)
 For creation: the acting staff member holds `vendor.organization.create` at the hub that
 will be the vendor's responsible hub. For the approval decision: a `VendorOrganization`
 exists in `PENDING_SENIOR_OPS_REVIEW`, and the deciding actor is **not** its `created_by`.
-For either allowance decision: the organization is `ACTIVE`, and the actor is Platform
-Admin. Nothing here requires a probation period to have elapsed — §29.2.4 states that **no
+For either allowance decision the actor is Platform Admin; turning it on needs the
+organization `ACTIVE`, and turning it off needs it `ACTIVE` or `SUSPENDED`, because a
+suspension does not move the allowance (`SLICE-008` D-08-03, built 7 December 2026, contract
+5.143.0). Nothing here requires a probation period to have elapsed — §29.2.4 states that **no
 mandatory probation threshold applies**, which is a decided absence rather than a gap.
 
 ---
@@ -122,6 +124,8 @@ elsewhere.*
 | The decision arrives on a record not in `PENDING_SENIOR_OPS_REVIEW`| Refused — `STATE_CONFLICT`|
 | A rejected vendor asks to reapply| **A new `createVendorOrganization`.** `REJECTED` stays terminal and no operation returns it to review — decided at `MSC-DEC-397`, where linking attempts is duplicate detection's job (§18.2, still downstream)|
 | An approved vendor must be reactivated after suspension| **`reactivateVendor`**, built at Pass 2 and decided at `MSC-DEC-397` — symmetric or higher. Suspension and reactivation are [vendor-suspension.md](vendor-suspension.md)'s, not this feature's|
+| A vendor's business contact is wrong after its approval| **`correctVendorContact`** (`SLICE-008`, D-08-15 (4), built on 9 December 2026; `vendor.contact.correct`: Senior Ops at the organisation's hub, Platform Admin at any hub; **Ops Staff do not hold it**, because the approver reviewed the contact): the phone and the email, each a value or `null` to remove it, at least one left, with a mandatory reason, on the version read, while the organisation is `ACTIVE` or `SUSPENDED`. **Never the recovery channel of the vendor's sign-in.** One ordinary event, `vendor.organization.contact_corrected`, names the fields and never the numbers|
+| The correction arrives on an application that waits, on a rejected or a terminated vendor, or on a version that is not the current one| Refused — `STATE_CONFLICT` (the approver judges the application as written; a rejection and a termination are final). Another hub's organisation is `PERMISSION_DENIED`; no reason is `REASON_REQUIRED`; a request that changes nothing, would leave no contact or holds a value that is not a phone or an address is `VALIDATION_FAILED`|
 
 ### 5.3 What this feature must never do
 
@@ -394,11 +398,9 @@ than narrowed.
 | Owed| Blocks which DoR area| Owner|
 |---|---|---|
 | `SLICE-008` itself is unwritten — this is the first feature document under its eventual scope| F (acceptance and delivery)| Engineering — `SLICE-008`|
-| **`VendorAccountAllowance`'s transition table** — **written at `state-machines.md` §25 on 3 December 2026** (task S8.18), from the operations as built. `VendorOrganization`'s was written at §24 on 29 November 2026 and confirmed the same day| B (contract readiness)| `OQ-132`: the Product Owner's review of §25|
+| **`VendorAccountAllowance`'s transition table** — **written at `state-machines.md` §25 on 3 December 2026** (task S8.18), from the operations as built, and **approved by the Product Owner on 6 December 2026** with one correction, built on 7 December 2026 (contract 5.143.0): a Platform Admin may turn the allowance off while the vendor is suspended (`SLICE-008` D-08-03). `VendorOrganization`'s was written at §24 on 29 November 2026 and confirmed the same day| B (contract readiness)| done|
 | Vendor **suspension** and held-parcel disposition (§29.6) — confirmed by §29.6, `MSC-DEC-142`/`168`/`169`/`171` and specified at Pass 2 by [vendor-suspension.md](vendor-suspension.md), which owes the `VendorSuspensionHold` table at its §15| B, C| Engineering — `SLICE-008`|
 | Saved pickup locations (§29.4) — specified at Pass 3 by [vendor-pickup-locations.md](vendor-pickup-locations.md) — and the internal profile (§29.8), which Pass 3 **reports rather than builds**| B, C| Engineering — `SLICE-008`|
-| **The Product Owner's approval of the words** of the Ops screens `SLICE-008` built: vendor creation, the approvals queue, the application, and the allowance and eligibility panels. The allowance's words were approved on 30 November 2026; the others are drafts until approved as one table| D (frontend)| The Product Owner (D-08-04)|
-
 **This feature does not make `SLICE-008` `READY` and could not.** The machines the slice
 exercises remain in `state-machines.md` §14's deferred set, which is the list to read — no
 count of them is kept here — and §1.1 bars `READY` against a deferred machine. What this
@@ -409,7 +411,7 @@ closed on 21 September 2026 at `MSC-DEC-397`.
 
 | Surface| Status| Gap|
 |---|---|---|
-| Melarc Ops| 🟡 built, not yet walked (`SLICE-008`, Milestones A and C, 29 and 30 November 2026)| *New vendor*, the approvals queue and the application, the vendor's sign-in beside its application, and the allowance and eligibility panels exist: the API half is tested against a real PostgreSQL and the screens against the API's captured answers, and the integrated journey is written (its run on the real stack is the owner's walk and CI's). **The owner's walk of Gates A and C and the approval of the words are owed.** The allowance records a decision and changes no order: no code reads it (D-08-10)|
+| Melarc Ops| 🟡 built, not yet walked (`SLICE-008`, Milestones A and C, 29 and 30 November 2026)| *New vendor*, the approvals queue and the application, the vendor's sign-in beside its application, and the allowance and eligibility panels exist: the API half is tested against a real PostgreSQL and the screens against the API's captured answers, and the integrated journey is written (its run on the real stack is the owner's walk and CI's). The words were approved on 6 December 2026 (D-08-04), and **the owner skipped the walk of Gates A and C on 7 December 2026 and decides them** (D-08-14 as amended). The allowance records a decision and changes no order: no code reads it (D-08-10)|
 | Melarc Vendor| N/A| Deliberately not a party — §29.1 forbids exposing this as tenant administration|
 | Melarc Rider| N/A| Not a party to vendor administration|
 

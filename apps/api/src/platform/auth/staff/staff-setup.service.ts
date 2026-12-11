@@ -1,7 +1,9 @@
+import { commitThenRefuse } from '../../audit/commit-then-refuse.js';
 import { ApiException } from '../../http/api-exception.js';
 import { ErrorCode } from '../../http/error-codes.js';
 import { runAdmitted } from '../../limiter/run-admitted.js';
 import type { SecurityContext } from '../../database/transaction-context.js';
+import type { SettingsReader } from '../../settings/settings-reader.js';
 import { normaliseNewCredential, type CredentialCheck } from '../credentials/credential-rule.js';
 import type { AuditEventInput, AuditWriter } from '../ports/audit-writer.port.js';
 import type { HashAdmission } from '../ports/hash-admission.port.js';
@@ -22,6 +24,7 @@ import type { SetupGrantPurpose } from '../setup-grants/setup-grant-vocabulary.j
 import type { TrustedBrowserStore } from '../trusted-browsers/trusted-browser-store.js';
 import { authenticationContext } from './authentication-context.js';
 import { otpauthUri } from './otpauth.js';
+import { passwordNotAccepted, StaffPasswordCheck } from './staff-password-check.js';
 
 /** Who the authenticator app shows the account as belonging to: the issuer of the provisioning URI. */
 export const SETUP_ISSUER = 'Melarc';
@@ -33,6 +36,18 @@ const CREDENTIAL_PURPOSES: readonly SetupGrantPurpose[] = [
 ];
 const ENROLMENT_PURPOSES: readonly SetupGrantPurpose[] = ['MFA_ENROLMENT'];
 const REENROLMENT_PURPOSES: readonly SetupGrantPurpose[] = ['MFA_REENROLMENT'];
+/** The purpose `beginMfaFirstEnrolment` and its check serve: the link to a first authenticator (D-09-22). */
+const FIRST_ENROLMENT_PURPOSES: readonly SetupGrantPurpose[] = ['MFA_FIRST_ENROLMENT'];
+
+/** Whether an identity has a password to prove: the cheap look of the first authenticator's link (the rest is judged under the lock). */
+const holdsPassword = (identity: PrincipalSummary): boolean => identity.credentialGeneration > 0;
+
+/**
+ * Whether an identity is still to set its first password: the one rule of `completeStaffCredentialSetup` and of `checkStaffCredentialSetupLink`,
+ * so that the page that opens for a link and the act that follows it judge a person alike.
+ */
+const awaitsFirstPassword = (identity: PrincipalSummary): boolean =>
+  identity.credentialGeneration === 0;
 
 /**
  * The refusals the three operations share. Each is one fixed text: which way a grant was unusable (unknown, malformed, spent,
@@ -70,6 +85,8 @@ export interface StaffSetupOptions {
   readonly audit: AuditWriter;
   /** Ends the trusted browsers bound to an authenticator that a newly proven one replaces (staff-authentication.md §5.8). */
   readonly trustedBrowsers: Pick<TrustedBrowserStore, 'revokeAll'>;
+  /** The settings of the sign-in's lockout, which a wrong password on a first authenticator's link counts toward (D-09-22). */
+  readonly settings: Pick<SettingsReader, 'integer'>;
 }
 
 export type CredentialSetupOutcome =
@@ -107,12 +124,23 @@ export interface MfaReenrolmentOutcome {
  * - **The audit events are the act's own and are written in its transaction**, naming the person whose credential it is as the actor
  *   (this is a pre-session act of a `SYSTEM` transaction, which may name whom it authenticated). No event holds a password, a
  *   token, a seed, a code or the provisioning URI.
+ * - **A link is checked when its page opens** (`checkCredentialSetupLink`, `checkMfaReenrolmentLink`; the Product Owner's order of 6 December
+ *   2026): the act's own look, alone, so that a link that cannot be used is met with a page that says so. A check reads and changes nothing.
  */
 export class StaffSetupService {
   readonly #options: StaffSetupOptions;
+  readonly #passwords: StaffPasswordCheck;
 
   constructor(options: StaffSetupOptions) {
     this.#options = options;
+    this.#passwords = new StaffPasswordCheck({
+      unitOfWork: options.unitOfWork,
+      directory: options.directory,
+      hasher: options.hasher,
+      hashAdmission: options.hashAdmission,
+      settings: options.settings,
+      audit: options.audit,
+    });
   }
 
   async completeCredentialSetup(request: {
@@ -127,12 +155,7 @@ export class StaffSetupService {
     if (!checked.ok) throw passwordRefusal(checked);
     if (hash === null) throw invalidGrant();
 
-    await this.#precheck(
-      context,
-      hash,
-      CREDENTIAL_PURPOSES,
-      (identity) => identity.credentialGeneration === 0,
-    );
+    await this.#precheck(context, hash, CREDENTIAL_PURPOSES, awaitsFirstPassword);
 
     const hashed = await runAdmitted(this.#options.hashAdmission, () =>
       this.#options.hasher.hash('STAFF_PASSWORD', checked.credential),
@@ -338,6 +361,147 @@ export class StaffSetupService {
       const token = await this.#issueContinuation(transaction, ref, consumed);
       return { otpauthUri: await this.#uri(transaction, ref, seed), mfaSetupToken: token };
     });
+  }
+
+  /**
+   * `checkStaffCredentialSetupLink` (`AC-SLICE-000-140`): whether the link a page was opened with can set a first password **now**, asked when
+   * the page opens so that no form is drawn for a link that cannot be used. It is the act's own cheap look and nothing more (`#precheck`, with
+   * the purposes and the rule of `completeCredentialSetup`): a live grant of the ordinary purpose or the bootstrap secret, for an `ACTIVE`
+   * identity with no password yet. **It reads and changes nothing**: no grant is consumed, no row is written, no event is recorded, and no
+   * password is hashed (the token is digested to find the grant, as the act does). Every refusal is the act's one `SETUP_GRANT_INVALID`. What it says is true at the moment it is asked; the act reads everything
+   * again under the lock, and a link spent in between is refused there.
+   */
+  async checkCredentialSetupLink(request: { readonly setupToken: string }): Promise<void> {
+    const hash = this.#options.tokens.hash(request.setupToken);
+    if (hash === null) throw invalidGrant();
+    await this.#precheck(authenticationContext(), hash, CREDENTIAL_PURPOSES, awaitsFirstPassword);
+  }
+
+  /** `checkMfaReenrolmentLink` (`AC-SLICE-000-141`): the same look for the link of a re-enrolment, as `beginMfaReenrolment` takes it. */
+  async checkMfaReenrolmentLink(request: { readonly setupToken: string }): Promise<void> {
+    const hash = this.#options.tokens.hash(request.setupToken);
+    if (hash === null) throw invalidGrant();
+    await this.#precheck(authenticationContext(), hash, REENROLMENT_PURPOSES, () => true);
+  }
+
+  /** `checkMfaFirstEnrolmentLink` (D-09-22): the same look for the link to a first authenticator, as `beginMfaFirstEnrolment` takes it. */
+  async checkMfaFirstEnrolmentLink(request: { readonly setupToken: string }): Promise<void> {
+    const hash = this.#options.tokens.hash(request.setupToken);
+    if (hash === null) throw invalidGrant();
+    await this.#precheck(authenticationContext(), hash, FIRST_ENROLMENT_PURPOSES, holdsPassword);
+  }
+
+  /**
+   * `beginMfaFirstEnrolment` (D-09-22, the Product Owner's design of 8 December 2026): the link to a first authenticator **and the person's
+   * current password** begin the enrolment, as a re-enrolment's link alone begins one. In order:
+   *
+   * 1. **The link's cheap look** (`#principalOf`): a live `MFA_FIRST_ENROLMENT` grant of an `ACTIVE` staff member who has a password; every
+   *    refusal is `SETUP_GRANT_INVALID`, and an unknown token costs a lookup and no hash.
+   * 2. **The password, as the sign-in checks it** (`StaffPasswordCheck`): in a hash slot, one derivation. A wrong one is **counted toward
+   *    the sign-in's lock** and a locked credential is never announced: both are the one `INVALID_CREDENTIALS`, and the count and its event
+   *    commit before the answer (`commitThenRefuse`); the link stays usable. A person who can no longer be proved is the link's refusal.
+   * 3. **The act, in one transaction under the person's lock**: the credential proved is still the one the person holds and is not locked
+   *    since (else `INVALID_CREDENTIALS`, nothing counted); the person is still in a role that signs in without an authenticator and holds no
+   *    `ACTIVE` factor (else `SETUP_GRANT_INVALID`); the grant is locked, judged again and consumed; any `PENDING` factor is superseded; a new
+   *    `PENDING` factor and its secret are created, the enhanced `auth.mfa.first_enrolment_begun` is written, and the `MFA_ENROLMENT`
+   *    continuation is issued in the response. A stored hash at an older cost is replaced here, as a sign-in replaces it.
+   *
+   * **No session is issued, no role changes and the failed-attempt count is not cleared** (only a complete sign-in clears it): the person
+   * goes on signing in as before, and the factor counts once `completeMfaEnrolment` has a proven code.
+   */
+  async beginMfaFirstEnrolment(request: {
+    readonly setupToken: string;
+    readonly password: string;
+  }): Promise<MfaReenrolmentOutcome> {
+    const context = authenticationContext();
+    const hash = this.#options.tokens.hash(request.setupToken);
+    if (hash === null) throw invalidGrant();
+    const ref = await this.#principalOf(context, hash, FIRST_ENROLMENT_PURPOSES, holdsPassword);
+
+    const verdict = await this.#passwords.examine(context, ref, request.password);
+    if (verdict.kind === 'UNREACHABLE') throw invalidGrant();
+    if (verdict.kind !== 'CORRECT') {
+      return commitThenRefuse(this.#options.unitOfWork, context, async (transaction) => {
+        await this.#passwords.recordRefusal(transaction, ref, verdict);
+        return passwordNotAccepted();
+      });
+    }
+
+    return this.#act(context, async (transaction) => {
+      const { directory, grants, factors, totp, audit } = this.#options;
+      const grant = await grants.findLiveByTokenHash(transaction, hash);
+      if (!usable(grant, FIRST_ENROLMENT_PURPOSES) || grant.principalId !== ref.id) {
+        throw invalidGrant();
+      }
+      const identity = await directory.lockIdentity(transaction, ref);
+      if (identity?.status !== 'ACTIVE') throw invalidGrant();
+      // The password proved a credential: it must still be the person's, and not locked since (a refusal that counts nothing).
+      if (identity.credentialGeneration !== verdict.generation) throw passwordNotAccepted();
+      if (await directory.isCredentialLocked(transaction, ref)) throw passwordNotAccepted();
+      // Still a role that signs in without an authenticator, and still without a proven one.
+      if ((await bundleIsPrivileged(transaction, identity.bundleId)) !== false)
+        throw invalidGrant();
+      if ((await factors.findActiveOf(transaction, ref.id)) !== null) throw invalidGrant();
+      if (!usable(await grants.lockLive(transaction, hash), FIRST_ENROLMENT_PURPOSES)) {
+        throw invalidGrant();
+      }
+      const consumed = await grants.consume(transaction, {
+        principal: ref,
+        purpose: 'MFA_FIRST_ENROLMENT',
+        token: request.setupToken,
+      });
+      if (consumed === null) throw invalidGrant();
+      if (verdict.rehashed !== null) {
+        // Skipped, not failed, when the stored hash is no longer the verified one: the proof stands either way.
+        await directory.rehashCredential(
+          transaction,
+          ref,
+          verdict.generation,
+          verdict.verifiedHash,
+          verdict.rehashed,
+        );
+      }
+
+      await this.#grantConsumed(transaction, ref, consumed);
+      await this.#supersedePending(transaction, ref);
+      const seed = totp.newSeed();
+      const factor = await factors.create(transaction, {
+        staffIdentityId: ref.id,
+        createdByPurpose: 'MFA_FIRST_ENROLMENT',
+        seed,
+      });
+      await audit.write(transaction, {
+        code: 'auth.mfa.first_enrolment_begun',
+        enhanced: true,
+        outcome: 'SUCCEEDED',
+        actor: { type: 'STAFF', id: ref.id },
+        object: { type: 'MfaFactor', id: factor.id },
+        resultingState: 'PENDING',
+        beforeAfter: { status: { before: null, after: 'PENDING' } },
+        relatedIds: { principal_id: ref.id, setup_grant_id: consumed.id },
+        detail: { factor_type: 'TOTP' },
+      });
+      const token = await this.#issueContinuation(transaction, ref, consumed);
+      return { otpauthUri: await this.#uri(transaction, ref, seed), mfaSetupToken: token };
+    });
+  }
+
+  /** The cheap look of `#precheck`, answering the person the grant names: the act that follows checks their password before its transaction. */
+  async #principalOf(
+    context: SecurityContext,
+    hash: Uint8Array,
+    purposes: readonly SetupGrantPurpose[],
+    eligible: (identity: PrincipalSummary) => boolean,
+  ): Promise<PrincipalRef> {
+    const found = await this.#options.unitOfWork.run(context, async (transaction) => {
+      const grant = await this.#options.grants.findLiveByTokenHash(transaction, hash);
+      if (!usable(grant, purposes)) return null;
+      const ref: PrincipalRef = { type: 'STAFF', id: grant.principalId };
+      const identity = await this.#options.directory.readIdentity(transaction, ref);
+      return identity?.status === 'ACTIVE' && eligible(identity) ? ref : null;
+    });
+    if (found === null) throw invalidGrant();
+    return found;
   }
 
   /**

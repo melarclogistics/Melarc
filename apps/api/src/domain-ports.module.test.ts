@@ -20,9 +20,11 @@ import {
 } from './platform/domain-ports/record-lookup.port.js';
 import { lookupQueryOf } from './platform/lookup/lookup-query.js';
 import { QueueSummaryService } from './platform/queue-summary/queue-summary.service.js';
+import { riderQueueCounters } from './staff/rider-queue-counter.adapter.js';
 import { staffQueueCounters } from './staff/staff-queue-counter.adapter.js';
 import { staffRecordLookupSources } from './staff/staff-record-lookup.adapter.js';
 import { loadContract } from './test-support/contract.js';
+import { vendorQueueCounters } from './vendor/vendor-queue-counter.adapter.js';
 import { vendorRecordLookupSources } from './vendor/vendor-record-lookup.adapter.js';
 
 /**
@@ -65,15 +67,27 @@ const FOLLOWS: Readonly<Record<QueueId, { readonly list: string; readonly decisi
   PICKUP_UNMANIFESTED_POOL: { list: 'listPickupRequests' },
   PICKUP_RUNS_IN_PROGRESS: { list: 'listPickupManifests' },
   STAFF_AWAITING_APPROVAL: { list: 'listStaffIdentities', decision: 'approveStaffIdentity' },
+  VENDOR_AWAITING_APPROVAL: {
+    list: 'listVendorOrganizations',
+    decision: 'decideVendorOrganization',
+  },
+  RIDER_AWAITING_APPROVAL: { list: 'listRiders', decision: 'approveRiderIdentity' },
   HUB_RECEIVING_RUNS_WAITING: { list: 'listReceivingRuns' },
   HUB_MISSING_PARCELS_SEARCHING: { list: 'listMissingParcels' },
 };
 
-const counters = [...pickupQueueCounters(), ...staffQueueCounters(), ...hubQueueCounters()];
+const counters = [
+  ...pickupQueueCounters(),
+  ...staffQueueCounters(),
+  ...riderQueueCounters(),
+  ...vendorQueueCounters(),
+  ...hubQueueCounters(),
+];
 
 /**
  * How the statement of each queue takes the hub it is narrowed by (task C3, `AC-HUBF-04`): the hub a pickup request and a run answer to is the column
- * `responsible_hub_id`, the hub of a staff profile its `primary_hub_id` (as the staff list's own `hub_id` reads it), and the two queues of the receiving
+ * `responsible_hub_id`, the hub of a staff profile or a rider its `primary_hub_id` (as their lists' own `hub_id` reads it), that of a vendor application its
+ * `responsible_hub_id` (SLICE-008, D-08-12), and the two queues of the receiving
  * side are counted by the function their list calls (S1.35b), whose first argument is the hub (the function narrows by it and never widens). A closed
  * record over the queues of the contract, so that a queue added to the list has to say here whose hub it counts by, and cannot be added without a hub
  * filter that this file reads.
@@ -86,6 +100,8 @@ const HUB_BINDING_OF: Readonly<Record<QueueId, HubBinding>> = {
   PICKUP_UNMANIFESTED_POOL: { column: 'responsible_hub_id' },
   PICKUP_RUNS_IN_PROGRESS: { column: 'responsible_hub_id' },
   STAFF_AWAITING_APPROVAL: { column: 'primary_hub_id' },
+  VENDOR_AWAITING_APPROVAL: { column: 'responsible_hub_id' },
+  RIDER_AWAITING_APPROVAL: { column: 'primary_hub_id' },
   HUB_RECEIVING_RUNS_WAITING: { call: 'melarc.receiving_runs' },
   HUB_MISSING_PARCELS_SEARCHING: { call: 'melarc.missing_parcels' },
 };
@@ -165,7 +181,7 @@ describe('the counters of the queues', () => {
 
   // Break caught: a queue, of any domain, whose counter takes the filter and does not narrow by it (a count of every hub beside a list of one, which the
   // comparison of a count with its list cannot see, both being written from one function), or narrows by the wrong column, or by it twice, or by a hub
-  // that is not the one asked for (task C3, `AC-HUBF-04`, `-06`): each of the eight counts by its own hub column (or the hub argument of its function), bound to the hub of the filter.
+  // that is not the one asked for (task C3, `AC-HUBF-04`, `-06`): each of the ten counts by its own hub column (or the hub argument of its function), bound to the hub of the filter.
   it.each(QUEUE_IDS.map((queue) => [queue] as const))(
     '%s counts the hub it is given, by the hub column of its records',
     async (queue) => {
@@ -219,11 +235,11 @@ describe('the counters of the queues', () => {
   );
 
   // Break caught: a hub that is handed down some links of the chain and not all (the service to its counters, a counter to its statement, a statement
-  // to the criteria its list also calls): through the real service and the real counters of the three domains, the statement each of the eight queues
-  // runs, in the three transactions the keys need, is the one of the hub the read was asked for (`AC-HUBF-04`).
+  // to the criteria its list also calls): through the real service and the real counters of the four domains, the statement each of the ten queues
+  // runs, in the five transactions the keys need, is the one of the hub the read was asked for (`AC-HUBF-04`).
   it('gives the hub of the filter to the statement of every queue, from the service down', async () => {
     const { handle, statements } = recording();
-    // A session that holds the five keys, each at its own hubs: every queue is the session's, in three groups (pickup.read, staff.read, hub.read).
+    // A session that holds the eight keys, each at its own hubs: every queue is the session's, in five groups (pickup.read, staff.read, vendor.read, dispatch.read, hub.read).
     const authorized = {
       session: {
         principalType: 'STAFF',
@@ -235,6 +251,9 @@ describe('the counters of the queues', () => {
               'pickup.exception.approve',
               'staff.read',
               'staff.identity.approve',
+              'vendor.read',
+              'vendor.organization.approve',
+              'dispatch.read',
               'hub.read',
             ].map((permission) => ({
               permission,
@@ -260,7 +279,7 @@ describe('the counters of the queues', () => {
 
     expect(answer.queues.map((entry) => entry.queue)).toEqual([...QUEUE_IDS]);
     expect(statements).toHaveLength(QUEUE_IDS.length);
-    // The statements are in the order the queues were counted in: the five of pickup.read, the one of staff.read, then the two of hub.read, which is the contract's order.
+    // The statements are in the order the queues were counted in: the five of pickup.read, the one each of staff.read, vendor.read and dispatch.read, then the two of hub.read, which is the contract's order.
     expect(
       QUEUE_IDS.map((queue, at) => hubComparisons(statements[at], HUB_BINDING_OF[queue])),
     ).toEqual(QUEUE_IDS.map(() => [A_HUB]));

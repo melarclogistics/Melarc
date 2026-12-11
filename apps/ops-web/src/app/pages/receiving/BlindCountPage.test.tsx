@@ -25,7 +25,7 @@ import {
   photoVendorFixture,
   runFixture,
 } from '../../../test-support/receiving-fixture';
-import { renderApp } from '../../../test-support/render-app';
+import { PAGE_CHANGE_WAIT, renderApp } from '../../../test-support/render-app';
 import { refusal, sessionWith, staffApi } from '../../../test-support/staff-api';
 
 /**
@@ -216,6 +216,8 @@ describe('the count', () => {
     expect(
       await screen.findByText(
         'Your count is recorded. The rider’s number is shown below, with the comparison.',
+        {},
+        PAGE_CHANGE_WAIT,
       ),
     ).toBeVisible();
     expect(screen.getByRole('heading', { level: 1, name: INTAKE_CODE })).toBeVisible();
@@ -271,7 +273,9 @@ describe('the count', () => {
       [`GET /hub-intakes/${INTAKE_ID}`]: () => json(200, preCountFixture(), V1),
     });
     await user.click(await screen.findByRole('button', { name: 'Cancel' }));
-    expect(await screen.findByRole('heading', { level: 1, name: INTAKE_CODE })).toBeVisible();
+    expect(
+      await screen.findByRole('heading', { level: 1, name: INTAKE_CODE }, PAGE_CHANGE_WAIT),
+    ).toBeVisible();
   });
 });
 

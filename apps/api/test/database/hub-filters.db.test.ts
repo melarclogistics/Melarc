@@ -27,6 +27,7 @@ import {
   type ArrangedVendor,
   type VendorRoutes,
 } from './support/vendor-routes.js';
+import { insertVendor, vendorRow } from './support/vendors.js';
 
 /**
  * Task C3, the optional `hub_id` of `listPickupRequests`, `listPickupManifests`, `listNotifications` (the message log) and `getQueueSummary`,
@@ -55,6 +56,8 @@ const RUNS = `${API}/pickup-manifests`;
 const MESSAGES = `${API}/notifications`;
 const SUMMARY = `${API}/ops/queue-summary`;
 const STAFF = `${API}/staff-identities`;
+const VENDORS = `${API}/vendor-organizations`;
+const RIDERS = `${API}/ops/riders`;
 const RECEIVING_RUNS = `${API}/receiving-runs`;
 const MISSING_PARCELS = `${API}/missing-parcels`;
 
@@ -662,7 +665,13 @@ const RECEIVING_QUEUES: readonly ReceivingQueue[] = [
   'HUB_RECEIVING_RUNS_WAITING',
   'HUB_MISSING_PARCELS_SEARCHING',
 ];
-type Queue = PickupQueue | 'STAFF_AWAITING_APPROVAL' | ReceivingQueue;
+/** The two approver's queues of the applications of vendors and of riders (SLICE-008, D-08-12): unlike the staff queue, every application has a hub, so their hubs add up. */
+type ApplicationQueue = 'VENDOR_AWAITING_APPROVAL' | 'RIDER_AWAITING_APPROVAL';
+const APPLICATION_QUEUES: readonly ApplicationQueue[] = [
+  'VENDOR_AWAITING_APPROVAL',
+  'RIDER_AWAITING_APPROVAL',
+];
+type Queue = PickupQueue | 'STAFF_AWAITING_APPROVAL' | ApplicationQueue | ReceivingQueue;
 
 interface Entry {
   readonly queue: Queue;
@@ -720,6 +729,16 @@ const STAFF_PROFILES: readonly { readonly name: string; readonly hub: string | n
   { name: 'a.second', hub: HUB_A },
 ];
 
+/**
+ * The applications waiting for approval, by the hub they were made for, in the order they are made: the second hub's first, so that the oldest of all is its
+ * (a vendor and a rider of each name): two of each at the first hub and one of each at the second.
+ */
+const APPLICATIONS: readonly { readonly name: string; readonly hub: string }[] = [
+  { name: 'b.only', hub: HUB_B },
+  { name: 'a.first', hub: HUB_A },
+  { name: 'a.second', hub: HUB_A },
+];
+
 // ---- Who asks.
 
 /**
@@ -733,6 +752,8 @@ interface Role {
   readonly staff: { readonly hubs: readonly string[]; readonly hubless: boolean } | null;
   /** Whether the session holds `hub.read`, the key of the lists of the receiving side: its two queues then have an entry (0 here). */
   readonly hub?: boolean;
+  /** The hubs of the grant of the lists of the vendors' and the riders' applications when the session also holds their decision keys (D-08-12): none, no entry. */
+  readonly applications?: { readonly hubs: readonly string[] } | null;
 }
 
 let routes: VendorRoutes;
@@ -747,6 +768,11 @@ const requestIds: Record<string, string> = {};
 const runIds: Record<string, string> = {};
 /** When each profile was made, as the table has it: a profile's creation moment is not in its representation. */
 const profileMoments: Record<string, string> = {};
+/** When each application was made, as the tables have it, by queue and name (a rider's creation moment is not in its summary). */
+const applicationMoments: Record<ApplicationQueue, Record<string, string>> = {
+  VENDOR_AWAITING_APPROVAL: {},
+  RIDER_AWAITING_APPROVAL: {},
+};
 /** The name of every arranged record by its identifier: a list is read as the names of what it returned. */
 const named = new Map<string, string>();
 
@@ -767,6 +793,7 @@ const ROLES: readonly [string, Role][] = [
       reaches: [HUB_A],
       staff: { hubs: [HUB_A], hubless: false },
       hub: true,
+      applications: { hubs: [HUB_A] },
     },
   ],
   [
@@ -776,6 +803,7 @@ const ROLES: readonly [string, Role][] = [
       reaches: [HUB_A, HUB_B],
       staff: { hubs: [HUB_A, HUB_B], hubless: true },
       hub: true,
+      applications: { hubs: [HUB_A, HUB_B] },
     },
   ],
   [
@@ -785,6 +813,7 @@ const ROLES: readonly [string, Role][] = [
       reaches: [HUB_A, HUB_B],
       staff: { hubs: [HUB_A, HUB_B], hubless: true },
       hub: true,
+      applications: { hubs: [HUB_A, HUB_B] },
     },
   ],
 ];
@@ -811,11 +840,15 @@ const BUNDLE_ROLES: readonly [string, Role][] = [
             grant('pickup.exception.approve', 'all'),
             grant('staff.read', 'all'),
             grant('staff.identity.approve', 'all'),
+            grant('vendor.read', 'all'),
+            grant('vendor.organization.approve', 'all'),
+            grant('dispatch.read', 'all'),
           ]),
           HUB_A,
         ),
       reaches: [HUB_A, HUB_B],
       staff: { hubs: [HUB_A, HUB_B], hubless: true },
+      applications: { hubs: [HUB_A, HUB_B] },
     },
   ],
   [
@@ -913,6 +946,12 @@ interface MessageItem {
 interface StaffItem {
   readonly id: string;
   readonly primary_hub_id: string | null;
+}
+interface VendorItem {
+  readonly created_at: string;
+}
+interface RiderItem {
+  readonly id: string;
 }
 interface ReceivingRunItem {
   readonly handed_over_at: string;
@@ -1031,6 +1070,24 @@ function expectedSummary(role: Role, hub: string | undefined): Entry[] {
       }
     }
     entries.push({ queue: 'STAFF_AWAITING_APPROVAL', ...combined(groups) });
+  }
+  // The applications' queues (D-08-12): the session's decision keys and its lists' grants; every application has a hub, so each hub's group is plain.
+  if (role.applications !== null && role.applications !== undefined) {
+    for (const queue of APPLICATION_QUEUES) {
+      const groups: Group[] = [];
+      for (const [hubName, names] of [
+        [HUB_A, ['a.first', 'a.second']],
+        [HUB_B, ['b.only']],
+      ] as const) {
+        if (role.applications.hubs.includes(hubName) && wanted(hubName)) {
+          groups.push({
+            count: names.length,
+            oldest: earliest(names.map((name) => applicationMoments[queue][name] ?? '')),
+          });
+        }
+      }
+      entries.push({ queue, ...combined(groups) });
+    }
   }
   if (role.hub === true) for (const queue of RECEIVING_QUEUES) entries.push({ queue, count: 0 });
   return entries;
@@ -1160,6 +1217,33 @@ beforeAll(async () => {
       credentialEstablishedAt: null,
     }),
   );
+
+  // ---- The applications waiting for approval (D-08-12): a vendor and a rider for each entry of `APPLICATIONS`, and one rejected application of each in the
+  // first hub, which is no work.
+  for (const application of APPLICATIONS) {
+    const vendor = await insertVendor(
+      routes.admin,
+      vendorRow({ hubId: application.hub, organizationStatus: 'PENDING_SENIOR_OPS_REVIEW' }),
+    );
+    const [vendorMade] = await routes.rows<{ created_at: Date }>(
+      `select created_at from vendor_organization where id = $1`,
+      [vendor.organizationId],
+    );
+    applicationMoments.VENDOR_AWAITING_APPROVAL[application.name] =
+      vendorMade?.created_at.toISOString() ?? '';
+    const rider = await insertRider(
+      routes.admin,
+      riderRow({ hubId: application.hub, status: 'PENDING_APPROVAL' }),
+    );
+    const [riderMade] = await routes.rows<{ created_at: Date }>(
+      `select created_at from rider_identity where id = $1`,
+      [rider.id],
+    );
+    applicationMoments.RIDER_AWAITING_APPROVAL[application.name] =
+      riderMade?.created_at.toISOString() ?? '';
+  }
+  await insertVendor(routes.admin, vendorRow({ hubId: HUB_A, organizationStatus: 'REJECTED' }));
+  await insertRider(routes.admin, riderRow({ hubId: HUB_A, status: 'REJECTED' }));
 }, 180_000);
 
 afterAll(async () => {
@@ -1746,12 +1830,27 @@ const QUEUES: readonly {
     listKey: 'staff.read',
     decisionKey: 'staff.identity.approve',
   },
+  {
+    queue: 'VENDOR_AWAITING_APPROVAL',
+    listKey: 'vendor.read',
+    decisionKey: 'vendor.organization.approve',
+  },
+  {
+    queue: 'RIDER_AWAITING_APPROVAL',
+    listKey: 'dispatch.read',
+    decisionKey: 'staff.identity.approve',
+  },
   { queue: 'HUB_RECEIVING_RUNS_WAITING', listKey: 'hub.read' },
   { queue: 'HUB_MISSING_PARCELS_SEARCHING', listKey: 'hub.read' },
 ];
 
-/** The queues of the pickup desk and of the staff: the ones whose records this file arranges, and the ones a session without `hub.read` is given. */
+/** The queues of the pickup desk, of the staff and of the applications: the ones whose records this file arranges (the receiving side's two are `hub.read`'s). */
 const ARRANGED_QUEUES = QUEUES.filter((each) => each.listKey !== 'hub.read');
+
+/** Those of them that a session which holds neither the vendors' nor the riders' keys is given: the pickup desk's and the staff's. */
+const DESK_AND_STAFF_QUEUES = ARRANGED_QUEUES.filter(
+  (each) => !(APPLICATION_QUEUES as readonly Queue[]).includes(each.queue),
+);
 
 /**
  * What the queue's own list returns to the session with the hub (the list's own `hub_id`), read to its last page in pages of two, as the entry
@@ -1852,6 +1951,41 @@ async function fromTheList(
           : (
               await routes.rows<{ created_at: Date }>(
                 `select created_at from staff_identity where id = any($1::uuid[])`,
+                [ids],
+              )
+            ).map((row) => row.created_at.toISOString());
+      return { status: list.status, entry: entry(moments, list.items.length) };
+    }
+    case 'VENDOR_AWAITING_APPROVAL': {
+      const list = await readAll<VendorItem>(
+        client,
+        VENDORS,
+        { operational_status: 'PENDING_SENIOR_OPS_REVIEW', hub_id: hub },
+        2,
+      );
+      return {
+        status: list.status,
+        entry: entry(
+          list.items.map((item) => item.created_at),
+          list.items.length,
+        ),
+      };
+    }
+    case 'RIDER_AWAITING_APPROVAL': {
+      const list = await readAll<RiderItem>(
+        client,
+        RIDERS,
+        { status: 'PENDING_APPROVAL', hub_id: hub },
+        2,
+      );
+      // A rider's summary carries no creation moment: it is read, for the riders the list returned, from the table.
+      const ids = list.items.map((item) => item.id);
+      const moments =
+        ids.length === 0
+          ? []
+          : (
+              await routes.rows<{ created_at: Date }>(
+                `select created_at from rider_identity where id = any($1::uuid[])`,
                 [ids],
               )
             ).map((row) => row.created_at.toISOString());
@@ -1969,6 +2103,16 @@ describe('AC-HUBF-04: getQueueSummary counts one hub’s work, entry by entry as
       { queue: 'PICKUP_UNMANIFESTED_POOL', count: 3, oldest_at: '2026-10-31T08:00:00.000Z' },
       { queue: 'PICKUP_RUNS_IN_PROGRESS', count: 1, oldest_at: '2026-11-03T07:00:00.000Z' },
       { queue: 'STAFF_AWAITING_APPROVAL', count: 2, oldest_at: profileMoments['a.first'] },
+      {
+        queue: 'VENDOR_AWAITING_APPROVAL',
+        count: 2,
+        oldest_at: applicationMoments.VENDOR_AWAITING_APPROVAL['a.first'],
+      },
+      {
+        queue: 'RIDER_AWAITING_APPROVAL',
+        count: 2,
+        oldest_at: applicationMoments.RIDER_AWAITING_APPROVAL['a.first'],
+      },
       { queue: 'HUB_RECEIVING_RUNS_WAITING', count: 0 },
       { queue: 'HUB_MISSING_PARCELS_SEARCHING', count: 0 },
     ]);
@@ -1979,6 +2123,16 @@ describe('AC-HUBF-04: getQueueSummary counts one hub’s work, entry by entry as
       { queue: 'PICKUP_UNMANIFESTED_POOL', count: 1, oldest_at: '2026-11-02T10:00:00.000Z' },
       { queue: 'PICKUP_RUNS_IN_PROGRESS', count: 2, oldest_at: '2026-11-02T07:00:00.000Z' },
       { queue: 'STAFF_AWAITING_APPROVAL', count: 1, oldest_at: profileMoments['b.only'] },
+      {
+        queue: 'VENDOR_AWAITING_APPROVAL',
+        count: 1,
+        oldest_at: applicationMoments.VENDOR_AWAITING_APPROVAL['b.only'],
+      },
+      {
+        queue: 'RIDER_AWAITING_APPROVAL',
+        count: 1,
+        oldest_at: applicationMoments.RIDER_AWAITING_APPROVAL['b.only'],
+      },
       { queue: 'HUB_RECEIVING_RUNS_WAITING', count: 0 },
       { queue: 'HUB_MISSING_PARCELS_SEARCHING', count: 0 },
     ]);
@@ -1991,6 +2145,17 @@ describe('AC-HUBF-04: getQueueSummary counts one hub’s work, entry by entry as
       { queue: 'PICKUP_UNMANIFESTED_POOL', count: 4, oldest_at: '2026-10-31T08:00:00.000Z' },
       { queue: 'PICKUP_RUNS_IN_PROGRESS', count: 3, oldest_at: '2026-11-02T07:00:00.000Z' },
       { queue: 'STAFF_AWAITING_APPROVAL', count: 4, oldest_at: profileMoments.none },
+      // The applications of the second hub were made first, and every application has a hub: the hubs' counts (2 and 1) are the count of all (3).
+      {
+        queue: 'VENDOR_AWAITING_APPROVAL',
+        count: 3,
+        oldest_at: applicationMoments.VENDOR_AWAITING_APPROVAL['b.only'],
+      },
+      {
+        queue: 'RIDER_AWAITING_APPROVAL',
+        count: 3,
+        oldest_at: applicationMoments.RIDER_AWAITING_APPROVAL['b.only'],
+      },
       { queue: 'HUB_RECEIVING_RUNS_WAITING', count: 0 },
       { queue: 'HUB_MISSING_PARCELS_SEARCHING', count: 0 },
     ]);
@@ -2018,16 +2183,17 @@ describe('AC-HUBF-04: getQueueSummary counts one hub’s work, entry by entry as
   });
 
   // Break caught: the counts of the hubs not adding up to the count of all of them (a record counted in no hub, or in two); and the staff queue,
-  // which the contract says does not add up (a profile with no primary hub is in the count with no hub and in no hub's), made to add up.
+  // which the contract says does not add up (a profile with no primary hub is in the count with no hub and in no hub's), made to add up. The vendors'
+  // and the riders' queues add up (D-08-12): every application has a hub.
   it.each(BOTH_HUBS_ROLES)(
-    'for %s, the pickup queues of the two hubs add up to the count of all hubs, and the staff queue does not: the profile with no hub is in no hub’s count',
+    'for %s, the pickup and application queues of the two hubs add up to the count of all hubs, and the staff queue does not: the profile with no hub is in no hub’s count',
     async (_label, role) => {
       const actor = await role.become();
       const all = await summaryOf(actor.client);
       const first = await summaryOf(actor.client, HUB_A);
       const second = await summaryOf(actor.client, HUB_B);
 
-      for (const queue of PICKUP_QUEUES) {
+      for (const queue of [...PICKUP_QUEUES, ...APPLICATION_QUEUES]) {
         expect(countIn(first.queues, queue) + countIn(second.queues, queue), queue).toBe(
           countIn(all.queues, queue),
         );
@@ -2668,7 +2834,7 @@ describe('AC-HUBF-10, GBT-GS14: the filter is narrowed by the grant of the read�
       const asked = await summaryOf(actor.client, other);
       expect(asked.queues.map((entry) => entry.count)).toEqual([0, 0, 0, 0, 0, otherStaff]);
       expect(asked.queues.map((entry) => entry.queue)).toEqual(
-        ARRANGED_QUEUES.map((each) => each.queue),
+        DESK_AND_STAFF_QUEUES.map((each) => each.queue),
       );
       // The same session's lists agree with each count, queue by queue.
       expect(asked.queues).toEqual(await predictedFor(actor, other));
@@ -2747,7 +2913,7 @@ describe('AC-HUBF-10, GBT-GS14: the filter is narrowed by the grant of the read�
       expect(
         summary.queues.map((entry) => entry.queue),
         label,
-      ).toEqual(ARRANGED_QUEUES.map((each) => each.queue));
+      ).toEqual(DESK_AND_STAFF_QUEUES.map((each) => each.queue));
       expect(
         summary.queues.every((entry) => entry.count === 0),
         label,

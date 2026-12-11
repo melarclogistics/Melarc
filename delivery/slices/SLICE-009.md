@@ -32,7 +32,7 @@ How a rider comes into existence, keeps its standing and leaves it, and how a st
 - **Correcting a person's name, phone, email or primary hub:** a change of hub ends sessions with `HUB_SCOPE_CHANGED` and no feature specifies it. A wrongly entered pending rider is rejected and made again. D-09-12.
 - **The motorcycle of an offboarded rider** (§30.10): the formal transfer is `SLICE-011`'s.
 - **Per-user permission overrides** (`OQ-047`), **offboarding retention** (`OQ-028`), **payroll**, and **the Rider app's and Vendor PWA's screens** (`SLICE-016`, `SLICE-015`).
-- **A count of riders awaiting approval on *My work***: it changes `getQueueSummary` and needs a definition in the reporting data dictionary first (D-09-18).
+- **A count of riders awaiting approval on *My work***: built later, with the vendors' queue, by SLICE-008's task D-08-12 (9 December 2026; D-09-18).
 
 ## 2. Why this thread
 

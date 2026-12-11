@@ -223,7 +223,10 @@ describe('the envelope of a dispatched run and the lane', () => {
 
   // Break caught: a text sent for a run that was started, completed or cancelled before the lane got to it, which says what is no longer so.
   it.each([
-    ['cancelled', `update pickup_manifest set state = 'CANCELLED' where id = $1`],
+    [
+      'cancelled',
+      `update pickup_manifest set state = 'CANCELLED', cancelled_at = now() where id = $1`,
+    ],
     [
       'started',
       `update pickup_manifest set state = 'IN_PROGRESS', started_at = clock_timestamp() where id = $1`,

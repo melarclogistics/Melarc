@@ -310,6 +310,10 @@ describe('who can reach the bootstrap, and by what', () => {
       'melarc.create_vendor_suspension_holds',
       'melarc.vendor_hold_hub',
       'melarc.vendor_security_hold_open',
+      // D-08-13 (migration 0175): whether a vendor is under an open security hold, for the booking that refuses it.
+      'melarc.vendor_booking_hold_open',
+      // D-08-09 (migration 0189): whether a walk-in sender is blocked from booking in a hub, for the booking that refuses it.
+      'melarc.ad_hoc_sender_booking_block_open',
       // SLICE-008, Milestone D (migration 0155, S8.23): the notices of an escalation, for the item just escalated.
       'melarc.record_escalation_notices',
       // Run D, S1.35b (migration 0107): the queue by run, the missing parcels and the codes of runs.
@@ -364,6 +368,8 @@ describe('who can reach the bootstrap, and by what', () => {
       'melarc.rider_holds_run',
       // SLICE-009, Milestone B (migration 0166): which runs a rider's standing leaves Ops to resolve, references only.
       'melarc.rider_standing_runs',
+      // SLICE-001 Stage 5, 1c (migration 0182; D-CL2): whether a custody handover of a run took parcels, whichever party took them, one boolean, for a caller whose own read shows the run.
+      'melarc.run_custody_parcels_taken',
       'melarc.end_vendor_outstanding_credentials',
       // SLICE-009, Milestone C (migration 0164): what a suspension and an offboarding of a staff member judge, and the cleanup an offboarding owes.
       'melarc.staff_standing_facts',
@@ -372,6 +378,8 @@ describe('who can reach the bootstrap, and by what', () => {
       'melarc.staff_bundle_changes',
       // The review of 6 December 2026, finding 1 (migration 0170): whether the person holds a proven authenticator, asked by the guard of the bundle change for the identity the approval has locked.
       'melarc.staff_has_active_factor',
+      // SLICE-002, task A2 (migration 0172): whether the current rider holds the call of an order, one boolean, for the policies of the confirmation and the attempt.
+      'melarc.rider_holds_call',
     ]);
   });
 

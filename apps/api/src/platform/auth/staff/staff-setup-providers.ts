@@ -13,6 +13,7 @@ import { SETUP_GRANT_STORE } from '../setup-grants/setup-grant-providers.js';
 import type { SetupGrantStore } from '../setup-grants/setup-grant-store.js';
 import { TRUSTED_BROWSER_STORE } from '../trusted-browsers/trusted-browser-providers.js';
 import type { TrustedBrowserStore } from '../trusted-browsers/trusted-browser-store.js';
+import { SettingsReader } from '../../settings/settings-reader.js';
 import { StaffSetupService } from './staff-setup.service.js';
 
 /** The injection token of the service of the three credential setup operations (S0.31), which their controller asks for. */
@@ -63,6 +64,8 @@ export const staffSetupProviders: readonly FactoryProvider[] = [
             totp,
             audit,
             trustedBrowsers,
+            // The sign-in's lockout settings, read as the sign-in reads them: a wrong password on a first authenticator's link counts (D-09-22).
+            settings: new SettingsReader(),
           }),
     inject: [
       optional(UNIT_OF_WORK),

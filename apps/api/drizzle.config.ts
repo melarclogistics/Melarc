@@ -34,6 +34,8 @@ export default defineConfig({
     './src/vendor/vendor-pickup-location.schema.ts',
     './src/vendor/vendor-financial-standing.schema.ts',
     './src/pickup/ad-hoc-sender.schema.ts',
+    // SLICE-008 (D-08-09): a block on an ad-hoc sender, hub-local or platform-wide, with its lift on the same record.
+    './src/pickup/ad-hoc-sender-block.schema.ts',
     './src/pickup/pickup-request.schema.ts',
     // SLICE-001 (S1.20): the manifest (a run) and its stops, each the claim on one request.
     './src/pickup/pickup-manifest.schema.ts',
@@ -68,6 +70,11 @@ export default defineConfig({
     './src/hub/intake-parcel-wait.schema.ts',
     // SLICE-001 (S1.39g, Run I): the maker-checker record of a change of where a confirmed order goes and of what it costs: a linked debit or credit beside the frozen price.
     './src/hub/order-terms-change.schema.ts',
+    // SLICE-002 (task A2): the delivery run and its stops, and the recipient confirmation of a doorstep order with its contact attempts.
+    './src/dispatch/delivery-run.schema.ts',
+    './src/dispatch/delivery-stop.schema.ts',
+    './src/dispatch/recipient-confirmation.schema.ts',
+    './src/dispatch/recipient-contact-attempt.schema.ts',
   ],
   out: './migrations',
   strict: true,

@@ -5,6 +5,7 @@ import {
   foreignKey,
   index,
   integer,
+  jsonb,
   pgTable,
   type PgTableExtraConfigValue,
   text,
@@ -14,6 +15,7 @@ import {
 } from 'drizzle-orm/pg-core';
 
 import { hub } from '../platform/database/schema/reference-data.js';
+import { RUN_CLOSE_OUTCOMES } from '../platform/domain-ports/run-access.port.js';
 import { riderIdentity } from '../staff/rider-identity.schema.js';
 
 export const PICKUP_MANIFEST_STATES = [
@@ -59,6 +61,28 @@ export const pickupManifest = pgTable(
     dispatchedAt: timestamp('dispatched_at', { withTimezone: true }),
     startedAt: timestamp('started_at', { withTimezone: true }),
     completedAt: timestamp('completed_at', { withTimezone: true }),
+    /**
+     * Who closed a completed run (D-CL4, contract 5.146.0, migration `0178`): `RIDER`, the custody holder by the hub handover (the rider in `closed_by_rider_id`), or `SYSTEM`,
+     * because nothing was collected. Written in the transaction of the completion, and never by anyone else; staff read it, a rider never does.
+     */
+    closedByType: text('closed_by_type'),
+    closedByRiderId: uuid('closed_by_rider_id'),
+    /**
+     * An officer who closed the run in the hub's name (D-CL2, `hub.handover.record`, migration `0182`): `closed_by_type` is `OFFICER`, with the officer, the reason as it was given
+     * (a code of `PICKUP_RUN_CLOSE`, its label and attribution, snapshotted as a skip's is), the note where one was given, and, for a run on which nothing was collected while a
+     * custody handover took parcels, what became of them (`RUN_CLOSE_OUTCOMES`). Written in the transaction of the close, and read by staff alone. The officer is **not a foreign
+     * key**, as no staff actor of an operational record is (`created_by`, an intake's `counted_by` and `declared_by_staff_id`): the guard requires the officer acting, and the
+     * identity tables stay free to be reset whole (the bootstrap's tests truncate them).
+     */
+    closedByStaffId: uuid('closed_by_staff_id'),
+    closeReasonSnapshot: jsonb('close_reason_snapshot'),
+    closeOutcome: text('close_outcome'),
+    closeNote: text('close_note'),
+    /**
+     * The moment the run was cancelled (D-CL13, contract 5.146.0, migration `0178`), set in the transaction of the cancellation. A run cancelled before it was stored was given the
+     * moment of its cancellation's event; one with no event to read it from has none.
+     */
+    cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
     version: integer('version').notNull().default(1),
     createdBy: uuid('created_by').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -72,6 +96,11 @@ export const pickupManifest = pgTable(
     foreignKey({
       name: 'pickup_manifest_rider_fkey',
       columns: [table.assignedRiderId],
+      foreignColumns: [riderIdentity.id],
+    }).onDelete('restrict'),
+    foreignKey({
+      name: 'pickup_manifest_closed_by_rider_fkey',
+      columns: [table.closedByRiderId],
       foreignColumns: [riderIdentity.id],
     }).onDelete('restrict'),
     uniqueIndex('pickup_manifest_code_key').on(table.code),
@@ -107,6 +136,24 @@ export const pickupManifest = pgTable(
     check(
       'pickup_manifest_completion_facts',
       sql`(${table.state} = 'COMPLETED') = (${table.completedAt} IS NOT NULL)`,
+    ),
+    // Who closed a run is a fact of a completed run and of no other: its custody holder, a rider, by the hub handover, the system, because nothing was collected, or an officer
+    // in the hub's name (D-CL2), who names a reason and is the only closer with one.
+    check(
+      'pickup_manifest_closed_by_facts',
+      sql`(${table.state} = 'COMPLETED') = (${table.closedByType} IS NOT NULL) AND (${table.closedByType} IS NULL OR ${table.closedByType} IN ('RIDER', 'SYSTEM', 'OFFICER')) AND (${table.closedByRiderId} IS NULL) = (${table.closedByType} IS DISTINCT FROM 'RIDER') AND (${table.closedByStaffId} IS NULL) = (${table.closedByType} IS DISTINCT FROM 'OFFICER') AND (${table.closeReasonSnapshot} IS NULL) = (${table.closedByType} IS DISTINCT FROM 'OFFICER')`,
+    ),
+    // What an officer's close records beside the reason: an outcome, one of three, and a note that is text, each only on a run an officer closed.
+    check(
+      'pickup_manifest_close_facts',
+      sql.raw(
+        `("pickup_manifest"."close_outcome" IS NULL OR ("pickup_manifest"."closed_by_type" = 'OFFICER' AND "pickup_manifest"."close_outcome" IN (${quoted(RUN_CLOSE_OUTCOMES)}))) AND ("pickup_manifest"."close_note" IS NULL OR ("pickup_manifest"."closed_by_type" = 'OFFICER' AND char_length("pickup_manifest"."close_note") BETWEEN 1 AND 1000 AND btrim("pickup_manifest"."close_note") <> ''))`,
+      ),
+    ),
+    // The moment of a cancellation is a fact of a cancelled run alone (a run cancelled before it was stored may lack it: the guard requires it of every cancellation since).
+    check(
+      'pickup_manifest_cancel_facts',
+      sql`${table.state} = 'CANCELLED' OR ${table.cancelledAt} IS NULL`,
     ),
   ],
 );

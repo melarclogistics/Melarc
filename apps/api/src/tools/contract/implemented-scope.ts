@@ -3,16 +3,24 @@
  * describes the whole product and the code implements it one slice at a time, so until the whole API exists
  * only this intentional scope is compared with the contract (engineering-standards.md section 4).
  *
- * It holds the two reads of the rider roster (S0.53a) and the two registrations of a rider's device (S0.53b, S0.53c), the three credential setup operations (S0.31), the first routes of the product beside the two technical probes, the
+ * It holds the two reads of the rider roster (S0.53a) and the two registrations of a rider's device (S0.53b, S0.53c), the three credential setup operations (S0.31) and the three checks a page of an e-mailed link makes when it opens (the Product Owner's order of 6 December 2026), the first routes of the product beside the two technical probes, the
  * staff sign-in and its second step (S0.32, S0.33), and the read and the end of the caller's own session (S0.34), the four staff reads (S0.35) and the three operations that make and settle a staff identity (S0.36) and the three that administer another principal (S0.37: the list and the revocation of sessions, the reset of a second factor), the two vendor reads, the re-issue of a vendor's setup grant and the vendor's setup (S0.47), the vendor's sign-in (S0.48), the vendor's four operations on its own browsers (S0.49), the self-service recovery request (S0.50), its completion and the two administrators' recoveries (S0.51), the four operations of the trusted browser, the completion of a rider's device enrolment (S0.57), the revocation of a rider's device (S0.58), the rider's challenge and sign-in (S0.59) and the count of the work waiting in each queue the session may read (C1). Add an id
  * here in the same change that implements the operation, and remove it only when the operation is removed. The conformance check
  * fails when this list and the router disagree in either direction, so it cannot quietly drift from what is true.
  */
 export const IMPLEMENTED_OPERATIONS: readonly string[] = [
   'assignRider',
+  // D-09-22: a first authenticator, begun with its link and the person's current password.
+  'beginMfaFirstEnrolment',
   'beginMfaReenrolment',
   'cancelPickupManifest',
   'cancelPickupRequest',
+  // The three checks a page of an e-mailed link makes when it opens (the Product Owner's order of 6 December 2026): reads that change nothing.
+  'checkCredentialRecoveryLink',
+  // D-09-22: the check of a first authenticator's link, as the other three.
+  'checkMfaFirstEnrolmentLink',
+  'checkMfaReenrolmentLink',
+  'checkStaffCredentialSetupLink',
   'completeCredentialRecovery',
   'completeMfaEnrolment',
   'completeRiderDeviceEnrolment',
@@ -69,6 +77,8 @@ export const IMPLEMENTED_OPERATIONS: readonly string[] = [
   'decideVendorOrganization',
   'disableVendorAllowance',
   'enableVendorAllowance',
+  // SLICE-009, D-09-22: the link to a first authenticator, sent by a Senior Ops or a Platform Admin.
+  'enrolStaffMfa',
   // SLICE-008, Milestone D: the escalation of a held item, with the notices 29.6 requires (S8.23).
   'escalateHeldParcel',
   'escalatePickupRequest',
@@ -145,6 +155,9 @@ export const IMPLEMENTED_OPERATIONS: readonly string[] = [
   'startRun',
   'submitBlindCount',
   'submitHubHandover',
+  // SLICE-001, Stage 5, 1c (D-CL2): an officer closes a run in the hub's name, on a form pre-filled from the run's collections.
+  'recordHubHandover',
+  'getHubHandoverForm',
   'vendorSignIn',
   'waiveCancellationCharge',
   // Run D, S1.35b: receiving by run (the queue, the run's page, the missing list, the check-in acts, a senior's correction) and the limits of a file of evidence.
@@ -187,4 +200,10 @@ export const IMPLEMENTED_OPERATIONS: readonly string[] = [
   'reverseOrderArrival',
   'correctOrderRecipient',
   'setParcelWaitingForVendor',
+  // SLICE-008, D-08-15 (4): the correction of a vendor's business contact, by a Senior Ops or a Platform Admin.
+  'correctVendorContact',
+  // SLICE-008, D-08-09: blocking an ad-hoc sender, the blocks of one sender and the lift of a block.
+  'blockAdHocSender',
+  'listAdHocSenderBlocks',
+  'liftAdHocSenderBlock',
 ];

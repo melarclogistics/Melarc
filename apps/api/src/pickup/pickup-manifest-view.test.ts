@@ -22,6 +22,12 @@ const MANIFEST: PickupManifestRow = {
   version: 7,
   created_at: new Date('2026-11-02T09:00:00.000Z'),
   created_at_text: '2026-11-02 09:00:00.123456+00',
+  cancelled_at: null,
+  closed_by_type: null,
+  closed_by_rider_id: null,
+  closed_by_staff_id: null,
+  close_reason_code: null,
+  close_outcome: null,
 };
 
 const stop = (position: number, overrides: Partial<PickupStopRow> = {}): PickupStopRow => ({
@@ -59,7 +65,33 @@ describe('a manifest as a read answers it', () => {
       started_at: null,
       completed_at: null,
       created_at: '2026-11-02T09:00:00.000Z',
+      cancelled_at: null,
     });
+  });
+
+  // Break caught (D-CL4, D-CL13): who closed a run stated where the row does not say it (a run of another state, or a reader that is not staff, for whom the columns are
+  // null), who holds its parcels read from the row at all (it is the custody port's, `pickup-manifests.service.test.ts`), or the moment of a cancellation lost.
+  it('states who closed a completed run and when a run was cancelled, where the row says so, and never who holds the parcels', () => {
+    const closedBy = (type: 'RIDER' | 'SYSTEM' | null, rider: string | null) =>
+      manifestViewOf({
+        ...MANIFEST,
+        state: 'COMPLETED',
+        closed_by_type: type,
+        closed_by_rider_id: rider,
+      }).closed_by;
+    expect(closedBy('RIDER', '5eed0900-0000-4000-8000-000000000001')).toEqual({
+      kind: 'RIDER',
+      rider_id: '5eed0900-0000-4000-8000-000000000001',
+    });
+    expect(closedBy('SYSTEM', null)).toEqual({ kind: 'SYSTEM' });
+    expect('closed_by' in manifestViewOf({ ...MANIFEST, state: 'COMPLETED' })).toBe(false);
+
+    expect('custody' in manifestViewOf({ ...MANIFEST, state: 'IN_PROGRESS' })).toBe(false);
+
+    expect(
+      manifestViewOf({ ...MANIFEST, state: 'CANCELLED', cancelled_at: '2026-11-02 12:00:00+00' })
+        .cancelled_at,
+    ).toBe('2026-11-02T12:00:00.000Z');
   });
 
   // Break caught: a list that carries the stops (a heavier answer than the contract's list needs, and one with no ETag to go with it).
@@ -82,6 +114,7 @@ describe('a manifest as a read answers it', () => {
       [
         'assigned_at',
         'assigned_rider_id',
+        'cancelled_at',
         'code',
         'completed_at',
         'created_at',

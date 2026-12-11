@@ -1,5 +1,6 @@
 import type {
   REASON_ATTRIBUTIONS,
+  REASON_CHECKPOINTS,
   REASON_FAILURE_CATEGORIES,
   WORKFLOW_REASON_DOMAINS,
 } from '../../platform/database/schema/reference-data.js';
@@ -14,7 +15,21 @@ import type {
  * `PICKUP_CANCELLATION` (each code's attribution decides the cancellation charge), `PICKUP_FAILURE` (within the four fixed failure
  * categories) and `PICKUP_SHORT_COUNT`. They are the three tables of the same section; a new database gets them from the seed and one
  * seeded earlier from migration 0054, and `seed-data.test.ts` holds this list to the document and to the list he approved.
- * `DELIVERY_FAILURE`, `RECIPIENT_CONTACT` and `HANDOFF_FAILURE` belong to later slices.
+ * `DELIVERY_FAILURE` and `HANDOFF_FAILURE` belong to later slices.
+ *
+ * **The eight recipient-contact reasons** (`RECIPIENT_CONTACT`; five by `MSC-DEC-409`, 25 September 2026, SLICE-002 task A0, and three by the Product Owner's decisions of
+ * 7 December 2026, task A3: `PHONE_SWITCHED_OFF`, `NOT_REACHABLE` and `WENT_TO_VOICEMAIL`, in his words, the customer's side, no note) are the reasons a contact with
+ * a recipient that failed gives, at the checkpoint before dispatch, at the next stop and at the door. Unlike every other workflow domain they have
+ * **checkpoints** (`valid_checkpoints` is mandatory and non-empty for this domain, and null for every other): seven are offered at all three, and
+ * `RECIPIENT_NOT_AT_LOCATION` at the door alone, because it asserts presence at the authorised location. All eight are active, consume no delivery
+ * attempt (the field is inert here: a contact failure is no physical attempt), escalate nothing by being selected (only Ops judging the avenues
+ * exhausted escalates), and ask for no photo, contact attempt or approval; the table's "Routes to" cell gives the two requirements they carry, a note
+ * and an Ops review. The label of `CONTACT_NOT_POSSIBLE_MELARC` is the Product Owner's ("Melarc could not make the call", 6 December 2026; the code is unchanged): the
+ * officer chooses `NO_ANSWER` when the phone rang and nobody answered, and this reason when a problem on Melarc's side prevented the call (it goes to rider support and has no
+ * customer consequence); the three of 7 December 2026 carry his words too, and the other four labels are the code's own words in sentence case, which he kept that day. Whether the
+ * Vendor is told is not a column of the reason: the operation that records an attempt records whether that attempt requires a vendor notice and what became of it (a notice that fails
+ * to send never hides the attempt), and it is built with that operation. A new database gets them from the seed and one seeded earlier from migrations 0171 and 0176, and
+ * `seed-data.test.ts` holds this list to the document.
  *
  * **The label.** The document gives each code, the next action it routes to, its attribution and whether a note is required, and no
  * label. The label is the code's own words in sentence case and nothing added; the Product Owner may replace the copy (a finding of
@@ -40,7 +55,8 @@ export interface WorkflowReasonSeed {
   readonly code: string;
   readonly domain: (typeof WORKFLOW_REASON_DOMAINS)[number];
   readonly label: string;
-  readonly validCheckpoints: null;
+  /** The recipient-contact checkpoints a reason is offered at: mandatory and non-empty for `RECIPIENT_CONTACT`, and null for every other domain. */
+  readonly validCheckpoints: readonly Checkpoint[] | null;
   readonly requiresNote: boolean;
   readonly requiresPhoto: boolean;
   readonly requiresContactAttempt: boolean;
@@ -63,6 +79,9 @@ const sentenceCase = (code: string): string => {
 
 type Attribution = WorkflowReasonSeed['attribution'];
 type FailureCategory = (typeof REASON_FAILURE_CATEGORIES)[number];
+type Checkpoint = (typeof REASON_CHECKPOINTS)[number];
+/** The three checkpoints of a recipient contact, in the order the document gives them. */
+const EVERY_CHECKPOINT: readonly Checkpoint[] = ['PRE_DISPATCH', 'NEXT_STOP', 'DOORSTEP'];
 
 /** What a reason of the three pickup catalogues may make mandatory beyond its code: a note, a contact attempt, a photo. */
 interface Requirements {
@@ -147,6 +166,37 @@ const overCount = (code: string, label: string, requiresNote: boolean): Workflow
   label,
 });
 
+/**
+ * A reason an officer gives for closing a run in the hub's name (D-CL2: the Product Owner chose, on 8 December 2026, a reason from a list over a free note). The codes and their words were drafted
+ * with the build of Stage 5, 1c and approved by the Product Owner on 9 December 2026, whose words they are; each is Melarc's to answer for, and only the last asks for a note. Migration 0183 writes the same rows to a
+ * database seeded before them (0182 admits the domain).
+ */
+const runClose = (code: string, requiresNote = false): WorkflowReasonSeed =>
+  workflowReason('PICKUP_RUN_CLOSE', code, 'MELARC', requiresNote ? { note: true } : {});
+
+/**
+ * A recipient-contact reason (`MSC-DEC-409`): the checkpoints the table offers it at and its attribution, with the one or two requirements the table's "Routes to" cell
+ * names (a note, an Ops review). Escalation is never one of them: only Ops judging the avenues exhausted escalates, never the selection of a reason. The label is the code's
+ * own words in sentence case unless the Product Owner has worded it (`CONTACT_NOT_POSSIBLE_MELARC`, 6 December 2026; the three of 7 December 2026).
+ */
+const recipientContact = (
+  code: string,
+  checkpoints: readonly Checkpoint[],
+  attribution: Attribution,
+  requirements: { readonly note?: true; readonly opsReview?: true } = {},
+  label?: string,
+): WorkflowReasonSeed => ({
+  ...workflowReason(
+    'RECIPIENT_CONTACT',
+    code,
+    attribution,
+    requirements.note === true ? { note: true } : {},
+  ),
+  validCheckpoints: checkpoints,
+  requiresOpsReview: requirements.opsReview === true,
+  ...(label === undefined ? {} : { label }),
+});
+
 export const WORKFLOW_REASONS: readonly WorkflowReasonSeed[] = [
   stopSkip('RUN_CUT_SHORT', 'MELARC', false),
   stopSkip('VENDOR_REQUESTED_SKIP', 'CUSTOMER', false),
@@ -195,6 +245,32 @@ export const WORKFLOW_REASONS: readonly WorkflowReasonSeed[] = [
   overCount('VENDOR_ADDED_PARCELS', 'Vendor added parcels after booking', false),
   overCount('OVER_BOOKED_NUMBER_WRONG', 'Booked number was wrong', false),
   overCount('OVER_OTHER', 'Other', true),
+
+  runClose('RIDER_VEHICLE_BREAKDOWN'),
+  runClose('RIDER_UNWELL_OR_INJURED'),
+  runClose('RIDER_UNREACHABLE'),
+  runClose('PARCELS_BROUGHT_TO_HUB_BY_STAFF'),
+  runClose('CUSTODY_COUNT_WRONG'),
+  runClose('RUN_CLOSED_FOR_ANOTHER_REASON', true),
+
+  recipientContact('NO_ANSWER', EVERY_CHECKPOINT, 'CUSTOMER'),
+  recipientContact('NUMBER_INCORRECT', EVERY_CHECKPOINT, 'EXTERNAL'),
+  recipientContact('RECIPIENT_DECLINED', EVERY_CHECKPOINT, 'CUSTOMER', {
+    note: true,
+    opsReview: true,
+  }),
+  recipientContact('RECIPIENT_NOT_AT_LOCATION', ['DOORSTEP'], 'CUSTOMER'),
+  recipientContact(
+    'CONTACT_NOT_POSSIBLE_MELARC',
+    EVERY_CHECKPOINT,
+    'MELARC',
+    { note: true },
+    'Melarc could not make the call',
+  ),
+  // The Product Owner's decisions of 7 December 2026: what the call gave when it did not get through, each held at the hub until Ops resolves it, the Vendor told.
+  recipientContact('PHONE_SWITCHED_OFF', EVERY_CHECKPOINT, 'CUSTOMER', {}, 'Phone switched off'),
+  recipientContact('NOT_REACHABLE', EVERY_CHECKPOINT, 'CUSTOMER', {}, 'Not reachable'),
+  recipientContact('WENT_TO_VOICEMAIL', EVERY_CHECKPOINT, 'CUSTOMER', {}, 'Went to voicemail'),
 ];
 
 /** A workflow reason as the reference seed's database function takes it: the columns of `reason_code` by name. */

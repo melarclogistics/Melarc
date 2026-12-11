@@ -318,6 +318,35 @@ export const CAPABILITY_ACCESS: Readonly<Record<TaskCapability, CapabilityAccess
     returns:
       'The number of requests escalated, whether the batch was full, and the hubs whose threshold is missing or unusable; no identifier of a request, no note and no figure of a person leaves the function',
   },
+  session_standing_check: {
+    identity: 'worker',
+    opener:
+      'The session standing check of the delivery worker process, read by its private metrics endpoint at every read (D-09-23)',
+    openedUnder: ['platform/auth/identity-administration/'],
+    // Only inside melarc.sessions_outliving_access (migration 0181): the capability role holds the EXECUTE of that function and no privilege on any table, the function is read-only, and the policies that admit its
+    // statements name the capability, the owner (the function runs as the owner) and the rows it may reach, and no other table (every sign-in reads the session table: migration 0156).
+    tables: [
+      ...on(
+        ['Session'],
+        ['SELECT'],
+        'only inside melarc.sessions_outliving_access: the sessions nothing has ended (terminated_at is null), for their principal and the bundle they were issued from; no write',
+      ),
+      ...on(
+        ['StaffIdentity'],
+        ['SELECT'],
+        'only inside melarc.sessions_outliving_access: the status and the role bundle of a staff member, to judge their unended sessions; no write',
+      ),
+      ...on(
+        ['RiderIdentity', 'VendorAccount'],
+        ['SELECT'],
+        'only inside melarc.sessions_outliving_access: the riders and the vendor accounts that are not ACTIVE, and their status alone; no write',
+      ),
+    ],
+    lookups:
+      'Counts the unended sessions of each kind of principal whose person is not ACTIVE, and the unended staff sessions whose bundle is not the one the person holds, through the index of the live sessions; no row is locked',
+    returns:
+      'Four counts: the unended sessions of a staff member, a rider and a vendor account that is not ACTIVE, and the unended staff sessions of a bundle the person no longer holds; no identifier, name or figure of a person leaves the function',
+  },
   bootstrap: {
     identity: 'provisioning',
     opener: 'The bootstrap seed and the bootstrap-resume command',
@@ -444,7 +473,7 @@ export const CAPABILITY_ACCESS: Readonly<Record<TaskCapability, CapabilityAccess
   vendor_eligibility: {
     identity: 'api',
     opener:
-      'The one function `melarc.vendor_allowance_state_for_eligibility` (migration `0145`), which the API login may execute: it judges the caller as staff under `vendor.read` with the organisation in a hub of the grant, and only then asserts the capability for the one statement that reads the allowance state, as the owner',
+      'The one function `melarc.vendor_allowance_state_for_eligibility` (migration `0145`), which the API login may execute: it judges the caller as staff under `vendor.read` with the organisation in a hub of the grant, and only then asserts the capability for the one statement that reads the allowance state, as the owner; and, for the hold alone, `melarc.vendor_security_hold_open` (`0154`) and `melarc.vendor_booking_hold_open` (`0175`) and, for the block of a walk-in sender, `melarc.ad_hoc_sender_booking_block_open` (`0189`), each of which judges its own caller first',
     // No application context is opened under it: the database function asserts the capability for its own statement, and the policy that admits it names the owner, so a context the API opened under it
     // would reach nothing.
     openedUnder: ['platform/database/'],
@@ -452,7 +481,12 @@ export const CAPABILITY_ACCESS: Readonly<Record<TaskCapability, CapabilityAccess
       ...on(
         ['SecurityRiskHold'],
         ['SELECT'],
-        'only inside `melarc.vendor_security_hold_open` (migration `0154`), and only as the owner: whether any hold on the organisation is open, one boolean, and nothing of a hold; no write',
+        'only inside `melarc.vendor_security_hold_open` (migration `0154`), for staff under `vendor.read`, and `melarc.vendor_booking_hold_open` (migration `0175`, D-08-13), for staff or the vendor under `pickup.request.create`, and only as the owner: whether any hold on the organisation is open, one boolean, and nothing of a hold; no write',
+      ),
+      ...on(
+        ['AdHocSenderBlock'],
+        ['SELECT'],
+        'only inside `melarc.ad_hoc_sender_booking_block_open` (migration `0189`, D-08-09), for staff under `pickup.request.create` and for a hub the grant reaches, and only as the owner: whether an active block on the sender stops a booking in that hub, one boolean, and nothing of a block (not its grounds, its reason, its reach or that one exists); no write',
       ),
       ...on(
         ['VendorAccountAllowance'],
@@ -505,6 +539,24 @@ export const CAPABILITY_ACCESS: Readonly<Record<TaskCapability, CapabilityAccess
     lookups: 'By the identifier of the rider the caller has just been shown',
     returns:
       'One boolean: whether the rider holds the custody of a run in progress, and nothing of the run or of a handover (its code, its stops, its parcels, its day, who handed it over)',
+  },
+  run_custody_check: {
+    identity: 'api',
+    opener:
+      'The one function `melarc.run_custody_parcels_taken` (migration `0182`, SLICE-001 Stage 5, 1c; D-CL2), which the API login may execute and the guard of a run calls: it judges the caller first, the run being one the caller’s own read shows, and only then asserts the capability for the one statement that asks whether a completed custody handover of the run recorded parcels taken, whichever party took them',
+    // No application context is opened under it: the database function asserts the capability for its own statement, and the policy that admits it names the owner too, so a context the API opened under it
+    // would reach nothing.
+    openedUnder: ['platform/database/'],
+    tables: [
+      ...on(
+        ['RunCustodyHandover'],
+        ['SELECT'],
+        'only inside that function, and only as the owner: the policy that admits the capability names the owner too, so the API login asserting the label reaches no row, and it admits the completed handovers and no other; the statement is an existence test and selects no column of a handover; no write',
+      ),
+    ],
+    lookups: 'By the identifier of the run the caller has just been shown',
+    returns:
+      'One boolean: whether a completed custody handover of the run took parcels, and nothing of a handover (who gave, who took, how many, when)',
   },
   vendor_suspension: {
     identity: 'api',

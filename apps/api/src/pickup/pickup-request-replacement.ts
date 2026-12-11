@@ -32,9 +32,9 @@ export interface ReplacementOrder {
  * source (which names the clone). The two are never active together, and the database holds it where the transaction ends
  * (`pickup_request_source_cancelled`). The source is read, and the clone inserted, under the caller's own context and row-level security.
  *
- * **The day is provisional where the cause is a failed attempt**: the contract names the day only for a late booking ("the next operating
- * day", section 21.1) and says nothing of the day of a failed attempt's clone (the body of `cancelPickupRequest` carries none), so the same
- * rule is used and the Product Owner's answer changes this function only.
+ * **The day of a failed attempt's clone follows the same rule, as the Product Owner confirmed on 29 October 2026**: the contract names the
+ * day for a late booking ("the next operating day", section 21.1), and the body of `cancelPickupRequest` carries none, so a change of the
+ * rule is a change of this function only.
  */
 export async function replaceRequest(
   tx: DatabaseTransaction,

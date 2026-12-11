@@ -286,6 +286,8 @@ function Rider({
 
   function review(event: SubmitEvent<HTMLFormElement>): void {
     event.preventDefault();
+    // Nothing is decided on what was not read again: the review waits for the read, as the header's approval does.
+    if (outOfDate) return;
     const found: { choice?: string; reason?: string; note?: string } = {};
     if (choice === null) found.choice = decisionWords('choice');
     if (choice === 'reject' && chosenReason === undefined) {
@@ -350,9 +352,14 @@ function Rider({
           />
         </Field>
         <div className="rider-decision__actions">
-          <Button type="submit" variant="secondary">
-            {WORDS.reviewDecision}
-          </Button>
+          {/* While the page knows the rider changed, the review waits for the read: what was typed stays, and the line says why (the SLICE-009 findings, item 3). */}
+          {outOfDate ? (
+            <p className="rider-note">{WORDS.readAgain}</p>
+          ) : (
+            <Button type="submit" variant="secondary">
+              {WORDS.reviewDecision}
+            </Button>
+          )}
         </div>
       </form>
     </Panel>

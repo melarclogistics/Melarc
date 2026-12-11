@@ -155,8 +155,8 @@ const manifestEtag = async (id: string): Promise<string> =>
 
 /**
  * The token of the run as **the rider** reads it: the representation of a stop differs by reader (a skip's note is staff's own), so a run with a stop that was skipped has another token
- * for Ops than for the rider, and the handover is compared with the rider's. The receiver of a custody handover reads no run (no read operation is its, finding of S1.31), so the token of
- * the run as Ops reads it stands in for what its handset would have kept, which is the same where no stop was skipped.
+ * for Ops than for the rider, and the handover is compared with the rider's. The rider who holds the parcels by an accepted custody handover reads the run as the assigned rider does
+ * (OB-S1-87, migration 0180). A rider with no part in the run reads none of it, so for the tests of its refusal the token of the run as Ops reads it stands in for one it could not have.
  */
 const riderEtag = async (rider: ArrangedRider, id: string): Promise<string> => {
   const read = await rider.client.get(MANIFEST(id));
@@ -851,6 +851,52 @@ describe('submitHubHandover: only the custody holder hands over', () => {
     const completed = await events('pickup.manifest.completed', handed.manifest.id);
     expect(completed).toHaveLength(1);
     expect(completed[0]).toMatchObject({ actor_id: receiver.id });
+  });
+
+  // Break caught (OB-S1-87): the receiver unable to read the token the handover takes (no read of the run was its own, so its client could not form the request the contract promises
+  // it), or the handover compared with the run as staff read it. A skip's note is staff's own, so once Ops has skipped the rest of the run with a note the token differs by reader, and
+  // the receiver hands the parcels in on the token of its own read.
+  it('takes the token of the receiver’s own read of the run, which a skip’s note makes another than Ops’s (OB-S1-87)', async () => {
+    const handed = await handedRun([{ state: 'COLLECTED' }, { state: 'PENDING' }]);
+    const receiver = await arrangedRider(routes.kit, routes.admin);
+    await custodyMovesTo(handed, receiver);
+    const rest = `${API}/pickup-stops/${handed.stops[1]?.id ?? ''}`;
+    const skipped = await ops.client.post(
+      `${rest}/skip`,
+      {
+        reason_code: 'RUN_CUT_SHORT',
+        note: 'The first rider broke down, so the rest of the run is cut short',
+      },
+      {
+        origin: OPS,
+        headers: {
+          'If-Match': (await ops.client.get(rest)).header('etag') ?? '',
+          'Idempotency-Key': randomUUID(),
+        },
+      },
+    );
+    expect(skipped.status).toBe(200);
+
+    const own = await receiver.client.get(MANIFEST(handed.manifest.id));
+    expect(own.status).toBe(200);
+    const theirs = own.header('etag') ?? '';
+    const staffs = await manifestEtag(handed.manifest.id);
+    expect(theirs).not.toBe(staffs);
+    const body = { rows: rowsFor(handed), captured_at: capturedNow() };
+
+    expect(
+      refusalOf(await submit(receiver, handed.manifest.id, body, { etag: staffs })),
+    ).toMatchObject({
+      status: 409,
+      code: 'STATE_CONFLICT',
+    });
+    expect((await manifestOf(handed.manifest.id))?.state).toBe('IN_PROGRESS');
+    const handedIn = await submit(receiver, handed.manifest.id, body, { etag: theirs });
+    expect(handedIn.status).toBe(201);
+    expect((await manifestOf(handed.manifest.id))?.state).toBe('COMPLETED');
+    expect((await intakeRows(handed.manifest.id)).map((row) => row.handed_over_by)).toEqual([
+      receiver.id,
+    ]);
   });
 });
 

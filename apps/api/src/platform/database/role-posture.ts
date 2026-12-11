@@ -4,6 +4,7 @@ import {
   WORKER_NOTIFICATION_ROLE,
   WORKER_PICKUP_BACKSTOP_ROLE,
   WORKER_RUNTIME_ROLE,
+  WORKER_SESSION_STANDING_CHECK_ROLE,
 } from './technical-roles.js';
 
 /**
@@ -216,6 +217,12 @@ export const APPROVED_DEFINER_EXECUTE: Readonly<Record<string, readonly string[]
     'melarc.vendor_hold_hub',
     // And whether a vendor is under a security hold, as an effect on its eligibility (migration 0154, S8.26): one boolean for staff under `vendor.read`, read as the owner under the capability `vendor_eligibility`, never a hold.
     'melarc.vendor_security_hold_open',
+    // And the same fact for a booking (migration 0175, D-08-13): one boolean for staff or the vendor under `pickup.request.create`, for an organisation of the staff member's hubs or the vendor's own,
+    // read as the owner under the capability `vendor_eligibility`, never a hold; the booking refuses on it without saying why.
+    'melarc.vendor_booking_hold_open',
+    // And whether a walk-in sender is blocked from booking in a hub (migration 0189, D-08-09): one boolean for staff under `pickup.request.create`, for a hub the grant reaches, read as the owner under the capability
+    // `vendor_eligibility`, never a block; the booking refuses on it without saying why.
+    'melarc.ad_hoc_sender_booking_block_open',
     // And the notices of an escalation (migration 0155, SLICE-008, S8.23): the envelope for the vendor's business contact and, where a delivery attempt had already started, for the recipient, written for Platform Admin under `vendor.held_parcel.escalate`, in the transaction of the escalation and for the item it has just escalated.
     'melarc.record_escalation_notices',
     // And the three reads of the receiving side that need a manifest's code, a vendor's name and the parcels of an open case (migration 0107, Run D, S1.35b): the queue by run and its count (one function), the
@@ -298,6 +305,9 @@ export const APPROVED_DEFINER_EXECUTE: Readonly<Record<string, readonly string[]
     'melarc.rider_holds_run',
     // Which runs a rider's standing leaves Ops to resolve (migration `0166`, SLICE-009, S9.17): the same keys and the same guard as `rider_holds_run`, for the one rider the caller's own read shows, as `SYSTEM` under `rider_standing_check` for the one statement that reads the runs and their completed handovers; references only (the run, its state, its hub, its day), never a stop, a parcel or a vendor, and the application names a run only to a reader of it.
     'melarc.rider_standing_runs',
+    // Whether a custody handover of a run took parcels, whichever party took them (migration `0182`, SLICE-001 Stage 5, 1c; D-CL2): for a caller whose own read shows the run (the acts that complete a run, and the guard of
+    // the run, which calls it), one boolean, read under the capability `run_custody_check` for the one existence test over the completed handovers; nothing of a handover comes back.
+    'melarc.run_custody_parcels_taken',
     // The cleanup a rejection owes (migration `0142`, state-machines.md section 24): under `vendor.organization.approve`, for the one account the transaction has locked and an organisation that is rejected in it, the outstanding setup grants and recovery requests of the account end and the delivery jobs of its links are cancelled, as the authentication capability alone may.
     'melarc.end_vendor_outstanding_credentials',
     // What a suspension and an offboarding of a staff member judge (migration `0164`, SLICE-009, Milestone C): under `staff.suspension.create` or `staff.identity.offboard`, for the one identity the transaction has locked, only counts come back: whether the target is a Platform Admin
@@ -309,6 +319,9 @@ export const APPROVED_DEFINER_EXECUTE: Readonly<Record<string, readonly string[]
     'melarc.staff_bundle_changes',
     // Whether a person holds a proven authenticator, for the guard of the bundle change (migration `0170`, the review of 6 December 2026, finding 1): under `permission.bundle.approve` and for the one identity the transaction has locked, one boolean, read as the authentication capability and nothing else.
     'melarc.staff_has_active_factor',
+    // Whether the current rider holds the call of an order (migration `0172`, SLICE-002, task A2; the Product Owner's ruling A of 6 December 2026): the order is on an unreleased stop of a run assigned to that rider and not ended, a draft
+    // included, read as the owner because the rider cannot read its own draft; one boolean, false for any principal but a rider, and nothing of a run or a stop comes back. The policies of the confirmation and the attempt ask it.
+    'melarc.rider_holds_call',
   ],
   // The notification lane's grant set holds the one operation that tells a handshake its code was accepted by the provider (migration 0070, S1.27):
   // it moves a handshake from CODE_GENERATED to CODE_DELIVERED at the generation it was told and writes the event, and answers the notification
@@ -328,12 +341,17 @@ export const APPROVED_DEFINER_EXECUTE: Readonly<Record<string, readonly string[]
   // answers the pickup_backstop capability alone, reads the failed stops and the hub's threshold, sets the moment of the escalation and writes its event, in one change. The
   // worker's login holds it only through this role, and the check asks both the role and the login that inherits it, so the line is on both.
   [WORKER_PICKUP_BACKSTOP_ROLE]: ['melarc.failure_backstop_escalate'],
+  // The session standing check's grant set holds the one read that counts the sessions no act has ended of a person who is not active, and the staff sessions issued from a bundle the person no longer holds
+  // (migration 0181, D-09-23): it answers the session_standing_check capability alone, reads nothing but those, writes nothing, and answers four counts. The worker's login holds it only through this role, and
+  // the check asks both the role and the login that inherits it, so the line is on both.
+  [WORKER_SESSION_STANDING_CHECK_ROLE]: ['melarc.sessions_outliving_access'],
   [WORKER_RUNTIME_ROLE]: [
     'melarc.handshake_mark_delivered',
     'melarc.notification_handshake_number',
     'melarc.notification_party_notice',
     'melarc.notification_escalation_notice',
     'melarc.failure_backstop_escalate',
+    'melarc.sessions_outliving_access',
   ],
 };
 

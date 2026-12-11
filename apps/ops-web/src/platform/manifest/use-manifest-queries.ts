@@ -14,8 +14,10 @@ import {
   MANIFEST_FILTER_STATES,
   parseHandover,
   parseHandoverPage,
+  parseHubHandoverForm,
   parseManifestPage,
   parseStop,
+  type HubHandoverFormRow,
   type ManifestFilterState,
   type ManifestPageView,
   type StopView,
@@ -179,6 +181,32 @@ export function usePendingHandover(
         throw unexpectedResponse(read.status);
       }
       return { handover, etag: read.etag };
+    },
+  });
+}
+
+/**
+ * What the officer's close of a run in the hub's name is pre-filled with (`getHubHandoverForm`, `hub.handover.record`; D-CL2): each collected request of the run with the count its
+ * collection recorded. Read when the close's dialog opens, and not before: the counts are shown to the officer who declares, and to nobody who has not asked to.
+ */
+export function useHubHandoverForm(
+  manifestId: string,
+  enabled: boolean,
+): UseQueryResult<readonly HubHandoverFormRow[]> {
+  const client = useApiClient();
+  return useQuery({
+    queryKey: ['manifests', 'hub-handover-form', manifestId],
+    enabled,
+    ...NOT_KEPT,
+    queryFn: async () => {
+      const answer = answerOf(
+        await client.GET('/pickup-manifests/{id}/hub-handover/record', {
+          params: { path: { id: manifestId } },
+        }),
+      );
+      const rows = parseHubHandoverForm(answer.data);
+      if (rows === undefined) throw unexpectedResponse(answer.status);
+      return rows;
     },
   });
 }

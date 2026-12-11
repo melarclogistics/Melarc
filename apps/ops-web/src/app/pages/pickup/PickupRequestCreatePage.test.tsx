@@ -783,6 +783,21 @@ describe('booking: what the server says', () => {
     expect(document.body.textContent).not.toMatch(DIAGNOSTIC);
   });
 
+  // D-08-13 and D-08-09: a vendor under an open security hold, or a walk-in under a block, is refused by the server, which gives no reason; the page says what it was told.
+  it('tells a sender that may not book now, and not why', async () => {
+    const { user } = open(CREATOR, { [CREATE]: () => refusal(422, 'SENDER_NOT_ELIGIBLE') });
+    await chooseIntent(user, 'A vendor’s own packages');
+    await chooseVendor(user);
+    await fillCommon(user);
+
+    await send(user);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'This sender may not book pickups now, so nothing was booked. Pickups already booked for them go ahead.',
+    );
+    expect(document.body.textContent).not.toMatch(DIAGNOSTIC);
+  });
+
   it('puts a refused field’s words on the field the server named', async () => {
     const { user } = open(CREATOR, {
       [CREATE]: () =>

@@ -133,20 +133,23 @@ describe('the words of deciding a profile', () => {
 
 describe('the words that are told whatever the act', () => {
   // Break caught (ops-portal.md section 7): a failed delivery told as a failure of the act, when nothing was changed and the act can be tried again.
-  it.each(['approveStaffIdentity', 'reissueStaffCredentialSetup', 'resetStaffMfa'])(
-    'tells a failed delivery for %s as nothing changed',
-    (operation) => {
-      const problem = problemOf(refused('CREDENTIAL_DELIVERY_FAILED', 422), { operation });
+  it.each([
+    'approveStaffIdentity',
+    'reissueStaffCredentialSetup',
+    'resetStaffMfa',
+    'enrolStaffMfa',
+  ])('tells a failed delivery for %s as nothing changed', (operation) => {
+    const problem = problemOf(refused('CREDENTIAL_DELIVERY_FAILED', 422), { operation });
 
-      expect(problem.message).toBe(
-        'Nothing was changed. The message channel is not available yet, so the link could not be sent. You can try again once it is.',
-      );
-    },
-  );
+    expect(problem.message).toBe(
+      'Nothing was changed. The message channel is not available yet, so the link could not be sent. You can try again once it is.',
+    );
+  });
 
   it.each([
     ['approveStaffIdentity', 'This profile belongs to a hub your account does not work in.'],
     ['reissueStaffCredentialSetup', 'This profile belongs to a hub your account does not work in.'],
+    ['enrolStaffMfa', 'This profile belongs to a hub your account does not work in.'],
   ])('says a profile in another hub is in another hub for %s', (operation, message) => {
     expect(problemOf(refused('HUB_SCOPE_VIOLATION', 403), { operation }).message).toBe(message);
   });
@@ -193,6 +196,36 @@ describe('the words of resetting an authenticator', () => {
   });
 });
 
+/** The words of sending the link to a first authenticator (D-09-22), approved by the Product Owner on 8 December 2026. */
+describe('the words of sending an authenticator link', () => {
+  const said = (code: string, status: number) =>
+    problemOf(refused(code, status), { operation: 'enrolStaffMfa' });
+
+  // Break caught: the act refused on the officer's own record told as a profile that moved, so that the officer reloads it and tries again, to the same refusal.
+  it('says a person cannot send themselves the link, by the rule the refusal declares', () => {
+    const own = problemOf(ruled('act_on_oneself'), { operation: 'enrolStaffMfa' });
+    expect(own.rule).toBe('act_on_oneself');
+    expect(own.message).toBe('You cannot send yourself an authenticator link.');
+  });
+
+  it('says the record changed or cannot be sent the link as it stands', () => {
+    expect(said('STATE_CONFLICT', 409)).toMatchObject({
+      kind: 'conflict',
+      message:
+        'This profile changed after you opened it, or this person cannot be sent an authenticator link as they stand. Reload it to see where it stands.',
+    });
+  });
+
+  it('names the permission when it is missing, and says a person gone is gone', () => {
+    expect(said('PERMISSION_DENIED', 403).message).toBe(
+      'Your account can’t send authenticator links. Ask an administrator for access.',
+    );
+    expect(said('NOT_FOUND', 404).message).toBe(
+      'This profile could not be found. It may have been removed.',
+    );
+  });
+});
+
 describe('the words of ending a session', () => {
   it('says plainly that the tier is not the session’s', () => {
     expect(
@@ -230,6 +263,7 @@ describe('what no wording of these screens may be', () => {
       'approveStaffIdentity',
       'reissueStaffCredentialSetup',
       'resetStaffMfa',
+      'enrolStaffMfa',
       'listSessions',
       'revokeSession',
       'suspendStaffIdentity',
@@ -412,7 +446,7 @@ describe('the words of the platform’s own refusals, by the rule each declares'
       const last = said('last_platform_admin', operation);
       expect(last.rule).toBe('last_platform_admin');
       expect(last.message).toBe(
-        'This is the last active administrator. Someone else must hold that authority before this account is suspended or offboarded.',
+        'This is the last administrator who can sign in. Another administrator must be able to sign in before this account is suspended or offboarded.',
       );
     },
   );
@@ -511,7 +545,7 @@ describe('the words of a change of role', () => {
   // Break caught: the last administrator worded as an offboarding's, or a proposal told it (only an approval can take the authority away).
   it('tells an approval refused for the last administrator in the words of a change of role, and a proposal as the general conflict', () => {
     expect(ruledAs('last_platform_admin', 'approveBundleChange').message).toBe(
-      'This is the last active administrator. Someone else must hold that authority before this account is changed to a role without it.',
+      'This is the last administrator who can sign in. Another administrator must be able to sign in before this account is changed to a role without it.',
     );
     expect(ruledAs('last_platform_admin', 'proposeBundleChange').message).toBe(
       said('proposeBundleChange', 'STATE_CONFLICT', 409).message,
@@ -527,8 +561,9 @@ describe('the words of a change of role', () => {
     (operation) => {
       const problem = ruledAs('authenticator_required', operation);
       expect(problem.rule).toBe('authenticator_required');
+      // D-09-22: the words name the way out, the link to a first authenticator (approved by the Product Owner on 8 December 2026).
       expect(problem.message).toBe(
-        'This person has no authenticator set up, so they can’t be given a role that needs one. Nothing was changed.',
+        'This person has no authenticator set up, so they can’t be given a role that needs one. Send them an authenticator link from their profile first. Nothing was changed.',
       );
       expect(problem.message).not.toContain('authenticator_required');
       expect(problem.message).not.toBe(said(operation, 'STATE_CONFLICT', 409).message);

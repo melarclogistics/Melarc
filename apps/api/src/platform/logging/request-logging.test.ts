@@ -143,7 +143,9 @@ describe('request ids', () => {
 });
 
 describe('what a request log may contain', () => {
-  // Break caught: logging the URL, headers or body (the usual default of request-logging libraries).
+  // Break caught: logging the URL, headers or body (the usual default of request-logging libraries). Each secret
+  // holds a character that no request id can (an id is hex digits and hyphens: the pin that was here, "4321", is
+  // one, and a random id held it now and then, which failed the run), so a secret found in the log was written there.
   it('never writes the query string, headers, cookies or body', async () => {
     const { baseUrl, logs } = await start();
     await (
@@ -159,7 +161,7 @@ describe('what a request log may contain', () => {
       await fetch(`${baseUrl}/no-such-route`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password: 'BODY-SECRET', pin: '4321' }),
+        body: JSON.stringify({ password: 'BODY-SECRET', pin: 'PIN-SECRET' }),
       })
     ).text();
 
@@ -174,8 +176,9 @@ describe('what a request log may contain', () => {
       'COOKIE-SECRET',
       'CSRF-SECRET',
       'BODY-SECRET',
-      '4321',
+      'PIN-SECRET',
     ]) {
+      expect(secret).toMatch(/[^0-9a-f-]/);
       expect(everything).not.toContain(secret);
     }
   });

@@ -15,7 +15,7 @@ import { actorText } from '../pickup/pickup-presentation';
 
 /**
  * How the receiving screens of a run put a fact into words (S1.35c): the tone of a state and the sentences a run's and a vendor's counts are told in. **The words themselves are in one place**
- * (`RECEIVING_WORDS`, `platform/problem/receiving-copy.ts`), drafts for the Product Owner (OB-S1-111); this holds the tone of each state, which the words never carry alone, and the sentences that are
+ * (`RECEIVING_WORDS`, `platform/problem/receiving-copy.ts`), approved by the Product Owner as built (OB-S1-111); this holds the tone of each state, which the words never carry alone, and the sentences that are
  * made of a count. **Nothing here works out a count, a difference or a state**: the counts and the state are the API's and this only puts them into words. Every mapping is typed over its whole
  * enumeration, so a value the contract adds is a compile error here until someone decides how it reads.
  */

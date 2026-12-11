@@ -1231,9 +1231,10 @@ describe('listPickupManifests and getPickupManifest: what a staff reader sees', 
     ]);
     expect(reordered.header('etag')).not.toBe(before);
 
-    await routes.admin.query(`update pickup_manifest set state = 'CANCELLED' where id = $1`, [
-      manifest.id,
-    ]);
+    await routes.admin.query(
+      `update pickup_manifest set state = 'CANCELLED', cancelled_at = now() where id = $1`,
+      [manifest.id],
+    );
     const cancelled = await ops.client.get(ONE(manifest.id));
     expect(cancelled.header('etag')).not.toBe(reordered.header('etag'));
     expect(manifestOf(cancelled).state).toBe('CANCELLED');

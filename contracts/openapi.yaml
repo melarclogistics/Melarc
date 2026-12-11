@@ -46,6 +46,20 @@
 #   5.127.0 N    SLICE-008, Milestone C (S8.17; the owner's order of 30 November 2026): `getVendorOperationalEligibility` as built. It names the organisation in the path (`vendorOrganizationId`), is read by a staff browser session alone (a rider holds no `vendor.read`: `riderSession` is withdrawn from it) and declares `HUB_SCOPE_VIOLATION` and `NOT_FOUND` (the hub axis is informative on a read, as `getVendorOrganization`'s is). `mayCreatePickup` is true for an `ACTIVE` organisation; `requiresPrepayment` reports **what the commercial gate does** (state-machines.md section 8), never what the allowance flag says: it is true for every vendor until a credit reservation is built, so that no answer promises credit that no order can use. The optional members (`mayConfirmVendorPaidOrder`, `recipientPaidOrdersAllowed`, `restrictionCategory`) are left out until the suspension milestone gives them a source
 #   5.126.0 N    SLICE-008, Milestone B (saved pickup locations, S8.14; the owner's order of 30 November 2026): `createVendorPickupLocation`, `updateVendorPickupLocation`, `setDefaultVendorPickupLocation` and `deactivateVendorPickupLocation` as built; `VendorPickupLocation` gains `version`, the value a change sends as `If-Match` (there was no read that gave a location's version), and each change answers it as its `ETag`; the four declare `NOT_FOUND` and `STATE_CONFLICT`, creation declares `HUB_SCOPE_VIOLATION` and an organisation that is not `ACTIVE` is `STATE_CONFLICT`; an officer of another hub is refused `PERMISSION_DENIED` on the three that name a location (`AC-VLOC-10`) and another vendor's location is `NOT_FOUND`, as an id that matches nothing (the existence rule; `AC-VLOC-09` says `PERMISSION_DENIED`: reported for the Product Owner)
 #   5.125.0 N    SLICE-008, Milestone A (vendor onboarding, S8.4; the Product Owner's approval of 29 November 2026, D-08-03 and D-08-04): `VendorOrganizationCreate` says what the database and the domain model require (at least one of `contact_phone` and `contact_email`, and, separately, at least one of `recovery_phone` and `recovery_email`, each in the shape the database holds); `createVendorOrganization` declares `HUB_SCOPE_VIOLATION`; **`listVendorOrganizations` and `getVendorOrganization`** (`vendor.read`, scoped to the grant; the record's own `ETag` is the `If-Match` of `decideVendorOrganization`, which now declares `NOT_FOUND`, and `PERMISSION_DENIED` for an application of another hub, `AC-VENDOR-13`); `VendorOrganization` gains the two actors' names, the account, which kinds of recovery channel exist and the kind the approver chose (never an address); **`VendorAccountSummary` gains `operational_status`**, the organisation's standing apart from the account's own; the stale text that called the organisation's machine untabled is replaced (state-machines.md 24)
+#   5.140.0 O    SLICE-000 (the Product Owner's order of 6 December 2026): the three checks a page of an e-mailed link makes when it opens, so that no form is drawn for a link that cannot be used: `checkStaffCredentialSetupLink`, `checkMfaReenrolmentLink` and `checkCredentialRecoveryLink` (`POST …/check`, `204`): reads that change nothing (they neither consume a link nor restart its clock: a link keeps the lifetime it was issued with), judge a link by the look of the operation it stands before, answer that operation's own one refusal for every link that cannot be used, and are limited under that operation's own key. The three operations that consume a link are unchanged
+#   5.141.0 P    SLICE-002, Stage A (the Product Owner's rulings of 6 December 2026): **the rider makes the first PRE_DISPATCH call, from the calls of a DRAFT run assigned to them; Ops may call and need not; the ready pool no longer requires confirmation; dispatch does.** New: `addDeliveryStops`, `removeDeliveryStop` and `cancelDeliveryRun` (a DRAFT run only, under `dispatch.run.create`), `addPickupStops` and `removePickupStop` (a DRAFT manifest only, under `pickup.manifest.create`), `listReadyPool` and `listRecipientConfirmations` (one read for the Ops queue, the escalation queue and a rider's calls). Changed: `dispatchDeliveryRun` refuses a doorstep order never called or awaiting an Ops decision (`DISPATCH_NOT_CLEARED`, the whole run rolls back), lets a NO_ANSWER that Ops keeps on the run leave with it (the NEXT_STOP call is its second chance), and moves every order to `ASSIGNED`; `startDeliveryRun` moves them to `OUT_FOR_DELIVERY`; `createDeliveryRun` declares `ORDER_NOT_COMMERCIALLY_CLEARED` and `STATE_CONFLICT`; `recordConfirmationAttempt` is a Rider act on the Rider host too, and closes at dispatch; `DeliveryStop` carries the rider's call card (`DeliveryCard`), the same view on the call and at the door, with the amount due and never the fee
+#   5.142.0 P    SLICE-002, Stage A (the Product Owner's choice of 6 December 2026): **Ops must choose for every unanswered stop before a run is dispatched**, never by default. `dispatchDeliveryRun` takes a required body, `DeliveryRunDispatch`, whose `kept_unanswered_stop_ids` names the stops whose PRE_DISPATCH call got NO_ANSWER and that go with the run (empty when there are none); an unanswered stop it does not keep is `DISPATCH_NOT_CLEARED`, a stop named that is not an unanswered stop of the run `VALIDATION_FAILED`, and `dispatch.run.dispatched` names the kept stops. Only NO_ANSWER travels, and a callback after dispatch is taken at NEXT_STOP, as 5.141.0 says
+#   5.143.0 N    SLICE-008 (the Product Owner's decisions of 6 December 2026, D-08-13 and D-08-03): **`createPickupRequest` refuses a vendor while any security hold on it is open**, with the new code `SENDER_NOT_ELIGIBLE`, for the office and for the vendor booking for itself, judged after the scope and the standing and with no reason given (the hold is never told); a pickup booked before the hold goes ahead, and booking works again once the last open hold is cleared. **`disableVendorAllowance` turns the allowance off for a `SUSPENDED` organisation too** (a suspension does not move the allowance); turning it on still needs `ACTIVE`
+#   5.144.0 P    SLICE-002, Stage A, task A3 (the Product Owner's decisions of 7 December 2026): **three more RECIPIENT_CONTACT reasons are seeded**, PHONE_SWITCHED_OFF, NOT_REACHABLE and WENT_TO_VOICEMAIL ("Phone switched off", "Not reachable", "Went to voicemail"; at all three checkpoints, the customer's side, no note), **each holding the parcel at the hub until Ops resolves it, the Vendor told**; only NO_ANSWER still leaves with its run when Ops keeps it, and **the Vendor is now told after every unanswered NO_ANSWER call too**. Text only: `recordConfirmationAttempt`, `ReasonDefinition`, `ReasonDefinitionWrite`, `ConfirmationAttempt` and `RecipientContactRecord` name the eight; no operation, field, code or enumeration changes (the reasons are a controlled catalogue, migration 0176)
+#   5.145.0 Q    SLICE-009 (the Product Owner's ruling of 7 December 2026 on the slice's findings, item 1): **the last-administrator rule counts another Platform Admin only if they can sign in** (`ACTIVE`, a password set and a proved authenticator; a lockout of the moment does not take one out), for `suspendStaffIdentity`, `offboardStaffIdentity` and `approveBundleChange` alike (the one count, migration 0177). Text only: no operation, field, code, rule name or enumeration changes
+#   5.146.0 R    SLICE-001, the plan to close the slice, Stage 5, 1a (the Product Owner's decisions D-CL4 and D-CL13 of 5 December 2026; OB-S1-56, OB-S1-79, OB-S1-88): **`PickupManifest` states `cancelled_at`**, the moment of a cancellation, set in its transaction, **and, to staff only, `closed_by` and `custody`**: who closed a completed run (its custody holder by the hub handover, or the system because nothing was collected) and who holds a run in progress's parcels (a rider, or the hub), on a read, a list item and every answer that carries a run; none of them is part of a run's `ETag`, so every reader keeps the token it held, the one the build before computed (staff's and a rider's still differ where a stop was skipped with a note, which is staff's own: OB-S1-87). **`submitHubHandover` declares the dedicated host**, as the rider's other acts do (eighteen now).
+#   5.147.0 R    SLICE-001, the plan to close the slice, Stage 5, 1b (the Product Owner's decision D-CL3 of 5 December 2026; OB-S1-43, OB-S1-55): **custody only**. `arriveAtPickupStop`, `recordCollection`, `stageParcelPhotos` and `reportPickupFailure` declare `NOT_CUSTODY_HOLDER`: once a custody handover of the run is accepted, the rider who handed its parcels over is refused them, as is every rider of a run the hub holds (the rider reads its own handovers under those operations' keys, migration 0179). The handshake of a stop already counted is unchanged: the first rider finishes it. No field, schema or other operation changes
+#   5.148.0 R    SLICE-001, the plan to close the slice, Stage 5, 1b (the Product Owner's decision of 8 December 2026 on OB-S1-87, "b"): **the rider who holds a run's parcels by an accepted custody handover reads the run as the rider it is assigned to reads it**. `getPickupManifest`, `getPickupStop` and `listPickupManifests` serve it the run, its stops with their door details (`pickup_summary`) and the run's place on its list, under `pickup.read`, from the acceptance until it hands the parcels on (migration 0180), so that it reads the `ETag` that `submitHubHandover` takes as `If-Match`. The rider named on a handover still pending reads none of it, and the receiver still works no stop (custody only). No field, schema or other operation changes
+#   5.149.0 R    SLICE-001, the plan to close the slice, Stage 5, 1c (the Product Owner's decisions D-CL2 of 5 and 8 December 2026; OB-S1-48, OB-S1-59): **an officer closes a run in the hub's name** where no rider can. `recordHubHandover` (`POST /pickup-manifests/{id}/hub-handover/record`, the new key `hub.handover.record`: Senior Ops at their own hub, the Platform Admin at every hub; the Ops Portal alone) closes a run in progress whose stops are all terminal and whose custody is not pending: where something was collected and the hub holds the parcels, by the hub handover the rider could not submit (`rows`, the office's declaration, `HubIntakePreCount` in the answer); where nothing was collected and a custody handover took parcels, with what became of them (`outcome`), since the system no longer completes such a run as empty. A reason of the new catalogue `PICKUP_RUN_CLOSE` is required (`HubHandoverRecord`). `getHubHandoverForm` (`GET` of the same path, the same key) reads what the officer's form is pre-filled with: each collected request of the run with the count its collection recorded (`HubHandoverForm`). `PickupManifest.closed_by` gains `OFFICER` with `staff_id`, `reason_code` and `outcome` (staff only; migration 0182)
+#   5.150.0 Q    SLICE-009, D-09-22 (the Product Owner's decision of 6 December 2026 and his approval of the design on 8 December 2026): **a staff member's first authenticator**. New: `enrolStaffMfa` (`POST /ops/staff/{id}/mfa/enrol`, key `staff.mfa.enrol`: a Senior Ops for a person of its own hub, a Platform Admin for any; a reason; `If-Match`) sends an `ACTIVE` person in a role that signs in without an authenticator, who has a password and holds no `ACTIVE` factor, the one-use link to a first one (`MFA_FIRST_ENROLMENT`, a ninth `SetupGrant.purpose`), to the verified work email only; it creates no factor, ends no session and changes no role. `StaffIdentity.mfa_first_enrolment_state` (ELIGIBLE, NOT_ELIGIBLE) says when the link may be sent; `enrolStaffMfa` joins the identity operations of `listReasonDefinitions` and `ReasonDefinition`. New pre-authentication: `checkMfaFirstEnrolmentLink` (`POST /auth/staff/setup/authenticator/check`, `204`, the link's check when its page opens) and `beginMfaFirstEnrolment` (`POST /auth/staff/setup/authenticator/begin`): **the link and the person's current password** (checked as sign-in checks it, a wrong one counted toward the same lockout, `INVALID_CREDENTIALS`) provision a `PENDING` factor and the `MFA_ENROLMENT` continuation, which `completeMfaEnrolment` proves as it always has
+#   5.151.0 N    SLICE-008, D-08-12 (the Product Owner's decision of 6 December 2026 and his approval of the design on 9 December 2026): **two more approver's queues for `getQueueSummary`**: `VENDOR_AWAITING_APPROVAL` (vendor applications waiting for approval: `listVendorOrganizations` with `operational_status=PENDING_SENIOR_OPS_REVIEW`; keys `vendor.read` and `vendor.organization.approve`) and `RIDER_AWAITING_APPROVAL` (rider applications waiting for approval: `listRiders` with `status=PENDING_APPROVAL`; keys `dispatch.read` and `staff.identity.approve`, the key `approveRiderIdentity` takes). Each is counted by the very filter its list takes, with the list's `hub_id`; `QueueId` gains the two values, after `STAFF_AWAITING_APPROVAL`. No key is added
+#   5.152.0 N    SLICE-008, D-08-15 (4) (the Product Owner's decision of 6 December 2026 and his approval of the design on 9 December 2026): **a vendor's business contact is corrected**. New: `correctVendorContact` (`PATCH /vendor-organizations/{id}/contact`, key `vendor.contact.correct`: a Senior Ops for a vendor of its own hub, a Platform Admin for any; a reason; `If-Match`) sets or removes `contact_phone` and `contact_email` of an `ACTIVE` or `SUSPENDED` vendor, leaving at least one; it touches nothing else (not the recovery channel of the vendor's sign-in, not its standing, not its decision) and writes one ordinary event (`vendor.organization.contact_corrected`) that names the fields and holds neither number. `VendorContactCorrection` is its body (migrations 0187 and 0188)
+#   5.153.0 N    SLICE-008, D-08-09 (the Product Owner's decision of 6 December 2026 and his approval of the design on 9 December 2026): **an ad-hoc sender is blocked, and the block is lifted**. New: `blockAdHocSender` (`POST /ad-hoc-senders/{id}/blocks`, key `vendor.sender_block.create`: a Senior Ops blocks the sender in its own hub, `HUB_LOCAL`; a Platform Admin everywhere, `PLATFORM_WIDE`; one of §29.6's four grounds and a reason; an `Idempotency-Key`), `liftAdHocSenderBlock` (`POST /ad-hoc-sender-blocks/{id}/lift`, the new key `vendor.sender_block.lift`: a hub's Senior Ops lifts a block of its hub, a Platform Admin any and alone a platform-wide one, `INSUFFICIENT_AUTHORITY` otherwise; a reason; an `Idempotency-Key`; a lifted block stays on the record) and `listAdHocSenderBlocks` (`GET /ad-hoc-senders/{id}/blocks`, `vendor.read`; read follows reach). `AdHocSenderBlock` is the record, with its reach stored and never inferred from a missing hub. **`createPickupRequest` refuses a walk-in under an active block, in the block's hub or in every hub, with `SENDER_NOT_ELIGIBLE` and no reason given** (the existing code, as the open security hold's; a pickup booked before the block goes ahead). Two events: `vendor.sender_block.created` (enhanced when platform-wide) and the new `vendor.sender_block.lifted` (the same). Migrations 0189 and 0190.
 # Owns:   the authoritative FE–BE contract for the pickup → hub receiving → itemization thread
 # Governed by: PROJECT_MASTER_SPECIFICATION.md §39.1, §42; contracts/* for every referenced code
 #
@@ -56,7 +70,7 @@ openapi: 3.1.0
 
 info:
   title: Melarc Platform API
-  version: 5.139.0
+  version: 5.153.0
   summary: Pickup request through hub itemization.
   description: |
     Authoritative FE–BE contract per §39.1. Neither frontend nor backend may independently
@@ -117,7 +131,7 @@ info:
 # is now structural rather than asserted, because the cross-origin host is not in scope at the
 # root at all.
 #
-# The dedicated host survives where it is genuinely used, declared per operation on the sixteen
+# The dedicated host survives where it is genuinely used, declared per operation on the eighteen
 # Rider native operations (OpenAPI 3 operation-level `servers` overrides this list).
 servers:
   - url: /api/v1
@@ -562,6 +576,7 @@ paths:
           PICKUP_MINIMUM_NOT_MET,
           RATE_LIMITED,
           SENDER_IDENTITY_AMBIGUOUS,
+          SENDER_NOT_ELIGIBLE,
           SENDER_SUSPENDED,
           SERVICE_DATE_NOT_PERMITTED,
           SESSION_INVALID,
@@ -586,6 +601,22 @@ paths:
         **`DESTINATION_UNRESOLVED` and `SENDER_IDENTITY_AMBIGUOUS`** are the codes of the
         `COLLECT_FOR_VENDOR` and `ADHOC_SENDER` rules below; the schema checks that name them
         only as `VALIDATION_FAILED` shapes, and the service answers with the specific code.
+
+        **A registered vendor is judged in this order**: the scope (an officer is told
+        `HUB_SCOPE_VIOLATION` for an organisation of a hub outside their grant, before anything
+        else of it), the standing (`SENDER_SUSPENDED` for a suspended one, `VALIDATION_FAILED` for
+        one that is not `ACTIVE`), and then **any open security hold: `SENDER_NOT_ELIGIBLE`**
+        (5.143.0; D-08-13, state-machines.md section 21), for the office and for the vendor
+        booking for itself, with no reason given: the hold is never told to the vendor, and not
+        to an officer who may not read it. Nothing is written; a pickup booked before the hold
+        goes ahead, and the vendor books again once the last open hold is cleared.
+
+        **A walk-in (`ADHOC_SENDER`) is judged after the hub's scope and the sender is found**: while
+        an active block on the sender stops this booking, **`SENDER_NOT_ELIGIBLE`** again (5.153.0;
+        D-08-09), with no reason given and nothing of the block told: a hub-local block stops the
+        bookings made in its hub and no other, a platform-wide one stops them in every hub. Nothing is
+        written; a pickup booked before the block goes ahead, and the sender books again once the
+        block is lifted. A sender who is new has no block.
 
         **Idempotency-Key added 23 August.** `createPickupManifest` and `createDeliveryRun` both
         carried one; this - the highest-volume vendor-facing write in the product, submitted from
@@ -891,8 +922,8 @@ paths:
         `MELARC_MAX_PICKUP_ATTEMPTS` and the extension the request carries, and nothing is cancelled; only hub Senior
         Ops (`extendPickupAttempts`) allows another. A cap that is unset or invalid blocks nothing, and the audit event
         records that it was not applied. The cancellation charge is decided as for any cancellation.
-        The day of the replacement of a failed attempt is provisional: the contract names the day only for a late
-        booking.
+        The replacement of a failed attempt is for the next operating day after the later of the source's day and today,
+        Monday to Saturday, as the reschedule of a late booking is (the owner confirmed it on 29 October 2026).
       parameters:
         - { $ref: '#/components/parameters/IdempotencyKey' }
         - { $ref: '#/components/parameters/IfMatch' }
@@ -1511,13 +1542,15 @@ paths:
       description: |
         `pickup.read`. **The read that returns the stop's `ETag`** (Implementation Plan 4c), which
         `recordCollection`, `reportPickupFailure` and `skipPickupStop` take as `If-Match`. A rider
-        reads only a stop on a run assigned to it, a vendor only the stop of its own request, and any
-        other stop is answered exactly as one that does not exist (37.6).
+        reads only a stop on a run assigned to it or on a run whose parcels it holds by an accepted
+        custody handover (OB-S1-87, contract 5.148.0), a vendor only the stop of its own request, and
+        any other stop is answered exactly as one that does not exist (37.6).
 
         **What a refusal reveals depends on who asks**, as for `getPickupManifest`: a staff member
         who asks for an existing stop outside their hubs is `HUB_SCOPE_VIOLATION` and one who asks
         for a stop that does not exist is `NOT_FOUND`; **a Rider who asks for a stop on a run that is
-        not assigned to them, that is still a draft, or that was cancelled before it was dispatched
+        not assigned to them and whose parcels they do not hold, that is still a draft, or that was
+        cancelled before it was dispatched
         is `NOT_FOUND`, identical in status, code, body shape and timing class to a stop that does
         not exist.** A stop on a run cancelled after its dispatch, and on a completed one, stays
         readable to the rider it was assigned to. An authorised staff read of a stop in another hub
@@ -1627,6 +1660,7 @@ paths:
           IDEMPOTENCY_KEY_CONFLICT,
           MANIFEST_NOT_STARTED,
           NOT_ASSIGNED_RIDER,
+          NOT_CUSTODY_HOLDER,
           PERMISSION_DENIED,
           RATE_LIMITED,
           SESSION_INVALID,
@@ -1640,6 +1674,13 @@ paths:
         manifest being IN_PROGRESS (`MANIFEST_NOT_STARTED` for a run that is only dispatched,
         `STATE_CONFLICT` for one that is over), **in any order of the stops**: the recommended next
         stop is advice and is never enforced.
+
+        **Custody only** (contract 5.147.0; D-CL3, the Product Owner's decision of 5 December
+        2026): once a custody handover of the run is accepted, the rider who handed the parcels
+        over is refused this act with `NOT_CUSTODY_HOLDER`, as is every rider of a run the hub
+        holds. The receiving party holds the parcels, hands them in and closes the run, and the
+        stops still to be worked are Ops's to skip (`AC-SLICE-001-67`); before an acceptance
+        nothing changes (`AC-SLICE-001-68`).
 
         **Arrival is a command, not a screen event.** 36.1: a record must not change state
         because a screen changed. The delivery side has had `arriveAtDeliveryStop` since
@@ -1707,6 +1748,7 @@ paths:
           IDEMPOTENCY_KEY_CONFLICT,
           MANIFEST_NOT_STARTED,
           NOT_ASSIGNED_RIDER,
+          NOT_CUSTODY_HOLDER,
           PERMISSION_DENIED,
           RATE_LIMITED,
           REASON_NOT_ACTIVE,
@@ -1724,6 +1766,13 @@ paths:
         resilience, not offline capability (rule 4): **collection requires a connection in
         Version 1**. *Superseded:* "this is an offline command (§35.3.9)".
 
+        **Custody only** (contract 5.147.0; D-CL3, the Product Owner's decision of 5 December
+        2026): once a custody handover of the run is accepted, the rider who handed the parcels
+        over is refused this act with `NOT_CUSTODY_HOLDER`, as is every rider of a run the hub
+        holds. The receiving party holds the parcels, hands them in and closes the run, and the
+        stops still to be worked are Ops's to skip (`AC-SLICE-001-67`); before an acceptance
+        nothing changes (`AC-SLICE-001-68`).
+
         **The count makes the record; the handshake closes the stop** (the Product Owner's decision of
         29 October 2026, "count, then confirm": D-04 option 1). The stop stays `ARRIVED` after this
         operation, with its record; the handshake (`verifyHandshake` and the fallbacks) is what moves it to
@@ -1737,11 +1786,11 @@ paths:
         fewer were collected. **More than was declared is `VALIDATION_FAILED`** (`details.violations`
         `/collected_count`, rule `above_declared`) in 5.107.0 and before: neither section of the
         specification named a variance for it, and nothing was invented. **From 5.108.0 it is an `OVER`
-        count** (Run D, D-D5, the Product Owner's decision of 15 and 16 November 2026; *designed here and
-        built by S1.35a, so the schema and the answer follow with that code*). The record's `variance` is
-        then `OVER`, with a difference of `collected_count` minus `declared_count`; a reason of the
-        `PICKUP_OVER_COUNT` catalogue (draft codes `VENDOR_ADDED_PARCELS`, `BOOKED_NUMBER_WRONG` and
-        `OTHER`, the last with a note) is required (`REASON_REQUIRED`, `REASON_NOT_ACTIVE`) and kept as the
+        count** (Run D, D-D5, the Product Owner's decision of 15 and 16 November 2026, built by S1.35a).
+        The record's `variance` is then `OVER`, with a difference of `collected_count` minus
+        `declared_count`; a reason of the `PICKUP_OVER_COUNT` catalogue (codes `VENDOR_ADDED_PARCELS`,
+        `OVER_BOOKED_NUMBER_WRONG` and `OVER_OTHER`, the last with a note) is required
+        (`REASON_REQUIRED`, `REASON_NOT_ACTIVE`) and kept as the
         catalogue held it, as a short count's is; **the office is flagged and the Ops feed is told in the
         same transaction** (`office_notified_at`; the feed entry `COLLECTION_OVER_OPS_FEED`, titled
         *Pickup counted over* and reading *Pickup request {code} for {date} was counted {n} over the
@@ -1757,7 +1806,7 @@ paths:
         that for every writer: a catalogue that changes between the reading of the reason and the record
         (its label, its attribution, its being active) is `REASON_NOT_ACTIVE`, nothing is kept, the
         `Idempotency-Key` is free, and the same request is then a retry that reads the catalogue again.
-        A count that matches has no reason: one sent with it is `VALIDATION_FAILED` (rule `not_short`).
+        A count that matches has no reason: one sent with it is `VALIDATION_FAILED` (rule `count_matches`).
         **A short count raises the office flag in the same transaction** (`office_notified_at` is the
         database's own instant, the moment of the recording, and the event says that it was raised): it
         supplements the rider's phone call and does not replace it. **The office is told in the system
@@ -1875,6 +1924,7 @@ paths:
           IDEMPOTENCY_KEY_CONFLICT,
           MANIFEST_NOT_STARTED,
           NOT_ASSIGNED_RIDER,
+          NOT_CUSTODY_HOLDER,
           PERMISSION_DENIED,
           RATE_LIMITED,
           SESSION_INVALID,
@@ -1892,6 +1942,13 @@ paths:
         identifiers (about 20 KB), and the count attaches the staged photos with the ones it names, together, in its
         own transaction. **500 is a limit on a request and never on a pickup**: a collection of 20,000 parcels is
         forty batches and one small count.
+
+        **Custody only** (contract 5.147.0; D-CL3, the Product Owner's decision of 5 December
+        2026): once a custody handover of the run is accepted, the rider who handed the parcels
+        over is refused this act with `NOT_CUSTODY_HOLDER`, as is every rider of a run the hub
+        holds. The receiving party holds the parcels, hands them in and closes the run, and the
+        stops still to be worked are Ops's to skip (`AC-SLICE-001-67`); before an acceptance
+        nothing changes (`AC-SLICE-001-68`).
 
         `pickup.collection.confirm` - the **assigned rider only**, on a stop it has arrived at (the key is a
         vendor's too, to enter a code, and a vendor is `PERMISSION_DENIED` here). Idempotent twice over: **by its
@@ -2034,6 +2091,7 @@ paths:
           IDEMPOTENCY_KEY_CONFLICT,
           MANIFEST_NOT_STARTED,
           NOT_ASSIGNED_RIDER,
+          NOT_CUSTODY_HOLDER,
           PERMISSION_DENIED,
           PICKUP_DOOR_WAIT_NOT_ELAPSED,
           RATE_LIMITED,
@@ -2048,6 +2106,13 @@ paths:
       description: |
         Rider only, owned dispatched stop. Requires a categorized reason **and whatever that
         reason's metadata makes mandatory** — note, photo, or contact attempt (§35.4.1, §35.9.2).
+
+        **Custody only** (contract 5.147.0; D-CL3, the Product Owner's decision of 5 December
+        2026): once a custody handover of the run is accepted, the rider who handed the parcels
+        over is refused this act with `NOT_CUSTODY_HOLDER`, as is every rider of a run the hub
+        holds. The receiving party holds the parcels, hands them in and closes the run, and the
+        stops still to be worked are Ops's to skip (`AC-SLICE-001-67`); before an acceptance
+        nothing changes (`AC-SLICE-001-68`).
 
         **As built (S1.28, the part that stands alone).** The stop becomes `FAILED`, which is
         terminal: nothing moves it back, and the only way forward is a new request cloned from the
@@ -2096,9 +2161,10 @@ paths:
         reschedules, cancels or escalates it. **A refused collection (`REFUSED_COLLECTION`) is
         escalation-only**: a reschedule of it (`cancelPickupRequest` with a replacement) is
         `PICKUP_ATTEMPT_LIMIT_REACHED`, whatever the cap, until hub Senior Ops force-extends it
-        (`extendPickupAttempts`; the extension's reach is provisional).
+        (`extendPickupAttempts`, which permits exactly one further attempt and releases the restriction for it; a
+        request is extended once, as the owner confirmed on 6 December 2026).
 
-        **The messages of the failure (drafts: the wording is provisional and no real provider is asked to send it before the Product Owner approves it).** In the same transaction the
+        **The messages of the failure (their words approved by the Product Owner on 12 November 2026).** In the same transaction the
         database writes one outbox envelope, `pickup.failure.reported`, from the stop the rider has just failed (the act gives it the stop and nothing it says), so it is kept or undone
         with the failure. The notification lane then makes, for the request: a text to an individual (ad-hoc) sender (`PICKUP_FAILED_SENDER`: the request and the day it was planned for,
         and nothing of why), the registered vendor's feed entry (`PICKUP_FAILED_VENDOR_FEED`: the category and the reason as closed tokens) and the Ops feed entry of the request's hub
@@ -2114,8 +2180,8 @@ paths:
         another body is `IDEMPOTENCY_KEY_CONFLICT`.
 
         **Built with it (Run A, 12 November 2026).** A failure left undecided beyond its hub's `stale_failure_backstop_hours` is escalated by the scheduled backstop of the delivery worker
-        (`trigger: BACKSTOP`; see `escalatePickupRequest`), and `escalatePickupRequest` itself escalates only a request whose stop failed. **What stays the owner's:** the wording of the
-        messages above (drafts until approved, OQ-037), the pairing of the eight reasons with their categories (provisional: domain-model.md section 3.9), and the Rider app's screen.
+        (`trigger: BACKSTOP`; see `escalatePickupRequest`), and `escalatePickupRequest` itself escalates only a request whose stop failed. **What stays the owner's:** the Rider app's
+        screen. The words of the messages above and the pairing of the eight reasons with their categories (domain-model.md section 3.9) were approved by the Product Owner on 12 November 2026.
 
         **The door wait (review of 5 November 2026).** A failure of the category `VENDOR_UNAVAILABLE` is accepted only once the hub's `rider_door_wait_minutes` (10 at the launch hub) have
         passed since the rider arrived at the stop - the arrival the server recorded, measured on the database's clock; a vendor who is simply busy is no fallback trigger, the rider waits and may then
@@ -2419,7 +2485,7 @@ paths:
         `view` is the server's filter. **`searching`** (the default) is the parcels in state `MISSING` of an intake in `RECONCILIATION_REQUIRED`: a
         parcel that is found (checked in) or whose case a senior officer accepts or writes off leaves it. **`vendor_to_tell`** is the parcels of an
         intake that has a `WRITTEN_OFF` finding and no `VENDOR_NOTIFIED` one, the write-offs that still wait for the record *Vendor told* (a
-        record only: **the system sends the vendor nothing**; a provisional second view, hub-intake.md §5.7). A `view` that is not one, a `hub_id`
+        record only: **the system sends the vendor nothing**; a second view, hub-intake.md §5.7). A `view` that is not one, a `hub_id`
         that is not a UUID, a `page_size` out of range and a `page_token` that is not one are `VALIDATION_FAILED`. `hub_id` is the work lists' filter:
         it narrows and never widens, and a hub outside the caller's grant matches nothing. An authorised read of another hub's parcel is audited
         without contents, as every staff read is. **The count of the parcels being searched for** is `getQueueSummary`'s queue
@@ -2746,8 +2812,9 @@ paths:
         **As built (S1.33, 5.105.0).** For staff of the Ops Portal alone, by the hubs of the
         session's grant (`HUB_SCOPE_VIOLATION` for an intake outside them, `NOT_FOUND` for one that
         does not exist). `If-Match` is the `ETag` of `getHubIntake`, which does not move with the
-        advisory receive lock. **A count is committed once**: a second count of the intake, a stale
-        `ETag` and a missing one are `STATE_CONFLICT` (two receivers who both count get one success
+        advisory receive lock. **A count is committed once**: a second count of the intake is
+        `STATE_CONFLICT` with `details.rule` `already_counted`, and a stale `ETag` and a missing one are
+        `STATE_CONFLICT` with `details.rule` `stale` (two receivers who both count get one success
         and one `STATE_CONFLICT`, whoever holds the lock: AC-SLICE-001-43), and the same key with
         another count is `IDEMPOTENCY_KEY_CONFLICT`; a body that carries anything but the count, the
         rider's declaration included, is `VALIDATION_FAILED` and nothing is committed. The database
@@ -2988,8 +3055,8 @@ paths:
         hub: the body names a `STORED` evidence record of **this intake** (the owner `PICKUP_INTAKE`, the purpose `OSD`, declared with `createEvidence`
         under this key), used once (`EVIDENCE_NOT_STORED` otherwise). The parcel is an **extra** (`origin` `HUB_EXTRA`), `ARRIVED` at once and counted in the
         intake's received count (variance `OVER` once the vendor is finished); **the intake goes to a senior officer's decision**
-        (`RECONCILIATION_REQUIRED`) however the vendor is finished. *Provisional (hub-intake.md section 5.6):* the senior's *Accept* accepts it; there is no
-        "refuse an extra" in this run.
+        (`RECONCILIATION_REQUIRED`) however the vendor is finished. The senior's *Accept* accepts it, and there is
+        no "refuse an extra" (confirmed by the Product Owner on 6 December 2026, hub-intake.md section 5.6).
 
         Allowed while the vendor is open (`AWAITING_COUNT`) and while the case is open (`RECONCILIATION_REQUIRED`); a vendor whose case was resolved is
         `STATE_CONFLICT` (`check_in_finished`), an intake being itemized or closed is `itemization_started`, and a blind-count intake has no parcels
@@ -4753,8 +4820,9 @@ paths:
         Staff see the manifests of the hubs of their grant. A Rider sees only the manifests
         assigned to it, and only from the moment they are dispatched: a draft is never shown to
         it, a manifest cancelled after its dispatch and a completed one stay readable to the rider
-        they were assigned to, and a manifest cancelled before its dispatch never is. A Vendor
-        sees none.
+        they were assigned to, and a manifest cancelled before its dispatch never is; **and the
+        run whose parcels it holds by an accepted custody handover**, from the acceptance until it
+        hands them on (OB-S1-87, contract 5.148.0). A Vendor sees none.
 
         Ordered by creation, oldest first, then by id, so that a page does not move under a
         reader who is paging. **Three filters narrow what the reader is already shown and widen
@@ -4834,13 +4902,22 @@ paths:
         `pickup.read`. **What a refusal reveals depends on who asks** (MSC-DEC-432, Gate PD-3R1): a staff
         member who asks for an existing manifest outside their hubs is `HUB_SCOPE_VIOLATION` and one who
         asks for a manifest that does not exist is `NOT_FOUND`; **a Rider who asks for a manifest that is
-        not assigned to them is `NOT_FOUND`, identical in status, code, body shape and timing class to a
-        manifest that does not exist** (19.2, 37.3). A rider is never told that a colleague's run exists.
+        not assigned to them, and whose parcels they do not hold by an accepted custody handover, is
+        `NOT_FOUND`, identical in status, code, body shape and timing class to a manifest that does not
+        exist** (19.2, 37.3). A rider is never told that a colleague's run exists.
 
         A rider reads a manifest only from its dispatch: one that is still a draft, or that was
         cancelled before it was dispatched, is answered exactly as one that does not exist. A
         manifest cancelled after its dispatch and a completed one stay readable to the rider they
         were assigned to. Reassigning a manifest moves the access to the new rider at once.
+
+        **The rider who holds a run's parcels by an accepted custody handover reads the run as the
+        rider it is assigned to does** (OB-S1-87, contract 5.148.0): the same representation and the
+        same `ETag`, the door details of the stops (`pickup_summary`) included, from the acceptance
+        and for as long as it holds them, so that it holds the token `submitHubHandover` takes as
+        `If-Match`. A rider named on a handover that is still pending, and one that has handed the
+        parcels on to another rider or to the hub, is answered as a rider with no part in the run.
+        Who holds the parcels is still told to staff alone.
       responses:
         '200':
           description: Manifest
@@ -4979,6 +5056,128 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /pickup-manifests/{id}/add-stops:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      operationId: addPickupStops
+      x-permission: pickup.manifest.create
+      x-error-codes:
+        [
+          ALREADY_MANIFESTED,
+          CSRF_VALIDATION_FAILED,
+          HUB_SCOPE_VIOLATION,
+          IDEMPOTENCY_KEY_CONFLICT,
+          NOT_FOUND,
+          PERMISSION_DENIED,
+          RATE_LIMITED,
+          REASON_NOT_ACTIVE,
+          REASON_REQUIRED,
+          SESSION_INVALID,
+          STATE_CONFLICT,
+          VALIDATION_FAILED,
+        ]
+      tags: [pickup-manifests]
+      summary: Add one or many confirmed requests to a draft manifest
+      description: |
+        `pickup.manifest.create`, Ops only. **A `DRAFT` manifest only** (the Product Owner's decision of 6
+        December 2026: adding and removing a stop is everyday work); a manifest that has been dispatched,
+        started, completed or cancelled is `STATE_CONFLICT`, and changing a run after dispatch is not this
+        operation.
+
+        **The requests are judged exactly as `createPickupManifest` judges them, now**: `CONFIRMED` and in the
+        unmanifested pool (one already on a manifest is `ALREADY_MANIFESTED`), of the manifest's hub, not
+        awaiting the review of its booking cutoff, and promised for the manifest's `service_date` or an
+        earlier day; an overdue request is carried over with a `carryover` entry of the `PICKUP_CARRYOVER`
+        domain (`REASON_REQUIRED`, `REASON_NOT_ACTIVE`), never silently. A request the caller cannot see is
+        refused as unavailable before any claim is judged. The refusals of a list are reported together,
+        each at the place of its request, and a refused list adds nothing. The manifest still holds at
+        most 64 requests (`VALIDATION_FAILED`).
+
+        The requests are added after the last stop, in the order listed; `setManifestStopOrder` changes the
+        sequence. **Where the manifest has an assigned rider, each request added is committed to that rider
+        in the same transaction**, as assignment commits the requests already on it (the vendor's
+        self-cancellation closes for it). `If-Match` is the manifest's `ETag`, which digests the stops.
+        **Audited as `pickup.manifest.stops_added`**, naming the requests added.
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+        - { $ref: '#/components/parameters/IfMatch' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PickupStopsAdd' }
+      responses:
+        '200':
+          description: The requests were added to the draft manifest
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PickupManifest' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/RuleViolation' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /pickup-manifests/{id}/remove-stop:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      operationId: removePickupStop
+      x-permission: pickup.manifest.create
+      x-error-codes:
+        [
+          CSRF_VALIDATION_FAILED,
+          HUB_SCOPE_VIOLATION,
+          IDEMPOTENCY_KEY_CONFLICT,
+          NOT_FOUND,
+          PERMISSION_DENIED,
+          RATE_LIMITED,
+          REASON_REQUIRED,
+          SESSION_INVALID,
+          STATE_CONFLICT,
+          VALIDATION_FAILED,
+        ]
+      tags: [pickup-manifests]
+      summary: Take one stop off a draft manifest
+      description: |
+        `pickup.manifest.create`, Ops only. **A `DRAFT` manifest only** (the Product Owner's decision of 6
+        December 2026); a stop of a manifest that has been dispatched is `STATE_CONFLICT` (from then the way
+        out is a skip, `skipPickupStop`, or cancelling the manifest).
+
+        **What `cancelPickupManifest` does to every stop, for one**: the stop moves to `SKIPPED` with the
+        system's reason `STOP_REMOVED` and stays in the manifest's history (nothing is deleted); **its claim is
+        released**, so a request that is still `CONFIRMED` returns to the pool, **and its rider commitment
+        ends in the same transaction** (`rider_assigned` becomes false). A request cancelled meanwhile keeps
+        its charge decision and its mark. The `note` is mandatory (blank is `REASON_REQUIRED`) and is recorded
+        with the act. A stop of another manifest is `VALIDATION_FAILED`. `If-Match` is the manifest's `ETag`.
+        **Audited as `pickup.manifest.stop_removed`.**
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+        - { $ref: '#/components/parameters/IfMatch' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RunStopRemoval' }
+      responses:
+        '200':
+          description: The stop was taken off the draft manifest
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PickupManifest' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/RuleViolation' }
         '429': { $ref: '#/components/responses/RateLimited' }
 
   /pickup-manifests/{id}/assign-rider:
@@ -5307,8 +5506,9 @@ paths:
         handover. `If-Match` is that handover's `ETag` (`getRunCustodyHandover`, or the answer of the act
         that opened it); a stale token is `STATE_CONFLICT`. A rider who is not the named receiver, a run
         that is not theirs and an id that matches nothing are one answer, `NOT_ASSIGNED_RIDER` (the rider
-        reads the handover it is party to and never the run). Ops accepts only a handover whose
-        destination is the hub; a handover to a rider is the rider's, and Ops is `PERMISSION_DENIED`. A
+        reads the handover it is party to, and the run only from the acceptance, when it reads it as the
+        assigned rider does: `getPickupManifest` and `getPickupStop`, OB-S1-87). Ops accepts only a
+        handover whose destination is the hub; a handover to a rider is the rider's, and Ops is `PERMISSION_DENIED`. A
         run with no pending handover is `STATE_CONFLICT` for staff (`details.rule` `no_custody_handover_pending`;
         `run_not_in_progress` for a run that is not in progress). The `Idempotency-Key` replays the
         original answer for a retry; the same key for another request is `IDEMPOTENCY_KEY_CONFLICT`. When
@@ -5625,6 +5825,17 @@ paths:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     post:
       operationId: submitHubHandover
+      # The Rider's one offline command (OB-S1-88, contract 5.146.0): reachable through the dedicated non-browser host as well as
+      # same-origin, as the rider's other acts are. Same-origin stays FIRST.
+      servers:
+        - url: /api/v1
+          description: Same-origin. The default for any browser-delivered surface.
+        - url: https://api.melarc.example/v1
+          description: >-
+            Dedicated non-browser host for the Rider native client. Bearer-authenticated,
+            never cookie-authenticated - a browser would not attach the host-only session
+            cookie here, which is why this host is safe for the native app and unsafe for
+            Ops or Vendor.
       x-permission: hub.handover.submit
       x-error-codes:
         [
@@ -5651,7 +5862,9 @@ paths:
         each once, and none other - or the handover is refused with VALIDATION_FAILED, naming the
         row. **Each row opens one intake** at AWAITING_COUNT, and the response is those intakes
         in row order. A run with nothing collected never reaches this operation: System
-        completes it, with no handover and no intake (state-machines.md 4).
+        completes it, with no handover and no intake, or, where an accepted custody handover took
+        parcels, an officer closes it in the hub's name (`recordHubHandover`; state-machines.md 4).
+        Where the hub holds the parcels no rider submits this: the officer does, in the hub's name.
 
         **A zero row is legal and never quiet.** It declares that a collected request's parcels
         are not in the handover. Its intake opens all the same, and after the blind count it goes
@@ -5676,7 +5889,10 @@ paths:
         rider who has handed custody over gets NOT_CUSTODY_HOLDER** - the distinction
         errors-and-enums.md states in terms. Until MSC-DEC-404 this operation declared only the
         first, and read *assigned rider only*, which refused the very receiver
-        acceptRunCustodyHandover promises may complete the run.
+        acceptRunCustodyHandover promises may complete the run. **The receiver reads the token this
+        operation takes as the assigned rider does, by `getPickupManifest`** (OB-S1-87, contract
+        5.148.0): a skip's note is staff's own, so where Ops has skipped a stop with a note the token
+        staff read is not the rider's, and the handover is compared with the rider's.
 
         Each row's count is **pre-filled from that request's collected total and correctable
         before submission** (§22). What the rider submits is a declaration, not a measurement.
@@ -5717,6 +5933,108 @@ paths:
         '422': { $ref: '#/components/responses/RuleViolation' }
         '429': { $ref: '#/components/responses/RateLimited' }
 
+  /pickup-manifests/{id}/hub-handover/record:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      operationId: getHubHandoverForm
+      security:
+        - browserSession: []
+      x-permission: hub.handover.record
+      x-error-codes:
+        [HUB_SCOPE_VIOLATION, NOT_FOUND, PERMISSION_DENIED, RATE_LIMITED, SESSION_INVALID, VALIDATION_FAILED]
+      tags: [pickup-manifests]
+      summary: What the officer's close in the hub's name is pre-filled with
+      description: |
+        `hub.handover.record` - **Senior Ops at their own hub, the Platform Admin at every hub** (contract 5.149.0; SLICE-001,
+        Stage 5, 1c; the Product Owner's decisions D-CL2 of 5 and 8 December 2026). **The Ops Portal alone.** The form of
+        `recordHubHandover`: one row for each collected pickup request of the run (a stop `COLLECTED` or `PARTIALLY_COLLECTED`),
+        with the count its collection recorded, in the order of the requests' identifiers. That count is the **pre-fill** of the
+        office's declaration, which the officer confirms or changes; the close keeps the declaration beside it. A run that
+        collected nothing has no rows. The rows are read under the act's own key, so they are the rows the act holds a body to,
+        and the read says nothing of whether the run may be closed now: the act judges that. Nothing is written but, for a
+        reader of a run of another hub than their own primary hub, the crossing (`auth.hub_boundary.crossed`), as a read of
+        the run is. A run of another hub is HUB_SCOPE_VIOLATION and one that does not exist NOT_FOUND.
+      responses:
+        '200':
+          description: The rows of the form, none for a run that collected nothing
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HubHandoverForm' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+    post:
+      operationId: recordHubHandover
+      x-permission: hub.handover.record
+      x-error-codes:
+        [
+          CSRF_VALIDATION_FAILED,
+          HUB_SCOPE_VIOLATION,
+          IDEMPOTENCY_KEY_CONFLICT,
+          NOT_FOUND,
+          PERMISSION_DENIED,
+          RATE_LIMITED,
+          REASON_NOT_ACTIVE,
+          REASON_REQUIRED,
+          SESSION_INVALID,
+          STATE_CONFLICT,
+          STOPS_UNRESOLVED,
+          VALIDATION_FAILED,
+        ]
+      tags: [pickup-manifests]
+      summary: An officer closes, in the hub's name, a run no rider can close
+      description: |
+        `hub.handover.record` - **Senior Ops at their own hub, the Platform Admin at every hub** (contract 5.149.0; SLICE-001,
+        Stage 5, 1c; the Product Owner's decisions D-CL2 of 5 and 8 December 2026, closing OB-S1-48 and OB-S1-59). **The Ops Portal
+        alone.** An officer closes, in the hub's name, a run in progress that no rider can close: every stop terminal and no custody
+        handover pending. Which of two cases applies is the run's to say, and the body must match it:
+
+        - **Something was collected and the hub holds the parcels** (a custody handover to the hub was accepted): the hub handover the
+          rider could not submit. `rows` are exactly the run's collected pickup requests, each once, as for `submitHubHandover`
+          (VALIDATION_FAILED, naming the row); each row opens one intake at AWAITING_COUNT whose count is **the office's
+          declaration**, withheld from every pre-count response as a rider's is, and the intake names the officer who declared it
+          and, as the one who handed the parcels over, the rider who gave them to the hub. An `outcome` is VALIDATION_FAILED (rule
+          `something_collected`). Where a rider holds the parcels, the rider hands them over: STATE_CONFLICT, rule
+          `rider_holds_parcels`.
+        - **Nothing was collected and a custody handover took parcels** (an accepted handover with a positive count): the system no
+          longer completes such a run as empty, and the officer closes it with what became of them, `outcome` `NO_PARCELS`,
+          `PARCELS_AT_HUB` or `PARCELS_MISSING`, a record and nothing else. `rows` are VALIDATION_FAILED (rule
+          `nothing_collected`), and so is a missing `outcome` (rule `required`). A run that collected nothing and whose custody
+          took no parcels is the system's to complete: STATE_CONFLICT, rule `nothing_to_close`.
+
+        Either way the run is completed with the officer as its closer (`closed_by` `OFFICER`, which staff read) and the reason as
+        it was given: an ACTIVE code of `PICKUP_RUN_CLOSE` (REASON_REQUIRED, REASON_NOT_ACTIVE), with a note where the reason asks for
+        one. One enhanced event (`hub.handover.recorded`) and the run's completion are written, and neither carries a count.
+        `If-Match` is the run's `ETag` as staff read it (`getPickupManifest`); a stale one is STATE_CONFLICT. A run that is not in
+        progress is STATE_CONFLICT (rule `run_not_in_progress`), one with a custody handover pending too (rule
+        `custody_handover_pending`), and one with a stop still to be worked is STOPS_UNRESOLVED. A run of another hub is
+        HUB_SCOPE_VIOLATION and one that does not exist NOT_FOUND. The `Idempotency-Key` replays the original answer for a retry; the
+        same key with another request is IDEMPOTENCY_KEY_CONFLICT.
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+        - { $ref: '#/components/parameters/IfMatch' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/HubHandoverRecord' }
+      responses:
+        '201':
+          description: The run is closed in the hub's name; one intake opened per row, in row order, and none where nothing was collected
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/HubIntakePreCount' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/RuleViolation' }
+        '429': { $ref: '#/components/responses/RateLimited' }
   /pickup-stops/{id}/handshake:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     post:
@@ -6071,8 +6389,8 @@ paths:
 
         **Run D (5.108.0; designed, built by S1.35b; D-D4).** The wire values stay and the officers'
         words change. `ESCALATED` is *Still searching*, offered first: it leaves the case open and keeps
-        the missing parcels in the list of those being searched for. `ACCEPTED` is *Accept the count*.
-        `WRITTEN_OFF` is *Write off*: the search is closed as **not found**. `ACCEPTED` and `WRITTEN_OFF`
+        the missing parcels in the list of those being searched for. `ACCEPTED` is *Accept what arrived*.
+        `WRITTEN_OFF` is *Write off what is missing*: the search is closed as **not found**. `ACCEPTED` and `WRITTEN_OFF`
         resolve the case. **`VENDOR_NOTIFIED` is *Vendor told*: a record only.** It says that someone
         told the vendor and **sends nothing**; it is accepted only after an earlier `WRITTEN_OFF` of the
         intake and once (`STATE_CONFLICT`, `details.rule` `not_written_off`, `vendor_already_told`), it may
@@ -6384,6 +6702,8 @@ paths:
         | `PICKUP_UNMANIFESTED_POOL` | confirmed pickups not yet on a run | `listPickupRequests` with `state=CONFIRMED` and `manifested=false` | `pickup.read` | `confirmed_at` of the request |
         | `PICKUP_RUNS_IN_PROGRESS` | pickup runs in progress | `listPickupManifests` with `state=IN_PROGRESS` | `pickup.read` | `started_at` of the run |
         | `STAFF_AWAITING_APPROVAL` | staff profiles waiting for approval | `listStaffIdentities` with `status=PENDING_APPROVAL` | `staff.read` and `staff.identity.approve` | `created_at` of the profile |
+        | `VENDOR_AWAITING_APPROVAL` | vendor applications waiting for approval | `listVendorOrganizations` with `operational_status=PENDING_SENIOR_OPS_REVIEW` | `vendor.read` and `vendor.organization.approve` | `created_at` of the application |
+        | `RIDER_AWAITING_APPROVAL` | rider applications waiting for approval | `listRiders` with `status=PENDING_APPROVAL` | `dispatch.read` and `staff.identity.approve` | `created_at` of the application |
         | `HUB_RECEIVING_RUNS_WAITING` | runs waiting to be checked in at the hub (runs, never vendors or intakes) | `listReceivingRuns` with `view=waiting` | `hub.read` | `handed_over_at` of the run's intakes that still wait |
         | `HUB_MISSING_PARCELS_SEARCHING` | parcels missing from a vendor whose case a senior officer has yet to close (parcels, never vendors) | `listMissingParcels` with `view=searching` | `hub.read` | `missing_marked_at` of the parcel |
 
@@ -6404,7 +6724,8 @@ paths:
         `oldest_at`, never absent and never an error, and a queue the session may not read stays absent whatever the hub. A value that is not
         a UUID, or that is repeated, is `VALIDATION_FAILED` naming `hub_id`. The staff approver's queue counts profiles by their primary hub
         (as `listStaffIdentities` does with `hub_id`), so a profile with no primary hub is in the count with no `hub_id` for a session whose `staff.read`
-        grant is of every hub, and in the count of no hub: the counts of the hubs are not added up to the count of all hubs, by the server or by a client. The answer has the same shape,
+        grant is of every hub, and in the count of no hub: the counts of the hubs are not added up to the count of all hubs, by the server or by a client. The vendor and rider
+        approver's queues count by the vendor's responsible hub and the rider's primary hub, which every record has, so their counts of the hubs do add up to the count of all hubs. The answer has the same shape,
         names no hub, and still writes no audit event (`features/operations/hub-filters.md`).
       parameters:
         - name: hub_id
@@ -7099,6 +7420,42 @@ paths:
         '422': { $ref: '#/components/responses/RuleViolation' }
         '429': { $ref: '#/components/responses/RateLimitedAnonymous' }
 
+  /auth/recovery/complete/check:
+    post:
+      operationId: checkCredentialRecoveryLink
+      # PRE-AUTHENTICATION. A read: the page of a recovery link asks whether the link can be used, when the link opens.
+      security: []
+      x-permission: none
+      x-error-codes:
+        [CSRF_VALIDATION_FAILED, RATE_LIMITED, RECOVERY_TOKEN_INVALID, VALIDATION_FAILED]
+      tags: [auth]
+      summary: Ask whether a recovery link can be used, when its page opens
+      description: |
+        **The check a page makes when its link opens** (Product Owner's order, 6 December 2026). The page of a recovery link, on either surface, reads the token from the fragment, removes it from the address at once and asks here **before it asks for a new credential**, so that a link that cannot be used is met with a page that says so and not with a form that fails when it is sent. `204` means the link can be used now; `422` `RECOVERY_TOKEN_INVALID` means it cannot.
+
+        **It judges as `completeCredentialRecovery` does before it spends anything**, by the same look: a `RecoveryRequest` that is `PENDING` and not expired on the database's clock, of the principal type whose surface the request came from (a staff member's link from the Ops Portal, a vendor's from the Vendor PWA: a link presented from the other surface is the same invalid link), for an identity that is eligible now (`requestCredentialRecovery` says who is). **Every link that cannot be used is the one `RECOVERY_TOKEN_INVALID`**, whichever way it could not be (malformed, unknown, expired, used, replaced, presented from the other surface, or for an identity no longer eligible): the answer says nothing of which, and nothing of whom.
+
+        **It changes nothing.** No request is consumed, no credential changes, no session is touched, no row is written, no audit event is recorded and no password is hashed; the link that was checked is still good for `completeCredentialRecovery`. What it says is true at the moment it is asked: the completion reads everything again under the identity's lock, and a link that was spent or ended in between is refused there as ever. Opening the link redeems nothing, and neither does this.
+
+        **It does not restart the link's clock.** A link keeps the lifetime it was issued with (`recovery_link_ttl_minutes`, 30 minutes), and neither opening the page nor any number of checks extends it: the check neither consumes the link nor gives it more time.
+
+        **It is limited as `completeCredentialRecovery` is**: in the `rate_limit_recovery` bucket, under the same purpose-qualified digest of the bounded submitted token, so a check and the completion share one budget for one link, a made-up token included. This is a browser pre-session request: the `Origin` must exactly match a configured allowlisted origin, and a missing, `null` or unlisted one is `403` `CSRF_VALIDATION_FAILED` before the token is examined. A malformed body is `VALIDATION_FAILED` (`400`). The answer is not to be stored (`Cache-Control: no-store`) and sets no cookie.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RecoveryLinkCheck' }
+      responses:
+        '204':
+          description: The link can be used now. Nothing was changed or spent
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '403': { $ref: '#/components/responses/OriginRefused' }
+        '422': { $ref: '#/components/responses/RuleViolation' }
+        '429': { $ref: '#/components/responses/RateLimitedAnonymous' }
+
   /ops/riders/{riderId}/device/revoke:
     parameters:
       - name: riderId
@@ -7165,6 +7522,128 @@ paths:
         '422': { $ref: '#/components/responses/RuleViolation' }
         '429': { $ref: '#/components/responses/RateLimited' }
 
+  /ready-pool:
+    get:
+      operationId: listReadyPool
+      # SAFE READ. No CSRF: a synchronizer token defends state change, and a read
+      # changes none. Requiring it here would train clients to send it everywhere.
+      security:
+        - browserSession: []
+      x-permission: dispatch.read
+      x-error-codes: [PERMISSION_DENIED, RATE_LIMITED, SESSION_INVALID, VALIDATION_FAILED]
+      tags: [dispatch]
+      summary: The doorstep orders a delivery run may be built from
+      description: |
+        Permission `dispatch.read`, **Ops only** (the browser session: a Rider is never served it). **Hub-scoped, never
+        vendor-filtered**: a run spans vendors. Staff read the pool of the hubs of their grant; `hub_id` narrows it.
+
+        **What is in the pool** (24.3, as amended by the Product Owner's ruling A of 6 December 2026): the `DOORSTEP` orders
+        whose commercial gate is satisfied (`CREDIT_RESERVED`, `PREPAID` or `NO_VENDOR_CHARGE`), that are available (no live
+        `VendorSuspensionHold`, not held at the hub by an outcome of the call) and that no stop of a run holds. **Confirmation
+        is not required to be in the pool**: the assigned rider makes the first call on the draft run, Ops may call and need
+        not, and dispatch is where the call is checked (`dispatchDeliveryRun`). **An order held by an outcome of the call
+        returns to the pool only when Ops has resolved whatever holds it** (the Product Owner's ruling of 6 December 2026).
+        Each item says where its confirmation stands, so that Ops sees which parcels are already confirmed.
+
+        **The pool is a view, not a promise**: eligibility shown here is judged again when a stop is added
+        (`createDeliveryRun`, `addDeliveryStops`) and again at dispatch. Paginated as `listDeliveryRuns`, oldest committed
+        delivery date first.
+      parameters:
+        - $ref: '#/components/parameters/WorkListHubId'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageToken'
+      responses:
+        '200':
+          description: The pool
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_page_token]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/ReadyPoolOrder' }
+                  next_page_token: { type: [string, 'null'] }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /recipient-confirmations:
+    get:
+      operationId: listRecipientConfirmations
+      # SAFE READ. No CSRF: a synchronizer token defends state change, and a read
+      # changes none. Requiring it here would train clients to send it everywhere.
+      security:
+        - browserSession: []
+        - riderSession: []
+      x-permission: dispatch.read
+      x-error-codes: [PERMISSION_DENIED, RATE_LIMITED, SESSION_INVALID, VALIDATION_FAILED]
+      tags: [dispatch]
+      summary: The recipient confirmations to work - the Ops queue, the escalations and a rider's calls
+      description: |
+        Permission `dispatch.read`. **One read for the one canonical record** (state-machines.md 11): the confirmation queue
+        Ops works, the senior decision queue of the escalated and the calls a rider makes are filters of the same records, so
+        they can never give two answers to *has this recipient been reached*.
+
+        **Staff** read the confirmations of the orders of the hubs of their grant (`hub_id` narrows). **A Rider** reads only
+        the confirmations of the orders on the stops of a run assigned to it, **a `DRAFT` run included** (the Product Owner's
+        ruling A of 6 December 2026: the rider makes the first call before the run leaves the hub). The run itself stays
+        invisible to the rider until it is dispatched (`listDeliveryRuns`, `getDeliveryRun`): the rider sees the calls, not
+        the run, and a rider swapped off the run before dispatch reads none of them from that moment.
+
+        Each item carries the confirmation's state, its last outcome and when, whether it is escalated, and **the call card**
+        (`DeliveryCard`): the same view the rider has at the door, read from the authoritative order at the moment of the read,
+        so a corrected address or amount shows at once. **No count is a gate**: there is no attempt ceiling, and the attempts
+        themselves are `getRecipientConfirmation`'s.
+
+        Filters, each narrowing and combined as "and": `state` (one or more states of `RecipientConfirmation`;
+        `MAX_ATTEMPTS_REACHED` is not offered, because no transition enters it), `delivery_run_id` (the stops of one run) and
+        `escalated` (the senior decision queue). Paginated as `listDeliveryRuns`.
+      parameters:
+        - $ref: '#/components/parameters/WorkListHubId'
+        - name: state
+          in: query
+          style: form
+          explode: false
+          schema:
+            type: array
+            items:
+              type: string
+              enum:
+                [
+                  AWAITING_ATTEMPT,
+                  ATTEMPTED_NO_ANSWER,
+                  CONFIRMED,
+                  DETAILS_CORRECTION_REQUIRED,
+                  REFUSED,
+                  ESCALATED,
+                ]
+        - name: delivery_run_id
+          in: query
+          schema: { type: string, format: uuid }
+        - name: escalated
+          in: query
+          schema: { type: boolean }
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageToken'
+      responses:
+        '200':
+          description: Confirmations
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_page_token]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/RecipientConfirmationItem' }
+                  next_page_token: { type: [string, 'null'] }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
   /orders/{id}/confirmation:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     get:
@@ -7197,6 +7676,18 @@ paths:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     post:
       operationId: recordConfirmationAttempt
+      # Rider native operation as well as an Ops one (the Product Owner's ruling of 6 December 2026: the
+      # rider makes the first call): reachable through the dedicated non-browser host as well as same-origin.
+      # Same-origin stays FIRST so a generated browser client keeps the default the root list guarantees.
+      servers:
+        - url: /api/v1
+          description: Same-origin. The default for any browser-delivered surface.
+        - url: https://api.melarc.example/v1
+          description: >-
+            Dedicated non-browser host for the Rider native client. Bearer-authenticated,
+            never cookie-authenticated - a browser would not attach the host-only session
+            cookie here, which is why this host is safe for the native app and unsafe for
+            Ops or Vendor.
       x-permission: dispatch.recipient_confirmation.work
       x-error-codes:
         [
@@ -7215,32 +7706,62 @@ paths:
         Permission `dispatch.recipient_confirmation.work`. **Checkpoint one of three**,
         writing a RecipientContactAttempt with checkpoint = PRE_DISPATCH.
 
-        **Either the assigned Rider or authorised Ops may perform it**, on the
-        SAME canonical record. A rider is never made to repeat a call Ops already made - two
-        parallel confirmation systems would give two answers to *has this recipient been
-        reached*.
+        **The assigned Rider makes the first call; authorised Ops may call too, and need not**
+        (the Product Owner's ruling of 6 December 2026). Both write the SAME canonical record. The
+        rider calls from the calls of a run assigned to it, **a `DRAFT` run included**
+        (`listRecipientConfirmations`), and may record an attempt only for an order on a stop of
+        such a run; Ops records for the orders of the hubs of its grant, on a run or not. A rider is
+        never made to repeat a call Ops already made - two parallel confirmation systems would give
+        two answers to *has this recipient been reached*.
 
         **Confirming clears the parcel for dispatch. Being planned onto a draft run does not**:
-        an unresolved or failed checkpoint holds the parcel in hub custody, and
+        a parcel never called, or whose call awaits an Ops decision, is held in hub custody, and
         DISPATCH_NOT_CLEARED refuses it into a finalised physical load. Confusing *assigned to
         a run* with *permitted to leave the hub* is how an undeliverable parcel gets onto a
         motorcycle.
 
+        **A NO_ANSWER is the one failed call that may still travel** (the Product Owner's ruling of
+        6 December 2026: most recipients call back, and only a small fraction never do). Where the
+        order is already on a stop of a run, **Ops must choose** (the Product Owner's ruling of the
+        same day): keep the stop, naming it when it dispatches (`dispatchDeliveryRun`,
+        `kept_unanswered_stop_ids`) - the parcel leaves with the run, and the NEXT_STOP call is its
+        second chance; still no answer there, the stop is skipped and the parcel stays with the rider
+        (`recordNextStopContact`) - or take the stop off (`removeDeliveryStop`): the parcel is then
+        held at the hub and returns to the pool only when Ops has resolved the hold. A stop Ops has
+        not chosen for refuses the dispatch. Every other failed call holds the parcel until Ops resolves it:
+        NUMBER_INCORRECT needs a corrected number, RECIPIENT_DECLINED a decision,
+        CONTACT_NOT_POSSIBLE_MELARC means no call was made at all, and PHONE_SWITCHED_OFF,
+        NOT_REACHABLE and WENT_TO_VOICEMAIL (the Product Owner's decisions of 7 December 2026) mean
+        the number could not be reached: no delivery is made while it cannot be. The Vendor is told
+        after every failed call but CONTACT_NOT_POSSIBLE_MELARC, a NO_ANSWER included.
+
+        **The checkpoint closes at dispatch.** An attempt on an order whose run has been dispatched
+        is STATE_CONFLICT: contact continues at NEXT_STOP.
+
         **A failure here is not a physical delivery attempt.** No rider has travelled.
 
-        **Confirmation is mandatory before a doorstep parcel enters a run, regardless of payer**
+        **Confirmation is mandatory before a doorstep parcel leaves the hub, regardless of payer**
         (20.2, 24.3). Not "where the recipient pays" - regardless of payer. A fully vendor-paid
         parcel still requires the call, and this is the rule most likely to be reasoned away by
-        someone concluding that a prepaid parcel needs no recipient contact.
+        someone concluding that a prepaid parcel needs no recipient contact. Since the Product
+        Owner's ruling of 6 December 2026 it gates **dispatch**, not planning: an order may be on a
+        draft run before it is called, and `dispatchDeliveryRun` refuses the run while any of its
+        doorstep orders has not been called or awaits an Ops decision.
 
         Four outcomes, and only one of them advances the order:
 
-          confirmed            -> the order becomes run-eligible
-          reschedule           -> held
-          address_correction   -> held
-          unreachable          -> held
+          confirmed            -> cleared for dispatch: AWAITING_RECIPIENT_CONFIRMATION to READY_FOR_DISPATCH
+          reschedule           -> held for Ops
+          address_correction   -> held for Ops
+          unreachable          -> held; with NO_ANSWER, a stop Ops keeps leaves with its run
 
         **Three of the four hold the order and none of them is a failure.**
+
+        **A confirmation stands until something it confirmed changes** (the Product Owner's ruling
+        of 6 December 2026): a change of the committed delivery date, of the destination or of the
+        recipient's contact returns it to `AWAITING_ATTEMPT` and a cleared order to
+        `AWAITING_RECIPIENT_CONFIRMATION`, in the transaction of that change. It never expires with
+        time.
 
         **There is NO fixed contact-attempt ceiling**. Retry whenever it is
         operationally useful - a Vendor-supplied number, an alternative contact, another try
@@ -7292,8 +7813,8 @@ paths:
       summary: Ops escalates an order as contact-exhausted, by judgement and never by count
       description: |
         `dispatch.recipient_confirmation.work` - **Ops and Senior Ops at own hub, Platform Admin at all hubs**.
-        The key is also held by the assigned Rider on assigned parcels, and **a Rider
-        is refused here with INSUFFICIENT_AUTHORITY**: escalation is an Ops judgement,
+        The key is also held by the assigned Rider, on the parcels of a run assigned to it (a draft
+        included), and **a Rider is refused here with INSUFFICIENT_AUTHORITY**: escalation is an Ops judgement,
         and a rider may make the call, record it, and ask for help - never decide that the avenues
         are exhausted.
 
@@ -7340,9 +7861,11 @@ paths:
         [
           CSRF_VALIDATION_FAILED,
           IDEMPOTENCY_KEY_CONFLICT,
+          ORDER_NOT_COMMERCIALLY_CLEARED,
           PERMISSION_DENIED,
           RATE_LIMITED,
           SESSION_INVALID,
+          STATE_CONFLICT,
           VALIDATION_FAILED,
         ]
       tags: [delivery-runs]
@@ -7364,6 +7887,18 @@ paths:
         An absent or inactive entry is VALIDATION_FAILED, as delivery-run-build.md's refusal
         table has it. **It is the plan, not the fact**: the handoff captures the courier actually
         handed to (36.10), and nothing requires the two to match.
+
+        **Which orders** (24.3, as amended by the Product Owner's ruling A of 6 December 2026): the
+        pool's (`listReadyPool`), each judged now and never from an earlier reading. An order whose
+        commercial gate is not satisfied is `ORDER_NOT_COMMERCIALLY_CLEARED`; one that a stop of
+        another run holds is `STATE_CONFLICT`, naming that stop (35.7.5: one order, one path); one
+        that is held, of another hub or of an incompatible lane is `VALIDATION_FAILED`. The refusals
+        of a list are reported together, each at the place of its order, and a refused list creates
+        nothing. **Confirmation is not required to be planned**: the assigned rider makes the first
+        call on the draft, and dispatch refuses a stop whose order is not cleared. **Planning changes
+        no order's state**: an order becomes `ASSIGNED` at dispatch. The stops take the order in which
+        the orders are listed; `setDeliveryStopOrder` changes it, `addDeliveryStops` adds to a draft
+        and `removeDeliveryStop` takes a stop off it.
       parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
       requestBody:
         required: true
@@ -7464,8 +7999,10 @@ paths:
         The sequence is a plan, not a constraint: a rider may work stops out of order and the
         system must not reject that.
 
-        **Adding a stop rechecks confirmation, availability and lane compatibility** (24.3). A stop
-        that was eligible when the run was drafted may not be eligible now.
+        **A `DRAFT` run only**: the sequence is fixed at dispatch, and a dispatched run is
+        `STATE_CONFLICT`. The list is every stop of the run, once (not a delta). Adding a stop is
+        `addDeliveryStops`, which judges each order's eligibility again (24.3); taking one off is
+        `removeDeliveryStop`.
       parameters: [{ $ref: '#/components/parameters/IfMatch' }]
       requestBody:
         required: true
@@ -7481,6 +8018,182 @@ paths:
         '400': { $ref: '#/components/responses/ValidationFailed' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/RuleViolation' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /delivery-runs/{id}/add-stops:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      operationId: addDeliveryStops
+      x-permission: dispatch.run.create
+      x-error-codes:
+        [
+          CSRF_VALIDATION_FAILED,
+          HUB_SCOPE_VIOLATION,
+          IDEMPOTENCY_KEY_CONFLICT,
+          NOT_FOUND,
+          ORDER_NOT_COMMERCIALLY_CLEARED,
+          PERMISSION_DENIED,
+          RATE_LIMITED,
+          SESSION_INVALID,
+          STATE_CONFLICT,
+          VALIDATION_FAILED,
+        ]
+      tags: [delivery-runs]
+      summary: Add one or many orders to a draft run
+      description: |
+        Permission `dispatch.run.create`, the key that builds a run (Ops and Senior Ops at own hub,
+        Platform Admin at all hubs). **A `DRAFT` run only** (the Product Owner's decision of 6 December
+        2026): a run that has been dispatched, started, completed or cancelled is `STATE_CONFLICT`, and
+        changing a run after dispatch is not this operation.
+
+        **The orders are judged as `createDeliveryRun` judges them, now** (24.3): an order whose
+        commercial gate is not satisfied is `ORDER_NOT_COMMERCIALLY_CLEARED`; one that a stop of a run
+        holds is `STATE_CONFLICT`, naming that stop; one that is held, of another hub or of an
+        incompatible lane is `VALIDATION_FAILED`. Eligibility recorded earlier never carries. The
+        refusals of a list are reported together, each at the place of its order, and a refused list
+        adds nothing. Confirmation is not required (the rider makes the first call on the draft), and
+        adding changes no order's state.
+
+        The orders are added after the last stop, in the order listed; `setDeliveryStopOrder` changes
+        the sequence. `If-Match` is the run's `ETag`, which digests the stops. **Audited as
+        `dispatch.run.stops_added`**, naming the orders added.
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+        - { $ref: '#/components/parameters/IfMatch' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DeliveryStopsAdd' }
+      responses:
+        '200':
+          description: The orders were added to the draft run
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeliveryRun' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/RuleViolation' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /delivery-runs/{id}/remove-stop:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      operationId: removeDeliveryStop
+      x-permission: dispatch.run.create
+      x-error-codes:
+        [
+          CSRF_VALIDATION_FAILED,
+          HUB_SCOPE_VIOLATION,
+          IDEMPOTENCY_KEY_CONFLICT,
+          NOT_FOUND,
+          PERMISSION_DENIED,
+          RATE_LIMITED,
+          REASON_REQUIRED,
+          SESSION_INVALID,
+          STATE_CONFLICT,
+          VALIDATION_FAILED,
+        ]
+      tags: [delivery-runs]
+      summary: Take one stop off a draft run
+      description: |
+        Permission `dispatch.run.create`. **A `DRAFT` run only** (the Product Owner's decision of 6
+        December 2026); a stop of a dispatched run is `STATE_CONFLICT`. The everyday use: a parcel whose
+        call awaits an Ops decision, or a NO_ANSWER that Ops chooses not to send, is taken off before the
+        run is dispatched, and the run goes with the others (dispatch refuses the whole run while any of
+        its doorstep orders has not been called or awaits an Ops decision).
+
+        **Nothing is deleted.** The stop moves to `SKIPPED` with the system's reason `STOP_REMOVED` and
+        stays in the run's history, as the stops of a cancelled run do; the order's claim is released in
+        the same transaction, and the order is on no run, **in the state it had** (planning changed none):
+        it is in the pool again whenever it is eligible (`listReadyPool`), so an order held at the hub by
+        an outcome of the call, a NO_ANSWER taken off included, returns there only when Ops has resolved
+        whatever holds it (the Product Owner's ruling of 6 December 2026). The confirmation record is the
+        order's, not the stop's, and is kept whole. The `note` is
+        mandatory (blank is `REASON_REQUIRED`) and is recorded with the act. A stop of another run is
+        `VALIDATION_FAILED`. `If-Match` is the run's `ETag`. **Audited as `dispatch.run.stop_removed`.**
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+        - { $ref: '#/components/parameters/IfMatch' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RunStopRemoval' }
+      responses:
+        '200':
+          description: The stop was taken off the draft run
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeliveryRun' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/RuleViolation' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /delivery-runs/{id}/cancel:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      operationId: cancelDeliveryRun
+      x-permission: dispatch.run.create
+      x-error-codes:
+        [
+          CSRF_VALIDATION_FAILED,
+          HUB_SCOPE_VIOLATION,
+          IDEMPOTENCY_KEY_CONFLICT,
+          NOT_FOUND,
+          PERMISSION_DENIED,
+          RATE_LIMITED,
+          REASON_REQUIRED,
+          SESSION_INVALID,
+          STATE_CONFLICT,
+          VALIDATION_FAILED,
+        ]
+      tags: [delivery-runs]
+      summary: Cancel a draft run
+      description: |
+        Permission `dispatch.run.create`. **`DRAFT` to `CANCELLED`, Ops only** (state-machines.md 12). Every
+        stop still `PENDING` moves to `SKIPPED` with the system's reason `RUN_CANCELLED` and its order's
+        claim is released in the same transaction, so each order is on no run, in the state it had, and in
+        the pool again whenever it is eligible, as `removeDeliveryStop` says.
+        The `note` is mandatory (blank is `REASON_REQUIRED`) and is recorded with the act.
+
+        **A dispatched run is not cancelled by this operation** (`STATE_CONFLICT`): its orders are
+        `ASSIGNED` and its rider has been told, and what a cancellation after dispatch does (the way back to
+        the pool, the notice to the rider) is a later decision. A cancelled or completed run is
+        `STATE_CONFLICT`. `If-Match` is the run's `ETag`. **Audited as `dispatch.run.cancelled`.**
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+        - { $ref: '#/components/parameters/IfMatch' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DeliveryRunCancel' }
+      responses:
+        '200':
+          description: Cancelled
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeliveryRun' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/RuleViolation' }
         '429': { $ref: '#/components/responses/RateLimited' }
@@ -7536,6 +8249,7 @@ paths:
         [
           CSRF_VALIDATION_FAILED,
           DELIVERY_CHANNEL_FAILED,
+          DISPATCH_NOT_CLEARED,
           MANIFEST_EMPTY,
           NO_SERVICEABLE_MOTORCYCLE,
           ORDER_NOT_COMMERCIALLY_CLEARED,
@@ -7562,7 +8276,28 @@ paths:
           - EVERY order's credit or payment gate - CREDIT_RESERVED, PREPAID or NO_VENDOR_CHARGE;
             a zero vendor portion is a satisfied gate, not a missing one
           - EVERY order's readiness and availability
+          - EVERY doorstep order called before dispatch: cleared by its PRE_DISPATCH confirmation
+            (READY_FOR_DISPATCH), or its latest call a NO_ANSWER **that this request keeps**
+            (`kept_unanswered_stop_ids`; the Product Owner's rulings of 6 December 2026: most
+            recipients call back, so an unanswered parcel may go, the NEXT_STOP call its second
+            chance - and **Ops must choose for each**, keep it here or take it off before). An
+            unanswered stop the request does not keep, an order never called, or one whose call
+            awaits an Ops decision (a reschedule or location change, a refusal, a wrong number, a
+            call Melarc could not make, an escalation) is DISPATCH_NOT_CLEARED, naming the stops. An
+            order may be planned before it is called (the rider makes the first call on the draft),
+            so this is where the call gates: Ops resolves the order, keeps it here, or takes the
+            stop off (`removeDeliveryStop`), and dispatches the rest
           - lane compatibility
+
+        **A kept stop must be an unanswered stop of this run**: a stop named in
+        `kept_unanswered_stop_ids` that is not on the run, or whose call was not a NO_ANSWER, is
+        VALIDATION_FAILED. The choice is recorded with the act: `dispatch.run.dispatched` names the
+        unanswered stops Ops kept, so who sent a parcel whose recipient had not answered is known.
+
+        **On success every order of the run moves to ASSIGNED** in the same transaction, from
+        READY_FOR_DISPATCH or, for a NO_ANSWER kept by this request, from AWAITING_RECIPIENT_CONFIRMATION
+        (the Product Owner's rulings of 6 December 2026: planning changes no order's state; dispatch is
+        the commitment), the PRE_DISPATCH checkpoint closes, and the run becomes visible to its rider.
 
         **If one check fails, every change rolls back.** The run stays DRAFT. Not "the failing
         stop is dropped and the rest proceed" - that is the plausible-looking implementation and
@@ -7579,6 +8314,11 @@ paths:
         MELARC_COVERED_THIRD_PARTY_DELIVERY until the combined waybill-plus-Melarc charge is
         (35.7.7, 35.7.8).
       parameters: [{ $ref: '#/components/parameters/IfMatch' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DeliveryRunDispatch' }
       responses:
         '200':
           description: Dispatched. All state changes committed together
@@ -7627,7 +8367,10 @@ paths:
       tags: [delivery-runs]
       summary: Rider starts the run
       description: |
-        Rider only, assigned rider only. **Dispatch notifies; only the rider starts** (24.6).
+        Rider only, assigned rider only. **Dispatch notifies; only the rider starts** (24.6). Starting
+        moves the run to `IN_PROGRESS` and **every order of the run from `ASSIGNED` to
+        `OUT_FOR_DELIVERY`** in the same transaction (state-machines.md 9; the Product Owner's ruling of
+        6 December 2026). Dispatch is not delivery: no terminal outcome follows from either.
       parameters: [{ $ref: '#/components/parameters/IfMatch' }]
       responses:
         '200':
@@ -7958,7 +8701,7 @@ paths:
         they made pending approval, a proposal). The grounds and the reason are kept on one enhanced audit event, not on the record.
 
         **Two refusals of the platform, both `STATE_CONFLICT` with a rule that names them** (the Product Owner, 4 December 2026, D-09-08): **an officer's own record** (`act_on_oneself`: nobody suspends themselves, and a Platform Admin is no exception) and **the last active Platform Admin**
-        (`last_platform_admin`: no other `ACTIVE` identity holds a Platform Admin's authority, so suspending this one would leave the platform with nobody who can reset a factor or recover a credential). A Platform Admin is told by its grants (**both** `staff.mfa.reset` and `staff.credential.recover`, each at tier `P` and for all hubs), never by a bundle's name; two Platform Admins
+        (`last_platform_admin`: no other identity that holds a Platform Admin's authority can sign in, so suspending this one would leave the platform with nobody who can reset a factor or recover a credential; **from 5.145.0 another Platform Admin counts only if they can sign in**: `ACTIVE`, a password set and a proved authenticator, a lockout of the moment not taking one out). A Platform Admin is told by its grants (**both** `staff.mfa.reset` and `staff.credential.recover`, each at tier `P` and for all hubs), never by a bundle's name; two Platform Admins
         who suspend each other at once are decided one way, and the loser is refused with the second rule.
       parameters: [{ $ref: '#/components/parameters/IfMatch' }]
       requestBody:
@@ -8062,7 +8805,7 @@ paths:
         and the credential is made unusable by the status and not by erasing it. A request for recovery that names an offboarded identity is answered as one for an unknown identifier, and `recoverStaffCredential` is `STATE_CONFLICT`. A completion of recovery racing this act is decided in one order or the other and never leaves a
         usable link, a session or a pending job.
 
-        **Three refusals of the platform, each `STATE_CONFLICT` with a rule that names it.** **An officer's own record** (`act_on_oneself`, D-09-08). **The last active Platform Admin** (`last_platform_admin`, D-09-08), judged when the person is `ACTIVE` and holds both authorities of recovery (`staff.mfa.reset` and `staff.credential.recover`, each at tier `P` and for all hubs). **A bootstrap
+        **Three refusals of the platform, each `STATE_CONFLICT` with a rule that names it.** **An officer's own record** (`act_on_oneself`, D-09-08). **The last active Platform Admin** (`last_platform_admin`, D-09-08), judged when the person is `ACTIVE` and holds both authorities of recovery (`staff.mfa.reset` and `staff.credential.recover`, each at tier `P` and for all hubs); **from 5.145.0 another Platform Admin counts only if they can sign in** (`ACTIVE`, a password set and a proved authenticator; a lockout of the moment does not take one out). **A bootstrap
         administrator** (a seeded identity of origin `BOOTSTRAP`) **is offboarded only after two successors are proven** (migration and seeding 3.4): two other Platform Admins, not bootstrap, who were created through the maker-checker process and approved, hold a permanent credential and an `ACTIVE`
         second factor, are authentication-ready (active, **not locked out at this moment**, with both) and have completed a password-and-code sign-in **on the credential and the authenticator they hold now** (a privileged session cannot say which credential or authenticator it was issued on). **The refusal names the first condition that fewer than two meet**: `bootstrap_successor_not_approved`, `bootstrap_successor_no_credential`, `bootstrap_successor_no_active_factor`,
         `bootstrap_successor_not_ready` or `bootstrap_successor_no_sign_in` (with no candidate at all it is the first). **The condition is the two successors and is not multiplied by the number of bootstrap identities retired**; retiring one writes `auth.bootstrap.succeeded` once, in this transaction,
@@ -8187,7 +8930,7 @@ paths:
 
         **The same rule is asked of an approval, on the person as they are when it is made** (the review of 6 December 2026, finding 1; 5.138.0; **D-09-22, decided 6 December 2026: a later task enrols the first authenticator, and the refusal stands until it exists**): where the bundle proposed is privileged and the person holds no `ACTIVE` factor now (the one they held when it was proposed may have gone since), an approval is `STATE_CONFLICT` with the rule `authenticator_required`, judged after the version, the status, the proposal and the person's own account and before the last-administrator rule, **before the bundle changes or any session ends**; the proposal stays open. A refusal (`approved: false`) assigns nothing and is never asked it. The table holds the same rule for the login that decides.
 
-        **`approved: true`**, in one transaction: the decision is recorded, **the person's assigned bundle becomes the proposed one, every live session of the person ends with `AUTHORITY_CHANGED`**, and `permission.bundle.assigned` (enhanced, both bundles by name) is written with one enhanced `auth.session.authority_revoked` for each session ended; if any part fails the old assignment stays in force. The next request of an ended session is `SESSION_INVALID`, and a fresh sign-in carries the new bundle's snapshot. A trusted browser, a credential and a second factor are not touched. **A change that takes administrator authority from the person** (from a bundle that holds both authorities of recovery, each at tier `P` for all hubs, to one that does not) **is refused as an offboarding of the last administrator is**: it takes the lock on the set of administrators before the person's lock and is `STATE_CONFLICT` with the rule `last_platform_admin` when no other `ACTIVE` administrator would remain.
+        **`approved: true`**, in one transaction: the decision is recorded, **the person's assigned bundle becomes the proposed one, every live session of the person ends with `AUTHORITY_CHANGED`**, and `permission.bundle.assigned` (enhanced, both bundles by name) is written with one enhanced `auth.session.authority_revoked` for each session ended; if any part fails the old assignment stays in force. The next request of an ended session is `SESSION_INVALID`, and a fresh sign-in carries the new bundle's snapshot. A trusted browser, a credential and a second factor are not touched. **A change that takes administrator authority from the person** (from a bundle that holds both authorities of recovery, each at tier `P` for all hubs, to one that does not) **is refused as an offboarding of the last administrator is**: it takes the lock on the set of administrators before the person's lock and is `STATE_CONFLICT` with the rule `last_platform_admin` when no other administrator who can sign in would remain (from 5.145.0: `ACTIVE`, a password set and a proved authenticator; a lockout of the moment does not take one out).
 
         **`approved: false`**: the proposal becomes `REJECTED`, with the decider and the moment; the bundle and the sessions are untouched, the record stays, and a new proposal may be made. `permission.bundle.change_refused` (enhanced) is written. The optional `note` is kept on the audit event only.
       parameters: [{ $ref: '#/components/parameters/IfMatch' }]
@@ -9733,6 +10476,42 @@ paths:
         '422': { $ref: '#/components/responses/RuleViolation' }
         '429': { $ref: '#/components/responses/RateLimitedAnonymous' }
 
+  /auth/staff/setup/credential/check:
+    post:
+      operationId: checkStaffCredentialSetupLink
+      # PRE-AUTHENTICATION. Overrides the global authenticated default.
+      # A read: the page of a first-password link asks whether the link can be used, when the link opens.
+      security: []
+      x-permission: none
+      x-error-codes: [CSRF_VALIDATION_FAILED, RATE_LIMITED, SETUP_GRANT_INVALID, VALIDATION_FAILED]
+      tags: [auth]
+      summary: Ask whether a first-password link can be used, when its page opens
+      description: |
+        **The check a page makes when its link opens** (Product Owner's order, 6 December 2026). The page of a first-password link reads the token from the fragment, removes it from the address at once and asks here **before it draws a form**, so that a link that cannot be used is met with a page that says so and not with a form that fails when it is sent. `204` means the link can be used now; `422` `SETUP_GRANT_INVALID` means it cannot.
+
+        **It judges as `completeStaffCredentialSetup` does before it spends anything**, by the same look: a grant of purpose `STAFF_CREDENTIAL_SETUP`, or the bootstrap secret, that is `PENDING` and not expired on the database's clock, for a staff identity that is `ACTIVE` and has not set a password yet. **Every link that cannot be used is the one `SETUP_GRANT_INVALID`**, whichever way it could not be (unknown, malformed, expired, used, replaced, of another purpose, or for a person who cannot take it): the answer says nothing of which, and nothing of whom.
+
+        **It changes nothing.** No grant is consumed, no row is written, no audit event is recorded, no message is queued and no password is hashed; the link that was checked is still good for the operation that uses it. What it says is true at the moment it is asked: `completeStaffCredentialSetup` reads everything again under the lock, and a link that was spent in between is refused there as ever.
+
+        **It does not restart the link's clock.** A link keeps the lifetime it was issued with (`recovery_link_ttl_minutes`, 30 minutes, for an ordinary emailed link; the bootstrap secret has none), and neither opening the page nor any number of checks extends it: the check neither consumes the link nor gives it more time.
+
+        **It is limited as the operation it stands before is**: in the `rate_limit_recovery` bucket, under the same purpose-qualified digest of the bounded submitted token, so a check and the operation share one budget for one link and a check is no cheaper to repeat. This is a browser pre-session request: the `Origin` must exactly match a configured allowlisted origin of the Ops Portal, and a missing, `null` or unlisted one is `403` `CSRF_VALIDATION_FAILED` before the token is examined. A malformed body is `VALIDATION_FAILED` (`400`). The answer is not to be stored (`Cache-Control: no-store`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SetupLinkCheck' }
+      responses:
+        '204':
+          description: The link can be used now. Nothing was changed or spent
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '403': { $ref: '#/components/responses/OriginRefused' }
+        '422': { $ref: '#/components/responses/RuleViolation' }
+        '429': { $ref: '#/components/responses/RateLimitedAnonymous' }
+
   /auth/staff/setup/mfa:
     post:
       operationId: completeMfaEnrolment
@@ -9870,6 +10649,77 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/MfaResetResult' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/RuleViolation' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /ops/staff/{id}/mfa/enrol:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      operationId: enrolStaffMfa
+      x-permission: staff.mfa.enrol
+      x-error-codes:
+        [
+          CREDENTIAL_DELIVERY_FAILED,
+          CSRF_VALIDATION_FAILED,
+          HUB_SCOPE_VIOLATION,
+          NOT_FOUND,
+          PERMISSION_DENIED,
+          RATE_LIMITED,
+          REASON_NOT_ACTIVE,
+          REASON_REQUIRED,
+          SESSION_INVALID,
+          STATE_CONFLICT,
+          VALIDATION_FAILED,
+        ]
+      tags: [auth]
+      summary: Send a staff member the link to a first authenticator
+      description: |
+        `staff.mfa.enrol` - **a Senior Ops for a person of its own hub, a Platform Admin for a person of any hub** (D-09-22, the
+        Product Owner's decision of 8 December 2026). Mandatory reason; enhanced audit.
+
+        **Why it exists.** A role that needs an authenticator is given only to a person who already holds a proven one
+        (`authenticator_required`, 5.138.0), and nothing else gives a first one to a person who already has a password: the first
+        setup of a credential issues a factor for a privileged role only, and `resetStaffMfa` needs a factor to revoke.
+
+        **What it reaches.** An `ACTIVE` staff identity in a role that signs in without an authenticator, with an established
+        password and no `ACTIVE` factor (`StaffIdentity.mfa_first_enrolment_state` is `ELIGIBLE`). Anything else is
+        `STATE_CONFLICT`; one's own account is `STATE_CONFLICT` with the rule `act_on_oneself`. A person of another hub is
+        `HUB_SCOPE_VIOLATION` for an own-hub caller, and a person with no primary hub is reached by the all-hub scope alone
+        (`NOT_FOUND` otherwise).
+
+        **Effects.** One `MFA_FIRST_ENROLMENT` grant (one use, the lifetime of every setup link) is queued to the person's
+        **verified work email only**; a pending link of the same purpose ends `SUPERSEDED`, named by the new one. **It creates no
+        factor, ends no session and changes no role**: the person signs in as before until a role that needs an authenticator is
+        given, which is a decision of its own (`proposeBundleChange`, `approveBundleChange`). **Beginning the enrolment needs the
+        link and the person's current password** (`beginMfaFirstEnrolment`), and only a proven code activates the factor
+        (`completeMfaEnrolment`).
+
+        **Coalescing.** While the person's link is usable (`PENDING`, not past its end), nothing new is issued or queued: the call
+        answers the existing link's expiry with `coalesced: true`. A link that has run out ends `EXPIRED` when the next one is issued.
+
+        **Where `If-Match` comes from**: the ETag of `getStaffIdentity` on this record. A mismatch is `STATE_CONFLICT`.
+
+        **Delivery**: the link is queued as an encrypted, durable delivery job in this operation's own transaction and a separate
+        worker sends it; a message that cannot be queued is `CREDENTIAL_DELIVERY_FAILED`, and nothing is issued.
+      parameters: [{ $ref: '#/components/parameters/IfMatch' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MfaEnrol' }
+      responses:
+        '200':
+          description: |
+            Link queued to the work email - or, while the person's link is usable, that link's non-secret metadata returned and
+            nothing new issued.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MfaEnrolResult' }
         '400': { $ref: '#/components/responses/ValidationFailed' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -10939,6 +11789,129 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/MfaReenrolmentBegun' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '403': { $ref: '#/components/responses/OriginRefused' }
+        '422': { $ref: '#/components/responses/RuleViolation' }
+        '429': { $ref: '#/components/responses/RateLimitedAnonymous' }
+
+  /auth/staff/setup/mfa/begin/check:
+    post:
+      operationId: checkMfaReenrolmentLink
+      # PRE-AUTHENTICATION. A read: the page of an authenticator re-enrolment link asks whether the link can be used, when the link opens.
+      security: []
+      x-permission: none
+      x-error-codes: [CSRF_VALIDATION_FAILED, RATE_LIMITED, SETUP_GRANT_INVALID, VALIDATION_FAILED]
+      tags: [auth]
+      summary: Ask whether an authenticator re-enrolment link can be used, when its page opens
+      description: |
+        **The check a page makes when its link opens** (Product Owner's order, 6 December 2026). The page of an authenticator re-enrolment link (`/setup/mfa`) reads the grant from the fragment, removes it from the address at once and asks here **before it asks for anything**, so that a link that cannot be used is met with a page that says so. `204` means the link can be used now; `422` `SETUP_GRANT_INVALID` means it cannot.
+
+        **It judges as `beginMfaReenrolment` does before it spends anything**, by the same look: a grant of purpose `MFA_REENROLMENT` that is `PENDING` and not expired on the database's clock, for a staff identity that is `ACTIVE`. **Every link that cannot be used is the one `SETUP_GRANT_INVALID`**, whichever way it could not be (unknown, malformed, expired, used, replaced, of another purpose, or for a person who cannot take it): the answer says nothing of which, and nothing of whom.
+
+        **It changes nothing, and provisions nothing.** No grant is consumed, no factor is made, no seed is generated, no row is written, no audit event is recorded and no message is queued; the link that was checked is still good for `beginMfaReenrolment`. What it says is true at the moment it is asked: `beginMfaReenrolment` reads everything again under the lock, and a link that was spent in between is refused there as ever.
+
+        **It does not restart the link's clock.** A link keeps the lifetime it was issued with (`recovery_link_ttl_minutes`, 30 minutes), and neither opening the page nor any number of checks extends it: the check neither consumes the link nor gives it more time.
+
+        **It is limited as `beginMfaReenrolment` is**: in the `rate_limit_recovery` bucket, under the same purpose-qualified digest of the bounded submitted token, so a check and the operation share one budget for one link. This is a browser pre-session request: the `Origin` must exactly match a configured allowlisted origin of the Ops Portal, and a missing, `null` or unlisted one is `403` `CSRF_VALIDATION_FAILED` before the grant is examined. A malformed body is `VALIDATION_FAILED` (`400`). The answer is not to be stored (`Cache-Control: no-store`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SetupLinkCheck' }
+      responses:
+        '204':
+          description: The link can be used now. Nothing was changed or spent
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '403': { $ref: '#/components/responses/OriginRefused' }
+        '422': { $ref: '#/components/responses/RuleViolation' }
+        '429': { $ref: '#/components/responses/RateLimitedAnonymous' }
+
+  /auth/staff/setup/authenticator/begin:
+    post:
+      operationId: beginMfaFirstEnrolment
+      # PRE-AUTHENTICATION. The person has a password and signs in without an authenticator; the link and the password begin a first one.
+      security: []
+      x-permission: none
+      x-error-codes:
+        [CSRF_VALIDATION_FAILED, INVALID_CREDENTIALS, RATE_LIMITED, SETUP_GRANT_INVALID, VALIDATION_FAILED]
+      tags: [auth]
+      summary: Begin a first authenticator with its link and the person's current password
+      description: |
+        Consumes an `MFA_FIRST_ENROLMENT` grant (sent by `enrolStaffMfa`, D-09-22) **together with the person's current password**,
+        and returns the provisioning material of a new authenticator.
+
+        **Why the password as well.** The link proves the mailbox, and the mailbox can already reset the password (self-service
+        recovery), so the link alone would let whoever controls it attach an authenticator to a person about to be given a role
+        that needs one. The password proves the person; an attacker with only the mailbox must first reset it, which signs the
+        person out and is recorded.
+
+        **The password is checked as `staffSignIn` checks it**: in a hash slot (none free is `RATE_LIMITED`, verified by nothing and
+        counted nowhere), with one derivation; **a wrong one counts toward the same lockout** and a lock is never announced. Every
+        refusal of the password is the one `INVALID_CREDENTIALS`, the count committed before the answer, and **the link stays
+        usable**. Every refusal of the link is the one `SETUP_GRANT_INVALID`, as for `beginMfaReenrolment`: an unknown, spent,
+        superseded or expired link, one of another purpose, or a person who is no longer `ACTIVE`, whose role now needs an
+        authenticator, or who now holds an `ACTIVE` one.
+
+        Effects: any unusable `PENDING` factor is superseded, a new `PENDING` MfaFactor is created, a secret is generated, the
+        `MFA_FIRST_ENROLMENT` grant is **consumed**, and a short-lived `MFA_ENROLMENT` continuation grant is issued.
+        **`MFA_FIRST_ENROLMENT` can never activate a factor**: activation requires the continuation plus a proven code at
+        completeMfaEnrolment. **No session is issued, no role changes, and the failed-attempt count is not cleared** (a complete
+        sign-in clears it): the person signs in as before until a role that needs an authenticator is given.
+
+        The grant arrives in the fragment of `/setup/authenticator` on the configured Ops origin (SECURITY_DESIGN 13.9a); the page
+        reads it once, removes it from the address at once and posts it here with the password. The rate limit is keyed on a
+        purpose-qualified digest of the bounded submitted token, shared with `checkMfaFirstEnrolmentLink`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MfaFirstEnrolmentBegin' }
+      responses:
+        '200':
+          description: New PENDING factor provisioned; continuation grant issued. No Session
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MfaFirstEnrolmentBegun' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '403': { $ref: '#/components/responses/OriginRefused' }
+        '422': { $ref: '#/components/responses/RuleViolation' }
+        '429': { $ref: '#/components/responses/RateLimitedAnonymous' }
+
+  /auth/staff/setup/authenticator/check:
+    post:
+      operationId: checkMfaFirstEnrolmentLink
+      # PRE-AUTHENTICATION. A read: the page of a first authenticator's link asks whether the link can be used, when the link opens.
+      security: []
+      x-permission: none
+      x-error-codes: [CSRF_VALIDATION_FAILED, RATE_LIMITED, SETUP_GRANT_INVALID, VALIDATION_FAILED]
+      tags: [auth]
+      summary: Ask whether a first authenticator's link can be used, when its page opens
+      description: |
+        **The check a page makes when its link opens** (D-09-22, as the three link checks of 5.140.0). The page of a first
+        authenticator's link (`/setup/authenticator`) reads the grant from the fragment, removes it from the address at once and asks
+        here before it draws the password form, so that no form is drawn for a link that cannot be used.
+
+        **It judges as `beginMfaFirstEnrolment` does before it spends anything**, by the same look: a grant of purpose
+        `MFA_FIRST_ENROLMENT` that is `PENDING` and not expired on the database's clock, for a staff identity that is `ACTIVE` and
+        has a password. Every link that cannot be used is the one `SETUP_GRANT_INVALID`. **It takes no password, changes nothing and
+        does not restart the link's clock.** It is limited as `beginMfaFirstEnrolment` is, in one budget for one link.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SetupLinkCheck' }
+      responses:
+        '204':
+          description: The link can be used now. Nothing was changed or spent
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
         '400': { $ref: '#/components/responses/ValidationFailed' }
         '403': { $ref: '#/components/responses/OriginRefused' }
         '422': { $ref: '#/components/responses/RuleViolation' }
@@ -12586,8 +13559,9 @@ paths:
         keeps what was asked for, what was authorised, by whom, and why. Vendor is notified.
 
         **INSUFFICIENT_AUTHORITY is the code a rider gets here, and PERMISSION_DENIED is not.**
-        The Rider holds dispatch.recipient_confirmation.work on assigned parcels (permissions.md,
-        widened at MSC-DEC-361 so a rider may make the PRE_DISPATCH call), so the key check passes
+        The Rider holds dispatch.recipient_confirmation.work on the parcels of a run assigned to it, a
+        draft included (permissions.md, widened at MSC-DEC-361 so a rider may make the PRE_DISPATCH
+        call, the first one since the Product Owner's ruling of 6 December 2026), so the key check passes
         and the standing check is what refuses. state-machines.md 11 names INSUFFICIENT_AUTHORITY
         on the AWAITING_ATTEMPT to DETAILS_CORRECTION_REQUIRED row - SIGNED, and re-signed at
         MSC-DEC-366 - and this operation had not declared it. errors-and-enums.md keeps the two
@@ -13446,6 +14420,12 @@ paths:
         **As built (5.128.0):** the same rules as `enableVendorAllowance` (the `version` as
         `If-Match`, `NOT_FOUND`, `STATE_CONFLICT`). It records a decision and changes no order: every
         order, price and outstanding obligation is exactly as it was.
+
+        **From 5.143.0 it is made for an organisation that is `ACTIVE` or `SUSPENDED`** (D-08-03, the
+        Product Owner's correction of 6 December 2026, state-machines.md section 25): a suspension
+        does not move the allowance, and a Platform Admin turns it off while the vendor is
+        suspended. Any other standing is `STATE_CONFLICT`, as before; turning it on still needs
+        `ACTIVE`.
       parameters: [{ $ref: '#/components/parameters/IfMatch' }]
       requestBody:
         required: true
@@ -13460,6 +14440,59 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/VendorAccountAllowance' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/RuleViolation' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /vendor-organizations/{id}/contact:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    patch:
+      operationId: correctVendorContact
+      x-permission: vendor.contact.correct
+      x-error-codes:
+        [
+          CSRF_VALIDATION_FAILED,
+          NOT_FOUND,
+          PERMISSION_DENIED,
+          RATE_LIMITED,
+          REASON_REQUIRED,
+          SESSION_INVALID,
+          STATE_CONFLICT,
+          VALIDATION_FAILED,
+        ]
+      tags: [vendors]
+      summary: Correct a vendor's business contact
+      description: |
+        `vendor.contact.correct` - a hub's Senior Ops at the organisation's responsible hub, or a Platform Admin at any hub (SLICE-008, D-08-15 (4); the Product Owner's approval of 9
+        December 2026). Ops Staff do not hold it: the approver reviewed the contact, and an unreviewed change would undo that.
+
+        **What it changes.** The vendor's business contact: `contact_phone` and `contact_email`, each a value to set or `null` to remove, at least one of the two named and at least one
+        of the two left. It is where the notices to the vendor that are not yet sent go (an escalation's) and the phone a booking takes as its default pickup phone. **It never touches the
+        recovery channel of the vendor's sign-in** (`vendor.credential.recover`, the Platform Admin's alone), nor its name, its standing or its decision.
+
+        **When.** The organisation is `ACTIVE` or `SUSPENDED`, where its notices go: one that waits for its decision (the approver judges the application as written), one that is
+        rejected and one that is terminated are `STATE_CONFLICT`, as is a version that is not the current one (`If-Match`, from `getVendorOrganization`; the header is required, and a request without it is `VALIDATION_FAILED`). An
+        organisation of another hub is `PERMISSION_DENIED` and one that does not exist `NOT_FOUND`. A request that names no field, that names what the vendor already has, that
+        would leave no contact or whose value is not a phone in international form or an address is `VALIDATION_FAILED`.
+
+        **The reason is mandatory** (`REASON_REQUIRED`): free text, screened as the other notes are. **One ordinary event** (`vendor.organization.contact_corrected`) records who
+        corrected, which fields changed (their names, never their values) and the reason; it holds neither number. The vendor is not told, and neither is the previous contact.
+      parameters: [{ $ref: '#/components/parameters/IfMatch' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/VendorContactCorrection' }
+      responses:
+        '200':
+          description: The contact corrected; the record as it now is
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VendorOrganization' }
         '400': { $ref: '#/components/responses/ValidationFailed' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -14035,6 +15068,148 @@ paths:
         '400': { $ref: '#/components/responses/ValidationFailed' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /ad-hoc-senders/{id}/blocks:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      operationId: listAdHocSenderBlocks
+      # SAFE READ. No CSRF: a synchronizer token defends state change, and a read changes none.
+      security:
+        - browserSession: []
+      x-permission: vendor.read
+      x-error-codes: [NOT_FOUND, PERMISSION_DENIED, RATE_LIMITED, SESSION_INVALID, VALIDATION_FAILED]
+      tags: [vendors]
+      summary: The blocks recorded against one ad-hoc sender
+      description: |
+        `vendor.read`, staff of the Ops Portal alone. **Read follows reach** (data-scope-registry.md,
+        `AdHocSenderBlock`): a `HUB_LOCAL` block is read by the staff of its hub and by an all-hub reader,
+        a `PLATFORM_WIDE` one by any staff reader of vendors; the vendor and the rider read none. A block
+        another hub's staff may not read is not in the list, and nothing says it exists. Every block of
+        the sender the caller may read, **active and lifted**, oldest first, a lifted one with who lifted
+        it and why. A sender that does not exist is `NOT_FOUND`; one with no block is an empty list.
+      parameters:
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageToken'
+      responses:
+        '200':
+          description: The blocks of this sender the caller may read
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_page_token]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/AdHocSenderBlock' }
+                  next_page_token: { type: [string, 'null'] }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+    post:
+      operationId: blockAdHocSender
+      x-permission: vendor.sender_block.create
+      x-error-codes:
+        [
+          CSRF_VALIDATION_FAILED,
+          IDEMPOTENCY_KEY_CONFLICT,
+          NOT_FOUND,
+          PERMISSION_DENIED,
+          RATE_LIMITED,
+          REASON_REQUIRED,
+          SESSION_INVALID,
+          STATE_CONFLICT,
+          VALIDATION_FAILED,
+        ]
+      tags: [vendors]
+      summary: Block an ad-hoc sender from new bookings
+      description: |
+        `vendor.sender_block.create` (SLICE-008, D-08-09; `MSC-DEC-258`, `MSC-DEC-296`): **a hub's Senior Ops
+        blocks the sender in its own hub (`HUB_LOCAL`, naming the hub) and a Platform Admin everywhere
+        (`PLATFORM_WIDE`, naming none).** The reach is stated and never inferred from a missing hub; the other
+        pairing (a Senior Ops for the platform or for a hub outside its grant, a Platform Admin for one hub) is
+        `PERMISSION_DENIED`. One of §29.6's four grounds and **a reason, mandatory** (`REASON_REQUIRED`).
+        **It stops a new booking and nothing already booked**: `createPickupRequest` refuses the sender with
+        `SENDER_NOT_ELIGIBLE` (and no reason) in the block's hub, or in every hub for a platform-wide block.
+        It attaches to the sender, whose identity is the verified phone and never a name; the sender is not
+        told. **One block is active for a sender and a reach**: a second is `STATE_CONFLICT`, until the first
+        is lifted. One event, `vendor.sender_block.created`, **enhanced when platform-wide**.
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdHocSenderBlockCreate' }
+      responses:
+        '201':
+          description: The sender is blocked
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdHocSenderBlock' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/RuleViolation' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /ad-hoc-sender-blocks/{id}/lift:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      operationId: liftAdHocSenderBlock
+      x-permission: vendor.sender_block.lift
+      x-error-codes:
+        [
+          CSRF_VALIDATION_FAILED,
+          IDEMPOTENCY_KEY_CONFLICT,
+          INSUFFICIENT_AUTHORITY,
+          NOT_FOUND,
+          PERMISSION_DENIED,
+          RATE_LIMITED,
+          REASON_REQUIRED,
+          SESSION_INVALID,
+          STATE_CONFLICT,
+          VALIDATION_FAILED,
+        ]
+      tags: [vendors]
+      summary: Lift a block on an ad-hoc sender
+      description: |
+        `vendor.sender_block.lift` (SLICE-008, D-08-09; the reversal `OQ-033` left unspecified): **symmetric or
+        higher, as the lift of a vendor's suspension is** - a hub's Senior Ops lifts a block of its hub, and a
+        Platform Admin lifts any block and **alone a platform-wide one** (`INSUFFICIENT_AUTHORITY` for a Senior
+        Ops). A block the caller may not read (another hub's) is `NOT_FOUND`. **A reason is mandatory**
+        (`REASON_REQUIRED`). The sender may book again where the block reached; **the lifted block stays on the
+        record** with who lifted it, at which tier, when and why (`STATE_CONFLICT` refuses a block already
+        lifted). One event, `vendor.sender_block.lifted`, **enhanced when the block was platform-wide**.
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              additionalProperties: false
+              properties:
+                reason: { type: string, minLength: 1, maxLength: 1000 }
+      responses:
+        '200':
+          description: The block is lifted
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdHocSenderBlock' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/RuleViolation' }
         '429': { $ref: '#/components/responses/RateLimited' }
 
   /vendor-organizations/{id}/pickup-locations:
@@ -14734,6 +15909,7 @@ paths:
                 reregisterRiderDevice,
                 revokeRiderDevice,
                 proposeBundleChange,
+                enrolStaffMfa,
               ]
           description: >-
             Narrow to the ACTIVE reasons an identity operation accepts - the codes whose
@@ -16016,6 +17192,30 @@ components:
         8 branches `PRICED -> CREDIT_RESERVED` on allowance enabled, not OVERDUE and sufficient
         global exposure, and restating that here would create a second place for it to be wrong.
 
+    VendorContactCorrection:
+      type: object
+      required: [reason]
+      additionalProperties: false
+      description: |
+        The correction of a vendor's business contact (`correctVendorContact`; SLICE-008, D-08-15 (4)). Each contact is a value to set or `null` to remove; at least one of the two is
+        named, and the one the vendor is left with must exist (a vendor never holds neither). Nothing else of the vendor is here: no name, no recovery channel, no status.
+      properties:
+        contact_phone:
+          type: [string, 'null']
+          pattern: '^\+[1-9][0-9]{7,14}$'
+        contact_email:
+          type: [string, 'null']
+          minLength: 3
+          maxLength: 320
+          pattern: '^[^\s\u0000-\u001f\u007f@][^\s\u0000-\u001f\u007f@]*@[^\s\u0000-\u001f\u007f]*$'
+        reason:
+          type: string
+          maxLength: 1000
+          description: Why the contact is corrected; mandatory, free text, screened as the other notes are. It is kept on the audit event, which holds no number.
+      anyOf:
+        - required: [contact_phone]
+        - required: [contact_email]
+
     VendorSuspension:
       type: object
       required: [grounds, reason]
@@ -16434,7 +17634,9 @@ components:
             filter on. **The RECIPIENT_CONTACT contents are seeded by MSC-DEC-409**, closing
             OQ-142: NO_ANSWER, NUMBER_INCORRECT, RECIPIENT_DECLINED and CONTACT_NOT_POSSIBLE_MELARC
             at all three checkpoints, and RECIPIENT_NOT_AT_LOCATION at DOORSTEP only - it is the
-            one that asserts physical presence. **Seeded defaults, not a closed set**: an approved
+            one that asserts physical presence - and three more by the Product Owner's decisions of
+            7 December 2026: PHONE_SWITCHED_OFF, NOT_REACHABLE and WENT_TO_VOICEMAIL, at all three
+            checkpoints. **Seeded defaults, not a closed set**: an approved
             operational reason may be added under settings.reason.manage without a contract
             change, on MSC-DEC-252's routing test.
         label: { type: string }
@@ -16480,6 +17682,7 @@ components:
                     reregisterRiderDevice,
                     revokeRiderDevice,
                     proposeBundleChange,
+                    enrolStaffMfa,
                   ]
               branch:
                 type: [string, 'null']
@@ -16520,7 +17723,9 @@ components:
             filter on. **The RECIPIENT_CONTACT contents are seeded by MSC-DEC-409**, closing
             OQ-142: NO_ANSWER, NUMBER_INCORRECT, RECIPIENT_DECLINED and CONTACT_NOT_POSSIBLE_MELARC
             at all three checkpoints, and RECIPIENT_NOT_AT_LOCATION at DOORSTEP only - it is the
-            one that asserts physical presence. **Seeded defaults, not a closed set**: an approved
+            one that asserts physical presence - and three more by the Product Owner's decisions of
+            7 December 2026: PHONE_SWITCHED_OFF, NOT_REACHABLE and WENT_TO_VOICEMAIL, at all three
+            checkpoints. **Seeded defaults, not a closed set**: an approved
             operational reason may be added under settings.reason.manage without a contract
             change, on MSC-DEC-252's routing test.
         label: { type: string }
@@ -16648,6 +17853,7 @@ components:
               SELF_APPROVAL_FORBIDDEN,
               SELF_CANCEL_NOT_PERMITTED_AFTER_ASSIGNMENT,
               SENDER_IDENTITY_AMBIGUOUS,
+              SENDER_NOT_ELIGIBLE,
               SENDER_SUSPENDED,
               SERVICE_DATE_NOT_PERMITTED,
               SERVICE_WINDOW_OVERRIDE_REASON_REQUIRED,
@@ -17302,8 +18508,8 @@ components:
           type: string
           enum: [PHONE_CALL, SMS, IN_PERSON]
           description: >-
-            How the rider tried to reach the sender: a call, a text, or in person at the premises. The values are provisional (OB-S1-67); the feature text names a method and
-            lists none.
+            How the rider tried to reach the sender: a call, a text, or in person at the premises. The three values were confirmed by the Product Owner on 6 December 2026
+            (pickup-failure.md lists them).
         attempted_at: { type: string, format: date-time }
         outcome: { type: string }
         note: { type: string, description: Optional; held to the same screening as every note. }
@@ -18925,8 +20131,9 @@ components:
           type: [string, 'null']
           enum: [ACCEPTED, ESCALATED, WRITTEN_OFF, VENDOR_NOTIFIED, null]
           description: >-
-            The senior officer's outcome of an adjudication. The wire values are stable and the words on the floor are *Accept the count*, *Still searching*
-            (`ESCALATED`), *Write off* and *Vendor told* (`VENDOR_NOTIFIED`, a record only).
+            The senior officer's outcome of an adjudication. The wire values are stable and the words on the floor are *Accept what arrived*
+            (`ACCEPTED`), *Still searching* (`ESCALATED`), *Write off what is missing* (`WRITTEN_OFF`) and *Vendor told* (`VENDOR_NOTIFIED`,
+            a record only).
         note: { type: [string, 'null'] }
         evidence_ids:
           type: array
@@ -20183,6 +21390,42 @@ components:
           type: array
           items: { $ref: '#/components/schemas/PickupStop' }
         completed_at: { type: [string, 'null'], format: date-time }
+        cancelled_at:
+          type: [string, 'null']
+          format: date-time
+          description: >-
+            The moment the run was cancelled (contract 5.146.0; the Product Owner's decision D-CL13 of 5 December 2026), set in the
+            transaction of the cancellation and shown in the run's history. Null on a run that was not cancelled, and on a run
+            cancelled before the moment was stored whose cancellation left no event to read it from.
+        closed_by:
+          type: object
+          required: [kind]
+          additionalProperties: false
+          properties:
+            kind: { type: string, enum: [RIDER, SYSTEM, OFFICER] }
+            rider_id: { type: string, format: uuid }
+            staff_id: { type: string, format: uuid }
+            reason_code: { type: string }
+            outcome: { type: string, enum: [NO_PARCELS, PARCELS_AT_HUB, PARCELS_MISSING] }
+          description: >-
+            **Staff only** (contract 5.146.0; D-CL4: a rider is never told that a colleague exists, AC-SLICE-001-80): who closed a
+            completed run, present on a completed run read by staff and absent otherwise. `RIDER`, with `rider_id`, is its custody
+            holder by the hub handover (the assigned rider, or whoever accepted a custody handover of it); `SYSTEM` is the
+            completion of a run that collected nothing; `OFFICER` (contract 5.149.0; D-CL2), with `staff_id` and the
+            `reason_code` it gave, is an officer who closed the run in the hub's name (`recordHubHandover`), with `outcome` for a
+            run that collected nothing while a custody handover took parcels. The database holds which act writes which.
+        custody:
+          type: object
+          required: [held_by]
+          additionalProperties: false
+          properties:
+            held_by: { type: string, enum: [RIDER, HUB] }
+            rider_id: { type: string, format: uuid }
+          description: >-
+            **Staff only** (contract 5.146.0; D-CL4): who holds the parcels of a run in progress, present on a run in progress read
+            by staff and absent otherwise. `RIDER`, with `rider_id`, is the assigned rider, or whoever accepted the run's latest
+            custody handover; `HUB` is a run whose latest custody handover was to the hub. It is not part of the run's `ETag`: the
+            custody acts are held by their own guards, and hashed it would give staff a token of their own.
         created_at:
           type: string
           format: date-time
@@ -20190,8 +21433,7 @@ components:
             The moment the run was made (contract 5.100.0). It is the table's own column, set once and
             never changed, so it is on every read, on every item of a list and on every answer that carries
             a run. It is not part of the run's `ETag`, which is the one a build that does not state it
-            computes for the same run. The moment a run was cancelled is not stored and is not stated here
-            (OB-S1-79).
+            computes for the same run. The moment a run was cancelled is `cancelled_at` (contract 5.146.0).
       description: |
         **Hub-scoped, never vendor-scoped** (domain-model §4). A manifest spans vendors, so
         applying a vendor filter to it would leak one vendor's existence to another or return
@@ -20244,6 +21486,57 @@ components:
         request's collected total and correctable before submission. Each row is stored on its
         intake as `rider_declared_count` and **withheld from every pre-count response**.
         *Superseded shape:* one `declared_count` for the whole run.
+
+    HubHandoverForm:
+      type: object
+      required: [rows]
+      additionalProperties: false
+      properties:
+        rows:
+          type: array
+          items:
+            type: object
+            required: [pickup_request_id, collected_count]
+            additionalProperties: false
+            properties:
+              pickup_request_id: { type: string, format: uuid }
+              collected_count:
+                type: integer
+                minimum: 0
+                maximum: 2147483647
+                description: The count the collection recorded, the pre-fill of the office's declaration; never the hub's count.
+      description: |
+        What the officer's close of a run in the hub's name is pre-filled with (contract 5.149.0; D-CL2; `getHubHandoverForm`):
+        one row for each collected pickup request of the run, in the order of the requests' identifiers, none where nothing was
+        collected.
+
+    HubHandoverRecord:
+      type: object
+      required: [reason_code]
+      additionalProperties: false
+      properties:
+        reason_code:
+          type: string
+          description: An ACTIVE code of PICKUP_RUN_CLOSE - why the office, and not a rider, closes the run.
+        note:
+          type: string
+          description: Mandatory where the reason's requires_note is true.
+        rows:
+          type: array
+          minItems: 1
+          items: { $ref: '#/components/schemas/HubHandoverRow' }
+          description: >-
+            For a run that collected something and whose parcels the hub holds: exactly the run's collected pickup requests,
+            each once, with the count the office declares. Anything else is VALIDATION_FAILED, naming the row.
+        outcome:
+          type: string
+          enum: [NO_PARCELS, PARCELS_AT_HUB, PARCELS_MISSING]
+          description: >-
+            For a run that collected nothing while a custody handover took parcels: what became of them. A record, and nothing
+            is made from it.
+      description: |
+        The close of a run in the hub's name (contract 5.149.0; D-CL2): the reason, a note where the reason asks for one, and either
+        the rows of the office's declaration or the outcome, as the run says (`recordHubHandover`).
 
     HubHandoverRow:
       type: object
@@ -20536,6 +21829,8 @@ components:
         - PICKUP_UNMANIFESTED_POOL
         - PICKUP_RUNS_IN_PROGRESS
         - STAFF_AWAITING_APPROVAL
+        - VENDOR_AWAITING_APPROVAL
+        - RIDER_AWAITING_APPROVAL
         - HUB_RECEIVING_RUNS_WAITING
         - HUB_MISSING_PARCELS_SEARCHING
       description: |
@@ -21032,6 +22327,17 @@ components:
             sent and 12 once normalised, and are refused). A violation is `VALIDATION_FAILED` naming
             the field, never the value.
 
+    RecoveryLinkCheck:
+      type: object
+      required: [token]
+      additionalProperties: false
+      properties:
+        token:
+          type: string
+          description: 'The recovery token read from the fragment of the link.'
+      description: |
+        The token alone. **No new credential**: a check never receives one, and a body that carries one is refused (`VALIDATION_FAILED`), never ignored.
+
     CredentialRecoveryInitiation:
       type: object
       required: [reason_code]
@@ -21483,6 +22789,7 @@ components:
               STAFF_CREDENTIAL_SETUP,
               MFA_ENROLMENT,
               MFA_REENROLMENT,
+              MFA_FIRST_ENROLMENT,
               BOOTSTRAP_SETUP,
               RIDER_DEVICE_ENROLMENT,
               RIDER_DEVICE_REREGISTRATION,
@@ -21535,9 +22842,10 @@ components:
             UNSUCCESSFUL one. **Added at MSC-DEC-409**: state-machines.md 11's SIGNED
             AWAITING_ATTEMPT to ATTEMPTED_NO_ANSWER row guards on "an active PRE_DISPATCH reason",
             this operation has always declared REASON_REQUIRED, and the schema had no field to
-            carry one. The seeded five are NO_ANSWER, NUMBER_INCORRECT, RECIPIENT_DECLINED,
-            RECIPIENT_NOT_AT_LOCATION (DOORSTEP only, so not selectable here) and
-            CONTACT_NOT_POSSIBLE_MELARC.
+            carry one. The seeded eight are NO_ANSWER, NUMBER_INCORRECT, RECIPIENT_DECLINED,
+            RECIPIENT_NOT_AT_LOCATION (DOORSTEP only, so not selectable here),
+            CONTACT_NOT_POSSIBLE_MELARC, and the three of the Product Owner's decisions of
+            7 December 2026, PHONE_SWITCHED_OFF, NOT_REACHABLE and WENT_TO_VOICEMAIL.
         refined_location_note:
           type: string
           description: |
@@ -22644,6 +23952,84 @@ components:
         about it. **Never the suspension's reason text and never who suspended**: the database gives the application's login no `SELECT` on those two columns of the hold. `VendorSuspensionHold` is the full
         record of domain-model.md 6.17, kept by the all-hub readers of vendors and read by no operation of this contract.
 
+    AdHocSenderBlock:
+      type: object
+      description: |
+        **A block on an ad-hoc sender** (SLICE-008, D-08-09; domain-model.md section 6.9). It attaches to the
+        sender, whose identity is the verified phone, never a name. **Reach is a discriminator, never an
+        inference**: `scope` is stored, and `hub_id` is the hub of a `HUB_LOCAL` block and null for a
+        `PLATFORM_WIDE` one. A lifted block stays on the record with who lifted it and why. **Never read by the
+        sender**; read by the staff its reach reaches.
+      required:
+        [
+          id,
+          ad_hoc_sender_id,
+          scope,
+          hub_id,
+          grounds,
+          reason,
+          created_by,
+          created_at,
+          standing,
+          lifted_by,
+          lifted_at,
+          lift_reason,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        ad_hoc_sender_id: { type: string, format: uuid, readOnly: true }
+        scope:
+          type: string
+          enum: [HUB_LOCAL, PLATFORM_WIDE]
+          readOnly: true
+        hub_id: { type: [string, 'null'], format: uuid, readOnly: true }
+        grounds:
+          type: string
+          enum:
+            - NON_PAYMENT_OVERDUE
+            - SUSPECTED_FRAUD_OR_ABUSE
+            - SAFETY_OR_LEGAL_VIOLATION
+            - REPEATED_SERVICE_QUALITY_FAILURE
+          readOnly: true
+        reason: { type: string, readOnly: true }
+        created_by: { type: string, format: uuid, readOnly: true }
+        created_at: { type: string, format: date-time, readOnly: true }
+        standing:
+          type: string
+          enum: [ACTIVE, LIFTED]
+          readOnly: true
+        lifted_by: { type: [string, 'null'], format: uuid, readOnly: true }
+        lifted_at: { type: [string, 'null'], format: date-time, readOnly: true }
+        lift_reason: { type: [string, 'null'], readOnly: true }
+
+    AdHocSenderBlockCreate:
+      type: object
+      description: |
+        The block of an ad-hoc sender (`blockAdHocSender`). **The reach is stated**: `HUB_LOCAL` names the
+        hub (a Senior Ops blocks one hub, its own) and `PLATFORM_WIDE` names none (a Platform Admin blocks
+        every hub); the grounds are one of §29.6's four and the reason is mandatory, free text, screened as the
+        other notes are.
+      required: [scope, grounds, reason]
+      additionalProperties: false
+      properties:
+        scope:
+          type: string
+          enum: [HUB_LOCAL, PLATFORM_WIDE]
+        hub_id: { type: string, format: uuid }
+        grounds:
+          type: string
+          enum:
+            - NON_PAYMENT_OVERDUE
+            - SUSPECTED_FRAUD_OR_ABUSE
+            - SAFETY_OR_LEGAL_VIOLATION
+            - REPEATED_SERVICE_QUALITY_FAILURE
+        reason: { type: string, minLength: 1, maxLength: 1000 }
+      allOf:
+        - if: { properties: { scope: { const: HUB_LOCAL } }, required: [scope] }
+          then: { required: [hub_id] }
+        - if: { properties: { scope: { const: PLATFORM_WIDE } }, required: [scope] }
+          then: { properties: { hub_id: { not: {} } } }
+
     SecurityRiskHold:
       type: object
       description: |
@@ -22897,10 +24283,11 @@ components:
           description: >-
             Mandatory when UNSUCCESSFUL. Must be an ACTIVE reason valid for THIS checkpoint -
             REASON_NOT_VALID_FOR_CHECKPOINT otherwise. A PRE_DISPATCH
-            reason is not selectable at a doorstep. **The seeded five**:
-            NO_ANSWER, NUMBER_INCORRECT, RECIPIENT_DECLINED and CONTACT_NOT_POSSIBLE_MELARC at all
-            three checkpoints, **RECIPIENT_NOT_AT_LOCATION at DOORSTEP only**.
-            **consumes_delivery_attempt is false on all five and nothing reads it here**: only a
+            reason is not selectable at a doorstep. **The seeded eight**:
+            NO_ANSWER, NUMBER_INCORRECT, RECIPIENT_DECLINED, CONTACT_NOT_POSSIBLE_MELARC,
+            PHONE_SWITCHED_OFF, NOT_REACHABLE and WENT_TO_VOICEMAIL at all three checkpoints,
+            **RECIPIENT_NOT_AT_LOCATION at DOORSTEP only**.
+            **consumes_delivery_attempt is false on all eight and nothing reads it here**: only a
             DeliveryStop outcome increments Order.delivery_attempts, so a DOORSTEP contact failure
             is not a physical delivery attempt - the wait expiring and failDeliveryStop is.
         contact_number_used: { type: string }
@@ -23030,19 +24417,23 @@ components:
             count reaching a number. MAX_ATTEMPTS_REACHED remains in the enum for 36.8 and no
             current transition enters it.
       description: |
-        **Only CONFIRMED makes an order run-eligible.** Reschedule, address correction and
-        unreachable all hold it - three outcomes, one effect, and none of them a failure.
+        **Only CONFIRMED clears an order for dispatch.** Reschedule, address correction and
+        unreachable all hold it - three outcomes, one effect, and none of them a failure. Since the
+        Product Owner's ruling of 6 December 2026 an order need not be confirmed to be planned onto a
+        draft run; it must be confirmed for the run to be dispatched.
 
-        **Either the assigned Rider or authorised Ops writes this record**; the
-        canonical per-attempt row is RecipientContactAttempt with checkpoint PRE_DISPATCH, and
-        confirmation_attempts is its projection here. **There is no fixed call ceiling**.
-
+        **One record for each doorstep order, from itemization close**, so that Ops may call before any
+        run exists (optional). **The assigned Rider makes the first call** on the calls of a run assigned
+        to it, a DRAFT run included; both write this record, and the canonical per-attempt row is
+        RecipientContactAttempt with checkpoint PRE_DISPATCH, confirmation_attempts being its projection
+        here. **There is no fixed call ceiling**, and a confirmation never expires with time: it returns
+        to AWAITING_ATTEMPT only when something it confirmed changes (the committed delivery date, the
+        destination or the recipient's contact).
 
         36.8 warns that the approved product policy "does not approve the complete state model".
         The machine at state-machines.md 11 was signed by MSC-DEC-233 on 21 August against a
-        three-call ceiling; MSC-DEC-351 retired it, and **seven rows are AMENDED and await
-        Product Owner re-signature**. *Superseded description:* a reasoned set rather than a
-        signed one.
+        three-call ceiling; MSC-DEC-351 retired it, and its amended rows were **re-signed by the
+        Product Owner on 4 September 2026 (MSC-DEC-366)**.
 
     DeliveryRunCreate:
       type: object
@@ -23074,6 +24465,193 @@ components:
           minItems: 1
           items: { type: string, format: uuid }
       description: The complete sequence, not a delta. Manual ordering only.
+
+    DeliveryStopsAdd:
+      type: object
+      required: [order_ids]
+      additionalProperties: false
+      properties:
+        order_ids:
+          type: array
+          minItems: 1
+          items: { type: string, format: uuid }
+      description: |
+        The orders to add to a draft run, after its last stop and in the order listed (`addDeliveryStops`).
+
+    PickupStopsAdd:
+      type: object
+      required: [pickup_request_ids]
+      additionalProperties: false
+      properties:
+        pickup_request_ids:
+          type: array
+          minItems: 1
+          maxItems: 64
+          items: { type: string, format: uuid }
+        carryover: { $ref: '#/components/schemas/PickupManifestCreate/properties/carryover' }
+      description: |
+        The requests to add to a draft manifest, after its last stop and in the order listed (`addPickupStops`),
+        with the reason each overdue one is carried over, exactly as at `createPickupManifest`.
+
+    RunStopRemoval:
+      type: object
+      required: [stop_id, note]
+      additionalProperties: false
+      properties:
+        stop_id: { type: string, format: uuid }
+        note:
+          type: string
+          minLength: 1
+          description: Mandatory (blank is REASON_REQUIRED). Why the stop is taken off.
+      description: |
+        One stop to take off a draft run or manifest (`removeDeliveryStop`, `removePickupStop`). The stop is never
+        deleted: it is skipped with the system's reason `STOP_REMOVED` and stays in the run's history.
+
+    DeliveryRunDispatch:
+      type: object
+      required: [kept_unanswered_stop_ids]
+      additionalProperties: false
+      properties:
+        kept_unanswered_stop_ids:
+          type: array
+          uniqueItems: true
+          items: { type: string, format: uuid }
+          description: >-
+            The unanswered stops Ops sends with the run: each a stop of this run whose PRE_DISPATCH call got
+            NO_ANSWER. Ops must choose for every such stop (the Product Owner's ruling of 6 December 2026):
+            keep it here, or take it off before (`removeDeliveryStop`); an unanswered stop that is neither is
+            DISPATCH_NOT_CLEARED. Empty when the run has none.
+      description: |
+        What Ops decides when it dispatches a run (`dispatchDeliveryRun`): which parcels whose recipient has not
+        answered go with it. The choice is explicit, never a default, and `dispatch.run.dispatched` records it.
+
+    DeliveryRunCancel:
+      type: object
+      required: [note]
+      additionalProperties: false
+      properties:
+        note:
+          type: string
+          minLength: 1
+          description: Mandatory (blank is REASON_REQUIRED).
+
+    DeliveryCard:
+      type: object
+      required:
+        [
+          order_id,
+          order_code,
+          recipient_name,
+          recipient_phone,
+          destination,
+          zone_name,
+          committed_date,
+          payer,
+          amount_due_minor,
+          payment_state,
+          size_class,
+          handling_flags,
+        ]
+      additionalProperties: false
+      properties:
+        order_id: { type: string, format: uuid }
+        order_code:
+          type: string
+          description: The order's reference, the one the recipient and the vendor are told.
+        sender_name:
+          type: [string, 'null']
+          description: The vendor's or the ad-hoc sender's name, so that the rider can say whose parcel it is.
+        recipient_name: { type: string }
+        recipient_phone:
+          type: string
+          description: The recipient's number in full (E.164). The rider calls it.
+        destination: { $ref: '#/components/schemas/Location' }
+        refined_location_note:
+          type: [string, 'null']
+          description: The landmark or note captured on a confirmation call (24.2, 24.4).
+        zone_name: { type: string }
+        committed_date:
+          type: string
+          format: date
+          description: The delivery date of the commitment in force.
+        payer:
+          type: string
+          enum: [SENDER, RECIPIENT, SPLIT]
+          description: Who pays the delivery fee - the sender alone, the recipient alone, or both.
+        amount_due_minor:
+          type: integer
+          minimum: 0
+          description: >-
+            What the rider collects from the recipient at the door, in pesewas: the recipient's portion of the
+            delivery fee as it stands, 0 where nothing is due. **Never the fee itself**: the rider sees an
+            amount to collect, not a price to explain (rider-android.md; the Product Owner, 6 December 2026).
+        payment_state:
+          type: string
+          enum: [NOTHING_DUE, DUE_AT_DOOR]
+          description: >-
+            Whether money is due at the door. What became of a collection (received, short, settled) is the
+            payment demand's, which SLICE-003 shows at the stop.
+        size_class:
+          type: string
+          enum: [SMALL, MEDIUM, LARGE]
+        handling_flags:
+          type: array
+          items: { type: string, enum: [HIGH_VALUE, SERIALIZED_GOODS] }
+          description: How the parcel must be handled; empty where nothing special applies.
+        parcel_photo_evidence_id:
+          type: [string, 'null']
+          format: uuid
+          description: The parcel's photo (D-A10, the photo follows the order through its parcel), or null.
+      description: |
+        **The rider's view of one delivery** (the Product Owner's ruling of 6 December 2026): the same on the
+        PRE_DISPATCH call and at the door, so that the rider has everything needed to deliver without a
+        mistake - who to call and where, whose parcel, what to collect, how to handle it. It is read from the
+        authoritative order at the moment of the read (35.7.10), never copied, so a corrected address, date or
+        amount shows at once.
+
+        **What it never carries**: the price and how it was made (the locked price, its components, the
+        sender's portion, the carrier cost), the declared value, and anything of another order. A Rider is
+        served the card only for the stops of a run assigned to it (`listRecipientConfirmations`, and the run
+        once dispatched); Ops reads it for the orders of the hubs of its grant.
+
+    ReadyPoolOrder:
+      type: object
+      required: [order_id, responsible_hub_id, commercial_state, confirmation_state, card]
+      additionalProperties: false
+      properties:
+        order_id: { type: string, format: uuid }
+        responsible_hub_id: { type: string, format: uuid }
+        commercial_state:
+          type: string
+          enum: [CREDIT_RESERVED, PREPAID, NO_VENDOR_CHARGE]
+        confirmation_state: { $ref: '#/components/schemas/RecipientConfirmation/properties/state' }
+        card: { $ref: '#/components/schemas/DeliveryCard' }
+      description: |
+        One order of the ready pool (`listReadyPool`): commercially cleared, available and on no run, with where
+        its confirmation stands.
+
+    RecipientConfirmationItem:
+      type: object
+      required: [order_id, state, escalated_at, card]
+      additionalProperties: false
+      properties:
+        order_id: { type: string, format: uuid }
+        state: { $ref: '#/components/schemas/RecipientConfirmation/properties/state' }
+        escalated_at: { type: [string, 'null'], format: date-time }
+        last_outcome:
+          type: [string, 'null']
+          enum: [confirmed, reschedule, address_correction, unreachable, null]
+        last_attempted_at: { type: [string, 'null'], format: date-time }
+        last_attempted_by:
+          type: [string, 'null']
+          enum: [RIDER, OPS, null]
+          description: Who made the last call. A rider's list shows "confirmed by Ops" from this, and the rider does not call again.
+        delivery_run_id: { type: [string, 'null'], format: uuid }
+        delivery_stop_id: { type: [string, 'null'], format: uuid }
+        card: { $ref: '#/components/schemas/DeliveryCard' }
+      description: |
+        One confirmation to work (`listRecipientConfirmations`): its state, its last outcome, and the call card.
+        The attempts themselves are `getRecipientConfirmation`'s.
 
     DeliveryRun:
       type: object
@@ -23111,10 +24689,22 @@ components:
           type: string
           enum: [PENDING, ARRIVED, AWAITING_RECIPIENT, DELIVERED, FAILED, SKIPPED, HANDED_OVER]
           description: >-
-            SIX states (state-machines.md 12.1). AWAITING_RECIPIENT is the server-timed doorstep
+            Seven states (state-machines.md 12.1). AWAITING_RECIPIENT is the server-timed doorstep
             wait after a failed DOORSTEP contact; the stop returns to ARRIVED when
-            the recipient appears before expiry, or may FAIL after it.
+            the recipient appears before expiry, or may FAIL after it. A stop taken off a draft run
+            is SKIPPED with the system's reason STOP_REMOVED, and the stops of a cancelled draft with
+            RUN_CANCELLED: nothing is deleted.
         refined_location_note: { type: [string, 'null'] }
+        skip_reason_code:
+          type: [string, 'null']
+          description: >-
+            Why a SKIPPED stop was skipped: a NEXT_STOP reason, an Ops skip's reason, or the system's
+            STOP_REMOVED or RUN_CANCELLED. Null on any other state.
+        card:
+          $ref: '#/components/schemas/DeliveryCard'
+          description: >-
+            The rider's view of this delivery, the same as on the PRE_DISPATCH call. Served to the run's own
+            rider once the run is dispatched, and to Ops.
         arrived_at: { type: [string, 'null'], format: date-time }
         closed_at: { type: [string, 'null'], format: date-time }
         failure_reason_code:
@@ -23135,7 +24725,7 @@ components:
         payment_taken: { type: boolean }
         otp_overridden: { type: boolean }
       description: |
-        Six states - PickupStop's five plus AWAITING_RECIPIENT.
+        Seven states (state-machines.md 12.1) - PickupStop's five plus AWAITING_RECIPIENT and HANDED_OVER.
         Payment and OTP are **guards** on ARRIVED -> DELIVERED, not states, and the payment guard
         is the OperationalPaymentDemand being SETTLED. *Superseded description:*
         five states.
@@ -23404,6 +24994,7 @@ components:
           role_bundle_id,
           mfa_enrolled,
           mfa_reset_state,
+          mfa_first_enrolment_state,
           created_by,
         ]
       properties:
@@ -23433,6 +25024,17 @@ components:
             catalogue for (listReasonDefinitions with operation=resetStaffMfa). The server revalidates
             when the reset is submitted. It is not actor-specific, and mfa_enrolled cannot stand in
             for it.
+        mfa_first_enrolment_state:
+          type: string
+          readOnly: true
+          enum: [ELIGIBLE, NOT_ELIGIBLE]
+          description: >-
+            Whether this identity may be sent the link to a first authenticator (enrolStaffMfa, D-09-22),
+            derived by the server by the same rule the operation applies: ELIGIBLE for an ACTIVE person
+            in a role that signs in without an authenticator, who has a password and holds no ACTIVE
+            factor; NOT_ELIGIBLE otherwise. A hint for the screen: NOT_ELIGIBLE hides the action. The
+            server revalidates when the link is sent. It is not actor-specific: the caller's key and
+            scope are the operation's to judge.
         created_by: { type: string, format: uuid }
         approved_by: { type: [string, 'null'], format: uuid }
       description: |
@@ -24157,6 +25759,51 @@ components:
         this response** - the acting Platform Admin must not be able to complete the target's
         enrolment.
 
+    MfaEnrol:
+      type: object
+      required: [reason_code]
+      additionalProperties: false
+      properties:
+        reason_code:
+          type: string
+          description: |
+            A code of the reason catalogue (`ReasonDefinition`), validated against the catalogue's
+            identity domain for this operation: empty is `REASON_REQUIRED`, and a code that is unknown,
+            retired, in another domain or not permitted for this operation is `REASON_NOT_ACTIVE`.
+        note:
+          type: string
+          maxLength: 1000
+          description: |
+            Free text that explains the act, kept on its audit event. **One line of at most 1000 characters** (counted in UTF-16 code units, as the audit counts them, so a note of characters outside the basic plane, emoji for one, can be refused as `maxLength` below 1000 of them) with no control character
+            (a line break or a tab included), no email address and no international telephone number: the audit screening of free text,
+            applied before the act so that a note it would refuse is `VALIDATION_FAILED` (`400`, naming `/note`) and never an
+            error after the act has begun. A note that is blank is kept as none. Mandatory where the reason's metadata says so
+            (`REASON_REQUIRED`).
+      description: |
+        **No destination and no factor field.** The link goes to the verified work email the record
+        holds; nothing in the request says where it goes, and nothing in it can make or prove a factor.
+
+    MfaEnrolResult:
+      type: object
+      required: [enrolment_grant_issued, coalesced, grant_expires_at]
+      properties:
+        enrolment_grant_issued:
+          type: boolean
+          description: True when this call queued a new link; false when the request was coalesced.
+        coalesced:
+          type: boolean
+          description: |
+            True when the person's link was still usable (pending, not past its end), so nothing new was
+            issued or queued.
+        grant_expires_at:
+          type: [string, 'null']
+          format: date-time
+          description: The expiry of the link that is usable now, new or existing. Non-secret metadata; the link itself is never returned.
+      description: |
+        The link to a first authenticator is delivered to the person's verified work email, **never
+        returned in this response**: the officer who sends it must not be able to begin the person's
+        enrolment.
+
     DeviceEnrolmentGrant:
       type: object
       required: [enrolment_uri, expires_at]
@@ -24401,6 +26048,17 @@ components:
         **No TOTP code.** This operation provisions a factor; it cannot activate one. Activation
         requires the continuation grant plus a proven code at completeMfaEnrolment.
 
+    SetupLinkCheck:
+      type: object
+      required: [setup_token]
+      additionalProperties: false
+      properties:
+        setup_token:
+          type: string
+          description: 'The token read from the fragment of the link: a first-password grant for `checkStaffCredentialSetupLink`, an `MFA_REENROLMENT` grant for `checkMfaReenrolmentLink`.'
+      description: |
+        The token alone. **No password and no code**: a check has nothing to set and nothing to prove, and a body that carries one is refused (`VALIDATION_FAILED`), never ignored.
+
     MfaReenrolmentBegun:
       type: object
       required: [mfa_provisioning, mfa_setup_token]
@@ -24414,6 +26072,37 @@ components:
         **No session, and no authentication readiness yet.** The factor is `PENDING` until a code is
         proven. A response that made the principal ready here would let a reset authorisation stand
         in for possession of the new authenticator.
+
+    MfaFirstEnrolmentBegin:
+      type: object
+      required: [setup_token, password]
+      additionalProperties: false
+      properties:
+        setup_token:
+          type: string
+          description: 'The MFA_FIRST_ENROLMENT grant sent by enrolStaffMfa.'
+        password:
+          type: string
+          maxLength: 128
+          description: |
+            The person's current password, capped at 128 as sent with no minimum (as `StaffSignIn`'s): a short guess is a wrong
+            password, and the server bounds it again after NFKC. Checked as sign-in checks it; never stored or echoed.
+      description: |
+        **No TOTP code.** This operation provisions a factor; it cannot activate one. Activation requires the continuation grant
+        plus a proven code at completeMfaEnrolment.
+
+    MfaFirstEnrolmentBegun:
+      type: object
+      required: [mfa_provisioning, mfa_setup_token]
+      properties:
+        mfa_provisioning:
+          $ref: '#/components/schemas/MfaProvisioning'
+        mfa_setup_token:
+          type: string
+          description: 'Short-lived MFA_ENROLMENT continuation grant. Ordinary security-link lifetime.'
+      description: |
+        **No session, and no change to how the person signs in.** The factor is `PENDING` until a code is proven, and the person's
+        role still signs in without one until a role that needs one is given.
 
     CsrfIssued:
       type: object

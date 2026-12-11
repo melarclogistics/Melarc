@@ -6,6 +6,7 @@ import { StaleSessionError } from '../session/session-boundary';
 import { refusalText } from './capability-words';
 import { HUB_INTAKE_COPY } from './hub-intake-copy';
 import { RECEIVING_COPY } from './receiving-copy';
+import { SENDER_BLOCK_COPY } from './sender-block-copy';
 import { MANIFEST_COPY } from './manifest-copy';
 import { NOTIFICATION_COPY } from './notification-copy';
 import { ORDERS_COPY } from './orders-copy';
@@ -16,6 +17,7 @@ import { STAFF_COPY } from './staff-copy';
 import { RATE_LIMITED_MESSAGE, rateLimitWaitSeconds } from './rate-limit';
 import { VENDOR_COPY } from './vendor-copy';
 import { VENDOR_ALLOWANCE_COPY } from './vendor-allowance-copy';
+import { VENDOR_CONTACT_COPY } from './vendor-contact-copy';
 import { VENDOR_STANDING_COPY } from './vendor-standing-copy';
 import { VENDOR_LOCATION_COPY } from './vendor-location-copy';
 import { VENDOR_ONBOARDING_COPY } from './vendor-onboarding-copy';
@@ -100,11 +102,30 @@ export interface CopyRule {
 const TOO_MANY_ATTEMPTS = 'Too many attempts. Wait a minute, then try again.';
 const CHALLENGE_FINISHED = 'This attempt is finished. Sign in again.';
 export const GRANT_CANNOT_BE_USED =
-  'This link cannot be used. It may have expired, or it may already have been used.';
+  'This link cannot be used. Open the original email again. If it still doesn’t work, ask the administrator who arranged your setup for a new link.';
 const SIX_DIGITS = 'Enter the six digits shown in your authenticator app.';
 /** The one error of a recovery link (ops-portal.md section 7, `/recovery/complete`): it never says which way the link was dead. */
 export const RECOVERY_LINK_CANNOT_BE_USED =
   'This link cannot be used. It may have expired, it may already have been used, or a newer recovery may have replaced it.';
+
+/**
+ * The four checks a link page makes when it opens (the Product Owner's order of 6 December 2026; the link to a first authenticator's since D-09-22): can the link be used
+ * now? Each is a read that changes nothing, and its words are those of the operation it stands before, plus one for a check that got no answer.
+ */
+const LINK_CHECK_OPERATIONS = [
+  'checkStaffCredentialSetupLink',
+  'checkMfaReenrolmentLink',
+  'checkCredentialRecoveryLink',
+  'checkMfaFirstEnrolmentLink',
+] as const;
+/** A check that got no answer (the Product Owner's wording, 6 December 2026): the button beside it is "Try again". */
+const LINK_NOT_CHECKED = 'We couldn’t check your link.';
+/**
+ * A check whose `Origin` was refused. The generic wording of this code says to reload the page, which for a link page loses the link (it is taken out of the
+ * address and held in memory alone), so the person is told to open the link in the original email again instead.
+ */
+const LINK_NOT_VERIFIED =
+  'The request could not be verified. Open the link in your original email again.';
 
 /** The operations a person reaches with no session. Each one answers a too-fast request with the same plain wait. */
 const PRE_SIGN_IN_OPERATIONS = [
@@ -112,15 +133,21 @@ const PRE_SIGN_IN_OPERATIONS = [
   'completeStaffMfaSignIn',
   'completeStaffCredentialSetup',
   'beginMfaReenrolment',
+  'beginMfaFirstEnrolment',
   'completeMfaEnrolment',
   'requestCredentialRecovery',
   'completeCredentialRecovery',
+  ...LINK_CHECK_OPERATIONS,
 ] as const;
 
 const GRANT_OPERATIONS = [
   'completeStaffCredentialSetup',
   'beginMfaReenrolment',
+  'beginMfaFirstEnrolment',
   'completeMfaEnrolment',
+  'checkStaffCredentialSetupLink',
+  'checkMfaReenrolmentLink',
+  'checkMfaFirstEnrolmentLink',
 ] as const;
 
 /**
@@ -222,6 +249,21 @@ export const PROBLEM_COPY: readonly CopyRule[] = [
     text: RECOVERY_LINK_CANNOT_BE_USED,
   },
   {
+    operation: 'checkCredentialRecoveryLink',
+    code: 'RECOVERY_TOKEN_INVALID',
+    text: RECOVERY_LINK_CANNOT_BE_USED,
+  },
+  ...LINK_CHECK_OPERATIONS.map((operation): CopyRule => ({
+    operation,
+    context: 'unknown-outcome',
+    text: LINK_NOT_CHECKED,
+  })),
+  ...LINK_CHECK_OPERATIONS.map((operation): CopyRule => ({
+    operation,
+    code: 'CSRF_VALIDATION_FAILED',
+    text: LINK_NOT_VERIFIED,
+  })),
+  {
     operation: 'completeCredentialRecovery',
     context: 'password',
     code: 'VALIDATION_FAILED',
@@ -234,6 +276,24 @@ export const PROBLEM_COPY: readonly CopyRule[] = [
   },
   {
     operation: 'beginMfaReenrolment',
+    context: 'unknown-outcome',
+    text: 'We could not confirm whether this started. Try again. If the link is then refused, ask for a new one.',
+  },
+  // The link to a first authenticator (D-09-22), which the person's current password proves. The words were approved by the Product Owner on 8 December 2026. A wrong password and a
+  // locked account are one refusal, as at sign-in's first step: a lock is never told to a person who has not proved the password.
+  {
+    operation: 'beginMfaFirstEnrolment',
+    code: 'INVALID_CREDENTIALS',
+    text: 'The password is not correct.',
+  },
+  {
+    operation: 'beginMfaFirstEnrolment',
+    context: 'password',
+    code: 'VALIDATION_FAILED',
+    text: 'A password has at most 128 characters.',
+  },
+  {
+    operation: 'beginMfaFirstEnrolment',
     context: 'unknown-outcome',
     text: 'We could not confirm whether this started. Try again. If the link is then refused, ask for a new one.',
   },
@@ -287,7 +347,9 @@ export const PROBLEM_COPY: readonly CopyRule[] = [
   ...VENDOR_ONBOARDING_COPY,
   ...VENDOR_LOCATION_COPY,
   ...VENDOR_ALLOWANCE_COPY,
+  ...VENDOR_CONTACT_COPY,
   ...VENDOR_STANDING_COPY,
+  ...SENDER_BLOCK_COPY,
   ...RIDER_COPY,
   ...PICKUP_COPY,
   ...MANIFEST_COPY,

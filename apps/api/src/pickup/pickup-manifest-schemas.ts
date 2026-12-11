@@ -1,3 +1,4 @@
+import { RUN_CLOSE_OUTCOMES } from '../platform/domain-ports/run-access.port.js';
 import { described } from '../platform/openapi/described-schema.js';
 
 /**
@@ -111,6 +112,30 @@ export const PICKUP_MANIFEST_SCHEMA = described({
     stops: { type: 'array', items: PICKUP_STOP },
     completed_at: { type: ['string', 'null'], format: 'date-time' },
     created_at: { type: 'string', format: 'date-time' },
+    // Contract 5.146.0 (D-CL13, D-CL4): the moment of a cancellation, and, to staff only, who closed a completed run and who holds a run in progress's parcels.
+    cancelled_at: { type: ['string', 'null'], format: 'date-time' },
+    // Contract 5.149.0 (D-CL2): an officer who closed the run in the hub's name, with the reason it gave and, for a run that collected nothing, the outcome.
+    closed_by: {
+      type: 'object',
+      required: ['kind'],
+      additionalProperties: false,
+      properties: {
+        kind: { type: 'string', enum: ['RIDER', 'SYSTEM', 'OFFICER'] },
+        rider_id: { type: 'string', format: 'uuid' },
+        staff_id: { type: 'string', format: 'uuid' },
+        reason_code: { type: 'string' },
+        outcome: { type: 'string', enum: [...RUN_CLOSE_OUTCOMES] },
+      },
+    },
+    custody: {
+      type: 'object',
+      required: ['held_by'],
+      additionalProperties: false,
+      properties: {
+        held_by: { type: 'string', enum: ['RIDER', 'HUB'] },
+        rider_id: { type: 'string', format: 'uuid' },
+      },
+    },
   },
 });
 

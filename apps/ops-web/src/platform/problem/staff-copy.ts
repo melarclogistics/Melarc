@@ -16,6 +16,7 @@ const DELIVERY_OPERATIONS = [
   'approveStaffIdentity',
   'reissueStaffCredentialSetup',
   'resetStaffMfa',
+  'enrolStaffMfa',
   'recoverStaffCredential',
 ] as const;
 
@@ -36,8 +37,9 @@ const FREE_TEXT =
   'Keep it to one line of at most 1000 characters, with no email address or phone number in it.';
 const NOT_FOUND = 'This profile could not be found. It may have been removed.';
 const ACT_ON_ONESELF = 'You can’t do this to your own account.';
+/** The refusal `last_platform_admin`: another administrator counts only if they can sign in (the Product Owner's ruling and words of 7 December 2026, the SLICE-009 findings, item 1). */
 const LAST_ADMINISTRATOR =
-  'This is the last active administrator. Someone else must hold that authority before this account is suspended or offboarded.';
+  'This is the last administrator who can sign in. Another administrator must be able to sign in before this account is suspended or offboarded.';
 
 /**
  * What a bootstrap administrator's offboarding needs, by the first condition that fewer than two other administrators meet (state-machines.md section 13.3, the succession): the contract's five
@@ -102,10 +104,11 @@ const AUTHORITY_HIGHER = 'This change involves a role that needs a Platform Admi
 const AUTHORITY_SELF_DECISION =
   'You proposed this change, so another officer decides it. Nothing was changed.';
 const AUTHORITY_LAST_ADMINISTRATOR =
-  'This is the last active administrator. Someone else must hold that authority before this account is changed to a role without it.';
+  'This is the last administrator who can sign in. Another administrator must be able to sign in before this account is changed to a role without it.';
 /** The refusal `authenticator_required` (the review of 6 December 2026, finding 1; D-09-22, decided 6 December 2026): the role proposed needs an authenticator and the person has none set up. It says that nothing was changed and that the person's own session is as it was. */
+// D-09-22 (8 December 2026): the refusal now says where the way out is. The added sentence was approved by the Product Owner on 8 December 2026.
 const AUTHORITY_NEEDS_AUTHENTICATOR =
-  'This person has no authenticator set up, so they can’t be given a role that needs one. Nothing was changed.';
+  'This person has no authenticator set up, so they can’t be given a role that needs one. Send them an authenticator link from their profile first. Nothing was changed.';
 
 /** What both acts of a change of role say of a refusal: the act's own failure, the refusals of authority and of the hub, the profile that changed, the two rules and a request not accepted. */
 const authorityRefusals = (operation: string, failed: string): CopyRule[] => [
@@ -376,6 +379,30 @@ export const STAFF_COPY: readonly CopyRule[] = [
     operation: 'resetStaffMfa',
     code: 'STATE_CONFLICT',
     text: 'This profile changed after you opened it, or its authenticator cannot be reset as it stands. Reload it to see where it stands.',
+  },
+
+  // Sending the link to a first authenticator (D-09-22). The words were approved by the Product Owner on 8 December 2026.
+  {
+    operation: 'enrolStaffMfa',
+    code: 'PERMISSION_DENIED',
+    text: 'Your account can’t send authenticator links. Ask an administrator for access.',
+  },
+  { operation: 'enrolStaffMfa', code: 'HUB_SCOPE_VIOLATION', text: OTHER_HUB },
+  {
+    operation: 'enrolStaffMfa',
+    code: 'NOT_FOUND',
+    text: 'This profile could not be found. It may have been removed.',
+  },
+  {
+    operation: 'enrolStaffMfa',
+    context: 'act_on_oneself',
+    code: 'STATE_CONFLICT',
+    text: 'You cannot send yourself an authenticator link.',
+  },
+  {
+    operation: 'enrolStaffMfa',
+    code: 'STATE_CONFLICT',
+    text: 'This profile changed after you opened it, or this person cannot be sent an authenticator link as they stand. Reload it to see where it stands.',
   },
 
   // Starting a staff member's password recovery (S0.52b).

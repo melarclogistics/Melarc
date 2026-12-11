@@ -264,7 +264,7 @@ No `DECISION_NEEDED` question blocks this feature.
 | Surface| Status| Gap|
 |---|---|---|
 | Melarc Rider| 🟡 API built, no screen| `reportPickupFailure` with its photos (§5.4); the screen is S1.46, with the screen that tells the rider how long to wait (the server refuses an early vendor-unavailable report)|
-| Melarc Ops| 🟡 API built, no screen| The decision queue's screen is S1.30; its read `listPickupFailures` (with `photo_count`) is built (Run A). The backstop and the narrowing of the escalation are built (§5.4). The reschedule of a refused collection and its force-extension are built|
+| Melarc Ops| 🟢 built: the decision queue, *Failed pickups* (S1.30), on `listPickupFailures` (with `photo_count`, Run A), with the escalation and the extension of a request; the backstop and the narrowing of the escalation (§5.4); the reschedule of a refused collection and its force-extension| —|
 | Melarc Vendor| ⚪ not built| Notification only — no dispute form by design|
 | Recipient channel| N/A| —|
 

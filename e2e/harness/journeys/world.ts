@@ -51,6 +51,12 @@ export interface World {
   vendor?: VendorState;
   /** The riders whose handsets the journeys have registered, by a key of the journey's own (`one`: the rider journey's; `two`: the manifest journey's). */
   readonly riders: Map<string, RiderState>;
+  /**
+   * The hub's day the rider onboarding journey walked or skipped on, `YYYY-MM-DD`, set before it walks. The rider standing journey starts the run made on
+   * that day, so it takes the day from here and never reads the clock for one of its own: two readings either side of a midnight once told the two journeys
+   * two different days (the hosted run of 6 and 7 December 2026, a Sunday and the Monday after it).
+   */
+  riderDay?: string;
 }
 
 const worlds = new Map<string, World>();

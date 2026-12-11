@@ -127,7 +127,6 @@ export const MESSAGE_KIND_LABELS = {
   COLLECTION_OVER_OPS_FEED: 'Pickup counted over',
   PICKUP_SKIPPED_VENDOR_FEED: 'Pickup stop skipped',
   PICKUP_FAILURE_ESCALATED_OPS_FEED: 'Pickup failure escalated',
-  HUB_HANDOVER_SUBMITTED_OPS_FEED: 'Hub handover submitted',
   // The words of the floor: the message says the hub has finished checking in the pickup, and "intake" is the system's word, which no screen of the Ops Portal uses.
   INTAKE_COMPLETED_SENDER: 'Check-in finished',
   INTAKE_COMPLETED_VENDOR_FEED: 'Check-in finished',

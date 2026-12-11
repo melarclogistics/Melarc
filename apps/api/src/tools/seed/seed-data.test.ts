@@ -20,6 +20,7 @@ import {
   parseOverCountReasons,
   parsePermissionCatalogue,
   parsePickupCatalogueReasons,
+  parseRecipientContactReasons,
   parseSettings,
   parseStopSkipReasons,
   statedGrantableKeys,
@@ -33,7 +34,11 @@ import {
   NOTIFICATION_READ_GRANTS,
   REPRICE_GRANTS,
   BUNDLE_CHANGE_GRANTS,
+  CONTACT_CORRECTION_GRANTS,
+  SENDER_BLOCK_GRANTS,
+  FIRST_AUTHENTICATOR_GRANTS,
   RIDER_STANDING_GRANTS,
+  RUN_CLOSE_GRANTS,
   SLICE_000_GRANTS,
   SLICE_001_GRANTS,
   VENDOR_ALLOWANCE_GRANTS,
@@ -223,6 +228,17 @@ describe('the bundles', () => {
     ];
     // S9.27 (SLICE-009, Milestone D): the two keys of a bundle change, granted by migration 0168 and the list BUNDLE_CHANGE_GRANTS: Senior Ops at its hub and the Platform Admin at every hub, and not Ops Staff (D-09-09 (c)).
     const SLICE_009_BUNDLE_CHANGE_KEYS = ['permission.bundle.approve', 'permission.bundle.assign'];
+    // SLICE-001, Stage 5, 1c (D-CL2, approved on 8 December 2026): the key of the close of a run in the hub's name, granted by migration 0183 and the list RUN_CLOSE_GRANTS: Senior Ops at its hub
+    // and the Platform Admin at every hub, and not Ops Staff.
+    const SLICE_001_RUN_CLOSE_KEYS = ['hub.handover.record'];
+    // D-09-22 (SLICE-009, 8 December 2026): the key of a first authenticator, granted by migration 0186 and the list FIRST_AUTHENTICATOR_GRANTS: Senior Ops at its hub and the Platform Admin at every hub.
+    const SLICE_009_FIRST_AUTHENTICATOR_KEYS = ['staff.mfa.enrol'];
+    // D-08-15 (4) (SLICE-008, 9 December 2026): the key of the correction of a vendor's business contact, granted by migration 0188 and the list CONTACT_CORRECTION_GRANTS: Senior Ops at its hub and the Platform
+    // Admin at every hub, and not Ops Staff (the approver reviewed the contact).
+    const SLICE_008_CONTACT_CORRECTION_KEYS = ['vendor.contact.correct'];
+    // D-08-09 (SLICE-008, 9 December 2026): the keys of blocking an ad-hoc sender and of lifting the block, granted by migration 0190 and the list SENDER_BLOCK_GRANTS: Senior Ops at its hub and the Platform Admin at
+    // every hub, and not Ops Staff. `vendor.sender_block.create` was in the catalogue since the first seed and granted to nobody; `vendor.sender_block.lift` is new.
+    const SLICE_008_SENDER_BLOCK_KEYS = ['vendor.sender_block.create', 'vendor.sender_block.lift'];
     const SLICE_KEYS = [
       ...SLICE_000_KEYS,
       ...SLICE_001_KEYS,
@@ -233,6 +249,10 @@ describe('the bundles', () => {
       ...SLICE_008_SUSPENSION_KEYS,
       ...SLICE_009_STANDING_KEYS,
       ...SLICE_009_BUNDLE_CHANGE_KEYS,
+      ...SLICE_001_RUN_CLOSE_KEYS,
+      ...SLICE_009_FIRST_AUTHENTICATOR_KEYS,
+      ...SLICE_008_CONTACT_CORRECTION_KEYS,
+      ...SLICE_008_SENDER_BLOCK_KEYS,
     ];
 
     it('name only keys of the catalogue, once per bundle', () => {
@@ -374,6 +394,43 @@ describe('the bundles', () => {
           expect(scopeOf(bundle, key), `${bundle} ${key}`).toBeUndefined();
         }
       }
+      // The key of the close in the hub's name (D-CL2, approved on 8 December 2026): Senior Ops at its hub and the Platform Admin at every hub; **Ops Staff do not hold it**, nor anyone else.
+      for (const key of SLICE_001_RUN_CLOSE_KEYS) {
+        expect(scopeOf('opsStaff', key), key).toBeUndefined();
+        expect(scopeOf('seniorOps', key), key).toBe('own');
+        expect(scopeOf('platformAdmin', key), key).toBe('all');
+        for (const bundle of ['finance', 'rider', 'vendor'] as const) {
+          expect(scopeOf(bundle, key), `${bundle} ${key}`).toBeUndefined();
+        }
+      }
+      // The key of a first authenticator (D-09-22, the Product Owner's decision of 8 December 2026): Senior Ops at its hub and the Platform Admin at every hub; Ops Staff, Finance, the Rider and the Vendor never.
+      for (const key of SLICE_009_FIRST_AUTHENTICATOR_KEYS) {
+        expect(scopeOf('opsStaff', key), key).toBeUndefined();
+        expect(scopeOf('seniorOps', key), key).toBe('own');
+        expect(scopeOf('platformAdmin', key), key).toBe('all');
+        for (const bundle of ['finance', 'rider', 'vendor'] as const) {
+          expect(scopeOf(bundle, key), `${bundle} ${key}`).toBeUndefined();
+        }
+      }
+      // The key of the correction of a vendor's business contact (D-08-15 (4), the Product Owner's approval of 9 December 2026): Senior Ops at its hub and the Platform Admin at every hub; Ops Staff, Finance, the Rider and the Vendor never.
+      for (const key of SLICE_008_CONTACT_CORRECTION_KEYS) {
+        expect(scopeOf('opsStaff', key), key).toBeUndefined();
+        expect(scopeOf('seniorOps', key), key).toBe('own');
+        expect(scopeOf('platformAdmin', key), key).toBe('all');
+        for (const bundle of ['finance', 'rider', 'vendor'] as const) {
+          expect(scopeOf(bundle, key), `${bundle} ${key}`).toBeUndefined();
+        }
+      }
+      // The keys of blocking a sender and of lifting the block (D-08-09, the Product Owner's approval of 9 December 2026): Senior Ops at its hub and the Platform Admin at every hub; Ops Staff, Finance, the Rider and the
+      // Vendor hold neither.
+      for (const key of SLICE_008_SENDER_BLOCK_KEYS) {
+        expect(scopeOf('opsStaff', key), key).toBeUndefined();
+        expect(scopeOf('seniorOps', key), key).toBe('own');
+        expect(scopeOf('platformAdmin', key), key).toBe('all');
+        for (const bundle of ['finance', 'rider', 'vendor'] as const) {
+          expect(scopeOf(bundle, key), `${bundle} ${key}`).toBeUndefined();
+        }
+      }
       // vendor.organization.approve stays Senior Ops's and Platform Admin's: Ops Staff create and never decide.
       expect(scopeOf('opsStaff', 'vendor.organization.approve')).toBeUndefined();
       expect(scopeOf('seniorOps', 'vendor.organization.approve')).toBe('own');
@@ -425,6 +482,10 @@ describe('the bundles', () => {
         ...VENDOR_SUSPENSION_GRANTS,
         ...RIDER_STANDING_GRANTS,
         ...BUNDLE_CHANGE_GRANTS,
+        ...RUN_CLOSE_GRANTS,
+        ...FIRST_AUTHENTICATOR_GRANTS,
+        ...CONTACT_CORRECTION_GRANTS,
+        ...SENDER_BLOCK_GRANTS,
       ];
       expect(GRANTS.map((grant) => `${grant.bundleId}|${grant.permissionKey}`)).toEqual(
         before.map((grant) => `${grant.bundleId}|${grant.permissionKey}`),
@@ -638,9 +699,10 @@ describe('the identity reasons (domain-model.md section 3.9)', () => {
   const doc = parseIdentityReasons(DOMAIN_MODEL);
 
   // Break caught: a reason the document does not list, a label that drifted, or a permitted operation that is not the document's.
-  // Twelve rows were approved and seeded on 8 October 2026; `SLICE-009` (4 December 2026) adds the two codes of a rider's rejection and (5 December 2026, Milestone D) the three of a bundle change's proposal, approved by the Product Owner on 6 December 2026 (D-09-04).
-  it('are the seventeen rows of the document: code, domain, label, permitted operations', () => {
-    expect(doc).toHaveLength(17);
+  // Twelve rows were approved and seeded on 8 October 2026; `SLICE-009` (4 December 2026) adds the two codes of a rider's rejection and (5 December 2026, Milestone D) the three of a bundle change's proposal, approved by the Product Owner on 6 December 2026 (D-09-04),
+  // and (8 December 2026, D-09-22) the one of a first authenticator's link, approved by him the same day.
+  it('are the eighteen rows of the document: code, domain, label, permitted operations', () => {
+    expect(doc).toHaveLength(18);
     expect(IDENTITY_REASONS.map((reason) => reason.code).toSorted()).toEqual(
       doc.map((row) => row.code).toSorted(),
     );
@@ -654,14 +716,14 @@ describe('the identity reasons (domain-model.md section 3.9)', () => {
     }
   });
 
-  it('cover the eight identity domains, and no workflow domain', () => {
+  it('cover the nine identity domains, and no workflow domain', () => {
     expect(new Set(IDENTITY_REASONS.map((reason) => reason.domain))).toEqual(
       new Set(IDENTITY_REASON_DOMAINS),
     );
   });
 
-  // Break caught: the flags "For all seventeen" gives, written wrong (a note required where none is, an attribution other than MELARC).
-  it('carry the flags the document gives all seventeen', () => {
+  // Break caught: the flags "For all eighteen" gives, written wrong (a note required where none is, an attribution other than MELARC).
+  it('carry the flags the document gives all eighteen', () => {
     for (const reason of IDENTITY_REASONS) {
       expect(reason, reason.code).toMatchObject({
         active: true,
@@ -1026,6 +1088,130 @@ describe('the workflow reasons (domain-model.md section 3.9)', () => {
         failureCategory: null,
       });
     }
+  });
+
+  // Break caught (MSC-DEC-409 and the Product Owner's decisions of 7 December 2026): a recipient-contact code, checkpoint set, attribution or requirement that drifted from the table,
+  // which decides which reasons a picker offers at the checkpoint before dispatch, at the next stop and at the door.
+  it('are the eight RECIPIENT_CONTACT rows of the document: code, checkpoints, attribution, note and Ops review', () => {
+    const rows = parseRecipientContactReasons(DOMAIN_MODEL);
+    const seeded = WORKFLOW_REASONS.filter((reason) => reason.domain === 'RECIPIENT_CONTACT');
+    expect(rows).toHaveLength(8);
+    expect(seeded.map((reason) => reason.code).toSorted()).toEqual(
+      rows.map((row) => row.code).toSorted(),
+    );
+    for (const row of rows) {
+      const reason = WORKFLOW_REASONS.find((each) => each.code === row.code);
+      expect(
+        [
+          reason?.domain,
+          reason?.validCheckpoints,
+          reason?.attribution,
+          reason?.requiresNote,
+          reason?.requiresOpsReview,
+        ],
+        row.code,
+      ).toEqual([
+        'RECIPIENT_CONTACT',
+        row.validCheckpoints,
+        row.attribution,
+        row.requiresNote,
+        row.requiresOpsReview,
+      ]);
+    }
+  });
+
+  // Break caught: the document and the seed drifting together from what was decided on 25 September 2026 and on 7 December 2026 (the comparison above cannot see it); a door-only reason
+  // offered before dispatch (it asserts physical presence, and the server refuses it there, so a picker that listed it would make the refusal discoverable only on submit); a flag that
+  // would make a contact reason do more than say why the call failed (a consumed delivery attempt, an escalation by being selected, a photo, a contact attempt, an approval); a label
+  // other than the words decided (the code's own words in sentence case for four, which the Product Owner kept on 7 December 2026, and his own words for the other four); and a code that
+  // another domain already holds (a code is the table's primary key).
+  it('are the eight contact reasons decided on 25 September and 7 December 2026, one of them offered at the door alone, none doing more than say why the call failed', () => {
+    const seeded = WORKFLOW_REASONS.filter((reason) => reason.domain === 'RECIPIENT_CONTACT');
+    const everywhere = ['PRE_DISPATCH', 'NEXT_STOP', 'DOORSTEP'];
+    expect(
+      seeded.map((reason) => [
+        reason.code,
+        reason.validCheckpoints,
+        reason.attribution,
+        reason.requiresNote,
+        reason.requiresOpsReview,
+      ]),
+    ).toEqual([
+      ['NO_ANSWER', everywhere, 'CUSTOMER', false, false],
+      ['NUMBER_INCORRECT', everywhere, 'EXTERNAL', false, false],
+      ['RECIPIENT_DECLINED', everywhere, 'CUSTOMER', true, true],
+      ['RECIPIENT_NOT_AT_LOCATION', ['DOORSTEP'], 'CUSTOMER', false, false],
+      ['CONTACT_NOT_POSSIBLE_MELARC', everywhere, 'MELARC', true, false],
+      // The Product Owner's decisions of 7 December 2026: held at the hub until Ops resolves it, the Vendor told; offered at every call, the customer's side, no note.
+      ['PHONE_SWITCHED_OFF', everywhere, 'CUSTOMER', false, false],
+      ['NOT_REACHABLE', everywhere, 'CUSTOMER', false, false],
+      ['WENT_TO_VOICEMAIL', everywhere, 'CUSTOMER', false, false],
+    ]);
+    // The document gives no label for four: they are the code's own words in sentence case, which the Product Owner kept on 7 December 2026. The other four are his words (6 and 7 December 2026).
+    expect(seeded.map((reason) => [reason.code, reason.label])).toEqual([
+      ['NO_ANSWER', 'No answer'],
+      ['NUMBER_INCORRECT', 'Number incorrect'],
+      ['RECIPIENT_DECLINED', 'Recipient declined'],
+      ['RECIPIENT_NOT_AT_LOCATION', 'Recipient not at location'],
+      ['CONTACT_NOT_POSSIBLE_MELARC', 'Melarc could not make the call'],
+      ['PHONE_SWITCHED_OFF', 'Phone switched off'],
+      ['NOT_REACHABLE', 'Not reachable'],
+      ['WENT_TO_VOICEMAIL', 'Went to voicemail'],
+    ]);
+    const others = new Set(
+      WORKFLOW_REASONS.filter((reason) => reason.domain !== 'RECIPIENT_CONTACT').map(
+        (reason) => reason.code,
+      ),
+    );
+    for (const reason of seeded) {
+      expect(others.has(reason.code), reason.code).toBe(false);
+      expect(reason, reason.code).toMatchObject({
+        active: true,
+        permittedOperations: null,
+        consumesDeliveryAttempt: false,
+        requiresPhoto: false,
+        requiresContactAttempt: false,
+        requiresApproval: false,
+        requiresEscalation: false,
+        failureCategory: null,
+      });
+    }
+  });
+
+  // Break caught: the label the Product Owner gave on 6 December 2026 living in the seed alone, so that the document which owns the catalogue says nothing of it and the officer's choice
+  // between "No answer" (the phone rang and nobody answered) and this reason (a problem on Melarc's side prevented the call) is written down nowhere.
+  it('states, in the document that owns the catalogue, the label of CONTACT_NOT_POSSIBLE_MELARC and the choice it gives the officer', () => {
+    const start = DOMAIN_MODEL.indexOf('**The `RECIPIENT_CONTACT` contents are seeded**');
+    const next = DOMAIN_MODEL.slice(start + 1).search(/\*\*The `[A-Z_]+` contents are seeded\*\*/);
+    const region = DOMAIN_MODEL.slice(start, next < 0 ? undefined : start + 1 + next);
+    const decided = 'Melarc could not make the call';
+    expect(
+      WORKFLOW_REASONS.find((reason) => reason.code === 'CONTACT_NOT_POSSIBLE_MELARC')?.label,
+    ).toBe(decided);
+    expect(region).toContain(`**The label of \`CONTACT_NOT_POSSIBLE_MELARC\` is "${decided}"**`);
+    expect(region).toContain('select `NO_ANSWER`');
+  });
+
+  // Break caught: the words the Product Owner gave the three reasons of 7 December 2026 living in the seed alone, so that the document which owns the catalogue says nothing of them, or a
+  // seed that gives one of them other words than his (a rider would then read words nobody decided).
+  it('states, in the document that owns the catalogue, the Product Owner’s words for the three reasons of 7 December 2026, and the seed gives them', () => {
+    const start = DOMAIN_MODEL.indexOf('**The `RECIPIENT_CONTACT` contents are seeded**');
+    const next = DOMAIN_MODEL.slice(start + 1).search(/\*\*The `[A-Z_]+` contents are seeded\*\*/);
+    const region = DOMAIN_MODEL.slice(start, next < 0 ? undefined : start + 1 + next);
+    const decided = [
+      ['PHONE_SWITCHED_OFF', 'Phone switched off'],
+      ['NOT_REACHABLE', 'Not reachable'],
+      ['WENT_TO_VOICEMAIL', 'Went to voicemail'],
+    ] as const;
+    expect(
+      decided.map(([code]) => [
+        code,
+        WORKFLOW_REASONS.find((reason) => reason.code === code)?.label,
+      ]),
+    ).toEqual(decided);
+    expect(region).toContain(
+      `**The labels of \`PHONE_SWITCHED_OFF\`, \`NOT_REACHABLE\` and \`WENT_TO_VOICEMAIL\` are the Product Owner's words: "Phone switched off", "Not reachable" and "Went to voicemail"**`,
+    );
   });
 
   // Break caught: a flag that would make a carry-over reason do more than explain (an approval, a review, an escalation, a consumed attempt),

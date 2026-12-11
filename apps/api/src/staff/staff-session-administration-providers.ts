@@ -2,6 +2,7 @@ import type { FactoryProvider } from '@nestjs/common';
 
 import { MFA_FACTOR_STORE } from '../platform/auth/mfa/mfa-providers.js';
 import type { MfaFactorStore } from '../platform/auth/mfa/mfa-factor-store.js';
+import { MfaEnrolService } from '../platform/auth/mfa/mfa-enrol.service.js';
 import { MfaResetService } from '../platform/auth/mfa/mfa-reset.service.js';
 import { AUDIT_WRITER, type AuditWriter } from '../platform/auth/ports/audit-writer.port.js';
 import {
@@ -26,6 +27,7 @@ import type { AppConfig } from '../platform/config/load-config.js';
 import { APP_CONFIG } from '../platform/platform.tokens.js';
 import { ReasonValidator } from '../platform/settings/reason-validator.js';
 import { SettingsReader } from '../platform/settings/settings-reader.js';
+import { StaffMfaEnrol } from './staff-mfa-enrol.service.js';
 import { StaffMfaReset } from './staff-mfa-reset.service.js';
 import { StaffSessionAdministration } from './staff-session-administration.service.js';
 import { StaffTrustedBrowserAdministration } from './staff-trusted-browser-administration.service.js';
@@ -33,6 +35,8 @@ import { StaffTrustedBrowserAdministration } from './staff-trusted-browser-admin
 /** The injection tokens of the services of S0.37, which their controllers ask for. */
 export const STAFF_SESSION_ADMINISTRATION = Symbol('STAFF_SESSION_ADMINISTRATION');
 export const STAFF_MFA_RESET = Symbol('STAFF_MFA_RESET');
+/** The service of D-09-22 (`enrolStaffMfa`), which its controller asks for. */
+export const STAFF_MFA_ENROL = Symbol('STAFF_MFA_ENROL');
 export const STAFF_TRUSTED_BROWSER_ADMINISTRATION = Symbol('STAFF_TRUSTED_BROWSER_ADMINISTRATION');
 
 const optional = (token: symbol) => ({ token, optional: true });
@@ -136,6 +140,34 @@ export const staffSessionAdministrationProviders: readonly FactoryProvider[] = [
       optional(SESSION_STORE),
       optional(AUDIT_WRITER),
       optional(TRUSTED_BROWSER_STORE),
+      APP_CONFIG,
+    ],
+  },
+  {
+    // D-09-22: the link to a first authenticator needs the store of grants (and its delivery queue) and the audit writer; without them
+    // the act is `503`, as the reset is, and nothing pretends to have sent a link.
+    provide: STAFF_MFA_ENROL,
+    useFactory: (
+      runner: OperationRunner | undefined,
+      grants: SetupGrantStore | undefined,
+      audit: AuditWriter | undefined,
+      config: AppConfig,
+    ): StaffMfaEnrol | undefined =>
+      runner === undefined || grants === undefined || audit === undefined
+        ? undefined
+        : new StaffMfaEnrol({
+            runner,
+            enrol: new MfaEnrolService({
+              grants,
+              audit,
+              reasons: new ReasonValidator(),
+              enrolmentLink: (token) => renderLink(config.links.ops.setupAuthenticator, token),
+            }),
+          }),
+    inject: [
+      optional(OPERATION_RUNNER),
+      optional(SETUP_GRANT_STORE),
+      optional(AUDIT_WRITER),
       APP_CONFIG,
     ],
   },

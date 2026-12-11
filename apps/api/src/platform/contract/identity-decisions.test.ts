@@ -1299,6 +1299,7 @@ describe('I24: the reason catalogue reader and the reset-readiness projection (d
     'reregisterRiderDevice',
     'revokeRiderDevice',
     'proposeBundleChange',
+    'enrolStaffMfa',
   ];
   const BRANCHES = ['APPROVAL_REJECTED', 'FACTOR_ACTIVE', 'ENROLMENT_UNFINISHED'];
   const WRITABLE = ['code', 'domain', 'label', 'attribution', 'active', 'consumesDeliveryAttempt'];
@@ -1357,8 +1358,9 @@ describe('I24: the reason catalogue reader and the reset-readiness projection (d
     const rows = [
       ...section.slice(start).matchAll(/^\| `([A-Z_]+)`\| `([A-Z_]+)`\| [^|]+\| ([^|]+)\|$/gm),
     ];
-    // Twelve rows were approved and seeded on 8 October 2026; `SLICE-009` (4 and 5 December 2026) adds the two codes of a rider's rejection and the three of a bundle change's proposal (D-09-04, approved by the Product Owner on 6 December 2026).
-    expect(rows).toHaveLength(17);
+    // Twelve rows were approved and seeded on 8 October 2026; `SLICE-009` (4 and 5 December 2026) adds the two codes of a rider's rejection and the three of a bundle change's proposal (D-09-04, approved by the Product Owner on 6 December 2026),
+    // and (8 December 2026, D-09-22) the one of a first authenticator's link, approved by him the same day.
+    expect(rows).toHaveLength(18);
 
     const entries = new Map<string, string[]>();
     for (const [, code = '', , raw = ''] of rows) {
@@ -1514,6 +1516,8 @@ describe('I24: the reason catalogue reader and the reset-readiness projection (d
       role_bundle_id: UUID,
       mfa_enrolled: true,
       mfa_reset_state: 'FACTOR_ACTIVE',
+      // D-09-22 (5.150.0): whether the link to a first authenticator may be sent, required beside the reset's readiness.
+      mfa_first_enrolment_state: 'NOT_ELIGIBLE',
       created_by: UUID,
     };
     const read = (body: JsonObject) =>

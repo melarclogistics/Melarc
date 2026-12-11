@@ -34,6 +34,7 @@ import { hubNameOf } from '../staff/staff-presentation';
 import { UUID } from '../staff/WithProfile';
 import { ApplicationFacts } from './ApplicationFacts';
 import { VendorAllowancePanel, VendorEligibilityPanel } from './VendorAllowancePanel';
+import { VendorContactPanel } from './VendorContactPanel';
 import { VendorSecurityHoldsPanel, VendorSuspensionPanel } from './VendorStandingPanels';
 import { VendorLocationsPanel } from './VendorLocationsPanel';
 import {
@@ -176,6 +177,11 @@ function Account({
   // An account that already holds a secret is recovered, not set up again (STATE_CONFLICT on a re-issue); one that holds none is set up. **A vendor whose application is not approved is sent no
   // link at all**: the approval is what issues the first one and the server refuses a re-issue before it, so the act is not offered and the page says why (the Sign-in list, below).
   const approved = account.operational_status === 'ACTIVE';
+  // Whether the application still waits for its decision: only then is "no link yet, the application first" true. A suspended or terminated vendor was sent a link at its approval, and a rejected one
+  // never will be (the Product Owner's ruling of 7 December 2026 on the wording of this page).
+  const waiting =
+    account.operational_status === 'PENDING_SENIOR_OPS_REVIEW' ||
+    account.operational_status === 'CREATED_BY_OPS';
   const mayReissue =
     !account.credential_established && approved && me.holds('vendor.organization.approve');
   const mayRecover = account.credential_established && me.holds('vendor.credential.recover');
@@ -293,7 +299,7 @@ function Account({
                   ]}
                 />
               </div>
-              {!account.credential_established && !approved ? (
+              {!account.credential_established && waiting ? (
                 <p>
                   No setup link has been sent: the application has to be approved first.{' '}
                   <Link to={`/admin/vendors/approvals/${account.vendor_organization_id}`}>
@@ -303,15 +309,17 @@ function Account({
               ) : null}
             </Panel>
             <ApplicationSection organizationId={account.vendor_organization_id} />
+            {/* The business contact (SLICE-008, D-08-15 (4)): read and corrected on its own, for the holders of `vendor.contact.correct` alone. */}
+            <VendorContactPanel organizationId={account.vendor_organization_id} />
             {/* The saved pickup locations (SLICE-008, Milestone B): read and changed on their own, apart from the account's sign-in. */}
             <VendorLocationsPanel
               organizationId={account.vendor_organization_id}
-              approved={approved}
+              standing={account.operational_status}
             />
             {/* The account allowance and what the platform says of booking and payment (SLICE-008, Milestone C): a decision that changes no order. */}
             <VendorAllowancePanel
               organizationId={account.vendor_organization_id}
-              approved={approved}
+              standing={account.operational_status}
             />
             <VendorEligibilityPanel organizationId={account.vendor_organization_id} />
             {/* The standing beyond approval (SLICE-008, Milestone D): suspending, lifting and ending, and a Platform Admin's security holds. Each is for the holders of its keys alone. */}

@@ -73,7 +73,7 @@ Each row below gives the criteria it is made of and where each runs, and has a c
 | `100`| hub-intake| "Vendor told" is a record after a write-off, never a message| database| 1|
 | `101`| hub-intake| A senior officer corrects a count or a check-in, with a reason, recorded| database| 1|
 | `102`| pickup-collection| A count above the booking is recorded with a reason, and the office is told| database| 2|
-| `103`| pickup-collection| The office's list of count differences shows short and over counts together| database| 1|
+| `103`| pickup-collection| The office's list of count differences shows short and over counts together| database, screen, browser| 3|
 | `104`| itemization| A package can be made from a door photo before its parcel is checked in| database, journey| 3|
 | `105`| pickup-collection| A collection of any size is staged in batches and counted by one small request| database| 1|
 | `106`| pickup-collection| The count closes the staged set, and only stored photos of the rider's own stop are staged| database| 1|
@@ -133,7 +133,7 @@ Each row below gives the criteria it is made of and where each runs, and has a c
 | `64`| pickup-request| A waiver is total, and the charge stays snapshotted| database| 1|
 | `65`| itemization| A recipient-pays order clears the gate with no vendor charge| database| 2|
 | `66`| itemization| The zero test reads the amount, not the intent| database| 2|
-| `67`| pickup-manifest| A stranded run is closed by whoever took the parcels| database, journey| 5|
+| `67`| pickup-manifest| A stranded run is closed by whoever took the parcels| database, screen, journey| 7|
 | `68`| pickup-manifest| A handover creates no custody gap, and no count| database, journey| 3|
 | `69`| pickup-request| An `OWN_PACKAGES` request reuses the Vendor and asks only what changed| database, screen| 3|
 | `70`| pickup-request| A `COLLECT_FOR_VENDOR` request sends the rider to the collection point| database, screen| 2|
@@ -144,9 +144,9 @@ Each row below gives the criteria it is made of and where each runs, and has a c
 | `75`| hub-intake| The handover carries one row per collected request, and each row opens one intake| database, journey| 3|
 | `76`| hub-intake| A zero declaration opens the intake and forces Senior Ops review| database| 3|
 | `77`| hub-intake| The awaiting-receive queue lists pre-count intakes and never a declaration| database| 3|
-| `78`| pickup-manifest| A run with nothing collected completes itself, with no handover and no intake| database| 4|
+| `78`| pickup-manifest| A run with nothing collected completes itself, with no handover and no intake| database, screen| 6|
 | `79`| pickup-request| A vendor reaches only its own requests, and is never told another's exists| database, screen| 4|
-| `80`| pickup-manifest| A rider sees only assigned work, and is never told a colleague's exists| database| 3|
+| `80`| pickup-manifest| A rider sees only assigned work, and is never told a colleague's exists| database, unit| 5|
 | `81`| pickup-request| A declared value above the threshold needs the liability-cap acknowledgement at booking| database, unit, screen| 3|
 | `82`| pickup-request| A walk-in booking is made in a hub the session's grant reaches, and names it when the grant reaches more than one| database, unit, screen| 5|
 | `83`| pickup-request| The Platform Admin holds every key it holds at every hub| database, unit| 7|
@@ -158,14 +158,14 @@ Each row below gives the criteria it is made of and where each runs, and has a c
 | `89`| hub-intake| The parcel photos stay out of the blind count| database| 2|
 | `90`| itemization| An order's photo is its parcel's photo, one order for a parcel| database| 2|
 | `91`| pickup-collection| A registered vendor sees its stop's photos, and an individual sender does not| **owed**| —|
-| `92`| hub-intake| The door photos are the receiving officer's reference| database| 2|
+| `92`| hub-intake| The door photos are the receiving officer's reference| database, screen, browser| 4|
 | `93`| hub-intake| "All N here" is confirmed, and N must be the expected count| database, journey| 2|
-| `94`| hub-intake| A photo check-in finds what is missing, and shows its picture| database| 2|
-| `95`| hub-intake| A parcel with no door photo is added as an extra| database| 1|
+| `94`| hub-intake| A photo check-in finds what is missing, and shows its picture| database, screen, browser| 4|
+| `95`| hub-intake| A parcel with no door photo is added as an extra| database, screen, browser| 4|
 | `96`| hub-intake| Damage is a finding of one parcel, recorded once| database| 1|
-| `97`| hub-intake| Finishing the run says what is left to act on| database| 1|
-| `98`| hub-intake| A stop with no parcel photos is counted blind| database, journey| 3|
-| `99`| hub-intake| A missing parcel is searched for first, and the list shows it| database| 1|
+| `97`| hub-intake| Finishing the run says what is left to act on| database, browser| 2|
+| `98`| hub-intake| A stop with no parcel photos is counted blind| database, browser, journey| 4|
+| `99`| hub-intake| A missing parcel is searched for first, and the list shows it| database, screen, browser| 3|
 
 <!-- criteria:end -->
 

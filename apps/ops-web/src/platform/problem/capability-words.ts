@@ -37,6 +37,8 @@ const CAPABILITY = {
   'fleet.custody.accept': 'accept a custody handover',
   // Receiving at a hub: the intakes, the blind count and the adjudication of what is found.
   'hub.read': 'see what has been handed over at a hub',
+  // An officer's close of a run in the hub's name (SLICE-001 Stage 5, 1c; D-CL2): approved by the Product Owner on 9 December 2026.
+  'hub.handover.record': 'close a run in the hub’s name',
   'hub.intake.count': 'check in the parcels received at a hub',
   'hub.osd.adjudicate': 'decide what happens to missing or damaged parcels',
   // Orders at a hub: making and changing them, closing a vendor, and who pays once the price is fixed.
@@ -55,6 +57,8 @@ const CAPABILITY = {
   'staff.identity.create': 'create a staff profile',
   'staff.identity.approve': 'approve or reject a staff profile',
   'staff.mfa.reset': 'reset an authenticator',
+  // D-09-22 (approved by the Product Owner on 8 December 2026).
+  'staff.mfa.enrol': 'send an authenticator link',
   'staff.session.revoke': 'end sessions',
   'staff.credential.recover': 'start a password recovery',
   'staff.device.register': 'register a rider’s device',
@@ -79,6 +83,11 @@ const CAPABILITY = {
   'vendor.suspension.create': 'suspend a vendor',
   'vendor.suspension.lift': 'lift a vendor’s suspension',
   'vendor.organization.terminate': 'end a vendor’s relationship',
+  // D-08-15 (4) (SLICE-008): drafted for the Product Owner's approval with the panel's words.
+  'vendor.contact.correct': 'correct a vendor’s business contact',
+  // D-08-09 (SLICE-008): drafted for the Product Owner's approval with the panel's words.
+  'vendor.sender_block.create': 'block a sender',
+  'vendor.sender_block.lift': 'lift the block on a sender',
   'vendor.held_parcel.decide': 'decide what happens to a held item',
   'vendor.held_parcel.escalate': 'escalate a held item',
   'vendor.security_hold.manage': 'open or clear a security hold',

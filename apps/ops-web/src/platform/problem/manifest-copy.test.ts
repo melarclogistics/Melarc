@@ -40,6 +40,8 @@ const OPERATIONS = [
   'initiateRunCustodyHandover',
   'acceptRunCustodyHandover',
   'failRunCustodyHandover',
+  'getHubHandoverForm',
+  'recordHubHandover',
 ];
 
 describe('the words of the table', () => {
@@ -76,6 +78,8 @@ describe('the words of the refusals of authority', () => {
     ['initiateRunCustodyHandover', 'fleet.custody.initiate'],
     ['acceptRunCustodyHandover', 'fleet.custody.accept'],
     ['failRunCustodyHandover', 'fleet.custody.initiate'],
+    ['getHubHandoverForm', 'hub.handover.record'],
+    ['recordHubHandover', 'hub.handover.record'],
   ])(
     'tells a refusal of %s as what the account cannot do, without the key %s',
     (operation, key) => {
@@ -105,6 +109,8 @@ describe('the words of the refusals of authority', () => {
       'initiateRunCustodyHandover',
       'acceptRunCustodyHandover',
       'failRunCustodyHandover',
+      'getHubHandoverForm',
+      'recordHubHandover',
     ]) {
       const problem = problemOf(refused('HUB_SCOPE_VIOLATION', 403), { operation });
       expect(problem.forbidden, operation).toBe('outside-hubs');
@@ -194,6 +200,11 @@ describe('a custody refusal that declares its rule is worded by the rule', () =>
     ['acceptRunCustodyHandover', 'no_custody_handover_pending', /No handover is waiting/],
     ['failRunCustodyHandover', 'run_not_in_progress', /run is not in progress/],
     ['failRunCustodyHandover', 'no_custody_handover_pending', /No handover is waiting/],
+    // An officer's close in the hub's name (D-CL2): four rules, each a different thing to do next.
+    ['recordHubHandover', 'run_not_in_progress', /run is not in progress/],
+    ['recordHubHandover', 'custody_handover_pending', /custody handover of this run is waiting/],
+    ['recordHubHandover', 'rider_holds_parcels', /rider holds the parcels/],
+    ['recordHubHandover', 'nothing_to_close', /the system closes it/],
   ])('tells %s refused by %s as that', (operation, rule, words) => {
     const problem = problemOf(conflict(rule), { operation });
 

@@ -23,6 +23,7 @@ import { ErrorCode } from '../platform/http/error-codes.js';
 import { fingerprintOfRequest } from '../platform/http/request-fingerprint-input.js';
 import { currentRequestContext } from '../platform/logging/request-context.js';
 import { DescribeErrors } from '../platform/openapi/described-errors.js';
+import { DescribeServers, RIDER_SERVERS } from '../platform/openapi/operation-statements.js';
 import { RequiresPermission } from '../platform/routes/access-declaration.js';
 import { HUB_HANDOVER_ANSWER_SCHEMA, HUB_HANDOVER_SUBMIT_BODY } from './hub-handover-schemas.js';
 import { HUB_HANDOVERS } from './hub-providers.js';
@@ -54,6 +55,8 @@ export class HubHandoverController {
   @ApiHeader({ name: 'If-Match', required: true, schema: IF_MATCH_SCHEMA })
   @ApiBody({ schema: HUB_HANDOVER_SUBMIT_BODY })
   @ApiResponse({ status: 201, schema: HUB_HANDOVER_ANSWER_SCHEMA })
+  // The Rider's one offline command (OB-S1-88): reachable through the dedicated non-browser host, as the rider's other acts are.
+  @DescribeServers(RIDER_SERVERS)
   @DescribeErrors(
     ErrorCode.CsrfValidationFailed,
     ErrorCode.IdempotencyKeyConflict,

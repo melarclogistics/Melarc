@@ -155,8 +155,11 @@ const snapshot = (code: string, note?: string) =>
   `jsonb_build_object('reason_code', '${code}', 'label', 'x', 'skipped_at', now()${note === undefined ? '' : `, 'note', '${note}'`})`;
 const skipSql = (id: string, code = 'RUN_CUT_SHORT', extra = '', note?: string) =>
   `update pickup_stop set state = 'SKIPPED', resolved_at = now(), skip_snapshot = ${snapshot(code, note)}${extra} where id = '${id}' returning id`;
-const completeSql = (id: string, set = `state = 'COMPLETED', completed_at = now()`) =>
-  `update pickup_manifest set ${set} where id = '${id}' returning id`;
+// The completion by the system names the system as the one who closed the run (D-CL4, migration 0178).
+const completeSql = (
+  id: string,
+  set = `state = 'COMPLETED', completed_at = now(), closed_by_type = 'SYSTEM'`,
+) => `update pickup_manifest set ${set} where id = '${id}' returning id`;
 
 describe('the skip of a stop, as the database holds it for every writer', () => {
   // Break caught: a policy that does not admit the key, or admits another key, a rider, or another hub; and a skip that is applied to a row
@@ -334,8 +337,8 @@ describe('the completion of a run by the system, as the database holds it for ev
   });
 
   // Break caught: a completion that carries another change with it (another rider, a new date, a cleared start), or a state other than the
-  // completion under these keys, or a completion with no moment.
-  it('writes the state and its moment and nothing else', async () => {
+  // completion under these keys, a completion with no moment, or one that names no one, or a rider, as who closed it.
+  it('writes the state, its moment and the system as who closed it, and nothing else', async () => {
     const run = await fixture('IN_PROGRESS', ['SKIPPED']);
     const id = run.manifest.id;
     const other = (await insertRider(routes.admin, riderRow({ hubId: HUB_A }))).id;
@@ -345,14 +348,39 @@ describe('the completion of a run by the system, as the database holds it for ev
           staff(SKIP_KEY),
           completeSql(
             id,
-            `state = 'COMPLETED', completed_at = now(), assigned_rider_id = '${other}'`,
+            `state = 'COMPLETED', completed_at = now(), closed_by_type = 'SYSTEM', assigned_rider_id = '${other}'`,
           ),
         ),
       ),
     ).toBe('23514');
-    expect(codeOf(await attempt(staff(SKIP_KEY), completeSql(id, `state = 'COMPLETED'`)))).toBe(
-      '23514',
-    );
+    expect(
+      codeOf(
+        await attempt(
+          staff(SKIP_KEY),
+          completeSql(id, `state = 'COMPLETED', closed_by_type = 'SYSTEM'`),
+        ),
+      ),
+    ).toBe('23514');
+    // Who closed it (D-CL4): a completion by the system that names no one, or names the rider, is refused.
+    expect(
+      codeOf(
+        await attempt(
+          staff(SKIP_KEY),
+          completeSql(id, `state = 'COMPLETED', completed_at = now()`),
+        ),
+      ),
+    ).toBe('23514');
+    expect(
+      codeOf(
+        await attempt(
+          staff(SKIP_KEY),
+          completeSql(
+            id,
+            `state = 'COMPLETED', completed_at = now(), closed_by_type = 'RIDER', closed_by_rider_id = '${run.riderId}'`,
+          ),
+        ),
+      ),
+    ).toBe('23514');
     // The state stays in progress and a moment is changed: the policy's check names the completion.
     expect(
       ['42501', '23514'].includes(

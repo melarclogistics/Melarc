@@ -8,6 +8,7 @@ import {
   MANIFEST_FIELDS,
   MANIFEST_FILTER_STATES,
   MAX_STOPS,
+  RUN_CLOSE_OUTCOMES,
 } from '../src/platform/manifest/manifest-shape';
 import { listManifests, manifest, world } from './browser/support/manifest-api';
 
@@ -162,6 +163,25 @@ describe('the bounds the screens keep', () => {
     expect(schemaNamed('RiderAssignment').required).toEqual(['rider_id']);
   });
 
+  // Break caught: an officer's close in the hub's name sent with a field its body does not take, or without the reason it must carry (D-CL2).
+  it('has a close in the hub’s name that takes a reason, a note, rows of request and count, or an outcome', () => {
+    const close = schemaNamed('HubHandoverRecord');
+    expect(close.required).toEqual(['reason_code']);
+    expect(Object.keys(close.properties).toSorted()).toEqual([
+      'note',
+      'outcome',
+      'reason_code',
+      'rows',
+    ]);
+    expect(valuesOf(close.properties.outcome).toSorted()).toEqual(
+      [...RUN_CLOSE_OUTCOMES].toSorted(),
+    );
+    expect(schemaNamed('HubHandoverRow').required.toSorted()).toEqual([
+      'declared_count',
+      'pickup_request_id',
+    ]);
+  });
+
   // Break caught: a skip sent with a field the operation does not take (its body is a reason and a note, in these names).
   it('has a skip that takes a reason code and a note', () => {
     const skip = operationNamed('skipPickupStop');
@@ -193,6 +213,8 @@ describe('the permission and the headers of each operation', () => {
     ['initiateRunCustodyHandover', ['IfMatch']],
     ['acceptRunCustodyHandover', ['IdempotencyKey', 'IfMatch']],
     ['failRunCustodyHandover', ['IdempotencyKey', 'IfMatch']],
+    ['recordHubHandover', ['IdempotencyKey', 'IfMatch']],
+    ['getHubHandoverForm', []],
     ['listPickupManifests', []],
     ['getPickupManifest', []],
     ['getPickupStop', []],
@@ -218,6 +240,8 @@ describe('the permission and the headers of each operation', () => {
     ['acceptRunCustodyHandover', 'fleet.custody.accept'],
     ['listRunCustodyHandovers', 'fleet.custody.read'],
     ['getRunCustodyHandover', 'fleet.custody.read'],
+    ['recordHubHandover', 'hub.handover.record'],
+    ['getHubHandoverForm', 'hub.handover.record'],
     ['listReasonDefinitions', 'settings.reason.read'],
   ])('has %s behind %s', (operationId, permission) => {
     expect(operationNamed(operationId)['x-permission']).toBe(permission);

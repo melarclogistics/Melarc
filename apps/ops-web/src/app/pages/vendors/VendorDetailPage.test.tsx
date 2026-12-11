@@ -520,4 +520,33 @@ describe('the vendor account: its application, apart from its sign-in', () => {
       screen.getByText(/No setup link has been sent: the application has to be approved first/),
     ).toBeVisible();
   });
+
+  // Break caught (the Product Owner's ruling of 7 December 2026 on the wording of SLICE-008's vendor record): a vendor approved and then suspended or terminated, which was sent a link at its approval,
+  // or one rejected for good, told that no link was sent because its application waits.
+  it.each(['SUSPENDED', 'TERMINATED', 'REJECTED'] as const)(
+    'says nothing of a setup link to come for a %s vendor that set no secret',
+    async (standing) => {
+      open(APPROVER, {
+        [RECORD]: () =>
+          json(
+            200,
+            detail(
+              vendorAccountFixture({
+                operational_status: standing,
+                credential_established: false,
+                active_device_count: 0,
+              }),
+              [],
+            ),
+            etag('v1'),
+          ),
+        [APPLICATION]: () =>
+          json(200, vendorOrganizationFixture({ operational_status: standing }), etag('o1')),
+      });
+
+      await screen.findByRole('heading', { level: 1, name: 'K7M2Q9X4' });
+      expect(screen.queryByText(/No setup link has been sent/)).toBeNull();
+      expect(screen.queryByText(/has to be approved first/)).toBeNull();
+    },
+  );
 });

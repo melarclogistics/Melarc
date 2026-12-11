@@ -468,6 +468,22 @@ And no seventh bucket exists.
 
 **Governs:** [settings.md](../../contracts/settings.md) §7.7 · **Surface:** Melarc Ops, Melarc Vendor, Melarc Rider · **Test level:** API · **Code:** `RATE_LIMITED`
 
+### `AC-SLICE-000-142` — A recovery link is checked when its page opens, and the form is drawn only for a link that can be used
+
+```text
+Given a recovery link (a RecoveryRequest of a staff member or a vendor account, self-service or administrator-initiated) opened on the page of its surface,
+When the page has read the token from the fragment and removed it from the address, it asks checkCredentialRecoveryLink before it draws anything but a statement that it is checking,
+Then a link that can be used now (PENDING and not expired on the database's clock, of the principal type whose surface asked, for an identity that is eligible now) is answered 204 with no body, no cookie and no caching, and the page draws the form that sets the new credential,
+And the check changes nothing: no request is consumed, no credential changes, no session ends, no row moves, no audit event is written and no password is hashed, so the same link still completes the recovery afterwards,
+And the check neither consumes the link nor restarts its clock: a link keeps the lifetime it was issued with (the 30 minutes of recovery_link_ttl_minutes), and neither opening the page nor any number of checks extends it,
+And a link that cannot be used, whichever way (malformed, unknown, expired, used, ended by the completion of another link, presented from the other surface, or of an identity that is no longer eligible), is answered with the one RECOVERY_TOKEN_INVALID, the same in status and body for every case and the same as completeCredentialRecovery answers for that link, and the page shows the one error of a link that cannot be used with the way to ask for a new one, never the form, with focus moved to it and the token let go of,
+And a check that got no answer is taken for neither: the page says it could not check the link, keeps it, and offers to ask again only for a failure that may pass (no answer, a fault, a wait), and for a refusal of the request says to open the link in the original email again,
+And a link opened in a tab that already has one is a fresh attempt: a second link at the same path, one that cannot be read included, replaces what the page held, so the page forgets what it kept for the first (its token, a refusal, a success screen, an error beside a field, a request on its way), and a late answer of the first changes nothing for the second,
+And the check is a browser pre-session request held to the origins of the two surfaces (a missing, null or unlisted one is 403 CSRF_VALIDATION_FAILED before the token is examined), takes a closed body of the token alone and refuses a body that carries a new credential (VALIDATION_FAILED), and is limited under the same key and in the same bucket as completeCredentialRecovery, a made-up token included.
+```
+
+**Governs:** Product decision, 6 December 2026 (a link is checked when its page opens), [surfaces/ops-portal.md](../../surfaces/ops-portal.md) section 7, [SECURITY_DESIGN.md](../../architecture/SECURITY_DESIGN.md) §13.9 · **Surface:** Melarc Ops, Melarc Vendor · **Test level:** API (real PostgreSQL), screen and browser · **Code:** `RECOVERY_TOKEN_INVALID`, `CSRF_VALIDATION_FAILED`, `RATE_LIMITED`, `VALIDATION_FAILED`
+
 ## 14. Open questions blocking this feature
 
 **Nothing in this section's original table is still missing.** Re-derived from the repository on 27 August rather than carried forward — the table below records what was absent when this feature was written and where each item now lives.

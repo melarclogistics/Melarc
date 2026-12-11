@@ -1107,6 +1107,53 @@ describe('the profile: the other things to do with it', () => {
     expect(screen.queryByRole('link', { name: 'Reset authenticator' })).toBeNull();
   });
 
+  // D-09-22: a person in a role that signs in without an authenticator, who has a password and none, may be sent the link to a first one.
+  const mayBeSentALink = staffIdentityFixture({
+    status: 'ACTIVE',
+    approved_by: ME,
+    mfa_first_enrolment_state: 'ELIGIBLE',
+  });
+
+  it('links to the sending of an authenticator link for a profile that may be sent one, to a Senior Ops or a Platform Admin', async () => {
+    const senior = open(KEYS.approver, { [RECORD]: () => json(200, mayBeSentALink, etag('v2')) });
+    expect(await screen.findByRole('link', { name: 'Send authenticator link' })).toHaveAttribute(
+      'href',
+      `/admin/staff/${STAFF_ID}/mfa/enrol`,
+    );
+    senior.unmount();
+    api.restore();
+
+    open(KEYS.everything, { [RECORD]: () => json(200, mayBeSentALink, etag('v2')) });
+    expect(await screen.findByRole('link', { name: 'Send authenticator link' })).toBeVisible();
+  });
+
+  // Break caught (ops-portal.md section 7): the action offered for a profile it cannot be done to, or to a person who may not do it.
+  it('does not offer the authenticator link for a profile that may not be sent one, or to a person who may not send it', async () => {
+    const plain = open(KEYS.everything, { [RECORD]: () => json(200, active, etag('v2')) });
+    await heading('Kofi Boateng');
+    expect(screen.queryByRole('link', { name: 'Send authenticator link' })).toBeNull();
+    plain.unmount();
+    api.restore();
+
+    open(KEYS.reader, { [RECORD]: () => json(200, mayBeSentALink, etag('v2')) });
+    await heading('Kofi Boateng');
+    expect(screen.queryByRole('link', { name: 'Send authenticator link' })).toBeNull();
+  });
+
+  // Break caught (D-09-22): the first setup link withdrawn from a person who may be sent the link to a first authenticator. It is offered by the rule it has always had (an
+  // active profile with no authenticator to reset), and the server answers a person who has a password (STATE_CONFLICT: the staff journey's refusal, which clicks it); the
+  // most acts a profile has at a time, three, are drawn beside the name.
+  it('puts the three acts of a profile that may be sent the link to a first authenticator in the header, the first setup link among them', async () => {
+    open(RECOVERER, { [RECORD]: () => json(200, mayBeSentALink, etag('v2')) });
+    await heading('Kofi Boateng');
+
+    expect(headerActs()).toEqual([
+      'Send a new setup link',
+      'Start password recovery',
+      'Send authenticator link',
+    ]);
+  });
+
   it('links to the sessions of an active profile for a person who can end them', async () => {
     open(KEYS.approver, { [RECORD]: () => json(200, active, etag('v2')) });
 

@@ -47,7 +47,8 @@ export const VENDOR_LOCATION_COPY: readonly CopyRule[] = [
   {
     operation: 'createVendorPickupLocation',
     code: 'STATE_CONFLICT',
-    text: 'Nothing was saved. A location can be saved once the vendor’s application is approved, and the list may have changed while you were saving: read it again.',
+    // A location is added for an approved vendor alone, so this is a vendor suspended while the form was open, or a list that changed (the Product Owner's ruling and words of 7 December 2026).
+    text: 'Nothing was saved. The vendor is no longer active, or the list changed while you were saving: read the record again.',
   },
   {
     operation: 'createVendorPickupLocation',

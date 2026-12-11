@@ -1009,8 +1009,9 @@ describe('the key of the cancellation of a request skips a stop and changes noth
  * unlocked and is correct only because a run in progress cannot leave that state while one of its stops is still to be worked.
  */
 describe('a run is completed only with nothing left to work, and started only with something to work', () => {
-  const completeSql = (id: string) =>
-    `update pickup_manifest set state = 'COMPLETED', completed_at = now() where id = '${id}'`;
+  // Who closed the run is stated as the act that completes it states it (migration 0178): the rider who hands in a run that collected, the system for one that did not.
+  const completeSql = (id: string, rider?: string) =>
+    `update pickup_manifest set state = 'COMPLETED', completed_at = now(), closed_by_type = '${rider === undefined ? 'SYSTEM' : 'RIDER'}', closed_by_rider_id = ${rider === undefined ? 'null' : `'${rider}'`} where id = '${id}'`;
 
   /**
    * A run that collected is completed together with its intake, as the hub handover does it: the database holds that the intakes of a run are exactly its collected requests (migration
@@ -1020,7 +1021,7 @@ describe('a run is completed only with nothing left to work, and started only wi
   async function completeWithItsIntake(run: Fixture): Promise<void> {
     await routes.admin.query('begin');
     try {
-      await routes.admin.query(completeSql(run.manifest.id));
+      await routes.admin.query(completeSql(run.manifest.id, run.riderId));
       await routes.admin.query(
         `insert into pickup_intake (id, code, responsible_hub_id, pickup_request_id, pickup_manifest_id, handed_over_by, declaration_captured_at, rider_declared_count, prefilled_count)
          values (gen_random_uuid(), 'ACC-IN-' || upper(substr(md5(random()::text), 1, 6)), $1, $2, $3, $4, now() - interval '1 minute', 1, 1)`,

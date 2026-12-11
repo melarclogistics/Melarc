@@ -40,6 +40,15 @@ export const QUEUE_WORDS: Readonly<Record<QueueName, QueueWords>> = {
     title: 'Staff profiles waiting for approval',
     meaning: 'waiting for approval',
   },
+  // SLICE-008, D-08-12: the two approver's queues of the applications of vendors and of riders, the titles approved by the Product Owner on 9 December 2026.
+  VENDOR_AWAITING_APPROVAL: {
+    title: 'Vendor applications waiting for approval',
+    meaning: 'waiting for approval',
+  },
+  RIDER_AWAITING_APPROVAL: {
+    title: 'Rider applications waiting for approval',
+    meaning: 'waiting for approval',
+  },
   HUB_RECEIVING_RUNS_WAITING: {
     title: 'Runs waiting to be checked in',
     meaning: 'waiting to be checked in',
@@ -58,7 +67,8 @@ export const QUEUE_WORDS: Readonly<Record<QueueName, QueueWords>> = {
  *
  * - The pickup queue takes `state` (`PENDING` is the requests waiting for confirmation) and the cut-off decision, `cutoff` (`CONFIRMED` with
  *   `PENDING_OPS_REVIEW` is the late bookings, which the list has its own filter for since task C1.1, `AC-QSUM-11`).
- * - The approvals page and the staff page's *waiting* view are the approver's queues.
+ * - The approvals page and the staff page's *waiting* view are the approver's queues; so are the vendors' approvals page (its first view, *Awaiting approval*, is the
+ *   queue the count counted) and the riders' roster filtered to the riders waiting for approval (`status`, which the roster takes).
  * - The manifest list takes `state` (`IN_PROGRESS`).
  * - The queue by run and the list of missing parcels take their own `view` (`waiting`, `searching`): the set the count counted.
  */
@@ -78,6 +88,10 @@ export function queueLink(queue: QueueName, holds: (permission: string) => boole
       return '/manifests?state=IN_PROGRESS';
     case 'STAFF_AWAITING_APPROVAL':
       return '/admin/staff?view=waiting';
+    case 'VENDOR_AWAITING_APPROVAL':
+      return '/admin/vendors/approvals';
+    case 'RIDER_AWAITING_APPROVAL':
+      return '/admin/riders?status=PENDING_APPROVAL';
     case 'HUB_RECEIVING_RUNS_WAITING':
       return '/receiving?view=waiting';
     case 'HUB_MISSING_PARCELS_SEARCHING':

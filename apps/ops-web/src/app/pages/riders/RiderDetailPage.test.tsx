@@ -788,8 +788,10 @@ describe('the rider: the decision', () => {
     expect(within(panel).getByRole('radio', { name: /Reject/ })).not.toBeChecked();
     expect(within(panel).getByRole('radio', { name: /Approve/ })).not.toBeChecked();
     expect(within(panel).getByRole('textbox', { name: /Note/ })).toHaveValue('Surname spelt wrong');
-    // Nothing is decided on what was not read again: the header's approval waits for the read.
+    // Nothing is decided on what was not read again: the header's approval waits for the read, and so does the panel's review, whose line says so (the SLICE-009 findings, item 3, 7 December 2026).
     expect(screen.queryByRole('button', { name: 'Approve rider' })).toBeNull();
+    expect(within(panel).queryByRole('button', { name: 'Review the decision' })).toBeNull();
+    expect(within(panel).getByText('Read the rider again before you decide.')).toBeVisible();
 
     await view.user.click(screen.getByRole('button', { name: 'Reload' }));
     await waitFor(() => {
@@ -797,6 +799,10 @@ describe('the rider: the decision', () => {
     });
     expect(screen.queryByText(/This rider changed/)).toBeNull();
     expect(await screen.findByRole('button', { name: 'Approve rider' })).toBeVisible();
+    const again = await decisionPanel();
+    expect(within(again).getByRole('button', { name: 'Review the decision' })).toBeVisible();
+    expect(within(again).queryByText('Read the rider again before you decide.')).toBeNull();
+    expect(within(again).getByRole('textbox', { name: /Note/ })).toHaveValue('Surname spelt wrong');
   });
 
   /** What the page says when a decision met a conflict, as the banner has it. */
@@ -848,6 +854,7 @@ describe('the rider: the decision', () => {
       expect(await screen.findByRole('button', { name: 'Try again' })).toBeVisible();
       expect(await screen.findByText(CHANGED_WORDS)).toBeVisible();
       expect(screen.queryByRole('button', { name: 'Approve rider' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Review the decision' })).toBeNull();
       expect(factOf('Phone')).toBe('+233201234567');
       expect(decisions()).toHaveLength(1);
 
@@ -861,6 +868,7 @@ describe('the rider: the decision', () => {
       });
       expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
       expect(await screen.findByRole('button', { name: 'Approve rider' })).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Review the decision' })).toBeVisible();
       expect(factOf('Phone')).toBe('+233200000042');
       expect(decisions()).toHaveLength(1);
     },

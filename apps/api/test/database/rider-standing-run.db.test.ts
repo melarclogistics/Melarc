@@ -215,7 +215,7 @@ describe('a standing act on a rider who is responsible for a run in progress, wi
     try {
       await routes.admin.query('set local session_replication_role = replica');
       await routes.admin.query(
-        `update pickup_manifest set state = 'COMPLETED', completed_at = now() where id = $1`,
+        `update pickup_manifest set state = 'COMPLETED', completed_at = now(), closed_by_type = 'SYSTEM' where id = $1`,
         [arranged.manifest.id],
       );
       await routes.admin.query('commit');

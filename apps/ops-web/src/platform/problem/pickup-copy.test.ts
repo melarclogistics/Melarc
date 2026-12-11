@@ -125,6 +125,11 @@ describe('the words of the rules', () => {
   it.each([
     ['createPickupRequest', 'SERVICE_DATE_NOT_PERMITTED', /Monday to Saturday/],
     ['createPickupRequest', 'SENDER_SUSPENDED', /suspended.*held, not cancelled/],
+    [
+      'createPickupRequest',
+      'SENDER_NOT_ELIGIBLE',
+      /^This sender may not book pickups now, so nothing was booked\. Pickups already booked for them go ahead\.$/,
+    ],
     ['createPickupRequest', 'VALUE_DECLARATION_REQUIRED', /acknowledgement/],
     ['createPickupRequest', 'DESTINATION_UNRESOLVED', /no default saved location/],
     ['createPickupRequest', 'SENDER_IDENTITY_AMBIGUOUS', /not both/],
@@ -136,6 +141,16 @@ describe('the words of the rules', () => {
     ['waiveCancellationCharge', 'NO_CHARGE_APPLIED', /nothing to waive/],
   ])('%s %s says the rule', (operation, code, words) => {
     expect(problemOf(refused(code, 422), { operation }).message).toMatch(words);
+  });
+
+  // D-08-13 and D-08-09: the refusal of a vendor under an open security hold, and of a walk-in under a block, gives no reason. Break caught: words that tell an officer who may not read holds or blocks that there is one, or that call it a suspension.
+  it('says a sender may not book now and not why', () => {
+    const message = problemOf(refused('SENDER_NOT_ELIGIBLE', 422), {
+      operation: 'createPickupRequest',
+    }).message;
+
+    expect(message).toMatch(/^This sender may not book pickups now/);
+    expect(message).not.toMatch(/hold|security|risk|suspend|why|because/i);
   });
 
   // Break caught: the way on after a reschedule refused at the limit offered to a person who cannot take it, or a refusal left as a dead end.

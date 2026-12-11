@@ -720,6 +720,28 @@ async function linksSettled(api: OrdersApi): Promise<number> {
   return api.links.asked.length;
 }
 
+/**
+ * Waits until the page has drawn its photo, so that the test can leave it (a reload, a visit to another page) with no load in flight. An engine that is told to leave a page cancels a load that has not finished,
+ * and WebKit and Firefox tell a cancelled request as a failed one, which the test caused and the page did not: the hosted run of main of 6 December 2026, on WebKit, failed the test of two parcels checked in and one
+ * missing on the photo of the third order, cancelled by the reload that follows the write-off (`token=issued-5`). With the photo held back 800 ms the same test fails on WebKit with the photo cancelled at each of its three
+ * leaves. A photo is drawn only when its link has come, so the picture is waited for to be in the page first and then to be drawn, and the network to be idle. The pages this is for have one photo each: a page with none
+ * would wait here in vain, which is the test's to be told.
+ */
+async function picturesDrawn(page: Page): Promise<void> {
+  const pictures = page.locator('img[src*="/test-evidence-store/"]');
+  await expect(pictures).not.toHaveCount(0);
+  await expect
+    .poll(() =>
+      pictures.evaluateAll((images) =>
+        images.every(
+          (image) => image instanceof HTMLImageElement && image.complete && image.naturalWidth > 0,
+        ),
+      ),
+    )
+    .toBe(true);
+  await page.waitForLoadState('networkidle');
+}
+
 test.describe('the photos of the order screens are asked for through the portal’s one queue (Run G2, Part 2, item 4; OB-S1-169 item 20)', () => {
   // Break caught: the close page that asks for the link of each of its hundred tiles the moment it opens (a hundred requests of the session in a second), or for more than four at once, or for a photo twice.
   test('the close page asks for the links of its tiles as they come near the screen, four at a time at most, and for none twice', async ({
@@ -966,7 +988,9 @@ test.describe('the early orders as a loop (Run G2, Part 2, item 1; D-D6, D-S7-4,
     await expect(page.getByText('Calculated price (not fixed)')).toBeVisible();
     await expect(page.getByText('Waiting for its parcel').first()).toBeVisible();
 
-    // The check-in is made final: two parcels are here and one is missing. The page reads the order again and says what it is now.
+    // The check-in is made final: two parcels are here and one is missing. The page reads the order again and says what it is now. Each page of this test is left (a reload, a visit) only when its picture has been
+    // drawn: leaving a page with the load in flight is an engine's cancelled request (WebKit and Firefox word it as a failed one), which the test caused and the page did not.
+    await picturesDrawn(page);
     finishCheckIn(api.world, [1, 2]);
     await page.reload();
     await expect(page.getByText('Confirmed: its price is fixed.')).toBeVisible();
@@ -974,6 +998,7 @@ test.describe('the early orders as a loop (Run G2, Part 2, item 1; D-D6, D-S7-4,
     await expect(page.getByText('Waiting for its parcel')).toHaveCount(0);
 
     // The vendor's page tells where each parcel stands, and that a senior officer decides about the missing one.
+    await picturesDrawn(page);
     await page.goto(ORDERS);
     await expect(
       page.getByText(
@@ -1012,6 +1037,7 @@ test.describe('the early orders as a loop (Run G2, Part 2, item 1; D-D6, D-S7-4,
     await expect(page.getByRole('link', { name: 'Change this order' })).toHaveCount(0);
 
     // A senior officer writes off what is missing: the order stays on record as the order of a parcel that was not received.
+    await picturesDrawn(page);
     writeOffMissing(api.world);
     await page.reload();
     await expect(

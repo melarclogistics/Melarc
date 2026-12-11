@@ -10,10 +10,10 @@ import { SettingInvalidError, SettingMissingError } from '../platform/settings/s
  * the one request it is raised for. Three operations judge it: the confirmation (a request past its ceiling is not confirmed), the
  * reschedule of a failed attempt (the next attempt would be past it) and the extension itself (there must be a ceiling to raise).
  *
- * **What an extension reaches is provisional.** The contract leaves it open ("exact extension ceilings ... remain domain-design follow-up",
+ * **What an extension reaches was confirmed by the Product Owner** (29 October and 6 December 2026). The contract leaves it open ("exact extension ceilings ... remain domain-design follow-up",
  * section 21.6) and says an extension "permits a further attempt": it permits exactly one, the attempt after the request's own, so that a
  * second reschedule needs a second extension and one Senior Ops action never makes a request uncapped. The rule is this module's and
- * nothing else's, so that the Product Owner's answer changes one place.
+ * nothing else's, so that a change of it is made in one place.
  */
 
 /** The condition a failed setting read is recorded as, or `undefined` for a failure that is not about the setting. */
@@ -106,7 +106,7 @@ export async function refusedCollectionOf(
  * Whether the request has been released from the restriction a refused collection puts on it: an extension raised **for this request** that says it released the restriction
  * (`releases_refused_collection`), and which the request still names. That is the only thing that opens a reschedule of a refused collection (the force-extension of hub Senior Ops,
  * `MSC-DEC-116`, with its reason), and it is for the request's one next attempt: a clone that carries its source's extension is not released by it, because the extension was raised
- * for the source. Provisional like the extension's reach (the module's header): it is the Product Owner's to change, in this place.
+ * for the source. Confirmed with the extension's reach (the module's header); a change of it is made in this place.
  */
 export async function refusalReleasedFor(
   tx: DatabaseTransaction,

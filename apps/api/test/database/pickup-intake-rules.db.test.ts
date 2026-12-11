@@ -618,7 +618,7 @@ describe('the intakes of a handover are exactly the run’s collected requests, 
   it('refuses the end of a transaction that completes a run that collected something and opens no intake for it', async () => {
     const fixture = await run('IN_PROGRESS', ['COLLECTED', 'FAILED']);
     const result = await attemptAll(rider(fixture.holderId, HANDOVER), [
-      `update pickup_manifest set state = 'COMPLETED', completed_at = clock_timestamp() where id = '${fixture.manifest.id}'`,
+      `update pickup_manifest set state = 'COMPLETED', completed_at = clock_timestamp(), closed_by_type = 'RIDER', closed_by_rider_id = melarc.current_rider_id() where id = '${fixture.manifest.id}'`,
     ]);
     expect(codeOf(result)).toBe('23514');
     expect(messageOf(result)).toMatch(/exactly the collected requests/);
@@ -637,7 +637,7 @@ describe('the intakes of a handover are exactly the run’s collected requests, 
     const fixture = await run('IN_PROGRESS', ['COLLECTED', 'PARTIALLY_COLLECTED', 'FAILED']);
     const [a, b] = fixture.stops;
     const result = await attemptAll(rider(fixture.holderId, HANDOVER), [
-      `update pickup_manifest set state = 'COMPLETED', completed_at = clock_timestamp() where id = '${fixture.manifest.id}'`,
+      `update pickup_manifest set state = 'COMPLETED', completed_at = clock_timestamp(), closed_by_type = 'RIDER', closed_by_rider_id = melarc.current_rider_id() where id = '${fixture.manifest.id}'`,
       insertIntakeSql(fixture, { requestId: a?.requestId ?? '' }),
       insertIntakeSql(fixture, { requestId: b?.requestId ?? '' }),
     ]);
@@ -656,7 +656,7 @@ describe('the intakes of a handover are exactly the run’s collected requests, 
     const fixture = await run('IN_PROGRESS', ['COLLECTED', 'COLLECTED']);
     const [a] = fixture.stops;
     const result = await attemptAll(rider(fixture.holderId, HANDOVER), [
-      `update pickup_manifest set state = 'COMPLETED', completed_at = clock_timestamp() where id = '${fixture.manifest.id}'`,
+      `update pickup_manifest set state = 'COMPLETED', completed_at = clock_timestamp(), closed_by_type = 'RIDER', closed_by_rider_id = melarc.current_rider_id() where id = '${fixture.manifest.id}'`,
       insertIntakeSql(fixture, { requestId: a?.requestId ?? '' }),
       `select set_config('melarc.principal_type', 'VENDOR', true), set_config('melarc.authorization_key', 'pickup.read', true)`,
     ]);
@@ -694,7 +694,7 @@ describe('the intakes of a handover are exactly the run’s collected requests, 
   it('is not passed, on the side of the run, by a writer that completes a run and changes its context', async () => {
     const fixture = await run('IN_PROGRESS', ['COLLECTED']);
     const result = await attemptAll(rider(fixture.holderId, HANDOVER), [
-      `update pickup_manifest set state = 'COMPLETED', completed_at = clock_timestamp() where id = '${fixture.manifest.id}'`,
+      `update pickup_manifest set state = 'COMPLETED', completed_at = clock_timestamp(), closed_by_type = 'RIDER', closed_by_rider_id = melarc.current_rider_id() where id = '${fixture.manifest.id}'`,
       swapContext,
     ]);
     expect(codeOf(result)).toBe('23514');
@@ -846,7 +846,7 @@ describe('an intake keeps what was declared and when, and its states move one wa
 
 describe('the key of the hub handover completes a run, and the database holds when', () => {
   const complete = (fixture: Fixture): string =>
-    `update pickup_manifest set state = 'COMPLETED', completed_at = clock_timestamp() where id = '${fixture.manifest.id}'`;
+    `update pickup_manifest set state = 'COMPLETED', completed_at = clock_timestamp(), closed_by_type = 'RIDER', closed_by_rider_id = melarc.current_rider_id() where id = '${fixture.manifest.id}'`;
 
   // OB-S1-44. Break caught: a key that cannot read the custody table, so that the manifest's guard sees no handover and lets the run be completed over an open custody record (the
   // writer passes by what it cannot see). The assigned rider still holds the custody while a handover to another rider is pending, and the run is not completed over it.

@@ -196,6 +196,8 @@ export const RIDER_ONBOARDING_WORDS = {
     noteHelp:
       'Optional. One line, up to 1000 characters. Leave out email addresses and telephone numbers.',
     reviewDecision: 'Review the decision',
+    // In the place of the review while the page knows the rider changed (the Product Owner's ruling and words of 7 December 2026, the SLICE-009 findings, item 3).
+    readAgain: 'Read the rider again before you decide.',
     approveRider: 'Approve rider',
     maker:
       'You made this rider. Only a Platform Admin can approve or reject a rider they made; anyone else needs a different approver.',

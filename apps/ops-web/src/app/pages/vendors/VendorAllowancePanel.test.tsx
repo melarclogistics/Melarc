@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { installFakeApi, json, type FakeApi, type Handler } from '../../../test-support/fake-api';
 import { renderApp } from '../../../test-support/render-app';
 import { etag, refusal, sessionWith, staffApi } from '../../../test-support/staff-api';
+import type { VendorOrganizationStatus } from '../../../platform/vendor/vendor-shape';
 import {
   pendingOrganizationFixture,
   vendorAccountFixture,
@@ -53,7 +54,7 @@ afterEach(() => {
 function open(
   keys: readonly string[] = ADMIN_KEYS,
   handlers: Record<string, Handler> = {},
-  approved = true,
+  standing: VendorOrganizationStatus = 'ACTIVE',
 ) {
   api = installFakeApi(
     staffApi(
@@ -66,7 +67,7 @@ function open(
             200,
             {
               account: vendorAccountFixture(
-                approved ? {} : { operational_status: 'PENDING_SENIOR_OPS_REVIEW' },
+                standing === 'ACTIVE' ? {} : { operational_status: standing },
               ),
               devices: [],
             },
@@ -75,7 +76,11 @@ function open(
         [APPLICATION]: () =>
           json(
             200,
-            approved ? vendorOrganizationFixture() : pendingOrganizationFixture(),
+            standing === 'PENDING_SENIOR_OPS_REVIEW'
+              ? pendingOrganizationFixture()
+              : vendorOrganizationFixture(
+                  standing === 'ACTIVE' ? {} : { operational_status: standing },
+                ),
             etag('o1'),
           ),
         [`GET /vendor-organizations/${VENDOR_ORGANIZATION_ID}/pickup-locations`]: () =>
@@ -147,7 +152,7 @@ describe('the account allowance: what the record shows', () => {
   });
 
   it('offers no act while the application is not approved, and says why', async () => {
-    open(ADMIN_KEYS, {}, false);
+    open(ADMIN_KEYS, {}, 'PENDING_SENIOR_OPS_REVIEW');
 
     expect(
       await screen.findByText(
@@ -156,6 +161,25 @@ describe('the account allowance: what the record shows', () => {
     ).toBeVisible();
     expect(screen.queryByRole('button', { name: /Turn the allowance/ })).toBeNull();
   });
+
+  // Break caught: a rejected or terminated vendor told that its application is still to be approved, when both are final.
+  it.each([
+    ['REJECTED', 'A rejected vendor’s allowance cannot be changed.'],
+    ['TERMINATED', 'A terminated vendor’s allowance cannot be changed.'],
+  ] as const)(
+    'offers no act for a %s vendor, and says the allowance cannot be changed',
+    async (standing, words) => {
+      open(ADMIN_KEYS, {}, standing);
+
+      expect(await screen.findByText(words)).toBeVisible();
+      expect(screen.queryByRole('button', { name: /Turn the allowance/ })).toBeNull();
+      expect(
+        screen.queryByText(
+          'The allowance can be decided once the vendor’s application is approved.',
+        ),
+      ).toBeNull();
+    },
+  );
 
   it('offers only the act the session holds the key of: the one that turns it off, once it is on', async () => {
     open(['vendor.read', 'vendor.allowance.enable'], {
@@ -279,6 +303,54 @@ describe('the account allowance: turning it on and off', () => {
     const [request] = writes();
     expect(request?.headers.get('If-Match')).toBe('"a2"');
     expect(await request?.json()).toEqual({ reason: 'Back to prepayment' });
+  });
+
+  // D-08-03, the Product Owner's correction of 6 December 2026: a suspension does not move the allowance, and a Platform Admin may turn it off while the vendor is suspended, and not on.
+  it('turns it off while the vendor is suspended, on the version it was read at, and says nothing of an application', async () => {
+    const view = open(
+      ADMIN_KEYS,
+      {
+        [ALLOWANCE]: () =>
+          json(
+            200,
+            allowance({
+              state: 'ENABLED',
+              version: '"a2"',
+              decided_at: '2026-11-30T09:00:00Z',
+              reason: 'Checked',
+            }),
+            etag('a2'),
+          ),
+        [DISABLE]: () => json(200, allowance({ version: '"a3"', reason: 'Off' }), etag('a3')),
+      },
+      'SUSPENDED',
+    );
+    await view.user.click(await screen.findByRole('button', { name: 'Turn the allowance off' }));
+    expect(
+      screen.queryByText('The allowance can be decided once the vendor’s application is approved.'),
+    ).toBeNull();
+    const dialog = await screen.findByRole('alertdialog', { name: 'Turn the allowance off?' });
+    await view.user.type(within(dialog).getByRole('textbox', { name: /Reason/ }), 'Off');
+
+    await view.user.click(within(dialog).getByRole('button', { name: 'Turn off' }));
+
+    expect(await screen.findByText('The allowance is off.', { selector: 'p' })).toBeVisible();
+    const [request] = writes();
+    expect(request?.url).toContain('/allowance/disable');
+    expect(request?.headers.get('If-Match')).toBe('"a2"');
+  });
+
+  it('offers no way to turn it on while the vendor is suspended, and says when it can be', async () => {
+    open(ADMIN_KEYS, {}, 'SUSPENDED');
+
+    expect(await screen.findByText('The allowance is off.')).toBeVisible();
+    expect(
+      screen.getByText('The allowance can be turned on once the suspension is lifted.'),
+    ).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Turn the allowance/ })).toBeNull();
+    expect(
+      screen.queryByText('The allowance can be decided once the vendor’s application is approved.'),
+    ).toBeNull();
   });
 
   it('says the allowance changed after it was opened, changes nothing, and offers the record again', async () => {

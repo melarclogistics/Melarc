@@ -5,9 +5,11 @@ import { transactionOf } from '../platform/database/transaction-handle.js';
 import { timestampOf } from '../platform/database/timestamps.js';
 import type {
   HandoverFacts,
+  OfficeClose,
   RunAccess,
   RunCompletionCause,
   RunFacts,
+  RunOfficeClose,
   VersionedRun,
 } from '../platform/domain-ports/run-access.port.js';
 import { loadManifest, requireCurrentManifest } from './pickup-manifest-loader.js';
@@ -31,7 +33,7 @@ const factsOf = (row: RunRow): RunFacts => ({
  * the system), so a run is read, locked, versioned and completed by one piece of code whoever asks, and the order of locks written at the completion is
  * the order every caller gets. It holds no connection and opens no transaction: every method works on the handle it is given.
  */
-export class PickupRunAccess implements RunAccess {
+export class PickupRunAccess implements RunAccess, RunOfficeClose {
   readonly #completion: RunCompletionDependencies;
 
   constructor(completion: RunCompletionDependencies) {
@@ -103,10 +105,15 @@ export class PickupRunAccess implements RunAccess {
     return { stopsToWork, collected };
   }
 
-  async completeByHandover(handle: TransactionHandle, runId: string): Promise<Date> {
-    // The lock is held by the caller, so the instant is stamped no earlier than anything that committed to the run while it waited.
+  async completeByHandover(
+    handle: TransactionHandle,
+    runId: string,
+    holderId: string,
+  ): Promise<Date> {
+    // The lock is held by the caller, so the instant is stamped no earlier than anything that committed to the run while it waited. The run is closed by its custody holder (D-CL4).
     const done = await transactionOf(handle).execute(sql`
-      update pickup_manifest set state = 'COMPLETED', completed_at = clock_timestamp()
+      update pickup_manifest
+         set state = 'COMPLETED', completed_at = clock_timestamp(), closed_by_type = 'RIDER', closed_by_rider_id = ${holderId}::uuid
        where id = ${runId}::uuid and state = 'IN_PROGRESS'
       returning completed_at`);
     const row = done.rows[0] as unknown as { completed_at: string | Date } | undefined;
@@ -130,6 +137,48 @@ export class PickupRunAccess implements RunAccess {
       resultingState: 'COMPLETED',
       relatedIds: { rider_id: holderId },
       detail: { completed_by: 'CUSTODY_HOLDER', cause: 'HUB_HANDOVER' },
+    });
+  }
+
+  async completeByOffice(
+    handle: TransactionHandle,
+    runId: string,
+    close: OfficeClose,
+  ): Promise<Date> {
+    // The lock is held by the caller, as for the hub handover: the instant is stamped no earlier than anything that committed to the run while it waited. The officer is the run's
+    // closer, with the reason as it was given (the label and attribution the catalogue held, snapshotted as a skip's are), the note and the outcome where there are any (D-CL2).
+    const snapshot = {
+      reason_code: close.reason.code,
+      label: close.reason.label,
+      attribution: close.reason.attribution,
+    };
+    const done = await transactionOf(handle).execute(sql`
+      update pickup_manifest
+         set state = 'COMPLETED', completed_at = clock_timestamp(), closed_by_type = 'OFFICER', closed_by_staff_id = ${close.staffId}::uuid,
+             close_reason_snapshot = ${JSON.stringify(snapshot)}::jsonb, close_outcome = ${close.outcome ?? null}, close_note = ${close.note ?? null}
+       where id = ${runId}::uuid and state = 'IN_PROGRESS'
+      returning completed_at`);
+    const row = done.rows[0] as unknown as { completed_at: string | Date } | undefined;
+    // Under the lock and having read the run as in progress, the update cannot miss it.
+    if (row === undefined) throw new Error('A locked run in progress was not completed');
+    return timestampOf(row.completed_at);
+  }
+
+  async recordOfficeCompletion(
+    handle: TransactionHandle,
+    run: RunFacts,
+    staffId: string,
+  ): Promise<void> {
+    await this.#completion.audit.write(handle, {
+      code: 'pickup.manifest.completed',
+      enhanced: false,
+      outcome: 'SUCCEEDED',
+      object: { type: 'PickupManifest', id: run.id },
+      responsibleHubId: run.responsibleHubId,
+      previousState: 'IN_PROGRESS',
+      resultingState: 'COMPLETED',
+      relatedIds: { staff_id: staffId },
+      detail: { completed_by: 'OFFICER', cause: 'OFFICE_CLOSE' },
     });
   }
 }

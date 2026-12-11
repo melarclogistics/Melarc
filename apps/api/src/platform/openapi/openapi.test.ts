@@ -135,7 +135,7 @@ describe('diffRoutes', () => {
 describe('the generated description of the real application', () => {
   // Break caught: a business route documented that does not exist, or the technical probes leaking into
   // a description that is compared with the product contract.
-  it('documents the three credential setup operations, the two staff sign-in steps, the two operations on the caller’s own session, the four reads of S0.35, the three operations of S0.36, the three of S0.37, the four of the trusted browser (staff-authentication.md §5.8), the four of S0.47 (the vendor reads, the re-issue and the vendor’s setup), the vendor sign-in of S0.48, the four of S0.49 (the vendor’s own browsers), the recovery request of S0.50, its completion (S0.51a), the two administrator recoveries (S0.51b), the two reads of the rider roster (S0.53a), the three acts on a rider’s device (S0.53b, S0.53c, S0.58), the completion of its enrolment (S0.57) and the rider’s challenge and sign-in (S0.59), and nothing else', async () => {
+  it('documents the three credential setup operations, the three checks a page of an e-mailed link makes when it opens, the two staff sign-in steps, the two operations on the caller’s own session, the four reads of S0.35, the three operations of S0.36, the three of S0.37, the four of the trusted browser (staff-authentication.md §5.8), the four of S0.47 (the vendor reads, the re-issue and the vendor’s setup), the vendor sign-in of S0.48, the four of S0.49 (the vendor’s own browsers), the recovery request of S0.50, its completion (S0.51a), the two administrator recoveries (S0.51b), the two reads of the rider roster (S0.53a), the three acts on a rider’s device (S0.53b, S0.53c, S0.58), the completion of its enrolment (S0.57) and the rider’s challenge and sign-in (S0.59), and nothing else', async () => {
     const { app } = await start();
     const document = buildOpenApiDocument(app);
 
@@ -149,8 +149,14 @@ describe('the generated description of the real application', () => {
       ]),
     ).toEqual([
       ['/auth/staff/setup/credential', ['post'], ['completeStaffCredentialSetup']],
+      // The checks a page of an e-mailed link makes when it opens (6 December 2026), each beside the operation it stands before.
+      ['/auth/staff/setup/credential/check', ['post'], ['checkStaffCredentialSetupLink']],
       ['/auth/staff/setup/mfa', ['post'], ['completeMfaEnrolment']],
       ['/auth/staff/setup/mfa/begin', ['post'], ['beginMfaReenrolment']],
+      ['/auth/staff/setup/mfa/begin/check', ['post'], ['checkMfaReenrolmentLink']],
+      // D-09-22: a first authenticator's link, begun with the person's password, and its check.
+      ['/auth/staff/setup/authenticator/begin', ['post'], ['beginMfaFirstEnrolment']],
+      ['/auth/staff/setup/authenticator/check', ['post'], ['checkMfaFirstEnrolmentLink']],
       // S0.47: the vendor's own setup, beside the staff's.
       ['/auth/vendor/setup/credential', ['post'], ['completeVendorCredentialSetup']],
       // S0.48: the vendor sign-in; S0.49: the vendor's own browsers, registered in the same platform module.
@@ -172,6 +178,7 @@ describe('the generated description of the real application', () => {
       // S0.50: the self-service recovery request.
       ['/auth/recovery/request', ['post'], ['requestCredentialRecovery']],
       ['/auth/recovery/complete', ['post'], ['completeCredentialRecovery']],
+      ['/auth/recovery/complete/check', ['post'], ['checkCredentialRecoveryLink']],
       // Task C1: the count of the work waiting in each queue the session may read.
       ['/ops/queue-summary', ['get'], ['getQueueSummary']],
       // Task C2: the lookup of a record by its code, a name or a phone number typed in full (a POST that changes nothing, since 6 November 2026).
@@ -198,6 +205,12 @@ describe('the generated description of the real application', () => {
       ['/run-custody-handovers/{id}', ['get'], ['getRunCustodyHandover']],
       // S1.31: the custody holder's hub handover (the `hub` domain), which completes the run and opens one intake for each collected request.
       ['/pickup-manifests/{id}/hub-handover', ['post'], ['submitHubHandover']],
+      // SLICE-001 Stage 5, 1c (D-CL2): an officer's close of a run in the hub's name, where no rider can hand it over, and the form it is pre-filled with.
+      [
+        '/pickup-manifests/{id}/hub-handover/record',
+        ['get', 'post'],
+        ['getHubHandoverForm', 'recordHubHandover'],
+      ],
       // S1.32: the receiving side's reads (the awaiting-receive queue, one intake) and the advisory receive lock.
       ['/hub-intakes', ['get'], ['listHubIntakes']],
       ['/hub-intakes/{id}', ['get'], ['getHubIntake']],
@@ -305,6 +318,13 @@ describe('the generated description of the real application', () => {
       ['/pickup-requests/{id}/attempt-extension', ['post'], ['extendPickupAttempts']],
       ['/pickup-requests/{id}/escalate', ['post'], ['escalatePickupRequest']],
       ['/ad-hoc-senders', ['get'], ['findAdHocSender']],
+      // SLICE-008, D-08-09: the blocks of a walk-in sender, the block of one and the lift of a block.
+      [
+        '/ad-hoc-senders/{id}/blocks',
+        ['get', 'post'],
+        ['listAdHocSenderBlocks', 'blockAdHocSender'],
+      ],
+      ['/ad-hoc-sender-blocks/{id}/lift', ['post'], ['liftAdHocSenderBlock']],
       ['/reason-definitions', ['get'], ['listReasonDefinitions']],
       // S0.36: the maker creates the profile, the checker approves it, and a credential setup is re-issued.
       ['/staff-identities', ['get', 'post'], ['listStaffIdentities', 'createStaffIdentity']],
@@ -317,6 +337,8 @@ describe('the generated description of the real application', () => {
       ['/auth/sessions', ['get'], ['listSessions']],
       ['/auth/sessions/{id}/revoke', ['post'], ['revokeSession']],
       ['/ops/staff/{id}/mfa/reset', ['post'], ['resetStaffMfa']],
+      // D-09-22: the link to a first authenticator.
+      ['/ops/staff/{id}/mfa/enrol', ['post'], ['enrolStaffMfa']],
       // The trusted browser, for a Platform Admin: another person's, listed and all removed.
       ['/ops/staff/{id}/trusted-browsers', ['get'], ['listStaffTrustedBrowsers']],
       ['/ops/staff/{id}/trusted-browsers/revoke', ['post'], ['revokeStaffTrustedBrowsers']],
@@ -384,6 +406,8 @@ describe('the generated description of the real application', () => {
         ['listSecurityRiskHolds', 'openSecurityRiskHold'],
       ],
       ['/security-holds/{id}/clear', ['post'], ['clearSecurityRiskHold']],
+      // SLICE-008, D-08-15 (4): the correction of a vendor's business contact (the follow-up task of 9 December 2026).
+      ['/vendor-organizations/{id}/contact', ['patch'], ['correctVendorContact']],
     ]);
     expect(document.servers).toEqual([{ url: '/api/v1' }]);
     expect(document.info.title).toContain('derived from the implementation');

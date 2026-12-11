@@ -60,6 +60,13 @@ export const SUCCESSOR_REFUSAL_RULES = [
 ] as const;
 export type SuccessorRefusalRule = (typeof SUCCESSOR_REFUSAL_RULES)[number];
 
+/**
+ * The kinds of principal that hold a session (`identity_sessions_outliving_standing{principal}`; D-09-23): a staff member and a rider, whose status is their standing, and a vendor account, whose status is (`ACTIVE` or
+ * `SUSPENDED`: what a vendor's sign-in judges and a suspension sets, and not the organisation's approval). A closed set, and no identifier.
+ */
+export const SESSION_PRINCIPALS = ['STAFF', 'RIDER', 'VENDOR'] as const;
+export type SessionPrincipal = (typeof SESSION_PRINCIPALS)[number];
+
 /** The two kinds of principal whose sign-in judges a standing (`identity_sign_in_refused_for_standing_total{principal}`): the vendor's is another counter's, and its states are not these. */
 export const SIGN_IN_PRINCIPALS = ['STAFF', 'RIDER'] as const;
 export type SignInPrincipal = (typeof SIGN_IN_PRINCIPALS)[number];

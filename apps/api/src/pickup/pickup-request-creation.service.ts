@@ -120,8 +120,8 @@ const json = (value: unknown): string | null =>
  *   the idempotency key's form, the calendar (Monday to Saturday), the minimum of two packages (a vendor's; Ops may book one and ask for
  *   its exception), the payer arrangement. Then the transaction: **the idempotency of the command**, the sender (a vendor sees only its
  *   own organisation, and another's is answered as no sender; **a staff member is told `HUB_SCOPE_VIOLATION` for an organisation of a hub
- *   outside their grant as soon as the organisation is found, before anything else of it is judged**; a suspended one is `SENDER_SUSPENDED`),
- *   the places, the declaration, the estimate, the insert.
+ *   outside their grant as soon as the organisation is found, before anything else of it is judged**; a suspended one is `SENDER_SUSPENDED`,
+ *   and one under an open security hold `SENDER_NOT_ELIGIBLE`, with no reason given: D-08-13), the places, the declaration, the estimate, the insert.
  * - **The server derives everything that is not the client's to say**: the code, the hub (the vendor organisation's; or, for a walk-in, the
  *   hub the Ops member names when their grant reaches more than one, else their own: `hub_id`, task P1), the state (`PENDING`), the place the rider is sent (`resolved_pickup_location`, from the intent, never supplied), the sender's name, the
  *   estimate, the snapshot of the liability cap. The client sends an address and never a price.
@@ -422,6 +422,17 @@ export class PickupRequestCreation {
         throw ApiException.of(ErrorCode.SenderSuspended, 'The sender is suspended');
       }
       if (org.operational_status !== 'ACTIVE') throw violation('/vendor_organization_id', 'enum');
+      // **No new booking while any security hold on the vendor is open** (D-08-13, the Product Owner's decision of 6 December 2026; state-machines.md section 21), and the answer gives no reason: the hold
+      // is never told to the vendor, and not to an officer who may not read it. Asked of the database after the scope and the standing, so that it tells nobody anything they were not already told; a
+      // pickup booked before the hold is not this act's, and goes ahead.
+      const holdRead = await tx.execute(
+        sql`select melarc.vendor_booking_hold_open(${org.id}::uuid) as held`,
+      );
+      const held = (holdRead.rows[0] as { held: boolean | null } | undefined)?.held;
+      if (typeof held !== 'boolean') {
+        throw new Error('A vendor organisation was booked for without its security hold standing');
+      }
+      if (held) throw ApiException.of(ErrorCode.SenderNotEligible, 'The sender cannot book now');
       // A registered vendor's booking is in its organisation's hub, whoever makes it: a hub named for another is not a booking the server can make.
       if (
         body.hub_id !== undefined &&
@@ -469,6 +480,7 @@ export class PickupRequestCreation {
         select id, name, phone, state, pickup_location from ad_hoc_sender where id = ${body.ad_hoc_sender_id}::uuid`);
       const sender = found.rows[0] as unknown as SenderRow | undefined;
       if (sender === undefined) throw violation('/ad_hoc_sender_id', 'enum');
+      await this.#requireNotBlocked(handle, sender.id, hubId);
       return {
         organisationId: null,
         adHocSenderId: sender.id,
@@ -529,6 +541,7 @@ export class PickupRequestCreation {
         'That phone already identifies a sender: find it by phone and book for it by its id',
       );
     }
+    await this.#requireNotBlocked(handle, sender.id, hubId);
     return {
       organisationId: null,
       adHocSenderId: sender.id,
@@ -538,6 +551,27 @@ export class PickupRequestCreation {
       storedLocation: sender.pickup_location,
       created: false,
     };
+  }
+
+  /**
+   * **A walk-in under an active block is not booked** (D-08-09, the Product Owner's decision of 6 December 2026 and his approval of the design on 9 December 2026; `GBT-R2`, `GBT-R3`, `GBT-R6`): a hub-local
+   * block stops the bookings made in its hub and no other, a platform-wide one stops them in every hub, and the answer is `SENDER_NOT_ELIGIBLE` with **no reason given**: not the grounds, not the reach and not that
+   * a block exists is told to an officer who may not read it. Asked of the database after the hub's scope and the sender are found, so that it tells nobody anything they were not already told; a pickup booked
+   * before the block is not this act's and goes ahead.
+   */
+  async #requireNotBlocked(
+    handle: TransactionHandle,
+    senderId: string,
+    hubId: string,
+  ): Promise<void> {
+    const read = await transactionOf(handle).execute(
+      sql`select melarc.ad_hoc_sender_booking_block_open(${senderId}::uuid, ${hubId}::uuid) as blocked`,
+    );
+    const blocked = (read.rows[0] as { blocked: boolean | null } | undefined)?.blocked;
+    if (typeof blocked !== 'boolean') {
+      throw new Error('A walk-in sender was booked for without its block standing');
+    }
+    if (blocked) throw ApiException.of(ErrorCode.SenderNotEligible, 'The sender cannot book now');
   }
 
   /** The places of the request, from the intent: where the rider goes, where the sender is, the saved location chosen, the destination. */

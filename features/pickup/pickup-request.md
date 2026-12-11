@@ -44,6 +44,8 @@ A pickup request is **the front door of the parcel journey** (§21.1). It record
 - The sender is a registered vendor that is **operationally active**, or an ad-hoc sender block captured at intake.
 - A vendor with **financial allowance disabled may still create and confirm** requests (§21.1). Allowance affects itemization, not the front door.
 - A **suspended** vendor cannot create requests at all, and its existing non-terminal requests go on controlled hold (§21.1).
+- A vendor under an **open security hold** cannot create requests either, and is not told why: new business stops while any hold is open, and work already booked goes ahead (D-08-13, the Product Owner's decision of 6 December 2026; [state-machines.md](../../contracts/state-machines.md) §21).
+- A **walk-in sender under an active block** cannot be booked either, and is not told why: a hub-local block stops the bookings made in its hub and no other, a platform-wide one stops them in every hub, and a pickup already booked goes ahead (D-08-09, the Product Owner's decision of 6 December 2026; [state-machines.md](../../contracts/state-machines.md) §29).
 - The responsible hub is resolvable and its service zones cover the pickup location.
 
 ---
@@ -114,6 +116,8 @@ A pickup request is **the front door of the parcel journey** (§21.1). It record
 | Sunday, or zone not serviced that day| Refused. Uniform Monday–Saturday calendar, no zone variation (§21.1, `MSC-DEC-149`)| `SERVICE_DATE_NOT_PERMITTED`, `ZONE_NOT_SERVICED_ON_DATE`|
 | **Past the hub booking cutoff**| **Confirms and queues for Ops review** — neither auto-scheduled nor blocked (§21.1). Ops approves a same-day exception or reschedules to the next operating day| **none** — a late booking is not an error|
 | Suspended sender| Refused; existing non-terminal requests go on controlled hold, preserved not cancelled| `SENDER_SUSPENDED`|
+| Vendor under an open security hold| Refused, by the office and by the vendor, **with no reason given** (the hold is never told to the vendor, and not to an officer who may not read it); judged after the scope and the standing. Nothing is written; a pickup booked before the hold goes ahead, and the vendor books again once the last open hold is cleared (D-08-13)| `SENDER_NOT_ELIGIBLE`|
+| Walk-in sender under an active block| Refused, **with no reason given**: a hub-local block stops the bookings of its hub and no other, a platform-wide one every hub's; judged after the hub's scope and the sender are found. Nothing is written; a pickup booked before the block goes ahead, and the sender books again once the block is lifted (D-08-09)| `SENDER_NOT_ELIGIBLE`|
 | Attempt cap reached| Refused unless hub Senior Ops force-extends with a mandatory reason and immutable audit (§21.6, `MSC-DEC-116`). **Refused collection and cap exhaustion are escalation-only** (§21.6)| `PICKUP_ATTEMPT_LIMIT_REACHED`|
 | Reschedule after failure| Ops cancels the source and creates a new `PENDING` clone carrying incremented attempt number and approved metadata (§21.6). Source and clone are **never simultaneously active** (§35.4.4)| `REPLACEMENT_REQUIRED`, `SOURCE_STILL_ACTIVE`|
 | Vendor cancels a `CONFIRMED` request| Refused — the vendor holds no such permission. Office cancellation remains available| `PERMISSION_DENIED`|
@@ -206,7 +210,7 @@ Fields whose behaviour here is non-obvious: `attempt_number` (capped at 3), `rep
 
 ## 10. Errors — *pointer*
 
-`PICKUP_MINIMUM_NOT_MET`, `SERVICE_DATE_NOT_PERMITTED`, `ZONE_NOT_SERVICED_ON_DATE`, `SENDER_SUSPENDED`, `PICKUP_ATTEMPT_LIMIT_REACHED`, `REPLACEMENT_REQUIRED`, `SOURCE_STILL_ACTIVE`, `REASON_REQUIRED`, `SELF_APPROVAL_FORBIDDEN`, `PERMISSION_DENIED`, `STATE_CONFLICT`, `NO_CHARGE_APPLIED` — all defined in [errors-and-enums.md](../../contracts/errors-and-enums.md).
+`PICKUP_MINIMUM_NOT_MET`, `SERVICE_DATE_NOT_PERMITTED`, `ZONE_NOT_SERVICED_ON_DATE`, `SENDER_SUSPENDED`, `SENDER_NOT_ELIGIBLE`, `PICKUP_ATTEMPT_LIMIT_REACHED`, `REPLACEMENT_REQUIRED`, `SOURCE_STILL_ACTIVE`, `REASON_REQUIRED`, `SELF_APPROVAL_FORBIDDEN`, `PERMISSION_DENIED`, `STATE_CONFLICT`, `NO_CHARGE_APPLIED` — all defined in [errors-and-enums.md](../../contracts/errors-and-enums.md).
 
 **`BOOKING_CUTOFF_PASSED` is withdrawn** and must not be reintroduced.
 

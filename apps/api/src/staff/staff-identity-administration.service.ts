@@ -5,6 +5,7 @@ import { isWellFormedUnicode } from '../platform/auth/credentials/unicode.js';
 import { destinationProblem } from '../platform/delivery/delivery-payload.js';
 import { isIdempotencyKey } from '../platform/idempotency/idempotency-scope.js';
 import { randomUUIDv7 } from '../platform/auth/crypto/uuid-v7.js';
+import { decideMfaFirstEnrolmentState } from '../platform/auth/mfa/mfa-first-enrolment-state.js';
 import { decideMfaResetState, type ResetFacts } from '../platform/auth/mfa/mfa-reset-state.js';
 import type { AuditWriter } from '../platform/auth/ports/audit-writer.port.js';
 import type { Clock } from '../platform/auth/ports/clock.port.js';
@@ -258,10 +259,11 @@ export class StaffIdentityAdministration {
       }
       if (row === undefined) throw new Error('A staff identity was inserted and not returned');
 
-      // A profile that has just been made holds no factor and no credential, and is pending: the rule's answer for it is `NOT_ELIGIBLE`.
+      // A profile that has just been made holds no factor and no credential, and is pending: both rules' answer for it is `NOT_ELIGIBLE`.
       const view = viewOf(row, {
         mfaEnrolled: false,
         resetState: decideMfaResetState(FRESH_PROFILE),
+        firstEnrolmentState: decideMfaFirstEnrolmentState(FRESH_PROFILE),
       });
       await audit.write(handle, {
         code: 'staff.identity.created',

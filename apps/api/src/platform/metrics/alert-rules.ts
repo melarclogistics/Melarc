@@ -261,6 +261,16 @@ function providerRules(channel: 'EMAIL' | 'SMS'): AlertRule[] {
 /** The hubs the failure backstop could not judge at its latest check: a gauge the worker serves once a check has run to its end. */
 const BACKSTOP_UNUSABLE = 'pickup_backstop_unusable_hubs';
 
+/** The sessions that outlived their person's standing or bundle (D-09-23): gauges the worker serves at every read, zero in a working platform. */
+const OUTLIVING_STANDING = 'identity_sessions_outliving_standing';
+const OUTLIVING_BUNDLE = 'identity_sessions_outliving_bundle';
+/** Whether the latest reading of any instance shows the gauge above zero: a session found once is a person who must not be working and can, so no window is waited for. */
+const aboveZeroAtTheLatestReading = (history: readonly Scrape[], name: string): boolean =>
+  anyInstance(history, (scrapes) => {
+    const last = scrapes.at(-1);
+    return last !== undefined && total(last, name) > 0;
+  });
+
 const TRUST_AGE = 'attestation_trust_data_age_seconds';
 /** The oldest verifier instance's age of its trust data, at each instance's latest reading. */
 function oldestTrustAge(history: readonly Scrape[]): number | undefined {
@@ -572,80 +582,67 @@ export const ALERT_RULES: readonly AlertRule[] = Object.freeze([
     id: 'vendor_decisions_conflicting',
     alert: 'Vendor administration',
     // OBSERVABILITY_AND_RECOVERY.md section 3.2 states the figure, five or more in 15 minutes. Two officers who act at once make one such refusal and nothing more (the record is decided once, and the other is told); a
-    // rate of them is what says a screen is showing an old record. SEV-3 and the figure are this task's reading (S8.30), recorded for the Product Owner.
+    // rate of them is what says a screen is showing an old record. SEV-3 and the figure were approved by the Product Owner on 6 December 2026 as launch defaults, to be tuned from real traffic (D-08-04).
     severity: 'SEV-3',
     summary:
       'Five or more decisions on vendor records were refused in 15 minutes because the record had changed since it was read: a screen may be showing an old record.',
     runbook: '§4.3e',
+    // The four rules of this row judge the whole service (D-08-15 (3), the Product Owner's ruling of 6 December 2026, as the stale-decision rule of the identity row does): what every API process counted, added,
+    // and an instance that has said nothing for the window counted nothing in it.
     fires: (history) =>
-      anyInstance(
+      serviceIncrease(
         history,
-        (scrapes) =>
-          increase(
-            scrapes,
-            (scrape) => total(scrape, 'vendor_decision_conflicts_total'),
-            15 * MINUTE,
-          ) >= 5,
-      ),
+        (scrape) => total(scrape, 'vendor_decision_conflicts_total'),
+        15 * MINUTE,
+      ) >= 5,
   },
   {
     id: 'vendor_suspension_held_nothing',
     alert: 'Vendor administration',
-    // A suspension that holds nothing is ordinary for a vendor with no order in flight, so this is a look and not a repair; SEV-3 is this task's reading (S8.30), recorded for the Product Owner.
+    // A suspension that holds nothing is ordinary for a vendor with no order in flight, so this is a look and not a repair; SEV-3 was approved by the Product Owner on 6 December 2026 as a launch default (D-08-04).
     severity: 'SEV-3',
     summary:
       'A vendor was suspended and no item was held: if the vendor has an order in flight, nothing protects it, and a person is to look.',
     runbook: '§4.3e',
     fires: (history) =>
-      anyInstance(
+      serviceIncrease(
         history,
-        (scrapes) =>
-          increase(
-            scrapes,
-            (scrape) => total(scrape, 'vendor_suspensions_total', { result: 'HELD_NOTHING' }),
-            15 * MINUTE,
-          ) > 0,
-      ),
+        (scrape) => total(scrape, 'vendor_suspensions_total', { result: 'HELD_NOTHING' }),
+        15 * MINUTE,
+      ) > 0,
   },
   {
     id: 'vendor_escalation_refused_for_notice',
     alert: 'Vendor administration',
-    // The escalation is a Platform Admin's act and the refusal is told to them at once; the alert is for the item that stays held with nobody told. SEV-3 is this task's reading (S8.30), recorded for the Product Owner.
+    // The escalation is a Platform Admin's act and the refusal is told to them at once; the alert is for the item that stays held with nobody told. SEV-3 was approved by the Product Owner on 6 December 2026 as a
+    // launch default (D-08-04).
     severity: 'SEV-3',
     summary:
       'An escalation of a held parcel was refused because a notice the rule requires could not be recorded: the item stays held and nobody was told.',
     runbook: '§4.3e',
     fires: (history) =>
-      anyInstance(
+      serviceIncrease(
         history,
-        (scrapes) =>
-          increase(
-            scrapes,
-            (scrape) => total(scrape, 'vendor_escalations_refused_total'),
-            15 * MINUTE,
-          ) > 0,
-      ),
+        (scrape) => total(scrape, 'vendor_escalations_refused_total'),
+        15 * MINUTE,
+      ) > 0,
   },
   {
     id: 'vendor_notice_email_not_delivered',
     alert: 'Vendor administration',
-    // An email is carried only by the capture sender until an email service exists (release gate G3): with a real provider the lane holds it back as CHANNEL_NOT_AVAILABLE. Today the only email is the notice of an
-    // escalation to a vendor that registered no phone, which 29.6 says the vendor is always sent. SEV-3 is this task's reading (S8.30), recorded for the Product Owner.
+    // An email is held back as CHANNEL_NOT_AVAILABLE where the worker sends real texts and has no email provider (Resend): a deployment where email is not set up. Today the only email is the notice of an
+    // escalation to a vendor that registered no phone, which 29.6 says the vendor is always sent. The rule, its words and SEV-3 were approved by the Product Owner on 6 December 2026 (D-08-04).
     severity: 'SEV-3',
     summary:
-      'An email was recorded and not delivered because no email service exists: today, the notice of an escalation to a vendor that registered no phone. Tell the vendor by phone.',
+      'An email was recorded and not delivered because email is not set up here: today, the notice of an escalation to a vendor that registered no phone. Tell the vendor by phone.',
     runbook: '§4.3e',
     fires: (history) =>
-      anyInstance(
+      serviceIncrease(
         history,
-        (scrapes) =>
-          increase(
-            scrapes,
-            (scrape) =>
-              total(scrape, 'notification_suppressed_total', { reason: 'CHANNEL_NOT_AVAILABLE' }),
-            15 * MINUTE,
-          ) > 0,
-      ),
+        (scrape) =>
+          total(scrape, 'notification_suppressed_total', { reason: 'CHANNEL_NOT_AVAILABLE' }),
+        15 * MINUTE,
+      ) > 0,
   },
   {
     id: 'identity_decisions_conflicting',
@@ -727,6 +724,27 @@ export const ALERT_RULES: readonly AlertRule[] = Object.freeze([
             15 * MINUTE,
           ) > 0,
       ),
+  },
+  {
+    id: 'identity_session_outlives_standing',
+    alert: 'Identity administration',
+    // D-09-23, the production detector (the Product Owner's decisions of 6 and 7 December 2026: SEV-2 at any value above zero). Every act that ends someone's access ends all their unended sessions, so the figure is zero unless a
+    // session outlived its person, whichever act or path left it: a person who must not be working and can, which is the security fact of the two rules above, and is read at the first reading with no window.
+    severity: 'SEV-2',
+    summary:
+      'A session that nothing ended belongs to a person who is no longer active (a suspended or offboarded staff member, a rider who is not active, a suspended vendor account): end the person’s sessions, then find the act that left them.',
+    runbook: '§4.3f',
+    fires: (history) => aboveZeroAtTheLatestReading(history, OUTLIVING_STANDING),
+  },
+  {
+    id: 'identity_session_outlives_bundle',
+    alert: 'Identity administration',
+    // D-09-23, as the rule above: the approval of a bundle change ends every session of the person, so a staff session under a bundle the person no longer holds carries authority they no longer have.
+    severity: 'SEV-2',
+    summary:
+      'A staff session that nothing ended was issued from a bundle the person no longer holds: it carries the authority of the old role. End the person’s sessions, then find the act that left them.',
+    runbook: '§4.3f',
+    fires: (history) => aboveZeroAtTheLatestReading(history, OUTLIVING_BUNDLE),
   },
   {
     id: 'attestation_trust_data_aging_warning',

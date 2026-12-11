@@ -279,7 +279,7 @@ describe('pickup_stop_evidence: the link is made by the rider and judged by the 
         '42501',
       );
       await routes.admin.query(
-        `update pickup_manifest set assigned_rider_id = $1, state = 'COMPLETED', completed_at = clock_timestamp() where id = $2`,
+        `update pickup_manifest set assigned_rider_id = $1, state = 'COMPLETED', completed_at = clock_timestamp(), closed_by_type = 'RIDER', closed_by_rider_id = $1 where id = $2`,
         [arranged.rider.id, arranged.manifest.id],
       );
       refused(

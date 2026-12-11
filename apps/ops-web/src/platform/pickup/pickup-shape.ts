@@ -110,6 +110,7 @@ export type PickupRequestView = Present<
     | 'scheduled_service_date'
     | 'attempt_number'
     | 'pickup_intent'
+    | 'ad_hoc_sender_id'
     | 'current_item_description'
     | 'declared_package_count'
     | 'one_package_exception_id'
@@ -177,7 +178,9 @@ export interface AttributedReason {
  * The catalogue domains of the slice (domain-model.md section 3.9, D-05 of 29 October 2026): the cancellation of a request (S1.19), the reason
  * a request is carried over onto a later day's manifest, and the reason an officer skips a stop (S1.25).
  */
-export type PickupReasonDomain = 'PICKUP_CANCELLATION' | 'PICKUP_CARRYOVER' | 'PICKUP_STOP_SKIP';
+/** The reason catalogues the pickup and run screens choose from; `PICKUP_RUN_CLOSE` since an officer closes a run in the hub's name (SLICE-001 Stage 5, 1c; D-CL2). */
+export type PickupReasonDomain =
+  'PICKUP_CANCELLATION' | 'PICKUP_CARRYOVER' | 'PICKUP_STOP_SKIP' | 'PICKUP_RUN_CLOSE';
 
 export const PICKUP_STATES = ['PENDING', 'CONFIRMED', 'DECLINED', 'CANCELLED'] as const;
 export const PICKUP_INTENTS = ['OWN_PACKAGES', 'COLLECT_FOR_VENDOR', 'ADHOC_SENDER'] as const;
@@ -232,6 +235,7 @@ export const PICKUP_FIELDS = {
     ],
     optional: [
       'pickup_intent',
+      'ad_hoc_sender_id',
       'collection_point',
       'collection_reference',
       'collection_item',
@@ -616,6 +620,7 @@ export function parsePickupRequest(body: unknown): PickupRequestView | undefined
   const date = calendarDateOf(body.scheduled_service_date);
   const attempt = wholeAtLeast(body.attempt_number, 1);
   const intent = optional(body.pickup_intent, oneOf(PICKUP_INTENTS));
+  const senderId = optional(body.ad_hoc_sender_id, uuidOf);
   const resolved = optional(body.resolved_pickup_location, parseLocation);
   const point = optional(body.collection_point, parseCollectionPoint);
   const reference = optional(body.collection_reference, parseCollectionReference);
@@ -658,6 +663,7 @@ export function parsePickupRequest(body: unknown): PickupRequestView | undefined
     !OPERATIONAL_CODE.test(body.code) ||
     !isOneOf(PICKUP_STATES, body.state) ||
     intent === undefined ||
+    senderId === undefined ||
     resolved === undefined ||
     point === undefined ||
     reference === undefined ||
@@ -704,6 +710,7 @@ export function parsePickupRequest(body: unknown): PickupRequestView | undefined
     scheduled_service_date: date,
     attempt_number: attempt,
     ...(intent === null ? {} : { pickup_intent: intent }),
+    ...(senderId === null ? {} : { ad_hoc_sender_id: senderId }),
     ...(resolved === null ? {} : { resolved_pickup_location: resolved }),
     ...(point === null ? {} : { collection_point: point }),
     ...(reference === null ? {} : { collection_reference: reference }),

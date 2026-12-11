@@ -821,8 +821,10 @@ The Ops Portal is an application and not a website, so its navigation is a menu 
 - **A link page reads its grant once** (`useGrantToken`, `platform/auth/`). The grant is in the fragment (`#token=…`): it is read in the
   first effect, the fragment is removed by *replacing* the history entry whatever it held, the token is kept as a transient secret and is
   sent only in the body of the one request that redeems it, with the real `Origin` and no referrer (`NoReferrer`). Opening the page
-  redeems nothing: the person presses the button. One page, `GrantProblem`, answers a link with no grant and a grant that cannot be used,
-  whichever way, and does not re-open the form.
+  redeems nothing: the person presses the button. The page asks first whether the link can be used (`useLinkCheck`, the Product Owner's
+  order of 6 December 2026): while it asks it says it is checking (`CheckingLink`) and draws no form; a check that got no answer is neither
+  verdict (`LinkNotChecked`: the link is kept and the person may ask again). One page, `GrantProblem`, answers a link with no grant and a
+  grant that cannot be used, whichever way, and does not re-open the form, nor draw it for an instant. Each link that arrives in the tab is an opening of its own (`useGrantToken`: `opening`, `onArrival`), and a page keys what it keeps for a link by it, so that a second link at the same path begins afresh.
 - **The authenticator screen** shows the QR code and the key to type by hand together (the key is the accessible alternative), once, from
   memory, with the field for the code that proves them. It is never a link, never has a copy button and holds no field a form would
   send. A wrong code says the authenticator is not set up yet and keeps the picture; only a proven code ends the setup, and the
@@ -1165,7 +1167,10 @@ button is busy, Cancel is not offered and Escape does nothing.
 - a note is mandatory when the chosen reason says so; it is one line of at most 1000 UTF-16 code units with no control character,
   sent **as typed** (blank is none); the page checks only what it can, and the server screens the rest (email addresses,
   telephone numbers) and the page puts its refusal on the note;
-- the command is everything that makes the request what it is, **with the version the person saw** (`If-Match`), held as a copy;
+- the command is everything that makes the request what it is, **with the version the person saw** (`If-Match`), held as a copy:
+  **the version the dialog was opened with**, never one the page read again beneath it, so that a record that moved while the
+  dialog was open is refused as changed and not acted on unseen (the Product Owner's ruling of 7 December 2026; the same for the
+  confirmation of §20.4);
 - **an unknown outcome** (no answer, an answer that is not the API's, a fault) keeps the dialog, locks the reason and the note,
   ignores Escape and offers a way out: **Check the record** (abandon the attempt, read the record again) always, and **Try again**
   (the same command under the same key) only for an act that can safely be sent again — one that takes an `Idempotency-Key`
@@ -1801,7 +1806,7 @@ Before accepting the initial UI-foundation implementation:
 - [ ] no navigation, user menu, sign-out or session data in any state, and no request for a session;
 - [ ] the password step has one refusal, no locked state and no wording that is true of one address and not another;
 - [ ] a grant is read once from the fragment, removed from the address by replacing the entry, held in memory only and sent in the body alone;
-- [ ] opening a link redeems nothing, and one page answers a link that cannot be used;
+- [ ] opening a link redeems nothing, the link is checked before a form is drawn, and one page answers a link that cannot be used;
 - [ ] the QR code and the key are shown together, once, as no link, no copy button and no submitted field, and are gone on leaving, finishing, hiding and timing out;
 - [ ] a secret that is handed from one screen to the next is never in the address, the history state or a storage;
 - [ ] the keyboard, 320px, 200% text and axe (WCAG 2.2) hold in each state in three engines.
@@ -1967,7 +1972,7 @@ The photos of a vendor, a parcel or a finding as **tiles of one shape** (a squar
 - **Props.** `label` (names the list), `items` (`{ key, label, state?, badge?, disabled? }`: the `label` is the tile's name for assistive technology and is never an identifier or an address; `state` is `normal` or `selected`, `marked`, `dimmed` with the page's words), `renderPicture(item, { near })` (the page's: draws nothing and asks the platform for nothing until `near`), `onSelect?(item, index)` and `selectable?` (the tiles are toggles: `aria-pressed` by `selected`).
 - **Anatomy.** A list of buttons of **at least 56px** (`--control-height-lg`) on a side, in **one stop of the Tab key** with the arrow keys (left and right by one, up and down by a row as the grid is laid out now, Home and End); a state in **an icon and words** in a strip along the foot of the tile on a background of its own (success, warning, neutral status tokens: the words read on any picture), the tile's border taking the same colour as a second sign, a dimmed photo fading its picture and never its words; a small badge on a surface of its own. Forced colours draw a border on every tile and the selected one in the system's highlight; under reduced motion the border does not fade.
 - **The columns and the strip (the second look at the pictures, 16 November 2026).** A column is **6rem (96px) at least**: three fit in the 324px that a receiving screen leaves a 390px phone (a 360px phone has 294px and gets two), and a narrower tile leaves a state's words too little room: at 5.5rem "Checked in" took two lines in every checked tile, which left the photo a strip of 40px, and "Damaged" was broken in two. The state is **an icon and one line of words** in a strip 27px high **with no padding at its sides** (the icon, its gap and "Checked in" are 84.3px of the 92px inside a tile of 96px); a state that is longer ("Checked in, damaged", while the officer taps) wraps at its spaces, and a word is broken only where large text cannot hold it. The kit's showcase gives its two grid specimens the room a screen gives a grid (`Specimen edge`: it is framed twice, which left a grid 292px at 390px). `test/photo-grid-style.test.ts` holds the arithmetic; `test/browser/receiving.spec.ts` measures it on the run's page at 390, 768 and 1280px and in the narrowest tile (96px).
-- **The picture (`PhotoPicture`).** `tile`: until the tile is near, a placeholder; then the **retrieved original** as a decorative picture (`alt=""`, `loading="lazy"`, no referrer) cropped to the tile's box. **No small copy is made yet (OB-S1-86, part 2: provisional)**, so a tile costs the whole photo; the page asks for the link of a tile only when it is near, through a queue of four at a time, once for as long as the link lives, so that sixty photos do not spend the session's limit of requests. A photo that cannot be shown says **"Photo not available"** whatever the cause (no sentence of a refusal on sixty tiles), and a picture the browser's own policy stopped says **"Photo blocked"**. **No address, key or identifier is ever drawn as text.**
+- **The picture (`PhotoPicture`).** `tile`: until the tile is near, a placeholder; then the **retrieved original** as a decorative picture (`alt=""`, `loading="lazy"`, no referrer) cropped to the tile's box. **No small copy is made yet (OB-S1-86, part 2: decided, not built; D-CL43)**, so a tile costs the whole photo; the page asks for the link of a tile only when it is near, through a queue of four at a time, once for as long as the link lives, so that sixty photos do not spend the session's limit of requests. A photo that cannot be shown says **"Photo not available"** whatever the cause (no sentence of a refusal on sixty tiles), and a picture the browser's own policy stopped says **"Photo blocked"**. **No address, key or identifier is ever drawn as text.**
 - **Do** keep the page's meaning of a press (open the photo, tick it as found) in the page, and the photo's place in its label. **Do not** draw a tile's state by colour alone, put a photo of a stop on a page of the receiving side before the count commits (`test/stop-photos-not-on-the-receiving-side.test.ts` holds the kit's two doors, `usePhotoLink` and `PhotoPicture`, to the same list as the dialog), or hand-build a grid of photo buttons.
 
 #### PhotoViewer

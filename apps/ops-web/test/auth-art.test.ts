@@ -90,11 +90,11 @@ describe('the table of screens and photographs', () => {
 
   it('names exactly the screens of the pre-sign-in family', () => {
     expect(screens.toSorted()).toEqual(Object.keys(AUTH_ART).toSorted());
-    // The five of S0.43 and the two recovery screens of S0.52a.
-    expect(screens).toHaveLength(7);
+    // The five of S0.43, the two recovery screens of S0.52a and the link to a first authenticator of D-09-22.
+    expect(screens).toHaveLength(8);
   });
 
-  // Break caught: a screen shown a stand-in picture, or the first photograph for an address that is none of the seven.
+  // Break caught: a screen shown a stand-in picture, or the first photograph for an address that is none of the eight.
   it('gives a photograph to each of them, and none to any other address', () => {
     for (const screen of screens) expect(artFor(screen), screen).toBeTypeOf('string');
     expect(artFor('/sign-in/')).toBe(artFor('/sign-in'));

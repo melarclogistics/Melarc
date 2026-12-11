@@ -95,10 +95,10 @@ export interface RunAccess {
   /**
    * Completes the run **by the hub handover** (S1.31) and answers the moment it was completed (the database's own, which is the receipt of the handover). The run is in progress
    * and held under its lock; the database holds that the writer is the custody holder, that nothing is still to be worked, none is pending and something was collected, and, at the
-   * end of the transaction, that the intakes the handover opens are exactly the run's collected requests. It writes the state and its moment and nothing else, and no event: the
-   * caller writes the handover's own, then `recordHandoverCompletion`.
+   * end of the transaction, that the intakes the handover opens are exactly the run's collected requests. It writes the state, its moment and who closed the run (the custody holder,
+   * `holderId`, whom the database holds to be the rider acting: D-CL4) and nothing else, and no event: the caller writes the handover's own, then `recordHandoverCompletion`.
    */
-  completeByHandover(handle: TransactionHandle, runId: string): Promise<Date>;
+  completeByHandover(handle: TransactionHandle, runId: string, holderId: string): Promise<Date>;
 
   /** Writes the event of the run's completion by the hub handover, in the name of the custody holder who handed over (`pickup.manifest.completed`), after the act's own events. */
   recordHandoverCompletion(
@@ -108,5 +108,38 @@ export interface RunAccess {
   ): Promise<void>;
 }
 
+/**
+ * What an officer who closes a run in the hub's name records of a run on which nothing was collected while a custody handover took parcels (D-CL2, the Product Owner's decision of
+ * 8 December 2026): there were no parcels (the count taken was a mistake), the parcels are at the hub, or the parcels are missing. A record, and nothing is made from it.
+ */
+export const RUN_CLOSE_OUTCOMES = ['NO_PARCELS', 'PARCELS_AT_HUB', 'PARCELS_MISSING'] as const;
+export type RunCloseOutcome = (typeof RUN_CLOSE_OUTCOMES)[number];
+
+/** The facts of a close in the hub's name (D-CL2): the officer acting, the reason as it was given, the note where one was given, and the outcome of a run that collected nothing. */
+export interface OfficeClose {
+  readonly staffId: string;
+  readonly reason: { readonly code: string; readonly label: string; readonly attribution: string };
+  readonly note?: string;
+  readonly outcome?: RunCloseOutcome;
+}
+
+/** The run port's office half (D-CL2), apart from the custody's so that `fleet`, which calls `RunAccess`, is not made to know it. */
+export interface RunOfficeClose {
+  /**
+   * Completes the run **in the hub's name** (Stage 5, 1c; D-CL2) and answers the moment it was completed. The run is in progress and held under its lock; the database holds that the
+   * writer is the officer acting under the key of the close, that nothing is still to be worked and no custody handover pending, that a run that collected something is one the hub
+   * holds (and, at the end of the transaction, that the intakes the office declares are exactly its collected requests), and that a run that collected nothing is one whose custody
+   * took parcels and is closed with an outcome. It writes the state, its moment, the officer as the run's closer and the facts of the close, and nothing else, and no event: the
+   * caller writes the act's own, then `recordOfficeCompletion`.
+   */
+  completeByOffice(handle: TransactionHandle, runId: string, close: OfficeClose): Promise<Date>;
+
+  /** Writes the event of the run's completion in the hub's name, in the officer's name (`pickup.manifest.completed`), after the act's own events. */
+  recordOfficeCompletion(handle: TransactionHandle, run: RunFacts, staffId: string): Promise<void>;
+}
+
 /** The injection token of the port; bound once, by the composition root. */
 export const RUN_ACCESS = Symbol('RUN_ACCESS');
+
+/** The injection token of the office half (D-CL2): the same instance as `RUN_ACCESS`, bound by the composition root. */
+export const RUN_OFFICE_CLOSE = Symbol('RUN_OFFICE_CLOSE');
