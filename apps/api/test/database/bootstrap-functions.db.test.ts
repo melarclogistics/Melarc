@@ -381,6 +381,9 @@ describe('who can reach the bootstrap, and by what', () => {
       'melarc.staff_has_active_factor',
       // SLICE-002, task A2 (migration 0172): whether the current rider holds the call of an order, one boolean, for the policies of the confirmation and the attempt.
       'melarc.rider_holds_call',
+      // SLICE-002, task B1 (migration 0194): the call card, and the recipient's call before dispatch.
+      'melarc.delivery_cards',
+      'melarc.record_recipient_call',
     ]);
   });
 

@@ -2,8 +2,8 @@
  * GENERATED FILE - DO NOT EDIT.
  *
  * Wire types for the Melarc API, generated from contracts/openapi.yaml:
- *   Melarc Platform API 5.156.0
- *   SHA-256 d900d5525e232273c0941f07f78a683d016bdc92bb37f8f8c7d9ce967ee645d6 (of the contract, line endings normalized to LF)
+ *   Melarc Platform API 5.157.0
+ *   SHA-256 3ed50f345324bd98c9a111f20a4559efa6d19ee5d8848892d2bd441d9087ca4d (of the contract, line endings normalized to LF)
  * Generator: openapi-typescript 7.13.0
  * Regenerate with: pnpm run api-client:generate
  */
@@ -4981,7 +4981,15 @@ export interface paths {
          *
          *     Returns **every attempt**, not a count. 24.2 requires attempts be persisted and "not kept
          *     only in transient UI state" - a bare counter cannot answer when an attempt happened or
-         *     what the outcome was, which is exactly what a dispute needs.
+         *     what the outcome was, which is exactly what a dispute needs. Each attempt says which of the
+         *     four outcomes it was and, for a call that did not reach the recipient, its reason as the
+         *     caller chose it.
+         *
+         *     **Who reads which record** is `listRecipientConfirmations`'s rule: staff the orders of the hubs
+         *     of their grant, a Rider the orders on the stops of a run assigned to it, a `DRAFT` run included.
+         *     A staff member asking for an order of another hub is `HUB_SCOPE_VIOLATION`; an order with no
+         *     confirmation (not a doorstep order, or none that the caller may read) is `NOT_FOUND`, the one
+         *     answer a Rider gets for an order that is not on its runs.
          */
         get: operations["getRecipientConfirmation"];
         put?: never;
@@ -5078,6 +5086,23 @@ export interface paths {
          *     An address correction that moves the order to a different SERVICE AREA after price freeze
          *     triggers the 35.6.8 repricing path: Ops requests, hub Senior Ops approves, and both price
          *     versions are preserved.
+         *
+         *     **An address correction is kept from the day it is recorded** (the Product Owner's choice of
+         *     7 December 2026, option B): the call writes a location-change request holding the destination
+         *     the order had when it was asked (never overwritten) and the place the recipient gave
+         *     (`corrected_address`), recorded by the caller for the recipient (domain-model.md 6.12). The
+         *     order's destination does not move: Ops decides the request (`decideDeliveryLocationChange`).
+         *
+         *     **What a call answers when it is refused.** An order the caller has no call for - another hub's,
+         *     not a doorstep order, or for a Rider one not on a stop of a `DRAFT` run assigned to it - is
+         *     `NOT_FOUND`, one answer. `STATE_CONFLICT` names its rule: `already_confirmed` (a confirmed call
+         *     is not made again), `awaits_ops` (a reschedule, an address correction or a refusal awaits Ops),
+         *     `checkpoint_closed` (the order's run has left) and `order_not_awaiting` (the order no longer
+         *     awaits its recipient's call). `VALIDATION_FAILED` names `reason_not_carried` (a reason on a call
+         *     that reached the recipient), `corrected_address_required` and `corrected_address_not_carried`, and
+         *     an `Idempotency-Key` that is not one. A reason that is not an active reason of this checkpoint is
+         *     `REASON_NOT_VALID_FOR_CHECKPOINT`; a missing reason, or the note a reason requires, `REASON_REQUIRED`.
+         *     A replay of the same `Idempotency-Key` and body answers what the first answered, once.
          */
         post: operations["recordConfirmationAttempt"];
         delete?: never;
@@ -15059,6 +15084,11 @@ export interface components {
          * @description One attempt, one record. **Not a counter increment** - 24.2 requires attempts persisted
          *     rather than "kept only in transient UI state", and a count cannot say when or what happened.
          *
+         *     **`corrected_address` is required on `address_correction` and refused on the other three**
+         *     (`VALIDATION_FAILED`, rules `corrected_address_required` and `corrected_address_not_carried`):
+         *     the place the recipient gave, kept as the requested place of a location-change request that
+         *     Ops decides (`decideDeliveryLocationChange`). The order's destination does not move.
+         *
          *     A corrected_address that resolves to a different SERVICE AREA after price freeze triggers
          *     the 35.6.8 repricing path; it does not silently reprice.
          */
@@ -16175,15 +16205,23 @@ export interface components {
             state: "AWAITING_ATTEMPT" | "ATTEMPTED_NO_ANSWER" | "CONFIRMED" | "DETAILS_CORRECTION_REQUIRED" | "REFUSED" | "ESCALATED" | "MAX_ATTEMPTS_REACHED";
             confirmation_attempts?: {
                 /** Format: date-time */
-                attempted_at?: string;
+                attempted_at: string;
                 /** Format: uuid */
-                actor_id?: string;
+                actor_id: string;
                 /**
                  * @description Who made the PRE_DISPATCH call. The rider's queue shows 'confirmed by Ops' from this, and does not call again.
                  * @enum {string}
                  */
-                performed_by_actor_type?: "RIDER" | "OPS";
-                outcome?: string;
+                performed_by_actor_type: "RIDER" | "OPS";
+                /**
+                 * @description Which of the four outcomes of `ConfirmationAttempt` the call was.
+                 * @enum {string}
+                 */
+                outcome: "confirmed" | "reschedule" | "address_correction" | "unreachable";
+                /** @description The RECIPIENT_CONTACT reason of a call that did not reach the recipient (`unreachable`), as the caller chose it; null for the three outcomes that did. */
+                reason_code: string | null;
+                /** @description The words of that reason as the caller saw them, kept with the attempt (a later change of the catalogue does not rewrite it); null where there is no reason. */
+                reason_label: string | null;
                 note?: string;
             }[];
             refined_location_note?: string | null;
@@ -16313,8 +16351,9 @@ export interface components {
             card: components["schemas"]["DeliveryCard"];
         };
         /**
-         * @description One confirmation to work (`listRecipientConfirmations`): its state, its last outcome, and the call card.
-         *     The attempts themselves are `getRecipientConfirmation`'s.
+         * @description One confirmation to work (`listRecipientConfirmations`): its state, its last outcome and reason, and the call card.
+         *     The attempts themselves are `getRecipientConfirmation`'s. The run and the stop are named to a Rider only once
+         *     the run is dispatched: while it is a draft the rider sees the call, not the run (null).
          */
         RecipientConfirmationItem: {
             /** Format: uuid */
@@ -16331,6 +16370,10 @@ export interface components {
              * @enum {string|null}
              */
             last_attempted_by?: "RIDER" | "OPS" | null;
+            /** @description The reason of the last call where it did not reach the recipient; null otherwise. What holds the parcel, at a glance. */
+            last_reason_code?: string | null;
+            /** @description The words of that reason as the caller saw them; null where there is no reason. */
+            last_reason_label?: string | null;
             /** Format: uuid */
             delivery_run_id?: string | null;
             /** Format: uuid */
@@ -23426,6 +23469,7 @@ export interface operations {
             query?: {
                 /** @description Only the items of this hub: the hub the record answered to when the act was done (task C3, `AC-HUBF-01`). It is a filter that can narrow what the caller may see and never widens it: authorization-checked, never trusted, and a hub outside the caller's grant, or that names no hub, matches nothing (an empty page, never `HUB_SCOPE_VIOLATION`). Combined with the other filters as "and". */
                 hub_id?: components["parameters"]["WorkListHubId"];
+                /** @description One or more states, the parameter repeated for each (`state=AWAITING_ATTEMPT&state=ATTEMPTED_NO_ANSWER`). */
                 state?: ("AWAITING_ATTEMPT" | "ATTEMPTED_NO_ANSWER" | "CONFIRMED" | "DETAILS_CORRECTION_REQUIRED" | "REFUSED" | "ESCALATED")[];
                 delivery_run_id?: string;
                 escalated?: boolean;
@@ -23452,6 +23496,7 @@ export interface operations {
             };
             400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -23476,7 +23521,10 @@ export interface operations {
                     "application/json": components["schemas"]["RecipientConfirmation"];
                 };
             };
+            400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -23537,8 +23585,10 @@ export interface operations {
                     "application/json": components["schemas"]["RecipientConfirmation"];
                 };
             };
+            400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["RuleViolation"];
             429: components["responses"]["RateLimited"];

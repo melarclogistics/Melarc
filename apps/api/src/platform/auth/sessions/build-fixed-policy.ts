@@ -5,7 +5,8 @@ import type { CompiledFixedPolicy } from './session-authority.js';
  * session-issue protocol refuses an instance below the stored floor). S0.48 declared the Vendor's at revision 1, the fixed Vendor bundle
  * the seed writes (`tools/seed/bundles.ts`); S0.59 declared the Rider's at revision 1 of the fixed Rider bundle, with the sign-in that
  * issues its sessions (what two builds of different revisions do is proved by S0.63). **Revision 2 (S1.8, SLICE-001): the Vendor's six
- * keys and the Rider's seven for the pickup operations**, an addition, so the floor stays 1.
+ * keys and the Rider's seven for the pickup operations**, an addition, so the floor stays 1. **The Rider's revision 3 (SLICE-002, task B1;
+ * migration 0195): `dispatch.recipient_confirmation.work` on its assigned parcels, the call before dispatch**, an addition, so the floor stays 1.
  *
  * **One number, read by three things that must agree.** The build (`app.module.ts` composes it), the seed (`tools/seed/bundles.ts`
  * writes it as the revision of a *new* database, so that a database seeded today holds the latest released revision, which is what
@@ -18,4 +19,4 @@ import type { CompiledFixedPolicy } from './session-authority.js';
  * release in a migration (an addition); one that removes or narrows raises the floor too, in the same migration. A composition that gives
  * its own (a test) replaces this.
  */
-export const BUILD_FIXED_POLICY: CompiledFixedPolicy = Object.freeze({ VENDOR: 2, RIDER: 2 });
+export const BUILD_FIXED_POLICY: CompiledFixedPolicy = Object.freeze({ VENDOR: 2, RIDER: 3 });

@@ -197,6 +197,10 @@ describe('the generated description of the real application', () => {
       // SLICE-009 (5.133.0): the creation of a rider beside the roster that lists them.
       ['/ops/riders', ['get', 'post'], ['listRiders', 'createRiderIdentity']],
       ['/ops/riders/{riderId}', ['get'], ['getRider']],
+      // SLICE-002, task B1: the recipient's call before dispatch, the calls to make and one record with every attempt.
+      ['/recipient-confirmations', ['get'], ['listRecipientConfirmations']],
+      ['/orders/{id}/confirmation', ['get'], ['getRecipientConfirmation']],
+      ['/orders/{id}/confirmation/attempts', ['post'], ['recordConfirmationAttempt']],
       // S1.24: the custody of a run's parcels moving to another rider or to the hub (the `fleet` domain).
       ['/pickup-manifests/{id}/custody-handover', ['post'], ['initiateRunCustodyHandover']],
       ['/pickup-manifests/{id}/custody-handover/accept', ['post'], ['acceptRunCustodyHandover']],

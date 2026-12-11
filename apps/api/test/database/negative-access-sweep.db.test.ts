@@ -295,6 +295,12 @@ beforeAll(async () => {
                3500, now(), 'NO_VENDOR_CHARGE', '{"payer_intent":"RECIPIENT_PAYS","sender_minor":0,"recipient_minor":3500}'::jsonb) returning id`,
       [intakeE.rows[0]?.id, vendorC.organizationId, HUB_A],
     );
+    // SLICE-002, task B1: the close of an intake writes the recipient confirmation of each doorstep order it counts (migration 0173); this order is arranged with the
+    // triggers off, so its confirmation is arranged with it (`getRecipientConfirmation` and `recordConfirmationAttempt` are addressed by the order).
+    await routes.admin.query(
+      `insert into recipient_confirmation (id, order_id, responsible_hub_id) values (gen_random_uuid(), $1, $2)`,
+      [orderE.rows[0]?.id, HUB_A],
+    );
     // S1.39: a payer correction of that order (`approvePayerCorrection` is addressed by one).
     correctionE = await routes.admin.query<{ id: string }>(
       `insert into payer_correction (id, order_id, responsible_hub_id, requested_by, previous_allocation, proposed, note)
@@ -670,6 +676,9 @@ describe('the existence rule is asked about records that are real (the control o
       previewOrderAmendment: 'order',
       reverseOrderArrival: 'order',
       correctOrderRecipient: 'order',
+      // SLICE-002, task B1: the recipient's call before dispatch and its record are addressed by the order.
+      getRecipientConfirmation: 'order',
+      recordConfirmationAttempt: 'order',
       getPayerCorrection: 'payerCorrection',
       listOrderAmendments: 'order',
       listOrderTermsAdjustments: 'order',

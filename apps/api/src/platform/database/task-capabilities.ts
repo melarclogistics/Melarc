@@ -82,6 +82,15 @@ export const TASK_CAPABILITIES = [
   // person no longer holds, and writes nothing. Held by the worker's login through the grant set `melarc_worker_cap_session_standing_check`, whose one privilege is the execution of `melarc.sessions_outliving_access`: a
   // separation and not only a label.
   'session_standing_check',
+  // The recipient's call before dispatch (SLICE-002, task B1; migration 0194): the `order` table is read and written under no key of staff or rider, so the one function `melarc.record_recipient_call` judges the
+  // caller first (staff under `dispatch.recipient_confirmation.work` for an order of the caller's hubs, or the rider who holds the call on a draft) and writes the call's own records as the caller, and only then
+  // asserts this label for the statements that read the order (its states, the number the call rings, the place in force) and clear it for dispatch, as the system and as the owner. No application context is
+  // opened under it, and every policy that admits the label names the owner too: a statement of any other login reaches nothing.
+  'recipient_call',
+  // The call card (SLICE-002, task B1; migration 0194; openapi.yaml `DeliveryCard`): the one function `melarc.delivery_cards` finds, as the caller, the orders whose confirmation the caller reads (staff by hub
+  // under a key of the dispatch domain, or the rider who holds the call) and only then asserts this label for the one statement that reads the card's fields of those orders, as the owner: never the price, its
+  // build-up or the declared value. No application context is opened under it, and every policy that admits the label names the owner too: a statement of any other login reaches nothing.
+  'delivery_card',
 ] as const;
 
 export type TaskCapability = (typeof TASK_CAPABILITIES)[number];

@@ -456,6 +456,21 @@ export const SENDER_BLOCK_GRANTS: readonly GrantSeed[] = [
   ]),
 ];
 
+/**
+ * The key of the recipient's call before dispatch (SLICE-002, task B1; permissions.md section 7, `dispatch.recipient_confirmation.work`: "A S P, R ·
+ * A S: own hub · P: all hubs · R: assigned parcels"; the Product Owner's ruling of 6 December 2026: the rider makes the first call, and Ops may call
+ * too). It was in the catalogue and in no bundle. Ops Staff and Senior Ops hold it at their own hub, the Platform Admin at every hub (as GRANTS
+ * gives it), and the Rider's fixed bundle on its assigned parcels, which raised the Rider's fixed-policy revision to 3 (BUILD_FIXED_POLICY).
+ * Escalation and the location-change decision are Ops-only acts under the same key (the operations refuse a rider), and arrive with B2 and B5.
+ * Exported for the migration test: migration 0195 carries these rows, as written, for a database seeded before them.
+ */
+export const RECIPIENT_CALL_GRANTS: readonly GrantSeed[] = [
+  ...staff(BUNDLE_IDS.opsStaff, 'A', [['dispatch.recipient_confirmation.work', 'own']]),
+  ...staff(BUNDLE_IDS.seniorOps, 'S', [['dispatch.recipient_confirmation.work', 'own']]),
+  ...staff(BUNDLE_IDS.platformAdmin, 'P', [['dispatch.recipient_confirmation.work', 'own']]),
+  ...fixedAudience(BUNDLE_IDS.rider, 'assigned', ['dispatch.recipient_confirmation.work']),
+];
+
 /** What a new database is seeded with. */
 export const GRANTS: readonly GrantSeed[] = platformAdminAtEveryHub([
   ...SLICE_000_GRANTS,
@@ -472,6 +487,7 @@ export const GRANTS: readonly GrantSeed[] = platformAdminAtEveryHub([
   ...CONTACT_CORRECTION_GRANTS,
   ...SENDER_BLOCK_GRANTS,
   ...INTAKE_REOPEN_GRANTS,
+  ...RECIPIENT_CALL_GRANTS,
 ]);
 
 export interface FixedPolicySeed {

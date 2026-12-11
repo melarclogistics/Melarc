@@ -455,6 +455,7 @@ describe('nothing changes state yet, for any writer (each move arrives with its 
       code: '23514',
       message: 'a delivery stop keeps its run, its order and its hub',
     });
+    // Since task B1 (migration 0194) a confirmation moves, but only with a call of its own transaction (recipient-calls.db.test.ts proves the moves).
     expect(
       await refusal(`update recipient_confirmation set state = 'CONFIRMED' where id = $1`, [
         confirmation,
@@ -462,7 +463,7 @@ describe('nothing changes state yet, for any writer (each move arrives with its 
     ).toMatchObject({
       code: '23514',
       message:
-        'a recipient confirmation does not change its state yet: each move arrives with the operation that makes it',
+        'a recipient confirmation moves only with the call that moves it, recorded in the same transaction',
     });
     expect(
       await refusal(`update recipient_confirmation set order_id = $2 where id = $1`, [
@@ -486,14 +487,24 @@ describe('nothing changes state yet, for any writer (each move arrives with its 
       `update delivery_run set assigned_rider_id = $2, assigned_at = now(), version = 41 where id = $1`,
       [runId, riderOne],
     );
-    await routes.admin.query(
-      `update delivery_stop set refined_location_note = 'Blue gate', version = 41 where id = $1`,
-      [stopId],
-    );
-    await routes.admin.query(
-      `update recipient_confirmation set refined_location_note = 'Blue gate', version = 41 where id = $1`,
-      [confirmation],
-    );
+    // Since task B1 (migration 0194) the landmark of a confirmation changes only with a call of the same transaction, and a stop carries its
+    // order's: so the call, the confirmation and the stop are written together.
+    await routes.admin.query('begin');
+    try {
+      await attempt(order);
+      await routes.admin.query(
+        `update recipient_confirmation set state = 'ATTEMPTED_NO_ANSWER', refined_location_note = 'Blue gate', version = 41 where id = $1`,
+        [confirmation],
+      );
+      await routes.admin.query(
+        `update delivery_stop set refined_location_note = 'Blue gate', version = 41 where id = $1`,
+        [stopId],
+      );
+      await routes.admin.query('commit');
+    } catch (error) {
+      await routes.admin.query('rollback');
+      throw error;
+    }
     await routes.admin.query(`update recipient_confirmation set version = 41 where id = $1`, [
       confirmation,
     ]);
