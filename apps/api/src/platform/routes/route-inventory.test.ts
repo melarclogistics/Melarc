@@ -73,6 +73,7 @@ describe('the real application', () => {
       { method: 'GET', path: '/api/v1/order-terms-changes/:id' },
       { method: 'GET', path: '/api/v1/orders/:id' },
       { method: 'GET', path: '/api/v1/orders/:id/amendments' },
+      { method: 'GET', path: '/api/v1/orders/:id/confirmation' },
       { method: 'GET', path: '/api/v1/orders/:id/terms-adjustments' },
       { method: 'GET', path: '/api/v1/payer-corrections' },
       { method: 'GET', path: '/api/v1/payer-corrections/:id' },
@@ -87,6 +88,7 @@ describe('the real application', () => {
       { method: 'GET', path: '/api/v1/reason-definitions' },
       { method: 'GET', path: '/api/v1/receiving-runs' },
       { method: 'GET', path: '/api/v1/receiving-runs/:manifest_id' },
+      { method: 'GET', path: '/api/v1/recipient-confirmations' },
       { method: 'GET', path: '/api/v1/run-custody-handovers' },
       { method: 'GET', path: '/api/v1/run-custody-handovers/:id' },
       { method: 'GET', path: '/api/v1/staff-identities' },
@@ -166,6 +168,7 @@ describe('the real application', () => {
       { method: 'POST', path: '/api/v1/order-terms-changes/:id/decision' },
       { method: 'POST', path: '/api/v1/orders/:id/amendment-preview' },
       { method: 'POST', path: '/api/v1/orders/:id/arrival-reversal' },
+      { method: 'POST', path: '/api/v1/orders/:id/confirmation/attempts' },
       { method: 'POST', path: '/api/v1/orders/:id/payer-correction' },
       { method: 'POST', path: '/api/v1/orders/:id/recipient-correction' },
       { method: 'POST', path: '/api/v1/orders/:id/terms-change' },
@@ -554,6 +557,16 @@ describe('the real application', () => {
         },
         credentialModes: new Set(['COOKIE']),
       },
+      // SLICE-002, task B1: the record of an order's call before dispatch and every attempt. Staff by the hubs of the grant, a rider for the orders on the stops of a run assigned to it, a draft included;
+      // the service tells another hub's order from an absent one (the order's scope probe), so the route names no record.
+      {
+        method: 'GET',
+        path: '/api/v1/orders/:id/confirmation',
+        access: 'permission',
+        permission: 'dispatch.read',
+        authenticated: { surfaces: ['OPS_PORTAL', 'RIDER_ANDROID'], activity: 'qualifying' },
+        credentialModes: new Set(['COOKIE', 'BEARER']),
+      },
       // Run K: the approved changes of where an order goes, a page at a time: the order's own read, for the staff of its hub and for the vendor whose order it is.
       {
         method: 'GET',
@@ -718,6 +731,15 @@ describe('the real application', () => {
           record: { entity: 'pickup_manifest', param: 'manifest_id' },
         },
         credentialModes: new Set(['COOKIE']),
+      },
+      // SLICE-002, task B1: the calls to make (the Ops queue, the senior decision queue and a rider's calls: one read of the one record).
+      {
+        method: 'GET',
+        path: '/api/v1/recipient-confirmations',
+        access: 'permission',
+        permission: 'dispatch.read',
+        authenticated: { surfaces: ['OPS_PORTAL', 'RIDER_ANDROID'], activity: 'qualifying' },
+        credentialModes: new Set(['COOKIE', 'BEARER']),
       },
       // S1.24: the custody handovers an actor is a party to, and one of them with its ETag. Staff by the hubs of the grant, a rider as a party.
       {
@@ -1510,6 +1532,15 @@ describe('the real application', () => {
           activity: 'qualifying',
           record: { entity: 'order', param: 'id' },
         },
+        credentialModes: new Set(['COOKIE', 'BEARER']),
+      },
+      // SLICE-002, task B1: the call before dispatch, by the rider who holds it (the first call) or by Ops of the order's hub.
+      {
+        method: 'POST',
+        path: '/api/v1/orders/:id/confirmation/attempts',
+        access: 'permission',
+        permission: 'dispatch.recipient_confirmation.work',
+        authenticated: { surfaces: ['OPS_PORTAL', 'RIDER_ANDROID'], activity: 'qualifying' },
         credentialModes: new Set(['COOKIE', 'BEARER']),
       },
       {

@@ -8,12 +8,14 @@ import {
   type PgTableExtraConfigValue,
   text,
   timestamp,
+  uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
 
 import { orderRecord } from '../hub/order.schema.js';
 import { hub } from '../platform/database/schema/reference-data.js';
 import { deliveryStop } from './delivery-stop.schema.js';
+import { locationChangeRequest } from './location-change-request.schema.js';
 import { recipientConfirmation } from './recipient-confirmation.schema.js';
 
 export const CONTACT_CHECKPOINTS = ['PRE_DISPATCH', 'NEXT_STOP', 'DOORSTEP'] as const;
@@ -43,7 +45,9 @@ const quoted = (values: readonly string[]): string =>
  *   catalogue words it, with the note the reason requires.
  * - **It belongs to its order's confirmation and to its order's hub**, and a `NEXT_STOP` or `DOORSTEP` attempt names its stop (SLICE-003, which
  *   also adds the columns of the door: the doorstep wait and the follow-up).
- * - **Who made the call**: `RIDER` or `OPS` and the principal; the vendor's notice is the operation's to record (SLICE-002, B).
+ * - **Who made the call**: `RIDER` or `OPS` and the principal; the vendor's notice is the operation's to record (SLICE-002, B3).
+ * - **An address correction names the request it made** (`location_change_request_id`; SLICE-002, task B1; domain-model.md section 6.12): the
+ *   place the recipient gave is kept as a location-change request of the same order, which Ops decides (B5), and no other outcome names one.
  */
 export const recipientContactAttempt = pgTable(
   'recipient_contact_attempt',
@@ -61,6 +65,7 @@ export const recipientContactAttempt = pgTable(
     reasonSnapshot: jsonb('reason_snapshot'),
     contactNumberUsed: text('contact_number_used'),
     note: text('note'),
+    locationChangeRequestId: uuid('location_change_request_id'),
   },
   (table): PgTableExtraConfigValue[] => [
     foreignKey({
@@ -83,6 +88,15 @@ export const recipientContactAttempt = pgTable(
       columns: [table.responsibleHubId],
       foreignColumns: [hub.id],
     }).onDelete('restrict'),
+    // The request an address correction made is a request of the attempt's own order, and one attempt made it.
+    foreignKey({
+      name: 'recipient_contact_attempt_location_change_fkey',
+      columns: [table.locationChangeRequestId, table.orderId],
+      foreignColumns: [locationChangeRequest.id, locationChangeRequest.orderId],
+    }).onDelete('restrict'),
+    uniqueIndex('recipient_contact_attempt_location_change_key')
+      .on(table.locationChangeRequestId)
+      .where(sql`${table.locationChangeRequestId} IS NOT NULL`),
     index('recipient_contact_attempt_order_idx').on(table.orderId, table.performedAt),
     check(
       'recipient_contact_attempt_checkpoint_closed',
@@ -122,6 +136,11 @@ export const recipientContactAttempt = pgTable(
     check(
       'recipient_contact_attempt_reason_on_unreachable',
       sql`${table.preDispatchOutcome} IS DISTINCT FROM 'unreachable' OR ${table.reasonSnapshot} IS NOT NULL`,
+    ),
+    // A PRE_DISPATCH address correction names its request, and no other PRE_DISPATCH outcome names one (the door's are SLICE-003's).
+    check(
+      'recipient_contact_attempt_location_change_facts',
+      sql`${table.preDispatchOutcome} IS NULL OR ((${table.preDispatchOutcome} = 'address_correction') = (${table.locationChangeRequestId} IS NOT NULL))`,
     ),
   ],
 );

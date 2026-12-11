@@ -201,8 +201,8 @@ A rejected attempt uses the same code with `outcome = REJECTED` rather than a se
 
 | Code| When|
 |---|---|
-| `dispatch.confirmation.attempted`| A **`PRE_DISPATCH`** recipient-contact attempt **by the assigned Rider or by Ops**, carrying `checkpoint`, `performed_by_actor_type`, the number dialled, outcome and reason. **Every attempt** — §24.2 requires attempts be persisted, *“not kept only in transient UI state”* — and **one event per attempt**: `PRE_DISPATCH` attempts do not also emit `delivery.recipient_contact.recorded`|
-| `dispatch.confirmation.confirmed`| The recipient confirmed. The order is cleared for dispatch (`READY_FOR_DISPATCH`); since the Product Owner's ruling of 6 December 2026 it may already be on a draft run|
+| `dispatch.confirmation.attempted`| A **`PRE_DISPATCH`** recipient-contact attempt **by the assigned Rider or by Ops**, carrying `checkpoint`, `performed_by_actor_type`, the outcome and the reason, the states before and after, and the attempt (and an address correction's location-change request) in `related_ids`. **The number dialled is on the attempt and never in the ledger**, which keeps no destination (an address or a number; SLICE-002, task B1). **Every attempt** — §24.2 requires attempts be persisted, *“not kept only in transient UI state”* — and **one event per attempt**: `PRE_DISPATCH` attempts do not also emit `delivery.recipient_contact.recorded`|
+| `dispatch.confirmation.confirmed`| The recipient confirmed. The order is cleared for dispatch (`READY_FOR_DISPATCH`) where it is commercially cleared, and `detail.cleared_for_dispatch` says whether it was; since the Product Owner's ruling of 6 December 2026 it may already be on a draft run|
 | `dispatch.confirmation.escalated`| **Ops judged the contact avenues exhausted**; the order entered the senior decision queue.|
 | `dispatch.run.created`| A draft run was opened|
 | `dispatch.run.rider_assigned`| A rider was set on the run|

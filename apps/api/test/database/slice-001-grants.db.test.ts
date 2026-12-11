@@ -11,6 +11,7 @@ import {
   GRANTS,
   INTAKE_REOPEN_GRANTS,
   NOTIFICATION_READ_GRANTS,
+  RECIPIENT_CALL_GRANTS,
   REPRICE_GRANTS,
   RIDER_STANDING_GRANTS,
   RUN_CLOSE_GRANTS,
@@ -82,6 +83,9 @@ import { clientFor, createTestDatabase, type TestDatabase } from './support/test
  * Migration 0192 (SLICE-001 Stage 5, item 2; D-CL9, the Product Owner's decisions of 5 and 9 December 2026) gives the key of the reopen of a closed intake, `hub.intake.reopen` (in the catalogue since the first seed and
  * granted to nobody), to Senior Ops at its hub and the Platform Admin at every hub, and to no one else, by the same rule and under the same claims; it is tested last, after 0190.
  *
+ * Migration 0195 (SLICE-002, task B1) gives the key of the recipient's call before dispatch, `dispatch.recipient_confirmation.work`, to Ops Staff and Senior Ops at their hub, the Platform Admin at every hub and the
+ * Rider on its assigned parcels, and releases the Rider's fixed policy (revision 3) as an addition; it is tested after 0192.
+ *
  * The migration is applied here as the migrator applies it: the file's statements, as the migration login, in one transaction.
  */
 const MIGRATION = '0043_slice_001_grants.sql';
@@ -99,6 +103,9 @@ const FIRST_AUTHENTICATOR_MIGRATION = '0186_first_authenticator_grants.sql';
 const CONTACT_CORRECTION_MIGRATION = '0188_vendor_contact_correction_grants.sql';
 const SENDER_BLOCK_MIGRATION = '0190_ad_hoc_sender_block_grants.sql';
 const INTAKE_REOPEN_MIGRATION = '0192_reopen_a_closed_intake_grants.sql';
+const RECIPIENT_CALL_MIGRATION = '0195_recipient_call_grants.sql';
+/** The revisions of the fixed policies SLICE-001's release recorded (migration 0043), which hold until the release of the recipient's call (0195) raises the Rider's. */
+const RELEASE_0043 = { VENDOR: 2, RIDER: 2 } as const;
 
 /** The grants as the first two migrations leave them: what the owner's database held before the decision of 5 November 2026. */
 const HISTORY: readonly GrantSeed[] = [
@@ -138,6 +145,8 @@ const applySenderBlockFile = (client: pg.Client): Promise<void> =>
   applyMigration(client, SENDER_BLOCK_MIGRATION);
 const applyIntakeReopenFile = (client: pg.Client): Promise<void> =>
   applyMigration(client, INTAKE_REOPEN_MIGRATION);
+const applyRecipientCallFile = (client: pg.Client): Promise<void> =>
+  applyMigration(client, RECIPIENT_CALL_MIGRATION);
 /** Every migration that carries grants, in the order the migrator runs them. */
 const applyBoth = async (client: pg.Client): Promise<void> => {
   await applyMigrationFile(client);
@@ -155,14 +164,22 @@ const applyBoth = async (client: pg.Client): Promise<void> => {
   await applyContactCorrectionFile(client);
   await applySenderBlockFile(client);
   await applyIntakeReopenFile(client);
+  await applyRecipientCallFile(client);
 };
 
 /**
  * What a new seed wrote on 5 November 2026, after migration 0075: the Platform Admin's operational grants at all hubs but `staff.device.reregister`,
  * which the decision of 6 November 2026 (migration 0077) then widened. `GRANTS` is the content since.
  */
-/** What a new seed wrote before the key of the reopen of a closed intake (SLICE-001 Stage 5, item 2, migration 0192): `GRANTS` without the key of `INTAKE_REOPEN_GRANTS`. */
-const GRANTS_BEFORE_INTAKE_REOPEN: readonly GrantSeed[] = GRANTS.filter(
+/** What a new seed wrote before the key of the recipient's call (SLICE-002, task B1, migration 0195): `GRANTS` without the keys of `RECIPIENT_CALL_GRANTS`. */
+const GRANTS_BEFORE_RECIPIENT_CALL: readonly GrantSeed[] = GRANTS.filter(
+  (grant) =>
+    !RECIPIENT_CALL_GRANTS.some(
+      (added) => added.bundleId === grant.bundleId && added.permissionKey === grant.permissionKey,
+    ),
+);
+/** What a new seed wrote before the key of the reopen of a closed intake (SLICE-001 Stage 5, item 2, migration 0192): `GRANTS` without the key of `INTAKE_REOPEN_GRANTS` (nor the later keys of 0195). */
+const GRANTS_BEFORE_INTAKE_REOPEN: readonly GrantSeed[] = GRANTS_BEFORE_RECIPIENT_CALL.filter(
   (grant) =>
     !INTAKE_REOPEN_GRANTS.some(
       (added) => added.bundleId === grant.bundleId && added.permissionKey === grant.permissionKey,
@@ -458,10 +475,11 @@ describe('a database seeded before SLICE-001 (the owner’s)', () => {
     // Break caught: the fixed policy of the Vendor or the Rider not recorded as released, or declared a reduction.
     it('records the release of the fixed Vendor and Rider policy as an addition: the revision of this build, floor 1', async () => {
       // The build that carries the slice's keys declares the revision the database is told of (BUILD_FIXED_POLICY, app.module.ts).
-      expect(BUILD_FIXED_POLICY).toEqual({ VENDOR: 2, RIDER: 2 });
+      // The Rider's revision 3 is the release of the recipient's call (migration 0195, below); this step records SLICE-001's.
+      expect(BUILD_FIXED_POLICY).toEqual({ VENDOR: 2, RIDER: 3 });
       expect(await policies(w.observer)).toEqual([
-        { principal_type: 'RIDER', revision: BUILD_FIXED_POLICY.RIDER, minimum_revision: 1 },
-        { principal_type: 'VENDOR', revision: BUILD_FIXED_POLICY.VENDOR, minimum_revision: 1 },
+        { principal_type: 'RIDER', revision: RELEASE_0043.RIDER, minimum_revision: 1 },
+        { principal_type: 'VENDOR', revision: RELEASE_0043.VENDOR, minimum_revision: 1 },
       ]);
     });
 
@@ -570,8 +588,8 @@ describe('a database seeded before SLICE-001 (the owner’s)', () => {
     // Break caught: the fixed Vendor and Rider policy declared released again by a change that did not touch it.
     it('does not touch the fixed Vendor and Rider policy', async () => {
       expect(await policies(w.observer)).toEqual([
-        { principal_type: 'RIDER', revision: BUILD_FIXED_POLICY.RIDER, minimum_revision: 1 },
-        { principal_type: 'VENDOR', revision: BUILD_FIXED_POLICY.VENDOR, minimum_revision: 1 },
+        { principal_type: 'RIDER', revision: RELEASE_0043.RIDER, minimum_revision: 1 },
+        { principal_type: 'VENDOR', revision: RELEASE_0043.VENDOR, minimum_revision: 1 },
       ]);
     });
 
@@ -696,8 +714,8 @@ describe('a database seeded before SLICE-001 (the owner’s)', () => {
     // Break caught: the fixed Vendor and Rider policy declared released again by a change that did not touch it.
     it('does not touch the fixed Vendor and Rider policy', async () => {
       expect(await policies(w.observer)).toEqual([
-        { principal_type: 'RIDER', revision: BUILD_FIXED_POLICY.RIDER, minimum_revision: 1 },
-        { principal_type: 'VENDOR', revision: BUILD_FIXED_POLICY.VENDOR, minimum_revision: 1 },
+        { principal_type: 'RIDER', revision: RELEASE_0043.RIDER, minimum_revision: 1 },
+        { principal_type: 'VENDOR', revision: RELEASE_0043.VENDOR, minimum_revision: 1 },
       ]);
     });
 
@@ -855,8 +873,8 @@ describe('a database seeded before SLICE-001 (the owner’s)', () => {
 
     it('does not touch the fixed Vendor and Rider policy', async () => {
       expect(await policies(w.observer)).toEqual([
-        { principal_type: 'RIDER', revision: BUILD_FIXED_POLICY.RIDER, minimum_revision: 1 },
-        { principal_type: 'VENDOR', revision: BUILD_FIXED_POLICY.VENDOR, minimum_revision: 1 },
+        { principal_type: 'RIDER', revision: RELEASE_0043.RIDER, minimum_revision: 1 },
+        { principal_type: 'VENDOR', revision: RELEASE_0043.VENDOR, minimum_revision: 1 },
       ]);
     });
 
@@ -1724,7 +1742,7 @@ describe('a database seeded before SLICE-001 (the owner’s)', () => {
     // Break caught: the key given to a bundle the catalogue does not give it to (Ops Staff above all), the Platform Admin left at its own hub, or a scope or a tier that differs from the seed's.
     it('holds exactly the grants a new seed writes: the key for Senior Ops at its hub and for the Platform Admin at every hub, and no one else', async () => {
       const held = await grantsHeld(w.observer);
-      expect(held).toEqual(GRANTS.map(labelOf).toSorted());
+      expect(held).toEqual(GRANTS_BEFORE_RECIPIENT_CALL.map(labelOf).toSorted());
       expect(held.filter((label) => label.split('|')[1] === KEY)).toEqual(
         [
           `${BUNDLE_IDS.seniorOps}|${KEY}|own|any|S`,
@@ -1769,6 +1787,92 @@ describe('a database seeded before SLICE-001 (the owner’s)', () => {
       expect(await bundles(w.observer)).toEqual(bundlesBefore);
       expect(await grantsHeld(w.observer)).toEqual(grantsBefore);
       expect(await permissionCount(w.observer)).toBe(keys);
+    });
+  });
+
+  describe('once migration 0195 is applied (the key of the recipient’s call, SLICE-002 task B1)', () => {
+    let revisionsBefore: { id: string; revision: number; reduction_floor: number }[];
+    let liveBefore: string[];
+    let heldBefore: string[];
+    beforeAll(async () => {
+      revisionsBefore = await bundles(w.observer);
+      heldBefore = await grantsHeld(w.observer);
+      liveBefore = (
+        await w.observer.rows<{ id: string }>(
+          `select id from session where terminated_at is null order by id`,
+        )
+      ).map((row) => row.id);
+      await applyRecipientCallFile(w.migration);
+    });
+
+    // Break caught: the key given to a bundle the catalogue does not give it to (Finance, the Vendor), the Platform Admin left at its own hub, the rider given a hub reach
+    // instead of its assignment, or a scope or a tier that differs from the seed's.
+    it('holds exactly the grants a new seed writes: the call for Ops Staff and Senior Ops at their hub, the Platform Admin at every hub and the rider on its assigned parcels, and no one else', async () => {
+      const held = await grantsHeld(w.observer);
+      expect(held).toEqual(GRANTS.map(labelOf).toSorted());
+      expect(
+        held.filter((label) => label.split('|')[1] === 'dispatch.recipient_confirmation.work'),
+      ).toEqual(
+        [
+          `${BUNDLE_IDS.opsStaff}|dispatch.recipient_confirmation.work|own|any|A`,
+          `${BUNDLE_IDS.seniorOps}|dispatch.recipient_confirmation.work|own|any|S`,
+          `${BUNDLE_IDS.platformAdmin}|dispatch.recipient_confirmation.work|all|any|P`,
+          `${BUNDLE_IDS.rider}|dispatch.recipient_confirmation.work|none|assigned|-`,
+        ].toSorted(),
+      );
+      expect(heldBefore.filter((label) => !held.includes(label))).toEqual([]);
+      expect(held.filter((label) => !heldBefore.includes(label))).toHaveLength(4);
+    });
+
+    // Break caught: a bundle raised that did not change, a bundle that gained the key without a new revision, or a floor that rose (every session of the bundle would be ended).
+    it('raises the four bundles that gained the key by one revision, leaves the others as they were, and moves no floor', async () => {
+      const gained = new Set<string>([
+        BUNDLE_IDS.opsStaff,
+        BUNDLE_IDS.seniorOps,
+        BUNDLE_IDS.platformAdmin,
+        BUNDLE_IDS.rider,
+      ]);
+      expect(await bundles(w.observer)).toEqual(
+        revisionsBefore.map((row) => ({
+          ...row,
+          revision: gained.has(row.id) ? row.revision + 1 : row.revision,
+        })),
+      );
+    });
+
+    // Break caught: the Rider's fixed policy not told of the release (a build at revision 3 would meet a database that still says 2), told as a reduction
+    // (the floor rises and every rider is signed out), or the Vendor's touched.
+    it('records the release of the Rider’s fixed policy as an addition, at the revision of this build, and leaves the Vendor’s', async () => {
+      expect(await policies(w.observer)).toEqual([
+        { principal_type: 'RIDER', revision: BUILD_FIXED_POLICY.RIDER, minimum_revision: 1 },
+        { principal_type: 'VENDOR', revision: RELEASE_0043.VENDOR, minimum_revision: 1 },
+      ]);
+      expect(BUILD_FIXED_POLICY.RIDER).toBe(RELEASE_0043.RIDER + 1);
+    });
+
+    // Break caught: an addition ending a session of someone who lost nothing.
+    it('ends no session', async () => {
+      expect(
+        (
+          await w.observer.rows<{ id: string }>(
+            `select id from session where terminated_at is null order by id`,
+          )
+        ).map((row) => row.id),
+      ).toEqual(liveBefore);
+      expect(
+        await w.observer.count('audit_event', { event_code: 'auth.session.authority_revoked' }),
+      ).toBe(0);
+    });
+
+    // Break caught: a migration that cannot run twice, or that releases the fixed policy again for a change it already made.
+    it('may run again: the second run changes nothing', async () => {
+      const bundlesBefore = await bundles(w.observer);
+      const grantsBefore = await grantsHeld(w.observer);
+      const policiesBefore = await policies(w.observer);
+      await applyRecipientCallFile(w.migration);
+      expect(await bundles(w.observer)).toEqual(bundlesBefore);
+      expect(await grantsHeld(w.observer)).toEqual(grantsBefore);
+      expect(await policies(w.observer)).toEqual(policiesBefore);
     });
   });
 });
