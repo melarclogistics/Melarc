@@ -47,6 +47,8 @@
 | **Reason-catalogue administration**| Senior Ops; **for the six system-managed identity reason domains, Platform Admin only** (label and active, never the code, domain or permitted operations)| `settings.reason.manage`| Create, edit, activate, deactivate and configure behaviour| Platform Admin| —| `settings.reason.catalog_changed` **enhanced**|
 | **Hub-local sender block**| Senior Ops| `vendor.sender_block.create`| `HUB_LOCAL`, own authorised hub only| Platform Admin| —| `vendor.sender_block.created`|
 | **Platform-wide sender block**| **Platform Admin**| `vendor.sender_block.create`| `PLATFORM_WIDE`, all hubs, **enhanced audit**| —| —| `vendor.sender_block.created` **enhanced**|
+| **Lift of a hub-local sender block**| Senior Ops| `vendor.sender_block.lift`| A `HUB_LOCAL` block of its own authorised hub; **the lifted block stays on the record**| Platform Admin| —| `vendor.sender_block.lifted`|
+| **Lift of a platform-wide sender block**| **Platform Admin**| `vendor.sender_block.lift`| Any block, and **alone a `PLATFORM_WIDE` one**; **enhanced audit**| —| —| `vendor.sender_block.lifted` **enhanced**|
 
 **Recipient-contact events** *(Gate C C1.2, `MSC-DEC-346`–`MSC-DEC-349`)*. **Authority is a permission, never a role name.**
 

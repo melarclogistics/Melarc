@@ -40,6 +40,21 @@ export const ENROLLED_STATE = { enrolled: true } as const;
  */
 export const ENROLLING_STATE = { enrolling: true } as const;
 
+/**
+ * The history states of the set-up of a **first** authenticator (D-09-22): `ENROLLING_STATE` and `ENROLLED_STATE` with `first` set. The person's role signs in without an
+ * authenticator, so the pages after the code say that they sign in as they do now, and not that a code is needed. Not a credential either: a person who writes one into a
+ * history entry by hand is told that a code is asked for once a role needs one, which is true of everyone.
+ */
+export const FIRST_ENROLLING_STATE = { enrolling: true, first: true } as const;
+export const FIRST_ENROLLED_STATE = { enrolled: true, first: true } as const;
+
+/** Whether the history state says the authenticator being set up, or just set up, is a first one (D-09-22). */
+export function isFirstEnrolment(state: unknown): boolean {
+  return (
+    typeof state === 'object' && state !== null && (state as { first?: unknown }).first === true
+  );
+}
+
 /** Whether the history state says this tab was taken through the set-up of an authenticator. */
 export function wasEnrolling(state: unknown): boolean {
   return (

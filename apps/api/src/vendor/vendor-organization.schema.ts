@@ -23,6 +23,9 @@ const quoted = (values: readonly string[]): string =>
  *   reads the maker's bundle for the grant), and the machine of the status is the guard of migration 0137 (`vendor_organization_guard`).
  * - **A decision is recorded with its actor and moment**, exactly when the status has left the two states before the review, and a
  *   rejection with its reason.
+ * - **The business contact is corrected after the approval** (`SLICE-008`, D-08-15 (4); migrations 0187 and 0188): the API's login may update the two contact columns, under `vendor.contact.correct` alone and in a hub of the
+ *   grant, while the organisation is `ACTIVE` or `SUSPENDED`, and a trigger (`vendor_organization_contact_guard`) holds that for every writer: a contact moves in no other standing, never in a statement that also moves
+ *   the standing or the decision, and under no other key.
  *
  * This file is the *shape*. The migration (`0034_vendor_accounts.sql`) adds by hand, in the same change: the owner, `ENABLE` and `FORCE
  * ROW LEVEL SECURITY`, the policies (a staff context under a vendor key reads the master; a vendor its own; the `authentication`

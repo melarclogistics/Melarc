@@ -168,9 +168,11 @@ function SummaryBody({
         ]}
       />
       <Panel title={WORDS.form.breadcrumbOrders} headingLevel={2} region>
+        {summary.version > 1 ? <p className="orders-note">{S.corrected(summary.version)}</p> : null}
         <DescriptionList
           items={[
             { label: S.closedAt, value: formatInstant(summary.closed_at) ?? '' },
+            ...(summary.version > 1 ? [{ label: S.version, value: String(summary.version) }] : []),
             { label: WORDS.common.orders(summary.orders.length), value: '' },
           ]}
         />

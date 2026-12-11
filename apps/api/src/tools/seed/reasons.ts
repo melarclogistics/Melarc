@@ -158,4 +158,13 @@ export const IDENTITY_REASONS: readonly ReasonSeed[] = [
     'Device no longer authorised',
     ['revokeRiderDevice'],
   ),
+  // SLICE-009, D-09-22 (8 December 2026): the reason of sending a staff member the link to a first authenticator (`enrolStaffMfa`), approved
+  // by the Product Owner the same day: the vocabulary is his (as D-09-04's was). Migration 0186 writes the same row into a database
+  // seeded before it.
+  identity(
+    'MFA_ROLE_NEEDS_AUTHENTICATOR',
+    'STAFF_MFA_ENROLMENT',
+    'A role that needs an authenticator is planned',
+    ['enrolStaffMfa'],
+  ),
 ];

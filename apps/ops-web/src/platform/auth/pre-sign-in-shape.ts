@@ -21,6 +21,7 @@ export const PRE_SIGN_IN_FIELDS = {
   },
   MfaProvisioning: { required: ['otpauth_uri'], optional: [] },
   MfaReenrolmentBegun: { required: ['mfa_provisioning', 'mfa_setup_token'], optional: [] },
+  MfaFirstEnrolmentBegun: { required: ['mfa_provisioning', 'mfa_setup_token'], optional: [] },
   MfaEnrolmentResult: { required: ['authentication_ready'], optional: [] },
 } as const;
 
@@ -111,6 +112,11 @@ export function parseMfaReenrolmentBegun(body: unknown): EnrolmentMaterial | und
   const setupToken = grantOf(body.mfa_setup_token);
   if (otpauthUri === undefined || setupToken === undefined) return undefined;
   return { otpauthUri, setupToken };
+}
+
+/** The answer of `beginMfaFirstEnrolment` (D-09-22, `MfaFirstEnrolmentBegun`): the same material and continuation grant as a re-enrolment's begin. */
+export function parseMfaFirstEnrolmentBegun(body: unknown): EnrolmentMaterial | undefined {
+  return parseMfaReenrolmentBegun(body);
 }
 
 /** Whether the answer of `completeMfaEnrolment` says the identity is now ready to sign in. Anything else is not "set up". */

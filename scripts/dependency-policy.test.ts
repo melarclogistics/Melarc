@@ -12,6 +12,7 @@ import {
   OVERRIDE_EXCEPTIONS,
   readPolicyInputs,
   type AuditException,
+  type OverrideException,
   type PolicyInputs,
 } from './dependency-policy.ts';
 
@@ -609,9 +610,23 @@ describe('what the lockfile resolves', () => {
   });
 });
 
-describe('the one recorded exception: multer under @nestjs/platform-express (decision 7 of 24 October 2026)', () => {
+// No override is recorded today: OVERRIDE_EXCEPTIONS is empty (the one there was, multer under @nestjs/platform-express 12.1.2, decision 7 of 24 October
+// 2026, was removed on 11 December 2026, when 12.6.3 supplied multer 2.5.0). The mechanism stays for the next advisory whose fix a parent pins out of reach,
+// and is proved here with a recorded exception of the test's own, handed to the policy through `inputs.overrideExceptions`.
+describe('a recorded override exception: the mechanism, proved with multer under @nestjs/platform-express as the fixture', () => {
   const SELECTOR = '@nestjs/platform-express@12.1.2>multer';
   const PARENT = '@nestjs/platform-express@12.1.2';
+  const FIXTURE_OVERRIDES: Readonly<Record<string, OverrideException>> = {
+    [SELECTOR]: {
+      dependency: 'multer',
+      version: '2.5.0',
+      parent: PARENT,
+      advisory: 'GHSA-q7qp-rjg7-q26m',
+      why: 'the fixture: a parent that pins a vulnerable multer.',
+      removeWhen:
+        'a @nestjs/platform-express release supplies a patched compatible multer (2.5.0 or later): upgrade it, delete the override from pnpm-workspace.yaml and run pnpm install.',
+    },
+  };
 
   /** Puts the exception in place the way pnpm records it: in the workspace file, the lockfile's `overrides`, and the snapshots it changes. */
   function withException(
@@ -620,6 +635,7 @@ describe('the one recorded exception: multer under @nestjs/platform-express (dec
     options: { workspace?: boolean; lockfile?: boolean; resolved?: string; parent?: string } = {},
   ): void {
     const { workspace = true, lockfile = true, resolved = '2.5.0', parent = PARENT } = options;
+    inputs.overrideExceptions = FIXTURE_OVERRIDES;
     if (workspace) inputs.workspaceYaml = `${GOOD_WORKSPACE}\noverrides:\n  '${SELECTOR}': 2.5.0\n`;
     if (lockfile) lock.overrides = { [SELECTOR]: '2.5.0' };
     lockOf(lock, 'packages')[parent] = { resolution: { integrity: INTEGRITY } };
@@ -638,9 +654,32 @@ describe('the one recorded exception: multer under @nestjs/platform-express (dec
     );
   });
 
+  // Break caught: an override let through because it was once the recorded one, or an empty map taken for the recorded exception.
+  it('is recorded nowhere today: the repository holds no override, and the one that was is refused in both files', () => {
+    assert.deepEqual(Object.keys(OVERRIDE_EXCEPTIONS), []);
+    const inputs = goodInputs();
+    const lock = goodLock();
+    inputs.workspaceYaml = `${GOOD_WORKSPACE}\noverrides:\n  '${SELECTOR}': 2.5.0\n`;
+    lock.overrides = { [SELECTOR]: '2.5.0' };
+    const codes = findPolicyProblems({ ...inputs, lockfile: stringify(lock) }).map(
+      (problem) => problem.code,
+    );
+    assert.deepEqual(codes.filter((code) => code === 'FORBIDDEN_SETTING').length, 2);
+    for (const empty of [{}, undefined]) {
+      const found = findPolicyProblems({
+        ...goodInputs(),
+        workspaceYaml: `${GOOD_WORKSPACE}\n${stringify({ overrides: empty ?? {} })}`,
+      });
+      assert.ok(
+        found.some((problem) => problem.code === 'FORBIDDEN_SETTING'),
+        'an empty overrides map is not the recorded exception either',
+      );
+    }
+  });
+
   it('is recorded with the advisory it answers and the condition on which it goes', () => {
     // `find`, not an index: the compiler (noUncheckedIndexedAccess) and the linter disagree about whether an indexed entry may be absent.
-    const recorded = Object.entries(OVERRIDE_EXCEPTIONS).find(
+    const recorded = Object.entries(FIXTURE_OVERRIDES).find(
       ([selector]) => selector === SELECTOR,
     )?.[1];
     assert.ok(recorded, 'the recorded exception is present');
@@ -649,7 +688,7 @@ describe('the one recorded exception: multer under @nestjs/platform-express (dec
     assert.equal(recorded.parent, PARENT);
     assert.equal(recorded.advisory, 'GHSA-q7qp-rjg7-q26m');
     assert.match(recorded.removeWhen, /@nestjs\/platform-express/);
-    assert.deepEqual(Object.keys(OVERRIDE_EXCEPTIONS), [SELECTOR]);
+    assert.deepEqual(Object.keys(FIXTURE_OVERRIDES), [SELECTOR]);
   });
 
   // Break caught: the policy loosened for overrides in general. Each of these is something other than the recorded exception.

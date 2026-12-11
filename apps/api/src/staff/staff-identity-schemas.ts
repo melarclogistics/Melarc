@@ -5,8 +5,9 @@ import { STAFF_STATUSES } from './staff-identity.schema.js';
  * The shapes of the staff reads as the application describes them (`StaffIdentity` and the list's envelope of the contract); the
  * conformance check compares them with the contract. **No credential property, ever** (domain-model.md section 6.8): not the hash, the
  * moment it was established, its generation, the failed-attempt count, the lock, the version or a factor's secret. `mfa_enrolled` is
- * derived from the recorded factor and never settable, and `mfa_reset_state` is the projection of the one rule that decides the reset
- * (`platform/auth/mfa/mfa-reset-state.ts`).
+ * derived from the recorded factor and never settable, `mfa_reset_state` is the projection of the one rule that decides the reset
+ * (`platform/auth/mfa/mfa-reset-state.ts`) and `mfa_first_enrolment_state` the projection of the one rule that decides the link to a first
+ * authenticator (`platform/auth/mfa/mfa-first-enrolment-state.ts`, D-09-22).
  */
 export const STAFF_IDENTITY_SCHEMA = described({
   type: 'object',
@@ -18,6 +19,7 @@ export const STAFF_IDENTITY_SCHEMA = described({
     'role_bundle_id',
     'mfa_enrolled',
     'mfa_reset_state',
+    'mfa_first_enrolment_state',
     'created_by',
   ],
   properties: {
@@ -33,6 +35,11 @@ export const STAFF_IDENTITY_SCHEMA = described({
       type: 'string',
       readOnly: true,
       enum: ['FACTOR_ACTIVE', 'ENROLMENT_UNFINISHED', 'NOT_ELIGIBLE'],
+    },
+    mfa_first_enrolment_state: {
+      type: 'string',
+      readOnly: true,
+      enum: ['ELIGIBLE', 'NOT_ELIGIBLE'],
     },
     created_by: { type: 'string', format: 'uuid' },
     approved_by: { type: ['string', 'null'], format: 'uuid' },

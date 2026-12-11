@@ -25,14 +25,12 @@ import type {
   VendorOrganizationView,
 } from '../../../platform/vendor/vendor-organization-shape';
 import { hubNameOf } from '../staff/staff-presentation';
+import { EMAIL_LIMIT, isEmail, isPhone, PHONE_LIMIT, phoneOf } from './vendor-contact-input';
 import { registeredKindsSentence } from './vendor-presentation';
 import './vendors.css';
 
 const OPERATION = 'createVendorOrganization';
 
-/** The longest an email address can be (RFC 5321), and the longest a phone number can be written with the spaces people put in it. */
-const EMAIL_LIMIT = 320;
-const PHONE_LIMIT = 32;
 const NAME_LIMIT = 200;
 
 type FieldKey =
@@ -59,19 +57,6 @@ const POINTERS: Readonly<Record<string, FieldKey>> = {
 
 const wordsFor = (context: string, code = 'VALIDATION_FAILED'): string =>
   copyFor({ operation: OPERATION, context, code }) ?? '';
-
-/** An international number as a person writes it: spaces, hyphens, dots and brackets are allowed on the way in and not on the wire (the contract's shape: `+`, then 8 to 15 digits). */
-const INTERNATIONAL = /^\+[1-9]\d{7,14}$/;
-const phoneOf = (typed: string): string => typed.replace(/[\s\-().]/g, '');
-const isPhone = (typed: string): boolean => INTERNATIONAL.test(phoneOf(typed));
-
-/** An address as an address: something before its `@`, no blank in it, at most 320 characters. The server judges the rest and is shown at the field. */
-function isEmail(typed: string): boolean {
-  const text = typed.trim();
-  return (
-    text.length >= 3 && text.length <= EMAIL_LIMIT && text.indexOf('@') > 0 && !/\s/.test(text)
-  );
-}
 
 interface Values {
   readonly hubId: string;

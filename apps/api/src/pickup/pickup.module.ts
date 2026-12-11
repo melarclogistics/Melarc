@@ -1,5 +1,7 @@
 import { Module } from '@nestjs/common';
 
+import { AdHocSenderBlocksController } from './ad-hoc-sender-blocks.controller.js';
+import { adHocSenderBlocksProviders } from './ad-hoc-sender-blocks-providers.js';
 import { AdHocSendersController } from './ad-hoc-senders.controller.js';
 import { CutoffExceptionController } from './cutoff-exception.controller.js';
 import { OnePackageExceptionController } from './one-package-exception.controller.js';
@@ -17,6 +19,7 @@ import { pickupRequestsProviders } from './pickup-requests-providers.js';
 import { PickupRunStartController } from './pickup-run-start.controller.js';
 import { PickupFailureController } from './pickup-failure.controller.js';
 import { PickupStopArrivalController } from './pickup-stop-arrival.controller.js';
+import { PickupStopReleaseController } from './pickup-stop-release.controller.js';
 import { PickupStopSkipController } from './pickup-stop-skip.controller.js';
 import { CollectionDisputeController } from './collection-dispute.controller.js';
 import { CollectionHandshakeController } from './collection-handshake.controller.js';
@@ -44,6 +47,7 @@ import { pickupStopEvidenceProviders } from './pickup-stop-evidence-providers.js
     PickupStopEvidenceController,
     PickupStopArrivalController,
     PickupStopSkipController,
+    PickupStopReleaseController,
     PickupFailureController,
     CollectionController,
     CollectionHandshakeController,
@@ -57,9 +61,11 @@ import { pickupStopEvidenceProviders } from './pickup-stop-evidence-providers.js
     PickupRequestAmendmentController,
     PickupRequestChainController,
     AdHocSendersController,
+    AdHocSenderBlocksController,
   ],
   providers: [
     ...pickupRequestsProviders,
+    ...adHocSenderBlocksProviders,
     ...pickupManifestsProviders,
     ...pickupOpsWorkListsProviders,
     ...pickupStopEvidenceProviders,

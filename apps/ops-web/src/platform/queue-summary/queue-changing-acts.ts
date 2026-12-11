@@ -167,6 +167,13 @@ export const QUEUE_CHANGING_ACTS: readonly QueueChangingAct[] = [
   },
   {
     method: 'POST',
+    path: '/pickup-stops/{id}/return-to-pool',
+    operation: 'returnPickupStopToPool',
+    queues: ['PICKUP_UNMANIFESTED_POOL'],
+    why: 'The request of a skipped stop is released from the run that held it and is on the pool of confirmed requests no run holds again (D-CL5).',
+  },
+  {
+    method: 'POST',
     path: '/orders/{id}/arrival-reversal',
     operation: 'reverseOrderArrival',
     queues: ['HUB_MISSING_PARCELS_SEARCHING'],
@@ -185,6 +192,34 @@ export const QUEUE_CHANGING_ACTS: readonly QueueChangingAct[] = [
     operation: 'approveStaffIdentity',
     queues: ['STAFF_AWAITING_APPROVAL'],
     why: 'A profile approved or rejected leaves the approvers’ queue.',
+  },
+  {
+    method: 'POST',
+    path: '/vendor-organizations',
+    operation: 'createVendorOrganization',
+    queues: ['VENDOR_AWAITING_APPROVAL'],
+    why: 'A new application is `PENDING_SENIOR_OPS_REVIEW` from creation (SLICE-008, D-08-12).',
+  },
+  {
+    method: 'POST',
+    path: '/vendor-organizations/{id}/decision',
+    operation: 'decideVendorOrganization',
+    queues: ['VENDOR_AWAITING_APPROVAL'],
+    why: 'An application approved or rejected leaves the approvers’ queue.',
+  },
+  {
+    method: 'POST',
+    path: '/ops/riders',
+    operation: 'createRiderIdentity',
+    queues: ['RIDER_AWAITING_APPROVAL'],
+    why: 'A new rider application is `PENDING_APPROVAL` from creation (SLICE-008, D-08-12).',
+  },
+  {
+    method: 'POST',
+    path: '/ops/riders/{riderId}/approve',
+    operation: 'approveRiderIdentity',
+    queues: ['RIDER_AWAITING_APPROVAL'],
+    why: 'An application approved or rejected leaves the approvers’ queue.',
   },
 ];
 
@@ -247,17 +282,11 @@ export const QUEUE_NEUTRAL_CALLS: readonly QueueNeutralCall[] = [
       ['POST', '/orders/{id}/recipient-correction', 'correctOrderRecipient'],
       ['PUT', '/intake-parcels/{parcel_id}/waiting-for-vendor', 'setParcelWaitingForVendor'],
       ['POST', '/hub-intakes/{id}/close', 'closeHubIntake'],
+      ['POST', '/hub-intakes/{id}/reopen', 'reopenHubIntake'],
       ['POST', '/orders/{id}/payer-correction', 'requestPayerCorrection'],
       ['POST', '/payer-corrections/{id}/decision', 'approvePayerCorrection'],
       ['POST', '/orders/{id}/terms-change', 'requestOrderTermsChange'],
       ['POST', '/order-terms-changes/{id}/decision', 'decideOrderTermsChange'],
-    ],
-  ),
-  ...neutral(
-    'Vendor onboarding (SLICE-008): an organization made and the decision on it. The applications waiting for a decision are not a queue the summary counts (D-08-12 asks whether they should be, and the owner has not decided), and an approved vendor enters no queue of the pickups or of the hub by being approved.',
-    [
-      ['POST', '/vendor-organizations', 'createVendorOrganization'],
-      ['POST', '/vendor-organizations/{id}/decision', 'decideVendorOrganization'],
     ],
   ),
   ...neutral(
@@ -277,7 +306,18 @@ export const QUEUE_NEUTRAL_CALLS: readonly QueueNeutralCall[] = [
     ],
   ),
   ...neutral(
-    'A vendor’s standing (SLICE-008): the suspension, its lifting, the termination, the hub’s decision on a held item, the escalation of one and the vendor-level security hold with its clearing. They write the vendor’s own rows and a hold row beside an order and never the order, a pickup request, a run or an intake, so none moves a record into or out of a queue of the pickups or of the hub; the hub’s worklist of held items is a page and not a queue the menu counts (state-machines.md section 26).',
+    'The correction of a vendor’s business contact (SLICE-008, D-08-15 (4)): it rewrites the phone and the email of an `ACTIVE` or `SUSPENDED` organisation and nothing else, so it moves no record into or out of a queue of the pickups or of the hub, and, being refused for an application that waits, it does not enter or leave the queue of applications awaiting approval either.',
+    [['PATCH', '/vendor-organizations/{id}/contact', 'correctVendorContact']],
+  ),
+  ...neutral(
+    'Blocking an ad-hoc sender and lifting the block (SLICE-008, D-08-09): a block stops a new booking and changes no record of a queue (a pickup already booked goes ahead), and its lift writes the block alone, so neither moves a request into or out of a queue of the pickups or of the hub.',
+    [
+      ['POST', '/ad-hoc-senders/{id}/blocks', 'blockAdHocSender'],
+      ['POST', '/ad-hoc-sender-blocks/{id}/lift', 'liftAdHocSenderBlock'],
+    ],
+  ),
+  ...neutral(
+    'A vendor’s standing (SLICE-008): the suspension, its lifting, the termination, the hub’s decision on a held item, the escalation of one and the vendor-level security hold with its clearing. They write the vendor’s own rows and a hold row beside an order and never the order, a pickup request, a run or an intake, so none moves a record into or out of a queue of the pickups or of the hub, and each starts from a vendor that is decided, so none enters or leaves the queue of applications awaiting approval; the hub’s worklist of held items is a page and not a queue the menu counts (state-machines.md section 26).',
     [
       ['POST', '/vendor-organizations/{id}/suspension', 'suspendVendor'],
       ['POST', '/vendor-organizations/{id}/suspension/lift', 'reactivateVendor'],
@@ -289,14 +329,7 @@ export const QUEUE_NEUTRAL_CALLS: readonly QueueNeutralCall[] = [
     ],
   ),
   ...neutral(
-    'Rider onboarding (SLICE-009): a rider made and the decision on it. The riders awaiting approval are not a queue the summary counts (D-09-18: My work does not list them in this milestone), and a rider approved enters no queue by being approved: a run waits for an assignment, not for a rider to exist.',
-    [
-      ['POST', '/ops/riders', 'createRiderIdentity'],
-      ['POST', '/ops/riders/{riderId}/approve', 'approveRiderIdentity'],
-    ],
-  ),
-  ...neutral(
-    'A rider’s standing (SLICE-009, Milestone B): availability, suspension, reactivation and offboarding. None moves a run, which only the custody handover Ops opens does (state-machines.md section 27, goods in hand): a run in progress stays one whatever its rider’s status, and no queue of the summary counts a rider, in any status.',
+    'A rider’s standing (SLICE-009, Milestone B): availability, suspension, reactivation and offboarding. None moves a run, which only the custody handover Ops opens does (state-machines.md section 27, goods in hand): a run in progress stays one whatever its rider’s status, and no queue of the summary counts a rider but the applications awaiting approval, which none of the four enters or leaves (each starts from a rider that is decided).',
     [
       ['POST', '/ops/riders/{riderId}/availability', 'setRiderAvailability'],
       ['POST', '/ops/riders/{riderId}/suspend', 'suspendRider'],
@@ -328,6 +361,7 @@ export const QUEUE_NEUTRAL_CALLS: readonly QueueNeutralCall[] = [
     ['POST', '/ops/staff/{id}/credential/setup/reissue', 'reissueStaffCredentialSetup'],
     ['POST', '/ops/staff/{id}/credential/recover', 'recoverStaffCredential'],
     ['POST', '/ops/staff/{id}/mfa/reset', 'resetStaffMfa'],
+    ['POST', '/ops/staff/{id}/mfa/enrol', 'enrolStaffMfa'],
     ['POST', '/auth/sessions/{id}/revoke', 'revokeSession'],
     ['DELETE', '/auth/staff/trusted-browsers/{id}', 'revokeTrustedBrowser'],
     ['POST', '/ops/staff/{id}/trusted-browsers/revoke', 'revokeStaffTrustedBrowsers'],
@@ -347,6 +381,8 @@ export const QUEUE_NEUTRAL_CALLS: readonly QueueNeutralCall[] = [
     ['POST', '/auth/staff/setup/credential/check', 'checkStaffCredentialSetupLink'],
     ['POST', '/auth/staff/setup/mfa/begin', 'beginMfaReenrolment'],
     ['POST', '/auth/staff/setup/mfa/begin/check', 'checkMfaReenrolmentLink'],
+    ['POST', '/auth/staff/setup/authenticator/begin', 'beginMfaFirstEnrolment'],
+    ['POST', '/auth/staff/setup/authenticator/check', 'checkMfaFirstEnrolmentLink'],
     ['POST', '/auth/staff/setup/mfa', 'completeMfaEnrolment'],
     ['POST', '/auth/recovery/request', 'requestCredentialRecovery'],
     ['POST', '/auth/recovery/complete', 'completeCredentialRecovery'],

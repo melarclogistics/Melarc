@@ -116,6 +116,11 @@ export const pickupIntake = pgTable(
     closedBy: uuid('closed_by'),
     parityExceptionId: uuid('parity_exception_id'),
     parityExceptionNote: text('parity_exception_note'),
+    /**
+     * How many times the intake has been reopened after a close (D-CL9, migration `0191`): the rows of `pickup_intake_reopen`, moved only by `melarc.reopen_intake` and held by the guard of the close facts. The
+     * vendor's summary is version `reopen_count + 1`.
+     */
+    reopenCount: integer('reopen_count').notNull().default(0),
     version: integer('version').notNull().default(1),
   },
   (table): PgTableExtraConfigValue[] => [
@@ -178,6 +183,7 @@ export const pickupIntake = pgTable(
       'pickup_intake_close_facts',
       sql`(${table.closedAt} IS NULL) = (${table.closedBy} IS NULL) AND (${table.parityExceptionId} IS NULL) = (${table.parityExceptionNote} IS NULL) AND (${table.parityExceptionId} IS NULL OR ${table.closedAt} IS NOT NULL)`,
     ),
+    check('pickup_intake_reopen_count_nonnegative', sql`${table.reopenCount} >= 0`),
     // The advisory lock names its receiver and its moment together (S1.32).
     check(
       'pickup_intake_lock_facts',

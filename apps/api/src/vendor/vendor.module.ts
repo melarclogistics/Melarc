@@ -1,5 +1,7 @@
 import { Module } from '@nestjs/common';
 
+import { vendorContactProviders } from './vendor-contact-providers.js';
+import { VendorContactController } from './vendor-contact.controller.js';
 import { vendorSecurityHoldsProviders } from './vendor-security-holds-providers.js';
 import { VendorSecurityHoldsController } from './vendor-security-holds.controller.js';
 import { vendorHeldItemsProviders } from './vendor-held-items-providers.js';
@@ -36,6 +38,7 @@ import { VendorCredentialAdministrationController } from './vendor-credential-ad
     VendorSuspensionController,
     VendorHeldItemsController,
     VendorSecurityHoldsController,
+    VendorContactController,
   ],
   providers: [
     ...vendorAccountsProviders,
@@ -47,6 +50,7 @@ import { VendorCredentialAdministrationController } from './vendor-credential-ad
     ...vendorSuspensionProviders,
     ...vendorHeldItemsProviders,
     ...vendorSecurityHoldsProviders,
+    ...vendorContactProviders,
   ],
 })
 export class VendorModule {}

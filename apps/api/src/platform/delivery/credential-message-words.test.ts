@@ -54,6 +54,9 @@ describe('the credential wordings', () => {
     // The rider's device grant never travels as a message (SECURITY_DESIGN.md §13.9a): no words, and so no message.
     expect(credentialWordingOf('DEVICE_GRANT', 'EMAIL')).toBeUndefined();
     expect(credentialWordingOf('DEVICE_GRANT', 'SMS')).toBeUndefined();
+    // D-09-22: the link to a first authenticator goes to a staff member's verified work email only, never by text.
+    expect(credentialWordingOf('MFA_FIRST_ENROLMENT', 'EMAIL')).toBeDefined();
+    expect(credentialWordingOf('MFA_FIRST_ENROLMENT', 'SMS')).toBeUndefined();
     for (const wording of CREDENTIAL_WORDINGS) expect(DELIVERY_KINDS).toContain(wording.kind);
   });
 
@@ -160,12 +163,15 @@ describe('the approval of the words', () => {
   });
 
   // Break caught: a wording of the platform sent for real that the owner never approved, or one edited after the approval (it is a draft again, and the
-  // worker does not start). The six were approved by the Product Owner on 5 December 2026, for exactly these words.
+  // worker does not start). The six were approved by the Product Owner on 5 December 2026, and the e-mail of the link to a first authenticator on
+  // 8 December 2026 (D-09-22), each for exactly these words.
   it('has every wording of the platform approved by the Product Owner, for exactly its words', () => {
     expect(unapprovedCredentialWordings(['EMAIL', 'SMS'])).toEqual([]);
     for (const wording of CREDENTIAL_WORDINGS) {
       expect(wording.approvedBy).toBe('Mathias Elorm, Product Owner');
-      expect(wording.approvedOn).toBe('2026-12-05');
+      expect(wording.approvedOn).toBe(
+        wording.kind === 'MFA_FIRST_ENROLMENT' ? '2026-12-08' : '2026-12-05',
+      );
       expect(isCredentialWordingApproved(wording), `${wording.kind} ${wording.channel}`).toBe(true);
     }
   });

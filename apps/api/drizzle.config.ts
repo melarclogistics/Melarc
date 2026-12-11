@@ -34,6 +34,8 @@ export default defineConfig({
     './src/vendor/vendor-pickup-location.schema.ts',
     './src/vendor/vendor-financial-standing.schema.ts',
     './src/pickup/ad-hoc-sender.schema.ts',
+    // SLICE-008 (D-08-09): a block on an ad-hoc sender, hub-local or platform-wide, with its lift on the same record.
+    './src/pickup/ad-hoc-sender-block.schema.ts',
     './src/pickup/pickup-request.schema.ts',
     // SLICE-001 (S1.20): the manifest (a run) and its stops, each the claim on one request.
     './src/pickup/pickup-manifest.schema.ts',
@@ -57,6 +59,8 @@ export default defineConfig({
     './src/hub/intake-parcel.schema.ts',
     // SLICE-001 (S1.34): what was found at an intake after its count: the receiver's conditions and Senior Ops's adjudications.
     './src/hub/pickup-intake-finding.schema.ts',
+    // SLICE-001 (Stage 5, item 2, D-CL9): the reopen of a closed intake, appended with the close it undid.
+    './src/hub/pickup-intake-reopen.schema.ts',
     // SLICE-001 (S1.36): the order made for a parcel at itemization, and what Melarc promised for it (its first commitment is written with it).
     './src/hub/order.schema.ts',
     './src/hub/delivery-commitment.schema.ts',

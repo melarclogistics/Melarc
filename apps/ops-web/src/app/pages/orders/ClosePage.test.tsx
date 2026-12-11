@@ -36,6 +36,8 @@ const SENIOR = [...OFFICER, 'hub.intake.close_exception'];
 const RECORD = `GET /hub-intakes/${VENDOR_ID}`;
 const CLOSURE = `GET /hub-intakes/${VENDOR_ID}/closure`;
 const CLOSE = `POST /hub-intakes/${VENDOR_ID}/close`;
+const REOPEN = `POST /hub-intakes/${VENDOR_ID}/reopen`;
+const REOPENER = [...SENIOR, 'hub.intake.reopen'];
 const DIAGNOSTIC = /Diagnostic text that must never reach a screen\./;
 const FORBIDDEN =
   /\b(?:intakes?|adjudicat\w*|itemi[sz]\w*|reconciliation|advisory|the server|assessment_token|token)\b/i;
@@ -168,6 +170,96 @@ describe('closing a vendor that has parity', () => {
     ).toBeVisible();
     expect(screen.getByText('One parcel is on the rider’s bike')).toBeVisible();
     expect(screen.queryByRole('button', { name: /Close/ })).toBeNull();
+  });
+});
+
+describe('reopening a closed vendor (D-CL9, AC-SLICE-001-107)', () => {
+  const reopenedRecord = () =>
+    json(200, checkInFixture(PARCELS, { id: VENDOR_ID, state: 'ITEMIZING' }), { ETag: '"v2"' });
+
+  // Break caught: a reopen offered to a session without the key, to a vendor that is not closed, or one sent without a reason, without the version read or without a key; a reopen that does not say it was done.
+  it('offers the reopen to a holder of the key alone, asks for a reason, sends it on the version read, and says it was done', async () => {
+    let reopened = false;
+    const { user } = open(
+      {
+        [CLOSURE]: () => json(200, closureOf(reopened ? 'ready' : 'closed')),
+        [REOPEN]: () => {
+          reopened = true;
+          return reopenedRecord();
+        },
+      },
+      REOPENER,
+    );
+    expect(
+      await screen.findByText('A senior officer can reopen this vendor if something was missed.'),
+    ).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Reopen this vendor' }));
+    const asked = within(await dialog());
+    expect(asked.getByText('Reopen this vendor?')).toBeVisible();
+    // Nothing is sent before the officer confirms, and none without a reason.
+    expect(sent(REOPEN)).toHaveLength(0);
+    await user.click(asked.getByRole('button', { name: 'Reopen the vendor' }));
+    expect(await asked.findByText('Write why the vendor is being reopened.')).toBeVisible();
+    expect(sent(REOPEN)).toHaveLength(0);
+    await user.type(
+      asked.getByLabelText(/Why is the vendor being reopened\?/),
+      'A parcel was found after the close',
+    );
+    await user.click(asked.getByRole('button', { name: 'Reopen the vendor' }));
+    expect(
+      await screen.findByText('The vendor was reopened. Change its orders, then close it again.'),
+    ).toBeVisible();
+    const request = sent(REOPEN)[0];
+    expect(request?.headers.get('If-Match')).toBe('"v1"');
+    expect(request?.headers.get('Idempotency-Key')).toMatch(/^[0-9a-f-]{36}$/);
+    expect(await bodyOf(request)).toEqual({ reason: 'A parcel was found after the close' });
+    // The vendor is read again and, being open, is closed from the form again.
+    expect(await screen.findByRole('button', { name: 'Close this vendor' })).toBeVisible();
+    expect(document.body.textContent).not.toMatch(FORBIDDEN);
+  });
+
+  // Break caught: the act drawn for an officer who may only close (the key is a senior's), or for a vendor that is open.
+  it('offers no reopen without the key, and none for a vendor that is not closed', async () => {
+    open({ [CLOSURE]: () => json(200, closureOf('closed')) }, SENIOR);
+    await screen.findByText('This vendor was closed with parcels still to order.');
+    expect(screen.queryByRole('button', { name: 'Reopen this vendor' })).toBeNull();
+    api.restore();
+    open({}, REOPENER);
+    expect(await screen.findByRole('button', { name: 'Close this vendor' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Reopen this vendor' })).toBeNull();
+  });
+
+  // Break caught: a refusal shown as a failure of the screen, or in the API's words and not the officer's.
+  it.each([
+    [
+      'order_dispatched',
+      'An order of this vendor has been sent out, so the vendor cannot be reopened here.',
+    ],
+    [
+      'order_progressed',
+      'An order of this vendor has been paid for or reserved, so the vendor cannot be reopened here.',
+    ],
+    [
+      'correction_open',
+      'A change of who pays is waiting for a decision. Decide it first, then reopen the vendor.',
+    ],
+  ])('says in the officer’s words why a reopen was refused (%s)', async (rule, words) => {
+    const { user } = open(
+      {
+        [CLOSURE]: () => json(200, closureOf('closed')),
+        [REOPEN]: () =>
+          json(409, { code: 'STATE_CONFLICT', message: 'x', request_id: 'r3', details: { rule } }),
+      },
+      REOPENER,
+    );
+    await user.click(await screen.findByRole('button', { name: 'Reopen this vendor' }));
+    const asked = within(await dialog());
+    await user.type(
+      asked.getByLabelText(/Why is the vendor being reopened\?/),
+      'A parcel was found',
+    );
+    await user.click(asked.getByRole('button', { name: 'Reopen the vendor' }));
+    expect(await asked.findByText(words)).toBeVisible();
   });
 });
 

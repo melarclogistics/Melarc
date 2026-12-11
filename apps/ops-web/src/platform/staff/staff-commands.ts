@@ -4,6 +4,7 @@ import type { ApiClient } from '../api/api-client';
 import { answerOf, unexpectedResponse } from '../api/api-response';
 import {
   parseBundleChange,
+  parseMfaEnrolResult,
   parseMfaResetResult,
   parseRecoveryRequest,
   parseSessionRecord,
@@ -11,6 +12,7 @@ import {
   parseStaffIdentity,
   parseTrustedBrowsersRevoked,
   type BundleChangeView,
+  type MfaEnrolOutcome,
   type MfaResetOutcome,
   type RecoveryRequestOutcome,
   type SessionRecordView,
@@ -327,6 +329,27 @@ export async function resetStaffMfa(
     }),
   );
   const outcome = parseMfaResetResult(answer.data);
+  if (outcome === undefined) throw unexpectedResponse(answer.status);
+  return outcome;
+}
+
+/**
+ * `enrolStaffMfa` (D-09-22): the link to a first authenticator sent to a person in a role that signs in without one, who has a password and no
+ * authenticator. Nothing else about them changes, and the link is never in the answer.
+ */
+export async function enrolStaffMfa(
+  client: ApiClient,
+  id: string,
+  version: string,
+  command: ReasonFields,
+): Promise<MfaEnrolOutcome> {
+  const answer = answerOf(
+    await client.POST('/ops/staff/{id}/mfa/enrol', {
+      params: { path: { id }, header: { 'If-Match': version } },
+      body: reasonBody(command),
+    }),
+  );
+  const outcome = parseMfaEnrolResult(answer.data);
   if (outcome === undefined) throw unexpectedResponse(answer.status);
   return outcome;
 }

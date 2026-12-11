@@ -159,6 +159,8 @@ export interface IntakeSummaryView {
   readonly intake_id: string;
   readonly pickup_request_id: string;
   readonly closed_at: string;
+  /** 1 for an intake that was closed once; each reopen and new close makes the next (D-CL9, migration `0191`): the summary a vendor reads is the corrected one, and says which. */
+  readonly version: number;
   readonly orders: readonly {
     readonly id: string;
     readonly code: string;
@@ -591,13 +593,14 @@ export class HubOrderReads {
     }
     return this.#options.runner.read(authorized, correlationId, async (handle) => {
       const found = await transactionOf(handle).execute(
-        sql`select intake_id, pickup_request_id, closed_at, orders from melarc.intake_summary(${id}::uuid)`,
+        sql`select intake_id, pickup_request_id, closed_at, version, orders from melarc.intake_summary(${id}::uuid)`,
       );
       const row = found.rows[0] as
         | {
             intake_id: string;
             pickup_request_id: string;
             closed_at: string | Date;
+            version: number;
             orders: unknown;
           }
         | undefined;
@@ -620,6 +623,7 @@ export class HubOrderReads {
         intake_id: row.intake_id,
         pickup_request_id: row.pickup_request_id,
         closed_at: isoOf(row.closed_at),
+        version: row.version,
         orders: orders.map((order) => ({
           id: order.id,
           code: order.code,
