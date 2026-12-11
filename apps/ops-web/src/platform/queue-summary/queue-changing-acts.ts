@@ -167,6 +167,13 @@ export const QUEUE_CHANGING_ACTS: readonly QueueChangingAct[] = [
   },
   {
     method: 'POST',
+    path: '/pickup-stops/{id}/return-to-pool',
+    operation: 'returnPickupStopToPool',
+    queues: ['PICKUP_UNMANIFESTED_POOL'],
+    why: 'The request of a skipped stop is released from the run that held it and is on the pool of confirmed requests no run holds again (D-CL5).',
+  },
+  {
+    method: 'POST',
     path: '/orders/{id}/arrival-reversal',
     operation: 'reverseOrderArrival',
     queues: ['HUB_MISSING_PARCELS_SEARCHING'],

@@ -280,6 +280,8 @@ describe('the generated description of the real application', () => {
       ['/pickup-stops/{id}/evidence', ['get'], ['listPickupStopEvidence']],
       ['/pickup-stops/{id}/arrive', ['post'], ['arriveAtPickupStop']],
       ['/pickup-stops/{id}/skip', ['post'], ['skipPickupStop']],
+      // Stage 5, item 5 (D-CL5): the return of the request of a skipped stop to the pool, registered after the skip by the next controller.
+      ['/pickup-stops/{id}/return-to-pool', ['post'], ['returnPickupStopToPool']],
       // S1.28: the rider's report that a stop failed.
       ['/pickup-stops/{id}/fail', ['post'], ['reportPickupFailure']],
       // S1.26: the rider's count at the door.

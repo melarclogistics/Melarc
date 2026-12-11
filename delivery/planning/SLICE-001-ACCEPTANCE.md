@@ -78,6 +78,7 @@ Each row below gives the criteria it is made of and where each runs, and has a c
 | `105`| pickup-collection| A collection of any size is staged in batches and counted by one small request| database| 1|
 | `106`| pickup-collection| The count closes the staged set, and only stored photos of the rider's own stop are staged| database| 1|
 | `107`| itemization| A closed intake is reopened by a senior officer, with a reason, and the close is kept| database, screen| 2|
+| `108`| pickup-manifest| The request of a stop skipped because the run was cut short returns to the pool when Ops says so| database, screen| 2|
 | `11`| pickup-manifest| Only confirmed unmanifested requests are eligible| database, journey| 4|
 | `12`| pickup-manifest| Assignment closes the cancellation window| database, journey| 3|
 | `13`| pickup-manifest| Dispatch does not start the run| database, journey| 3|
