@@ -30,6 +30,12 @@ const HUB_UNSET = '22222222-2222-4222-8222-222222222222';
 const HUB_EXPLICIT = '33333333-3333-4333-8333-333333333333';
 const HUB_UNUSABLE = '44444444-4444-4444-8444-444444444444';
 const KEY = 'intake_lock_idle_ttl_minutes';
+/** The keys that a later migration gives a configured hub (0196, D-CL53): the run of this test goes through it, and a list of a hub's settings leaves them out. */
+const LATER_UPGRADES: readonly string[] = [
+  'MELARC_HIGH_VALUE_TIERS',
+  'delivery_service_window_start',
+  'delivery_service_window_end',
+];
 const COUNT = 'hub.intake.count';
 
 let built: Built;
@@ -81,8 +87,8 @@ async function settingsOf(hub: string, key?: string) {
       unit: string;
       created_by: string;
     }>(
-      `select setting_key, scope_ref, version, value, unit, created_by from hub_setting where hub_id = $1 ${key === undefined ? '' : 'and setting_key = $2'} order by setting_key, version`,
-      key === undefined ? [hub] : [hub, key],
+      `select setting_key, scope_ref, version, value, unit, created_by from hub_setting where hub_id = $1 ${key === undefined ? 'and not (setting_key = any($2))' : 'and setting_key = $2'} order by setting_key, version`,
+      key === undefined ? [hub, [...LATER_UPGRADES]] : [hub, key],
     )
   ).rows;
 }
@@ -198,7 +204,7 @@ describe('the receive lock’s idle time for a hub configured before the setting
       await built.admin.query<{ id: string }>(`select melarc.reserved_system_actor_id() as id`)
     ).rows[0]?.id;
     expect(given[0]?.created_by).toBe(system);
-    // The other settings of the hub are as they were.
+    // The other settings of the hub are as they were (the run goes on to the latest migration, which gives the three settings of S1.36 to a configured hub: 0196, held by hub-settings-s136-upgrade.db.test.ts).
     expect((await settingsOf(HUB_A)).map((row) => row.setting_key)).toEqual([
       'auto_reschedule',
       'intake_lock_idle_ttl_minutes',
