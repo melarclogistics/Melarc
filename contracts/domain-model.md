@@ -1787,7 +1787,7 @@ Governed by §21.1, §24.2, §25.3, §26.2–§26.5, §34.10, §35.9, §35.12. M
 | `performed_by_staff_id`| uuid| no| The principal who made contact|
 | `performed_by_actor_type`| enum| no| **`RIDER` · `OPS`** — who acted, kept beside the principal because the workflow differs|
 | `performed_at`| timestamptz| no||
-| `contact_number_used`| text| yes| E.164 plus as-entered, per §3.4. **The number actually dialled**, which may be a Vendor-supplied correction rather than the saved one|
+| `contact_number_used`| text| yes| E.164 plus as-entered, per §3.4. **The number actually dialled**, which may be a Vendor-supplied correction rather than the saved one. For a `PRE_DISPATCH` call the database records the number the order holds at the moment of the call (SLICE-002, task B1): the call takes no number, so a Vendor's correction is rung once Ops has applied it to the order|
 | `outcome`| enum| no| **`SUCCESSFUL` · `UNSUCCESSFUL`**|
 | `reason_code`| text| yes| **Required when `UNSUCCESSFUL`** — an `active` `RecipientContactReason` valid for this checkpoint|
 | `vendor_notification_state`| enum| yes| `NOT_REQUIRED` · `REQUIRED` · `QUEUED` · `SENT` · `FAILED` · `ACKNOWLEDGED`|
@@ -1848,6 +1848,12 @@ Governed by §21.1, §24.2, §25.3, §26.2–§26.5, §34.10, §35.9, §35.12. M
 | `authorised_location`| What Ops approved, where it approved anything|
 | `decided_by_staff_id` · `decided_at` · `reason`| The decision record|
 | `serviceability_outcome`| Hub ownership, corridor and service-day rules, pricing and route feasibility — assessed **before** acceptance|
+| `order_id` · `responsible_hub_id`| The order asked about, and its hub|
+| `requested_by`| `RECIPIENT` · `VENDOR` — who asked|
+| `recorded_by` · `recorded_by_actor_type` · `recorded_at`| Who recorded the request (`RIDER` or `OPS`) and the database's moment|
+| `note`| What the caller noted, if anything|
+
+**Built (SLICE-002, task B1, migration `0177`; the Product Owner's choice of 7 December 2026, option B): the request half.** A `PRE_DISPATCH` call whose outcome is `address_correction` writes one (`requested_by = RECIPIENT`), and the attempt names it (`location_change_request_id`); `original_location` is the order's place in force when it was asked, the destination it was accepted against or the one an approved change of its terms gave it. Nothing of a request changes until its decision arrives with B5, which adds `authorised_location`, the decision record and `serviceability_outcome`.
 
 **The parcel does not travel to an unapproved destination.** A rider who could redirect a parcel could move it outside its hub's service area, past a corridor day, and off the price it was sold at.
 

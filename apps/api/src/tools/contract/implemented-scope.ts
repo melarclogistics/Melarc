@@ -191,4 +191,8 @@ export const IMPLEMENTED_OPERATIONS: readonly string[] = [
   'reverseOrderArrival',
   'correctOrderRecipient',
   'setParcelWaitingForVendor',
+  // SLICE-002, task B1: the recipient's call before dispatch, the calls to make and one record with every attempt.
+  'listRecipientConfirmations',
+  'getRecipientConfirmation',
+  'recordConfirmationAttempt',
 ];

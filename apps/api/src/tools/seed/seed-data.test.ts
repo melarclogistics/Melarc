@@ -34,6 +34,7 @@ import {
   NOTIFICATION_READ_GRANTS,
   REPRICE_GRANTS,
   BUNDLE_CHANGE_GRANTS,
+  RECIPIENT_CALL_GRANTS,
   RIDER_STANDING_GRANTS,
   SLICE_000_GRANTS,
   SLICE_001_GRANTS,
@@ -224,6 +225,8 @@ describe('the bundles', () => {
     ];
     // S9.27 (SLICE-009, Milestone D): the two keys of a bundle change, granted by migration 0168 and the list BUNDLE_CHANGE_GRANTS: Senior Ops at its hub and the Platform Admin at every hub, and not Ops Staff (D-09-09 (c)).
     const SLICE_009_BUNDLE_CHANGE_KEYS = ['permission.bundle.approve', 'permission.bundle.assign'];
+    // SLICE-002, task B1: the key of the recipient's call before dispatch, granted by migration 0178 and the list RECIPIENT_CALL_GRANTS: Ops Staff and Senior Ops at their hub, the Platform Admin at every hub and the Rider on its assigned parcels.
+    const SLICE_002_CALL_KEYS = ['dispatch.recipient_confirmation.work'];
     const SLICE_KEYS = [
       ...SLICE_000_KEYS,
       ...SLICE_001_KEYS,
@@ -234,6 +237,7 @@ describe('the bundles', () => {
       ...SLICE_008_SUSPENSION_KEYS,
       ...SLICE_009_STANDING_KEYS,
       ...SLICE_009_BUNDLE_CHANGE_KEYS,
+      ...SLICE_002_CALL_KEYS,
     ];
 
     it('name only keys of the catalogue, once per bundle', () => {
@@ -375,6 +379,13 @@ describe('the bundles', () => {
           expect(scopeOf(bundle, key), `${bundle} ${key}`).toBeUndefined();
         }
       }
+      // dispatch.recipient_confirmation.work: "A S P, R · A S: own hub · P: all hubs · R: assigned parcels" (SLICE-002, task B1).
+      expect(scopeOf('opsStaff', 'dispatch.recipient_confirmation.work')).toBe('own');
+      expect(scopeOf('seniorOps', 'dispatch.recipient_confirmation.work')).toBe('own');
+      expect(scopeOf('platformAdmin', 'dispatch.recipient_confirmation.work')).toBe('all');
+      expect(scopeOf('rider', 'dispatch.recipient_confirmation.work')).toBe('none');
+      expect(scopeOf('finance', 'dispatch.recipient_confirmation.work')).toBeUndefined();
+      expect(scopeOf('vendor', 'dispatch.recipient_confirmation.work')).toBeUndefined();
       // vendor.organization.approve stays Senior Ops's and Platform Admin's: Ops Staff create and never decide.
       expect(scopeOf('opsStaff', 'vendor.organization.approve')).toBeUndefined();
       expect(scopeOf('seniorOps', 'vendor.organization.approve')).toBe('own');
@@ -426,6 +437,7 @@ describe('the bundles', () => {
         ...VENDOR_SUSPENSION_GRANTS,
         ...RIDER_STANDING_GRANTS,
         ...BUNDLE_CHANGE_GRANTS,
+        ...RECIPIENT_CALL_GRANTS,
       ];
       expect(GRANTS.map((grant) => `${grant.bundleId}|${grant.permissionKey}`)).toEqual(
         before.map((grant) => `${grant.bundleId}|${grant.permissionKey}`),
@@ -460,6 +472,7 @@ describe('the bundles', () => {
       ]);
       expect(keysOf(BUNDLE_IDS.rider).toSorted()).toEqual([
         'dispatch.read',
+        'dispatch.recipient_confirmation.work',
         'fleet.custody.accept',
         'fleet.custody.read',
         'hub.handover.submit',

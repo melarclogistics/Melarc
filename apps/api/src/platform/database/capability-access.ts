@@ -530,6 +530,54 @@ export const CAPABILITY_ACCESS: Readonly<Record<TaskCapability, CapabilityAccess
     returns:
       'The number of holds made, and nothing of an order; or the hub of one held item (`melarc.vendor_hold_hub`), and no other column',
   },
+  recipient_call: {
+    identity: 'api',
+    opener:
+      'The one function `melarc.record_recipient_call` (SLICE-002, task B1, migration `0177`), which the API login may execute: it judges the caller first, as the caller (staff under `dispatch.recipient_confirmation.work` for an order of the hubs of the grant, or the rider who holds the call on a `DRAFT` run), writes the call’s own records as the caller, and only then asserts the capability for the statements that read the order and clear it for dispatch',
+    // No application context is opened under it: the database function asserts the capability for its own statements, and every policy that admits it names the owner, so a context the API opened under it
+    // would reach nothing.
+    openedUnder: ['platform/database/'],
+    tables: [
+      ...on(
+        ['Order'],
+        ['SELECT', 'UPDATE'],
+        'only inside that function, and only as the owner: the policies that admit the capability name the owner too, so the API login asserting the label reaches no row; the update moves `fulfilment_state` from `AWAITING_RECIPIENT_CONFIRMATION` to `READY_FOR_DISPATCH` and nothing else, as the order’s guard holds',
+      ),
+      ...on(
+        ['OrderTermsChange', 'RecipientConfirmation'],
+        ['SELECT'],
+        'only inside that function, and only as the owner: the place in force, and the confirmation the order’s guard reads; no write',
+      ),
+    ],
+    lookups: 'By the order the caller named and was judged to reach',
+    returns:
+      'What the call made (the attempt, the states before and after, the order’s state, the request) and the number dialled for the attempt row, never in an audit event',
+  },
+  delivery_card: {
+    identity: 'api',
+    opener:
+      'The one function `melarc.delivery_cards` (SLICE-002, task B1, migration `0177`), which the API login may execute: it finds, as the caller, the orders whose confirmation the caller reads, and only then asserts the capability for the one statement that reads the card of those orders',
+    // No application context is opened under it: the database function asserts the capability for its own statement, and every policy that admits it names the owner, so a context the API opened under it
+    // would reach nothing.
+    openedUnder: ['platform/database/'],
+    tables: [
+      ...on(
+        [
+          'Order',
+          'OrderTermsChange',
+          'DeliveryCommitment',
+          'VendorOrganization',
+          'AdHocSender',
+          'IntakeParcel',
+        ],
+        ['SELECT'],
+        'only inside that function, and only as the owner: the policies that admit the capability name the owner too, so the API login asserting the label reaches no row; no write',
+      ),
+    ],
+    lookups: 'By the orders of the confirmations the caller reads',
+    returns:
+      'The call card (openapi.yaml `DeliveryCard`), never the price, its components, the sender’s portion, the declared value or the carrier’s cost',
+  },
 };
 
 /**

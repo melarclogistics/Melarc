@@ -95,6 +95,12 @@ const RIDER_STANDING_KEYS = [
  */
 const BUNDLE_CHANGE_KEYS = ['permission.bundle.approve', 'permission.bundle.assign'] as const;
 
+/**
+ * The key of the recipient's call before dispatch (SLICE-002, task B1; `RECIPIENT_CALL_GRANTS` of the seed, permissions.md section 7): Ops Staff, Senior Ops and the Platform Admin hold it (the Rider too, on its
+ * assigned parcels). No menu entry or route is behind it yet: the screens of the call are a later step.
+ */
+const RECIPIENT_CALL_KEYS = ['dispatch.recipient_confirmation.work'] as const;
+
 export const BUNDLE_KEY_SETS = {
   'Ops Staff': [
     'dispatch.read',
@@ -108,6 +114,7 @@ export const BUNDLE_KEY_SETS = {
     ...REPRICE_REQUEST_KEYS,
     ...OPS_STAFF_KEYS_001,
     ...RIDER_AVAILABILITY_KEYS,
+    ...RECIPIENT_CALL_KEYS,
   ],
   'Senior Ops': [
     ...OPS_STAFF_KEYS_001,
@@ -119,6 +126,7 @@ export const BUNDLE_KEY_SETS = {
     ...RIDER_AVAILABILITY_KEYS,
     ...RIDER_STANDING_KEYS,
     ...BUNDLE_CHANGE_KEYS,
+    ...RECIPIENT_CALL_KEYS,
     'dispatch.read',
     'permission.assignable_bundle.read',
     'settings.reason.read',
@@ -161,6 +169,7 @@ export const BUNDLE_KEY_SETS = {
     ...RIDER_AVAILABILITY_KEYS,
     ...RIDER_STANDING_KEYS,
     ...BUNDLE_CHANGE_KEYS,
+    ...RECIPIENT_CALL_KEYS,
   ],
   'Finance/Reconciliation': ['pricing.read', 'vendor.read'],
 } as const satisfies Record<string, readonly string[]>;

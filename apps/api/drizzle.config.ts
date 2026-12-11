@@ -73,6 +73,8 @@ export default defineConfig({
     './src/dispatch/delivery-stop.schema.ts',
     './src/dispatch/recipient-confirmation.schema.ts',
     './src/dispatch/recipient-contact-attempt.schema.ts',
+    // SLICE-002 (task B1): a recipient's request to be delivered somewhere else, made by a call's address correction and decided by Ops (B5).
+    './src/dispatch/location-change-request.schema.ts',
   ],
   out: './migrations',
   strict: true,
