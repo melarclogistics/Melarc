@@ -57,7 +57,7 @@ const REAL_CONFIG = `
 const BARE_CONFIG = `
   import { defineConfig, devices } from '@playwright/test';
   export default defineConfig({
-    testDir: '.', outputDir: './out', workers: 1, reporter: 'json',
+    testDir: '.', outputDir: './out', workers: 1, reporter: 'json', captureGitInfo: { commit: false, diff: false },
     use: { trace: 'retain-on-failure', screenshot: 'only-on-failure' },
     projects: [{ name: 'bare', use: { ...devices['Desktop Chrome'], channel: 'chromium' } }],
   });`;
