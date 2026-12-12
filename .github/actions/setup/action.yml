@@ -19,6 +19,21 @@ runs:
         sudo install -m 644 "$RUNNER_TEMP/apt-mirrors.txt" /etc/apt/apt-mirrors.txt
         printf 'Acquire::Retries "3";\nAcquire::http::Timeout "30";\nAcquire::https::Timeout "30";\n' | sudo tee /etc/apt/apt.conf.d/80-ci-acquire > /dev/null
 
+    # The runner images carry apt sources this repository never uses, and `apt-get update` fails when any one of them does not answer. The Microsoft one (packages.microsoft.com) answered 403
+    # in three browser jobs on 12 December 2026: a Chromium shard of the run of pull request 148, then a Chromium and a WebKit shard of the push run of main after it, each at the
+    # `playwright install --with-deps` that runs the update first, before a single test ran. Apt does not retry a 403 (the retries above changed nothing: one `Err:` line, then "no longer
+    # signed"). Nothing here installs a Microsoft package (the JDK comes from actions/setup-java, the browsers from Playwright), so the files of the sources directory that name the host are
+    # removed, and the log says which. A runner goes with its job, so nothing outlives it. Every job that installs a package with apt starts with this action (scripts/workspace-pins.ts holds that).
+    - name: Leave the runner's Microsoft package source out of apt
+      shell: bash
+      run: |
+        for source in /etc/apt/sources.list.d/*; do
+          if grep -qs 'packages\.microsoft\.com' "$source"; then
+            echo "Leaving out of apt: $source"
+            sudo rm -f -- "$source"
+          fi
+        done
+
     # pnpm comes from package.json "packageManager"; do not pin a version here.
     - name: Set up pnpm
       uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1

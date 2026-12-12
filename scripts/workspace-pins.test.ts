@@ -599,6 +599,137 @@ describe('CI package mirror', () => {
   }
 });
 
+// The hosted runner images carry apt sources this repository never uses. The Microsoft one (packages.microsoft.com) answered 403 to `apt-get update` in three browser jobs on 12 December 2026, and
+// `playwright install --with-deps` runs that update first, so one source that does not answer fails a job before a test runs (apt does not retry a 403). No job that installs a package with apt may
+// keep that source: the setup action takes it out, and every such job starts with it.
+describe('CI Microsoft package source', () => {
+  const SETUP = './.github/actions/setup';
+  const LOCAL: Step = { uses: SETUP };
+  const LEAVE_OUT: Step = {
+    name: "Leave the runner's Microsoft package source out of apt",
+    shell: 'bash',
+    run: `for source in /etc/apt/sources.list.d/*; do
+  if grep -qs 'packages\\.microsoft\\.com' "$source"; then
+    echo "Leaving out of apt: $source"
+    sudo rm -f -- "$source"
+  fi
+done`,
+  };
+  const DISPLAY: Step = { run: 'sudo apt-get install --no-install-recommends --yes xvfb xauth' };
+  const BROWSERS: Step = {
+    run: 'pnpm --filter @melarc/e2e exec playwright install --with-deps webkit',
+  };
+
+  const compositeOf = (...steps: Step[]): string =>
+    stringify({ name: 'Set up', runs: { using: 'composite', steps } });
+  const SETUP_WITH_THE_STEP = compositeOf(LEAVE_OUT, PNPM_SETUP, NODE_SETUP, {
+    ...FROZEN_INSTALL,
+    shell: 'bash',
+  });
+
+  /** The Microsoft-source problems of a workflow of one job with these steps, and the setup action `composite`. */
+  function microsoftCodes(composite: string, ...steps: Step[]): string[] {
+    return findPinProblems({
+      ...GOOD,
+      ciWorkflow: workflowOf(...steps),
+      localActions: { [SETUP]: composite },
+    })
+      .map((problem) => problem.code)
+      .filter((code) => code === 'CI_APT_MICROSOFT_SOURCE');
+  }
+
+  it('needs nothing of a job that installs no package with apt', () => {
+    assert.deepEqual(microsoftCodes(compositeOf(PNPM_SETUP, NODE_SETUP), CHECKOUT, LOCAL), []);
+  });
+
+  it('accepts a job whose setup action leaves the source out, before apt and before the browsers', () => {
+    assert.deepEqual(microsoftCodes(SETUP_WITH_THE_STEP, CHECKOUT, LOCAL, BROWSERS, DISPLAY), []);
+  });
+
+  // Break caught: a job that installs with apt while the runner's Microsoft source is still in apt's list, which fails the job on a day that source answers 403.
+  it('rejects a job that installs with apt and never left the source out', () => {
+    const without = compositeOf(PNPM_SETUP, NODE_SETUP, { ...FROZEN_INSTALL, shell: 'bash' });
+    assert.deepEqual(microsoftCodes(without, CHECKOUT, LOCAL, DISPLAY), [
+      'CI_APT_MICROSOFT_SOURCE',
+    ]);
+    assert.deepEqual(microsoftCodes(without, CHECKOUT, LOCAL, BROWSERS), [
+      'CI_APT_MICROSOFT_SOURCE',
+    ]);
+    assert.deepEqual(
+      microsoftCodes(without, CHECKOUT, LOCAL, {
+        run: 'pnpm --filter @melarc/e2e exec playwright install-deps webkit',
+      }),
+      ['CI_APT_MICROSOFT_SOURCE'],
+    );
+  });
+
+  // Break caught: the step put after the apt step it is for, or in a job that does not start with the action.
+  it('rejects an apt step that comes before the step that leaves the source out', () => {
+    assert.deepEqual(microsoftCodes(SETUP_WITH_THE_STEP, CHECKOUT, DISPLAY, LOCAL), [
+      'CI_APT_MICROSOFT_SOURCE',
+    ]);
+    assert.deepEqual(microsoftCodes(SETUP_WITH_THE_STEP, CHECKOUT, BROWSERS), [
+      'CI_APT_MICROSOFT_SOURCE',
+    ]);
+  });
+
+  it('judges each job on its own', () => {
+    const text = stringify({
+      name: 'CI',
+      jobs: {
+        pinned: { 'runs-on': 'ubuntu-24.04', steps: [CHECKOUT, LOCAL, DISPLAY, JAVA_SETUP] },
+        bare: { 'runs-on': 'ubuntu-24.04', steps: [CHECKOUT, BROWSERS, JAVA_SETUP] },
+      },
+    });
+    const found = findPinProblems({
+      ...GOOD,
+      ciWorkflow: text,
+      localActions: { [SETUP]: SETUP_WITH_THE_STEP },
+    }).filter((problem) => problem.code === 'CI_APT_MICROSOFT_SOURCE');
+    assert.equal(found.length, 1);
+    assert.match(found[0]?.message ?? '', /Job bare /);
+  });
+
+  // Break caught: a step that has the look of the pin and does not do it: it only names the source, removes another file, can be skipped, cannot fail the job, or answers its failure with another command.
+  const imitations: [label: string, step: Step][] = [
+    [
+      'only echoes the names',
+      {
+        shell: 'bash',
+        run: 'echo "packages.microsoft.com in /etc/apt/sources.list.d"',
+      },
+    ],
+    [
+      'only names them in a comment',
+      {
+        shell: 'bash',
+        run: `${String(LEAVE_OUT.run)
+          .split('\n')
+          .map((line) => `# ${line}`)
+          .join('\n')}\ntrue`,
+      },
+    ],
+    [
+      'removes a file that is not the Microsoft source',
+      { shell: 'bash', run: 'sudo rm -f /etc/apt/sources.list.d/ubuntu.sources' },
+    ],
+    ['has a condition', { ...LEAVE_OUT, if: "runner.environment == 'github-hosted'" }],
+    ['may fail without failing the job', { ...LEAVE_OUT, 'continue-on-error': true }],
+    [
+      'answers a failure with another command',
+      { ...LEAVE_OUT, run: `${String(LEAVE_OUT.run)} || true` },
+    ],
+  ];
+  for (const [label, step] of imitations) {
+    it(`rejects a step that ${label}`, () => {
+      assert.deepEqual(
+        microsoftCodes(compositeOf(step, PNPM_SETUP, NODE_SETUP), CHECKOUT, LOCAL, DISPLAY),
+        ['CI_APT_MICROSOFT_SOURCE'],
+      );
+    });
+  }
+});
+
 // Reading the pin sources from a directory finds the local actions the workflow uses, and the ones those use.
 describe('reading the pin sources from a repository', () => {
   const directories: string[] = [];
