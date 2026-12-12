@@ -22,6 +22,7 @@ export type PinProblemCode =
   | 'CI_PNPM_PIN'
   | 'CI_FROZEN_INSTALL'
   | 'CI_APT_MIRROR'
+  | 'CI_APT_MICROSOFT_SOURCE'
   | 'CI_ACTION_UNPINNED'
   | 'CI_LOCAL_ACTION_MISSING';
 
@@ -197,25 +198,71 @@ function pinsPackageMirror(step: Step): boolean {
   return writesTheList && code.includes(FAST_PACKAGE_MIRROR) && !code.includes('||');
 }
 
+/** Each job of the workflow that installs a package with apt, with the steps (a local action's expanded) that come before its first such step. */
+function jobsUsingApt(
+  ciWorkflow: string,
+  localActions: LocalActions,
+): { id: string; before: Step[] }[] {
+  const workflow: unknown = parse(ciWorkflow);
+  const jobs = isRecord(workflow) && isRecord(workflow.jobs) ? workflow.jobs : {};
+  const found: { id: string; before: Step[] }[] = [];
+  for (const [id, job] of Object.entries(jobs)) {
+    const steps = expandSteps(stepsOf(job), localActions, new Set<string>());
+    const first = steps.findIndex(usesApt);
+    if (first !== -1) found.push({ id, before: steps.slice(0, first) });
+  }
+  return found;
+}
+
 /**
  * Every job that installs a package with apt puts the fast mirror first before its first such step. Hosted runners come from two clouds under one label, and the default mirror of the Amazon
  * ones gave a WebKit job its system libraries at 93 kB/s (22 minutes, the job cancelled at its limit, three times running): which cloud a job lands on is luck, so no job may take the default.
  */
 function checkAptMirror(ciWorkflow: string, localActions: LocalActions): PinProblem[] {
-  const workflow: unknown = parse(ciWorkflow);
-  const jobs = isRecord(workflow) && isRecord(workflow.jobs) ? workflow.jobs : {};
-  const problems: PinProblem[] = [];
-  for (const [id, job] of Object.entries(jobs)) {
-    const steps = expandSteps(stepsOf(job), localActions, new Set<string>());
-    const first = steps.findIndex(usesApt);
-    if (first !== -1 && !steps.slice(0, first).some(pinsPackageMirror)) {
-      problems.push({
-        code: 'CI_APT_MIRROR',
-        message: `Job ${id} installs a package with apt before any step has put ${FAST_PACKAGE_MIRROR} first in ${APT_MIRRORS_FILE} (the setup action does, and every such job starts with it): the default mirror of an Amazon runner is slow enough to cancel a job.`,
-      });
-    }
-  }
-  return problems;
+  return jobsUsingApt(ciWorkflow, localActions)
+    .filter(({ before }) => !before.some(pinsPackageMirror))
+    .map(({ id }) => ({
+      code: 'CI_APT_MIRROR',
+      message: `Job ${id} installs a package with apt before any step has put ${FAST_PACKAGE_MIRROR} first in ${APT_MIRRORS_FILE} (the setup action does, and every such job starts with it): the default mirror of an Amazon runner is slow enough to cancel a job.`,
+    }));
+}
+
+const APT_SOURCES_DIRECTORY = '/etc/apt/sources.list.d';
+/** The host of the apt source that the runner images carry and this repository never uses (nothing here installs a Microsoft package: the JDK comes from `actions/setup-java`). */
+const MICROSOFT_PACKAGE_HOST = 'packages.microsoft.com';
+/** The host as a command writes it: plain, or with the dots escaped for `grep`. */
+const MICROSOFT_PACKAGE_HOST_IN_A_COMMAND = /packages\\?\.microsoft\\?\.com/;
+
+/**
+ * Whether a step leaves the runner's Microsoft package source out of apt: a privileged command (`sudo rm ...`) removes files of the sources directory, the host and the directory are named in the
+ * step's commands (not in a comment), and no condition can skip it, `continue-on-error` cannot pass it over and no `||` answers a failure with another command. A step that only names them is not one.
+ */
+function leavesOutMicrosoftSource(step: Step): boolean {
+  if (typeof step.run !== 'string' || 'if' in step || 'continue-on-error' in step) return false;
+  const lines = commandLines(step.run)
+    .map((line) => line.replace(/\s#.*$/, ''))
+    .filter((line) => !line.trim().startsWith('#'));
+  const code = lines.join('\n');
+  return (
+    lines.some((line) => /(?:^|[\s;&|])sudo\s+rm\b/.test(line)) &&
+    MICROSOFT_PACKAGE_HOST_IN_A_COMMAND.test(code) &&
+    code.includes(APT_SOURCES_DIRECTORY) &&
+    !code.includes('||')
+  );
+}
+
+/**
+ * Every job that installs a package with apt leaves the runner's Microsoft package source out of apt before its first such step. `apt-get update` fails when any source does not answer, and the
+ * Microsoft one answered `403` (which apt does not retry) in three browser jobs on 12 December 2026, at the `playwright install --with-deps` that runs the update first: which runner a job lands
+ * on, and when that source fails, is luck, so no job may keep it.
+ */
+function checkAptMicrosoftSource(ciWorkflow: string, localActions: LocalActions): PinProblem[] {
+  return jobsUsingApt(ciWorkflow, localActions)
+    .filter(({ before }) => !before.some(leavesOutMicrosoftSource))
+    .map(({ id }) => ({
+      code: 'CI_APT_MICROSOFT_SOURCE',
+      message: `Job ${id} installs a package with apt before any step has left ${MICROSOFT_PACKAGE_HOST} out of apt's sources in ${APT_SOURCES_DIRECTORY} (the setup action does, and every such job starts with it): a source that answers 403 fails apt-get update, and with it the install of the browsers.`,
+    }));
 }
 
 function checkCiWorkflowPins(ciWorkflow: string, localActions: LocalActions): PinProblem[] {
@@ -283,6 +330,7 @@ export function findPinProblems(inputs: PinInputs): PinProblem[] {
     ...checkJavaPin(inputs.javaVersionFile),
     ...checkCiWorkflowPins(inputs.ciWorkflow, inputs.localActions ?? {}),
     ...checkAptMirror(inputs.ciWorkflow, inputs.localActions ?? {}),
+    ...checkAptMicrosoftSource(inputs.ciWorkflow, inputs.localActions ?? {}),
   ];
 }
 
