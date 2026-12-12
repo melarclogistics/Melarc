@@ -174,7 +174,11 @@ interface Order {
   readonly recipient: { location: { address: string } };
   readonly price_components_snapshot: { total_minor: number };
   readonly terms_in_force?: {
-    destination_zone_snapshot: { zone_id?: string; service_area?: string };
+    destination_zone_snapshot: {
+      zone_id?: string;
+      service_area?: string;
+      authorization_note?: string;
+    };
     location?: { address: string; landmark?: string };
     price: { amount_minor: number };
     changes: number;
@@ -266,11 +270,22 @@ const request = async (
   actor: Actor,
   orderId: string,
   address: string,
-  over: { etag?: string; key?: string; note?: string } = {},
+  over: {
+    etag?: string;
+    key?: string;
+    note?: string;
+    authorization?: { zone_id: string; note: string };
+  } = {},
 ): Promise<TestResponse> =>
   actor.client.post(
     `${ORDER(orderId)}/terms-change`,
-    { location: { address }, note: over.note ?? 'The recipient gave the address again' },
+    {
+      location: { address },
+      note: over.note ?? 'The recipient gave the address again',
+      ...(over.authorization === undefined
+        ? {}
+        : { destination_zone_authorization: over.authorization }),
+    },
     {
       origin: OPS,
       headers: {
@@ -2005,5 +2020,132 @@ describe('what the vendor of the order is told of the terms in force', () => {
     ).toEqual([{ terms: null }]);
     // The officer still reads the whole record under the key of the corrections.
     expect((await senior.client.get(`${CHANGES}/${asked.id}`)).status).toBe(200);
+  });
+});
+
+describe('an address the server cannot place: the officer chooses the zone, with a note (D-CL63, OB-S1-174)', () => {
+  const NOWHERE = '1 Nowhere Lane, Atlantis';
+  const violationsOf = (response: TestResponse) =>
+    (
+      response.json() as {
+        details?: {
+          violations?: { pointer: string; rule: string }[];
+          candidates?: { zone_id: string }[];
+        };
+      }
+    ).details;
+  const noChangeWritten = async (orderId: string): Promise<void> => {
+    expect(
+      await routes.rows(`select 1 from order_terms_change where order_id = $1`, [orderId]),
+    ).toHaveLength(0);
+  };
+
+  // Break caught: an address no zone matches that cannot be sent anywhere (the refusal that offered no choice, and that refused every change of address while no address data is loaded), a choice that
+  // is not recorded as the officer's with its note, a choice the checker cannot approve (the terms read again from the address, which the server cannot place), or a price that is not the chosen
+  // zone's.
+  it('sends the order to the zone the officer chose, as a repricing the checker approves, with the choice and its note kept in the terms', async () => {
+    const made = await confirmedOrder();
+    // Without a choice it is refused, as before.
+    const refused = await request(officer, made.id, NOWHERE);
+    expect(refusal(refused)).toEqual([400, 'VALIDATION_FAILED', 'zone_unresolved']);
+    await noChangeWritten(made.id);
+
+    const chosen = {
+      zone_id: KASOA.id,
+      note: 'The recipient said the street is in Kasoa',
+    };
+    const requested = changeOf(await request(officer, made.id, NOWHERE, { authorization: chosen }));
+    // It is another service area: a repricing, at the rates in force now, as for an address the server places there.
+    expect(requested.kind).toBe('REPRICE');
+    expect(requested.notice_required).toBe(true);
+
+    const decided = changeOf(await decide(senior, requested, 'APPROVE'), 200);
+    expect(decided.state).toBe('APPROVED');
+    const after = await readOrder(officer, made.id);
+    expect(after.terms_in_force?.destination_zone_snapshot).toMatchObject({
+      zone_id: KASOA.id,
+      service_area: 'KASOA_CORRIDOR',
+      authorization_note: chosen.note,
+    });
+    expect(after.terms_in_force?.location?.address).toBe(NOWHERE);
+    // The zone the order was made in is not rewritten.
+    expect(after.destination_zone_snapshot.zone_id).toBe(ZONE_A.id);
+  });
+
+  // Break caught: an address that matches two zones that is guessed at, a refusal that does not name the zones for the officer to choose from, or a choice among them that is not a route.
+  it('offers the zones an ambiguous address matched, and a choice among them is a route in the service area', async () => {
+    const made = await confirmedOrder();
+    const ambiguous = await request(officer, made.id, 'Madina Adenta road');
+    expect(refusal(ambiguous)).toEqual([400, 'VALIDATION_FAILED', 'zone_ambiguous']);
+    expect(
+      (violationsOf(ambiguous)?.candidates ?? []).map((zone) => zone.zone_id).toSorted(),
+    ).toEqual([ZONE_A.id, ZONE_B.id].toSorted());
+    await noChangeWritten(made.id);
+
+    const requested = changeOf(
+      await request(officer, made.id, 'Madina Adenta road', {
+        authorization: { zone_id: ZONE_B.id, note: 'The sender phoned from Adenta' },
+      }),
+    );
+    expect(requested.kind).toBe('ROUTE_ONLY');
+    expect(requested.proposed.price_delta.amount_minor).toBe(0);
+    changeOf(await decide(senior, requested, 'APPROVE'), 200);
+    const after = await readOrder(officer, made.id);
+    expect(after.terms_in_force?.destination_zone_snapshot).toMatchObject({
+      zone_id: ZONE_B.id,
+      authorization_note: 'The sender phoned from Adenta',
+    });
+  });
+
+  // Break caught: a choice made where the server places the address (the officer overriding the server), one that names a zone the hub does not have, a note left blank, and a refusal that
+  // writes something.
+  it('refuses a choice where the server places the address, a zone that is not the hub’s, and a choice with no note, and writes nothing', async () => {
+    const made = await confirmedOrder();
+    const placed = await request(officer, made.id, '5 Adenta Road, behind the church', {
+      authorization: { zone_id: KASOA.id, note: 'Because I say so' },
+    });
+    expect(placed.status).toBe(400);
+    expect(violationsOf(placed)?.violations?.[0]).toEqual({
+      in: 'body',
+      pointer: '/destination_zone_authorization',
+      rule: 'zone_resolved',
+    });
+
+    const elsewhere = await request(officer, made.id, NOWHERE, {
+      authorization: { zone_id: randomUUID(), note: 'Somewhere else' },
+    });
+    expect(elsewhere.status).toBe(400);
+    expect(violationsOf(elsewhere)?.violations?.[0]).toEqual({
+      in: 'body',
+      pointer: '/destination_zone_authorization/zone_id',
+      rule: 'zone_not_available',
+    });
+
+    const blank = await request(officer, made.id, NOWHERE, {
+      authorization: { zone_id: KASOA.id, note: '   ' },
+    });
+    expect(refusal(blank)[1]).toBe('REASON_REQUIRED');
+    await noChangeWritten(made.id);
+  });
+
+  // Break caught: a retry of the same request that makes a second change, or another body under the same key accepted.
+  it('answers a retry with the change it made, and the same key for another zone is a conflict', async () => {
+    const made = await confirmedOrder();
+    const key = randomUUID();
+    const chosen = { zone_id: KASOA.id, note: 'The recipient said the street is in Kasoa' };
+    const first = await request(officer, made.id, NOWHERE, { key, authorization: chosen });
+    const requested = changeOf(first);
+    const again = await request(officer, made.id, NOWHERE, { key, authorization: chosen });
+    expect(again.status).toBe(201);
+    expect(again.text).toBe(first.text);
+    expect(
+      await routes.rows(`select 1 from order_terms_change where order_id = $1`, [made.id]),
+    ).toHaveLength(1);
+    const other = await request(officer, made.id, NOWHERE, {
+      key,
+      authorization: { zone_id: ZONE_B.id, note: 'Another' },
+    });
+    expect(refusal(other)[1]).toBe('IDEMPOTENCY_KEY_CONFLICT');
+    expect(requested.kind).toBe('REPRICE');
   });
 });

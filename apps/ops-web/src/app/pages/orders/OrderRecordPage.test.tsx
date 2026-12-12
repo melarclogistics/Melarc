@@ -1218,8 +1218,14 @@ describe('an order sent to another address (S1.39g)', () => {
     expect(asked.getByLabelText(/New address/)).toHaveValue('5 Adenta Road');
   });
 
-  it('marks an address no zone matches on the address', async () => {
+  // The hub's zones are asked for an address no zone matches (D-CL63): where they cannot be read, the refusal is told as it always was, on the address.
+  it('marks an address no zone matches on the address, where the hub’s zones cannot be read', async () => {
+    const intake = String(
+      (orderOf('frozen') as { pickup_intake_id: string | null }).pickup_intake_id,
+    );
     const { user, asked } = await openDialog({
+      [`GET /hub-intakes/${intake}/destination-zones`]: () =>
+        json(500, { code: 'INTERNAL', message: 'Diagnostic text that must never reach a screen.' }),
       [REQUEST]: () =>
         json(400, {
           code: 'VALIDATION_FAILED',
@@ -1235,6 +1241,104 @@ describe('an order sent to another address (S1.39g)', () => {
     expect(
       await asked.findByText('This address was not accepted as written. Check it and the area.'),
     ).toBeVisible();
+  });
+
+  // Break caught (D-CL63): an address no zone matches that offers the officer nothing (the refusal that blocked every change of address while no address data is loaded), a zone chosen without a
+  // note, a choice sent as something other than the contract's member, or the zones of the hub offered where the server named the ones it matched.
+  describe('an address the server cannot place: the officer chooses the zone (D-CL63)', () => {
+    const INTAKE = String(
+      (orderOf('frozen') as { pickup_intake_id: string | null }).pickup_intake_id,
+    );
+    const ZONES = `GET /hub-intakes/${INTAKE}/destination-zones`;
+    const unresolved = () =>
+      json(400, {
+        code: 'VALIDATION_FAILED',
+        message: 'Diagnostic text that must never reach a screen.',
+        details: {
+          violations: [{ in: 'body', pointer: '/location/address', rule: 'zone_unresolved' }],
+        },
+      });
+    /** The first request is refused, the second made: what the server does for an address it cannot place and then a choice. */
+    const refusedThenMade = (refusal: () => Response) => {
+      let asked = 0;
+      return () => {
+        asked += 1;
+        return asked === 1 ? refusal() : json(201, ROUTE, { ETag: '"t1"' });
+      };
+    };
+
+    it('offers the hub’s zones for an address no zone matches, and sends the one chosen with its note', async () => {
+      const { user, asked } = await openDialog({
+        [REQUEST]: refusedThenMade(unresolved),
+        [ZONES]: () => json(200, captured('destination-zones')),
+      });
+      await user.type(asked.getByLabelText(/New address/), '1 Nowhere Lane');
+      await user.type(asked.getByLabelText(/Why the address changes/), 'A reason');
+      await user.click(asked.getByRole('button', { name: 'Ask a senior officer' }));
+
+      // The zones are offered beside the refusal, with the note to say why.
+      expect(await asked.findByRole('radio', { name: 'Kasoa Corridor' })).toBeVisible();
+      expect(asked.getByLabelText(/Why this zone/)).toBeVisible();
+      // And they are asked for: nothing is sent until a zone and its note are given.
+      await user.click(asked.getByRole('button', { name: 'Ask a senior officer' }));
+      expect(await asked.findByText('Choose the zone.')).toBeVisible();
+      expect(asked.getByText('Say why you chose this zone.')).toBeVisible();
+      expect(sent(REQUEST)).toHaveLength(1);
+
+      await user.click(asked.getByRole('radio', { name: 'Kasoa Corridor' }));
+      await user.type(asked.getByLabelText(/Why this zone/), 'The recipient said it is in Kasoa');
+      await user.click(asked.getByRole('button', { name: 'Ask a senior officer' }));
+
+      expect(
+        await screen.findByText('Asked. A senior officer will decide. The price stays the same.'),
+      ).toBeVisible();
+      const body = (await bodyOf(sent(REQUEST)[1])) as {
+        destination_zone_authorization?: { zone_id: string; note: string };
+      };
+      expect(body.destination_zone_authorization?.note).toBe('The recipient said it is in Kasoa');
+      expect(body.destination_zone_authorization?.zone_id).toMatch(/^[0-9a-f-]{36}$/);
+    });
+
+    it('offers the zones the server named for an address two zones match, and not the hub’s whole list', async () => {
+      const { user, asked } = await openDialog({
+        [REQUEST]: refusedThenMade(() =>
+          json(400, {
+            code: 'VALIDATION_FAILED',
+            message: 'Diagnostic text that must never reach a screen.',
+            details: {
+              violations: [{ in: 'body', pointer: '/location/address', rule: 'zone_ambiguous' }],
+              candidates: [
+                { zone_id: '5e5e5e5e-5e5e-4e5e-8e5e-5e5e5e5e5e5e', name: 'Madina' },
+                { zone_id: '6f6f6f6f-6f6f-4f6f-8f6f-6f6f6f6f6f6f', name: 'Adenta' },
+              ],
+            },
+          }),
+        ),
+        [ZONES]: () => json(200, captured('destination-zones')),
+      });
+      await user.type(asked.getByLabelText(/New address/), 'Madina Adenta road');
+      await user.type(asked.getByLabelText(/Why the address changes/), 'A reason');
+      await user.click(asked.getByRole('button', { name: 'Ask a senior officer' }));
+
+      expect(await asked.findByRole('radio', { name: 'Madina' })).toBeVisible();
+      expect(asked.getByRole('radio', { name: 'Adenta' })).toBeVisible();
+      expect(asked.queryByRole('radio', { name: 'Kasoa Corridor' })).toBeNull();
+      expect(sent(ZONES)).toHaveLength(0);
+    });
+
+    it('takes the offer back when the address is written again, and tells the refusal as it always was where the zones cannot be read', async () => {
+      const { user, asked } = await openDialog({
+        [REQUEST]: unresolved,
+        [ZONES]: () => json(200, captured('destination-zones')),
+      });
+      await user.type(asked.getByLabelText(/New address/), '1 Nowhere Lane');
+      await user.type(asked.getByLabelText(/Why the address changes/), 'A reason');
+      await user.click(asked.getByRole('button', { name: 'Ask a senior officer' }));
+      expect(await asked.findByRole('radio', { name: 'Kasoa Corridor' })).toBeVisible();
+
+      await user.type(asked.getByLabelText(/New address/), ', Kasoa');
+      expect(asked.queryByRole('radio', { name: 'Kasoa Corridor' })).toBeNull();
+    });
   });
 
   /**

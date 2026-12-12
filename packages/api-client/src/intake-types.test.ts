@@ -74,21 +74,42 @@ describe('the generated intake shapes (contract 5.107.0, and 5.108.0 for the thi
     expectTypeOf<PostCount>().toHaveProperty('rider_declared_count');
   });
 
-  it('is told apart by count_phase in every answer that carries one: the list, the read and the lock', () => {
+  it('is told apart by count_phase in every answer that carries an intake: the list and the read', () => {
     expectTypeOf<Listed>().toEqualTypeOf<PreCount | PostCount | CheckIn>();
     expectTypeOf<Read>().toEqualTypeOf<PreCount | PostCount | CheckIn>();
-    expectTypeOf<Locked>().toEqualTypeOf<PreCount | PostCount | CheckIn>();
     // A value of each operation's answer is taken by the one function that narrows on the phase: a photo intake is the third member, and it too carries the declaration.
     const listed: Listed = post;
     const read: Read = pre;
-    const locked: Locked = post;
     const photo: Read = checkIn;
-    expect([
-      declaredCount(listed),
-      declaredCount(read),
-      declaredCount(locked),
-      declaredCount(photo),
-    ]).toEqual([3, undefined, 3, 1]);
+    expect([declaredCount(listed), declaredCount(read), declaredCount(photo)]).toEqual([
+      3,
+      undefined,
+      1,
+    ]);
+  });
+
+  it('answers the lock with the state of the lock and nothing of the intake (contract 5.159.0): the phase it is read in, never a declaration, a count or a comparison', () => {
+    expectTypeOf<Locked>().toEqualTypeOf<components['schemas']['HubIntakeLock']>();
+    expectTypeOf<Locked['count_phase']>().toEqualTypeOf<'PRE_COUNT' | 'POST_COUNT' | 'CHECK_IN'>();
+    expectTypeOf<Locked>().not.toHaveProperty('rider_declared_count');
+    expectTypeOf<Locked>().not.toHaveProperty('physical_count');
+    expectTypeOf<Locked>().not.toHaveProperty('count_variance');
+    // The holder and the moment are null for an intake that is no longer waiting for its count.
+    const held: Locked = {
+      id: base.id,
+      state: 'AWAITING_COUNT',
+      count_phase: 'PRE_COUNT',
+      active_receiver_id: '0194c0de-0000-7000-8000-000000000009',
+      lock_acquired_at: '2026-11-14T10:05:00Z',
+    };
+    const counted: Locked = {
+      id: base.id,
+      state: 'READY_FOR_ITEMIZATION',
+      count_phase: 'POST_COUNT',
+      active_receiver_id: null,
+      lock_acquired_at: null,
+    };
+    expect([held.count_phase, counted.active_receiver_id]).toEqual(['PRE_COUNT', null]);
   });
 
   it('answers a condition and an adjudication in the shape of the intake’s mode, and a condition names the parcel it is about', () => {

@@ -29,7 +29,13 @@ import { isIdempotencyKey } from '../platform/idempotency/idempotency-scope.js';
 import { primaryHubOfStaff } from '../platform/lookup/primary-hub.js';
 import type { ConfigurationReader } from '../platform/settings/configuration-reader.js';
 import type { HubConfiguration } from '../platform/settings/hub-configuration.js';
-import { priceForRoute, routeOf, type DestinationSnapshot } from '../pricing/order-pricing.js';
+import {
+  authorizedRouteOf,
+  priceForRoute,
+  routeOf,
+  type DestinationSnapshot,
+  type RouteResolution,
+} from '../pricing/order-pricing.js';
 import { noteHubCrossing } from './hub-crossing.js';
 import { noticesOf, type OrderTermsNotice } from './order-change-notices.js';
 import { orderEtagMatches, orderEtagOf } from './order-reads.service.js';
@@ -114,6 +120,14 @@ export interface TermsChangePage {
 
 export interface TermsChangeRequestBody {
   readonly location: { readonly address: string; readonly landmark?: string };
+  readonly note: string;
+  /** The officer's choice of a zone where the server cannot place the address (D-CL63): the zone and why. */
+  readonly destination_zone_authorization?: { readonly zone_id: string; readonly note: string };
+}
+
+/** The officer's choice of a zone, judged: the zone as the server keeps it (lower case) and the note as the ledger can keep it. */
+interface ZoneChoice {
+  readonly zoneId: string;
   readonly note: string;
 }
 
@@ -322,6 +336,16 @@ export class OrderTermsChanges {
     this.#requireKey(request.idempotencyKey);
     if ((request.body as { note?: string }).note === undefined) throw invalid('/note', 'required');
     const note = requiredNote(request.body.note, '/note');
+    const choice: ZoneChoice | undefined =
+      request.body.destination_zone_authorization === undefined
+        ? undefined
+        : {
+            zoneId: request.body.destination_zone_authorization.zone_id.toLowerCase(),
+            note: requiredNote(
+              request.body.destination_zone_authorization.note,
+              '/destination_zone_authorization/note',
+            ).trim(),
+          };
     const address = request.body.location.address.trim();
     if (address === '') throw invalid('/location/address', 'required');
     const landmark = request.body.location.landmark?.trim();
@@ -343,7 +367,7 @@ export class OrderTermsChanges {
     });
     const config = await this.#options.configuration.forHub(found, undefined, true);
     const plan = await this.#options.runner.mutate(authorized, correlationId, (handle) =>
-      this.#plan(handle, orderId, request.ifMatch, location, config),
+      this.#plan(handle, orderId, request.ifMatch, location, config, choice),
     );
 
     // Phase B: in the context of the grant of the key of the kind. A session that lacks it is refused after the retry has been looked for.
@@ -411,6 +435,7 @@ export class OrderTermsChanges {
     ifMatch: string | undefined,
     location: { readonly address: string; readonly landmark?: string },
     config: HubConfiguration,
+    choice: ZoneChoice | undefined,
   ): Promise<RequestPlan> {
     const tx = transactionOf(handle);
     const row = await loadOrder(tx, orderId);
@@ -450,7 +475,22 @@ export class OrderTermsChanges {
     };
     // An order that was sent elsewhere before is read from where it goes now: the starting point of the next change is the last approved one, never the order as it was made.
     const moved = (inForce.changes ?? 0) > 0;
-    const route = routeOf(config, location);
+    const placed = routeOf(config, location);
+    let route: RouteResolution = placed;
+    if (choice !== undefined) {
+      // An authorized selection is for an address the server cannot place or places in two zones (D-CL63, as when itemizing): where it places the address itself the selection is refused, and a
+      // zone that is not an active zone of the hub is not one to choose.
+      if (placed.kind === 'RESOLVED') {
+        return defer('ROUTE_ONLY', invalid('/destination_zone_authorization', 'zone_resolved'));
+      }
+      route = authorizedRouteOf(config, choice);
+      if (route.kind !== 'RESOLVED') {
+        return defer(
+          'ROUTE_ONLY',
+          invalid('/destination_zone_authorization/zone_id', 'zone_not_available'),
+        );
+      }
+    }
     if (route.kind !== 'RESOLVED') {
       return defer(
         'ROUTE_ONLY',
@@ -462,6 +502,10 @@ export class OrderTermsChanges {
               rule: route.kind === 'AMBIGUOUS' ? 'zone_ambiguous' : 'zone_unresolved',
             },
           ],
+          // The zones an address matched with each other, for the officer to choose one and say why (as when itemizing, `details.candidates`).
+          ...(route.kind === 'AMBIGUOUS'
+            ? { candidates: route.zones.map((zone) => ({ zone_id: zone.id, name: zone.name })) }
+            : {}),
         }),
       );
     }
@@ -721,13 +765,29 @@ export class OrderTermsChanges {
         'The rates or the zones changed since this was asked: ask again, so that the new terms are reviewed',
       );
     const proposed = jsonOf(row.proposed_terms) as {
-      destination_zone_snapshot: { zone_id?: string; service_area?: string };
+      destination_zone_snapshot: {
+        zone_id?: string;
+        service_area?: string;
+        authorization_note?: string;
+      };
       price_components_snapshot: {
         total_minor: number;
         components: { kind: string; amount_minor: number }[];
       };
     };
-    const route = routeOf(config, locationOf(jsonOf(row.proposed_location)));
+    const placedNow = routeOf(config, locationOf(jsonOf(row.proposed_location)));
+    // An officer's choice of a zone (D-CL63: the snapshot holds the note of the authorized selection) is judged by the zone it names: it must still be an active zone of the hub, and the server must not
+    // now place the address in another one. An address the server places is judged as before.
+    const note = proposed.destination_zone_snapshot.authorization_note;
+    const route =
+      placedNow.kind !== 'RESOLVED' &&
+      typeof note === 'string' &&
+      typeof proposed.destination_zone_snapshot.zone_id === 'string'
+        ? authorizedRouteOf(config, {
+            zoneId: proposed.destination_zone_snapshot.zone_id,
+            note,
+          })
+        : placedNow;
     if (
       route.kind !== 'RESOLVED' ||
       route.zone.id !== proposed.destination_zone_snapshot.zone_id ||

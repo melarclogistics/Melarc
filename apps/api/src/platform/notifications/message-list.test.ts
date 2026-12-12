@@ -80,7 +80,11 @@ const COVERAGE: Readonly<Record<string, readonly string[] | 'a later slice'>> = 
   // Added to §31.2 on 16 November 2026 (D-D5): the mirror of a short count, a count above the booking, which the office is told of in the system in the same transaction.
   'Pickup counted over (D-D5)': ['COLLECTION_OVER_OPS_FEED'],
   // Added to §31.2 on 2 November 2026 (S1.23) for an event the contract already signed: MSC-DEC-412, "the Vendor is notified, always".
-  'Pickup stop skipped by Ops (MSC-DEC-412)': ['PICKUP_SKIPPED_VENDOR_FEED'],
+  // The individual sender's text was added on 12 December 2026 (D-CL11, OB-S1-41): a skipped pickup of an individual sender is no longer left without a word.
+  'Pickup stop skipped by Ops (MSC-DEC-412)': [
+    'PICKUP_SKIPPED_VENDOR_FEED',
+    'PICKUP_SKIPPED_SENDER',
+  ],
   'Failure escalation': ['PICKUP_FAILURE_ESCALATED_OPS_FEED'],
   // No message (D-CL18, 5 December 2026): the receiving queue (`listReceivingRuns`, with its counter `HUB_RECEIVING_RUNS_WAITING`) is the notice of a hub handover, as the row says.
   'Hub handover submitted': [],
@@ -494,14 +498,19 @@ describe('the wording', () => {
     };
     const approved = TEMPLATES.filter(isApproved);
     expect(approved.map(keyOfTemplate).toSorted()).toEqual(Object.keys(APPROVED).toSorted());
-    // The only drafts are the first words of the completion of an intake (version 1, superseded by the words of 20 November 2026 and never approved: they said that each parcel was listed for delivery, which a close
-    // with the exception does not say). They stay so that a notification recorded under version 1 reads back as it was said; the lane holds an unapproved wording back, a text and a feed entry alike. Every other
-    // wording of the list is one the Product Owner has approved (the three notices of an escalated held parcel on 6 December 2026, D-08-04).
+    // The drafts are the first words of the completion of an intake (version 1, superseded by the words of 20 November 2026 and never approved: they said that each parcel was listed for delivery, which a close
+    // with the exception does not say), which stay so that a notification recorded under version 1 reads back as it was said, and the text to an individual sender whose pickup Ops skips (D-CL11, 5 December
+    // 2026: the owner approves its exact words before any real send). The lane holds an unapproved wording back, a text and a feed entry alike. Every other wording of the list is one the Product Owner has
+    // approved (the three notices of an escalated held parcel on 6 December 2026, D-08-04).
     expect(
       TEMPLATES.filter((template) => !isApproved(template))
         .map(keyOfTemplate)
         .toSorted(),
-    ).toEqual(['INTAKE_COMPLETED_SENDER@1', 'INTAKE_COMPLETED_VENDOR_FEED@1']);
+    ).toEqual([
+      'INTAKE_COMPLETED_SENDER@1',
+      'INTAKE_COMPLETED_VENDOR_FEED@1',
+      'PICKUP_SKIPPED_SENDER@1',
+    ]);
     for (const template of approved) {
       const held = APPROVED[keyOfTemplate(template)];
       expect(template.approvedBy, template.kind).toBe('Mathias Elorm, Product Owner');
@@ -720,8 +729,10 @@ describe('the notice of a skipped stop (S1.23; MSC-DEC-412)', () => {
       channel: 'FEED',
       carries: ['reason', 'action'],
     });
+    // And the text to an individual sender (D-CL11), which the next block holds: a registered vendor's skip raises the first and an individual sender's the second, never both.
     expect(messagesFor('pickup.stop.skipped').map((each) => each.kind)).toEqual([
       'PICKUP_SKIPPED_VENDOR_FEED',
+      'PICKUP_SKIPPED_SENDER',
     ]);
   });
 
@@ -813,6 +824,50 @@ describe('the notice of a skipped stop (S1.23; MSC-DEC-412)', () => {
     );
     // The choice by kind and version alone, which is the lane's, is the ordinary wording.
     expect(templateOf('PICKUP_SKIPPED_VENDOR_FEED', 1)?.wording).toContain('What we need from you');
+  });
+});
+
+describe('the text to an individual sender whose pickup Ops skipped (D-CL11, OB-S1-41)', () => {
+  const text = messageOfKind('PICKUP_SKIPPED_SENDER');
+  const vendorRequest = { vendorOrganizationId: 'v-1', adHocSenderId: null };
+
+  // Break caught: a text to a registered vendor's request (it has no sender to text), a vendor's notice written for a walk-in, a text that carries the reason or the note, a feed entry instead of a text.
+  it('is a text to an individual sender, raised by the skip, carrying nothing of why', () => {
+    expect(text).toMatchObject({
+      event: 'pickup.stop.skipped',
+      aggregateType: 'PICKUP_REQUEST',
+      audience: 'AD_HOC_SENDER',
+      channel: 'SMS',
+    });
+    expect(text).not.toHaveProperty('carries');
+    expect(appliesToRequest(text, {})).toBe(true);
+    expect(appliesToRequest(text, vendorRequest)).toBe(false);
+    expect(appliesToRequest(messageOfKind('PICKUP_SKIPPED_VENDOR_FEED'), {})).toBe(false);
+  });
+
+  // Break caught: a text withheld because the request moved on: a skip is a fact of the day, whatever Ops did with the request afterwards (it is worth sending for a day).
+  it('stays true whatever became of the request, and is worth sending for a day', () => {
+    for (const state of ['CONFIRMED', 'CANCELLED', 'DECLINED']) {
+      expect(stillTrueOfRequest(text, { state }), state).toBe(true);
+    }
+    expect(text?.timeToLiveMs).toBe(24 * 60 * 60_000);
+  });
+
+  // Break caught: the words changed without the owner (they are a draft: the real-provider gate holds them back), or words that say why, where, or how to follow a link.
+  it('says, in draft words that mirror the failure text, that the pickup will not take place as planned', () => {
+    const words = templateOf('PICKUP_SKIPPED_SENDER', 1);
+    expect(words).toBeDefined();
+    expect(words === undefined ? true : isApproved(words)).toBe(false);
+    expect(words?.placeholders).toEqual(['code', 'date']);
+    expect(words?.title).toBeNull();
+    expect(words?.wording).not.toMatch(/reason|note|address|phone|number|http/i);
+    expect(
+      words === undefined
+        ? ''
+        : render(words, { code: 'ACC-PR-ABC123', date: 'Tuesday 3 November' }),
+    ).toBe(
+      'Melarc: your pickup ACC-PR-ABC123 planned for Tuesday 3 November will not take place as planned. We will be in touch about the next step.',
+    );
   });
 });
 

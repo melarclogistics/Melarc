@@ -2,7 +2,14 @@ import { randomUUID } from 'node:crypto';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { sql } from 'drizzle-orm';
+
 import { SystemClock } from '../../src/platform/auth/clock/system.clock.adapter.js';
+import type { DeliveryOutcome } from '../../src/platform/auth/ports/delivery-queue.port.js';
+import type { TextMessageSender } from '../../src/platform/auth/ports/text-message-sender.port.js';
+import { serverErrorIn } from '../../src/platform/database/database-failures.js';
+import { bindTransactionHandle } from '../../src/platform/database/transaction-handle.js';
+import type { SecurityContext } from '../../src/platform/database/transaction-context.js';
 import { WORKER_RUNTIME_ROLE } from '../../src/platform/database/technical-roles.js';
 import {
   CaptureTextMessageSender,
@@ -15,17 +22,20 @@ import {
   destinationHint,
 } from '../../src/platform/notifications/notification-lane.js';
 import { NotificationStore } from '../../src/platform/notifications/notification-store.js';
+import { OutboxWriter } from '../../src/platform/notifications/outbox-writer.js';
 import { OPEN_SETTINGS } from '../../src/platform/notifications/lane-policy.js';
 import { templateOf, type Template } from '../../src/platform/notifications/templates.js';
 import type { TestResponse } from '../../src/test-support/test-client.js';
+import { BUNDLE_IDS } from '../../src/tools/seed/bundles.js';
 import { excusePhotos } from './support/evidence-photo.js';
 import { manifestDays, type ManifestDays } from './support/manifest-days.js';
 import { insertManifest, insertStop, manifestRow, stopRow } from './support/manifests.js';
 import { insertAdHocSender, insertPickupRequest, pickupRequestRow } from './support/pickups.js';
 import { arrangeRun, arrangedRider, type ArrangedRider } from './support/runs.js';
+import { staffContext } from './support/rls-fixture.js';
 import { seedHubConfiguration } from './support/seeded.js';
 import { buildService } from './support/service.js';
-import { API, HUB_A, codeOf } from './support/staff-routes.js';
+import { API, HUB_A, OPS, codeOf, type Actor } from './support/staff-routes.js';
 import {
   startVendorRoutes,
   type ArrangedVendor,
@@ -51,6 +61,7 @@ let routes: VendorRoutes;
 let days: ManifestDays;
 let vendorA: ArrangedVendor;
 let work: ReturnType<typeof buildService>;
+let ops: Actor;
 const clock = new SystemClock();
 const NEVER = new AbortController().signal;
 const REGISTERED_NUMBER = '+233201112222';
@@ -70,6 +81,7 @@ beforeAll(async () => {
     '+233209990000',
   ]);
   work = buildService(routes.database, { poolMax: 3, login: WORKER_RUNTIME_ROLE });
+  ops = await routes.actor(BUNDLE_IDS.opsStaff, HUB_A);
 }, 180_000);
 
 afterAll(async () => {
@@ -95,6 +107,7 @@ function laneOf(
   entries: TextCaptureEntry[],
   over: {
     withCodes?: boolean;
+    sender?: TextMessageSender;
     policy?: ReturnType<typeof createLanePolicy>;
     templates?: (kind: string, version: number) => Template | undefined;
   } = {},
@@ -106,10 +119,12 @@ function laneOf(
   });
   return new NotificationLane({
     store,
-    sender: new CaptureTextMessageSender({
-      sink: { record: (entry) => Promise.resolve(void entries.push(entry)) },
-      clock,
-    }),
+    sender:
+      over.sender ??
+      new CaptureTextMessageSender({
+        sink: { record: (entry) => Promise.resolve(void entries.push(entry)) },
+        clock,
+      }),
     policy: over.policy ?? OPEN_POLICY,
     logger: work.logs.logger,
     leaseMs: 30_000,
@@ -558,5 +573,471 @@ describe('the code of the SMS fallback, to the vendor’s registered number', ()
       routes.handshakeCodes.codeFor(stop.id, 3, routes.handshakeCodes.activeVersion, 4),
     );
     expect(await handshakeState(stop.id)).toEqual({ state: 'CODE_DELIVERED', code_generation: 3 });
+  });
+});
+
+// AC-SLICE-001-110 (D-CL14, OB-S1-72): the text that carries a code could not be sent, and the lane tells the handshake.
+/** A provider that answers every text with what the test says, and keeps nothing. */
+const answering = (...answers: DeliveryOutcome[]): TextMessageSender => {
+  let asked = 0;
+  return {
+    send: () =>
+      Promise.resolve(answers[Math.min(asked++, answers.length - 1)] ?? { outcome: 'UNKNOWN' }),
+    status: () => Promise.resolve({ state: 'UNKNOWN' }),
+  };
+};
+const refusing = (outcomeClass: string): TextMessageSender =>
+  answering({ outcome: 'REJECTED', outcomeClass });
+
+const markOf = async (stopId: string) =>
+  (
+    await routes.rows<{
+      code_text_failed_generation: number | null;
+      code_text_failed_at: Date | null;
+    }>(
+      `select code_text_failed_generation, code_text_failed_at from collection_handshake where pickup_stop_id = $1`,
+      [stopId],
+    )
+  )[0];
+const notSentEvents = (stopId: string) =>
+  routes.rows<{
+    actor_type: string;
+    previous_state: string;
+    resulting_state: string;
+    detail: unknown;
+  }>(
+    `select actor_type, previous_state, resulting_state, detail from audit_event
+      where event_code = 'pickup.handshake.code_text_not_sent' and object_type = 'CollectionHandshake' and related_ids ->> 'pickup_stop_id' = $1`,
+    [stopId],
+  );
+interface OpsRow {
+  pickup_stop_id: string;
+  state: string;
+  routed_because: string | null;
+}
+/** What Ops's list of handshakes says of one stop: `open` for the handshakes that need Ops now, `false` for the ones it settled. */
+async function opsSees(stopId: string, open: boolean): Promise<OpsRow | undefined> {
+  const response = await ops.client.get(
+    `${API}/handshakes-for-ops?open=${String(open)}&page_size=100`,
+  );
+  expect(response.status, response.text).toBe(200);
+  return (response.json() as { items: OpsRow[] }).items.find(
+    (item) => item.pickup_stop_id === stopId,
+  );
+}
+const issueWith = (rider: ArrangedRider, stopId: string, key: string): Promise<TestResponse> =>
+  rider.client.post(`${STOP(stopId)}/handshake`, undefined, {
+    headers: { 'Idempotency-Key': key },
+  });
+/** A retry made due by the administrator alone: the guard of the notification refuses the change to everyone else, so it is put aside for the one statement. */
+const makeDue = async (id: string): Promise<void> => {
+  await routes.admin.query('begin');
+  try {
+    await routes.admin.query('alter table notification disable trigger user');
+    await routes.admin.query(
+      `update notification set next_attempt_at = clock_timestamp() - interval '1 second' where id = $1`,
+      [id],
+    );
+    await routes.admin.query('alter table notification enable trigger user');
+    await routes.admin.query('commit');
+  } catch (error) {
+    await routes.admin.query('rollback').catch(() => undefined);
+    throw error;
+  }
+};
+
+describe('a code whose text could not be sent is told to the handshake (D-CL14)', () => {
+  // Break caught: a lane that leaves the handshake as it was when the provider refuses the text (no mark, no event), an Ops list that waits for the code to run out, a rider that is told
+  // nothing when it asks again, or a mark that outlives the officer's override.
+  it('marks the handshake when the provider refuses the text, shows Ops at once, tells the rider who asks again, and ends with the officer’s override', async () => {
+    const { rider, stop, request } = await countedSender();
+    const key = randomUUID();
+    const issued = await issueWith(rider, stop.id, key);
+    expect(issued.status).toBe(201);
+    // As issued no text has gone, so none has failed.
+    expect(issued.json()).not.toHaveProperty('code_text_not_sent', true);
+    expect(await markOf(stop.id)).toEqual({
+      code_text_failed_generation: null,
+      code_text_failed_at: null,
+    });
+    expect(await opsSees(stop.id, true)).toBeUndefined();
+
+    const report = await laneOf([], { sender: refusing('PROVIDER_REFUSED') }).runOnce(NEVER);
+
+    expect(report).toMatchObject({ failed: 1, sent: 0 });
+    expect(await notificationsOf(request.id)).toEqual([
+      expect.objectContaining({ state: 'FAILED', outcome_class: 'REJECTED' }),
+    ]);
+    // The handshake stands where it stood, and says that the text of its code could not be sent, once, with the database's own moment.
+    expect(await handshakeState(stop.id)).toEqual({ state: 'CODE_GENERATED', code_generation: 1 });
+    const marked = await markOf(stop.id);
+    expect(marked?.code_text_failed_generation).toBe(1);
+    expect(marked?.code_text_failed_at).toBeInstanceOf(Date);
+    expect(await notSentEvents(stop.id)).toEqual([
+      {
+        actor_type: 'SYSTEM',
+        previous_state: 'CODE_GENERATED',
+        resulting_state: 'CODE_GENERATED',
+        detail: { direction: 'SENDER_SMS_RIDER_ENTERED', generation: 1 },
+      },
+    ]);
+    // Ops's list shows it at once, while the code is still live (the 15 minutes have not passed), with its own reason.
+    expect(await opsSees(stop.id, true)).toMatchObject({
+      state: 'CODE_GENERATED',
+      routed_because: 'CODE_TEXT_NOT_SENT',
+    });
+    // The rider asks again with the same key and is told.
+    const again = await issueWith(rider, stop.id, key);
+    expect(again.status, again.text).toBe(201);
+    expect(again.json()).toMatchObject({ state: 'CODE_GENERATED', code_text_not_sent: true });
+    expect(again.text).not.toContain('display_code');
+
+    // The officer calls the sender and overrides: the handshake is settled, not open, and no longer a text that failed.
+    const overridden = await ops.client.post(
+      `${STOP(stop.id)}/handshake/ops-override`,
+      { verification_note: 'Called the sender; the code text could not be sent.' },
+      { origin: OPS, headers: { 'Idempotency-Key': randomUUID() } },
+    );
+    expect(overridden.status, overridden.text).toBe(200);
+    expect(await opsSees(stop.id, true)).toBeUndefined();
+    expect(await opsSees(stop.id, false)).toMatchObject({
+      state: 'VERIFIED',
+      routed_because: null,
+    });
+    // The repeat answers the handshake as it was first told, and says nothing of a text that failed: it is no longer the matter.
+    expect((await issueWith(rider, stop.id, key)).json()).not.toHaveProperty('code_text_not_sent');
+  });
+
+  // Break caught: a way of ending a text without sending it that the handshake is not told of (the code that cannot be made, the validation window, the kill switch, the provider's guard, a
+  // schedule that is out), or a text that WAS sent, or one that events overtook, marked as though it had failed.
+  it.each([
+    ['the lane cannot make the code', { withCodes: false }, true],
+    [
+      'the words are a draft and the provider is a real one',
+      {
+        policy: createLanePolicy({ realProvider: true, settings: OPEN_SETTINGS }),
+        templates: asDrafts,
+      },
+      true,
+    ],
+    [
+      'the day’s limit of texts is reached',
+      {
+        policy: createLanePolicy({
+          realProvider: false,
+          settings: {
+            ...OPEN_SETTINGS,
+            limits: () => Promise.resolve({ perNumberPerDay: null, perDay: 0 }),
+          },
+        }),
+      },
+      true,
+    ],
+    [
+      'the text channel is switched off',
+      {
+        policy: createLanePolicy({
+          realProvider: false,
+          settings: { ...OPEN_SETTINGS, smsEnabled: () => Promise.resolve(false) },
+        }),
+      },
+      true,
+    ],
+    [
+      'the provider’s guard refuses the destination',
+      { sender: refusing('DESTINATION_NOT_ALLOWED') },
+      true,
+    ],
+    ['the provider takes the text', {}, false],
+  ] as const)(
+    '%s: the handshake is marked, or not, as the text went',
+    async (_what, over, marked) => {
+      const { rider, stop } = await countedSender();
+      expect((await initiate(rider, stop.id)).status).toBe(201);
+
+      await laneOf([], over).runOnce(NEVER);
+
+      expect((await markOf(stop.id))?.code_text_failed_generation).toBe(marked ? 1 : null);
+      expect(await notSentEvents(stop.id)).toHaveLength(marked ? 1 : 0);
+      expect((await opsSees(stop.id, true))?.routed_because).toBe(
+        marked ? 'CODE_TEXT_NOT_SENT' : undefined,
+      );
+    },
+  );
+
+  // Break caught: a text that events overtook (the code ran out before the lane got to it) told to the handshake as a failure: it was not sent for a reason that is not the text's.
+  it('does not mark a handshake whose code ran out before the lane got to it', async () => {
+    const { rider, stop } = await countedSender();
+    expect((await initiate(rider, stop.id)).status).toBe(201);
+    await routes.admin.query(
+      `update collection_handshake set expires_at = clock_timestamp() - interval '1 second' where pickup_stop_id = $1`,
+      [stop.id],
+    );
+
+    await laneOf([]).runOnce(NEVER);
+
+    expect(await markOf(stop.id)).toEqual({
+      code_text_failed_generation: null,
+      code_text_failed_at: null,
+    });
+    expect(await notSentEvents(stop.id)).toEqual([]);
+  });
+
+  // Break caught: a schedule that ends with no word to the handshake, or a text that is still being retried marked as failed (the sixth attempt is the end of the schedule).
+  it('marks the handshake only when the schedule of retries is out, and not while the provider is still being tried', async () => {
+    const { rider, stop, request } = await countedSender();
+    expect((await initiate(rider, stop.id)).status).toBe(201);
+    const lane = laneOf([], { sender: answering({ outcome: 'UNKNOWN' }) });
+    await lane.runOnce(NEVER);
+    for (let attempt = 2; attempt <= 6; attempt += 1) {
+      expect(
+        (await markOf(stop.id))?.code_text_failed_generation,
+        `before attempt ${String(attempt)}`,
+      ).toBeNull();
+      const [row] = await notificationsOf(request.id);
+      expect(row?.state).toBe('RETRYABLE');
+      const id = (
+        await routes.rows<{ id: string }>(`select id from notification where subject_id = $1`, [
+          request.id,
+        ])
+      )[0]?.id;
+      await makeDue(id ?? '');
+      await lane.runOnce(NEVER);
+    }
+    expect((await notificationsOf(request.id))[0]).toMatchObject({
+      state: 'FAILED',
+      outcome_class: 'SCHEDULE_EXHAUSTED',
+    });
+    expect((await markOf(stop.id))?.code_text_failed_generation).toBe(1);
+    expect(await notSentEvents(stop.id)).toHaveLength(1);
+  });
+
+  // Break caught: the reason that comes first after the text failed (the code ran out) replaced by the new one, or a mark that is read for a code made since.
+  it('keeps the reasons Ops already had first: a code that ran out is CODE_EXPIRED, whether or not its text went', async () => {
+    const { rider, stop } = await countedSender();
+    expect((await initiate(rider, stop.id)).status).toBe(201);
+    await laneOf([], { sender: refusing('PROVIDER_REFUSED') }).runOnce(NEVER);
+    expect((await opsSees(stop.id, true))?.routed_because).toBe('CODE_TEXT_NOT_SENT');
+
+    await routes.admin.query(
+      `update collection_handshake set expires_at = clock_timestamp() - interval '1 second' where pickup_stop_id = $1`,
+      [stop.id],
+    );
+
+    expect((await opsSees(stop.id, true))?.routed_because).toBe('CODE_EXPIRED');
+  });
+
+  // Break caught: a mark that stays on after a new code was made (the vendor asked for the fallback again), so that the vendor's new text is called failed before it was tried; a failed
+  // text of the fallback that is not told; a text that is then accepted and still shows as failed.
+  it('tells the handshake of a fallback text that failed, and a new code is not the one that failed', async () => {
+    const { rider, stop } = await countedVendorStop();
+    expect((await initiate(rider, stop.id)).status).toBe(201);
+    const asked = (trigger: string) =>
+      rider.client.post(
+        `${STOP(stop.id)}/handshake/sms-fallback`,
+        { trigger },
+        { headers: { 'Idempotency-Key': randomUUID() } },
+      );
+    expect((await asked('NO_DATA')).status).toBe(202);
+
+    await laneOf([], { sender: refusing('PROVIDER_REFUSED') }).runOnce(NEVER);
+
+    expect(await markOf(stop.id)).toMatchObject({ code_text_failed_generation: 2 });
+    expect(await opsSees(stop.id, true)).toMatchObject({ routed_because: 'CODE_TEXT_NOT_SENT' });
+    const events = await notSentEvents(stop.id);
+    expect(events).toHaveLength(1);
+    expect(events[0]?.detail).toEqual({
+      direction: 'VENDOR_ENTERED_RIDER_DISPLAYED',
+      generation: 2,
+    });
+
+    // The vendor asks again, past the cooldown: the new code is the third, and it has not failed.
+    await routes.admin.query(
+      `update collection_handshake set last_fallback_at = clock_timestamp() - interval '61 seconds' where pickup_stop_id = $1`,
+      [stop.id],
+    );
+    expect((await asked('PORTAL_DOWN')).status).toBe(202);
+    expect((await opsSees(stop.id, true))?.routed_because).toBeUndefined();
+
+    const entries: TextCaptureEntry[] = [];
+    await laneOf(entries).runOnce(NEVER);
+
+    expect(entries).toHaveLength(1);
+    expect(await handshakeState(stop.id)).toEqual({ state: 'CODE_DELIVERED', code_generation: 3 });
+    expect(await notSentEvents(stop.id)).toHaveLength(1);
+  });
+
+  // Break caught: the lane telling the handshake of a message that carries no code (the sender's confirmation of the same request): a failure that is not the code text's would then be told to Ops as one.
+  it('marks nothing when a message that carries no code is the one that fails', async () => {
+    const { rider, stop, request } = await countedSender();
+    expect((await initiate(rider, stop.id)).status).toBe(201);
+    // The act that confirms the request writes its envelope in its own transaction, as the staff who confirmed it.
+    await routes.built.service.transactionWithContext(
+      {
+        ...staffContext([HUB_A]),
+        authorizationKey: 'pickup.request.confirm',
+        correlationId: randomUUID(),
+      },
+      async (tx) => {
+        await new OutboxWriter(clock).write(bindTransactionHandle(tx), {
+          eventType: 'pickup.request.confirmed',
+          aggregate: { type: 'PICKUP_REQUEST', id: request.id },
+          responsibleHubId: HUB_A,
+          vendorOrganizationId: null,
+          operationId: 'confirmPickupRequest',
+        });
+      },
+    );
+    // The provider is still being tried for the code text (it has not answered), and refuses the confirmation for good.
+    const sender: TextMessageSender = {
+      send: (message) =>
+        Promise.resolve(
+          message.text.includes('pickup code')
+            ? { outcome: 'UNKNOWN' }
+            : { outcome: 'REJECTED', outcomeClass: 'PROVIDER_REFUSED' },
+        ),
+      status: () => Promise.resolve({ state: 'UNKNOWN' }),
+    };
+
+    await laneOf([], { sender }).runOnce(NEVER);
+
+    expect((await notificationsOf(request.id)).map((row) => [row.message_kind, row.state])).toEqual(
+      expect.arrayContaining([
+        ['HANDSHAKE_CODE_SENDER', 'RETRYABLE'],
+        ['PICKUP_CONFIRMED_SENDER', 'FAILED'],
+      ]),
+    );
+    expect(await markOf(stop.id)).toEqual({
+      code_text_failed_generation: null,
+      code_text_failed_at: null,
+    });
+    expect(await notSentEvents(stop.id)).toEqual([]);
+  });
+
+  // Break caught: a vendor whose registered number is gone when the lane gets to the text (nowhere to send it) that the handshake is not told of.
+  it('tells the handshake when the text has nowhere to go', async () => {
+    const { rider, stop } = await countedVendorStop();
+    expect((await initiate(rider, stop.id)).status).toBe(201);
+    expect(
+      (
+        await rider.client.post(
+          `${STOP(stop.id)}/handshake/sms-fallback`,
+          { trigger: 'NO_DATA' },
+          { headers: { 'Idempotency-Key': randomUUID() } },
+        )
+      ).status,
+    ).toBe(202);
+    await routes.admin.query(
+      `update vendor_credential set delivery_channel = null, recovery_phone = null where vendor_account_id = $1`,
+      [vendorA.row.accountId],
+    );
+    try {
+      await laneOf([]).runOnce(NEVER);
+    } finally {
+      await routes.admin.query(
+        `update vendor_credential set recovery_phone = $2, delivery_channel = 'PHONE' where vendor_account_id = $1`,
+        [vendorA.row.accountId, REGISTERED_NUMBER],
+      );
+    }
+
+    expect((await markOf(stop.id))?.code_text_failed_generation).toBe(2);
+    expect((await opsSees(stop.id, true))?.routed_because).toBe('CODE_TEXT_NOT_SENT');
+  });
+});
+
+describe('the database holds the mark for every writer (D-CL14)', () => {
+  const refused = async (work: () => Promise<unknown>): Promise<string | undefined> => {
+    try {
+      await work();
+      return undefined;
+    } catch (error) {
+      return serverErrorIn(error)?.code ?? 'no code';
+    }
+  };
+
+  // Break caught: a mark that a writer can set for a code that is not the live one, set without its moment, set beside another change, set for a code whose text was accepted, taken back or
+  // changed; a handshake begun with one.
+  it('sets the mark only for the live code of a handshake that awaits its text, beside no other change, and never takes it back', async () => {
+    const { rider, stop } = await countedSender();
+    expect((await initiate(rider, stop.id)).status).toBe(201);
+    const set = (assignments: string) =>
+      routes.admin.query(
+        `update collection_handshake set ${assignments} where pickup_stop_id = $1`,
+        [stop.id],
+      );
+
+    // Not the live generation, only half of it, or beside another change: refused, and nothing is marked.
+    expect(
+      await refused(() => set(`code_text_failed_generation = 5, code_text_failed_at = now()`)),
+    ).toBe('23514');
+    expect(await refused(() => set(`code_text_failed_generation = 1`))).toBe('23514');
+    expect(await refused(() => set(`code_text_failed_at = now()`))).toBe('23514');
+    expect(
+      await refused(() =>
+        set(
+          `code_text_failed_generation = 1, code_text_failed_at = now(), attempts = attempts + 1`,
+        ),
+      ),
+    ).toBe('23514');
+    expect(await markOf(stop.id)).toEqual({
+      code_text_failed_generation: null,
+      code_text_failed_at: null,
+    });
+
+    // The live generation, with its moment, and nothing else: marked. Then it is never changed, taken back or made again.
+    expect(
+      await refused(() => set(`code_text_failed_generation = 1, code_text_failed_at = now()`)),
+    ).toBeUndefined();
+    expect(await refused(() => set(`code_text_failed_at = now()`))).toBe('23514');
+    expect(
+      await refused(() => set(`code_text_failed_generation = null, code_text_failed_at = null`)),
+    ).toBe('23514');
+    expect((await markOf(stop.id))?.code_text_failed_generation).toBe(1);
+  });
+
+  // Break caught: a mark set for a code that was delivered, or beginning a handshake (not tested here: no operation writes one) that carries a mark.
+  it('refuses a mark for a handshake whose code was delivered', async () => {
+    const { rider, stop } = await countedSender();
+    expect((await initiate(rider, stop.id)).status).toBe(201);
+    await laneOf([]).runOnce(NEVER);
+    expect(await handshakeState(stop.id)).toEqual({ state: 'CODE_DELIVERED', code_generation: 1 });
+
+    const marked = await refused(() =>
+      routes.admin.query(
+        `update collection_handshake set code_text_failed_generation = 1, code_text_failed_at = now() where pickup_stop_id = $1`,
+        [stop.id],
+      ),
+    );
+
+    expect(marked).toBe('23514');
+    expect(await markOf(stop.id)).toEqual({
+      code_text_failed_generation: null,
+      code_text_failed_at: null,
+    });
+  });
+
+  // Break caught: the lane's operation run by anything but the lane (a rider, the administrator's own connection): the mark is the lane's alone.
+  it('lets nobody but the lane run the operation that marks', async () => {
+    const asRider = {
+      principalType: 'RIDER',
+      principalId: randomUUID(),
+      sessionId: randomUUID(),
+      surface: 'RIDER_ANDROID',
+      riderId: randomUUID(),
+      authorizationKey: 'pickup.collection.confirm',
+      hubScopeMode: 'SET',
+      authorizedHubIds: [],
+      correlationId: 'handshake-code-text-mark',
+    } as SecurityContext;
+    expect(
+      await refused(() =>
+        routes.built.service.transactionWithContext(asRider, (tx) =>
+          tx.execute(sql`select melarc.handshake_mark_code_text_not_sent()`),
+        ),
+      ),
+    ).toBe('42501');
+    expect(
+      await refused(() => routes.admin.query(`select melarc.handshake_mark_code_text_not_sent()`)),
+    ).toBe('42501');
   });
 });

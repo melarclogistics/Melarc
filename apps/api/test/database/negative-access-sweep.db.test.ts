@@ -787,6 +787,7 @@ describe('the existence rule is asked about records that are real (the control o
       skipPickupStop: 'pickupStop',
       returnPickupStopToPool: 'pickupStop',
       stageParcelPhotos: 'pickupStop',
+      releaseParcelPhotos: 'pickupStop',
       startRun: 'pickupManifest',
       submitBlindCount: 'pickupIntake',
       submitHubHandover: 'pickupManifest',

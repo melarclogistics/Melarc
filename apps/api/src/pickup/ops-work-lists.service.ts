@@ -156,7 +156,8 @@ export class PickupOpsWorkLists {
    * fallback exhausted"), and the ones Ops has settled. **Open is a handshake that needs Ops now**, as the database judges it at the moment of the read:
    * its state is `EXPIRED` or `EXHAUSTED`; or its code is still live by state but its life has passed on the database's clock (the state is moved only
    * when someone asks, so a code nobody tried is expired all the same); or the SMS fallback has sent the platform's cap (`sms_fallback_max_per_pickup`) and the
-   * rider has no more to ask. The first that applies is `routed_because`. **Not open** is the handshakes Ops settled (an override, or a hand resolution), which
+   * rider has no more to ask; or the text that carries its live code could not be sent (D-CL14: the notification lane marked the handshake, `code_text_failed_generation`, for the code that
+   * stands; told at once and last, so that a reason that was already there is still the one told). The first that applies is `routed_because`. **Not open** is the handshakes Ops settled (an override, or a hand resolution), which
    * the list keeps so that Ops can see what it did (both record the channel `OPS_OVERRIDE`, so the channel is what says it). A handshake that closed through the portal or the SMS fallback is in neither: it never needed Ops. The cap
    * and the attempt limit are read from the platform's settings as they stand; where one holds no usable value it is `null` and judges nothing (a default
    * is never invented), and that is the only way an unusable setting is told.
@@ -186,6 +187,7 @@ export class PickupOpsWorkLists {
                    when h.state in ('CODE_GENERATED', 'CODE_DELIVERED') and h.expires_at <= clock_timestamp() then 'CODE_EXPIRED'
                    when h.state in ('CODE_GENERATED', 'CODE_DELIVERED') and limits.fallback_limit >= 1
                         and h.fallback_sends >= limits.fallback_limit then 'FALLBACK_LIMIT_REACHED'
+                   when h.state = 'CODE_GENERATED' and h.code_text_failed_generation = h.code_generation then 'CODE_TEXT_NOT_SENT'
                  end as routed_because
             from collection_handshake h cross join limits
            where ${hubIs('h.responsible_hub_id', parts.hubId)}

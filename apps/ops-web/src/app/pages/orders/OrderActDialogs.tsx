@@ -17,12 +17,15 @@ import {
   type PayerChoice,
 } from '../../../platform/hub-orders/order-form-model';
 import {
+  addressOfferOf,
   correctOrderRecipient,
+  readDestinationZones,
   reverseOrderArrival,
   requestOrderTermsChange,
   requestPayerCorrection,
   type CorrectionWithVersion,
   type TermsChangeWithVersion,
+  type AddressOffer,
   type PayerChoiceBody,
   type RecipientCorrectionBody,
   type SavedOrderView,
@@ -33,6 +36,7 @@ import {
   type OrderView,
   type ReversalView,
   type SplitBasis,
+  type ZoneCandidateView,
 } from '../../../platform/hub-orders/orders-shape';
 import { ORDERS_WORDS as WORDS } from '../../../platform/problem/orders-copy';
 import { ActDialog } from '../manifests/ManifestActDialogs';
@@ -508,14 +512,23 @@ interface AddressCommand {
   readonly address: string;
   readonly landmark: string;
   readonly reason: string;
+  /** The zone the officer chose, and why, where the server could not place the address (D-CL63). */
+  readonly zone?: { readonly zoneId: string; readonly note: string };
 }
 
-type AddressErrors = Partial<Record<'address' | 'reason', string>>;
+type AddressErrors = Partial<Record<'address' | 'reason' | 'zone' | 'zoneNote', string>>;
+
+/** The zones offered for an address the server could not place, and why they are offered. */
+interface ZoneOffer {
+  readonly why: AddressOffer['why'];
+  readonly zones: readonly ZoneCandidateView[];
+}
 
 /**
  * A confirmed order is sent to another address that moves its route or its price (`requestOrderTermsChange`, S1.39g; `hub.intake.itemize`, and the key of repricing where the server finds the address crosses a
  * service area): **the officer writes the address and the reason and nothing else**, on the version of the order that was read and under a key. The server says which kind of change it is and what it would cost; a
- * senior officer decides; the price that was fixed never changes. The answer is the request, which the page offers to open.
+ * senior officer decides; the price that was fixed never changes. The answer is the request, which the page offers to open. **Where the server cannot place the address, or places it in two zones, the
+ * officer is offered the zones and chooses one, and says why** (D-CL63, as when itemizing), and asks again; the server judges the choice.
  */
 export function SendToAddressDialog({
   order,
@@ -540,6 +553,30 @@ export function SendToAddressDialog({
   const [landmark, setLandmark] = useState('');
   const [reason, setReason] = useState('');
   const [errors, setErrors] = useState<AddressErrors>({});
+  const [offer, setOffer] = useState<ZoneOffer | undefined>(undefined);
+  const [zoneId, setZoneId] = useState<string | null>(null);
+  const [zoneNote, setZoneNote] = useState('');
+  const F = WORDS.form.fields;
+  /** The address is another address: the zones that were offered for the one before are not offered for this one, and what was chosen for it goes. */
+  const forgetOffer = () => {
+    setOffer(undefined);
+    setZoneId(null);
+    setZoneNote('');
+  };
+  /** The zones for the officer to choose from: the ones the address matched, or the hub's own for an address that matches none (read once; where they cannot be read the refusal is told as it always was). */
+  const offerZones = async (wanted: AddressOffer): Promise<void> => {
+    if (wanted.why === 'ambiguous') {
+      setOffer({ why: 'ambiguous', zones: wanted.zones });
+      return;
+    }
+    if (order.pickup_intake_id === null) return;
+    try {
+      const zones = await readDestinationZones(client, order.pickup_intake_id);
+      if (zones.length > 0) setOffer({ why: 'unresolved', zones });
+    } catch {
+      // The zones cannot be offered: the refusal stands as it was, on the address.
+    }
+  };
   return (
     <ActDialog<AddressCommand, TermsChangeWithVersion>
       open
@@ -555,24 +592,45 @@ export function SendToAddressDialog({
         const found: AddressErrors = {};
         if (address.trim() === '') found.address = T.addressRequired;
         if (reason.trim() === '') found.reason = T.reasonRequired;
+        if (offer !== undefined) {
+          if (zoneId === null) found.zone = WORDS.form.errors.zone;
+          if (zoneNote.trim() === '') found.zoneNote = WORDS.form.errors.zoneNote;
+        }
         setErrors(found);
         return Object.keys(found).length > 0
           ? undefined
-          : { address: address.trim(), landmark: landmark.trim(), reason: reason.trim() };
+          : {
+              address: address.trim(),
+              landmark: landmark.trim(),
+              reason: reason.trim(),
+              ...(offer === undefined || zoneId === null
+                ? {}
+                : { zone: { zoneId, note: zoneNote.trim() } }),
+            };
       }}
-      send={(command, key) =>
-        requestOrderTermsChange(
-          client,
-          order.id,
-          {
-            address: command.address,
-            ...(command.landmark === '' ? {} : { landmark: command.landmark }),
-          },
-          command.reason,
-          version,
-          key,
-        )
-      }
+      send={async (command, key) => {
+        try {
+          return await requestOrderTermsChange(
+            client,
+            order.id,
+            {
+              address: command.address,
+              ...(command.landmark === '' ? {} : { landmark: command.landmark }),
+            },
+            command.reason,
+            version,
+            key,
+            command.zone === undefined
+              ? undefined
+              : { zone_id: command.zone.zoneId, note: command.zone.note },
+          );
+        } catch (error) {
+          // An address the server could not place: the zones are offered beside the refusal, and the officer asks again with the one chosen.
+          const wanted = addressOfferOf(error);
+          if (wanted !== undefined && offer === undefined) await offerZones(wanted);
+          throw error;
+        }
+      }}
       onDone={onDone}
       onCancel={onCancel}
       onReload={onReload}
@@ -587,6 +645,10 @@ export function SendToAddressDialog({
           if (violation.pointer === '/location/address')
             found.address = WORDS.terms.request.addressRefused;
           if (violation.pointer === '/note') found.reason = WORDS.recipient.reasonRefused;
+          // The server places the address itself now (the hub's addresses moved since): the choice is not for it, and the address is asked as it was.
+          if (violation.rule === 'zone_resolved') forgetOffer();
+          if (violation.pointer === '/destination_zone_authorization/zone_id')
+            found.zone = WORDS.form.errors.zone;
         }
         if (Object.keys(found).length > 0) setErrors(found);
       }}
@@ -604,6 +666,7 @@ export function SendToAddressDialog({
           onChange={(event) => {
             setAddress(event.target.value);
             setErrors((current) => ({ ...current, address: undefined }));
+            forgetOffer();
           }}
         />
       </Field>
@@ -614,9 +677,44 @@ export function SendToAddressDialog({
           value={landmark}
           onChange={(event) => {
             setLandmark(event.target.value);
+            forgetOffer();
           }}
         />
       </Field>
+      {offer === undefined ? null : (
+        <>
+          <RadioGroup
+            legend={F.zone}
+            name="zone"
+            required
+            size="lg"
+            help={offer.why === 'ambiguous' ? F.zoneHelp : F.zoneUnresolvedHelp}
+            options={offer.zones.map((zone) => ({ value: zone.zone_id, label: zone.name }))}
+            value={zoneId}
+            {...(errors.zone === undefined ? {} : { error: errors.zone })}
+            onChange={(value) => {
+              setZoneId(value);
+              setErrors((current) => ({ ...current, zone: undefined }));
+            }}
+          />
+          <Field
+            label={F.zoneNote}
+            required
+            help={F.zoneNoteHelp}
+            {...(errors.zoneNote === undefined ? {} : { error: errors.zoneNote })}
+          >
+            <Input
+              name="zoneNote"
+              autoComplete="off"
+              value={zoneNote}
+              onChange={(event) => {
+                setZoneNote(event.target.value);
+                setErrors((current) => ({ ...current, zoneNote: undefined }));
+              }}
+            />
+          </Field>
+        </>
+      )}
       <Field
         label={T.reasonLabel}
         help={T.reasonHelp}

@@ -214,6 +214,25 @@ describe('the acts on a handshake', () => {
     expect(panel.queryByRole('button', { name: 'Resolve by hand' })).toBeNull();
   });
 
+  // Break caught (D-CL14): a handshake whose code text could not be sent that the page cannot say (the closed judge refusing the new reason), or one that is offered the resolution by hand
+  // (it is for a code that ran out or was used up) instead of the override.
+  it('says a handshake needs Ops because the text of its code could not be sent, and offers the override and no resolution by hand', async () => {
+    const unsent = opsHandshakeFixture({
+      state: 'CODE_GENERATED',
+      routed_because: 'CODE_TEXT_NOT_SENT',
+    });
+    const { user } = open(() => page([unsent]), SENIOR);
+    const panel = within(await openRow(user));
+
+    expect(
+      await panel.findAllByText(
+        'The text message with the code could not be sent, so nobody has the code to read out.',
+      ),
+    ).not.toHaveLength(0);
+    expect(await panel.findByRole('button', { name: 'Override' })).toBeVisible();
+    expect(panel.queryByRole('button', { name: 'Resolve by hand' })).toBeNull();
+  });
+
   it('offers no act for a stop that is no longer at the door', async () => {
     const { user } = open(() => page([opsHandshakeFixture({ stop_state: 'COLLECTED' })]), SENIOR);
     const panel = within(await openRow(user));

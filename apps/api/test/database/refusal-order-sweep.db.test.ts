@@ -237,6 +237,8 @@ const SERVED_TO_A_RIDER_WITH_A_BODY = [
   'recordCollection',
   // SLICE-002, task B1: the rider makes the first call before dispatch (the Product Owner's ruling of 6 December 2026).
   'recordConfirmationAttempt',
+  // Stage 5, 9a (D-CL22): the rider takes back a photo it staged by mistake, before the count.
+  'releaseParcelPhotos',
   'reportPickupFailure',
   'requestSmsHandshakeFallback',
   'stageParcelPhotos',

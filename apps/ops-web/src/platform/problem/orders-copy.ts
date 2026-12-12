@@ -1832,13 +1832,13 @@ export const ORDERS_COPY: readonly CopyRule[] = [
     operation: 'requestOrderTermsChange',
     context: 'zone_unresolved',
     code: 'VALIDATION_FAILED',
-    text: 'No zone of this hub matches that address. Write it as the recipient gave it, with the area.',
+    text: 'No zone of this hub matches that address. Write it as the recipient gave it, with the area, or choose the zone it is in.',
   },
   {
     operation: 'requestOrderTermsChange',
     context: 'zone_ambiguous',
     code: 'VALIDATION_FAILED',
-    text: 'That address matches more than one zone. Add the area or a landmark.',
+    text: 'That address matches more than one zone. Add the area or a landmark, or choose the right zone.',
   },
   { operation: 'listOrderTermsChanges', text: 'The changes of address could not be read.' },
   {

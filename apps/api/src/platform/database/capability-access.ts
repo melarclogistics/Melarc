@@ -246,7 +246,7 @@ export const CAPABILITY_ACCESS: Readonly<Record<TaskCapability, CapabilityAccess
       ...on(
         ['CollectionHandshake'],
         ['SELECT'],
-        'the one handshake of the request the envelope names (S1.27, migrations 0070 and 0073): its stop, direction, state, generation, key version, code length and end, the columns a code is made from, the length being the one the code was made with; never the digest, the counters or the officer’s note. The lane also executes the one operation that records a delivered code, which writes the row as the owner, and the one that gives it the number a fallback code is texted to (the vendor credential’s registered phone, for this request and while a fallback code is live; it reads neither the organisation nor the credential)',
+        'the one handshake of the request the envelope names (S1.27, migrations 0070 and 0073): its stop, direction, state, generation, key version, code length and end, the columns a code is made from, the length being the one the code was made with; never the digest, the counters or the officer’s note. The lane also executes the one operation that records a delivered code, which writes the row as the owner, the one that records that the text of a code ended without going (migration 0199, D-CL14: the mark of the code that stands, for this request, with its event), and the one that gives it the number a fallback code is texted to (the vendor credential’s registered phone, for this request and while a fallback code is live; it reads neither the organisation nor the credential)',
       ),
       ...on(
         ['Order'],

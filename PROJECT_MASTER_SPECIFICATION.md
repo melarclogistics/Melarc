@@ -2025,7 +2025,7 @@ Offboarding a staff member or rider immediately revokes system access and creden
 | Pickup run dispatched | Rider push/in-app |
 | Collection completion/handshake | Registered vendor in-app or approved flow; ad-hoc SMS path |
 | Pickup failure | Ops event; registered vendor in-app/email; ad-hoc PII-safe SMS |
-| Pickup stop skipped by Ops (MSC-DEC-412) | Registered vendor: in-app feed, with the reason and the requested action; no raw note |
+| Pickup stop skipped by Ops (MSC-DEC-412) | Registered vendor: in-app feed, with the reason and the requested action; no raw note. Ad-hoc sender: PII-safe SMS that says the pickup will not take place as planned, with no reason, no note and no address (D-CL11, 5 December 2026; a draft until the owner approves its exact words) |
 | Pickup counted short (MSC-DEC-194) | Ops feed: the office is told in the system when the shortfall is recorded (AC-SLICE-001-21); no text, no count, no raw note |
 | Pickup counted over (D-D5) | Ops feed: the office is told in the system when a count above the booking is recorded (the Product Owner, 16 November 2026: title "Pickup counted over", the count over the booking and the reason as a token); no text, no raw note |
 | Failure escalation | Senior Ops internal queue/notification |

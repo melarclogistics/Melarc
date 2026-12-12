@@ -52,6 +52,8 @@ export default defineConfig({
     // SLICE-001 (Run A2, D-A10): the photo of every parcel at the door, attached to the count, and Ops's exception for the day the camera fails.
     './src/pickup/collection-parcel-photo.schema.ts',
     './src/pickup/collection-parcel-photo-staged.schema.ts',
+    // SLICE-001 (Stage 5, 9a, D-CL22): the record of a staged photo the rider took back before the count was made.
+    './src/pickup/collection-parcel-photo-release.schema.ts',
     './src/pickup/parcel-photo-exception.schema.ts',
     // SLICE-001 (S1.31): what the hub handover opens for each collected request of a run, to be counted blind at the hub.
     './src/hub/pickup-intake.schema.ts',

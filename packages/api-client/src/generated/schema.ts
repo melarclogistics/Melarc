@@ -2,8 +2,8 @@
  * GENERATED FILE - DO NOT EDIT.
  *
  * Wire types for the Melarc API, generated from contracts/openapi.yaml:
- *   Melarc Platform API 5.159.0
- *   SHA-256 be9d8aff711c51a1a65f4d508816bc73787d8129becf104009078028015b0fde (of the contract, line endings normalized to LF)
+ *   Melarc Platform API 5.164.0
+ *   SHA-256 b6f25d63cf3a734096837f3c9d328ecb0aeddfc57dde86ebd2b612126e5474aa (of the contract, line endings normalized to LF)
  * Generator: openapi-typescript 7.13.0
  * Regenerate with: pnpm run api-client:generate
  */
@@ -82,8 +82,9 @@ export interface paths {
          *
          *     **`open` is a handshake that needs Ops now** (`open=true`), as the database judges it when the list is read: its state is `EXPIRED` or `EXHAUSTED`;
          *     or its code is still live by state but its life has passed on the database's clock (the state moves only when someone asks, so a code nobody tried is
-         *     expired all the same); or the SMS fallback has sent the platform's cap (`sms_fallback_max_per_pickup`). The first that applies is
-         *     `routed_because`. `open=false` is the handshakes Ops has settled by an override or a hand resolution, which the list keeps so that Ops can see what
+         *     expired all the same); or the SMS fallback has sent the platform's cap (`sms_fallback_max_per_pickup`); **or the text that carries its live code could not be sent** (5.162.0, D-CL14: the
+         *     notification lane ended it without a text going, and the handshake still awaits it), which is told at once and not after the code's life. The first that applies is
+         *     `routed_because`, in the order of this list, so that a reason that was already there is still the one told. `open=false` is the handshakes Ops has settled by an override or a hand resolution, which the list keeps so that Ops can see what
          *     it did (`routed_because` is `null`); left out, both. A handshake that closed through the portal or the SMS fallback is in neither: it never needed
          *     Ops. The limits are the platform's settings as they stand, and `null` where the platform holds no usable value: a default is never invented, and an
          *     unusable cap judges nothing.
@@ -993,7 +994,7 @@ export interface paths {
          *     `STORED`, captured by this rider and of this stop, each attached to one count only (no cap: a pickup
          *     of two hundred parcels has two hundred photos). **From 5.109.0 they come from two sets that the count
          *     joins** (D-E1, 17 November 2026): the photos the rider **staged** beforehand with `stageParcelPhotos`, in
-         *     batches of at most 500, and the ones `parcel_photo_ids` names; **the number is the two together**, so a
+         *     batches of at most 500, **and did not release** (`releaseParcelPhotos`, 5.161.0), and the ones `parcel_photo_ids` names; **the number is the two together**, so a
          *     collection that staged all of its photos names none, and a small one names all of its photos in this one
          *     request, as it always did. **The order the photos are named or staged in is not significant**: a count's
          *     photos are read in the order they were attached, which is by the moment each was attached and then by
@@ -1004,8 +1005,8 @@ export interface paths {
          *     another stop or another purpose, or is already attached to a count is **one answer**,
          *     `EVIDENCE_NOT_STORED`, so that the reply tells a rider nothing about a record that is not its own.
          *     A count that is refused leaves the staged photos as they were, and the same count can be sent again once
-         *     the number is right (a photo cannot be taken back: **stage only the photos of the parcels the count will
-         *     take**). **For a stop Ops let through without photos** (`authoriseParcelPhotoException`) the count takes none, and a
+         *     the number is right (a photo staged by mistake is taken back with `releaseParcelPhotos` before the count: **a released photo
+         *     is left out of the count**, stays evidence of the stop and is attached to nothing; naming it is `duplicate`, as it is staged). **For a stop Ops let through without photos** (`authoriseParcelPhotoException`) the count takes none, and a
          *     count that names some is refused (`parcel_photo_count`); what was staged for such a stop stays staged and is
          *     attached to nothing. The database holds the number for every
          *     writer, at the end of the transaction, and holds that a photo is attached once and only to the count
@@ -1117,16 +1118,88 @@ export interface paths {
          *
          *     **What it changes**: its rows, and nothing else - no count, no change of the stop, no sender promoted, no
          *     envelope, no event of its own (the count's event, `pickup.collection.recorded`, is the record of what was
-         *     counted). A batch that is refused changes nothing. **Photos cannot be taken back**: a count that has more
-         *     photos staged than parcels counted is refused (`parcel_photo_count`), so the app stages the photos of the
-         *     parcels the count will take; a set that is staged and never counted stays evidence of the stop that was never
-         *     attached, as a photo that was declared and never named does.
+         *     counted). A batch that is refused changes nothing. **A staged photo is taken back with `releaseParcelPhotos`**
+         *     (5.161.0), before the count: a count that has more photos staged and not released than parcels counted is refused
+         *     (`parcel_photo_count`), and the rider releases the photo that is a mistake (a parcel photographed twice); the app
+         *     still stages only the photos of the parcels it will count. A set that is staged and never counted, and a photo that is
+         *     released, stay evidence of the stop that was never attached, as a photo that was declared and never named does. A
+         *     photo that is released and staged again stays released (a no-op).
          *
-         *     **The answer is how many photos are staged for the stop now** (`staged_count`), never a list of them: the set
+         *     **The answer is how many photos are staged for the stop now and not released** (`staged_count`), never a list of them: the set
          *     is the rider's own and as large as the count. A request that is refused for being too fast is `RATE_LIMITED`
          *     (429, `Retry-After`) and does nothing; the app sends the batch again by its own act, with the same key.
          */
         post: operations["stageParcelPhotos"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/pickup-stops/{id}/parcel-photos/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take back parcel photos that were staged by mistake, before the count
+         * @description **The assigned rider takes back a photo it staged by mistake, before the count is made** (the Product Owner's
+         *     decision D-CL22, 6 December 2026; pickup-collection.md 5.5; contract 5.161.0). A rider with five parcels who
+         *     staged six photos, because one parcel was photographed twice, releases the sixth, and the count is made by the
+         *     five that remain. Until now only Ops could put it right, by letting the stop through without photos, and then
+         *     none of the five correct photos was attached to the count.
+         *
+         *     **What it does, and what it does not.** The release is **an append-only record of the photo, the rider and the
+         *     moment** (the database's own, never given). **Nothing is changed or removed**: the staged photo and the evidence
+         *     record stay, so a released photo is still a stored photo of the stop that no count attached (it stays evidence of
+         *     the stop). **What changes is what the count reads**: the photos `recordCollection` judges and attaches are **the
+         *     staged photos that are not released**, with the ones it names; a released photo that a count names is
+         *     `VALIDATION_FAILED` (rule `duplicate`, as it is staged), and no writer can attach one (the database holds it).
+         *     **A photo is released once and never un-released**: one that is released again is a no-op, so a request sent again
+         *     under another key is the same set, and a released photo that is staged again stays released.
+         *
+         *     `pickup.collection.confirm` - the **assigned rider only** (the key of the count: no new key), on a stop it has
+         *     arrived at, **before the count**. Idempotent twice over: **by its key** (a replay returns the stored answer,
+         *     whatever has been released since) and **by its rows** (a photo already released is a no-op). No `If-Match`: a
+         *     release changes nothing the stop's `ETag` is made of.
+         *
+         *     **Custody only** (contract 5.147.0; D-CL3): once a custody handover of the run is accepted, the rider who handed
+         *     the parcels over is refused this act with `NOT_CUSTODY_HOLDER`, as is every rider of a run the hub holds, as for
+         *     the staging.
+         *
+         *     **Each photo is judged as one the rider staged for this stop**: a photo that was never staged, is the staged photo
+         *     of another stop or of another rider, or does not exist is **one answer**, `EVIDENCE_NOT_STORED`, so that the reply
+         *     tells a rider nothing about a record that is not its own; one such record refuses the whole batch and releases none
+         *     of it. The batch itself is `VALIDATION_FAILED` when it names no photo (rule `minItems`), more than 500
+         *     (`maxItems`), a value that is not an identifier (`format`), or the same photo twice (`duplicate`).
+         *
+         *     **The stop is judged as the staging judges it**, in the same order and under the same lock: the rider's own (a stop
+         *     on a run assigned to another rider, on a draft, and an id that matches nothing are **one answer**,
+         *     `NOT_ASSIGNED_RIDER`); a run that is only dispatched is `MANIFEST_NOT_STARTED` and one that is over
+         *     `STATE_CONFLICT`; a stop not yet arrived at is `STATE_CONFLICT` (`stop_not_arrived`) and one already worked or
+         *     skipped `STATE_CONFLICT` (`stop_resolved`); **once the stop has its collection record nothing is released**
+         *     (`STATE_CONFLICT`, rule `collection_recorded`: the stop's row lock orders a release and the count, so that one of
+         *     them commits first and the other finds the stop as it then is); a stop Ops let through without photos
+         *     (`authoriseParcelPhotoException`) has none left to take back and is `STATE_CONFLICT` (`parcel_photo_exception`).
+         *     The database holds all of it for every writer.
+         *
+         *     **What it changes**: its rows, and nothing else - no count, no change of the stop, no sender promoted, no
+         *     envelope and no event of its own (the row is the record of who released the photo and when). A batch that is
+         *     refused changes nothing.
+         *
+         *     **The answer is how many photos are staged for the stop now and not released** (`staged_count`, which is `0` when
+         *     every staged photo was released), never a list of them. A request that is refused for being too fast is
+         *     `RATE_LIMITED` (429, `Retry-After`) and does nothing; the app sends the batch again by its own act, with the same
+         *     key.
+         */
+        post: operations["releaseParcelPhotos"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1341,9 +1414,13 @@ export interface paths {
          *
          *     **The Vendor's notice is queued in the same transaction** with the request, the reason and the
          *     requested vendor action, and `vendor.pickup_skip.notified` records it. An individual sender (an
-         *     ad-hoc sender) is not a Vendor and has no notice; the audit event says so.
+         *     ad-hoc sender) is not a Vendor and has no such notice (the audit event says `vendor_notice` `NO_VENDOR`);
+         *     **it is texted instead** (5.163.0, D-CL11): the request and the day it was planned for, and nothing of why
+         *     (no reason, no note, no address, no link), **in words that are a draft** until the Product Owner approves them,
+         *     so that no real provider is given them before. The text is queued in the same transaction and the event of the
+         *     skip says `sender_text` `QUEUED`.
          *
-         *     **A provider-initiating operation** (settings.md 7.7, `provider_initiating_operation_ceiling_per_minute`, 20 a minute by default): it queues the vendor's notice of the skip, so its
+         *     **A provider-initiating operation** (settings.md 7.7, `provider_initiating_operation_ceiling_per_minute`, 20 a minute by default): it queues the vendor's notice of the skip, or the text to an individual sender, so its
          *     request is admitted twice before anything of it runs - by the authenticated-API bucket and then by this sub-ceiling, both keyed on the caller's session. A refused one is
          *     `RATE_LIMITED` (429) and does nothing. **How the ceiling counts:** a request takes its place when it is admitted, whatever the operation then answers; a retry with the same
          *     `Idempotency-Key` is a request and takes another place, though it sends nothing again; a request the ceiling refuses takes no place in it (it has already taken one in the bucket).
@@ -2835,8 +2912,19 @@ export interface paths {
          *     (`STATE_CONFLICT`, rule `correction_open`); an order that is paid for, reserved, dispatched, reversed or
          *     not delivered to the door is refused (`order_not_correctable`, `order_dispatched`, `lane_not_supported`);
          *     an address the server cannot place in a zone of the hub is `VALIDATION_FAILED` on `/location/address`
-         *     (rule `zone_unresolved`), and one that leaves the order where it goes is a correction of the recipient
+         *     (rule `zone_unresolved`, or `zone_ambiguous` for one that matches more than one zone, which names them in
+         *     `details.candidates`), and one that leaves the order where it goes is a correction of the recipient
          *     (`STATE_CONFLICT`, rule `no_route_change`: use `correctOrderRecipient`). A closed intake stays closed.
+         *
+         *     **The officer may choose the zone where the server cannot place the address** (5.164.0, the Product Owner's
+         *     decision D-CL63 of 6 December 2026): `destination_zone_authorization` names a zone of the hub and why, as
+         *     `itemizeOrder`'s does, and the change is then classified, priced and decided as for that zone (a route within
+         *     the service area, or a repricing across it). The zone and the note are kept in the proposed terms
+         *     (`authorization_note`). Where the server places the address itself, the selection is refused
+         *     (`VALIDATION_FAILED`, `/destination_zone_authorization`, rule `zone_resolved`); a zone that is not an
+         *     active zone of the hub is `zone_not_available`; a blank note is `REASON_REQUIRED`. The checker's approval is
+         *     judged by the zone the officer named: it must still be an active zone of the hub and the server must not
+         *     now place the address in another (`terms_changed`).
          */
         post: operations["requestOrderTermsChange"];
         delete?: never;
@@ -3890,7 +3978,8 @@ export interface paths {
          *     (the rider shows it to the vendor); an individual sender's pickup answers without one, and the code is
          *     **texted to the sender** by the notification lane, whose request is written in the same change. The code is
          *     derived and never stored (the database keeps a keyed digest of the live one); a retry with the same
-         *     `Idempotency-Key` shows it again only while it is still the live code. Before the count is recorded:
+         *     `Idempotency-Key` shows it again only while it is still the live code, **and says `code_text_not_sent: true` when the text of the code could not be sent** (5.162.0, D-CL14: the notification lane ended it without a text going,
+         *     and the handshake still awaits it, so that the sender or the vendor has no code to read out: the rider tells Ops, who sees it at once in `listHandshakesForOps`, and overrides). Before the count is recorded:
          *     `COLLECTION_NOT_RECORDED`; a stop that is not `ARRIVED`, or that already has its handshake:
          *     `STATE_CONFLICT` (`details.rule` `stop_not_arrived`, `handshake_exists`). If the length of a code that the platform holds moved while the
          *     code was being made, nothing is kept and the answer is `STATE_CONFLICT` (`details.rule` `code_length_changed`): the rider asks again, and the next code is made at
@@ -5951,7 +6040,8 @@ export interface paths {
          *     `STATE_CONFLICT` for a stop not arrived at). An owner type the platform has no act for is `PERMISSION_DENIED`, never defaulted. `content_type` must be one of the platform setting `evidence_upload_allowed_mime_types` and `byte_size` at most
          *     `evidence_upload_max_bytes` (development values: JPEG, PNG or PDF, 10 MB), and `checksum_sha256` is the 64 hex digits of the SHA-256 of the bytes. The answer carries
          *     the capability to upload that one object: the store itself refuses an upload whose type, exact size or hash is not the one declared. A retry with the same
-         *     `Idempotency-Key` is told the same record and the same capability, made again from the record.
+         *     `Idempotency-Key` is told the same record and the same capability, made again from the record. **5.160.0 (D-CL26, OB-S1-130): a retry for a record that is already `STORED` or `EXPIRED` is answered `200` with the record
+         *     and no `upload`**, because a finished record needs no capability (the owner is not judged again, as before).
          *
          *     **Step one of two.** This declares the metadata 34.7 requires and returns opaque upload
          *     instructions. The bytes are not sent here.
@@ -12059,11 +12149,16 @@ export interface components {
             /** @description One to 500 ids of `PARCEL_PHOTO` evidence of this stop, `STORED` and captured by this rider, none attached to a count: **a limit on a request, never on a pickup** (a collection is staged in as many batches as it needs). An id named twice is `VALIDATION_FAILED` (rule `duplicate`); a record that cannot be used is `EVIDENCE_NOT_STORED`, the same answer for each. A photo that is already staged is a no-op. */
             parcel_photo_ids: string[];
         };
-        /** @description The answer of `stageParcelPhotos` (5.109.0). */
+        /** @description The body of `releaseParcelPhotos` (5.161.0). */
+        ParcelPhotosRelease: {
+            /** @description One to 500 ids of parcel photos **this rider staged for this stop** (`stageParcelPhotos`), none counted yet: **a limit on a request, never on a pickup**. An id named twice is `VALIDATION_FAILED` (rule `duplicate`); a record that is not a photo the rider staged for this stop (one that was never staged, another stop's or another rider's, or none at all) is `EVIDENCE_NOT_STORED`, the same answer for each, and refuses the whole batch. A photo that is already released is a no-op. */
+            parcel_photo_ids: string[];
+        };
+        /** @description The answer of `stageParcelPhotos` (5.109.0) and of `releaseParcelPhotos` (5.161.0). */
         ParcelPhotosStaged: {
             /** Format: uuid */
             pickup_stop_id: string;
-            /** @description How many parcel photos are staged for the stop, at the end of this batch (never a list of them: the set is as large as the count). */
+            /** @description How many parcel photos are staged for the stop **and not released**, at the end of this batch (never a list of them: the set is as large as the count). None (`0`, 5.161.0) when every staged photo was released. */
             staged_count: number;
         };
         /** @description One evidence record of a pickup stop as Ops reads it (`listPickupStopEvidence`). **No object key, no address and no signed operation**: the image is read with `createEvidenceRetrievalAuthorization`, one record at a time. */
@@ -12309,6 +12404,13 @@ export interface components {
             };
             /** @description A substantive reason; blank is REASON_REQUIRED. */
             note: string;
+            /** @description 5.164.0, D-CL63. An explicit authorized selection, sent only where the server cannot place the new address (`zone_unresolved`) or places it in two zones (`zone_ambiguous`), as the selection of `itemizeOrder`. The zone is recorded with the note in the proposed terms. Refused where the server places the address itself (`zone_resolved`) or for a zone that is not an active zone of the hub (`zone_not_available`). The client never sends a zone otherwise. */
+            destination_zone_authorization?: {
+                /** Format: uuid */
+                zone_id: string;
+                /** @description Why this zone; blank is REASON_REQUIRED. */
+                note: string;
+            };
         };
         OrderTermsChangeDecision: {
             /** @enum {string} */
@@ -12683,10 +12785,10 @@ export interface components {
             /** @enum {string} */
             stop_state: "PENDING" | "ARRIVED" | "COLLECTED" | "PARTIALLY_COLLECTED" | "FAILED" | "SKIPPED";
             /**
-             * @description Why it needs Ops now, as the database judges it when the list is read; `null` for a handshake Ops has already settled.
+             * @description Why it needs Ops now, as the database judges it when the list is read; `null` for a handshake Ops has already settled. **`CODE_TEXT_NOT_SENT`** (5.162.0, D-CL14): the text that carries the live code could not be sent (the sender or the vendor has no code to read out); it comes after the other reasons, so that a code that has run out is `CODE_EXPIRED` whether or not its text went.
              * @enum {string|null}
              */
-            routed_because: "CODE_EXPIRED" | "ATTEMPTS_EXHAUSTED" | "FALLBACK_LIMIT_REACHED" | null;
+            routed_because: "CODE_EXPIRED" | "ATTEMPTS_EXHAUSTED" | "FALLBACK_LIMIT_REACHED" | "CODE_TEXT_NOT_SENT" | null;
             /**
              * Format: date-time
              * @description When the last code of the handshake runs out; null while no code was made.
@@ -14187,6 +14289,8 @@ export interface components {
             fallback_used?: boolean;
             /** Format: uuid */
             authorised_by?: string | null;
+            /** @description 5.162.0, D-CL14. **The text that carries the live code could not be sent**: the notification lane ended it without a text going (the provider's rejection, an exhausted schedule, a limit, the validation window, a code or a template that cannot be used), and the handshake still awaits it, so that whoever should read the code out has none. **Present, and true, only where the answer re-reads the handshake** (a repeat of `initiateHandshake` under its key) and the text could not be sent; **absent otherwise**, in the answer of an act too (absent reads as false). A code made since (the fallback) is another code, and the text that failed is not the one that is awaited. Ops sees it at once in `listHandshakesForOps` (`routed_because`). */
+            code_text_not_sent?: boolean;
         };
         HandshakeVerify: {
             code: string;
@@ -16789,9 +16893,13 @@ export interface components {
             byte_size: number;
             checksum_sha256: string;
         };
+        /**
+         * @description **5.160.0 (D-CL26, OB-S1-130): `upload` is absent for a record that is finished** (`STORED` or `EXPIRED`): a retry under the key that already made a record is answered with the record as it is now, and a record whose bytes have landed needs
+         *     no capability and one whose window is over can use none (a new record is asked for). A record that waits for its bytes (`PENDING_UPLOAD`) carries it, made again from the record as before.
+         */
         EvidenceUploadTicket: {
             evidence: components["schemas"]["Evidence"];
-            upload: components["schemas"]["EvidenceUploadInstruction"];
+            upload?: components["schemas"]["EvidenceUploadInstruction"];
         };
         /**
          * @description **Deliberately opaque, and this is the design decision worth reviewing.** 39.4 requires the
@@ -19384,6 +19492,71 @@ export interface operations {
         };
         responses: {
             /** @description The photos are staged (or were) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParcelPhotosStaged"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["RuleViolation"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    releaseParcelPhotos: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Client-generated. **Required for every operation whose contract declares this parameter**;
+                 *     **all rider mutation commands declare it** unless an operation states otherwise. Same key
+                 *     and same payload replays the original result; same key with a different payload returns
+                 *     409 `IDEMPOTENCY_KEY_CONFLICT`.
+                 *
+                 *     **Rider commands carry it for connection resilience, not because the command is
+                 *     offline-capable** (see rule 4). Ops commands carry it where a repeated submission would
+                 *     otherwise repeat a side effect - `reassignPickupRequestHub`, `cancelPickupRequest`,
+                 *     `escalatePickupRequest`, `extendPickupAttempts`, `submitBlindCount`, `closeHubIntake`
+                 *     and `setManifestStopOrder` are the current examples (the last two added for their new
+                 *     audit events under CRIT-05/CRIT-09, not a repeatable business effect) - and it is why
+                 *     this description no longer says *rider* alone: **a parameter description narrower than
+                 *     the parameter's declared use is a contract disagreeing with itself.**
+                 *
+                 *     **Not every Ops mutation carries it, and the omission is deliberate where a guarded
+                 *     state transition creates no second record and repeats no charge** -
+                 *     `confirmPickupRequest` is the current example: `If-Match` alone already makes a stale
+                 *     retry fail cleanly, and confirmation reserves no credit and moves no money (§5.2.1).
+                 *
+                 *     **The key is scoped to the calling principal and the operation**, so a
+                 *     key chosen by one caller can never match another's. Clients need no coordination and
+                 *     may reuse any value they like across operations.
+                 *
+                 *     **R0 scoped it globally, and the consequence was not a collision.** Two vendors
+                 *     choosing `retry-1` on the same operation is expected behaviour for two independent
+                 *     clients; the second did not get an error, it got a **replay of the first vendor's
+                 *     stored result** - one caller receiving another's response body, through the mechanism
+                 *     that exists to make retries safe.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ParcelPhotosRelease"];
+            };
+        };
+        responses: {
+            /** @description The photos are released (or were) */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -24670,7 +24843,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Record created PENDING_UPLOAD, with upload instructions */
+            /** @description Record created PENDING_UPLOAD, with upload instructions (a retry for a finished record is the record alone) */
             200: {
                 headers: {
                     ETag: components["headers"]["ETag"];

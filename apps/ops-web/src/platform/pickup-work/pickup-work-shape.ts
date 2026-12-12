@@ -66,6 +66,8 @@ export const ROUTED_BECAUSE = [
   'CODE_EXPIRED',
   'ATTEMPTS_EXHAUSTED',
   'FALLBACK_LIMIT_REACHED',
+  // 5.162.0, D-CL14: the text that carries the live code could not be sent.
+  'CODE_TEXT_NOT_SENT',
 ] as const;
 export const HANDSHAKE_CHANNELS = ['PORTAL', 'SMS_FALLBACK', 'OPS_OVERRIDE'] as const;
 export const DISPUTE_STATES = ['OPEN', 'RESOLVED'] as const;

@@ -438,7 +438,7 @@ An operation is **`CRITICAL_WRITE`** when it changes or confirms **custody · mo
 
 **Every operation in [openapi.yaml](../contracts/openapi.yaml) carries exactly one class, and the implementation must verify it** — every catalogued id exists in the contract, every contract id is catalogued, and none is classified twice. **A new critical operation cannot be added without a performance classification.**
 
-**263 operations: 141 `CRITICAL_WRITE` · 0 `ASYNC` · 122 `NORMAL`.**
+**264 operations: 141 `CRITICAL_WRITE` · 0 `ASYNC` · 123 `NORMAL`.**
 
 | `operationId`| Class| Why|
 |---|---|---|
@@ -649,6 +649,7 @@ An operation is **`CRITICAL_WRITE`** when it changes or confirms **custody · mo
 | `clearSecurityRiskHold`| `CRITICAL_WRITE`| Lifts that restriction once no other hold is open|
 | `listSecurityRiskHolds`| `NORMAL`| —|
 | `stageParcelPhotos`| `NORMAL`| puts the photos of a count aside in a batch (D-E1); no custody passes and no money moves: the count is the `CRITICAL_WRITE`|
+| `releaseParcelPhotos`| `NORMAL`| takes back photos staged by mistake, before the count (D-CL22): a row that records who and when, nothing changed or removed; no custody passes and no money moves: the count is the `CRITICAL_WRITE`|
 | `skipPickupStop`| `CRITICAL_WRITE`| **Terminal for the stop, and it unblocks run completion** — §4's guard needs every stop terminal. Notifies the Vendor|
 | `returnPickupStopToPool`| `CRITICAL_WRITE`| releases the claim a skipped stop holds on its request and ends the rider commitment: the request is back on the pool, once and never undone|
 | `requestAccountingExport`| `CRITICAL_WRITE`| writes the `AccountingExport` record that authorises payment facts to leave the platform, under an Enhanced audit event (§38.5 category 8) — classified with `createEvidence`, which carries the class for issuing a short-lived single-object capability. **This operation is substantively `ASYNC` and the class could not be applied**: its authoritative work completes after the response, `status` advances `REQUESTED → GENERATED`/`FAILED` with no caller present, and `getAccountingExport` is the completion-polling path — but contract-consistency validation's `HANDLE` rule is unsatisfiable by any operation in this contract (see the `ASYNC` note above). **Reversible in one line if that rule is widened**|

@@ -63,7 +63,8 @@ export interface EvidenceCreateBody {
 
 export interface EvidenceTicket {
   readonly evidence: EvidenceView;
-  readonly upload: {
+  /** Absent for a record that is finished (`STORED` or `EXPIRED`): it needs no capability (contract 5.160.0, D-CL26, OB-S1-130). */
+  readonly upload?: {
     readonly method: string;
     readonly url: string;
     readonly headers: Readonly<Record<string, string>>;
@@ -241,6 +242,10 @@ export class EvidenceService {
         const row = again.rows[0] as unknown as EvidenceRow | undefined;
         if (row === undefined) throw notFound();
         const view = evidenceViewOf(row);
+        // A finished record is answered as it is and with no capability (D-CL26): the bytes of a STORED one have landed, and the window of an EXPIRED one is over. The record's owner is not judged again, as before.
+        if (row.state === 'STORED' || row.state === 'EXPIRED') {
+          return { ticket: { evidence: view }, etag: evidenceEtagOf(view, row.version) };
+        }
         return { ticket: this.#uploadTicketOf(row), etag: evidenceEtagOf(view, row.version) };
       }
       if (begun.outcome === 'CONFLICT') {

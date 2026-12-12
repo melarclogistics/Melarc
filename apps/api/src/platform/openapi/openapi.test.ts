@@ -292,6 +292,8 @@ describe('the generated description of the real application', () => {
       ['/pickup-stops/{id}/collect', ['post'], ['recordCollection']],
       // D-E1: the rider puts the photos of a count that is not yet made aside, in batches.
       ['/pickup-stops/{id}/parcel-photos', ['post'], ['stageParcelPhotos']],
+      // D-CL22: the rider takes back a photo it staged by mistake, before the count.
+      ['/pickup-stops/{id}/parcel-photos/release', ['post'], ['releaseParcelPhotos']],
       // D-A10: Ops lets a stop's count through without parcel photos, the day the camera fails.
       ['/pickup-stops/{id}/parcel-photo-exception', ['post'], ['authoriseParcelPhotoException']],
       // S1.27: the collection handshake, the two-party proof that closes a counted stop.

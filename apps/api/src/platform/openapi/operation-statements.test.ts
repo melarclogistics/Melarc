@@ -380,8 +380,8 @@ describe('DescribeServers: the hosts an operation is reachable at', () => {
     }
 
     // Seventeen since SLICE-002, Stage A: the rider records its PRE_DISPATCH call (`recordConfirmationAttempt`) from the native app. Eighteen since SLICE-001's
-    // Stage 5, 1a (OB-S1-88): the rider's hub handover (`submitHubHandover`), its one offline command.
-    expect(named).toHaveLength(18);
+    // Stage 5, 1a (OB-S1-88): the rider's hub handover (`submitHubHandover`), its one offline command. Nineteen since Stage 5, 9a (D-CL22): the rider takes back a staged photo (`releaseParcelPhotos`).
+    expect(named).toHaveLength(19);
     for (const urls of named) expect(urls).toEqual(RIDER_SERVERS.map((server) => server.url));
     expect(RIDER_SERVERS[0]).toBe(SAME_ORIGIN_SERVER);
   });

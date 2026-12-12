@@ -827,6 +827,14 @@ describe('what the runtime login can and cannot do with the table', () => {
     expect(await can('melarc_api_runtime', 'melarc.handshake_mark_delivered(uuid, integer)')).toBe(
       false,
     );
+    // D-CL14 (migration 0199): the operation that records a text of a code that could not be sent is the lane's too, and the API's runtime login cannot run it.
+    expect(
+      await can('melarc_worker_cap_notification', 'melarc.handshake_mark_code_text_not_sent()'),
+    ).toBe(true);
+    expect(await can('melarc_api_runtime', 'melarc.handshake_mark_code_text_not_sent()')).toBe(
+      false,
+    );
+    expect(await can('public', 'melarc.handshake_mark_code_text_not_sent()')).toBe(false);
     for (const helper of [
       'melarc.handshake_setting(text)',
       'melarc.handshake_event(text, text, uuid, uuid, text, text, jsonb, jsonb)',

@@ -79,12 +79,13 @@ const OPERATION = 'skipPickupStop';
  * - **What it writes**, in one transaction: the stop `SKIPPED` with its moment and the snapshot of the reason, and nothing else of it (it keeps its
  *   place in the order, its arrival and its claim: a skip does not release the claim, so the request is not returned to the pool by it); the
  *   completion of the run if this was the last stop to be worked and nothing was collected (`completeIfSettled` of the run port); `pickup.stop.skipped`; and,
- *   for a registered vendor, the envelope of its notice and `vendor.pickup_skip.notified`. **The request is not written**, and its attempt chain
+ *   for a registered vendor, the envelope of its notice and `vendor.pickup_skip.notified`, and for an individual sender the envelope of its text (D-CL11). **The request is not written**, and its attempt chain
  *   is not touched: a skip is Melarc's operational decision and not a failed collection. The request keeps its state; Ops reschedules it or
  *   cancels it with the acts it already has.
  * - **The Vendor is told, always** (including when it asked for the skip itself, where the notice records that the request was honoured). An
- *   individual sender (an ad-hoc sender) is not a Vendor: no document asks for a text to it on a skip, so none is queued, and the event of
- *   the skip says so (`vendor_notice: 'NO_VENDOR'`).
+ *   individual sender (an ad-hoc sender) is not a Vendor and has no notice (`vendor_notice: 'NO_VENDOR'`); **it is texted instead** (D-CL11, the Product
+ *   Owner's decision of 5 December 2026, OB-S1-41): the same envelope, which the lane answers with a text that mirrors the failure text and says nothing of
+ *   why, a draft until the owner approves its words. The event of the skip says so (`sender_text: 'QUEUED'`). The envelope carries no reason and no note.
  * - **A retry is not a second skip**: the `Idempotency-Key` replays the answer, the same key for another stop or body is
  *   `IDEMPOTENCY_KEY_CONFLICT`, and another key for a stop already skipped is `STATE_CONFLICT`.
  * - **Locks.** The stop is locked alone, and the manifest is locked only if the run is in progress, after the stop (`pickup-run-completion.ts`
@@ -230,21 +231,28 @@ export class PickupStopSkip {
           pickup_request_id: row.pickup_request_id,
           pickup_manifest_id: row.pickup_manifest_id,
         },
-        detail: { cause: 'AUTHORISED_SKIP', vendor_notice: hasVendor ? 'QUEUED' : 'NO_VENDOR' },
+        detail: {
+          cause: 'AUTHORISED_SKIP',
+          vendor_notice: hasVendor ? 'QUEUED' : 'NO_VENDOR',
+          ...(hasVendor ? {} : { sender_text: 'QUEUED' }),
+        },
       });
       await runs.completeIfSettled(handle, row.pickup_manifest_id, 'LAST_STOP_SKIPPED');
 
+      // The notice of the same act, in the one envelope the act writes (it commits with the skip or not at all; its words are the lane's, and the note of the skip is Ops's own and is in no part of it).
+      // A registered vendor (MSC-DEC-412): the vendor, the request, the reason and what would unblock the pickup. An individual sender (D-CL11): the request and nothing else, for the text that says the
+      // pickup will not take place as planned; the lane answers the envelope with the one message that applies to the kind of owner the request has.
+      await outbox.write(handle, {
+        eventType: 'pickup.stop.skipped',
+        aggregate: { type: 'PICKUP_REQUEST', id: owner.id },
+        responsibleHubId: owner.responsible_hub_id,
+        vendorOrganizationId: owner.vendor_organization_id,
+        operationId: OPERATION,
+        ...(owner.vendor_organization_id === null
+          ? {}
+          : { payload: { reason: reason.code, action: requestedVendorActionOf(reason.code) } }),
+      });
       if (owner.vendor_organization_id !== null) {
-        // The notice of the same act (MSC-DEC-412): the vendor, the request, the reason and what would unblock the pickup. It commits with the skip or
-        // not at all; its words are the lane's, and the note of the skip is Ops's own and is in no part of it.
-        await outbox.write(handle, {
-          eventType: 'pickup.stop.skipped',
-          aggregate: { type: 'PICKUP_REQUEST', id: owner.id },
-          responsibleHubId: owner.responsible_hub_id,
-          vendorOrganizationId: owner.vendor_organization_id,
-          operationId: OPERATION,
-          payload: { reason: reason.code, action: requestedVendorActionOf(reason.code) },
-        });
         await audit.write(handle, {
           code: 'vendor.pickup_skip.notified',
           enhanced: false,

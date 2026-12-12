@@ -76,6 +76,15 @@ export const collectionHandshake = pgTable(
     attempts: integer('attempts').notNull().default(0),
     fallbackSends: integer('fallback_sends').notNull().default(0),
     lastFallbackAt: timestamp('last_fallback_at', { withTimezone: true }),
+    /**
+     * **The text that carries the code could not be sent** (D-CL14, OB-S1-72; migration `0199`): the generation of the code whose text the notification lane ended without sending (the provider's
+     * rejection, an exhausted schedule, a limit, the validation window, a code or a template that cannot be used), and the database's own moment. Both or neither. It is the lane's alone to
+     * write (`melarc.handshake_mark_code_text_not_sent`), once for a generation and while the handshake still awaits the text (`CODE_GENERATED`), and it is never changed or taken back: a code made
+     * since (the fallback) is another generation, so the mark of the one before does not apply to it, and a text that is then accepted moves the handshake on. **A fact to read as `state = 'CODE_GENERATED'
+     * and code_text_failed_generation = code_generation`**; the columns alone do not say it.
+     */
+    codeTextFailedGeneration: integer('code_text_failed_generation'),
+    codeTextFailedAt: timestamp('code_text_failed_at', { withTimezone: true }),
     channel: text('channel'),
     confirmedAt: timestamp('confirmed_at', { withTimezone: true }),
     /** Who confirmed: `VENDOR_ACCOUNT`, `RIDER` or `STAFF`, and the identifier (the officer for an override or a hand resolution). */
@@ -121,6 +130,11 @@ export const collectionHandshake = pgTable(
       ),
     ),
     check('collection_handshake_code_length_range', sql`${table.codeLength} BETWEEN 4 AND 8`),
+    // The mark of a text that could not be sent: the generation and the moment together or neither, and a generation is a code that existed.
+    check(
+      'collection_handshake_code_text_mark',
+      sql`(${table.codeTextFailedGeneration} IS NULL) = (${table.codeTextFailedAt} IS NULL) AND (${table.codeTextFailedGeneration} IS NULL OR ${table.codeTextFailedGeneration} >= 1)`,
+    ),
     check(
       'collection_handshake_counters',
       sql`${table.codeGeneration} >= 0 AND ${table.attempts} >= 0 AND ${table.fallbackSends} >= 0`,

@@ -823,6 +823,8 @@ describe('the functions, as the catalogue and the posture check see them', () =>
     // handshake its code was accepted by the provider (0070), and the one that gives the lane the number a fallback code is texted to (0073, F-23).
     expect(APPROVED_DEFINER_EXECUTE[WORKER_NOTIFICATION_ROLE]).toEqual([
       'melarc.handshake_mark_delivered',
+      // Stage 5, 7b (migration 0199, D-CL14): the one that tells a handshake the text of its code could not be sent.
+      'melarc.handshake_mark_code_text_not_sent',
       'melarc.notification_handshake_number',
       // Run K (migrations 0131, 0134): the party's own notice and whether it is still true, asked at every attempt.
       'melarc.notification_party_notice',
@@ -842,6 +844,7 @@ describe('the functions, as the catalogue and the posture check see them', () =>
     // The worker login holds the lanes' operations and the check's read through the roles it inherits.
     expect(APPROVED_DEFINER_EXECUTE[WORKER_RUNTIME_ROLE]).toEqual([
       'melarc.handshake_mark_delivered',
+      'melarc.handshake_mark_code_text_not_sent',
       'melarc.notification_handshake_number',
       'melarc.notification_party_notice',
       'melarc.notification_escalation_notice',

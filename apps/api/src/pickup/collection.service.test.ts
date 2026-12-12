@@ -195,6 +195,8 @@ type Kind =
   | 'excused'
   | 'stored'
   | 'stagedInsert'
+  | 'stagedFound'
+  | 'releaseInsert'
   | 'stagedCount'
   | 'stagedNamed'
   | 'attachStaged'
@@ -212,6 +214,8 @@ const KINDS: readonly (readonly [Kind, RegExp])[] = [
   ['excused', /from parcel_photo_exception/],
   ['stored', /from evidence as e/],
   ['stagedInsert', /insert into collection_parcel_photo_staged/],
+  ['releaseInsert', /insert into collection_parcel_photo_release/],
+  ['stagedFound', /count\(\*\) as staged from collection_parcel_photo_staged where pickup_stop_id/],
   ['stagedCount', /count\(\*\) as staged from collection_parcel_photo_staged/],
   ['stagedNamed', /select 1 as staged from collection_parcel_photo_staged/],
   [
@@ -249,6 +253,8 @@ interface Scenario {
   readonly staged?: number;
   /** One of the named photos is also staged. */
   readonly stagedNamed?: boolean;
+  /** One of the photos a release names is not one this rider staged for this stop (D-CL22). */
+  readonly unstaged?: boolean;
   /** What the idempotency store answers: a new command by default. */
   readonly begun?: IdempotencyStart;
   /** How many rows each statement that attaches the staged photos answers, in turn (a full chunk is told that another may follow); none when it is not given. */
@@ -318,6 +324,12 @@ function scripted(scenario: Scenario = {}) {
           const named = String(query.params[0]).slice(1, -1).split(',').length;
           const found = scenario.usable === false ? named - 1 : named;
           return Promise.resolve({ rows: Array.from({ length: found }, (_, id) => ({ id })) });
+        }
+        case 'stagedFound': {
+          const named = String(query.params[1]).slice(1, -1).split(',').length;
+          return Promise.resolve({
+            rows: [{ staged: String(scenario.unstaged === true ? named - 1 : named) }],
+          });
         }
         case 'stagedCount':
           return Promise.resolve({ rows: [{ staged: String(scenario.staged ?? 0) }] });
@@ -427,6 +439,22 @@ async function staging(
   const run = scripted(scenario);
   const outcome = await outcomeOf(
     run.collections.stage(over.who ?? RIDER, 'correlation', STOP, {
+      body: { parcel_photo_ids: ids as string[] },
+      idempotencyKey: over.key ?? KEY,
+      fingerprint: 'f',
+    }),
+  );
+  return { ...run, ...outcome };
+}
+
+async function releasing(
+  scenario: Scenario,
+  ids: unknown,
+  over: { readonly who?: AuthorizedRequest; readonly key?: string } = {},
+) {
+  const run = scripted(scenario);
+  const outcome = await outcomeOf(
+    run.collections.release(over.who ?? RIDER, 'correlation', STOP, {
       body: { parcel_photo_ids: ids as string[] },
       idempotencyKey: over.key ?? KEY,
       fingerprint: 'f',
@@ -735,6 +763,227 @@ describe('stageParcelPhotos puts the photos aside (D-E1)', () => {
     expect(found?.params.slice(1)).toEqual([STOP, RIDER_ID]);
     expect(kinds().filter((kind) => kind === 'stagedInsert')).toHaveLength(1);
     expect(answer).toEqual({ pickup_stop_id: STOP, staged_count: 500 });
+  });
+});
+
+describe('releaseParcelPhotos takes back what no count has read yet (D-CL22)', () => {
+  const batch = photos(1, 2);
+
+  // Break caught: an officer or a vendor reaching the service, a key that is not one, or a batch that is not one (none, too many, not an identifier, one twice) reaching a statement.
+  it.each([
+    ['an officer', 'who', { who: OFFICER }, 'PERMISSION_DENIED', undefined, batch],
+    [
+      'a key that is not one',
+      'key',
+      { key: 'k'.repeat(129) },
+      'VALIDATION_FAILED',
+      'format',
+      batch,
+    ],
+    ['an empty batch', 'batch', {}, 'VALIDATION_FAILED', 'minItems', []],
+    ['501 photos', 'batch', {}, 'VALIDATION_FAILED', 'maxItems', photos(1, 501)],
+    [
+      'a value that is not an identifier',
+      'batch',
+      {},
+      'VALIDATION_FAILED',
+      'format',
+      [photo(1), 'x'],
+    ],
+    [
+      'a photo twice',
+      'batch',
+      {},
+      'VALIDATION_FAILED',
+      'duplicate',
+      [photo(1), photo(1).toUpperCase()],
+    ],
+  ])(
+    'refuses %s with no transaction and no statement',
+    async (_what, _kind, over, code, rule, ids) => {
+      const { error, transactions, log } = await releasing({}, ids, over);
+      expect(refusalOf(error)).toEqual({ code, ...(rule === undefined ? {} : { rule }) });
+      expect(transactions()).toBe(0);
+      expect(log).toHaveLength(0);
+    },
+  );
+
+  // Break caught: a replay that runs the release again, a body under the same key run as new, or a stranded command taken for a refusal of the client's.
+  it('answers the stored answer of a replay, refuses another body under the key, and treats a stranded command as a defect, with no statement', async () => {
+    const stored = { pickup_stop_id: STOP, staged_count: 4 };
+    const replayed = await releasing(
+      {
+        begun: {
+          outcome: 'REPLAY',
+          response: { status: 200, body: new TextEncoder().encode(JSON.stringify(stored)) },
+        },
+      },
+      batch,
+    );
+    expect(replayed.answer).toEqual(stored);
+    expect(replayed.log).toHaveLength(0);
+    expect(refusalOf((await releasing({ begun: { outcome: 'CONFLICT' } }, batch)).error).code).toBe(
+      'IDEMPOTENCY_KEY_CONFLICT',
+    );
+    const stranded = await releasing(
+      { begun: { outcome: 'STRANDED' } as unknown as IdempotencyStart },
+      batch,
+    );
+    expect(stranded.error).not.toBeInstanceOf(ApiException);
+    expect(stranded.log).toHaveLength(0);
+  });
+
+  // Break caught: the stop judged less strictly or in another order than the staging judges it (the same function holds both): the run, the custody, the arrival, the count and the exception.
+  it.each([
+    ['a stop that is not found', { stop: null }, 'NOT_ASSIGNED_RIDER', undefined, ['stop']],
+    [
+      'a run that is not started',
+      { run: 'DISPATCHED' },
+      'MANIFEST_NOT_STARTED',
+      undefined,
+      ['stop', 'run'],
+    ],
+    [
+      'a run that is over',
+      { run: 'COMPLETED' },
+      'STATE_CONFLICT',
+      'run_not_in_progress',
+      ['stop', 'run'],
+    ],
+    [
+      'a run another rider holds',
+      { holder: 'c0000000-0000-4000-8000-000000000003' },
+      'NOT_CUSTODY_HOLDER',
+      undefined,
+      ['stop', 'run'],
+    ],
+    [
+      'a stop not arrived at',
+      { stop: { state: 'PENDING' } },
+      'STATE_CONFLICT',
+      'stop_not_arrived',
+      ['stop', 'run'],
+    ],
+    [
+      'a stop already worked',
+      { stop: { state: 'SKIPPED' } },
+      'STATE_CONFLICT',
+      'stop_resolved',
+      ['stop', 'run'],
+    ],
+    [
+      'a stop that has its count',
+      { recorded: true },
+      'STATE_CONFLICT',
+      'collection_recorded',
+      ['stop', 'run', 'recorded'],
+    ],
+    [
+      'a stop Ops let through',
+      { excused: true },
+      'STATE_CONFLICT',
+      'parcel_photo_exception',
+      ['stop', 'run', 'recorded', 'excused'],
+    ],
+  ] as const)(
+    'refuses %s before it reads any photo, and releases nothing',
+    async (_what, scenario, code, rule, kinds) => {
+      const run = await releasing(scenario, batch);
+      expect(refusalOf(run.error)).toEqual({ code, ...(rule === undefined ? {} : { rule }) });
+      expect(run.kinds()).toEqual(kinds);
+      expect(run.completed).toHaveLength(0);
+    },
+  );
+
+  // Break caught: a photo the rider did not stage for this stop released (the batch judged by another set), or told apart from a record that is not there (one answer), or the insert run after the refusal.
+  it('answers EVIDENCE_NOT_STORED when one photo is not one the rider staged for this stop, and inserts nothing', async () => {
+    const { error, kinds, completed, statement } = await releasing({ unstaged: true }, batch);
+    expect(refusalOf(error)).toEqual({ code: 'EVIDENCE_NOT_STORED' });
+    expect(kinds()).not.toContain('releaseInsert');
+    expect(completed).toHaveLength(0);
+    // The photos are looked for among the staged photos of this stop: the stop is the request's and the batch is one statement.
+    const found = statement('stagedFound');
+    expect(found?.sql).toMatch(
+      /where pickup_stop_id = \$1::uuid and evidence_id = any\(\$2::uuid\[\]\)/,
+    );
+    expect(found?.params).toEqual([STOP, `{${batch.join(',')}}`]);
+  });
+
+  // Break caught: the refusals of the guard (a count made, an exception, a stop no longer arrived at, a photo no longer staged) between the service's reading and its insert answered as a server error, and any other failure hidden.
+  it.each([
+    [
+      'a count made meanwhile',
+      guarded('STATE_CONFLICT', 'collection_recorded'),
+      { code: 'STATE_CONFLICT', rule: 'collection_recorded' },
+    ],
+    [
+      'an exception authorised meanwhile',
+      guarded('STATE_CONFLICT', 'parcel_photo_exception'),
+      { code: 'STATE_CONFLICT', rule: 'parcel_photo_exception' },
+    ],
+    [
+      'a stop no longer arrived at',
+      guarded('STATE_CONFLICT'),
+      { code: 'STATE_CONFLICT', rule: 'stop_not_arrived' },
+    ],
+    ['a photo no longer staged', guarded('EVIDENCE_NOT_STORED'), { code: 'EVIDENCE_NOT_STORED' }],
+  ])(
+    'answers the guard of the release for %s as the contract names it',
+    async (_what, failure, expected) => {
+      const { error, completed } = await releasing({ fail: { releaseInsert: failure } }, batch);
+      expect(refusalOf(error)).toEqual(expected);
+      expect(completed).toHaveLength(0);
+      const other = new Error('connection lost');
+      expect((await releasing({ fail: { releaseInsert: other } }, batch)).error).toBe(other);
+    },
+  );
+
+  // Break caught: an answer built from the batch's size (so that a photo released twice is counted twice), a list in the answer, an event or a count written, or a retry key of another operation.
+  it('inserts the batch in one statement as a no-op for a photo already released, answers how many are staged and not released now, and writes nothing else', async () => {
+    const { answer, log, kinds, completed, begins, audits, transactions } = await releasing(
+      { staged: 5 },
+      photos(1, 2).map((id, index) => (index === 1 ? id.toUpperCase() : id)),
+    );
+    expect(answer).toEqual({ pickup_stop_id: STOP, staged_count: 5 });
+    expect(Object.keys(answer as object).sort()).toEqual(['pickup_stop_id', 'staged_count']);
+    expect(kinds()).toEqual([
+      'stop',
+      'run',
+      'recorded',
+      'excused',
+      'stagedFound',
+      'releaseInsert',
+      'stagedCount',
+    ]);
+    const insert = log.find((statement) => statement.kind === 'releaseInsert');
+    expect(insert?.params).toEqual([`{${photos(1, 2).join(',')}}`]);
+    expect(insert?.sql).toContain('on conflict (evidence_id) do nothing');
+    expect(log.find((statement) => statement.kind === 'stop')?.sql).toContain('for update');
+    expect(transactions()).toBe(1);
+    expect(audits).toEqual([]);
+    expect(kinds()).not.toContain('recordInsert');
+    expect(begins[0]?.scope).toEqual({
+      principalType: 'RIDER',
+      principalId: RIDER_ID,
+      operationId: 'releaseParcelPhotos',
+      key: KEY,
+    });
+    expect(completed).toHaveLength(1);
+    expect(JSON.parse(Buffer.from(completed[0]?.response.body ?? []).toString('utf8'))).toEqual({
+      pickup_stop_id: STOP,
+      staged_count: 5,
+    });
+  });
+
+  // Break caught: the count that takes a released photo as staged (the number it judges, or the photos it attaches), so that a photo the rider took back is counted or attached.
+  it('is read by the count: the staged photos it counts and attaches are the ones that are not released', async () => {
+    const { statement } = await counting({ staged: 3, attached: [3] }, { collected_count: 3 });
+    expect(statement('stagedCount')?.sql).toMatch(
+      /not exists \(select 1 from collection_parcel_photo_release as released where released\.evidence_id = s\.evidence_id\)/,
+    );
+    expect(statement('attachStaged')?.sql).toMatch(
+      /not exists \(select 1 from collection_parcel_photo_release as released where released\.evidence_id = s\.evidence_id\)/,
+    );
   });
 });
 

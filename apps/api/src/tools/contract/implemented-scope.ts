@@ -46,6 +46,7 @@ export const IMPLEMENTED_OPERATIONS: readonly string[] = [
   'arriveAtPickupStop',
   'recordCollection',
   'stageParcelPhotos',
+  'releaseParcelPhotos',
   'authoriseParcelPhotoException',
   'recordIntakeCondition',
   'reportPickupFailure',

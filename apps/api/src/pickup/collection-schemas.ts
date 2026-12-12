@@ -35,7 +35,24 @@ export const STAGE_PARCEL_PHOTOS_BODY = described({
   },
 });
 
-/** The answer of `stageParcelPhotos`: the contract's `ParcelPhotosStaged`. */
+/** The body of `releaseParcelPhotos` (D-CL22; the contract's `ParcelPhotosRelease`): the photos the rider staged by mistake and takes back before the count is made, one to 500 of them. */
+export const RELEASE_PARCEL_PHOTOS_BODY = described({
+  type: 'object',
+  required: ['parcel_photo_ids'],
+  additionalProperties: false,
+  properties: {
+    parcel_photo_ids: {
+      type: 'array',
+      minItems: 1,
+      maxItems: 500,
+      items: { type: 'string', format: 'uuid' },
+      description:
+        "One to 500 ids of parcel photos **this rider staged for this stop** (`stageParcelPhotos`), none counted yet: **a limit on a request, never on a pickup**. An id named twice is `VALIDATION_FAILED` (rule `duplicate`); a record that is not a photo the rider staged for this stop (one that was never staged, another stop's or another rider's, or none at all) is `EVIDENCE_NOT_STORED`, the same answer for each, and refuses the whole batch. A photo that is already released is a no-op.",
+    },
+  },
+});
+
+/** The answer of `stageParcelPhotos` and of `releaseParcelPhotos`: the contract's `ParcelPhotosStaged`. */
 export const PARCEL_PHOTOS_STAGED_SCHEMA = described({
   type: 'object',
   required: ['pickup_stop_id', 'staged_count'],
@@ -44,9 +61,9 @@ export const PARCEL_PHOTOS_STAGED_SCHEMA = described({
     pickup_stop_id: { type: 'string', format: 'uuid' },
     staged_count: {
       type: 'integer',
-      minimum: 1,
+      minimum: 0,
       description:
-        'How many parcel photos are staged for the stop, at the end of this batch (never a list of them: the set is as large as the count).',
+        'How many parcel photos are staged for the stop **and not released**, at the end of this batch (never a list of them: the set is as large as the count). None when every staged photo was released.',
     },
   },
 });
