@@ -2,8 +2,8 @@
  * GENERATED FILE - DO NOT EDIT.
  *
  * Wire types for the Melarc API, generated from contracts/openapi.yaml:
- *   Melarc Platform API 5.158.0
- *   SHA-256 2f5b3052923900bd3248ef07c69a4b55e5de31c6ff34e58406a8be15d5214586 (of the contract, line endings normalized to LF)
+ *   Melarc Platform API 5.159.0
+ *   SHA-256 be9d8aff711c51a1a65f4d508816bc73787d8129becf104009078028015b0fde (of the contract, line endings normalized to LF)
  * Generator: openapi-typescript 7.13.0
  * Regenerate with: pnpm run api-client:generate
  */
@@ -1613,7 +1613,7 @@ export interface paths {
          * Take the advisory receive lock on an intake, or see who holds it
          * @description Performs state-machines.md 7's signed *acquire receive lock* row exactly (§22.8). The
          *     caller takes the lock when no receiver holds it, or when the holder has been idle past
-         *     `intake_lock_idle_ttl_minutes`; otherwise the intake comes back showing who is actively
+         *     `intake_lock_idle_ttl_minutes`; otherwise the answer shows who is actively
          *     receiving, and nothing changes. The holder calling again refreshes `lock_acquired_at`.
          *
          *     **Advisory, and nothing may treat it otherwise.** §22.8: a visual lock alone is not
@@ -1631,9 +1631,14 @@ export interface paths {
          *     and the holder still refreshes its own, and nothing is invented in its place. The moment
          *     of the lock is the database's. **The lock is not part of the intake's `ETag`**, and no
          *     refresh or takeover moves it. An intake that is no longer waiting for its count (it has
-         *     been counted) is returned as it is, as `HubIntakePostCount`, and no lock is taken on it.
+         *     been counted) is answered as it is (its state, and no holder), and no lock is taken on it.
          *     The request is `background` activity: it is the page keeping its own lock, so it never
          *     extends a session's idle lifetime (the person's own acts do).
+         *
+         *     **5.159.0 (D-CL25, OB-S1-129): the answer is the lock's state and not the intake** (`HubIntakeLock`),
+         *     because the page asks again every minute while it is open and an intake of 5,000 parcels is about
+         *     1.2 MB each time (measured on 17 November 2026). The intake, with its parcels, photos and counts, is
+         *     read with `getHubIntake`, which keeps listing whatever the intake holds (D-E3 to D-E5).
          */
         post: operations["acquireIntakeLock"];
         delete?: never;
@@ -12948,6 +12953,31 @@ export interface components {
             count_phase: "PRE_COUNT" | "POST_COUNT";
         };
         /**
+         * @description **5.159.0 (D-CL25, OB-S1-129).** What `acquireIntakeLock` answers: **the state of the advisory receive lock and
+         *     nothing of the intake** (no parcel, no photo, no count, no name): which intake it is, where the intake stands,
+         *     which phase it is read in, who holds the lock and since when. A page that needs the intake reads it with
+         *     `getHubIntake`. After a takeover the holder is the caller; for an intake that is no longer waiting for its
+         *     count (it has been counted) no lock is taken, and the holder and the moment are null.
+         */
+        HubIntakeLock: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            state: "AWAITING_COUNT" | "COUNTED" | "RECONCILIATION_REQUIRED" | "READY_FOR_ITEMIZATION" | "ITEMIZING" | "CLOSED";
+            /**
+             * @description The shape the intake is read in (as `HubIntakePreCount`, `HubIntakePostCount` and `HubIntakeCheckIn` say).
+             * @enum {string}
+             */
+            count_phase: "PRE_COUNT" | "POST_COUNT" | "CHECK_IN";
+            /**
+             * Format: uuid
+             * @description The receiver holding the advisory lock (§22.8), if anyone does.
+             */
+            active_receiver_id: string | null;
+            /** Format: date-time */
+            lock_acquired_at: string | null;
+        };
+        /**
          * @description **Deliberately has no `rider_declared_count` property.** This absence is the blind-count
          *     guarantee (§35.5.2, §43.2). Adding the field to this schema — even nullable, even
          *     "hidden by the UI" — breaks the contract.
@@ -19863,13 +19893,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The intake, showing the current receiver */
+            /** @description The state of the lock, showing the current receiver */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HubIntakePreCount"] | components["schemas"]["HubIntakePostCount"] | components["schemas"]["HubIntakeCheckIn"];
+                    "application/json": components["schemas"]["HubIntakeLock"];
                 };
             };
             400: components["responses"]["ValidationFailed"];

@@ -745,7 +745,9 @@ describe('the lock of a check-in', () => {
     expect((await read(a, id)).intake.lock).toBeNull();
     const taken = await take(a, id);
     expect(taken.status).toBe(200);
-    const lock = (taken.json() as Intake).lock;
+    // The lock answers its own state: who holds it, by identifier, and since when (D-CL25); the holder's name and the moment it opened are the intake's, read below.
+    expect(taken.json()).toMatchObject({ id, active_receiver_id: a.identity.id });
+    const lock = (await read(a, id)).intake.lock;
     expect(lock).toMatchObject({ holder_name: a.identity.fullName, held_by_you: true });
     expect(Date.parse(lock?.opened_at ?? '')).toBeLessThanOrEqual(
       Date.parse(lock?.last_seen_at ?? ''),
@@ -758,13 +760,16 @@ describe('the lock of a check-in', () => {
 
     // The holder's own refresh moves the moment it was last seen and never the moment it opened.
     await new Promise((resolve) => setTimeout(resolve, 25));
-    const refreshed = (await take(a, id)).json() as Intake;
+    expect((await take(a, id)).status).toBe(200);
+    const refreshed = (await read(a, id)).intake;
     expect(refreshed.lock?.opened_at).toBe(lock?.opened_at);
     expect(Date.parse(refreshed.lock?.last_seen_at ?? '')).toBeGreaterThan(
       Date.parse(lock?.last_seen_at ?? ''),
     );
     // A second officer is not given a lock the first holds, and is told whose it is.
-    const refused = (await take(b, id)).json() as Intake;
+    const refusedAnswer = await take(b, id);
+    expect(refusedAnswer.json()).toMatchObject({ active_receiver_id: a.identity.id });
+    const refused = (await read(b, id)).intake;
     expect(refused.lock).toMatchObject({
       holder_name: a.identity.fullName,
       held_by_you: false,
@@ -795,7 +800,9 @@ describe('the lock of a check-in', () => {
       await routes.admin.query('rollback');
       throw error;
     }
-    const takenOver = (await take(b, id)).json() as Intake;
+    const takenOverAnswer = await take(b, id);
+    expect(takenOverAnswer.json()).toMatchObject({ active_receiver_id: b.identity.id });
+    const takenOver = (await read(b, id)).intake;
     expect(takenOver.lock).toMatchObject({ holder_name: b.identity.fullName, held_by_you: true });
     expect(Date.parse(takenOver.lock?.opened_at ?? '')).toBeGreaterThan(
       Date.parse(lock?.opened_at ?? ''),

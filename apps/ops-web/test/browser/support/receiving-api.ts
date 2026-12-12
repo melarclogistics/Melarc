@@ -499,7 +499,17 @@ async function answer(route: Route, state: ReceivingApi, call: Call): Promise<vo
     if (r.physical === null && (r.receiver === null || r.receiver.id === IDS.me || w.holderIdle)) {
       r.receiver = { id: IDS.me, at: '2026-11-03T08:30:00Z' };
     }
-    return route.fulfill(ok(intakeWire(w, r)));
+    // The state of the lock and nothing of the intake (contract 5.159.0, D-CL25).
+    const wire = intakeWire(w, r);
+    return route.fulfill(
+      ok({
+        id: wire.id,
+        state: wire.state,
+        count_phase: wire.count_phase,
+        active_receiver_id: wire.active_receiver_id,
+        lock_acquired_at: wire.lock_acquired_at,
+      }),
+    );
   }
 
   const countId = id(/^\/api\/v1\/hub-intakes\/([0-9a-f-]{36})\/count$/);

@@ -188,6 +188,16 @@ describe('the guards of the receiving screens of a run, held to the contract', (
     ]);
   });
 
+  // Break caught (5.159.0, D-CL25, OB-S1-129): a judge of the lock's answer that reads the whole intake (the page asks again every minute: an intake of 5,000 parcels is about 1.2 MB), or a phase the contract does not have.
+  it('judges the answer of the lock as the contract states it: the state of the lock and nothing of the intake', () => {
+    const lock = schemaNamed('HubIntakeLock');
+    const members = ['active_receiver_id', 'count_phase', 'id', 'lock_acquired_at', 'state'];
+    expect([...(lock.required ?? [])].toSorted()).toEqual(members);
+    expect(Object.keys(lock.properties ?? {}).toSorted()).toEqual(members);
+    expect(lock.properties?.count_phase?.enum).toEqual(['PRE_COUNT', 'POST_COUNT', 'CHECK_IN']);
+    expect(operationNamed('acquireIntakeLock')['x-permission']).toBe('hub.intake.count');
+  });
+
   it('declares the refusals the screens word for the acts', () => {
     for (const operationId of [
       'finishCheckIn',

@@ -409,6 +409,14 @@ describe('acquireIntakeLock: the advisory receive lock (AC-SLICE-001-43, first h
       state: 'AWAITING_COUNT',
       active_receiver_id: a.identity.id,
     });
+    // D-CL25, OB-S1-129: the answer is the lock's state and not the intake (the page asks for it again every minute, and an intake of 5,000 parcels is about 1.2 MB): five members, whatever the intake holds.
+    expect(Object.keys(first.json() as object).toSorted()).toEqual([
+      'active_receiver_id',
+      'count_phase',
+      'id',
+      'lock_acquired_at',
+      'state',
+    ]);
     const heldSince = (first.json() as { lock_acquired_at: string }).lock_acquired_at;
     expect(new Date(heldSince).getTime()).toBeGreaterThan(Date.now() - 120_000);
 
@@ -470,17 +478,18 @@ describe('acquireIntakeLock: the advisory receive lock (AC-SLICE-001-43, first h
   });
 
   // Break caught: a lock taken on an intake that has been counted (nothing waits to be received), or the declaration withheld from the shape a counted intake is answered in.
-  it('shows an intake that has been counted as it is, as HubIntakePostCount, and takes no lock on it', async () => {
+  it('shows an intake that has been counted as one without a lock, with none of its counts, and takes no lock on it', async () => {
     const ops = await routes.actor(BUNDLE_IDS.opsStaff, HUB_A);
     const done = await handOver(routes, vendor, days, { collected: [3], declared: [4] });
     const id = done.intakes[0]?.id ?? '';
     await arrangeCounted(routes, id, 3, 4);
     const answered = await take(ops, id);
     expect(answered.status).toBe(200);
-    expect(answered.json()).toMatchObject({
+    // The lock's state, as for any intake: no lock is taken, and the answer carries none of the counts (they are the intake's, read with getHubIntake: D-CL25).
+    expect(answered.json()).toEqual({
+      id,
       count_phase: 'POST_COUNT',
-      rider_declared_count: 4,
-      physical_count: 3,
+      state: 'COUNTED',
       active_receiver_id: null,
       lock_acquired_at: null,
     });
@@ -573,7 +582,7 @@ interface PhotoIntake {
 describe('the door photos on the receiving reads (AC-SLICE-001-92; D-D1 reverses AC-SLICE-001-89 and OB-S1-81 for a photo intake)', () => {
   // Break caught: a photo intake read in the blind-count shape as before D-D1 (its door photos hidden, its declaration withheld, no parcels), or a read that names a photo of another stop: the queue, the
   // intake and the lock show each parcel of the stop with its own door photo, from the handover on, and the rider's number beside them (the officer counts against the photos, not blind).
-  it('shows the stop’s door photos as the parcels of its intake, in the queue, the intake and the lock, from the handover on', async () => {
+  it('shows the stop’s door photos as the parcels of its intake, in the queue and the intake, from the handover on, and the lock says only its own state', async () => {
     const ops = await routes.actor(BUNDLE_IDS.opsStaff, HUB_A);
     const done = await handOver(routes, vendor, days, { collected: [2, 3], photos: true });
     expect(done.photoIds).toHaveLength(5);
@@ -585,11 +594,7 @@ describe('the door photos on the receiving reads (AC-SLICE-001-92; D-D1 reverses
     expect([queue.status, one.status, locked.status]).toEqual([200, 200, 200]);
 
     const listed = (queue.json() as { items: PhotoIntake[] }).items;
-    const ofFirst = [
-      listed.find((item) => item.id === id),
-      one.json(),
-      locked.json(),
-    ] as PhotoIntake[];
+    const ofFirst = [listed.find((item) => item.id === id), one.json()] as PhotoIntake[];
     for (const shown of ofFirst) {
       expect(shown.count_phase).toBe('CHECK_IN');
       expect(shown.receiving_mode).toBe('PHOTO_CHECK_IN');
@@ -602,6 +607,14 @@ describe('the door photos on the receiving reads (AC-SLICE-001-92; D-D1 reverses
         done.photoIds.slice(0, 2).toSorted(),
       );
     }
+    // The lock answers its own state and not the intake (D-CL25, OB-S1-129): the intake is a photo one, and the answer carries none of its parcels, photos or counts.
+    expect(locked.json()).toEqual({
+      id,
+      count_phase: 'CHECK_IN',
+      state: 'AWAITING_COUNT',
+      active_receiver_id: ops.identity.id,
+      lock_acquired_at: (locked.json() as { lock_acquired_at: string }).lock_acquired_at,
+    });
     // The second stop's intake is the same in the queue, with its own three photos and none of the first's.
     const other = listed.find((item) => item.id === second?.id);
     expect(other?.parcels.map((parcel) => parcel.photo_evidence_id).toSorted()).toEqual(

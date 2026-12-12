@@ -265,3 +265,15 @@ export function checkInFixture(
     ...overrides,
   };
 }
+
+/** What `acquireIntakeLock` answers (contract 5.159.0, D-CL25): the state of the lock and nothing of the intake. */
+export function lockStateOf(id: string, over: Record<string, unknown> = {}) {
+  return {
+    id,
+    state: 'AWAITING_COUNT',
+    count_phase: 'CHECK_IN',
+    active_receiver_id: '8a1f2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d',
+    lock_acquired_at: '2026-11-14T09:00:00Z',
+    ...over,
+  };
+}

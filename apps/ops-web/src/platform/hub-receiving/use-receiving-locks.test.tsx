@@ -2,11 +2,7 @@ import { act } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { errorResponse, installFakeApi, json, type FakeApi } from '../../test-support/fake-api';
-import {
-  KENTE_INTAKE_ID,
-  SHEA_INTAKE_ID,
-  photoVendorFixture,
-} from '../../test-support/receiving-fixture';
+import { KENTE_INTAKE_ID, SHEA_INTAKE_ID, lockStateOf } from '../../test-support/receiving-fixture';
 import { renderWithProviders } from '../../test-support/render-providers';
 import {
   LOCK_REFRESH_MS,
@@ -55,8 +51,7 @@ const setVisibility = (state: 'visible' | 'hidden') => {
   });
 };
 
-const answerLock = (id: string) => () =>
-  json(200, { ...photoVendorFixture(2), id, count_phase: 'CHECK_IN' });
+const answerLock = (id: string) => () => json(200, lockStateOf(id));
 
 function mount(handlers: Parameters<typeof installFakeApi>[0], options?: ReceivingLocksOptions) {
   api = installFakeApi(handlers);
