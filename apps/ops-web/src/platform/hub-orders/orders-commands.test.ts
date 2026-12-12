@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { installFakeApi, json, type FakeApi } from '../../test-support/fake-api';
 import { captured, capturedRefusal, correctionOf } from '../../test-support/orders-fixture';
 import {
+  addressOfferOf,
   amendOrder,
   closeIntake,
   decidePayerCorrection,
@@ -11,6 +12,7 @@ import {
   previewOrder,
   previewOrderAmendment,
   readDestinationZones,
+  requestOrderTermsChange,
   requestPayerCorrection,
   reverseOrderArrival,
   setParcelWaiting,
@@ -150,6 +152,90 @@ describe('previewOrder', () => {
       code: 'SETTING_MISSING',
       rule: 'price_not_set',
     });
+  });
+});
+
+describe('requestOrderTermsChange: the officer’s choice of a zone (D-CL63, OB-S1-174)', () => {
+  const REQUEST = captured('terms-change-route-requested') as { id: string; order_id: string };
+  const PATH = `POST /orders/${REQUEST.order_id}/terms-change`;
+  const ZONE = '5e5e5e5e-5e5e-4e5e-8e5e-5e5e5e5e5e5e';
+  const refused = (rule: string, details: Record<string, unknown> = {}) =>
+    json(400, {
+      code: 'VALIDATION_FAILED',
+      message: 'Diagnostic text that must never reach a screen.',
+      details: { violations: [{ in: 'body', pointer: '/location/address', rule }], ...details },
+    });
+
+  // Break caught: a choice sent as another member, sent when none was made (the server judges a choice: it is for an address it cannot place), or more than the zone and why.
+  it('sends the zone and why as the contract names them, and nothing of a choice when none was made', async () => {
+    api = installFakeApi({ [PATH]: () => json(201, REQUEST, { ETag: '"t1"' }) });
+    await requestOrderTermsChange(
+      client(),
+      REQUEST.order_id,
+      { address: '1 Nowhere Lane' },
+      'A reason',
+      VERSION,
+      KEY,
+    );
+    expect(await bodyOf()).toEqual({ location: { address: '1 Nowhere Lane' }, note: 'A reason' });
+
+    await requestOrderTermsChange(
+      client(),
+      REQUEST.order_id,
+      { address: '1 Nowhere Lane' },
+      'A reason',
+      VERSION,
+      KEY,
+      {
+        zone_id: ZONE,
+        note: 'The recipient said it is in Kasoa',
+      },
+    );
+    expect(await bodyOf()).toEqual({
+      location: { address: '1 Nowhere Lane' },
+      note: 'A reason',
+      destination_zone_authorization: { zone_id: ZONE, note: 'The recipient said it is in Kasoa' },
+    });
+  });
+
+  // Break caught: an address no zone matches that offers nothing, an address two zones match that offers the hub's whole list (the server named the two), a refusal of another rule that offers a choice, or
+  // a diagnostic carried into the offer.
+  it('says what a refused address offers: the zones it matched, or the hub’s own for an address that matches none', async () => {
+    const attempt = async (answer: () => Response) => {
+      api = installFakeApi({ [PATH]: answer });
+      try {
+        await requestOrderTermsChange(
+          client(),
+          REQUEST.order_id,
+          { address: 'x' },
+          'A reason',
+          VERSION,
+          KEY,
+        );
+      } catch (error) {
+        return error;
+      }
+      throw new Error('The request was not refused');
+    };
+    const unresolved = await attempt(() => refused('zone_unresolved'));
+    expect(addressOfferOf(unresolved)).toEqual({ why: 'unresolved' });
+
+    const candidates = [
+      { zone_id: ZONE, name: 'Madina' },
+      { zone_id: '6f6f6f6f-6f6f-4f6f-8f6f-6f6f6f6f6f6f', name: 'Adenta' },
+    ];
+    const ambiguous = await attempt(() => refused('zone_ambiguous', { candidates }));
+    expect(addressOfferOf(ambiguous)).toEqual({ why: 'ambiguous', zones: candidates });
+    // An ambiguous refusal that names no zones is offered as one that matches none.
+    expect(addressOfferOf(await attempt(() => refused('zone_ambiguous')))).toEqual({
+      why: 'unresolved',
+    });
+
+    const other = await attempt(() =>
+      json(409, { code: 'STATE_CONFLICT', message: 'x', details: { rule: 'no_route_change' } }),
+    );
+    expect(addressOfferOf(other)).toBeUndefined();
+    expect(addressOfferOf(new Error('not a refusal'))).toBeUndefined();
   });
 });
 

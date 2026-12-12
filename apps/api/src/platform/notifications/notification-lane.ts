@@ -434,6 +434,7 @@ export class NotificationLane {
       await store.recordFailed(message, 'SCHEDULE_EXHAUSTED', null);
       report.failed += 1;
       this.#count('notification_sends_total', { result: 'SCHEDULE_EXHAUSTED' });
+      await this.#codeTextNotSent(message);
       return;
     }
 
@@ -446,6 +447,7 @@ export class NotificationLane {
     const withheld = await policy.withhold({ kind: message.messageKind, template });
     if (withheld !== null) {
       await this.#holdBack(message, withheld, report);
+      await this.#codeTextNotSent(message);
       return;
     }
 
@@ -498,6 +500,7 @@ export class NotificationLane {
         : !E164.test(destination))
     ) {
       await this.#holdBack(message, 'NO_DESTINATION', report);
+      await this.#codeTextNotSent(message);
       return;
     }
 
@@ -526,6 +529,7 @@ export class NotificationLane {
         await store.recordFailed(message, 'REJECTED', 'CODE_UNAVAILABLE');
         report.failed += 1;
         this.#count('notification_sends_total', { result: 'REJECTED' });
+        await this.#codeTextNotSent(message);
         return;
       }
     }
@@ -543,6 +547,7 @@ export class NotificationLane {
     );
     if (reservation !== 'RESERVED') {
       await this.#holdBack(message, reservation, report);
+      await this.#codeTextNotSent(message);
       return;
     }
 
@@ -563,6 +568,7 @@ export class NotificationLane {
       await store.recordFailed(message, 'REJECTED', 'TEMPLATE_UNUSABLE');
       report.failed += 1;
       this.#count('notification_sends_total', { result: 'REJECTED' });
+      await this.#codeTextNotSent(message);
       return;
     }
 
@@ -606,6 +612,25 @@ export class NotificationLane {
     }
   }
 
+  /**
+   * Tells the handshake that the text carrying its code ended without going (D-CL14, OB-S1-72): the message was recorded as failed or held back, and the one of the request its envelope names is
+   * marked, so that Ops's list shows it at once and the rider's read says it. **Only for a message that carries a code, and never for one that events overtook** (`OVERTAKEN`: the code ran out or
+   * was delivered, which is no failure of the text). It is the handshake's own bookkeeping and never the reason a message goes unrecorded: it runs after the message was recorded, and a failure of
+   * it is logged and nothing else (a handshake that is not marked is still routed to Ops when its code runs out).
+   */
+  async #codeTextNotSent(message: ClaimedMessage): Promise<void> {
+    if (messageOfKind(message.messageKind)?.event !== HANDSHAKE_REQUESTED) return;
+    const { store, logger } = this.#options;
+    try {
+      await store.inMessage(message, (reader) => reader.markCodeTextNotSent());
+    } catch (error) {
+      logger.error(
+        describeFailure(error),
+        'a handshake could not be told that the text of its code could not be sent',
+      );
+    }
+  }
+
   async #record(
     message: ClaimedMessage,
     outcome: DeliveryOutcome,
@@ -627,6 +652,7 @@ export class NotificationLane {
         const guarded = HELD_FOR[outcome.outcomeClass];
         if (guarded !== undefined) {
           await this.#holdBack(message, guarded, report);
+          await this.#codeTextNotSent(message);
           return;
         }
         const kept = PROVIDER_CLASS.test(outcome.outcomeClass)
@@ -636,6 +662,7 @@ export class NotificationLane {
         report.failed += 1;
         this.#count('notification_sends_total', { result: 'REJECTED' });
         logger.warn({ provider_outcome_class: kept }, 'notification refused by the provider');
+        await this.#codeTextNotSent(message);
         return;
       }
       case 'UNKNOWN': {
@@ -647,6 +674,7 @@ export class NotificationLane {
           await store.recordFailed(message, 'SCHEDULE_EXHAUSTED', null);
           report.failed += 1;
           this.#count('notification_sends_total', { result: 'SCHEDULE_EXHAUSTED' });
+          await this.#codeTextNotSent(message);
         } else {
           await store.recordRetry(message, delay);
           report.retried += 1;

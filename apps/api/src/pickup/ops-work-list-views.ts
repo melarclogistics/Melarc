@@ -17,11 +17,15 @@ import type { PickupFailureCategory } from './pickup-vocabulary.js';
  * contact attempts of a collection, the Ops note of a handshake (the API's login may not read it), or a payer, a price or a destination.
  */
 
-/** Why a handshake needs Ops now, as the database judges it at the moment of the read. */
+/**
+ * Why a handshake needs Ops now, as the database judges it at the moment of the read. `CODE_TEXT_NOT_SENT` (D-CL14, contract 5.162.0) is the text that carries its live code having ended without
+ * going: it is told at once, and comes **last**, so that a reason that was already there stays the one that is told (a code that has run out is `CODE_EXPIRED`, whether or not its text went).
+ */
 export const HANDSHAKE_ROUTED_BECAUSE = [
   'CODE_EXPIRED',
   'ATTEMPTS_EXHAUSTED',
   'FALLBACK_LIMIT_REACHED',
+  'CODE_TEXT_NOT_SENT',
 ] as const;
 export type HandshakeRoutedBecause = (typeof HANDSHAKE_ROUTED_BECAUSE)[number];
 

@@ -248,6 +248,18 @@ export class AggregateReader {
     return (done.rows[0] as { moved: boolean } | undefined)?.moved === true;
   }
 
+  /**
+   * Tells the handshake that the text carrying its code could not be sent (`melarc.handshake_mark_code_text_not_sent`, migration 0199, D-CL14): the lane ended the message without a text going (the
+   * provider's rejection, an exhausted schedule, a limit, the validation window, a code or a template that cannot be used). The handshake is the one of the request the envelope names; it is marked only
+   * while it still awaits the text, once for the code that stands, and the event is written beside. Whether it marked.
+   */
+  async markCodeTextNotSent(): Promise<boolean> {
+    const done = await this.tx.execute(
+      sql`select melarc.handshake_mark_code_text_not_sent() as marked`,
+    );
+    return (done.rows[0] as { marked: boolean } | undefined)?.marked === true;
+  }
+
   /** The pickup manifest the envelope names, as the policy shows it to this context: nothing where it is not that manifest's. */
   async pickupManifest(): Promise<PickupManifestFacts | undefined> {
     const found = await this.tx.execute(sql`

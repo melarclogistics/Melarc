@@ -257,28 +257,35 @@ export class Handshakes {
     });
   }
 
-  /** The answer of an earlier request with the same key: the handshake as it was told, and its code again only while that code is the live one. */
+  /**
+   * The answer of an earlier request with the same key: the handshake as it was told, **and `code_text_not_sent: true` when the text that carries its live code could not be sent** (D-CL14: the
+   * replay is how the rider asks again, and the lane may have ended the text since; otherwise the answer is the one it was), and its code again only while that code is the live one.
+   */
   async #replayedIssue(
     handle: TransactionHandle,
     stopId: string,
     body: Uint8Array,
   ): Promise<IssuedHandshake> {
     const stored = JSON.parse(Buffer.from(body).toString('utf8')) as StoredIssued;
-    if (stored.handshake.direction !== 'VENDOR_ENTERED_RIDER_DISPLAYED') {
-      return { handshake: stored.handshake };
-    }
-    const live = await transactionOf(handle).execute(sql`
-      select (state in ('CODE_GENERATED', 'CODE_DELIVERED') and code_generation = ${stored.generation} and expires_at > clock_timestamp()) as live
+    const standing = await transactionOf(handle).execute(sql`
+      select (state in ('CODE_GENERATED', 'CODE_DELIVERED') and code_generation = ${stored.generation} and expires_at > clock_timestamp()) as live,
+             (state = 'CODE_GENERATED' and code_text_failed_generation = code_generation) as code_text_not_sent
         from collection_handshake where pickup_stop_id = ${stopId}::uuid`);
-    const still = (live.rows[0] as { live: boolean } | undefined)?.live === true;
-    if (!still) return { handshake: stored.handshake };
+    const row = standing.rows[0] as { live: boolean; code_text_not_sent: boolean } | undefined;
+    const told: HandshakeView = {
+      ...stored.handshake,
+      ...(row?.code_text_not_sent === true ? { code_text_not_sent: true } : {}),
+    };
+    if (stored.handshake.direction !== 'VENDOR_ENTERED_RIDER_DISPLAYED' || row?.live !== true) {
+      return { handshake: told };
+    }
     const code = this.#options.codes.codeFor(
       stopId,
       stored.generation,
       stored.key_version,
       stored.length,
     );
-    return { handshake: { ...stored.handshake, display_code: code } };
+    return { handshake: { ...told, display_code: code } };
   }
 
   // ---- verifyHandshake ---------------------------------------------------------------------------------------------------------

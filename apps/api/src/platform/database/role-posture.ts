@@ -339,6 +339,8 @@ export const APPROVED_DEFINER_EXECUTE: Readonly<Record<string, readonly string[]
   // and only while a fallback code is live for it. The lane reads neither the organisation nor the credential.
   [WORKER_NOTIFICATION_ROLE]: [
     'melarc.handshake_mark_delivered',
+    // The one that tells a handshake the text of its code could not be sent (migration 0199, D-CL14): the one handshake of the request the envelope names, once for a code, with its event.
+    'melarc.handshake_mark_code_text_not_sent',
     'melarc.notification_handshake_number',
     // The number a recipient's notice of a changed price is texted to, for the order the envelope names (migration 0131, Run K).
     'melarc.notification_party_notice',
@@ -355,6 +357,7 @@ export const APPROVED_DEFINER_EXECUTE: Readonly<Record<string, readonly string[]
   [WORKER_SESSION_STANDING_CHECK_ROLE]: ['melarc.sessions_outliving_access'],
   [WORKER_RUNTIME_ROLE]: [
     'melarc.handshake_mark_delivered',
+    'melarc.handshake_mark_code_text_not_sent',
     'melarc.notification_handshake_number',
     'melarc.notification_party_notice',
     'melarc.notification_escalation_notice',

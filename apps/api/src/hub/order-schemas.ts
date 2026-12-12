@@ -772,6 +772,17 @@ export const ORDER_TERMS_CHANGE_REQUEST_BODY = described({
       properties: { address: { type: 'string', minLength: 1 }, landmark: { type: 'string' } },
     },
     note: { type: 'string', minLength: 1 },
+    destination_zone_authorization: {
+      type: 'object',
+      required: ['zone_id', 'note'],
+      additionalProperties: false,
+      description:
+        'An explicit authorized selection (D-CL63, 5.164.0), sent only where the server cannot place the new address (`zone_unresolved`) or places it in two zones (`zone_ambiguous`), as when itemizing: the zone and why. Where the server places the address itself it is refused (`zone_resolved`); a zone that is not an active zone of the hub is `zone_not_available`.',
+      properties: {
+        zone_id: { type: 'string', format: 'uuid' },
+        note: { type: 'string', minLength: 1 },
+      },
+    },
   },
 });
 

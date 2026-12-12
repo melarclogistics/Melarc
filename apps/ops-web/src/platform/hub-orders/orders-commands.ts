@@ -507,8 +507,33 @@ function termsChangeOf(answer: {
 }
 
 /**
+ * What a refused change of address offers the officer instead (D-CL63): where the server cannot place the new address (`zone_unresolved`) the zones of the hub are offered, and where it places it in
+ * two (`zone_ambiguous`) the zones it matched (`details.candidates`), for the officer to choose one and say why, as when itemizing. **Nothing else of a refusal's details is read.**
+ */
+export type AddressOffer =
+  | { readonly why: 'ambiguous'; readonly zones: readonly ZoneCandidateView[] }
+  | { readonly why: 'unresolved' };
+
+const offers = new WeakMap<OperationFailure, AddressOffer>();
+
+function keepOffer(error: unknown, result: Parameters<typeof answerOf>[0]): void {
+  if (!(error instanceof OperationFailure)) return;
+  if (namesRule(error, 'zone_ambiguous')) {
+    const zones = parseCandidates(detailsOf(result.error).candidates);
+    // An ambiguous refusal that does not name its zones is offered as an address no zone matches: the zones of the hub.
+    offers.set(error, zones === undefined ? { why: 'unresolved' } : { why: 'ambiguous', zones });
+  } else if (namesRule(error, 'zone_unresolved')) {
+    offers.set(error, { why: 'unresolved' });
+  }
+}
+
+/** What the refusal of `requestOrderTermsChange` offers the officer to choose, if it is the refusal of an address no zone matches or that two do. */
+export const addressOfferOf = (error: unknown): AddressOffer | undefined =>
+  error instanceof OperationFailure ? offers.get(error) : undefined;
+
+/**
  * `requestOrderTermsChange` (`hub.intake.itemize`, and the key of repricing where the server finds the address crosses a service area): asks to send a confirmed order to another address, with a reason, on the
- * order's version and under a key. **The portal sends the address and the reason and nothing else**: the kind, the route and the price are the server's, and the answer says them in actual amounts.
+ * order's version and under a key. **The portal sends the address and the reason and nothing else** (and, where the server could not place the address, the zone the officer chose and why, D-CL63): the kind, the route and the price are the server's, and the answer says them in actual amounts.
  */
 export async function requestOrderTermsChange(
   client: ApiClient,
@@ -517,16 +542,26 @@ export async function requestOrderTermsChange(
   note: string,
   version: string,
   idempotencyKey: string,
+  zone?: { readonly zone_id: string; readonly note: string },
 ): Promise<TermsChangeWithVersion> {
-  const answer = answerOf(
-    await client.POST('/orders/{id}/terms-change', {
-      params: {
-        path: { id: orderId },
-        header: { 'Idempotency-Key': idempotencyKey, 'If-Match': version },
-      },
-      body: { location, note },
-    }),
-  );
+  const result = await client.POST('/orders/{id}/terms-change', {
+    params: {
+      path: { id: orderId },
+      header: { 'Idempotency-Key': idempotencyKey, 'If-Match': version },
+    },
+    body: {
+      location,
+      note,
+      ...(zone === undefined ? {} : { destination_zone_authorization: zone }),
+    },
+  });
+  let answer: ReturnType<typeof answerOf>;
+  try {
+    answer = answerOf(result);
+  } catch (error) {
+    keepOffer(error, result);
+    throw error;
+  }
   const made = termsChangeOf(answer);
   if (made.change.order_id.toLowerCase() !== orderId.toLowerCase()) {
     throw unexpectedResponse(answer.status);

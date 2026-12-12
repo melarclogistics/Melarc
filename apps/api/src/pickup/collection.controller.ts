@@ -31,6 +31,7 @@ import {
   PARCEL_PHOTO_EXCEPTION_CREATE_BODY,
   PARCEL_PHOTO_EXCEPTION_SCHEMA,
   PARCEL_PHOTOS_STAGED_SCHEMA,
+  RELEASE_PARCEL_PHOTOS_BODY,
   STAGE_PARCEL_PHOTOS_BODY,
 } from './collection-schemas.js';
 import type { CollectionRecordView } from './collection-record-view.js';
@@ -39,6 +40,7 @@ import type {
   Collections,
   ParcelPhotoExceptionBody,
   ParcelPhotoExceptionView,
+  ReleaseParcelPhotosBody,
   StagedParcelPhotos,
   StageParcelPhotosBody,
 } from './collection.service.js';
@@ -154,6 +156,51 @@ export class CollectionController {
       body,
       idempotencyKey,
       fingerprint: fingerprintOfRequest(request, 'stageParcelPhotos'),
+    });
+  }
+
+  /**
+   * `POST /pickup-stops/{id}/parcel-photos/release` (D-CL22, the Product Owner's decision of 6 December 2026): the assigned rider takes back the parcel photos it staged by mistake, in a batch of one
+   * to 500, **before the count is made**; the count then leaves them out and they stay evidence of the stop. The Rider app alone (a bearer credential; the dedicated non-browser host as well as
+   * same-origin), `pickup.collection.confirm` (no new key), an `Idempotency-Key` and no `If-Match` (it changes nothing the stop's `ETag` is made of). It answers how many photos are staged for
+   * the stop and not released, never a list. A photo that is not one the rider staged for this stop is `EVIDENCE_NOT_STORED`, one answer; a stop with its count is `collection_recorded`.
+   */
+  @Post(':id/parcel-photos/release')
+  @HttpCode(200)
+  @ContractOperation('releaseParcelPhotos')
+  @ApiParam({ name: 'id', schema: { type: 'string', format: 'uuid' } })
+  @ApiHeader({ name: 'Idempotency-Key', required: true, schema: IDEMPOTENCY_KEY_SCHEMA })
+  @ApiBody({ schema: RELEASE_PARCEL_PHOTOS_BODY })
+  @ApiResponse({ status: 200, schema: PARCEL_PHOTOS_STAGED_SCHEMA })
+  @DescribeServers(RIDER_SERVERS)
+  @DescribeErrors(
+    ErrorCode.CsrfValidationFailed,
+    ErrorCode.EvidenceNotStored,
+    ErrorCode.IdempotencyKeyConflict,
+    ErrorCode.ManifestNotStarted,
+    ErrorCode.NotAssignedRider,
+    ErrorCode.NotCustodyHolder,
+    ErrorCode.PermissionDenied,
+    ErrorCode.SessionInvalid,
+    ErrorCode.StateConflict,
+    ErrorCode.ValidationFailed,
+  )
+  @RequiresPermission('pickup.collection.confirm', {
+    surfaces: ['RIDER_ANDROID'],
+    activity: 'qualifying',
+  })
+  async release(
+    @Authorized() authorized: AuthorizedRequest,
+    @Param('id') id: string,
+    @Body() body: ReleaseParcelPhotosBody,
+    @Headers('idempotency-key') idempotencyKey: string,
+    @Req() request: Request,
+  ): Promise<StagedParcelPhotos> {
+    if (this.collections === undefined) throw new OperationUnavailableError('releaseParcelPhotos');
+    return this.collections.release(authorized, correlation(), id, {
+      body,
+      idempotencyKey,
+      fingerprint: fingerprintOfRequest(request, 'releaseParcelPhotos'),
     });
   }
 

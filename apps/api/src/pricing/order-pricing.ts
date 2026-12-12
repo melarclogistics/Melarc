@@ -343,6 +343,24 @@ export function routeOf(config: HubConfiguration, location: LocationText): Route
 }
 
 /**
+ * Where a confirmed order goes when the officer **chooses the zone** because the server cannot place the new address, or places it in two zones (D-CL63, the Product Owner's decision of 6 December 2026;
+ * OB-S1-174): the same authorized selection as when itemizing (§23.3), the zone and the officer's note, recorded in the snapshot (`authorization_note`). **Pure**: a zone of another hub, one that does not
+ * exist and one that is not active are `NONE` (the selection is refused). Whether a selection is allowed for this address (it is not where the server places the address itself) is the caller's.
+ */
+export function authorizedRouteOf(
+  config: HubConfiguration,
+  authorization: { readonly zoneId: string; readonly note: string },
+): RouteResolution {
+  const chosen = authorizeZone(config, authorization.zoneId);
+  if (chosen.kind !== 'RESOLVED') return { kind: 'NONE' };
+  return {
+    kind: 'RESOLVED',
+    zone: chosen.zone,
+    snapshot: zoneSnapshotOf(chosen.zone, { note: authorization.note }),
+  };
+}
+
+/**
  * What the order costs to go to a service area, at the rates in force now: the fee of the area on the date the order is committed to (the fee of a corridor depends on it), the size the officer judged and the
  * surcharge of the declared value. The same calculation, with the same refusals, as the order's own (`priceOf`), **with the destination changed and nothing else**.
  */

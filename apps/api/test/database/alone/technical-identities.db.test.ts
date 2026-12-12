@@ -496,7 +496,8 @@ describe('the notification capability role', () => {
       // An eighth since SLICE-001 Stage 5, 1b (migration 0180, OB-S1-87): `melarc.custody_holder_stands`, whether the calling rider holds a run's parcels by an accepted custody handover, which a policy of the
       // manifest names. It is granted for the fifth's reason (the lane reads the run, and a policy's functions need EXECUTE for every role that reads the table) and is safe for the same ones: one boolean, no
       // row, no write, the caller's own rights and a fixed search_path; the lane's principal is not a rider, so the branch that calls it is never taken, and it holds no privilege on the custody table it reads.
-      { rolcanlogin: false, owned: 0, schema_grants: 0, function_grants: 8, memberships_held: 0 },
+      // A ninth since SLICE-001 Stage 5, 7b (migration 0199, D-CL14): `melarc.handshake_mark_code_text_not_sent()`, the operation that tells a handshake the text of its code could not be sent, for the one request the envelope names.
+      { rolcanlogin: false, owned: 0, schema_grants: 0, function_grants: 9, memberships_held: 0 },
     ]);
     // The envelope and the notification are read whole (neither holds a destination, a text or a code); no table holds DELETE or TRUNCATE.
     expect(facts.tables).toEqual([

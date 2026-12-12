@@ -147,7 +147,7 @@ async function expired(id: string): Promise<void> {
 describe('createEvidence replayed with the same key after the record has moved on', () => {
   // Break caught: a replay that answers the record as it was declared (pending, with the first version), makes a second record, runs the declaration again for a stop that has moved on, or loses the
   // capability or its no-store header; and a replay under the same key of another request that is accepted.
-  it('answers a record that is STORED now as it now is, with the version it now has and the capability made again from the row, and makes nothing', async () => {
+  it('answers a record that is STORED now as it now is, with the version it now has and no capability (D-CL26), and makes nothing', async () => {
     const arranged = await run();
     const key = randomUUID();
     const { payload, ticket, etag } = await declaredAndUploaded(arranged, key);
@@ -168,9 +168,9 @@ describe('createEvidence replayed with the same key after the record has moved o
     expect(again.evidence).toEqual(done.json());
     expect(replayed.header('etag')).toBe(storedEtag);
     expect(replayed.header('cache-control')).toBe('no-store');
-    // The capability is made again from the row, which has not changed: the same address for the same window.
-    expect(again.upload.url).toBe(ticket.upload.url);
-    expect(again.upload.expires_at).toBe(ticket.upload.expires_at);
+    // A finished record needs no capability (D-CL26, OB-S1-130): the answer is the record alone, and the upload address the first answer carried is not given again.
+    expect(Object.keys(again).toSorted()).toEqual(['evidence']);
+    expect(replayed.text).not.toContain(ticket.upload.url);
     // It made nothing and changed nothing.
     expect(await recordsOf(stopOf(arranged))).toEqual([{ id: ticket.evidence.id }]);
     expect(await rowOf(ticket.evidence.id)).toEqual(before);
@@ -186,7 +186,7 @@ describe('createEvidence replayed with the same key after the record has moved o
 
   // Break caught: a replay of an expired record that answers it pending, gives it the version it had, or hands out a window that is open again; the capability of a record that is expired is
   // as the record is (made from its own instants, so already over).
-  it('answers a record that has EXPIRED as it now is, with a capability whose window is over, and the version it tells is the one that is told EVIDENCE_UPLOAD_EXPIRED', async () => {
+  it('answers a record that has EXPIRED as it now is, with no capability (D-CL26), and the version it tells is the one that is told EVIDENCE_UPLOAD_EXPIRED', async () => {
     const arranged = await run();
     const key = randomUUID();
     const { payload, ticket, etag } = await declaredAndUploaded(arranged, key);
@@ -201,13 +201,9 @@ describe('createEvidence replayed with the same key after the record has moved o
     expect(again.evidence).toMatchObject({ id: ticket.evidence.id, state: 'EXPIRED' });
     expect(replayed.header('etag')).not.toBe(etag);
     expect(replayed.header('cache-control')).toBe('no-store');
-    // A pure function of the record: its creation and its lifetime, which are over.
-    // (The store counts the window from the second the record was made in.)
-    const endsAt =
-      Math.floor((row?.created_at.getTime() ?? 0) / 1000) * 1000 +
-      (row?.upload_ttl_seconds ?? 0) * 1000;
-    expect(new Date(again.upload.expires_at).getTime()).toBe(endsAt);
-    expect(endsAt).toBeLessThan(Date.now());
+    // No capability: a window that is over is of no use (D-CL26, OB-S1-130), and the record is answered alone.
+    expect(Object.keys(again).toSorted()).toEqual(['evidence']);
+    expect(replayed.text).not.toContain(ticket.upload.url);
     expect(await recordsOf(stopOf(arranged))).toHaveLength(1);
     expect(await rowOf(ticket.evidence.id)).toEqual(row);
 

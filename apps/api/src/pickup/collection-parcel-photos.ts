@@ -73,10 +73,16 @@ export function checkedStagedBatch(ids: unknown): string[] {
   return given;
 }
 
-/** How many parcel photos the rider has staged for the stop: the rows of its own, which the policy of the table shows it and no other, never an identifier list. */
+/**
+ * How many parcel photos the rider has staged for the stop **and not released** (D-CL22): the rows of its own, which the policy of the table shows it and no other, never an identifier list.
+ * A released photo is still a staged row (nothing is removed) and still evidence of the stop, and the count leaves it out: the number the count judges is this one, and the staged photos it
+ * attaches are these.
+ */
 export async function stagedParcelPhotoCount(tx: Transaction, stopId: string): Promise<number> {
   const found = await tx.execute(
-    sql`select count(*) as staged from collection_parcel_photo_staged where pickup_stop_id = ${stopId}::uuid`,
+    sql`select count(*) as staged from collection_parcel_photo_staged as s
+         where s.pickup_stop_id = ${stopId}::uuid
+           and not exists (select 1 from collection_parcel_photo_release as released where released.evidence_id = s.evidence_id)`,
   );
   return Number((found.rows[0] as { staged: string | number } | undefined)?.staged ?? 0);
 }
@@ -116,7 +122,10 @@ export async function requireStoredParcelPhotos(
   if (found.rows.length !== ids.length) throw evidenceNotStored();
 }
 
-/** What the guard of the staged table (`melarc.collection_parcel_photo_staged_guard`, migration 0108) answered, as the contract names it; `undefined` for any other failure. */
+/**
+ * What the guard of the staged table (`melarc.collection_parcel_photo_staged_guard`, migration 0108) answered, as the contract names it; `undefined` for any other failure. **The guard of the
+ * release (`melarc.collection_parcel_photo_release_guard`, migration 0198) states the same reasons and rules for the same stop**, and is answered here as well.
+ */
 function stagingRefusalOf(error: unknown): ApiException | undefined {
   const reason = guardReasonIn(error);
   if (reason === 'EVIDENCE_NOT_STORED') return evidenceNotStored();
@@ -164,14 +173,55 @@ export async function stageParcelPhotos(
   }
 }
 
+/**
+ * The photos a release names must be photos **this rider staged for this stop** (D-CL22): the rider reads its own staged rows and no other's, so a photo that was never staged, is another
+ * stop's or is another rider's is not there to be found, and a record that does not exist is the same: **one answer**, `EVIDENCE_NOT_STORED`, which tells a caller nothing about a record that is
+ * not its own. A photo that is staged and already released is found too (a release sent again is a no-op). The identifiers are distinct (`checkedStagedBatch`), so the number found is the number named.
+ */
+export async function requireStagedParcelPhotos(
+  tx: Transaction,
+  stopId: string,
+  ids: readonly string[],
+): Promise<void> {
+  const found = await tx.execute(
+    sql`select count(*) as staged from collection_parcel_photo_staged
+         where pickup_stop_id = ${stopId}::uuid and evidence_id = any(${uuidArray(ids)}::uuid[])`,
+  );
+  if (
+    Number((found.rows[0] as { staged: string | number } | undefined)?.staged ?? 0) !== ids.length
+  ) {
+    throw evidenceNotStored();
+  }
+}
+
+/**
+ * One batch of `releaseParcelPhotos` (D-CL22): the photos the rider staged by mistake are taken back, in one statement, **before the count is made**. The release is a row that records which photo,
+ * who and when, and nothing is changed or removed: the staged row and the evidence stay, so the photo stays evidence of the stop that no count attached. **A photo that is already released is a
+ * no-op** (the staged photo is the key of the table), so a batch sent again, under the same key or another, is the same set. The database holds the rest for every writer and answers it here: the stop
+ * has to be arrived at on a run in progress, with no count and no exception that let it through without photos (`melarc.collection_parcel_photo_release_guard`, migration 0198).
+ */
+export async function releaseStagedParcelPhotos(
+  tx: Transaction,
+  ids: readonly string[],
+): Promise<void> {
+  try {
+    await tx.execute(sql`
+      insert into collection_parcel_photo_release (evidence_id)
+      select photo from unnest(${uuidArray(ids)}::uuid[]) as photo
+      on conflict (evidence_id) do nothing`);
+  } catch (error) {
+    throw stagingRefusalOf(error) ?? error;
+  }
+}
+
 /** How many staged photos one statement attaches: each has its own statement timeout, so a collection of any size is attached in as many as it needs. */
 export const ATTACH_CHUNK = 2_000;
 
 /**
  * The attachment of the photos to the count just made, in the same transaction. A writer names the photo and the count and nothing else: the stop, the hub, the rider and the moment are the
- * guard's. **The photos the rider staged (`stagedForStop`, the stop they are staged for) are attached first, by batch and then by identifier (the order they were staged in is kept between
- * batches and not within one, which stages its photos in the same millisecond), in statements of at most `ATTACH_CHUNK`, and the ones the count names after them**; the staged set is closed by the
- * count, so none is staged between the reading of how many there were and this. A record that the guard or the key refuses (it changed
+ * guard's. **The photos the rider staged and did not release (`stagedForStop`, the stop they are staged for) are attached first, by batch and then by identifier (the order they were staged in is
+ * kept between batches and not within one, which stages its photos in the same millisecond), in statements of at most `ATTACH_CHUNK`, and the ones the count names after them**; the staged set is
+ * closed by the count, so none is staged or released between the reading of how many there were and this (D-CL22). A record that the guard or the key refuses (it changed
  * since it was read, or another count attached it first) is the same single answer as one that was never usable; nothing is asked of the database after the refusal, because the
  * transaction is aborted.
  */
@@ -191,6 +241,7 @@ export async function attachParcelPhotos(
             from collection_parcel_photo_staged as s
            where s.pickup_stop_id = ${stagedForStop}::uuid
              and not exists (select 1 from collection_parcel_photo as linked where linked.evidence_id = s.evidence_id)
+             and not exists (select 1 from collection_parcel_photo_release as released where released.evidence_id = s.evidence_id)
            order by s.staged_at, s.evidence_id
            limit ${ATTACH_CHUNK}
           returning evidence_id`);

@@ -47,6 +47,7 @@ export const AUDIT_EVENT_CODES = [
   'pickup.stop.released',
   'pickup.handshake.generated',
   'pickup.handshake.delivered',
+  'pickup.handshake.code_text_not_sent',
   'pickup.handshake.verified',
   'pickup.handshake.disputed',
   'pickup.handshake.manually_resolved',

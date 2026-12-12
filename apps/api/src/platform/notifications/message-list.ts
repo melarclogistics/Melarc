@@ -269,6 +269,21 @@ export const MESSAGES: readonly MessageDefinition[] = [
     source: `${SPEC_31_2}: "Pickup failure" (ad-hoc: PII-safe SMS); decided 29 October 2026 (D-11)`,
   },
   {
+    // D-CL11 (OB-S1-41): raised by `skipPickupStop`, in the transaction of the act, for an individual sender, who is no Vendor and had no notice. The text mirrors the failure's and says nothing of
+    // why (no reason, no note, no address). A skip is a fact of the day whatever became of the request since (rescheduled, cancelled), so nothing overtakes it; it is worth sending for a day. A DRAFT: no
+    // real provider is given the words before the Product Owner approves them.
+    kind: 'PICKUP_SKIPPED_SENDER',
+    event: 'pickup.stop.skipped',
+    aggregateType: 'PICKUP_REQUEST',
+    audience: 'AD_HOC_SENDER',
+    channel: 'SMS',
+    templateVersion: 1,
+    timeToLiveMs: DAY_MS,
+    appliesTo: (facts) => facts.adHocSenderId !== null,
+    stillTrue: () => true,
+    source: `${SPEC_31_2}: "Pickup stop skipped by Ops" (ad-hoc: PII-safe SMS); decided 5 December 2026 (D-CL11)`,
+  },
+  {
     // S1.28: the registered vendor's feed entry for a failure: the category and the reason, as closed tokens that the Vendor's screens turn into words (SLICE-015), and none of the
     // rider's note.
     kind: 'PICKUP_FAILED_VENDOR_FEED',

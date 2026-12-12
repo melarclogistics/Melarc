@@ -5,6 +5,7 @@ import { randomUUIDv7 } from '../platform/auth/crypto/uuid-v7.js';
 import type { AuditWriter } from '../platform/auth/ports/audit-writer.port.js';
 import type { Clock } from '../platform/auth/ports/clock.port.js';
 import type { IdempotencyStore } from '../platform/auth/ports/idempotency-store.port.js';
+import type { TransactionHandle } from '../platform/auth/ports/unit-of-work.port.js';
 import type { AuthorizedRequest } from '../platform/authorization/authorized-request.js';
 import type { OperationRunner } from '../platform/authorization/operation-runner.js';
 import { guardReasonIn, serverErrorIn } from '../platform/database/database-failures.js';
@@ -26,6 +27,8 @@ import {
   checkedParcelPhotoIds,
   checkedStagedBatch,
   refuseStagedNames,
+  releaseStagedParcelPhotos,
+  requireStagedParcelPhotos,
   requireStoredParcelPhotos,
   stageParcelPhotos,
   stagedParcelPhotoCount,
@@ -41,6 +44,7 @@ import { overCountReasonRequest, pickupReasonRequest } from './pickup-vocabulary
 
 const OPERATION = 'recordCollection';
 const STAGE_OPERATION = 'stageParcelPhotos';
+const RELEASE_OPERATION = 'releaseParcelPhotos';
 const EXCEPTION_OPERATION = 'authoriseParcelPhotoException';
 /** The most parcels a count can say: what the column of the record holds (a whole number of four bytes). A count above the booking is recorded (D-D5), so the database's range is the only bound. */
 const MAX_COLLECTED_COUNT = 2_147_483_647;
@@ -83,7 +87,15 @@ export interface StageParcelPhotosBody {
   readonly parcel_photo_ids: readonly string[];
 }
 
-/** The contract's `ParcelPhotosStaged`: the stop, and **how many** of its photos are staged now (never a list: the set is as large as the count). */
+/** The body of `releaseParcelPhotos` (D-CL22): the photos the rider staged by mistake and takes back before the count is made, one to 500 of them. */
+export interface ReleaseParcelPhotosBody {
+  readonly parcel_photo_ids: readonly string[];
+}
+
+/**
+ * The contract's `ParcelPhotosStaged`, the answer of `stageParcelPhotos` and of `releaseParcelPhotos`: the stop, and **how many** of its photos are staged now and not released (never a list:
+ * the set is as large as the count; none when every staged photo was released).
+ */
 export interface StagedParcelPhotos {
   readonly pickup_stop_id: string;
   readonly staged_count: number;
@@ -591,58 +603,7 @@ export class Collections {
         throw new Error('An idempotency record of this command is stranded');
       }
 
-      // The stop, under its lock and nothing else (as the count takes it, so that a batch and the count meet in either order). A rider is shown the stops of its own dispatched runs and
-      // no other, so one that comes back is its own.
-      const found = await tx.execute(
-        sql`select id, state, pickup_manifest_id from pickup_stop where id = ${stopId}::uuid for update`,
-      );
-      const stop = found.rows[0] as
-        { id: string; state: string; pickup_manifest_id: string } | undefined;
-      if (stop === undefined) throw notTheRidersWork();
-      const runs = await tx.execute(
-        sql`select state from pickup_manifest where id = ${stop.pickup_manifest_id}::uuid`,
-      );
-      const run = runs.rows[0] as unknown as { state: string } | undefined;
-      if (run === undefined) throw notTheRidersWork();
-      if (run.state === 'DISPATCHED') {
-        throw ApiException.of(ErrorCode.ManifestNotStarted, 'The run has not been started');
-      }
-      if (run.state !== 'IN_PROGRESS') {
-        throw ApiException.of(ErrorCode.StateConflict, 'The run is over', {
-          rule: 'run_not_in_progress',
-        });
-      }
-      // Custody only (D-CL3): the staging of a stop's photos is the first half of its count, and a rider who no longer holds the run stages none.
-      await requireCustodyHolder(this.#options.custody, handle, stop.pickup_manifest_id, riderId);
-      if (stop.state === 'PENDING') {
-        throw ApiException.of(ErrorCode.StateConflict, 'The rider has not arrived at this stop', {
-          rule: 'stop_not_arrived',
-        });
-      }
-      if (stop.state !== 'ARRIVED') {
-        throw ApiException.of(
-          ErrorCode.StateConflict,
-          'The stop has been worked or skipped and is not counted',
-          { rule: 'stop_resolved' },
-        );
-      }
-      const earlier = await tx.execute(
-        sql`select id from collection_record where pickup_stop_id = ${stop.id}::uuid`,
-      );
-      if (earlier.rows.length > 0) {
-        throw ApiException.of(
-          ErrorCode.StateConflict,
-          'A collection is already recorded for this stop',
-          { rule: 'collection_recorded' },
-        );
-      }
-      if (await stopIsExcused(tx, stop.id)) {
-        throw ApiException.of(
-          ErrorCode.StateConflict,
-          'Ops let this stop through without parcel photos, so none is staged for it',
-          { rule: 'parcel_photo_exception' },
-        );
-      }
+      const stop = await this.#stopOfPhotoSet(handle, tx, stopId, riderId, 'staged');
 
       await stageParcelPhotos(tx, stop.id, riderId, photos);
       const answer: StagedParcelPhotos = {
@@ -655,6 +616,146 @@ export class Collections {
       });
       return answer;
     });
+  }
+
+  /**
+   * `releaseParcelPhotos` (D-CL22, the Product Owner's decision of 6 December 2026, OB-S1-126; `pickup.collection.confirm`; pickup-collection.md section 5.5): the assigned rider takes back the
+   * parcel photos it staged by mistake (a parcel photographed twice), in a batch of **1 to 500** identifiers, **before the count is made**. The photos are left out of the count, which reads the
+   * staged photos that are not released; nothing is changed or removed, so a released photo stays evidence of the stop that no count attached.
+   *
+   * - **The same judgement of the stop as the staging's**, in the same order and under the same lock (`#stopOfPhotoSet`): the rider's own, a run in progress, custody, arrived at and not worked,
+   *   **with no count** (`collection_recorded`) and no exception that let it through without photos (`parcel_photo_exception`). The database holds all of it for every writer (migration 0198).
+   * - **Each photo is one the rider staged for this stop** (`EVIDENCE_NOT_STORED`, one answer for any that is not, and one such photo refuses the whole batch).
+   * - **Idempotent twice over**: by its key (a replay returns the stored answer) and by its rows (a photo already released is a no-op: it is released once, and never undone).
+   * - **It changes nothing but its rows**: no count, no stop, no event of its own (the row is the record of who released the photo and when), no envelope. A batch that is refused changes nothing.
+   * - **The answer is how many photos are staged for the stop now, not counting the released ones, never a list.**
+   */
+  async release(
+    authorized: AuthorizedRequest,
+    correlationId: string,
+    stopId: string,
+    request: {
+      readonly body: ReleaseParcelPhotosBody;
+      readonly idempotencyKey: string;
+      readonly fingerprint: string;
+    },
+  ): Promise<StagedParcelPhotos> {
+    const { runner, idempotency } = this.#options;
+    if (authorized.session.principalType !== 'RIDER') {
+      throw ApiException.of(ErrorCode.PermissionDenied, 'Not permitted');
+    }
+    if (!isIdempotencyKey(request.idempotencyKey)) {
+      throw new ApiException(ErrorCode.ValidationFailed, 400, 'The request is not valid', {
+        violations: [{ in: 'header', pointer: 'Idempotency-Key', rule: 'format' }],
+      });
+    }
+    const photos = checkedStagedBatch(request.body.parcel_photo_ids);
+    const riderId = authorized.session.principalId.toLowerCase();
+
+    return runner.mutate(authorized, correlationId, async (handle) => {
+      const tx = transactionOf(handle);
+      const scope = {
+        principalType: 'RIDER',
+        principalId: riderId,
+        operationId: RELEASE_OPERATION,
+        key: request.idempotencyKey,
+      } as const;
+      const begun = await idempotency.begin(handle, scope, request.fingerprint);
+      if (begun.outcome === 'REPLAY') {
+        return JSON.parse(Buffer.from(begun.response.body).toString('utf8')) as StagedParcelPhotos;
+      }
+      if (begun.outcome === 'CONFLICT') {
+        throw ApiException.of(
+          ErrorCode.IdempotencyKeyConflict,
+          'That Idempotency-Key was used with a different request',
+        );
+      }
+      if (begun.outcome !== 'NEW') {
+        // A record that began and did not complete is a stranded one (OB-100): the command is not run again, and nothing is invented.
+        throw new Error('An idempotency record of this command is stranded');
+      }
+
+      const stop = await this.#stopOfPhotoSet(handle, tx, stopId, riderId, 'released');
+
+      await requireStagedParcelPhotos(tx, stop.id, photos);
+      await releaseStagedParcelPhotos(tx, photos);
+      const answer: StagedParcelPhotos = {
+        pickup_stop_id: stop.id,
+        staged_count: await stagedParcelPhotoCount(tx, stop.id),
+      };
+      await idempotency.complete(handle, scope, {
+        status: 200,
+        body: new TextEncoder().encode(JSON.stringify(answer)),
+      });
+      return answer;
+    });
+  }
+
+  /**
+   * The stop of a batch that puts photos aside (`stageParcelPhotos`) or takes them back (`releaseParcelPhotos`), **judged as the count judges it and under its lock**, in this order, so that a
+   * batch and the count meet in either order (one commits first and the other finds the stop as it then is): the stop is the rider's own (a rider is shown the stops of its own dispatched runs
+   * and no other, so one that comes back is its own: `NOT_ASSIGNED_RIDER`), its run is in progress (`MANIFEST_NOT_STARTED`, `STATE_CONFLICT`), the rider holds the run's parcels (custody
+   * only, D-CL3: `NOT_CUSTODY_HOLDER`), the stop is arrived at and not worked (`stop_not_arrived`, `stop_resolved`), has **no count** (`collection_recorded`: the set is closed by the count) and no
+   * exception that let it through without parcel photos (`parcel_photo_exception`). `what` says which of the two the refusal is worded for.
+   */
+  async #stopOfPhotoSet(
+    handle: TransactionHandle,
+    tx: ReturnType<typeof transactionOf>,
+    stopId: string,
+    riderId: string,
+    what: 'staged' | 'released',
+  ): Promise<{ readonly id: string }> {
+    const found = await tx.execute(
+      sql`select id, state, pickup_manifest_id from pickup_stop where id = ${stopId}::uuid for update`,
+    );
+    const stop = found.rows[0] as
+      { id: string; state: string; pickup_manifest_id: string } | undefined;
+    if (stop === undefined) throw notTheRidersWork();
+    const runs = await tx.execute(
+      sql`select state from pickup_manifest where id = ${stop.pickup_manifest_id}::uuid`,
+    );
+    const run = runs.rows[0] as unknown as { state: string } | undefined;
+    if (run === undefined) throw notTheRidersWork();
+    if (run.state === 'DISPATCHED') {
+      throw ApiException.of(ErrorCode.ManifestNotStarted, 'The run has not been started');
+    }
+    if (run.state !== 'IN_PROGRESS') {
+      throw ApiException.of(ErrorCode.StateConflict, 'The run is over', {
+        rule: 'run_not_in_progress',
+      });
+    }
+    // Custody only (D-CL3): the staging of a stop's photos is the first half of its count, and a rider who no longer holds the run stages and releases none.
+    await requireCustodyHolder(this.#options.custody, handle, stop.pickup_manifest_id, riderId);
+    if (stop.state === 'PENDING') {
+      throw ApiException.of(ErrorCode.StateConflict, 'The rider has not arrived at this stop', {
+        rule: 'stop_not_arrived',
+      });
+    }
+    if (stop.state !== 'ARRIVED') {
+      throw ApiException.of(
+        ErrorCode.StateConflict,
+        'The stop has been worked or skipped and is not counted',
+        { rule: 'stop_resolved' },
+      );
+    }
+    const earlier = await tx.execute(
+      sql`select id from collection_record where pickup_stop_id = ${stop.id}::uuid`,
+    );
+    if (earlier.rows.length > 0) {
+      throw ApiException.of(
+        ErrorCode.StateConflict,
+        'A collection is already recorded for this stop',
+        { rule: 'collection_recorded' },
+      );
+    }
+    if (await stopIsExcused(tx, stop.id)) {
+      throw ApiException.of(
+        ErrorCode.StateConflict,
+        `Ops let this stop through without parcel photos, so none is ${what} for it`,
+        { rule: 'parcel_photo_exception' },
+      );
+    }
+    return stop;
   }
 
   /**

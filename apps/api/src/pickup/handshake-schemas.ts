@@ -33,6 +33,11 @@ export const HANDSHAKE_SCHEMA = described({
     expires_at: { type: ['string', 'null'], format: 'date-time' },
     fallback_used: { type: 'boolean' },
     authorised_by: { type: ['string', 'null'], format: 'uuid' },
+    code_text_not_sent: {
+      type: 'boolean',
+      description:
+        'The text that carries the live code could not be sent (the notification lane ended it without a text going), and the handshake still awaits it. Present, and true, only where the answer re-reads the handshake (a repeat of `initiateHandshake` under its key) and the text could not be sent; absent otherwise, in the answer of an act too.',
+    },
   },
 });
 

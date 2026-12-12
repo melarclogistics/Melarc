@@ -4,12 +4,18 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { SystemClock } from '../../src/platform/auth/clock/system.clock.adapter.js';
 import { WORKER_RUNTIME_ROLE } from '../../src/platform/database/technical-roles.js';
-import { CaptureTextMessageSender } from '../../src/platform/notifications/capture.text-message-sender.adapter.js';
+import {
+  CaptureTextMessageSender,
+  type TextCaptureEntry,
+} from '../../src/platform/notifications/capture.text-message-sender.adapter.js';
+import { createLanePolicy, OPEN_SETTINGS } from '../../src/platform/notifications/lane-policy.js';
 import {
   NotificationLane,
   OPEN_POLICY,
+  type LanePolicy,
 } from '../../src/platform/notifications/notification-lane.js';
 import { NotificationStore } from '../../src/platform/notifications/notification-store.js';
+import { spokenDate } from '../../src/platform/notifications/templates.js';
 import type { TestClient, TestResponse } from '../../src/test-support/test-client.js';
 import { BUNDLE_IDS } from '../../src/tools/seed/bundles.js';
 import { manifestDays, type ManifestDays } from './support/manifest-days.js';
@@ -703,9 +709,16 @@ describe('skipPickupStop: the record and the Vendor’s notice', () => {
 describe('skipPickupStop: the notice reaches the Vendor’s feed, through the real lane', () => {
   const clock = new SystemClock();
   const NEVER = new AbortController().signal;
+  // The texts of a skip are made by an officer of their own: this file makes more requests in a minute than one session's bucket admits.
+  let officer: Actor;
+  beforeAll(async () => {
+    officer = await routes.actor(BUNDLE_IDS.opsStaff, HUB_A);
+  });
 
-  /** One tick of the notification lane, as the delivery worker runs it, over the same database. */
-  async function relay(): Promise<void> {
+  /** One tick of the notification lane, as the delivery worker runs it, over the same database; what the sender was asked to send is put in `entries`. */
+  async function relay(
+    over: { entries?: TextCaptureEntry[]; policy?: LanePolicy } = {},
+  ): Promise<void> {
     const work = buildService(routes.database, { poolMax: 3, login: WORKER_RUNTIME_ROLE });
     try {
       const lane = new NotificationLane({
@@ -715,10 +728,10 @@ describe('skipPickupStop: the notice reaches the Vendor’s feed, through the re
           workerId: 'skip-notice-lane',
         }),
         sender: new CaptureTextMessageSender({
-          sink: { record: () => Promise.resolve() },
+          sink: { record: (entry) => Promise.resolve(void over.entries?.push(entry)) },
           clock,
         }),
-        policy: OPEN_POLICY,
+        policy: over.policy ?? OPEN_POLICY,
         logger: work.logs.logger,
         leaseMs: 30_000,
         firstReceiptCheckMs: 0,
@@ -774,6 +787,12 @@ describe('skipPickupStop: the notice reaches the Vendor’s feed, through the re
       },
     ]);
     expect(JSON.stringify(skipNotices)).not.toContain('welded');
+    // A vendor's pickup has no individual sender to text (D-CL11): the notice stays as it was.
+    expect(
+      (await noticesOf(stop.requestId)).filter(
+        (each) => each.message_kind === 'PICKUP_SKIPPED_SENDER',
+      ),
+    ).toEqual([]);
     const envelope = await routes.rows<{ relay_state: string; last_outcome: string | null }>(
       `select relay_state, last_outcome from outbox where aggregate_id = $1 and event_type = 'pickup.stop.skipped'`,
       [stop.requestId],
@@ -796,9 +815,8 @@ describe('skipPickupStop: the notice reaches the Vendor’s feed, through the re
     }
   });
 
-  // Break caught: a notice raised for a pickup that has no vendor (an individual sender is not a Vendor; no document asks for a text to it on a
-  // skip), or an event that says nothing of why none was.
-  it('queues no notice for an individual sender’s pickup, and the event of the skip says so', async () => {
+  /** An individual sender's pickup, confirmed, with a stop on a draft run, ready to be skipped. */
+  async function senderStop() {
     const sender = await insertAdHocSender(routes.admin);
     const request = await insertPickupRequest(
       routes.admin,
@@ -815,11 +833,109 @@ describe('skipPickupStop: the notice reaches the Vendor’s feed, through the re
       manifestRow(HUB_A, { state: 'DRAFT', serviceDate: days.today }),
     );
     const stop = await insertStop(routes.admin, stopRow(manifest, request.id, 1));
-    expect((await skip(ops, stop.id)).status).toBe(200);
-    expect(await envelopes(request.id)).toEqual([]);
+    return { sender, request, stop };
+  }
+  const WORDS = (code: string, date: string): string =>
+    `Melarc: your pickup ${code} planned for ${spokenDate(date)} will not take place as planned. We will be in touch about the next step.`;
+
+  // Break caught (D-CL11, OB-S1-41): an individual sender whose pickup Ops skipped told nothing (the skip queued no envelope), told the reason or Ops's note, or a vendor's notice written for it;
+  // an event of the skip that does not say what was queued.
+  it('texts an individual sender, in words that mirror the failure text and say nothing of why, and the event of the skip says so', async () => {
+    const { sender, request, stop } = await senderStop();
+    expect(
+      (
+        await skip(officer, stop.id, {
+          reason_code: 'LOCATION_INACCESSIBLE',
+          note: 'The gate was welded shut',
+        })
+      ).status,
+    ).toBe(200);
+
+    // One envelope, as the vendor's would be, in the transaction of the act; no vendor, so none of the vendor's.
+    expect(await envelopes(request.id)).toEqual([
+      expect.objectContaining({
+        event_type: 'pickup.stop.skipped',
+        aggregate_type: 'PICKUP_REQUEST',
+        vendor_organization_id: null,
+        operation_id: 'skipPickupStop',
+        payload: {},
+      }),
+    ]);
     expect(await events('vendor.pickup_skip.notified', request.id)).toEqual([]);
     const skipped = await events('pickup.stop.skipped', stop.id);
     expect(skipped).toHaveLength(1);
-    expect(skipped[0]?.detail).toMatchObject({ vendor_notice: 'NO_VENDOR' });
+    expect(skipped[0]?.detail).toEqual({
+      cause: 'AUTHORISED_SKIP',
+      vendor_notice: 'NO_VENDOR',
+      sender_text: 'QUEUED',
+    });
+
+    const entries: TextCaptureEntry[] = [];
+    await relay({ entries });
+
+    expect(entries).toHaveLength(1);
+    expect(entries[0]?.destination).toBe(sender.phone);
+    expect(entries[0]?.text).toBe(WORDS(request.code, days.today));
+    const notices = await noticesOf(request.id);
+    expect(notices).toEqual([
+      expect.objectContaining({
+        message_kind: 'PICKUP_SKIPPED_SENDER',
+        audience: 'AD_HOC_SENDER',
+        channel: 'SMS',
+        state: expect.stringMatching(/^(SENT|DELIVERED)$/) as unknown as string,
+        vendor_organization_id: null,
+        parameters: {},
+      }),
+    ]);
+    // Nothing of why: not in the text, the notice or the envelope.
+    const everything = JSON.stringify([entries, notices, await envelopes(request.id)]);
+    expect(everything).not.toContain('welded');
+    expect(everything).not.toContain('LOCATION_INACCESSIBLE');
+    expect(everything).not.toContain('inaccessible');
+  });
+
+  // Break caught: words that nobody approved given to a real provider; the owner approves the exact words before the first real send (D-CL11).
+  it('holds the words back from a real provider while they are a draft', async () => {
+    const { request, stop } = await senderStop();
+    expect((await skip(officer, stop.id)).status).toBe(200);
+    const entries: TextCaptureEntry[] = [];
+
+    await relay({
+      entries,
+      policy: createLanePolicy({ realProvider: true, settings: OPEN_SETTINGS }),
+    });
+
+    expect(entries).toEqual([]);
+    expect(await noticesOf(request.id)).toEqual([
+      expect.objectContaining({ message_kind: 'PICKUP_SKIPPED_SENDER', state: 'SUPPRESSED' }),
+    ]);
+    expect(
+      await routes.rows<{ suppression_reason: string | null }>(
+        `select suppression_reason from notification where subject_id = $1 and message_kind = 'PICKUP_SKIPPED_SENDER'`,
+        [request.id],
+      ),
+    ).toEqual([{ suppression_reason: 'WORDING_NOT_APPROVED' }]);
+  });
+
+  // Break caught: a text that says the reason of the skip (the same words for every reason), or one made for a reason the sender is not told.
+  it('says the same words whatever the reason', async () => {
+    const first = await senderStop();
+    const second = await senderStop();
+    expect((await skip(officer, first.stop.id, { reason_code: 'RUN_CUT_SHORT' })).status).toBe(200);
+    expect(
+      (
+        await skip(officer, second.stop.id, {
+          reason_code: 'STOP_RAISED_IN_ERROR',
+          note: 'Booked twice',
+        })
+      ).status,
+    ).toBe(200);
+    const entries: TextCaptureEntry[] = [];
+
+    await relay({ entries });
+
+    const texts = new Map(entries.map((entry) => [entry.destination, entry.text]));
+    expect(texts.get(first.sender.phone)).toBe(WORDS(first.request.code, days.today));
+    expect(texts.get(second.sender.phone)).toBe(WORDS(second.request.code, days.today));
   });
 });

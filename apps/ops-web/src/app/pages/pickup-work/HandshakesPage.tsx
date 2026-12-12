@@ -299,8 +299,8 @@ function Acts({
 
 /**
  * Handshakes that need Ops (surfaces/ops-portal.md section 7, `/handshakes`; S1.30), in the Today group beside Decisions: what waits on a decision the session may give. From `listHandshakesForOps`,
- * oldest first, in three views (*Needs Ops*, the ones Ops settled, *All*). A row says **why it needs Ops** (`routed_because`: the code ran out, the attempts are used up, or the text-message
- * fallback has sent all it may), the counters **beside the limits the platform holds** (a limit it has no usable value for is said to be unknown and never filled in with a default) and, for one Ops
+ * oldest first, in three views (*Needs Ops*, the ones Ops settled, *All*). A row says **why it needs Ops** (`routed_because`: the code ran out, the attempts are used up, the text-message
+ * fallback has sent all it may, or the text that carries the code could not be sent, which is told at once), the counters **beside the limits the platform holds** (a limit it has no usable value for is said to be unknown and never filled in with a default) and, for one Ops
  * settled, that an officer did and when. **No code and no digest is ever on the page, and neither is the note of an override.** Two acts: *Override* (the collection is established from the count, as
  * an exception) and *Resolve by hand* (for an expired or exhausted handshake, a holder of its own key), each with a mandatory note; a refusal is told in plain words and the list is read again.
  */

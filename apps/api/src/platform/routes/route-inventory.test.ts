@@ -204,6 +204,7 @@ describe('the real application', () => {
       { method: 'POST', path: '/api/v1/pickup-stops/:id/handshake/verify' },
       { method: 'POST', path: '/api/v1/pickup-stops/:id/parcel-photo-exception' },
       { method: 'POST', path: '/api/v1/pickup-stops/:id/parcel-photos' },
+      { method: 'POST', path: '/api/v1/pickup-stops/:id/parcel-photos/release' },
       { method: 'POST', path: '/api/v1/pickup-stops/:id/return-to-pool' },
       { method: 'POST', path: '/api/v1/pickup-stops/:id/skip' },
       { method: 'POST', path: '/api/v1/security-holds/:id/clear' },
@@ -1956,6 +1957,15 @@ describe('the real application', () => {
       {
         method: 'POST',
         path: '/api/v1/pickup-stops/:id/parcel-photos',
+        access: 'permission',
+        permission: 'pickup.collection.confirm',
+        authenticated: { surfaces: ['RIDER_ANDROID'], activity: 'qualifying' },
+        credentialModes: new Set(['COOKIE', 'BEARER']),
+      },
+      // D-CL22: the rider takes back a photo it staged by mistake, before the count: the Rider app alone, the key of the count (no new key), no provider-initiating ceiling (it queues no envelope).
+      {
+        method: 'POST',
+        path: '/api/v1/pickup-stops/:id/parcel-photos/release',
         access: 'permission',
         permission: 'pickup.collection.confirm',
         authenticated: { surfaces: ['RIDER_ANDROID'], activity: 'qualifying' },

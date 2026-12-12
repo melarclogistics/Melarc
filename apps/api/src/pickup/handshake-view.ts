@@ -26,6 +26,11 @@ export interface HandshakeView {
   readonly expires_at: string | null;
   readonly fallback_used: boolean;
   readonly authorised_by: string | null;
+  /**
+   * **The text that carries the live code could not be sent** (D-CL14, contract 5.162.0): the notification lane ended it without a text going, and the handshake still awaits it. Present, and
+   * true, only where the answer re-reads the handshake (a repeat of `initiateHandshake` under its key) and the text could not be sent; absent otherwise, in the answer of an act too.
+   */
+  readonly code_text_not_sent?: boolean;
 }
 
 /** The answer of `initiateHandshake`: the handshake, and the code once for the rider to display to the vendor. */

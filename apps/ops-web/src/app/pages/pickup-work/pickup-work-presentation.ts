@@ -112,6 +112,9 @@ export const ROUTED_WORDS: Readonly<Record<RoutedBecause, string>> = {
   CODE_EXPIRED: 'The code ran out before the vendor entered it.',
   ATTEMPTS_EXHAUSTED: 'The vendor used up the attempts to enter it.',
   FALLBACK_LIMIT_REACHED: 'The text-message fallback has sent all it may.',
+  // Drafted words for the Product Owner to approve (D-CL14, 5.162.0): they say what happened and who has no code, whichever way the handshake goes.
+  CODE_TEXT_NOT_SENT:
+    'The text message with the code could not be sent, so nobody has the code to read out.',
 };
 
 /** How a handshake was closed, for one Ops settled (`channel`). */

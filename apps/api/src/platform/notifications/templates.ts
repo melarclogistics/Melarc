@@ -299,6 +299,20 @@ export const TEMPLATES: readonly Template[] = [
     approvedDigest: 'ce1e9e98e1ca9dc36fb6e4b523e96b4851fab4882ccf1bd3d2eca326a3f68ef4',
   },
   {
+    // D-CL11 (the Product Owner's decision of 5 December 2026, OB-S1-41): the text to an individual sender whose pickup stop Ops skips. It mirrors the failure text above: the request and the day it was
+    // planned for, and nothing of why (no reason, no note, no address, no link). **A DRAFT**: no real provider is given these words until the Product Owner approves exactly them (the lane holds an unapproved
+    // wording back, `WORDING_NOT_APPROVED`); the capture adapter, which reaches nobody, is given them freely.
+    kind: 'PICKUP_SKIPPED_SENDER',
+    version: 1,
+    title: null,
+    wording:
+      'Melarc: your pickup {code} planned for {date} will not take place as planned. We will be in touch about the next step.',
+    placeholders: ['code', 'date'],
+    approvedBy: null,
+    approvedOn: null,
+    approvedDigest: null,
+  },
+  {
     // S1.28: the registered vendor's feed entry for a failure. The category and the reason are closed tokens that the Vendor's screens turn into words (SLICE-015); the words here
     // are what the entry says until they do. It holds none of the rider's note. Approved by the Product Owner on 12 November 2026 (D-A5), for exactly these words: wording only.
     kind: 'PICKUP_FAILED_VENDOR_FEED',

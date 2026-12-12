@@ -78,6 +78,9 @@ export default defineConfig({
   retries: 0,
   forbidOnly: process.env.CI !== undefined,
   reporter: 'list',
+  // Playwright asks git for the commit and the diff of the working tree to put in the report's metadata, and on a pull request's merge commit it `git fetch`es a parent it does not have, within 3 seconds: on a loaded runner that
+  // timed out, and a run of the evidence policy's probes ("did not produce a report: GitCommitInfo: timeout of 3000ms exceeded") failed on nothing the change had touched. The reports here are `list` and `json`: nothing reads the metadata.
+  captureGitInfo: { commit: false, diff: false },
   timeout: 60_000,
   outputDir: './test-results/artifacts',
   use: {

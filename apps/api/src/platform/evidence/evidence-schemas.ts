@@ -65,7 +65,8 @@ export const EVIDENCE_SCHEMA = described({
 
 export const EVIDENCE_UPLOAD_TICKET_SCHEMA = described({
   type: 'object',
-  required: ['evidence', 'upload'],
+  // `upload` is absent for a record that is finished (contract 5.160.0, D-CL26): a replay of `createEvidence` for a STORED or EXPIRED record is the record alone.
+  required: ['evidence'],
   properties: {
     evidence: EVIDENCE_SCHEMA,
     upload: {
