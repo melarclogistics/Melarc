@@ -121,6 +121,13 @@ describe('the numbers of a staff list', () => {
     ['０２４１２３４５６７', '567'],
     ['024​123​4567', '567'],
     ['+44 20 7946 0958', '958'],
+    // Numbers of no shape the platform knows are masked too (fail closed): a foreign one without its plus, a short one.
+    ['0803 123 4567', '567'],
+    ['07 12 34 56 78', '678'],
+    ['1 555 123 4567', '567'],
+    ['030 276 1234', '234'],
+    ['1234567', '567'],
+    ['24,123,4567', '567'],
   ])('masks %s', (written, last) => {
     const masked = maskNumbers(`Ama ${written} at the gate`);
     expect(masked.replaceAll(/\D/g, '')).toBe(last);
@@ -136,6 +143,11 @@ describe('the numbers of a staff list', () => {
     'GA-543-0125, near AK-039-5028',
     'House 12, Block 3456, GHS 35.00',
     'call +233******567',
+    'on 17/12/2026 or 17.12.2026',
+    'open 10:00 - 17:30',
+    'GHS 1,250,000.00 paid',
+    'order ACC-OR-234567 2nd floor',
+    'Plots 12, 14, 16, 18',
   ])('keeps %s', (words) => {
     expect(maskNumbers(words)).toBe(words);
   });

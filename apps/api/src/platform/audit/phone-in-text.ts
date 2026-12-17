@@ -47,9 +47,9 @@ function holdsNumber(normalised: string): boolean {
 }
 
 /**
- * The telephone numbers in a person's words, masked to their last three digits, for what a list shows (SLICE-002, Batch 8). The words are read as above (other scripts' digits, characters that do not show), with a
- * few more separators (comma, colon, semicolon, bar, hash, backslash). A number is what `holdsPhoneNumber` finds (a Ghanaian prefix for the local form), with `00` for a plus, and, conservatively, a Ghanaian mobile
- * written without its leading zero and an unbroken figure of nine digits or more. Dates, times, codes, amounts, digital addresses and masked hints stay.
+ * The telephone numbers in a person's words, masked to their last three digits, for what a list shows (SLICE-002, Batch 8). **It fails closed**: any run of seven digits or more, however grouped, is masked (a number
+ * of a shape the platform does not know is masked too), and a run joined by commas or semicolons is masked where it is a number's shape. The words are read as above (other scripts' digits, characters that do not
+ * show). What stays is named, and none of it can hold a number whole: a date (with a time), a time, an amount, a Ghana Post digital address, a record's code.
  */
 export function maskPhoneNumbers(text: string): string {
   const found = [
@@ -76,6 +76,17 @@ export function maskPhoneNumbers(text: string): string {
   return masked + text.slice(at);
 }
 
+/** What a list keeps although its digits are many. Each is bounded so that it cannot be a number whole, and none may run on into further digits. */
+const KEPT_IN_WORDS: readonly RegExp[] = [
+  /\b(?:19|20)\d{2}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])(?:[ T](?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?)?(?![-\d])/g,
+  /\b(?:0?[1-9]|[12]\d|3[01])[./](?:0?[1-9]|1[0-2])[./](?:19|20)\d{2}(?![./]?\d)/g,
+  /(?<![\d:])(?:[01]?\d|2[0-3]):[0-5]\d(?![\d:])/g,
+  /(?:GH[S₵C]|₵)\s?(?:[1-9]\d{0,2}(?:,\d{3})+|[1-9]\d{0,5}|0)(?:\.\d{1,2})?(?![,.]?\d)/g,
+  /\b[1-9]\d{0,2}(?:,\d{3})+\.\d{2}(?![,.]?\d)/g,
+  /\b[A-Z]{2}-\d{3,4}-\d{3,4}(?!-?\d)/g,
+  /\b[A-Z]{3}-(?:PR|MF|IN|OR|DR)-[2-9A-HJ-NP-Z]{6}\b/g,
+];
+
 /** The words with other scripts' digits and dashes made plain, and for each character of them the place in the text it came from. */
 function foldedWithPlaces(text: string, shownAsNothing: '' | ' ') {
   let folded = '';
@@ -93,10 +104,24 @@ function foldedWithPlaces(text: string, shownAsNothing: '' | ' ') {
   return { folded, places };
 }
 
-/** The places in the text of every stretch of whole groups of digits that is a telephone number. */
+/** The places in the text of every run of digits to mask. */
 function numberSpans(words: ReturnType<typeof foldedWithPlaces>): { from: number; to: number }[] {
+  const readable = KEPT_IN_WORDS.reduce(
+    (folded, kept) => folded.replaceAll(kept, (found) => 'x'.repeat(found.length)),
+    words.folded,
+  );
   const spans: { from: number; to: number }[] = [];
-  for (const run of words.folded.matchAll(/\+?\d(?:[\s().\-/_·,:;|#\\]{0,5}\d)*/g)) {
+  const mask = (start: number, end: number): void => {
+    const from = words.places[start]?.from;
+    const to = words.places[end - 1]?.to;
+    if (from !== undefined && to !== undefined) spans.push({ from, to });
+  };
+  // Seven digits or more, grouped as anyone groups a number.
+  for (const run of readable.matchAll(/\+?\d(?:[\s().\-/_·:|#\\]{0,5}\d)*/g)) {
+    if (run[0].replaceAll(/\D/g, '').length >= 7) mask(run.index, run.index + run[0].length);
+  }
+  // Groups joined by commas or semicolons as well, where they are a number's shape (a list of house numbers is not).
+  for (const run of readable.matchAll(/\+?\d(?:[\s().\-/_·,:;|#\\]{0,5}\d)*/g)) {
     const groups = [...run[0].matchAll(/\d+/g)].map((group) => ({
       digits: group[0],
       start: run.index + group.index,
@@ -104,11 +129,7 @@ function numberSpans(words: ReturnType<typeof foldedWithPlaces>): { from: number
     }));
     for (const [first, opening] of groups.entries()) {
       let digits = '';
-      let comma = false;
-      let previousEnd = opening.start;
-      for (const [last, group] of groups.slice(first).entries()) {
-        comma ||= words.folded.slice(previousEnd, group.start).includes(',');
-        previousEnd = group.end;
+      for (const group of groups.slice(first)) {
         digits += group.digits;
         if (digits.length > 15) break;
         const plus = first === 0 && run[0].startsWith('+');
@@ -117,11 +138,9 @@ function numberSpans(words: ReturnType<typeof foldedWithPlaces>): { from: number
           /^(?:00)?233\d{9}$/.test(digits) ||
           /^00[1-9]\d{7,12}$/.test(digits) ||
           /^0[2358]\d{8}$/.test(digits) ||
-          (!comma && last <= 2 && /^[25]\d{8}$/.test(digits)) ||
-          (last === 0 && digits.length >= 9);
-        const from = words.places[plus ? run.index : opening.start]?.from;
-        const to = words.places[group.end - 1]?.to;
-        if (number && from !== undefined && to !== undefined) spans.push({ from, to });
+          // A Ghanaian mobile written without its leading zero.
+          /^[25]\d{8}$/.test(digits);
+        if (number) mask(plus ? run.index : opening.start, group.end);
       }
     }
   }
