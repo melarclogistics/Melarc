@@ -26,9 +26,12 @@ import { currentRequestContext } from '../platform/logging/request-context.js';
 import { DescribeErrors } from '../platform/openapi/described-errors.js';
 import { RequiresPermission } from '../platform/routes/access-declaration.js';
 import { IDEMPOTENCY_KEY_SCHEMA, IF_MATCH_SCHEMA } from '../platform/http/contract-headers.js';
+import type { CarryoverEntry } from './pickup-manifest-carryover.js';
 import {
   MANIFEST_CANCEL_BODY,
   MANIFEST_STOP_ORDER_BODY,
+  PICKUP_STOP_REMOVAL_BODY,
+  PICKUP_STOPS_ADD_BODY,
   RIDER_ASSIGNMENT_BODY,
 } from './pickup-manifest-planning-schemas.js';
 import type { PickupManifestPlanning } from './pickup-manifest-planning.service.js';
@@ -40,15 +43,15 @@ import { ETAG_HEADERS } from '../platform/http/contract-headers.js';
 const correlation = (): string => currentRequestContext()?.requestId ?? randomUUID();
 
 /**
- * `PUT /pickup-manifests/{id}/stops`, `POST /pickup-manifests/{id}/assign-rider` and `POST /pickup-manifests/{id}/cancel` (S1.21): Ops
- * orders, gives a rider to, and cancels a manifest before it goes out. They serve the Ops Portal alone, take a browser session with its
- * synchronizer token and the `If-Match` of the manifest's read (its `ETag` digests the stops), answer `200` with the manifest, its stops
- * and the new `ETag`, and a rider, a vendor and a caller without the permission are `PERMISSION_DENIED` at the guard.
+ * `PUT /pickup-manifests/{id}/stops`, `POST /pickup-manifests/{id}/assign-rider` and `POST /pickup-manifests/{id}/cancel` (S1.21), and
+ * `POST /pickup-manifests/{id}/add-stops` and `/remove-stop` (SLICE-002, task C3): Ops orders, gives a rider to, cancels, and adds to and takes off
+ * a manifest before it goes out. They serve the Ops Portal alone, take a browser session with its synchronizer token and the `If-Match` of the
+ * manifest's read (its `ETag` digests the stops), answer `200` with the manifest, its stops and the new `ETag`, and a rider, a vendor and a
+ * caller without the permission are `PERMISSION_DENIED` at the guard.
  *
- * The ordering and the cancellation require `pickup.manifest.create` and take an `Idempotency-Key`; the assignment requires
- * `pickup.manifest.assign` (a different key held by the same actors, so that assigning is its own grant) and takes none. The manifest the
- * path names is found or refused (`HUB_SCOPE_VIOLATION` for a manifest of another hub, `NOT_FOUND` for an id that matches nothing) before
- * the request is validated.
+ * All but the assignment require `pickup.manifest.create` and take an `Idempotency-Key`; the assignment requires `pickup.manifest.assign` (a
+ * different key held by the same actors, so that assigning is its own grant) and takes none. The manifest the path names is found or refused
+ * (`HUB_SCOPE_VIOLATION` for a manifest of another hub, `NOT_FOUND` for an id that matches nothing) before the request is validated.
  */
 @Controller('pickup-manifests')
 export class PickupManifestPlanningController {
@@ -96,6 +99,100 @@ export class PickupManifestPlanningController {
       ifMatch,
       idempotencyKey,
       fingerprint: fingerprintOfRequest(request, 'setManifestStopOrder'),
+    });
+    response.setHeader('ETag', planned.etag);
+    return planned.manifest;
+  }
+
+  @Post(':id/add-stops')
+  @HttpCode(200)
+  @ContractOperation('addPickupStops')
+  @ApiParam({ name: 'id', schema: { type: 'string', format: 'uuid' } })
+  @ApiHeader({ name: 'Idempotency-Key', required: true, schema: IDEMPOTENCY_KEY_SCHEMA })
+  @ApiHeader({ name: 'If-Match', required: true, schema: IF_MATCH_SCHEMA })
+  @ApiBody({ schema: PICKUP_STOPS_ADD_BODY })
+  @ApiResponse({ status: 200, schema: PICKUP_MANIFEST_SCHEMA, headers: ETAG_HEADERS })
+  @DescribeErrors(
+    ErrorCode.AlreadyManifested,
+    ErrorCode.CsrfValidationFailed,
+    ErrorCode.HubScopeViolation,
+    ErrorCode.IdempotencyKeyConflict,
+    ErrorCode.NotFound,
+    ErrorCode.PermissionDenied,
+    ErrorCode.ReasonNotActive,
+    ErrorCode.ReasonRequired,
+    ErrorCode.SessionInvalid,
+    ErrorCode.StateConflict,
+    ErrorCode.ValidationFailed,
+  )
+  @RequiresPermission('pickup.manifest.create', {
+    surfaces: ['OPS_PORTAL'],
+    activity: 'qualifying',
+    record: { entity: 'pickup_manifest', param: 'id' },
+  })
+  async addStops(
+    @Authorized() authorized: AuthorizedRequest,
+    @Param('id') id: string,
+    @Body()
+    body: {
+      readonly pickup_request_ids: readonly string[];
+      readonly carryover?: readonly CarryoverEntry[];
+    },
+    @Headers('if-match') ifMatch: string | undefined,
+    @Headers('idempotency-key') idempotencyKey: string,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<PickupManifestView> {
+    if (this.planning === undefined) throw new OperationUnavailableError('addPickupStops');
+    const planned = await this.planning.addStops(authorized, correlation(), id, {
+      body,
+      ifMatch,
+      idempotencyKey,
+      fingerprint: fingerprintOfRequest(request, 'addPickupStops'),
+    });
+    response.setHeader('ETag', planned.etag);
+    return planned.manifest;
+  }
+
+  @Post(':id/remove-stop')
+  @HttpCode(200)
+  @ContractOperation('removePickupStop')
+  @ApiParam({ name: 'id', schema: { type: 'string', format: 'uuid' } })
+  @ApiHeader({ name: 'Idempotency-Key', required: true, schema: IDEMPOTENCY_KEY_SCHEMA })
+  @ApiHeader({ name: 'If-Match', required: true, schema: IF_MATCH_SCHEMA })
+  @ApiBody({ schema: PICKUP_STOP_REMOVAL_BODY })
+  @ApiResponse({ status: 200, schema: PICKUP_MANIFEST_SCHEMA, headers: ETAG_HEADERS })
+  @DescribeErrors(
+    ErrorCode.CsrfValidationFailed,
+    ErrorCode.HubScopeViolation,
+    ErrorCode.IdempotencyKeyConflict,
+    ErrorCode.NotFound,
+    ErrorCode.PermissionDenied,
+    ErrorCode.ReasonRequired,
+    ErrorCode.SessionInvalid,
+    ErrorCode.StateConflict,
+    ErrorCode.ValidationFailed,
+  )
+  @RequiresPermission('pickup.manifest.create', {
+    surfaces: ['OPS_PORTAL'],
+    activity: 'qualifying',
+    record: { entity: 'pickup_manifest', param: 'id' },
+  })
+  async removeStop(
+    @Authorized() authorized: AuthorizedRequest,
+    @Param('id') id: string,
+    @Body() body: { readonly stop_id: string; readonly note: string },
+    @Headers('if-match') ifMatch: string | undefined,
+    @Headers('idempotency-key') idempotencyKey: string,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<PickupManifestView> {
+    if (this.planning === undefined) throw new OperationUnavailableError('removePickupStop');
+    const planned = await this.planning.removeStop(authorized, correlation(), id, {
+      body,
+      ifMatch,
+      idempotencyKey,
+      fingerprint: fingerprintOfRequest(request, 'removePickupStop'),
     });
     response.setHeader('ETag', planned.etag);
     return planned.manifest;

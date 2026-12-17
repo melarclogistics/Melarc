@@ -91,6 +91,7 @@
 #   5.182.0 R    SLICE-002, the second review of Batch 6 (17 December 2026): descriptions only. An extension lifts no refusal and answers no change asked for; a contact exception asks for one follow-up where the portal a message points to cannot be opened.
 #   5.183.0 N    SLICE-002, task B8 (R5 section 5.3; D-02-45, D-02-52, D-02-53): `sendPreDeliverySms`, an officer's early send of the delivery-morning SMS under the key of the call, decided with the lane's own key so that the lane sends nothing more; `RecipientConfirmation.morning_notice`, told to staff, says what became of the day's text (`MorningNotice`), apart from any confirmation; the message log's held-back reasons gain `AMOUNT_UNRESOLVED` and `LEGAL_BASIS_PENDING`. No operation or member changes otherwise
 #   5.184.0 S    SLICE-002, task B10 (Round 6.2; D-02-55; `AC-SLICE-002-74`): **the staff list of `listRecipientConfirmations` is the confirmation queue**: views (`view`, `NEEDS_OPS` for staff unless given, `ON_HOLD`, `RIDER_CALLS`, `CONFIRMED`, `ALL`) over the parcels before departure of the officer's hubs, unassigned orders included, with `counts_by_view` (distinct parcels, never summed), `read_at` and each item's `queue` (`QueueEntry`). **A staff list's card is masked** (`MaskedDeliveryCard`: `recipient_phone_hint` in place of `recipient_phone`, and no number in its words); the Rider's list is unchanged; the full card is told on the record (`RecipientConfirmation.card`). `lookupRecords` gains the kind `RECIPIENT_CONFIRMATION` and an optional `delivery_run_id`, and answers every parcel that shares a number (at most 50 besides the other kinds: `items` holds at most 70). No permission key changes
+#   5.185.0 S    SLICE-002, task C3 (`AC-SLICE-002-30`, `-31`): `addPickupStops` and `removePickupStop` are built. **Descriptions**: a draft whose `service_date` has passed gains nothing (`STATE_CONFLICT`, `past_day`), and a stop's `skipped.reason_code` names `STOP_REMOVED`, a removal's, with the officer's note. No operation, member or permission changes
 # Owns:   the authoritative FE–BE contract for the pickup → hub receiving → itemization thread
 # Governed by: PROJECT_MASTER_SPECIFICATION.md §39.1, §42; contracts/* for every referenced code
 #
@@ -101,7 +102,7 @@ openapi: 3.1.0
 
 info:
   title: Melarc Platform API
-  version: 5.184.0
+  version: 5.185.0
   summary: Pickup request through hub itemization.
   description: |
     Authoritative FE–BE contract per §39.1. Neither frontend nor backend may independently
@@ -5383,7 +5384,8 @@ paths:
         `pickup.manifest.create`, Ops only. **A `DRAFT` manifest only** (the Product Owner's decision of 6
         December 2026: adding and removing a stop is everyday work); a manifest that has been dispatched,
         started, completed or cancelled is `STATE_CONFLICT`, and changing a run after dispatch is not this
-        operation.
+        operation. A draft whose `service_date` has passed on the hub's clock gains nothing
+        (`STATE_CONFLICT`, `past_day`): it is not sent out, and its requests are planned again.
 
         **The requests are judged exactly as `createPickupManifest` judges them, now**: `CONFIRMED` and in the
         unmanifested pool (one already on a manifest is `ALREADY_MANIFESTED`), of the manifest's hub, not
@@ -21894,7 +21896,9 @@ components:
             `PICKUP_STOP_SKIP` domain when Ops skipped the stop; `REQUEST_CANCELLED` (with no
             `note`) when the stop was resolved by the cancellation of its request, which is the
             rider's signal to show the pickup as cancelled and to offer no collection on it; and
-            `MANIFEST_CANCELLED` (with no `note`) when the cancellation of its manifest skipped it.
+            `MANIFEST_CANCELLED` (with no `note`) when the cancellation of its manifest skipped it;
+            and `STOP_REMOVED` (with the officer's `note`) when Ops took it off the draft before it
+            went out (`removePickupStop`).
             **`note` is Ops's own text of an authorised skip and is shown to staff only** (S1.23): the
             assigned rider reads the code and the moment, as it never reads the note of a cancellation, so
             its representation of the same stop has no `note`.

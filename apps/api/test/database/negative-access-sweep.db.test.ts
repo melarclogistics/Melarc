@@ -791,6 +791,9 @@ describe('the existence rule is asked about records that are real (the control o
       offboardRider: 'rider',
       arriveAtPickupStop: 'pickupStop',
       assignRider: 'pickupManifest',
+      // SLICE-002, task C3: the adding and taking off of a draft manifest's requests, by the manifest.
+      addPickupStops: 'pickupManifest',
+      removePickupStop: 'pickupManifest',
       authoriseHandshakeOverride: 'pickupStop',
       authoriseParcelPhotoException: 'pickupStop',
       cancelPickupManifest: 'pickupManifest',

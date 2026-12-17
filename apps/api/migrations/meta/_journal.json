@@ -1639,6 +1639,13 @@
       "when": 1797514759336,
       "tag": "0233_recipient_queue",
       "breakpoints": true
+    },
+    {
+      "idx": 234,
+      "version": "7",
+      "when": 1797518445078,
+      "tag": "0234_pickup_draft_stops",
+      "breakpoints": true
     }
   ]
 }

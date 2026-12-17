@@ -37,7 +37,15 @@ export const MANIFEST_STATE_SENTENCES: Readonly<Record<ManifestState, string>> =
 };
 
 /** A stop is told as its state, and a stop skipped by the system is told as why, because it needs nothing from the officer. */
-export type StopStatus = StopState | 'SKIPPED_REQUEST_CANCELLED' | 'SKIPPED_MANIFEST_CANCELLED';
+export type StopStatus =
+  StopState | 'SKIPPED_REQUEST_CANCELLED' | 'SKIPPED_MANIFEST_CANCELLED' | 'SKIPPED_STOP_REMOVED';
+
+/** How each of the system's skips is told, as a status. */
+const SYSTEM_SKIP_STATUS: Readonly<Record<SystemSkipReason, StopStatus>> = {
+  REQUEST_CANCELLED: 'SKIPPED_REQUEST_CANCELLED',
+  MANIFEST_CANCELLED: 'SKIPPED_MANIFEST_CANCELLED',
+  STOP_REMOVED: 'SKIPPED_STOP_REMOVED',
+};
 
 export const STOP_STATUS_MAP: StatusMap<StopStatus> = {
   PENDING: { tone: 'neutral', label: 'To be worked' },
@@ -48,6 +56,7 @@ export const STOP_STATUS_MAP: StatusMap<StopStatus> = {
   SKIPPED: { tone: 'neutral', label: 'Skipped' },
   SKIPPED_REQUEST_CANCELLED: { tone: 'neutral', label: 'Cancelled with its request' },
   SKIPPED_MANIFEST_CANCELLED: { tone: 'neutral', label: 'Cancelled with the pickup run' },
+  SKIPPED_STOP_REMOVED: { tone: 'neutral', label: 'Taken off the run' },
 };
 
 export function isSystemSkip(reason: string): reason is SystemSkipReason {
@@ -61,9 +70,7 @@ export function stopStatusOf(stop: StopView): StopStatus {
     stop.skipped !== undefined &&
     isSystemSkip(stop.skipped.reason_code)
   ) {
-    return stop.skipped.reason_code === 'REQUEST_CANCELLED'
-      ? 'SKIPPED_REQUEST_CANCELLED'
-      : 'SKIPPED_MANIFEST_CANCELLED';
+    return SYSTEM_SKIP_STATUS[stop.skipped.reason_code];
   }
   return stop.state;
 }
@@ -164,6 +171,9 @@ export function skipReasonText(
   }
   if (skip.reason_code === 'MANIFEST_CANCELLED') {
     return 'The pickup run was cancelled, so the stop was skipped with it.';
+  }
+  if (skip.reason_code === 'STOP_REMOVED') {
+    return 'Ops took it off the run before it went out.';
   }
   const label = catalogue?.find((reason) => reason.code === skip.reason_code)?.label;
   return label === undefined

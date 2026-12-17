@@ -9,6 +9,9 @@
  * fails when this list and the router disagree in either direction, so it cannot quietly drift from what is true.
  */
 export const IMPLEMENTED_OPERATIONS: readonly string[] = [
+  // SLICE-002, task C3: a draft pickup manifest gains and loses requests.
+  'addPickupStops',
+  'removePickupStop',
   'assignRider',
   // D-09-22: a first authenticator, begun with its link and the person's current password.
   'beginMfaFirstEnrolment',

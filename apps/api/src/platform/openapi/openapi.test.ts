@@ -337,6 +337,9 @@ describe('the generated description of the real application', () => {
       ['/pickup-manifests/{id}', ['get'], ['getPickupManifest']],
       // S1.21: ordering, assigning a rider to, sending out and cancelling a manifest that has not started.
       ['/pickup-manifests/{id}/stops', ['put'], ['setManifestStopOrder']],
+      // SLICE-002, task C3: a draft gains and loses requests.
+      ['/pickup-manifests/{id}/add-stops', ['post'], ['addPickupStops']],
+      ['/pickup-manifests/{id}/remove-stop', ['post'], ['removePickupStop']],
       ['/pickup-manifests/{id}/assign-rider', ['post'], ['assignRider']],
       ['/pickup-manifests/{id}/cancel', ['post'], ['cancelPickupManifest']],
       ['/pickup-manifests/{id}/dispatch', ['post'], ['dispatchManifest']],

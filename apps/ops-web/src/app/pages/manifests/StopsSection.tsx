@@ -23,6 +23,7 @@ import { useSignedInSession } from '../../../platform/session/use-permissions';
 import { formatInstant } from '../../../platform/time/format-time';
 import {
   FAILURE_LABELS,
+  isSystemSkip,
   isToBeWorked,
   skipReasonText,
   STOP_STATUS_MAP,
@@ -124,10 +125,7 @@ export function StopsSection({ record, flagged, onSaved, onReload }: StopsSectio
   const stops = manifest.stops;
   const requests = useStopRequests(stops);
   const wantsCatalogue = stops.some(
-    (stop) =>
-      stop.skipped !== undefined &&
-      stop.skipped.reason_code !== 'REQUEST_CANCELLED' &&
-      stop.skipped.reason_code !== 'MANIFEST_CANCELLED',
+    (stop) => stop.skipped !== undefined && !isSystemSkip(stop.skipped.reason_code),
   );
   // The labels of the officers' reasons come from the catalogue, when the session may read it; a session that may not is told the skip without them.
   const catalogue = usePickupReasons(

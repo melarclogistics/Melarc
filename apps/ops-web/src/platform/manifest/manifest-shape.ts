@@ -68,10 +68,14 @@ export const FAILURE_CATEGORIES = [
 export const HANDOVER_STATES = ['PENDING', 'COMPLETED', 'FAILED'] as const;
 
 /**
- * The reasons a stop is skipped by the system and not by an officer: its request was cancelled, or its manifest was. They are the contract's
- * (`PickupStop.skipped`), carry no note, and are not codes of the `PICKUP_STOP_SKIP` catalogue.
+ * The reasons a stop is skipped by the system: its request was cancelled, its manifest was, or Ops took it off the draft before it went out. They are
+ * the contract's (`PickupStop.skipped`) and not codes of the `PICKUP_STOP_SKIP` catalogue; a removal carries the officer's note, the other two none.
  */
-export const SYSTEM_SKIP_REASONS = ['REQUEST_CANCELLED', 'MANIFEST_CANCELLED'] as const;
+export const SYSTEM_SKIP_REASONS = [
+  'REQUEST_CANCELLED',
+  'MANIFEST_CANCELLED',
+  'STOP_REMOVED',
+] as const;
 export type SystemSkipReason = (typeof SYSTEM_SKIP_REASONS)[number];
 
 /** What a rider is shown of a pickup, as far as Ops draws it: which pickup, whose, how many as declared, and the place. No contact. */

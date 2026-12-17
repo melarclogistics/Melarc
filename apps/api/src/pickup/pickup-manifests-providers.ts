@@ -99,15 +99,31 @@ export const pickupManifestsProviders: readonly FactoryProvider[] = [
   },
   {
     provide: PICKUP_MANIFEST_PLANNING,
+    // The clock is for the identifiers of the stops an addition makes, and the catalogue for the reasons of its carry-overs (SLICE-002, task C3).
     useFactory: (
       runner: OperationRunner | undefined,
       audit: AuditWriter | undefined,
       idempotency: IdempotencyStore | undefined,
+      clock: Clock | undefined,
     ): PickupManifestPlanning | undefined =>
-      runner === undefined || audit === undefined || idempotency === undefined
+      runner === undefined ||
+      audit === undefined ||
+      idempotency === undefined ||
+      clock === undefined
         ? undefined
-        : new PickupManifestPlanning({ runner, audit, idempotency }),
-    inject: [optional(OPERATION_RUNNER), optional(AUDIT_WRITER), optional(IDEMPOTENCY_STORE)],
+        : new PickupManifestPlanning({
+            runner,
+            audit,
+            idempotency,
+            reasons: new ReasonValidator(),
+            clock,
+          }),
+    inject: [
+      optional(OPERATION_RUNNER),
+      optional(AUDIT_WRITER),
+      optional(IDEMPOTENCY_STORE),
+      optional(CLOCK),
+    ],
   },
   {
     // The dispatch needs the clock as well, for the envelope of the rider's text (the writer takes the identifier of the envelope from it).

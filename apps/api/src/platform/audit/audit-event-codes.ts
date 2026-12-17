@@ -32,6 +32,8 @@ export const AUDIT_EVENT_CODES = [
   'pickup.request.amended',
   'pickup.manifest.created',
   'pickup.manifest.stops_ordered',
+  'pickup.manifest.stops_added',
+  'pickup.manifest.stop_removed',
   'pickup.manifest.dispatched',
   'pickup.manifest.started',
   'pickup.manifest.completed',

@@ -4,39 +4,33 @@ import { randomUUIDv7 } from '../platform/auth/crypto/uuid-v7.js';
 import type { AuditWriter } from '../platform/auth/ports/audit-writer.port.js';
 import type { Clock } from '../platform/auth/ports/clock.port.js';
 import type { IdempotencyStore } from '../platform/auth/ports/idempotency-store.port.js';
-import type { TransactionHandle } from '../platform/auth/ports/unit-of-work.port.js';
 import type { AuthorizedRequest } from '../platform/authorization/authorized-request.js';
 import type { OperationRunner } from '../platform/authorization/operation-runner.js';
 import { transactionOf } from '../platform/database/transaction-handle.js';
 import { ApiException } from '../platform/http/api-exception.js';
 import { ErrorCode } from '../platform/http/error-codes.js';
 import { isIdempotencyKey } from '../platform/idempotency/idempotency-scope.js';
-import type { ReasonValidator, ValidatedReason } from '../platform/settings/reason-validator.js';
+import type { ReasonValidator } from '../platform/settings/reason-validator.js';
 import { hubToday } from './pickup-hub-day.js';
 import { hubCodeOf, operationalCode } from '../platform/records/operational-code.js';
+import type { CarryoverEntry } from './pickup-manifest-carryover.js';
 import {
-  carryoverSnapshotOf,
-  judgeCarryover,
-  noteOf,
-  type CarryoverEntry,
-  type CarryoverSnapshot,
-} from './pickup-manifest-carryover.js';
-import {
-  assessRequests,
-  type BodyViolation,
-  type RequestFacts,
-} from './pickup-manifest-eligibility.js';
+  alreadyManifested,
+  carryoverSnapshots,
+  claimsLost,
+  insertStops,
+  judgedAgain,
+  refusedBody,
+  requestsSeen,
+} from './pickup-manifest-claims.js';
+import { assessRequests } from './pickup-manifest-eligibility.js';
 import { pickupManifestEtagOf } from './pickup-manifest-etag.js';
 import {
   MANIFEST_COLUMNS,
-  STOP_COLUMNS,
   manifestViewOf,
   type PickupManifestRow,
   type PickupManifestView,
-  type PickupStopRow,
 } from './pickup-manifest-view.js';
-import { validatedReason } from './pickup-reason-validation.js';
-import { pickupReasonRequest } from './pickup-vocabulary.js';
 
 const OPERATION = 'createPickupManifest';
 const CODE_ATTEMPTS = 8;
@@ -60,48 +54,6 @@ export interface PickupManifestCreationOptions {
 export interface CreatedManifest {
   readonly manifest: PickupManifestView;
   readonly etag: string;
-}
-
-const refused = (violations: readonly BodyViolation[]): ApiException =>
-  new ApiException(ErrorCode.ValidationFailed, 400, 'The request is not valid', { violations });
-
-/** `ALREADY_MANIFESTED`, naming the places (in the list the client sent) of the requests that are claimed. */
-const alreadyManifested = (ids: readonly string[], taken: ReadonlySet<string>): ApiException =>
-  ApiException.of(ErrorCode.AlreadyManifested, 'A request is already on a manifest', {
-    violations: ids.flatMap((id, position) =>
-      taken.has(id)
-        ? [
-            {
-              in: 'body',
-              pointer: `/pickup_request_ids/${String(position)}`,
-              rule: 'already_manifested',
-            },
-          ]
-        : [],
-    ),
-  });
-
-/** The request ids as a PostgreSQL array literal: the schema has held each to a UUID, and this holds it again before it is text in a statement. */
-function uuidList(ids: readonly string[]): string {
-  if (
-    !ids.every((id) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id))
-  ) {
-    throw new TypeError('A request id is a lower-case UUID');
-  }
-  return `{${ids.join(',')}}`;
-}
-
-/** What the caller can see of the requests it names, keyed by lower-case id (row-level security decides what that is). */
-async function requestsSeen(
-  handle: TransactionHandle,
-  ids: readonly string[],
-): Promise<Map<string, RequestFacts>> {
-  const found = await transactionOf(handle).execute(sql`
-    select id, state, responsible_hub_id, scheduled_service_date::text as scheduled_service_date, cutoff_exception_state
-      from pickup_request where id = any(${uuidList(ids)}::uuid[])`);
-  return new Map(
-    (found.rows as unknown as RequestFacts[]).map((row) => [row.id.toLowerCase(), row] as const),
-  );
 }
 
 /**
@@ -207,10 +159,16 @@ export class PickupManifestCreation {
         today,
         found: await requestsSeen(handle, ids),
       });
-      if (assessed.violations.length > 0) throw refused(assessed.violations);
+      if (assessed.violations.length > 0) throw refusedBody(assessed.violations);
       const hubId = assessed.hubId;
       if (hubId === undefined) throw new Error('A manifest was assessed without a hub');
-      const carryover = await this.#carryoverOf(handle, ids, assessed.carriedOver, body.carryover);
+      const carryover = await carryoverSnapshots(handle, {
+        reasons: this.#options.reasons,
+        operationId: OPERATION,
+        ids,
+        carriedOver: assessed.carriedOver,
+        entries: body.carryover,
+      });
 
       // 2. The manifest.
       const hub = await tx.execute(sql`select name from hub where id = ${hubId}::uuid`);
@@ -230,54 +188,32 @@ export class PickupManifestCreation {
       if (manifest === undefined) throw new Error('No unused operational code could be drawn');
 
       // 3. The stops, and with them the claim: the sequence is the order named, the insertion order is the order of the ids (see above).
-      const stops = ids
-        .map((requestId, position) => ({
+      const stopRows = await insertStops(
+        handle,
+        { id: manifestId, hubId },
+        ids.map((requestId, position) => ({
           id: randomUUIDv7(clock),
           requestId,
           sequence: position + 1,
-        }))
-        .toSorted((a, b) => (a.requestId < b.requestId ? -1 : 1));
-      const placed = await tx.execute(sql`
-        insert into pickup_stop (id, pickup_manifest_id, pickup_request_id, responsible_hub_id, sequence, carryover_snapshot)
-        values ${sql.join(
-          stops.map((stop) => {
-            const snapshot = carryover.get(stop.requestId);
-            return sql`(${stop.id}::uuid, ${manifestId}::uuid, ${stop.requestId}::uuid, ${hubId}::uuid, ${stop.sequence}, ${snapshot === undefined ? null : JSON.stringify(snapshot)}::jsonb)`;
-          }),
-          sql`, `,
-        )}
-        on conflict (pickup_request_id) where released_at is null do nothing
-        returning ${STOP_COLUMNS}`);
-      const stopRows = placed.rows as unknown as PickupStopRow[];
+        })),
+        carryover,
+      );
       // A claim that is held, by a manifest committed before this one began or by a creation that committed while this one waited for the
       // index: the request got no stop, the refusal is whole and the manifest goes with it.
-      const stopped = new Set(stopRows.map((stop) => stop.pickup_request_id.toLowerCase()));
-      const lost = new Set(ids.filter((id) => !stopped.has(id)));
+      const lost = claimsLost(ids, stopRows);
       if (lost.size > 0) throw alreadyManifested(ids, lost);
 
       // 4. The requests again, now that their stops hold them (see above).
-      const again = assessRequests({
-        ids: named,
-        serviceDate: body.service_date,
-        today,
-        found: await requestsSeen(handle, ids),
-      });
-      if (again.violations.length > 0) throw refused(again.violations);
-      // The reasons were asked for the requests that were overdue a moment ago. A request keeps its promise, so the same requests are carried
-      // over now; if a promise was changed in the window, the stops written above name the wrong requests as carried over (or leave one out),
-      // so the creation is refused at the places of the requests whose standing changed, and nothing is kept.
-      const changed = ids.flatMap((id, position) =>
-        assessed.carriedOver.includes(id) === again.carriedOver.includes(id)
-          ? []
-          : [
-              {
-                in: 'body' as const,
-                pointer: `/pickup_request_ids/${String(position)}`,
-                rule: 'promise_changed',
-              },
-            ],
+      judgedAgain(
+        ids,
+        assessed,
+        assessRequests({
+          ids: named,
+          serviceDate: body.service_date,
+          today,
+          found: await requestsSeen(handle, ids),
+        }),
       );
-      if (changed.length > 0) throw refused(changed);
 
       const view = manifestViewOf(manifest, stopRows);
       await audit.write(handle, {
@@ -298,55 +234,5 @@ export class PickupManifestCreation {
       });
       return { manifest: view, etag: pickupManifestEtagOf(view, manifest.version) };
     });
-  }
-
-  /**
-   * What each carried-over request keeps of the reason it was carried over for, by lower-case request id; none for a request on its own
-   * day. The entries are judged for their structure first (`VALIDATION_FAILED`), then a carried-over request with no entry is
-   * `REASON_REQUIRED`, then each reason is put to the catalogue in the order the entries were written, and the first the catalogue
-   * refuses is the answer, with the place of its entry. A reason is read once for every code and every kind of note it is given with.
-   */
-  async #carryoverOf(
-    handle: TransactionHandle,
-    ids: readonly string[],
-    carriedOver: readonly string[],
-    entries: readonly CarryoverEntry[] | undefined,
-  ): Promise<ReadonlyMap<string, CarryoverSnapshot>> {
-    const judged = judgeCarryover({ ids, carriedOver, entries });
-    if (judged.violations.length > 0) throw refused(judged.violations);
-    if (judged.missing.length > 0) {
-      throw ApiException.of(
-        ErrorCode.ReasonRequired,
-        'A reason is required for each request carried over to a later day',
-        {
-          violations: judged.missing.map((position) => ({
-            in: 'body',
-            pointer: `/pickup_request_ids/${String(position)}`,
-            rule: 'carryover_reason_required',
-          })),
-        },
-      );
-    }
-
-    const snapshots = new Map<string, CarryoverSnapshot>();
-    const decided = new Map<string, ValidatedReason>();
-    for (const [id, { position, entry }] of judged.entries) {
-      const note = noteOf(entry);
-      const kind = `${entry.reason_code}\u0000${note === undefined ? 'bare' : 'noted'}`;
-      let reason = decided.get(kind);
-      if (reason === undefined) {
-        reason = await validatedReason(
-          this.#options.reasons,
-          handle,
-          pickupReasonRequest(OPERATION, entry.reason_code, note),
-          {
-            violations: [{ in: 'body', pointer: `/carryover/${String(position)}`, rule: 'reason' }],
-          },
-        );
-        decided.set(kind, reason);
-      }
-      snapshots.set(id, carryoverSnapshotOf(reason, note));
-    }
-    return snapshots;
   }
 }

@@ -77,13 +77,14 @@ describe('the reason domain of each pickup operation', () => {
     }
   });
 
-  it('is the table of the five operations that take a catalogue reason', () => {
+  it('is the table of the six operations that take a catalogue reason', () => {
     expect(PICKUP_REASON_DOMAINS).toEqual({
       skipPickupStop: 'PICKUP_STOP_SKIP',
       cancelPickupRequest: 'PICKUP_CANCELLATION',
       reportPickupFailure: 'PICKUP_FAILURE',
       recordCollection: 'PICKUP_SHORT_COUNT',
       createPickupManifest: 'PICKUP_CARRYOVER',
+      addPickupStops: 'PICKUP_CARRYOVER',
     });
   });
 

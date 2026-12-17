@@ -218,6 +218,7 @@ describe('the real application', () => {
       { method: 'POST', path: '/api/v1/orders/:id/terms-change' },
       { method: 'POST', path: '/api/v1/payer-corrections/:id/decision' },
       { method: 'POST', path: '/api/v1/pickup-manifests' },
+      { method: 'POST', path: '/api/v1/pickup-manifests/:id/add-stops' },
       { method: 'POST', path: '/api/v1/pickup-manifests/:id/assign-rider' },
       { method: 'POST', path: '/api/v1/pickup-manifests/:id/cancel' },
       { method: 'POST', path: '/api/v1/pickup-manifests/:id/custody-handover' },
@@ -226,6 +227,7 @@ describe('the real application', () => {
       { method: 'POST', path: '/api/v1/pickup-manifests/:id/dispatch' },
       { method: 'POST', path: '/api/v1/pickup-manifests/:id/hub-handover' },
       { method: 'POST', path: '/api/v1/pickup-manifests/:id/hub-handover/record' },
+      { method: 'POST', path: '/api/v1/pickup-manifests/:id/remove-stop' },
       { method: 'POST', path: '/api/v1/pickup-manifests/:id/start' },
       { method: 'POST', path: '/api/v1/pickup-requests' },
       { method: 'POST', path: '/api/v1/pickup-requests/:id/amend' },
@@ -2067,6 +2069,19 @@ describe('the real application', () => {
         authenticated: { surfaces: ['OPS_PORTAL'], activity: 'qualifying' },
         credentialModes: new Set(['COOKIE', 'BEARER']),
       },
+      // SLICE-002, task C3: a draft gains and loses requests, under the key that builds it.
+      {
+        method: 'POST',
+        path: '/api/v1/pickup-manifests/:id/add-stops',
+        access: 'permission',
+        permission: 'pickup.manifest.create',
+        authenticated: {
+          surfaces: ['OPS_PORTAL'],
+          activity: 'qualifying',
+          record: { entity: 'pickup_manifest', param: 'id' },
+        },
+        credentialModes: new Set(['COOKIE', 'BEARER']),
+      },
       // S1.21: the planning of a manifest before it goes out, Ops alone. The assignment of a rider has a key of its own.
       {
         method: 'POST',
@@ -2171,6 +2186,18 @@ describe('the real application', () => {
       // S1.22: the rider starts the run it was given. It declares **no record scope**: a rider who is not the run's rider is told
       // `NOT_ASSIGNED_RIDER` by the use case, the same for a colleague's run and an id that matches nothing, where a record scope would
       // answer a rider `NOT_FOUND` at the guard (errors-and-enums.md: a rider who acts on unassigned work is told so; one who looks it up is not).
+      {
+        method: 'POST',
+        path: '/api/v1/pickup-manifests/:id/remove-stop',
+        access: 'permission',
+        permission: 'pickup.manifest.create',
+        authenticated: {
+          surfaces: ['OPS_PORTAL'],
+          activity: 'qualifying',
+          record: { entity: 'pickup_manifest', param: 'id' },
+        },
+        credentialModes: new Set(['COOKIE', 'BEARER']),
+      },
       {
         method: 'POST',
         path: '/api/v1/pickup-manifests/:id/start',

@@ -2,8 +2,8 @@
  * GENERATED FILE - DO NOT EDIT.
  *
  * Wire types for the Melarc API, generated from contracts/openapi.yaml:
- *   Melarc Platform API 5.184.0
- *   SHA-256 b6d470191b6bcbee8aa7cdb4d5ee54f93a3b9b9faaac40df2f299204490e8479 (of the contract, line endings normalized to LF)
+ *   Melarc Platform API 5.185.0
+ *   SHA-256 5a4b579ca6cdbb58c1af10a1ccef0f8ad1791f50bb215dbed1d70274947fc733 (of the contract, line endings normalized to LF)
  * Generator: openapi-typescript 7.13.0
  * Regenerate with: pnpm run api-client:generate
  */
@@ -3335,7 +3335,8 @@ export interface paths {
          * @description `pickup.manifest.create`, Ops only. **A `DRAFT` manifest only** (the Product Owner's decision of 6
          *     December 2026: adding and removing a stop is everyday work); a manifest that has been dispatched,
          *     started, completed or cancelled is `STATE_CONFLICT`, and changing a run after dispatch is not this
-         *     operation.
+         *     operation. A draft whose `service_date` has passed on the hub's clock gains nothing
+         *     (`STATE_CONFLICT`, `past_day`): it is not sent out, and its requests are planned again.
          *
          *     **The requests are judged exactly as `createPickupManifest` judges them, now**: `CONFIRMED` and in the
          *     unmanifested pool (one already on a manifest is `ALREADY_MANIFESTED`), of the manifest's hub, not
@@ -13977,7 +13978,9 @@ export interface components {
              *     `PICKUP_STOP_SKIP` domain when Ops skipped the stop; `REQUEST_CANCELLED` (with no
              *     `note`) when the stop was resolved by the cancellation of its request, which is the
              *     rider's signal to show the pickup as cancelled and to offer no collection on it; and
-             *     `MANIFEST_CANCELLED` (with no `note`) when the cancellation of its manifest skipped it.
+             *     `MANIFEST_CANCELLED` (with no `note`) when the cancellation of its manifest skipped it;
+             *     and `STOP_REMOVED` (with the officer's `note`) when Ops took it off the draft before it
+             *     went out (`removePickupStop`).
              *     **`note` is Ops's own text of an authorised skip and is shown to staff only** (S1.23): the
              *     assigned rider reads the code and the moment, as it never reads the note of a cancellation, so
              *     its representation of the same stop has no `note`.

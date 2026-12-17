@@ -113,6 +113,18 @@ describe('which requests a manifest may be built from', () => {
     expect(rulesOf(assessment)).toEqual([[`/pickup_request_ids/1`, 'hub_mismatch']]);
   });
 
+  // Break caught (task C3): a request added to a manifest judged against the first request added instead of the manifest's own hub.
+  it('judges a request added to a manifest against the manifest’s hub, wherever it stands', () => {
+    const assessment = assessRequests({
+      ids: [a, b],
+      serviceDate: DAY,
+      today: TODAY,
+      found: seen(facts(a, { responsible_hub_id: OTHER_HUB }), facts(b)),
+      hubId: facts(b).responsible_hub_id,
+    });
+    expect(rulesOf(assessment)).toEqual([[`/pickup_request_ids/0`, 'hub_mismatch']]);
+  });
+
   // Break caught: a request that is not confirmed (pending, declined, cancelled) built into a run.
   it.each(['PENDING', 'DECLINED', 'CANCELLED'])('refuses a %s request', (state) => {
     const assessment = assess([a], seen(facts(a, { state })));
