@@ -24,7 +24,11 @@ import { ErrorCode } from '../platform/http/error-codes.js';
 import { decodePageToken, encodePageToken } from '../platform/http/page-token.js';
 import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from '../platform/http/pagination.js';
 import { isIdempotencyKey } from '../platform/idempotency/idempotency-scope.js';
-import { staffNoticesOf, type NoticeRow, type PortalAccess } from './contact-exception-view.js';
+import {
+  senderMustBeTold,
+  type JudgedNotice,
+  type PortalAccess,
+} from './contact-exception-view.js';
 import { deliveryCardOf, type DeliveryCardRow, type DeliveryCardView } from './delivery-card.js';
 import { beginCommand, completeCommand, dayOf, hubToday } from './delivery-run-commands.js';
 import { PRE_DISPATCH_OUTCOMES } from './recipient-contact-attempt.schema.js';
@@ -259,7 +263,8 @@ interface QueueRow extends QueueFacts {
   readonly custody: string | null;
   readonly last_reason: string | null;
   readonly disputed: boolean;
-  readonly notices: readonly NoticeRow[];
+  /** The current notices alone, each with its channels' latest deliveries (migration 0240): what the follow-up reads. */
+  readonly notices: readonly JudgedNotice[];
   readonly portal_access: PortalAccess | null;
 }
 
@@ -772,9 +777,7 @@ export class RecipientConfirmationsService {
               : vendors !== undefined && scopeIncludesHub(vendors.scope, row.responsible_hub_id)
                 ? row.portal_access
                 : 'UNKNOWN';
-          const senderFollowUp = staffNoticesOf(row.notices, access).some(
-            (notice) => notice.next_action === 'CONTACT_SENDER',
-          );
+          const senderFollowUp = senderMustBeTold(row.notices, access);
           const views = queueViewsOf(
             row,
             { senderFollowUp, riderCalling: calling.has(row.order_id) },

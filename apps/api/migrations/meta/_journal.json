@@ -1681,6 +1681,13 @@
       "when": 1797532839168,
       "tag": "0239_shared_number_reach",
       "breakpoints": true
+    },
+    {
+      "idx": 240,
+      "version": "7",
+      "when": 1797533331262,
+      "tag": "0240_queue_compact_facts",
+      "breakpoints": true
     }
   ]
 }

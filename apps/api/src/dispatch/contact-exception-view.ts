@@ -47,13 +47,24 @@ export interface DeliveryRow {
   readonly parameters: Readonly<Record<string, string>> | null;
 }
 
-export interface NoticeRow {
-  readonly id: string;
+/** What became of one message, as far as a channel's outcome reads it. */
+export type DeliveryFacts = Pick<
+  DeliveryRow,
+  'channel' | 'state' | 'suppression_reason' | 'outcome_class'
+>;
+
+/** What the follow-up judgement reads of a notice: the queue carries this much of the current ones alone, the record all of each. */
+export interface JudgedNotice {
   readonly kind: string;
   readonly channels: readonly string[];
+  readonly current: boolean;
+  readonly deliveries: readonly DeliveryFacts[];
+}
+
+export interface NoticeRow extends JudgedNotice {
+  readonly id: string;
   readonly service_date: string | null;
   readonly decided_at: string;
-  readonly current: boolean;
   readonly facts: ContactFacts | null;
   readonly deliveries: readonly DeliveryRow[];
 }
@@ -78,7 +89,7 @@ const PENDING: ReadonlySet<ContactDeliveryOutcome> = new Set([
 /** The notice's channel of a message's channel: a feed entry is the portal's. */
 const channelOf = (channel: string): 'PORTAL' | 'SMS' => (channel === 'FEED' ? 'PORTAL' : 'SMS');
 
-export function outcomeOf(row: DeliveryRow | undefined): ContactDeliveryOutcome {
+export function outcomeOf(row: DeliveryFacts | undefined): ContactDeliveryOutcome {
   if (row === undefined) return 'NOT_YET_QUEUED';
   switch (row.state) {
     case 'SUPPRESSED':
@@ -98,8 +109,8 @@ export function outcomeOf(row: DeliveryRow | undefined): ContactDeliveryOutcome 
   }
 }
 
-/** The officer's view of a notice: each decided channel's outcome, whether the portal can be read, and what is left to do. */
-export function staffNoticeOf(notice: NoticeRow, access: PortalAccess | undefined) {
+/** Each decided channel's outcome, whether the portal can be read, and what is left to do about one notice. */
+function judged(notice: JudgedNotice, access: PortalAccess | undefined) {
   const deliveries = notice.channels.map((channel) => {
     const row = notice.deliveries.filter((each) => channelOf(each.channel) === channel).at(-1);
     return {
@@ -122,12 +133,26 @@ export function staffNoticeOf(notice: NoticeRow, access: PortalAccess | undefine
         !stuck && deliveries.some((each) => PENDING.has(each.outcome)) ? 'WAIT' : 'CONTACT_SENDER';
     }
   }
+  return { deliveries, portal, next };
+}
+
+/** The officer's view of a notice. */
+export function staffNoticeOf(notice: NoticeRow, access: PortalAccess | undefined) {
+  const { deliveries, portal, next } = judged(notice, access);
   return {
     ...base(notice),
     deliveries,
     ...(portal === undefined ? {} : { portal_access: portal }),
     next_action: next,
   };
+}
+
+/** Whether a parcel's current notices leave something Ops must tell its sender: where `staffNoticesOf` would say `CONTACT_SENDER` on one of them. */
+export function senderMustBeTold(
+  notices: readonly JudgedNotice[],
+  access: PortalAccess | undefined,
+): boolean {
+  return notices.some((notice) => judged(notice, access).next === 'CONTACT_SENDER');
 }
 
 /**

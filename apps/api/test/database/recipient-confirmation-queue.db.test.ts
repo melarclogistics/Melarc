@@ -3,7 +3,14 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { BUNDLE_IDS } from '../../src/tools/seed/bundles.js';
-import { doorstepOrders, type DoorstepFacts } from './support/doorstep-orders.js';
+import {
+  asApplication,
+  doorstepOrders,
+  rowsOf,
+  staffContext,
+  type DoorstepFacts,
+} from './support/doorstep-orders.js';
+import { insertNotification } from './support/notifications.js';
 import { dayEndsAt2359, loadArrangements, type Ready } from './support/load-approvals.js';
 import { unreachedTwice } from './support/load-receipts.js';
 import { manifestDays, type ManifestDays } from './support/manifest-days.js';
@@ -402,6 +409,95 @@ describe('the confirmation queue (AC-SLICE-002-74)', () => {
       return statements.length;
     };
     expect(await statementsOf(5)).toBe(await statementsOf(1));
+  });
+
+  // Break caught (A7): every parcel's whole notice history read to classify it, an older delivery taken for a channel's outcome, or a column no view reads made for every parcel.
+  it('classifies from the current notices and each channel’s latest delivery alone, and says the follow-up across two pages', async () => {
+    const notice = async (kind: string, cause: string): Promise<string> => {
+      const id = randomUUID();
+      await routes.admin.query('set session_replication_role = replica');
+      try {
+        await routes.admin.query(
+          `insert into vendor_contact_notice (id, order_id, responsible_hub_id, audience, vendor_organization_id, kind, cause_key, service_date, channels, facts, decided_by_type)
+           select $1, o.id, o.responsible_hub_id, 'VENDOR', o.vendor_organization_id, $3, $4, current_date, '{SMS}', '{}'::jsonb, 'SYSTEM' from "order" o where o.id = $2`,
+          [id, waiting, kind, cause],
+        );
+      } finally {
+        await routes.admin.query('reset session_replication_role');
+      }
+      return id;
+    };
+    const delivered = async (
+      contact: string,
+      state: 'DELIVERED' | 'FAILED',
+      minutesAgo: number,
+    ) => {
+      const message = await insertNotification(routes.admin, {
+        hubId: HUB_A,
+        subjectId: randomUUID(),
+        state,
+        createdAt: new Date(Date.now() - minutesAgo * 60_000).toISOString(),
+      });
+      await routes.admin.query('set session_replication_role = replica');
+      try {
+        await routes.admin.query('update notification set contact_notice_id = $2 where id = $1', [
+          message.id,
+          contact,
+        ]);
+      } finally {
+        await routes.admin.query('reset session_replication_role');
+      }
+    };
+    // Past notices of a hold that is over, and the current one, whose latest text failed after an earlier one arrived.
+    for (const day of ['one', 'two', 'three'])
+      await delivered(await notice('PARCEL_HELD_STATUS', day), 'DELIVERED', 300);
+    const current = await notice('ORDER_CHANGED', 'change');
+    await delivered(current, 'DELIVERED', 60);
+    await delivered(current, 'FAILED', 1);
+
+    const [facts] = rowsOf(
+      await asApplication(
+        routes,
+        staffContext('dispatch.read'),
+        `select * from melarc.recipient_queue_facts(array['${HUB_A}']::uuid[], null, null) where order_id = '${waiting}'`,
+      ),
+    );
+    expect(
+      Object.keys(facts ?? {}).filter((column) => /name|code|fulfilment|since|vendor/.test(column)),
+    ).toEqual([]);
+    expect(facts?.notices).toEqual([
+      {
+        kind: 'ORDER_CHANGED',
+        channels: ['SMS'],
+        current: true,
+        deliveries: [
+          {
+            channel: 'SMS',
+            state: 'FAILED',
+            suppression_reason: null,
+            outcome_class: 'DELIVERY_FAILED',
+          },
+        ],
+      },
+    ]);
+    const first = await read(officer, '&view=NEEDS_OPS');
+    expect(entry(first, waiting)?.queue).toMatchObject({ sender_follow_up: true });
+    const paged = async (size: number): Promise<string[]> => {
+      const one = (
+        await officer.client.get(
+          `${API}/recipient-confirmations?view=ALL&page_size=${String(size)}`,
+        )
+      ).json() as Page;
+      const two = (
+        await officer.client.get(
+          `${API}/recipient-confirmations?view=ALL&page_size=${String(size)}&page_token=${one.next_page_token ?? ''}`,
+        )
+      ).json() as Page;
+      expect(two.counts_by_view).toEqual(one.counts_by_view);
+      return [...one.items, ...two.items].map((item) => item.order_id);
+    };
+    const all = (await read(officer, '&view=ALL')).items.map((item) => item.order_id);
+    expect(await paged(Math.ceil(all.length / 2))).toEqual(all);
   });
 
   // Break caught: a rider the run no longer names still reading its calls (the card and its number).
