@@ -2,8 +2,8 @@
  * GENERATED FILE - DO NOT EDIT.
  *
  * Wire types for the Melarc API, generated from contracts/openapi.yaml:
- *   Melarc Platform API 5.186.0
- *   SHA-256 4494f8ed7272135672cca73c51a920c2458625466808476e9635801f2fa56650 (of the contract, line endings normalized to LF)
+ *   Melarc Platform API 5.187.0
+ *   SHA-256 aaf9c1d5fb1a8a38f83f7e285f94f5c6280d18e9f72e1b307b76e04b88df43ec (of the contract, line endings normalized to LF)
  * Generator: openapi-typescript 7.13.0
  * Regenerate with: pnpm run api-client:generate
  */
@@ -5082,7 +5082,11 @@ export interface paths {
          *
          *     Filters, each narrowing and combined as "and": `state` (one or more states of `RecipientConfirmation`;
          *     `MAX_ATTEMPTS_REACHED` is not offered, because no transition enters it), `delivery_run_id` (the stops of one run),
-         *     `escalated` (the senior decision queue) and, for staff, `view`. Paginated as `listDeliveryRuns`.
+         *     `escalated` (the **contact's** escalation, the record's `escalated_at`; a senior review of a dispute or a refusal is the holding area's
+         *     `category=ESCALATED`, and such a parcel stays in `ON_HOLD` here) and, for staff, `view`. Paginated as `listDeliveryRuns`.
+         *
+         *     **A refusal nobody has answered reads `REFUSED`** here, on the record, on the run's stops and in the holding area, whatever a confirmation
+         *     recorded over it before both words lift it; the record itself is kept as written.
          */
         get: operations["listRecipientConfirmations"];
         put?: never;

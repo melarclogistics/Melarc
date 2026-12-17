@@ -93,6 +93,7 @@
 #   5.184.0 S    SLICE-002, task B10 (Round 6.2; D-02-55; `AC-SLICE-002-74`): **the staff list of `listRecipientConfirmations` is the confirmation queue**: views (`view`, `NEEDS_OPS` for staff unless given, `ON_HOLD`, `RIDER_CALLS`, `CONFIRMED`, `ALL`) over the parcels before departure of the officer's hubs, unassigned orders included, with `counts_by_view` (distinct parcels, never summed), `read_at` and each item's `queue` (`QueueEntry`). **A staff list's card is masked** (`MaskedDeliveryCard`: `recipient_phone_hint` in place of `recipient_phone`, and no number in its words); the Rider's list is unchanged; the full card is told on the record (`RecipientConfirmation.card`). `lookupRecords` gains the kind `RECIPIENT_CONFIRMATION` and an optional `delivery_run_id`, and answers every parcel that shares a number (at most 50 besides the other kinds: `items` holds at most 70). No permission key changes
 #   5.185.0 S    SLICE-002, task C3 (`AC-SLICE-002-30`, `-31`): `addPickupStops` and `removePickupStop` are built. **Descriptions**: a draft whose `service_date` has passed gains nothing (`STATE_CONFLICT`, `past_day`), and a stop's `skipped.reason_code` names `STOP_REMOVED`, a removal's, with the officer's note. No operation, member or permission changes
 #   5.186.0 R    SLICE-002, Batch 8 A4: `MorningNotice.state` gains `DUE`: its time has come and the day's next check decides it. `MISSED` is told where a check could not decide it, or the day ended or the load was received with no text, and no queued text goes after the receipt. **A response value is added**: a reader of the state handles it. No operation or member changes
+#   5.187.0 R    SLICE-002, Batch 8 A5: **a refusal nobody has answered reads `REFUSED` wherever a call is told** (the queue, the record, the rider's list, the run's stops, the holding area), whatever was recorded over it before `0230`; such a parcel is carried on no path, and once both words lift the refusal a confirmation recorded before them does not count, so the call is due again. `escalated` is described as it has always acted: the contact's own escalation, not a senior review. **Values change for such a record**; no operation or member changes
 # Owns:   the authoritative FE–BE contract for the pickup → hub receiving → itemization thread
 # Governed by: PROJECT_MASTER_SPECIFICATION.md §39.1, §42; contracts/* for every referenced code
 #
@@ -103,7 +104,7 @@ openapi: 3.1.0
 
 info:
   title: Melarc Platform API
-  version: 5.186.0
+  version: 5.187.0
   summary: Pickup request through hub itemization.
   description: |
     Authoritative FE–BE contract per §39.1. Neither frontend nor backend may independently
@@ -7928,7 +7929,11 @@ paths:
 
         Filters, each narrowing and combined as "and": `state` (one or more states of `RecipientConfirmation`;
         `MAX_ATTEMPTS_REACHED` is not offered, because no transition enters it), `delivery_run_id` (the stops of one run),
-        `escalated` (the senior decision queue) and, for staff, `view`. Paginated as `listDeliveryRuns`.
+        `escalated` (the **contact's** escalation, the record's `escalated_at`; a senior review of a dispute or a refusal is the holding area's
+        `category=ESCALATED`, and such a parcel stays in `ON_HOLD` here) and, for staff, `view`. Paginated as `listDeliveryRuns`.
+
+        **A refusal nobody has answered reads `REFUSED`** here, on the record, on the run's stops and in the holding area, whatever a confirmation
+        recorded over it before both words lift it; the record itself is kept as written.
       parameters:
         - $ref: '#/components/parameters/WorkListHubId'
         - name: state

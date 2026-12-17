@@ -372,7 +372,8 @@ function answerOfStored(body: Uint8Array): Settled {
 const instant = (value: string | Date): string =>
   (value instanceof Date ? value : new Date(value)).toISOString();
 
-const CONFIRMATION_COLUMNS = sql`c.id, c.order_id, c.responsible_hub_id, c.state, c.refined_location_note, c.escalated_at, c.created_at::text as created_at_text`;
+/** The record's columns, its state as it stands in effect (migration 0238): a refusal nobody has answered is `REFUSED`, whatever was recorded over it. */
+const CONFIRMATION_COLUMNS = sql`c.id, c.order_id, c.responsible_hub_id, melarc.call_state_in_effect(c.order_id) as state, c.refined_location_note, c.escalated_at, c.created_at::text as created_at_text`;
 
 function invalid(
   location: 'query' | 'body' | 'header',
@@ -669,7 +670,9 @@ export class RecipientConfirmationsService {
     }
     const criteria: SQL[] = [sql`true`];
     if (states.length > 0) {
-      criteria.push(sql`c.state = any(${`{${states.join(',')}}`}::text[])`);
+      criteria.push(
+        sql`melarc.call_state_in_effect(c.order_id) = any(${`{${states.join(',')}}`}::text[])`,
+      );
     }
     if (filter.escalated !== undefined) {
       criteria.push(
@@ -1417,6 +1420,8 @@ export class RecipientConfirmationsService {
         const claim = callerOf.get(order.order_id);
         const confirmedByRider =
           order.committed_date === today && (facts?.rider_confirmed ?? false);
+        // A refused parcel is carried on no path, as the load's facts judge it.
+        const carried_today = order.committed_date === today && order.state !== 'REFUSED';
         return [
           order.order_id,
           {
@@ -1428,10 +1433,9 @@ export class RecipientConfirmationsService {
                 CALLABLE.includes(order.state),
               confirmed_by_rider: confirmedByRider,
               confirmed_by_ops: facts?.ops_confirmed ?? false,
-              carry_paths: order.committed_date === today ? (facts?.paths ?? []) : [],
+              carry_paths: carried_today ? (facts?.paths ?? []) : [],
               carry_holds: facts?.holds ?? [],
-              qualifying_attempt_ids:
-                order.committed_date === today ? (facts?.qualifying ?? []) : [],
+              qualifying_attempt_ids: carried_today ? (facts?.qualifying ?? []) : [],
             },
             current_caller:
               claim === undefined

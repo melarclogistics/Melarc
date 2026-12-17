@@ -17,6 +17,7 @@ import {
   acknowledged,
   approvedLoad,
   recalls,
+  riderReads,
   staffReads,
   starts,
 } from './support/load-receipts.js';
@@ -260,6 +261,102 @@ describe('a confirmation recorded past a refusal that stands', () => {
         [order],
       ),
     ).toEqual([{ calls: 1 }]);
+  });
+
+  // Break caught: the queue, the record, the search, the run or the rider told CONFIRMED while the refusal that holds the parcel stands, or one word lifting it.
+  it('is told as refused wherever it is told, until both words send it back to be called', async () => {
+    const { ready, order } = await confirmedOnDraft();
+    await refusedBeforeItWasConfirmed(order);
+    const [named] = await routes.rows<{ name: string }>(
+      `select recipient ->> 'name' as name from "order" where id = $1`,
+      [order],
+    );
+    interface Item {
+      order_id?: string;
+      id?: string;
+      state: string;
+      delivery_day?: { call_required: boolean };
+    }
+    const get = async <T>(caller: typeof officer | Ready['rider'], path: string): Promise<T> => {
+      const response = await caller.client.get(`${API}${path}`);
+      expect(response.status, response.text).toBe(200);
+      return response.json() as T;
+    };
+    // A rider reads a draft's stops only once dispatched, so a rider's list is not narrowed by the run.
+    const listed = async (caller: typeof officer | Ready['rider'], query: string) =>
+      (
+        await get<{ items: Item[] }>(
+          caller,
+          `/recipient-confirmations?page_size=100&${query}${caller === officer ? `&delivery_run_id=${ready.run.id}` : ''}`,
+        )
+      ).items.find((item) => item.order_id === order);
+    const told = async () => {
+      const queued = await listed(officer, 'view=ALL');
+      const record = await get<Item>(officer, `/orders/${order}/confirmation`);
+      const searched = await officer.client.post(
+        `${API}/ops/lookup`,
+        { q: named?.name },
+        { origin: OPS },
+      );
+      expect(searched.status, searched.text).toBe(200);
+      const stateOfStop = async (read: ReturnType<typeof staffReads>) =>
+        (
+          (await read).run.stops?.find((stop) => stop.order_id === order) as
+            | {
+                confirmation_state?: string;
+              }
+            | undefined
+        )?.confirmation_state;
+      return {
+        queue: queued?.state,
+        call: queued?.delivery_day?.call_required,
+        record: record.state,
+        search: (searched.json() as { items: Item[] }).items.find((item) => item.id === order)
+          ?.state,
+        confirmedView: (await listed(officer, 'view=CONFIRMED')) !== undefined,
+        confirmedFilter: (await listed(officer, 'view=ALL&state=CONFIRMED')) !== undefined,
+        run: await stateOfStop(staffReads(officer, ready.run.id)),
+        held: (await area.listed(order))?.confirmation_state,
+        rider: (await listed(ready.rider, 'state=CONFIRMED&state=REFUSED&state=AWAITING_ATTEMPT'))
+          ?.state,
+        riderRecord: (await get<Item>(ready.rider, `/orders/${order}/confirmation`)).state,
+        riderRun: await stateOfStop(riderReads(ready.rider, ready.run.id)),
+      };
+    };
+    const refused = {
+      queue: 'REFUSED',
+      call: false,
+      record: 'REFUSED',
+      search: 'REFUSED',
+      confirmedView: false,
+      confirmedFilter: false,
+      run: 'REFUSED',
+      held: 'REFUSED',
+      rider: 'REFUSED',
+      riderRecord: 'REFUSED',
+      riderRun: 'REFUSED',
+    };
+    expect(await told()).toEqual(refused);
+    const word = (party: string) =>
+      post(officer, `/orders/${order}/confirmation/reinstate`, {
+        party,
+        note: 'Wants it after all',
+      });
+    expect((await word('RECIPIENT')).status).toBe(200);
+    expect(await told()).toEqual(refused);
+    expect((await word('VENDOR')).status).toBe(200);
+    expect(await told()).toEqual({
+      ...refused,
+      queue: 'AWAITING_ATTEMPT',
+      call: true,
+      record: 'AWAITING_ATTEMPT',
+      search: 'AWAITING_ATTEMPT',
+      run: 'AWAITING_ATTEMPT',
+      held: undefined,
+      rider: 'AWAITING_ATTEMPT',
+      riderRecord: 'AWAITING_ATTEMPT',
+      riderRun: 'AWAITING_ATTEMPT',
+    });
   });
 
   // Break caught: the two words lifting the refusal and leaving the confirmation recorded over it, so that nobody is rung again.

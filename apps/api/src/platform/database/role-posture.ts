@@ -420,6 +420,8 @@ export const APPROVED_DEFINER_EXECUTE: Readonly<Record<string, readonly string[]
     // SLICE-002, task B10 (migration 0233): the calls of the officer's hubs for the queue's views, and their search by a name, a reference or an exact number (each judges its caller first).
     'melarc.recipient_queue_facts',
     'melarc.search_recipient_calls',
+    // SLICE-002, Batch 8 A5 (migration 0238): a call's state in effect (a standing refusal is REFUSED), the record read as the caller reads it.
+    'melarc.call_state_in_effect',
   ],
   // The notification lane's grant set holds the one operation that tells a handshake its code was accepted by the provider (migration 0070, S1.27):
   // it moves a handshake from CODE_GENERATED to CODE_DELIVERED at the generation it was told and writes the event, and answers the notification

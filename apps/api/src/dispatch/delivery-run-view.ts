@@ -314,7 +314,7 @@ export async function stopRowsOf(
   const read = await transactionOf(handle).execute(sql`
     select s.id, s.delivery_run_id, s.order_id, s.sequence, s.state, s.refined_location_note, s.skip_snapshot ->> 'reason_code' as skip_reason_code,
            coalesce(s.created_at > r.released_for_confirmation_at, false) as new_since_release,
-           (select c.state from recipient_confirmation as c where c.order_id = s.order_id) as confirmation_state
+           (select melarc.call_state_in_effect(c.order_id) from recipient_confirmation as c where c.order_id = s.order_id) as confirmation_state
       from delivery_stop as s
       join delivery_run as r on r.id = s.delivery_run_id
      where s.delivery_run_id = ${runId}::uuid

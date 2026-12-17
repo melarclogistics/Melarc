@@ -898,6 +898,8 @@ describe('the functions, as the catalogue and the posture check see them', () =>
       // SLICE-002, task B10 (migration 0233): the queue's facts and its search.
       'melarc.recipient_queue_facts',
       'melarc.search_recipient_calls',
+      // SLICE-002, Batch 8 A5 (migration 0238): the call's state in effect.
+      'melarc.call_state_in_effect',
     ]);
     // And the notification lane's, through its grant set and through the worker login that inherits it (the check asks both): the one operation that tells a
     // handshake its code was accepted by the provider (0070), and the one that gives the lane the number a fallback code is texted to (0073, F-23).

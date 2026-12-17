@@ -410,6 +410,24 @@ describe('a dispute stays before Senior Ops (finding 5)', () => {
       next_step: 'SENIOR_REVIEW_RETURN_RECOMMENDED',
       senior_review: { reason_code: 'HOLD_REVIEW_14_DAYS' },
     });
+    // In the queue's held view and still a confirmed contact, and still blocked. Its `escalated` filter is the contact's escalation alone, not a senior review.
+    const queued = async (query: string) =>
+      (
+        (
+          await officer.client.get(`${API}/recipient-confirmations?page_size=100&${query}`)
+        ).json() as { items: { order_id: string; state: string; queue?: { category?: string } }[] }
+      ).items.find((item) => item.order_id === order);
+    expect(await queued('view=ON_HOLD')).toMatchObject({
+      state: 'CONFIRMED',
+      queue: { category: 'ESCALATED' },
+    });
+    expect(await queued('view=CONFIRMED')).toMatchObject({ state: 'CONFIRMED' });
+    expect(await queued('view=ON_HOLD&escalated=true')).toBeUndefined();
+    expect(
+      await area.rows(`select dispute_held from melarc.delivery_order_rows(array[$1::uuid])`, [
+        order,
+      ]),
+    ).toEqual([{ dispute_held: true }]);
   });
 
   // Break caught: the fourteenth day lost because an officer had already escalated, or recorded twice.

@@ -463,6 +463,8 @@ describe('who can reach the bootstrap, and by what', () => {
       // SLICE-002, task B10 (migration 0233): the queue's facts and its search.
       'melarc.recipient_queue_facts',
       'melarc.search_recipient_calls',
+      // SLICE-002, Batch 8 A5 (migration 0238): the call's state in effect.
+      'melarc.call_state_in_effect',
     ]);
   });
 
