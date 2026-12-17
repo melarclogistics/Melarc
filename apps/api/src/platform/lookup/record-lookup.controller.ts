@@ -71,12 +71,18 @@ export class RecordLookupController {
     if (this.service === undefined) {
       return Promise.reject(new OperationUnavailableError('lookupRecords'));
     }
-    // The contract has judged the body before this runs (`q`, 2 to 64 characters, and the run the person chose, where one is); the service judges them again
+    // The contract has judged the body before this runs (`q`, 2 to 64 characters, and the run and the hub the person chose, where they are); the service judges them again
     // (the text trimmed, no NUL), and a body that somehow is not an object reaches it as "no text".
     const asked =
       typeof body === 'object' && body !== null
-        ? (body as { q?: unknown; delivery_run_id?: unknown })
+        ? (body as { q?: unknown; delivery_run_id?: unknown; hub_id?: unknown })
         : {};
-    return this.service.lookup(authorized, correlationOf(), asked.q, asked.delivery_run_id);
+    return this.service.lookup(
+      authorized,
+      correlationOf(),
+      asked.q,
+      asked.delivery_run_id,
+      asked.hub_id,
+    );
   }
 }

@@ -28,7 +28,7 @@ export const RECORD_LOOKUP_KINDS = [
 ] as const;
 
 export const RECORD_LOOKUP_FIELDS = {
-  RecordLookupPage: { required: ['items'], optional: [], enums: {} },
+  RecordLookupPage: { required: ['items'], optional: ['recipient_calls_truncated'], enums: {} },
   RecordLookupResult: {
     required: ['kind', 'id', 'title'],
     optional: ['code', 'state', 'hub', 'service_date', 'sender_name', 'phone_hint'],

@@ -74,7 +74,10 @@ describe('the guard of RecordLookupPage and the contract', () => {
 
   // Break caught: a guard reading a field the contract does not have.
   it('reads only fields that the schemas have', () => {
-    expect(Object.keys(page.properties ?? {})).toEqual([...fields.RecordLookupPage.required]);
+    expect(Object.keys(page.properties ?? {})).toEqual([
+      ...fields.RecordLookupPage.required,
+      ...fields.RecordLookupPage.optional,
+    ]);
     for (const field of [
       ...fields.RecordLookupResult.required,
       ...fields.RecordLookupResult.optional,
@@ -164,8 +167,8 @@ describe('the operation lookupRecords in the contract', () => {
     });
     const body = document.components.schemas.RecordLookupRequest;
     expect(body).toMatchObject({ type: 'object', required: ['q'], additionalProperties: false });
-    // The text, and the run a person chose to search the calls within (SLICE-002, B10): nothing else.
-    expect(Object.keys(body?.properties ?? {})).toEqual(['q', 'delivery_run_id']);
+    // The text, and the run and the hub a person chose to search the calls within (SLICE-002, B10 and Batch 8 A6): nothing else.
+    expect(Object.keys(body?.properties ?? {})).toEqual(['q', 'delivery_run_id', 'hub_id']);
     expect(body?.properties?.q).toMatchObject({ type: 'string', minLength: 2, maxLength: 64 });
   });
 });

@@ -1,7 +1,7 @@
 /**
  * The lookup's kind of the calls before departure (SLICE-002, task B10; Round 6 section 6.2; `AC-SLICE-002-74`): a parcel found by the recipient's name, the order's reference or an exact telephone number,
- * under the key of the queue's list and in the hubs of its grant, within a delivery run where one is chosen. **Every parcel that shares a number is answered** (a bound of its own), so that the officer
- * chooses the parcel; the platform masks the number, and no word of the answer carries one.
+ * under the key of the queue's list and in the hubs of its grant, within a delivery run and a hub where one is chosen. **Every parcel that shares a number is answered** (a bound of its own, and a mark where more share it: the queue's
+ * `same_number_as` lists every one), so that the officer chooses the parcel; the platform masks the number, and no word of the answer carries one.
  */
 import { sql } from 'drizzle-orm';
 
@@ -38,7 +38,7 @@ async function searchCalls(
     select order_id, responsible_hub_id, order_code, recipient_name, confirmation_state, committed_date::text as committed_date
       from melarc.search_recipient_calls(
         ${strategy === 'code' ? query.code : null}::text, ${strategy === 'phone' ? query.phone : null}::text, ${start}::text, ${word}::text,
-        ${query.deliveryRunId ?? null}::uuid, ${Math.min(limit, RECIPIENTS_OF_A_NUMBER)}::integer)`);
+        ${query.deliveryRunId ?? null}::uuid, ${query.hubId ?? null}::uuid, ${Math.min(limit, RECIPIENTS_OF_A_NUMBER + 1)}::integer)`);
   const phone = strategy === 'phone' ? query.phone : undefined;
   return (result.rows as unknown as CallRow[]).map((row) => ({
     id: row.order_id,

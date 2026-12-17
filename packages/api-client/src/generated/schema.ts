@@ -2,8 +2,8 @@
  * GENERATED FILE - DO NOT EDIT.
  *
  * Wire types for the Melarc API, generated from contracts/openapi.yaml:
- *   Melarc Platform API 5.187.0
- *   SHA-256 aaf9c1d5fb1a8a38f83f7e285f94f5c6280d18e9f72e1b307b76e04b88df43ec (of the contract, line endings normalized to LF)
+ *   Melarc Platform API 5.188.0
+ *   SHA-256 887dc99a7a872d839706c024bb5a0670fac64bf4f031e9be0b6ecfb625738e54 (of the contract, line endings normalized to LF)
  * Generator: openapi-typescript 7.13.0
  * Regenerate with: pnpm run api-client:generate
  */
@@ -4464,9 +4464,10 @@ export interface paths {
          *     features/operations/global-lookup.md; the scope is data-scope-registry.md section 7.3.
          *
          *     **The calls before departure** (`RECIPIENT_CONFIRMATION`, task B10): a parcel's recipient by name, its order's reference (`ACC-OR-XXXXXX`) or an
-         *     exact number, under `dispatch.read`, in the hubs of that grant, within the delivery run named by `delivery_run_id` where one is (no other kind
-         *     reads it). **Every parcel that shares a number is answered** (at most 50 of this kind, besides the other kinds' bounds), so the officer chooses
-         *     the parcel; each number is masked.
+         *     exact number, under `dispatch.read`, in the hubs of that grant, within the delivery run named by `delivery_run_id` and the hub named by `hub_id`
+         *     where they are (no other kind reads them; a hub outside the grant finds no call). **Every parcel that shares a number is answered** (at most 50 of
+         *     this kind, besides the other kinds' bounds, with `recipient_calls_truncated` where more share it: the queue's `same_number_as` lists every one),
+         *     so the officer chooses the parcel; each number is masked.
          *
          *     **It is a POST that changes nothing** (Product Owner, 6 November 2026): the text is the field `q` of the body and never part of the
          *     address, because a phone number typed in full must not travel in a URL, which proxies and monitoring tools may keep. It is protected as
@@ -15513,6 +15514,11 @@ export interface components {
              * @description The delivery run the person has chosen; the calls before departure are searched within it, every other kind ignores it.
              */
             delivery_run_id?: string;
+            /**
+             * Format: uuid
+             * @description The hub the person has chosen; the calls before departure are searched within it, of the hubs of the grant alone (one outside it finds none), and every other kind ignores it.
+             */
+            hub_id?: string;
         };
         /**
          * @description A pointer to one record found and the facts that say where it stands, and nothing else: no route and no wording (the Ops Portal gives a
@@ -15578,6 +15584,11 @@ export interface components {
              *     of the kinds**; it does not say which.
              */
             items: components["schemas"]["RecordLookupResult"][];
+            /**
+             * @description Present where more parcels share the searched number than `items` holds. The queue lists every one (`listRecipientConfirmations`, `same_number_as` with the id of any of them).
+             * @enum {boolean}
+             */
+            recipient_calls_truncated?: true;
         };
         SessionRevoke: {
             /**
@@ -25758,8 +25769,10 @@ export interface operations {
                 state?: ("AWAITING_ATTEMPT" | "ATTEMPTED_NO_ANSWER" | "CONFIRMED" | "DETAILS_CORRECTION_REQUIRED" | "REFUSED" | "ESCALATED")[];
                 delivery_run_id?: string;
                 escalated?: boolean;
-                /** @description Staff only (a Rider's request that names it is `VALIDATION_FAILED`, `not_for_rider`). `NEEDS_OPS` unless given. */
+                /** @description Staff only (a Rider's request that names it is `VALIDATION_FAILED`, `not_for_rider`). `NEEDS_OPS` unless given (`ALL` where `same_number_as` is). */
                 view?: "NEEDS_OPS" | "ON_HOLD" | "RIDER_CALLS" | "CONFIRMED" | "ALL";
+                /** @description Staff only. The id of an order of the officer's hubs: the parcels whose recipient's number is that order's, in the hubs asked (an order outside the grant matches none). Every parcel of a number a search marks `recipient_calls_truncated` is reached by the pages. */
+                same_number_as?: string;
                 page_size?: components["parameters"]["PageSize"];
                 page_token?: components["parameters"]["PageToken"];
             };

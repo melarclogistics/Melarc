@@ -88,8 +88,10 @@ function filterOf(query: Record<string, unknown>): RecipientConfirmationListFilt
   const size = take('page_size');
   const pageToken = take('page_token');
   const view = take('view');
+  const sameNumberAs = take('same_number_as');
   return {
     ...(view === undefined ? {} : { view }),
+    ...(sameNumberAs === undefined ? {} : { sameNumberAs }),
     ...(states === undefined ? {} : { states }),
     ...(deliveryRunId === undefined ? {} : { deliveryRunId }),
     ...(escalated === undefined ? {} : { escalated }),
@@ -142,6 +144,7 @@ export class RecipientConfirmationsController {
   })
   @ApiQuery({ name: 'page_token', required: false, schema: { type: 'string' } })
   @ApiQuery({ name: 'view', required: false, schema: { type: 'string', enum: [...QUEUE_VIEWS] } })
+  @ApiQuery({ name: 'same_number_as', required: false, schema: { type: 'string', format: 'uuid' } })
   @ApiResponse({ status: 200, schema: RECIPIENT_CONFIRMATION_PAGE_SCHEMA })
   @DescribeSecurity(['browserSession'], ['riderSession'])
   @DescribeErrors(ErrorCode.PermissionDenied, ErrorCode.SessionInvalid, ErrorCode.ValidationFailed)

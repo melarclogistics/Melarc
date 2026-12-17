@@ -1275,3 +1275,25 @@ describe('a lookup the request does not outlive (run 4, Stage 1, A4.1 and A4.2)'
     },
   );
 });
+
+describe('the calls of a shared number (SLICE-002, Batch 8 A6)', () => {
+  // Break caught: parcels of a shared number cut at the bound with nothing said, or the mark on an answer that holds them all.
+  it.each([
+    [3, ['a', 'b'], true],
+    [2, ['a', 'b'], false],
+  ])('asks for one more than the bound and says when %i matched', async (matched, listed, more) => {
+    const searches: Search[] = [];
+    const hits = ['a', 'b', 'c'].slice(0, matched).map((id) => hit(id, HUB_A));
+    const calls: RecordLookupSource = {
+      ...source('RECIPIENT_CONFIRMATION', 'dispatch.read', hits, searches),
+      limitFor: () => 2,
+    };
+    const { service } = build({ sources: [calls], searches });
+
+    const answer = await service.lookup(request(ALL_KEYS), 'corr', '024 091 1911');
+
+    expect(answer.items.map((item) => item.id)).toEqual(listed);
+    expect(searches.map((search) => search.limit)).toEqual([3]);
+    expect('recipient_calls_truncated' in answer).toBe(more);
+  });
+});

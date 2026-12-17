@@ -48,6 +48,8 @@ export interface LookupQuery {
   readonly accountIdentifier?: string;
   /** The delivery run the person has chosen, where a kind searches within it (the calls, B10); every other kind ignores it. */
   readonly deliveryRunId?: string;
+  /** The hub the person has chosen, where a kind narrows to it (the calls); the grant still bounds it, and every other kind ignores it. */
+  readonly hubId?: string;
 }
 
 /**

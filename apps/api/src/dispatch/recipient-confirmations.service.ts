@@ -66,8 +66,10 @@ export interface RecipientConfirmationListFilter {
   readonly hubId?: string;
   readonly pageSize?: number;
   readonly pageToken?: string;
-  /** The queue's view (task B10): staff alone; `NEEDS_OPS` unless given. */
+  /** The queue's view (task B10): staff alone; `NEEDS_OPS` unless given (`ALL` where `sameNumberAs` is). */
   readonly view?: string;
+  /** The parcels whose recipient's number is this order's (staff alone): a search cut at its bound, continued by the queue's pages. */
+  readonly sameNumberAs?: string;
 }
 
 /** openapi.yaml `ConfirmationAttempt`, as the contract has validated it. */
@@ -268,6 +270,7 @@ interface QueueQuery {
   readonly escalated: string | undefined;
   readonly hubId: string | undefined;
   readonly deliveryRunId: string | undefined;
+  readonly sameNumberAs: string | undefined;
   readonly size: number;
   readonly after: { readonly createdAt: string; readonly id: string } | undefined;
 }
@@ -648,6 +651,10 @@ export class RecipientConfirmationsService {
       throw invalid('query', '/view', 'enum');
     }
     if (filter.view !== undefined && !staff) throw invalid('query', '/view', 'not_for_rider');
+    if (filter.sameNumberAs !== undefined) {
+      if (!staff) throw invalid('query', '/same_number_as', 'not_for_rider');
+      if (!isUuid(filter.sameNumberAs)) throw invalid('query', '/same_number_as', 'format');
+    }
     // A hub the staff session's grant does not reach is an empty page and no statement (task A1, AC-HUBF-05), as on every work list.
     if (filter.hubId !== undefined && hubOutsideStaffGrant(authorized, filter.hubId)) {
       return {
@@ -659,11 +666,14 @@ export class RecipientConfirmationsService {
     }
     if (staff) {
       return this.#staffQueue(authorized, correlationId, {
-        view: (filter.view ?? 'NEEDS_OPS') as QueueView,
+        // Every parcel of a number, unless a view is asked: the number's parcels are not only those that need Ops.
+        view: (filter.view ??
+          (filter.sameNumberAs === undefined ? 'NEEDS_OPS' : 'ALL')) as QueueView,
         states,
         escalated: filter.escalated,
         hubId: filter.hubId,
         deliveryRunId: filter.deliveryRunId,
+        sameNumberAs: filter.sameNumberAs,
         size,
         after,
       });
@@ -739,7 +749,7 @@ export class RecipientConfirmationsService {
           select order_id, responsible_hub_id, created_key, confirmation_state, escalated, committed_date::text as committed_date, record_version, order_version,
                  run_state, run_released, rider_id, held_category, contact_owner, next_step, custody, last_reason, disputed, carry_due, review_flagged,
                  instruction_pending, rider_confirmed, morning_state, morning_reason, notices, portal_access
-            from melarc.recipient_queue_facts(${hubs}::uuid[], ${query.deliveryRunId ?? null}::uuid)`);
+            from melarc.recipient_queue_facts(${hubs}::uuid[], ${query.deliveryRunId ?? null}::uuid, ${query.sameNumberAs ?? null}::uuid)`);
         const rows = (found.rows as unknown as QueueRow[]).filter(
           (row) =>
             (query.states.length === 0 || query.states.includes(row.confirmation_state)) &&

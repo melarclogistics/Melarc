@@ -417,4 +417,94 @@ describe('the confirmation queue (AC-SLICE-002-74)', () => {
     const theirs = await successor.client.get(`${API}/recipient-confirmations?page_size=100`);
     expect(entry(theirs.json() as Page, carried)).toBeDefined();
   });
+
+  // Break caught (A6): a shared number's parcels cut at the search's bound with nothing said, a chosen hub ignored, a parcel of a hub outside the grant listed, or a number in an address.
+  it('says when a search is cut at its bound and lists every parcel of the number in the queue, by hub and run', async () => {
+    const many = '+233240911777';
+    const run = await loads.releasedRun([parcel({ phone: many }), parcel({ phone: many })]);
+    const rest = await doorstepOrders(
+      routes,
+      vendor,
+      days,
+      Array.from({ length: 51 }, () => parcel({ phone: many })),
+    );
+    const elsewhere = rest.slice(0, 2);
+    const two = await routes.actor(BUNDLE_IDS.opsStaff, HUB_A);
+    await routes.admin.query('set session_replication_role = replica');
+    try {
+      for (const [table, column] of [
+        ['"order"', 'id'],
+        ['recipient_confirmation', 'order_id'],
+        ['recipient_contact_version', 'order_id'],
+      ] as const) {
+        await routes.admin.query(
+          `update ${table} set responsible_hub_id = $1 where ${column} = any($2::uuid[])`,
+          [HUB_B, elsewhere],
+        );
+      }
+      await routes.admin.query('update session set authorized_hub_ids = $2 where id = $1', [
+        two.sessionId,
+        [HUB_A, HUB_B],
+      ]);
+    } finally {
+      await routes.admin.query('reset session_replication_role');
+    }
+    const inA = [...run.orders, ...rest.slice(2)].toSorted();
+    const search = async (actor: Actor, body: Record<string, unknown>) => {
+      const found = await actor.client.post(
+        `${API}/ops/lookup`,
+        { q: '024 091 1777', ...body },
+        { origin: OPS },
+      );
+      expect(found.status, found.text).toBe(200);
+      const answer = found.json() as {
+        items: { kind: string; id: string }[];
+        recipient_calls_truncated?: boolean;
+      };
+      return {
+        ids: answer.items
+          .filter((item) => item.kind === 'RECIPIENT_CONFIRMATION')
+          .map((item) => item.id)
+          .toSorted(),
+        truncated: answer.recipient_calls_truncated === true,
+      };
+    };
+    const cut = await search(officer, {});
+    expect([cut.ids.length, cut.truncated]).toEqual([50, true]);
+    expect(await search(two, { hub_id: HUB_B })).toEqual({
+      ids: elsewhere.toSorted(),
+      truncated: false,
+    });
+    expect((await search(officer, { hub_id: HUB_B })).ids).toEqual([]);
+    // The queue lists every one, page by page, by the order of any one of them; a number is in no address.
+    const every = async (actor: Actor, query: string): Promise<string[]> => {
+      const ids: string[] = [];
+      let token = '';
+      do {
+        const response = await actor.client.get(
+          `${API}/recipient-confirmations?page_size=20&${query}${token}`,
+        );
+        expect(response.status, response.text).toBe(200);
+        const page = response.json() as Page;
+        ids.push(...page.items.map((item) => item.order_id));
+        token = page.next_page_token === null ? '' : `&page_token=${page.next_page_token}`;
+      } while (token !== '');
+      return ids.toSorted();
+    };
+    expect(await every(officer, `same_number_as=${cut.ids[0] ?? ''}`)).toEqual(inA);
+    expect(await every(two, `same_number_as=${elsewhere[0] ?? ''}&hub_id=${HUB_A}`)).toEqual(inA);
+    expect(await every(officer, `same_number_as=${elsewhere[0] ?? ''}`)).toEqual([]);
+    expect(
+      await every(officer, `same_number_as=${run.orders[0] ?? ''}&delivery_run_id=${run.run.id}`),
+    ).toEqual(run.orders.toSorted());
+    // Choosing one records on that parcel alone.
+    const chosen = cut.ids[10] ?? '';
+    await loads.called(officer, chosen, { outcome: 'unreachable', reason_code: 'NOT_REACHABLE' });
+    expect(
+      await routes.rows(
+        `select distinct order_id from recipient_contact_attempt where order_id = any($1::uuid[])`,
+        [[...inA, ...elsewhere]],
+      ),
+    ).toEqual([{ order_id: chosen }]);
+  });
 });
