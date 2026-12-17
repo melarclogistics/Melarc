@@ -7,10 +7,10 @@ import type { SecurityContext } from '../../src/platform/database/transaction-co
 import type { TestClient, TestResponse } from '../../src/test-support/test-client.js';
 import { BUNDLE_IDS } from '../../src/tools/seed/bundles.js';
 import { arrangedFixedSession } from './support/http-sessions.js';
-import { backendPidOf, waitUntilBlockedBy } from './support/lock-wait.js';
+import { backendPidOf, waitForBlockedBackend, waitUntilBlockedBy } from './support/lock-wait.js';
 import { manifestDays, type ManifestDays } from './support/manifest-days.js';
 import { insertManifest, insertStop, manifestRow, stopRow } from './support/manifests.js';
-import { ARRANGER, insertPickupRequest, pickupRequestRow } from './support/pickups.js';
+import { insertPickupRequest, pickupRequestRow } from './support/pickups.js';
 import { insertRider, insertRiderDevice, riderRow } from './support/riders.js';
 import { seedHubConfiguration } from './support/seeded.js';
 import { API, HUB_A, HUB_B, OPS, codeOf, type Actor } from './support/staff-routes.js';
@@ -30,6 +30,7 @@ const ONE = (id: string) => `${LIST}/${id}`;
 const ADD = (id: string) => `${ONE(id)}/add-stops`;
 const REMOVE = (id: string) => `${ONE(id)}/remove-stop`;
 const CARRY = 'FIXTURE_CARRY_STOPS';
+const CUSTOMER = 'FIXTURE_CUSTOMER_CANCEL_STOPS';
 
 let routes: VendorRoutes;
 let days: ManifestDays;
@@ -57,6 +58,11 @@ beforeAll(async () => {
     `insert into reason_code (code, domain, label, attribution, requires_note, active)
      values ($1, 'PICKUP_CARRYOVER', 'Fixture carried', 'EXTERNAL', false, true)`,
     [CARRY],
+  );
+  await routes.admin.query(
+    `insert into reason_code (code, domain, label, attribution, requires_note, active)
+     values ($1, 'PICKUP_CANCELLATION', 'Fixture customer cancellation', 'CUSTOMER', false, true)`,
+    [CUSTOMER],
   );
 }, 180_000);
 
@@ -430,40 +436,141 @@ describe('removePickupStop (AC-SLICE-002-31)', () => {
     expect(await eventsOf('pickup.manifest.stop_removed', run.manifest.id)).toHaveLength(1);
   });
 
-  // Break caught: a cancellation that commits while the removal waits overwritten: the request released to the pool or its mark lowered.
-  it('leaves a request cancelled meanwhile as its cancellation left it', async () => {
-    const run = await draftOf(2);
-    const rider = await assigned(run);
-    const [stop] = run.manifest.stops as [Stop];
-    const holder = clientFor(routes.database.urlFor('postgres'));
-    await holder.connect();
-    try {
-      await holder.query('begin');
-      await holder.query('select id from pickup_request where id = $1 for update', [
-        stop.pickup_request_id,
-      ]);
-      const pid = await backendPidOf(holder);
-      const removal = remove(officer, run.manifest.id, rider.etag, stop.id);
-      await waitUntilBlockedBy(routes.admin, pid, 'the removal', removal);
-      await holder.query(
-        `update pickup_stop set state = 'SKIPPED', resolved_at = now(),
-                skip_snapshot = '{"reason_code":"REQUEST_CANCELLED","label":"Request cancelled","skipped_at":"2026-12-17T09:00:00Z"}'::jsonb
-          where id = $1`,
-        [stop.id],
+  // Break caught: a cancellation and a removal of one request both taking effect, a charge judged on what was read before the other committed, a commitment or a claim changed twice, a cancelled request back
+  // in the pool, or a rider reading a run that is no longer its own.
+  it.each(['cancellation', 'removal'] as const)(
+    'takes the first of a cancellation and a removal of one request, each through its own route: the %s',
+    async (first) => {
+      const run = await draftOf(2);
+      const rider = await assigned(run);
+      const [stop] = run.manifest.stops as [Stop];
+      const request = stop.pickup_request_id;
+      const REQUEST = `${API}/pickup-requests/${request}`;
+      const etagNow = async (): Promise<string> =>
+        (await second.client.get(REQUEST)).header('etag') ?? '';
+      const cancel = (etag: string, body: Record<string, unknown>, key: string = randomUUID()) =>
+        second.client.post(
+          `${REQUEST}/cancel`,
+          { reason_code: CUSTOMER, ...body },
+          { origin: OPS, headers: { 'If-Match': etag, 'Idempotency-Key': key } },
+        );
+      const charged = { apply_charge: true, charge_reason_code: CUSTOMER };
+      const seen = await etagNow();
+      const cancelKey = randomUUID();
+      const removeKey = randomUUID();
+      const acts = {
+        cancellation: () => cancel(seen, charged, cancelKey),
+        removal: () =>
+          remove(officer, run.manifest.id, rider.etag, stop.id, 'Asked off the day', removeKey),
+      };
+      const other = first === 'cancellation' ? 'removal' : 'cancellation';
+      // The request is held, the first act is seen waiting for it and then the second waiting behind the first: the database gives it to them in that order.
+      const answers = {} as Record<'cancellation' | 'removal', TestResponse>;
+      const holder = clientFor(routes.database.urlFor('postgres'));
+      await holder.connect();
+      try {
+        await holder.query('begin');
+        await holder.query('select id from pickup_request where id = $1 for update', [request]);
+        const held = await backendPidOf(holder);
+        const winning = acts[first]();
+        const winner = await waitForBlockedBackend(routes.admin, held, `the ${first}`, winning);
+        const losing = acts[other]();
+        await waitUntilBlockedBy(routes.admin, winner, `the ${other}`, losing);
+        await holder.query('commit');
+        answers[first] = await winning;
+        answers[other] = await losing;
+      } finally {
+        await holder.end();
+      }
+
+      const skipped = async () => {
+        const read = manifestOf(await officer.client.get(ONE(run.manifest.id)));
+        return read.stops.find((each) => each.id === stop.id)?.skipped?.reason_code;
+      };
+      const stored = async () =>
+        (
+          await routes.rows<{ state: string; outcome: string | null; amount: string | null }>(
+            `select state, cancellation_charge_outcome as outcome, cancellation_charge_snapshot ->> 'amount_minor' as amount from pickup_request where id = $1`,
+            [request],
+          )
+        )[0];
+      if (first === 'cancellation') {
+        // The cancellation saw the rider's commitment: its charge is decided and applied; the removal finds the stop resolved.
+        expect(answers.cancellation.status, answers.cancellation.text).toBe(200);
+        expect(outcome(answers.removal)).toEqual([409, 'STATE_CONFLICT']);
+        expect((await cancel(seen, charged, cancelKey)).json()).toEqual(
+          answers.cancellation.json(),
+        );
+        expect(
+          outcome(
+            await remove(
+              officer,
+              run.manifest.id,
+              rider.etag,
+              stop.id,
+              'Asked off the day',
+              removeKey,
+            ),
+          ),
+        ).toEqual([409, 'STATE_CONFLICT']);
+        expect(await stored()).toEqual({ state: 'CANCELLED', outcome: 'APPLIED', amount: '2000' });
+        expect(await committed([request])).toEqual([true]);
+        expect(await claims([request])).toHaveLength(1);
+        expect(await skipped()).toBe('REQUEST_CANCELLED');
+        expect(await eventsOf('pickup.manifest.stop_removed', run.manifest.id)).toEqual([]);
+      } else {
+        // The removal ended the commitment first: the cancellation read before it is stale, a charge is no longer asked or taken, and none is made.
+        expect(answers.removal.status, answers.removal.text).toBe(200);
+        expect(outcome(answers.cancellation)).toEqual([409, 'STATE_CONFLICT']);
+        const refused = await cancel(await etagNow(), charged);
+        expect(outcome(refused)).toEqual([400, 'VALIDATION_FAILED']);
+        expect(violationsOf(refused)).toMatchObject([{ pointer: '/apply_charge' }]);
+        const done = await cancel(await etagNow(), {});
+        expect(done.status, done.text).toBe(200);
+        const again = await remove(
+          officer,
+          run.manifest.id,
+          rider.etag,
+          stop.id,
+          'Asked off the day',
+          removeKey,
+        );
+        expect([again.status, again.json()]).toEqual([200, answers.removal.json()]);
+        expect(await stored()).toEqual({ state: 'CANCELLED', outcome: null, amount: null });
+        expect(await committed([request])).toEqual([false]);
+        expect(await claims([request])).toEqual([]);
+        expect(await skipped()).toBe('STOP_REMOVED');
+        expect(await eventsOf('pickup.manifest.stop_removed', run.manifest.id)).toHaveLength(1);
+      }
+      // One skip of the stop and one cancellation, whatever was asked again; a cancelled request never returns to the pool.
+      expect(await eventsOf('pickup.stop.skipped', stop.id)).toHaveLength(1);
+      expect(
+        (await eventsOf('pickup.request.cancelled', request)).length +
+          (await eventsOf('pickup.request.cancelled_chargeable', request)).length,
+      ).toBe(1);
+      const elsewhere = await draftOf(1);
+      const returned = await add(officer, elsewhere.manifest.id, elsewhere.etag, [request]);
+      expect(violationsOf(returned)).toMatchObject([{ rule: 'not_confirmed' }]);
+
+      // No draft change tells the rider anything. Given to another rider and sent, the run is that rider's to read, as it stands now, and no longer the first one's.
+      expect(
+        await routes.rows(`select 1 from outbox where aggregate_id = $1`, [run.manifest.id]),
+      ).toEqual([]);
+      const successor = await assigned({ ...run, etag: await fresh(run.manifest.id) });
+      const sent = await officer.client.post(`${ONE(run.manifest.id)}/dispatch`, undefined, {
+        origin: OPS,
+        headers: { 'If-Match': successor.etag },
+      });
+      expect(sent.status, sent.text).toBe(200);
+      const read = await successor.client.get(ONE(run.manifest.id));
+      expect(read.status, read.text).toBe(200);
+      expect(manifestOf(read).stops.map((each) => [each.id, each.state])).toEqual(
+        manifestOf(sent).stops.map((each) => [each.id, each.state]),
       );
-      await holder.query(
-        `update pickup_request set state = 'CANCELLED', cancelled_at = now(), cancelled_by = $2 where id = $1`,
-        [stop.pickup_request_id, ARRANGER],
-      );
-      await holder.query('commit');
-      expect(outcome(await removal)).toEqual([409, 'STATE_CONFLICT']);
-    } finally {
-      await holder.end();
-    }
-    expect(await committed([stop.pickup_request_id])).toEqual([true]);
-    expect(await claims([stop.pickup_request_id])).toHaveLength(1);
-    expect(await eventsOf('pickup.manifest.stop_removed', run.manifest.id)).toEqual([]);
-  });
+      expect(manifestOf(read).stops.find((each) => each.id === stop.id)?.state).toBe('SKIPPED');
+      expect((await rider.client.get(ONE(run.manifest.id))).status).toBe(404);
+    },
+  );
 });
 
 describe('the database holds the rules of a draft for every writer (migration 0234)', () => {
