@@ -737,11 +737,11 @@ describe('hubs and lists (data-scope-registry.md RecipientConfirmation)', () => 
     expect(await attemptsOf(order)).toEqual([]);
     expect((await ops.client.get(CONFIRMATION(randomUUID()))).status).toBe(404);
 
-    const hubB = pageOf(await opsOfB.client.get(LIST));
+    const hubB = pageOf(await opsOfB.client.get(`${LIST}?view=ALL`));
     expect(hubB.items.map((item) => item.order_id)).not.toContain(order);
     const filtered = pageOf(
       await ops.client.get(
-        `${LIST}?state=AWAITING_ATTEMPT&state=ATTEMPTED_NO_ANSWER&escalated=false&page_size=100`,
+        `${LIST}?view=ALL&state=AWAITING_ATTEMPT&state=ATTEMPTED_NO_ANSWER&escalated=false&page_size=100`,
       ),
     );
     expect(
@@ -762,7 +762,8 @@ describe('hubs and lists (data-scope-registry.md RecipientConfirmation)', () => 
     const seen: string[] = [];
     let token: string | null = null;
     do {
-      const query: string = token === null ? '?page_size=2' : `?page_size=2&page_token=${token}`;
+      const query: string =
+        token === null ? '?view=ALL&page_size=2' : `?view=ALL&page_size=2&page_token=${token}`;
       const page: PageBody = pageOf(await ops.client.get(`${LIST}${query}`));
       seen.push(...page.items.map((item) => item.order_id));
       token = page.next_page_token;

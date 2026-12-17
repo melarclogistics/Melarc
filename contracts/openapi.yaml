@@ -90,6 +90,7 @@
 #   5.181.0 R    SLICE-002, the Batch 6 review repairs (17 December 2026): the holding list adds `issue`, `senior_review`, `review_on` and `extension_date_limit`; an extension says the date limit it grants (`delivery_date_limit`) and refuses an individual sender's parcel; a commitment may read `CONTACT_UNSUCCESSFUL` (the system's, never an officer's); a parcel's exception says whether each notice still stands, each channel's outcome, portal access and the next step, and gives the Vendor its published entry.
 #   5.182.0 R    SLICE-002, the second review of Batch 6 (17 December 2026): descriptions only. An extension lifts no refusal and answers no change asked for; a contact exception asks for one follow-up where the portal a message points to cannot be opened.
 #   5.183.0 N    SLICE-002, task B8 (R5 section 5.3; D-02-45, D-02-52, D-02-53): `sendPreDeliverySms`, an officer's early send of the delivery-morning SMS under the key of the call, decided with the lane's own key so that the lane sends nothing more; `RecipientConfirmation.morning_notice`, told to staff, says what became of the day's text (`MorningNotice`), apart from any confirmation; the message log's held-back reasons gain `AMOUNT_UNRESOLVED` and `LEGAL_BASIS_PENDING`. No operation or member changes otherwise
+#   5.184.0 S    SLICE-002, task B10 (Round 6.2; D-02-55; `AC-SLICE-002-74`): **the staff list of `listRecipientConfirmations` is the confirmation queue**: views (`view`, `NEEDS_OPS` for staff unless given, `ON_HOLD`, `RIDER_CALLS`, `CONFIRMED`, `ALL`) over the parcels before departure of the officer's hubs, unassigned orders included, with `counts_by_view` (distinct parcels, never summed), `read_at` and each item's `queue` (`QueueEntry`). **A staff list's card is masked** (`MaskedDeliveryCard`: `recipient_phone_hint` in place of `recipient_phone`, and no number in its words); the Rider's list is unchanged; the full card is told on the record (`RecipientConfirmation.card`). `lookupRecords` gains the kind `RECIPIENT_CONFIRMATION` and an optional `delivery_run_id`, and answers every parcel that shares a number (at most 50 besides the other kinds: `items` holds at most 70). No permission key changes
 # Owns:   the authoritative FE–BE contract for the pickup → hub receiving → itemization thread
 # Governed by: PROJECT_MASTER_SPECIFICATION.md §39.1, §42; contracts/* for every referenced code
 #
@@ -100,7 +101,7 @@ openapi: 3.1.0
 
 info:
   title: Melarc Platform API
-  version: 5.183.0
+  version: 5.184.0
   summary: Pickup request through hub itemization.
   description: |
     Authoritative FE–BE contract per §39.1. Neither frontend nor backend may independently
@@ -7069,6 +7070,11 @@ paths:
         palette of the Ops Portal. The feature, with its acceptance criteria (`AC-LOOKUP-01` to `AC-LOOKUP-17`), is
         features/operations/global-lookup.md; the scope is data-scope-registry.md section 7.3.
 
+        **The calls before departure** (`RECIPIENT_CONFIRMATION`, task B10): a parcel's recipient by name, its order's reference (`ACC-OR-XXXXXX`) or an
+        exact number, under `dispatch.read`, in the hubs of that grant, within the delivery run named by `delivery_run_id` where one is (no other kind
+        reads it). **Every parcel that shares a number is answered** (at most 50 of this kind, besides the other kinds' bounds), so the officer chooses
+        the parcel; each number is masked.
+
         **It is a POST that changes nothing** (Product Owner, 6 November 2026): the text is the field `q` of the body and never part of the
         address, because a phone number typed in full must not travel in a URL, which proxies and monitoring tools may keep. It is protected as
         every staff POST is (the session cookie, the synchronizer token and the `Origin` of the Ops Portal: `CSRF_VALIDATION_FAILED`
@@ -7892,24 +7898,34 @@ paths:
         Ops works, the senior decision queue of the escalated and the calls a rider makes are filters of the same records, so
         they can never give two answers to *has this recipient been reached*.
 
-        **Staff** read the confirmations of the orders of the hubs of their grant (`hub_id` narrows). **A Rider** reads only
-        the confirmations of the orders on the stops of a run assigned to it, **a `DRAFT` run included** (the Product Owner's
-        ruling A of 6 December 2026: the rider makes the first call before the run leaves the hub). The run itself stays
-        invisible to the rider until it is dispatched (`listDeliveryRuns`, `getDeliveryRun`): the rider sees the calls, not
-        the run, and a rider swapped off the run before dispatch reads none of them from that moment.
+        **Staff read the confirmation queue** (task B10; Round 6.2): the parcels of the hubs of their grant (`hub_id` narrows) that are before departure
+        (awaiting their call, ready or received; unassigned orders included), oldest record first, in the view asked for (`view`; **`NEEDS_OPS` unless
+        given**: what an officer can act on now, held states Ops owns, a parcel a carry path meets and nobody has flagged, an instruction not yet
+        applied, a sender Ops must tell, a morning text to act on; `ON_HOLD`: every blocked parcel, those awaiting someone else included; `RIDER_CALLS`:
+        the calls due today on a released run and those a rider holds; `CONFIRMED`: the record's confirmation, which is contact only; `ALL`). A parcel may
+        be in several views; `counts_by_view` counts the distinct parcels of each under the same filters and is never summed; `read_at` says when
+        they were read, and each item's `queue.record_version` changes with its record, so a client shows the change and never replaces work silently.
+        **A staff list shows no full number**: its card is `MaskedDeliveryCard`; an officer dials from the record (`getRecipientConfirmation`).
+
+        **A Rider** reads only the confirmations of the orders on the stops of a run assigned to it, **a `DRAFT` run released
+        for confirmation included** (the Product Owner's ruling A of 6 December 2026: the rider makes the first call before the
+        run leaves the hub; the release of task C4 is what gives it the calls: before it, the rider reads its draft as planning
+        work and holds none of them, `getDeliveryRun`). A rider swapped off the run before dispatch reads none of them from
+        that moment.
 
         Each item names **`contact_version`**, the version of the number, the destination and the date now in force, which a
         call names (`recordConfirmationAttempt`); its `last_*` members are the last call made about those facts, never a
         superseded call or one made before a change.
 
-        Each item carries the confirmation's state, its last outcome and when, whether it is escalated, and **the call card**
-        (`DeliveryCard`): the same view the rider has at the door, read from the authoritative order at the moment of the read,
-        so a corrected address or amount shows at once. **No count is a gate**: there is no attempt ceiling, and the attempts
-        themselves are `getRecipientConfirmation`'s.
+        Each item carries the confirmation's state, its last outcome and when, whether it is escalated, and **the call card**:
+        a rider's is `DeliveryCard`, the view it has at the door; a staff list's is `MaskedDeliveryCard`, beside the parcel's
+        `queue` facts; both are read from the authoritative order at the moment of the read, so a corrected address or amount
+        shows at once. **No count is a gate**: there is no attempt ceiling, and the attempts themselves are
+        `getRecipientConfirmation`'s.
 
         Filters, each narrowing and combined as "and": `state` (one or more states of `RecipientConfirmation`;
-        `MAX_ATTEMPTS_REACHED` is not offered, because no transition enters it), `delivery_run_id` (the stops of one run) and
-        `escalated` (the senior decision queue). Paginated as `listDeliveryRuns`.
+        `MAX_ATTEMPTS_REACHED` is not offered, because no transition enters it), `delivery_run_id` (the stops of one run),
+        `escalated` (the senior decision queue) and, for staff, `view`. Paginated as `listDeliveryRuns`.
       parameters:
         - $ref: '#/components/parameters/WorkListHubId'
         - name: state
@@ -7935,6 +7951,11 @@ paths:
         - name: escalated
           in: query
           schema: { type: boolean }
+        - name: view
+          in: query
+          description: >-
+            Staff only (a Rider's request that names it is `VALIDATION_FAILED`, `not_for_rider`). `NEEDS_OPS` unless given.
+          schema: { type: string, enum: [NEEDS_OPS, ON_HOLD, RIDER_CALLS, CONFIRMED, ALL] }
         - $ref: '#/components/parameters/PageSize'
         - $ref: '#/components/parameters/PageToken'
       responses:
@@ -7950,6 +7971,18 @@ paths:
                     type: array
                     items: { $ref: '#/components/schemas/RecipientConfirmationItem' }
                   next_page_token: { type: [string, 'null'] }
+                  counts_by_view:
+                    type: object
+                    description: Staff only. The distinct parcels of each view under the same hub, run, state and escalation filters; never summed.
+                    required: [needs_ops, on_hold, rider_calls, confirmed, all]
+                    additionalProperties: false
+                    properties:
+                      needs_ops: { type: integer, minimum: 0 }
+                      on_hold: { type: integer, minimum: 0 }
+                      rider_calls: { type: integer, minimum: 0 }
+                      confirmed: { type: integer, minimum: 0 }
+                      all: { type: integer, minimum: 0 }
+                  read_at: { type: string, format: date-time, description: Staff only. When the queue was read. }
         '400': { $ref: '#/components/responses/ValidationFailed' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -23939,7 +23972,7 @@ components:
 
     RecordLookupKind:
       type: string
-      enum: [PICKUP_REQUEST, PICKUP_MANIFEST, VENDOR_ACCOUNT, RIDER, STAFF_IDENTITY]
+      enum: [PICKUP_REQUEST, PICKUP_MANIFEST, VENDOR_ACCOUNT, RIDER, RECIPIENT_CONFIRMATION, STAFF_IDENTITY]
       description: |
         The kinds of record a lookup can return, **in the order an answer lists them**: a closed list. A value is never renamed or reused, and a
         kind built later is added here, in the feature and in the registry together.
@@ -23956,6 +23989,10 @@ components:
           description: |
             What to find: a code, a name or a phone number typed in full, of 2 to 64 characters as sent. The server trims it and folds each run
             of white space into one space, and refuses a text of fewer than 2 characters after that and a text with a NUL character.
+        delivery_run_id:
+          type: string
+          format: uuid
+          description: The delivery run the person has chosen; the calls before departure are searched within it, every other kind ignores it.
       description: |
         The body of `lookupRecords`. The text is here and never in the address: a phone number typed in full must not travel in a URL
         (Product Owner, 6 November 2026).
@@ -23984,7 +24021,8 @@ components:
           description: |
             The record's own state **as the value of its own enumeration, unchanged and not reworded**: the `state` of a pickup request
             (`PickupRequest`) or of a pickup run (`PickupManifest`), the `status` of a vendor account (`VendorAccountSummary`), of a rider
-            (`RiderSummary`) or of a staff profile (`StaffIdentity`). Which enumeration a value belongs to follows `kind`. A client words it
+            (`RiderSummary`) or of a staff profile (`StaffIdentity`); the confirmation state of a parcel's call (`RecipientConfirmation`), a standing
+            refusal read as `REFUSED`. Which enumeration a value belongs to follows `kind`. A client words it
             itself, and a value it has no words for is shown as it is. Absent only for a kind that has none (every kind built so far has one).
         hub:
           type: object
@@ -24001,8 +24039,8 @@ components:
           type: string
           format: date
           description: |
-            The day a pickup request was promised (`scheduled_service_date`) or a pickup run is to be worked (`service_date`). **Absent for
-            every other kind.**
+            The day a pickup request was promised (`scheduled_service_date`), a pickup run is to be worked (`service_date`) or a parcel is promised
+            (`RECIPIENT_CONFIRMATION`). **Absent for every other kind.**
         sender_name:
           type: string
           description: |
@@ -24028,10 +24066,11 @@ components:
       properties:
         items:
           type: array
-          maxItems: 20
+          maxItems: 70
           items: { $ref: '#/components/schemas/RecordLookupResult' }
           description: |
-            At most 8 for each kind and 20 in all, in the order of `RecordLookupKind`. **Empty when nothing matched or the session may search none
+            At most 8 for each kind and 20 in all, and besides them every parcel of a shared number (`RECIPIENT_CONFIRMATION`, at most 50), in the
+            order of `RecordLookupKind`. **Empty when nothing matched or the session may search none
             of the kinds**; it does not say which.
       description: The answer of `lookupRecords`.
 
@@ -26652,6 +26691,9 @@ components:
       required: [order_id, state, contact_version]
       properties:
         order_id: { type: string, format: uuid }
+        card:
+          $ref: '#/components/schemas/DeliveryCard'
+          description: The call card with the number to dial (task B10), to staff and to the Rider whose parcel it is.
         morning_notice:
           $ref: '#/components/schemas/MorningNotice'
           description: Told to staff, and only where a delivery-morning SMS is due for the promised day.
@@ -27673,6 +27715,99 @@ components:
         served the card only for the stops of a run assigned to it (`listRecipientConfirmations`, and the run
         once dispatched); Ops reads it for the orders of the hubs of its grant.
 
+    MaskedDeliveryCard:
+      type: object
+      required:
+        [order_id, order_code, recipient_name, recipient_phone_hint, destination, zone_name, committed_date, payer, amount_due_minor, payment_state, size_class, handling_flags]
+      additionalProperties: false
+      properties:
+        order_id: { type: string, format: uuid }
+        order_code:
+          type: string
+          description: The order's reference, the one the recipient and the vendor are told.
+        sender_name:
+          type: [string, 'null']
+          description: The vendor's or the ad-hoc sender's name, so that the rider can say whose parcel it is.
+        recipient_name: { type: string }
+        recipient_phone_hint:
+          type: string
+          description: 'The recipient''s number masked: the country part and the last three digits (`+233******567`).'
+        destination: { $ref: '#/components/schemas/Location' }
+        refined_location_note:
+          type: [string, 'null']
+          description: The landmark or note captured on a confirmation call (24.2, 24.4).
+        zone_name: { type: string }
+        committed_date:
+          type: string
+          format: date
+          description: The delivery date of the commitment in force.
+        payer:
+          type: string
+          enum: [SENDER, RECIPIENT, SPLIT]
+          description: Who pays the delivery fee - the sender alone, the recipient alone, or both.
+        amount_due_minor:
+          type: integer
+          minimum: 0
+          description: >-
+            What the rider collects from the recipient at the door, in pesewas: the recipient's portion of the
+            delivery fee as it stands, 0 where nothing is due. **Never the fee itself**: the rider sees an
+            amount to collect, not a price to explain (rider-android.md; the Product Owner, 6 December 2026).
+        payment_state:
+          type: string
+          enum: [NOTHING_DUE, DUE_AT_DOOR]
+          description: >-
+            Whether money is due at the door. What became of a collection (received, short, settled) is the
+            payment demand's, which SLICE-003 shows at the stop.
+        size_class:
+          type: string
+          enum: [SMALL, MEDIUM, LARGE]
+        handling_flags:
+          type: array
+          items: { type: string, enum: [HIGH_VALUE, SERIALIZED_GOODS] }
+          description: How the parcel must be handled; empty where nothing special applies.
+        parcel_photo_evidence_id:
+          type: [string, 'null']
+          format: uuid
+          description: The parcel's photo (D-A10, the photo follows the order through its parcel), or null.
+      description: |
+        The card as a staff list shows it (task B10): `DeliveryCard` with the number as a hint, and any number typed into its words (a name, a note, an
+        address) masked to its last three digits.
+
+    QueueEntry:
+      type: object
+      required: [views, record_version, sender_follow_up]
+      additionalProperties: false
+      properties:
+        views:
+          type: array
+          items: { type: string, enum: [NEEDS_OPS, ON_HOLD, RIDER_CALLS, CONFIRMED, ALL] }
+          description: The views the parcel is in.
+        record_version: { type: string, description: Changes with the confirmation or the order. }
+        sender_follow_up: { type: boolean, description: 'A sender''s notice reached nobody who can act on it; Ops tells the sender.' }
+        category: { type: string, description: What holds the parcel. }
+        contact_owner: { type: string, enum: [RIDER, OPS] }
+        next_step: { type: string }
+        custody: { type: string }
+        last_reason: { type: string }
+        disputed: { type: boolean }
+        run_state: { type: string }
+        released: { type: boolean, description: The run is released for its calls. }
+        rider:
+          type: object
+          required: [id, name]
+          additionalProperties: false
+          properties:
+            id: { type: string, format: uuid }
+            name: { type: string }
+        morning_notice:
+          type: object
+          required: [state]
+          additionalProperties: false
+          properties:
+            state: { $ref: '#/components/schemas/MorningNotice/properties/state' }
+            reason: { type: string }
+      description: What a staff queue says of a parcel beside its card (task B10). Never told to a Rider.
+
     DeliveryPlanningCard:
       type: object
       required:
@@ -27852,9 +27987,14 @@ components:
           description: The words of that reason as the caller saw them; null where there is no reason.
         delivery_run_id: { type: [string, 'null'], format: uuid }
         delivery_stop_id: { type: [string, 'null'], format: uuid }
-        card: { $ref: '#/components/schemas/DeliveryCard' }
+        card:
+          oneOf:
+            - { $ref: '#/components/schemas/DeliveryCard' }
+            - { $ref: '#/components/schemas/MaskedDeliveryCard' }
+          description: A Rider's list tells the card it dials from; a staff list's is masked.
         delivery_day: { $ref: '#/components/schemas/RecipientDeliveryDay' }
         current_caller: { $ref: '#/components/schemas/RecipientCurrentCaller' }
+        queue: { $ref: '#/components/schemas/QueueEntry' }
       description: |
         One confirmation to work (`listRecipientConfirmations`): its state, its last outcome and reason, and the call card.
         The attempts themselves are `getRecipientConfirmation`'s. The run and the stop are named to a Rider only once

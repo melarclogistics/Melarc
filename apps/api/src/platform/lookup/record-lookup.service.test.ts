@@ -236,6 +236,7 @@ function everyKind(searches: Search[], counts: Partial<Record<RecordLookupKind, 
     PICKUP_MANIFEST: 'pickup.read',
     VENDOR_ACCOUNT: 'vendor.read',
     RIDER: 'dispatch.read',
+    RECIPIENT_CONFIRMATION: 'dispatch.read',
     STAFF_IDENTITY: 'staff.read',
   };
   // Composed in a scrambled order: the answer is in the order of the kinds whatever the composition gave.
@@ -878,11 +879,12 @@ describe('the bound on a search (the audit of 7 November 2026, A5; AC-LOOKUP-15)
 
     await service.lookup(request(ALL_KEYS), 'corr', 'ama');
 
-    // One transaction for each key (pickup.read for two kinds, the others for one), each bounded at three seconds before its first search.
+    // One transaction for each key (pickup.read and dispatch.read for two kinds, the others for one), each bounded at three seconds before its first search.
     expect(limits.map((limit) => limit.milliseconds)).toEqual([3000, 3000, 3000, 3000]);
-    expect(limits.map((limit) => limit.searchesBefore)).toEqual([0, 2, 3, 4]);
+    expect(limits.map((limit) => limit.searchesBefore)).toEqual([0, 2, 3, 5]);
     const handleOf = (kind: RecordLookupKind) =>
       searches.find((search) => search.kind === kind)?.handle;
+    expect(handleOf('RECIPIENT_CONFIRMATION')).toBe(handleOf('RIDER'));
     expect(limits.map((limit) => limit.handle)).toEqual([
       handleOf('PICKUP_REQUEST'),
       handleOf('VENDOR_ACCOUNT'),

@@ -15,6 +15,7 @@ import {
 } from '../pages/intakes/intake-presentation';
 import { FEED_STATE_MAP, NOTIFICATION_STATE_MAP } from '../pages/messages/message-presentation';
 import {
+  CALL_STATE_MAP,
   CORRECTION_STATE_MAP,
   ORDER_STANDING_MAP,
   WORK_STATE_MAP,
@@ -74,6 +75,8 @@ export const STATUS_TABLE = {
   ORDER_WORK: WORK_STATE_MAP,
   ORDER_PRICE: ORDER_STANDING_MAP,
   PAYER_CORRECTION: CORRECTION_STATE_MAP,
+  // A parcel's call before dispatch (SLICE-002, B10), as the search of records shows it.
+  RECIPIENT_CONFIRMATION: CALL_STATE_MAP,
 } as const satisfies Readonly<Record<string, StatusMap<string>>>;
 
 export type StatusDomain = keyof typeof STATUS_TABLE;
@@ -84,6 +87,7 @@ export const LOOKUP_DOMAINS = [
   'PICKUP_MANIFEST',
   'VENDOR_ACCOUNT',
   'RIDER',
+  'RECIPIENT_CONFIRMATION',
   'STAFF_IDENTITY',
 ] as const satisfies readonly StatusDomain[];
 

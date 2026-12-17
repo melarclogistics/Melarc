@@ -27,6 +27,8 @@ export const RECORD_LOOKUP_KINDS = [
   'PICKUP_MANIFEST',
   'VENDOR_ACCOUNT',
   'RIDER',
+  // SLICE-002, task B10: a parcel's call before departure, found by the recipient's name, the order's reference or an exact number.
+  'RECIPIENT_CONFIRMATION',
   'STAFF_IDENTITY',
 ] as const;
 
@@ -44,6 +46,8 @@ export interface LookupQuery {
   readonly phone?: string;
   /** The account identifier of a vendor the text is (eight characters), when it has that shape; it is matched besides the name. */
   readonly accountIdentifier?: string;
+  /** The delivery run the person has chosen, where a kind searches within it (the calls, B10); every other kind ignores it. */
+  readonly deliveryRunId?: string;
 }
 
 /**
@@ -86,6 +90,11 @@ export interface RecordLookupSource {
    * platform opens a transaction for a key only when one of its kinds can, and asks a kind only a question it can answer. Pure: no database.
    */
   answers(query: LookupQuery): boolean;
+  /**
+   * A bound of the kind's own for a question whose every answer must be given (a number two recipients share: B10), used in place of the lookup's per-kind and overall bounds and not counted against them;
+   * absent or undefined for an ordinary question.
+   */
+  limitFor?(query: LookupQuery): number | undefined;
   /** At most `limit` hits, in the kind's order (a request newest first, the others by name then id). */
   search(
     handle: TransactionHandle,

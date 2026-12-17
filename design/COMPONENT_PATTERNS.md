@@ -2108,7 +2108,7 @@ The status of a record in words (§18 is the pattern; this is its look and its t
 
 - **Props.** `status` (a string: what arrives from a server is a string until it is checked), `map` (a `StatusMap<Value>`, typed over the whole enumeration), and `unknownLabel?`. **A status never wraps in a table cell or in a card** (the Product Owner, 10 November 2026, who removed `wraps?`, the way for a page to let it break at its words in a narrow column, "Waiting for / confirmation"): the column takes the badge's width, the table takes its lesser columns away to make the room ([DataTable](#datatable), *Column priority and fit*), and in a card the badge keeps its width and takes a line of its own where the code leaves it no room. No page styles the badge's classes (the review of 499399c). A mapping's `tone` is a pair; `warning` is still accepted as the old name of `waiting` (`pairOf`), so no mapping of a page changed or has to change for the badge to draw v2 (the rename is mechanical and belongs to the screens' steps).
 - **States.** A value the mapping does not have is the neutral pair with "Unknown status" and the dot, never the raw value (§18).
-- **The one table.** Every state that a screen of the portal shows, and every state that the search of records can return, is in `STATUS_TABLE` (`app/status/status-table.ts`), which gathers the mappings the screens already use (each typed over its enumeration, so a state the contract adds is a compile error where its mapping is written). The search words a state from the same mappings (`app/shell/record-line.ts`), so a state is called the same thing in the palette and on its page. `status-table.test.ts` holds the table to four things: **the contract's enumerations** of the five kinds the search finds (a state in the contract with no row fails), **the search's own words**, **every mapping that a page declares** (a new `StatusMap` that is not in the table fails), and **this document, row for row**. To change a state, change its mapping and its row here, and nothing else. The pairs and the words are those the screens already gave; this table records them, and a change of one is the Product Owner's.
+- **The one table.** Every state that a screen of the portal shows, and every state that the search of records can return, is in `STATUS_TABLE` (`app/status/status-table.ts`), which gathers the mappings the screens already use (each typed over its enumeration, so a state the contract adds is a compile error where its mapping is written). The search words a state from the same mappings (`app/shell/record-line.ts`), so a state is called the same thing in the palette and on its page. `status-table.test.ts` holds the table to four things: **the contract's enumerations** of the kinds the search finds (a state in the contract with no row fails), **the search's own words**, **every mapping that a page declares** (a new `StatusMap` that is not in the table fails), and **this document, row for row**. To change a state, change its mapping and its row here, and nothing else. The pairs and the words are those the screens already gave; this table records them, and a change of one is the Product Owner's.
 
 | Domain | State | Pair | Words |
 |---|---|---|---|
@@ -2230,6 +2230,13 @@ The status of a record in words (§18 is the pattern; this is its look and its t
 | `PAYER_CORRECTION` | `REQUESTED` | waiting | Waiting for a decision |
 | `PAYER_CORRECTION` | `APPROVED` | success | Approved |
 | `PAYER_CORRECTION` | `REJECTED` | neutral | Rejected |
+| `RECIPIENT_CONFIRMATION` | `AWAITING_ATTEMPT` | neutral | Waiting for the call |
+| `RECIPIENT_CONFIRMATION` | `ATTEMPTED_NO_ANSWER` | waiting | Not reached |
+| `RECIPIENT_CONFIRMATION` | `CONFIRMED` | success | Confirmed |
+| `RECIPIENT_CONFIRMATION` | `DETAILS_CORRECTION_REQUIRED` | waiting | Details to correct |
+| `RECIPIENT_CONFIRMATION` | `REFUSED` | danger | Refused |
+| `RECIPIENT_CONFIRMATION` | `ESCALATED` | waiting | Waiting for a decision |
+| `RECIPIENT_CONFIRMATION` | `MAX_ATTEMPTS_REACHED` | waiting | No more attempts |
 
 
 The same state name in two domains (`PENDING`, `ACTIVE`, `CANCELLED`) is two different states of two different records. The words are sentence case and plain, with no raw value and no full stop.

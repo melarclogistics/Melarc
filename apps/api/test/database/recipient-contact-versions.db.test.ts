@@ -268,7 +268,7 @@ async function confirmationOf(
 const versionOf = async (order: string): Promise<string> =>
   (await confirmationOf(order)).contact_version;
 async function itemOf(order: string): Promise<Item> {
-  const response = await officer.client.get(`${LIST}?page_size=100`);
+  const response = await officer.client.get(`${LIST}?view=ALL&page_size=100`);
   expect(response.status, response.text).toBe(200);
   const found = (response.json() as { items: Item[] }).items.find(
     (item) => item.order_id === order,

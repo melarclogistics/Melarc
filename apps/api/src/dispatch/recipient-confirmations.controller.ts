@@ -42,6 +42,7 @@ import {
   RECIPIENT_CONFIRMATION_SCHEMA,
 } from './recipient-confirmation-schemas.js';
 import { RECIPIENT_CONFIRMATION_STATES } from './recipient-confirmation.schema.js';
+import { QUEUE_VIEWS } from './recipient-queue.js';
 import { RECIPIENT_CONFIRMATIONS_SERVICE } from './recipient-confirmations-providers.js';
 import type {
   CallClaimView,
@@ -86,7 +87,9 @@ function filterOf(query: Record<string, unknown>): RecipientConfirmationListFilt
   const hubId = take('hub_id');
   const size = take('page_size');
   const pageToken = take('page_token');
+  const view = take('view');
   return {
+    ...(view === undefined ? {} : { view }),
     ...(states === undefined ? {} : { states }),
     ...(deliveryRunId === undefined ? {} : { deliveryRunId }),
     ...(escalated === undefined ? {} : { escalated }),
@@ -138,6 +141,7 @@ export class RecipientConfirmationsController {
     schema: { type: 'integer', minimum: 1, maximum: MAX_PAGE_SIZE, default: 25 },
   })
   @ApiQuery({ name: 'page_token', required: false, schema: { type: 'string' } })
+  @ApiQuery({ name: 'view', required: false, schema: { type: 'string', enum: [...QUEUE_VIEWS] } })
   @ApiResponse({ status: 200, schema: RECIPIENT_CONFIRMATION_PAGE_SCHEMA })
   @DescribeSecurity(['browserSession'], ['riderSession'])
   @DescribeErrors(ErrorCode.PermissionDenied, ErrorCode.SessionInvalid, ErrorCode.ValidationFailed)

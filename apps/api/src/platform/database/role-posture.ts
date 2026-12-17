@@ -417,6 +417,9 @@ export const APPROVED_DEFINER_EXECUTE: Readonly<Record<string, readonly string[]
     // SLICE-002, task B8 (migration 0232): an officer's early send of the delivery-morning SMS and the read of what became of a parcel's morning text (each judges its caller first).
     'melarc.request_morning_notice',
     'melarc.read_morning_notice',
+    // SLICE-002, task B10 (migration 0233): the calls of the officer's hubs for the queue's views, and their search by a name, a reference or an exact number (each judges its caller first).
+    'melarc.recipient_queue_facts',
+    'melarc.search_recipient_calls',
   ],
   // The notification lane's grant set holds the one operation that tells a handshake its code was accepted by the provider (migration 0070, S1.27):
   // it moves a handshake from CODE_GENERATED to CODE_DELIVERED at the generation it was told and writes the event, and answers the notification

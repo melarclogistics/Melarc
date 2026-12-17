@@ -50,6 +50,7 @@ export const RECORD_LOOKUP_REQUEST_SCHEMA = described({
   additionalProperties: false,
   properties: {
     q: { type: 'string', minLength: 2, maxLength: 64 },
+    delivery_run_id: { type: 'string', format: 'uuid' },
   },
 });
 
@@ -58,6 +59,7 @@ export const RECORD_LOOKUP_PAGE_SCHEMA = described({
   required: ['items'],
   additionalProperties: false,
   properties: {
-    items: { type: 'array', maxItems: 20, items: RECORD_LOOKUP_RESULT_SCHEMA },
+    // At most 20 of the bounded kinds, and every parcel of a shared number besides (at most 50; B10).
+    items: { type: 'array', maxItems: 70, items: RECORD_LOOKUP_RESULT_SCHEMA },
   },
 });

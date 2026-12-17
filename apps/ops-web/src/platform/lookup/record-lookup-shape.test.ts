@@ -158,21 +158,22 @@ describe('the answer of lookupRecords', () => {
   });
 
   // Break caught: a guard that takes more than the contract's twenty, which a page of the API would never be.
-  it('refuses an answer with more results than the contract allows, and takes the twenty it does', () => {
+  it('refuses an answer with more results than the contract allows, and takes the seventy it does', () => {
     expect(
-      parseRecordLookup({ items: Array.from({ length: 21 }, () => result()) }),
+      parseRecordLookup({ items: Array.from({ length: 71 }, () => result()) }),
     ).toBeUndefined();
     expect(
-      parseRecordLookup({ items: Array.from({ length: 20 }, () => result()) })?.items,
-    ).toHaveLength(20);
+      parseRecordLookup({ items: Array.from({ length: 70 }, () => result()) })?.items,
+    ).toHaveLength(70);
   });
 
-  it('knows the five kinds the contract names, in the order the answer lists them', () => {
+  it('knows the six kinds the contract names, in the order the answer lists them', () => {
     expect([...RECORD_LOOKUP_KINDS]).toEqual([
       'PICKUP_REQUEST',
       'PICKUP_MANIFEST',
       'VENDOR_ACCOUNT',
       'RIDER',
+      'RECIPIENT_CONFIRMATION',
       'STAFF_IDENTITY',
     ]);
   });

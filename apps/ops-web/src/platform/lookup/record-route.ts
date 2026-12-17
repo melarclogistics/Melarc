@@ -13,6 +13,8 @@ const PAGES: Readonly<Record<LookupKindName, (id: string) => string>> = {
   PICKUP_MANIFEST: (id) => `/manifests/${id}`,
   VENDOR_ACCOUNT: (id) => `/admin/vendors/${id}`,
   RIDER: (id) => `/admin/riders/${id}`,
+  // The parcel's order, until the call's own record page is built (SLICE-002, E2).
+  RECIPIENT_CONFIRMATION: (id) => `/orders/${id}`,
   STAFF_IDENTITY: (id) => `/admin/staff/${id}`,
 };
 

@@ -73,6 +73,7 @@ const PORT_NAMES = [
  * a real one, is added here by the task that builds it, and a review sees the line.
  */
 const ALLOWED_PORT_IMPLEMENTATIONS: readonly string[] = [
+  'dispatch/recipient-record-lookup.adapter.ts',
   'dispatch/rider-record-lookup.adapter.ts',
   'fleet/fleet-run-custody.adapter.ts',
   'hub/hub-queue-counters.adapter.ts',
@@ -169,6 +170,7 @@ const DOMAIN_ADAPTERS: readonly string[] = [
   'pickup/pickup-queue-counters.adapter.ts',
   'pickup/pickup-run-access.adapter.ts',
   // Task C2: each domain's side of the port that finds a record for the global lookup (`platform/domain-ports/record-lookup.port.ts`).
+  'dispatch/recipient-record-lookup.adapter.ts',
   'dispatch/rider-record-lookup.adapter.ts',
   'pickup/pickup-record-lookup.adapter.ts',
   'staff/postgres.rider-identity-directory.adapter.ts',
@@ -1740,6 +1742,7 @@ describe('pickup and fleet meet only through ports', () => {
       // Task C2: the sources of the lookup are called with the caller's handle, under the context of the kind's key, and open none of their own.
       'pickup/pickup-record-lookup.adapter.ts',
       'vendor/vendor-record-lookup.adapter.ts',
+      'dispatch/recipient-record-lookup.adapter.ts',
       'dispatch/rider-record-lookup.adapter.ts',
       'staff/staff-record-lookup.adapter.ts',
       'platform/domain-ports/record-lookup.port.ts',

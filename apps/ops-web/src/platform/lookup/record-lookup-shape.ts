@@ -23,6 +23,7 @@ export const RECORD_LOOKUP_KINDS = [
   'PICKUP_MANIFEST',
   'VENDOR_ACCOUNT',
   'RIDER',
+  'RECIPIENT_CONFIRMATION',
   'STAFF_IDENTITY',
 ] as const;
 
@@ -68,8 +69,8 @@ export interface RecordLookupView {
   readonly items: readonly RecordLookupResultView[];
 }
 
-/** The contract allows 20 results (`RecordLookupPage.items.maxItems`, which `test/record-lookup-contract.test.ts` holds this to); an answer with more is not the API's. */
-export const RECORD_LOOKUP_MAX_ITEMS = 20;
+/** The contract allows 70 results: 20 of the bounded kinds and every parcel of a shared number besides (`RecordLookupPage.items.maxItems`, which `test/record-lookup-contract.test.ts` holds this to); an answer with more is not the API's. */
+export const RECORD_LOOKUP_MAX_ITEMS = 70;
 /** A line of a result is a name or a code; one longer than this is not one the API gave. */
 const MAX_LINE = 500;
 /** A value of a record's own enumeration: upper-case words joined by underscores (`IN_PROGRESS`). Anything else is not one the API gave. */

@@ -895,6 +895,9 @@ describe('the functions, as the catalogue and the posture check see them', () =>
       // SLICE-002, task B8 (migration 0232): an officer's early send of the morning text and the read of what became of it.
       'melarc.request_morning_notice',
       'melarc.read_morning_notice',
+      // SLICE-002, task B10 (migration 0233): the queue's facts and its search.
+      'melarc.recipient_queue_facts',
+      'melarc.search_recipient_calls',
     ]);
     // And the notification lane's, through its grant set and through the worker login that inherits it (the check asks both): the one operation that tells a
     // handshake its code was accepted by the provider (0070), and the one that gives the lane the number a fallback code is texted to (0073, F-23).

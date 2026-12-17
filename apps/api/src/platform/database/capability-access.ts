@@ -793,7 +793,13 @@ export const CAPABILITY_ACCESS: Readonly<Record<TaskCapability, CapabilityAccess
       ...on(
         ['Notification'],
         ['SELECT'],
-        'only inside melarc.morning_notice_state, as the owner: what became of one notice of the recipient\u2019s morning text; no destination and no words',
+        'only inside melarc.morning_notice_state and the queue\u2019s facts, as the owner: what became of a notice of a recipient\u2019s or a sender\u2019s text; no destination and no words',
+      ),
+      // SLICE-002, task B10 (migration 0233): the confirmation queue\u2019s facts and its search.
+      ...on(
+        ['VendorAccount'],
+        ['SELECT'],
+        'only inside melarc.recipient_queue_facts, as the owner: the status of a vendor\u2019s accounts, so that a follow-up is asked where its portal cannot be opened; nothing else of an account is returned',
       ),
     ],
     lookups:

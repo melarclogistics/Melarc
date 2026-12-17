@@ -1,4 +1,5 @@
 import { described } from '../platform/openapi/described-schema.js';
+import { QUEUE_VIEWS } from './recipient-queue.js';
 import { PRE_DISPATCH_OUTCOMES } from './recipient-contact-attempt.schema.js';
 import { RECIPIENT_CONFIRMATION_STATES } from './recipient-confirmation.schema.js';
 
@@ -89,43 +90,63 @@ const CURRENT_CALLER = {
   },
 } as const;
 
+/** The members of the call card, which a staff list shows without the number (task B10). */
+const CARD_PROPERTIES = {
+  order_id: UUID,
+  order_code: { type: 'string' },
+  sender_name: { type: ['string', 'null'] },
+  recipient_name: { type: 'string' },
+  recipient_phone: { type: 'string' },
+  destination: LOCATION,
+  refined_location_note: { type: ['string', 'null'] },
+  zone_name: { type: 'string' },
+  committed_date: { type: 'string', format: 'date' },
+  payer: { type: 'string', enum: ['SENDER', 'RECIPIENT', 'SPLIT'] },
+  amount_due_minor: { type: 'integer', minimum: 0 },
+  payment_state: { type: 'string', enum: ['NOTHING_DUE', 'DUE_AT_DOOR'] },
+  size_class: { type: 'string', enum: ['SMALL', 'MEDIUM', 'LARGE'] },
+  handling_flags: {
+    type: 'array',
+    items: { type: 'string', enum: ['HIGH_VALUE', 'SERIALIZED_GOODS'] },
+  },
+  parcel_photo_evidence_id: { type: ['string', 'null'], format: 'uuid' },
+} as const;
+const CARD_REQUIRED = [
+  'order_id',
+  'order_code',
+  'recipient_name',
+  'recipient_phone',
+  'destination',
+  'zone_name',
+  'committed_date',
+  'payer',
+  'amount_due_minor',
+  'payment_state',
+  'size_class',
+  'handling_flags',
+] as const;
+
 /** The rider's view of one delivery (openapi.yaml `DeliveryCard`): never the price or how it was made. */
 export const DELIVERY_CARD_SCHEMA = described({
   type: 'object',
+  required: [...CARD_REQUIRED],
+  additionalProperties: false,
+  properties: CARD_PROPERTIES,
+});
+
+/** The card as a staff list shows it (openapi.yaml `MaskedDeliveryCard`): the number as a hint, and no number in its words. */
+export const MASKED_DELIVERY_CARD_SCHEMA = described({
+  type: 'object',
   required: [
-    'order_id',
-    'order_code',
-    'recipient_name',
-    'recipient_phone',
-    'destination',
-    'zone_name',
-    'committed_date',
-    'payer',
-    'amount_due_minor',
-    'payment_state',
-    'size_class',
-    'handling_flags',
+    ...CARD_REQUIRED.filter((member) => member !== 'recipient_phone'),
+    'recipient_phone_hint',
   ],
   additionalProperties: false,
   properties: {
-    order_id: UUID,
-    order_code: { type: 'string' },
-    sender_name: { type: ['string', 'null'] },
-    recipient_name: { type: 'string' },
-    recipient_phone: { type: 'string' },
-    destination: LOCATION,
-    refined_location_note: { type: ['string', 'null'] },
-    zone_name: { type: 'string' },
-    committed_date: { type: 'string', format: 'date' },
-    payer: { type: 'string', enum: ['SENDER', 'RECIPIENT', 'SPLIT'] },
-    amount_due_minor: { type: 'integer', minimum: 0 },
-    payment_state: { type: 'string', enum: ['NOTHING_DUE', 'DUE_AT_DOOR'] },
-    size_class: { type: 'string', enum: ['SMALL', 'MEDIUM', 'LARGE'] },
-    handling_flags: {
-      type: 'array',
-      items: { type: 'string', enum: ['HIGH_VALUE', 'SERIALIZED_GOODS'] },
-    },
-    parcel_photo_evidence_id: { type: ['string', 'null'], format: 'uuid' },
+    ...Object.fromEntries(
+      Object.entries(CARD_PROPERTIES).filter(([member]) => member !== 'recipient_phone'),
+    ),
+    recipient_phone_hint: { type: 'string' },
   },
 });
 
@@ -200,6 +221,44 @@ export const RECIPIENT_CONFIRMATION_SCHEMA = described({
     current_caller: CURRENT_CALLER,
     replacement_unreached: { type: 'boolean', enum: [true] },
     morning_notice: MORNING_NOTICE_SCHEMA,
+    card: DELIVERY_CARD_SCHEMA,
+  },
+});
+
+const COUNT = { type: 'integer', minimum: 0 } as const;
+
+/** What a staff queue says of one parcel beside its card (openapi.yaml `QueueEntry`; task B10). Never told to a rider. */
+export const QUEUE_ENTRY_SCHEMA = described({
+  type: 'object',
+  required: ['views', 'record_version', 'sender_follow_up'],
+  additionalProperties: false,
+  properties: {
+    views: { type: 'array', items: { type: 'string', enum: [...QUEUE_VIEWS] } },
+    record_version: { type: 'string' },
+    sender_follow_up: { type: 'boolean' },
+    category: { type: 'string' },
+    contact_owner: { type: 'string', enum: ['RIDER', 'OPS'] },
+    next_step: { type: 'string' },
+    custody: { type: 'string' },
+    last_reason: { type: 'string' },
+    disputed: { type: 'boolean' },
+    run_state: { type: 'string' },
+    released: { type: 'boolean' },
+    rider: {
+      type: 'object',
+      required: ['id', 'name'],
+      additionalProperties: false,
+      properties: { id: UUID, name: { type: 'string' } },
+    },
+    morning_notice: {
+      type: 'object',
+      required: ['state'],
+      additionalProperties: false,
+      properties: {
+        state: { type: 'string', enum: [...MORNING_NOTICE_STATES] },
+        reason: { type: 'string' },
+      },
+    },
   },
 });
 
@@ -220,9 +279,10 @@ export const RECIPIENT_CONFIRMATION_ITEM_SCHEMA = described({
     last_reason_label: { type: ['string', 'null'] },
     delivery_run_id: { type: ['string', 'null'], format: 'uuid' },
     delivery_stop_id: { type: ['string', 'null'], format: 'uuid' },
-    card: DELIVERY_CARD_SCHEMA,
+    card: { oneOf: [DELIVERY_CARD_SCHEMA, MASKED_DELIVERY_CARD_SCHEMA] },
     delivery_day: DELIVERY_DAY,
     current_caller: CURRENT_CALLER,
+    queue: QUEUE_ENTRY_SCHEMA,
   },
 });
 
@@ -232,6 +292,19 @@ export const RECIPIENT_CONFIRMATION_PAGE_SCHEMA = described({
   properties: {
     items: { type: 'array', items: RECIPIENT_CONFIRMATION_ITEM_SCHEMA },
     next_page_token: { type: ['string', 'null'] },
+    counts_by_view: {
+      type: 'object',
+      required: ['needs_ops', 'on_hold', 'rider_calls', 'confirmed', 'all'],
+      additionalProperties: false,
+      properties: {
+        needs_ops: COUNT,
+        on_hold: COUNT,
+        rider_calls: COUNT,
+        confirmed: COUNT,
+        all: COUNT,
+      },
+    },
+    read_at: { type: 'string', format: 'date-time' },
   },
 });
 

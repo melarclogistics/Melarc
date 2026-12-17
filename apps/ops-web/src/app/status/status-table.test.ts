@@ -32,6 +32,7 @@ const LOOKUP_ENUMERATION = {
   PICKUP_MANIFEST: ['PickupManifest', 'state'],
   VENDOR_ACCOUNT: ['VendorAccountSummary', 'status'],
   RIDER: ['RiderSummary', 'status'],
+  RECIPIENT_CONFIRMATION: ['RecipientConfirmation', 'state'],
   STAFF_IDENTITY: ['StaffIdentity', 'status'],
 } as const satisfies Record<(typeof RECORD_LOOKUP_KINDS)[number], readonly [string, string]>;
 

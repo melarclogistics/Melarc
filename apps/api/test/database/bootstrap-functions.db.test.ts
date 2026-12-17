@@ -460,6 +460,9 @@ describe('who can reach the bootstrap, and by what', () => {
       // SLICE-002, task B8 (migration 0232): an officer's early send of the morning text and the read of what became of it.
       'melarc.request_morning_notice',
       'melarc.read_morning_notice',
+      // SLICE-002, task B10 (migration 0233): the queue's facts and its search.
+      'melarc.recipient_queue_facts',
+      'melarc.search_recipient_calls',
     ]);
   });
 

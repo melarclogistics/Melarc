@@ -249,7 +249,9 @@ async function item(
   world: World,
   order: string,
 ): Promise<{ state: string; contact_version: string; last_outcome: string | null }> {
-  const response = await world.officer.client.get(`${API}/recipient-confirmations?page_size=100`);
+  const response = await world.officer.client.get(
+    `${API}/recipient-confirmations?view=ALL&page_size=100`,
+  );
   expect(response.status, response.text).toBe(200);
   const found = (
     response.json() as {

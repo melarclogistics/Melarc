@@ -6,6 +6,7 @@ import type { IdempotencyStore } from '../platform/auth/ports/idempotency-store.
 import type { TransactionHandle } from '../platform/auth/ports/unit-of-work.port.js';
 import { scopeIncludesHub } from '../platform/authorization/effective-scope.js';
 import {
+  authorizationForKey,
   hubOutsideStaffGrant,
   type AuthorizedRequest,
 } from '../platform/authorization/authorized-request.js';
@@ -23,9 +24,20 @@ import { ErrorCode } from '../platform/http/error-codes.js';
 import { decodePageToken, encodePageToken } from '../platform/http/page-token.js';
 import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from '../platform/http/pagination.js';
 import { isIdempotencyKey } from '../platform/idempotency/idempotency-scope.js';
+import { staffNoticesOf, type NoticeRow, type PortalAccess } from './contact-exception-view.js';
 import { deliveryCardOf, type DeliveryCardRow, type DeliveryCardView } from './delivery-card.js';
 import { beginCommand, completeCommand, dayOf, hubToday } from './delivery-run-commands.js';
 import { PRE_DISPATCH_OUTCOMES } from './recipient-contact-attempt.schema.js';
+import {
+  countsOf,
+  maskedCardOf,
+  QUEUE_VIEWS,
+  queueViewsOf,
+  type MaskedDeliveryCardView,
+  type QueueCounts,
+  type QueueFacts,
+  type QueueView,
+} from './recipient-queue.js';
 import { RECIPIENT_CONFIRMATION_STATES } from './recipient-confirmation.schema.js';
 
 const OPERATION = 'recordConfirmationAttempt';
@@ -54,6 +66,8 @@ export interface RecipientConfirmationListFilter {
   readonly hubId?: string;
   readonly pageSize?: number;
   readonly pageToken?: string;
+  /** The queue's view (task B10): staff alone; `NEEDS_OPS` unless given. */
+  readonly view?: string;
 }
 
 /** openapi.yaml `ConfirmationAttempt`, as the contract has validated it. */
@@ -151,6 +165,8 @@ export interface RecipientConfirmationView {
   readonly replacement_unreached?: true;
   /** Told to staff where a delivery-morning SMS is due for the promised day (SLICE-002, B8). */
   readonly morning_notice?: MorningNoticeView;
+  /** The card with the number to dial (task B10): the record's, never a staff list's. */
+  readonly card?: DeliveryCardView;
 }
 
 /** openapi.yaml `MorningNotice`: what became of the delivery-morning SMS of one day. */
@@ -194,14 +210,66 @@ export interface RecipientConfirmationItemView {
   readonly last_reason_label: string | null;
   readonly delivery_run_id: string | null;
   readonly delivery_stop_id: string | null;
-  readonly card: DeliveryCardView;
+  /** The rider's card is the one it dials from; a staff list's is masked (task B10). */
+  readonly card: DeliveryCardView | MaskedDeliveryCardView;
   readonly delivery_day: DeliveryDayView;
   readonly current_caller: CurrentCallerView | null;
+  /** Told to staff: where the parcel stands in the queue. */
+  readonly queue?: QueueEntryView;
+}
+
+/** openapi.yaml `QueueEntry`: what a staff queue says of one parcel beside its card. */
+export interface QueueEntryView {
+  readonly views: readonly QueueView[];
+  /** Changes with the confirmation or the order: a client that holds an older one reads the record before it acts. */
+  readonly record_version: string;
+  readonly sender_follow_up: boolean;
+  readonly category?: string;
+  readonly contact_owner?: string;
+  readonly next_step?: string;
+  readonly custody?: string;
+  readonly last_reason?: string;
+  readonly disputed?: boolean;
+  readonly run_state?: string;
+  readonly released?: boolean;
+  readonly rider?: { readonly id: string; readonly name: string };
+  readonly morning_notice?: { readonly state: string; readonly reason?: string };
 }
 
 export interface RecipientConfirmationPage {
   readonly items: readonly RecipientConfirmationItemView[];
   readonly next_page_token: string | null;
+  /** Told to staff: the distinct parcels of each view under the same filters, never summed. */
+  readonly counts_by_view?: QueueCounts;
+  readonly read_at?: string;
+}
+
+/** One row of `melarc.recipient_queue_facts`. */
+interface QueueRow extends QueueFacts {
+  readonly order_id: string;
+  readonly responsible_hub_id: string;
+  readonly created_key: string;
+  readonly escalated: boolean;
+  readonly record_version: number;
+  readonly order_version: number;
+  readonly rider_id: string | null;
+  readonly next_step: string | null;
+  readonly custody: string | null;
+  readonly last_reason: string | null;
+  readonly disputed: boolean;
+  readonly notices: readonly NoticeRow[];
+  readonly portal_access: PortalAccess | null;
+}
+
+/** A staff queue's question, judged. */
+interface QueueQuery {
+  readonly view: QueueView;
+  readonly states: readonly string[];
+  readonly escalated: string | undefined;
+  readonly hubId: string | undefined;
+  readonly deliveryRunId: string | undefined;
+  readonly size: number;
+  readonly after: { readonly createdAt: string; readonly id: string } | undefined;
 }
 
 interface ConfirmationRow {
@@ -574,9 +642,30 @@ export class RecipientConfirmationsService {
     if (filter.hubId !== undefined && !isUuid(filter.hubId)) {
       throw invalid('query', '/hub_id', 'format');
     }
+    const staff = authorized.session.principalType === 'STAFF';
+    if (filter.view !== undefined && !(QUEUE_VIEWS as readonly string[]).includes(filter.view)) {
+      throw invalid('query', '/view', 'enum');
+    }
+    if (filter.view !== undefined && !staff) throw invalid('query', '/view', 'not_for_rider');
     // A hub the staff session's grant does not reach is an empty page and no statement (task A1, AC-HUBF-05), as on every work list.
     if (filter.hubId !== undefined && hubOutsideStaffGrant(authorized, filter.hubId)) {
-      return { items: [], next_page_token: null };
+      return {
+        items: [],
+        next_page_token: null,
+        counts_by_view: countsOf([]),
+        read_at: new Date().toISOString(),
+      };
+    }
+    if (staff) {
+      return this.#staffQueue(authorized, correlationId, {
+        view: (filter.view ?? 'NEEDS_OPS') as QueueView,
+        states,
+        escalated: filter.escalated,
+        hubId: filter.hubId,
+        deliveryRunId: filter.deliveryRunId,
+        size,
+        after,
+      });
     }
     const criteria: SQL[] = [sql`true`];
     if (states.length > 0) {
@@ -623,6 +712,177 @@ export class RecipientConfirmationsService {
       },
       ONE_SNAPSHOT,
     );
+  }
+
+  /**
+   * The staff queue (task B10; R6 section 6.2): the facts of every parcel before departure in the hubs asked, once; the views derived and counted from them; the page's cards, masked. All of it is read in
+   * one snapshot, so a count, its list and each item agree.
+   */
+  async #staffQueue(
+    authorized: AuthorizedRequest,
+    correlationId: string,
+    query: QueueQuery,
+  ): Promise<RecipientConfirmationPage> {
+    return this.#options.runner.read(
+      authorized,
+      correlationId,
+      async (handle) => {
+        const tx = transactionOf(handle);
+        const clock = await tx.execute(sql`select clock_timestamp() as at`);
+        const readAt = instant((clock.rows[0] as { at: string | Date }).at);
+        const today = await hubToday(handle);
+        const hubs = query.hubId === undefined ? null : `{${query.hubId}}`;
+        const found = await tx.execute(sql`
+          select order_id, responsible_hub_id, created_key, confirmation_state, escalated, committed_date::text as committed_date, record_version, order_version,
+                 run_state, run_released, rider_id, held_category, contact_owner, next_step, custody, last_reason, disputed, carry_due, review_flagged,
+                 instruction_pending, rider_confirmed, morning_state, morning_reason, notices, portal_access
+            from melarc.recipient_queue_facts(${hubs}::uuid[], ${query.deliveryRunId ?? null}::uuid)`);
+        const rows = (found.rows as unknown as QueueRow[]).filter(
+          (row) =>
+            (query.states.length === 0 || query.states.includes(row.confirmation_state)) &&
+            (query.escalated === undefined || row.escalated === (query.escalated === 'true')),
+        );
+        const calling = new Set<string>();
+        if (rows.length > 0) {
+          const claims = await tx.execute(sql`
+            select order_id from recipient_call_claim
+             where order_id = any(${`{${rows.map((row) => row.order_id).join(',')}}`}::uuid[]) and ended_at is null and expires_at > now() and claimed_by_actor_type = 'RIDER'`);
+          for (const claim of claims.rows as unknown as { order_id: string }[])
+            calling.add(claim.order_id);
+        }
+        // Whether a Vendor can open its portal is told only to a holder of its key, as the parcel's exception tells it: otherwise unknown.
+        const vendors = authorizationForKey(authorized, 'vendor.read');
+        const classified = rows.map((row) => {
+          const access: PortalAccess | undefined =
+            row.portal_access === null
+              ? undefined
+              : vendors !== undefined && scopeIncludesHub(vendors.scope, row.responsible_hub_id)
+                ? row.portal_access
+                : 'UNKNOWN';
+          const senderFollowUp = staffNoticesOf(row.notices, access).some(
+            (notice) => notice.next_action === 'CONTACT_SENDER',
+          );
+          const views = queueViewsOf(
+            row,
+            { senderFollowUp, riderCalling: calling.has(row.order_id) },
+            today,
+          );
+          return { row, views, senderFollowUp };
+        });
+        const counts = countsOf(classified.map((each) => each.views));
+        // The order of the list: the record's own, oldest first, stable across reads; the token is the last item's place.
+        const inView = classified
+          .filter((each) => each.views.includes(query.view))
+          .sort((a, b) =>
+            a.row.created_key === b.row.created_key
+              ? a.row.order_id.localeCompare(b.row.order_id)
+              : a.row.created_key.localeCompare(b.row.created_key),
+          );
+        const after = query.after;
+        const rest =
+          after === undefined
+            ? inView
+            : inView.filter(
+                (each) =>
+                  each.row.created_key > after.createdAt ||
+                  (each.row.created_key === after.createdAt && each.row.order_id > after.id),
+              );
+        const page = rest.slice(0, query.size);
+        const last = rest.length > query.size ? page.at(-1) : undefined;
+        const items = await this.#queueItemsOf(handle, authorized, page);
+        await this.#auditForeignHubs(
+          handle,
+          authorized,
+          page.map((each) => each.row),
+          'listRecipientConfirmations',
+        );
+        return {
+          items,
+          next_page_token:
+            last === undefined
+              ? null
+              : encodePageToken({ createdAt: last.row.created_key, id: last.row.order_id }),
+          counts_by_view: counts,
+          read_at: readAt,
+        };
+      },
+      ONE_SNAPSHOT,
+    );
+  }
+
+  /** The page's items as every list builds them, with the card masked and the parcel's place in the queue. */
+  async #queueItemsOf(
+    handle: TransactionHandle,
+    authorized: AuthorizedRequest,
+    page: readonly {
+      readonly row: QueueRow;
+      readonly views: readonly QueueView[];
+      readonly senderFollowUp: boolean;
+    }[],
+  ): Promise<RecipientConfirmationItemView[]> {
+    if (page.length === 0) return [];
+    const tx = transactionOf(handle);
+    const ids = `{${page.map((each) => each.row.order_id).join(',')}}`;
+    const records = await tx.execute(sql`
+      select ${CONFIRMATION_COLUMNS} from recipient_confirmation as c where c.order_id = any(${ids}::uuid[])`);
+    const recordOf = new Map(
+      (records.rows as unknown as ConfirmationRow[]).map((row) => [row.order_id, row] as const),
+    );
+    const items = await this.#itemsOf(
+      handle,
+      authorized,
+      page.map((each) => {
+        const record = recordOf.get(each.row.order_id);
+        if (record === undefined) throw new Error(`No confirmation for ${each.row.order_id}`);
+        return record;
+      }),
+    );
+    const riderIds = [
+      ...new Set(page.flatMap((each) => (each.row.rider_id === null ? [] : [each.row.rider_id]))),
+    ];
+    const riders = new Map<string, string>();
+    if (riderIds.length > 0) {
+      const named = await tx.execute(
+        sql`select id, full_name from rider_identity where id = any(${`{${riderIds.join(',')}}`}::uuid[])`,
+      );
+      for (const rider of named.rows as unknown as { id: string; full_name: string }[])
+        riders.set(rider.id, rider.full_name);
+    }
+    return items.map((item, index) => {
+      const entry = page[index];
+      if (entry === undefined) throw new Error('A page lost a parcel');
+      const { row } = entry;
+      const name = row.rider_id === null ? undefined : riders.get(row.rider_id);
+      return {
+        ...item,
+        card: maskedCardOf(item.card as DeliveryCardView),
+        queue: {
+          views: entry.views,
+          record_version: `${String(row.record_version)}.${String(row.order_version)}`,
+          sender_follow_up: entry.senderFollowUp,
+          ...(row.held_category === null ? {} : { category: row.held_category }),
+          ...(row.contact_owner === null ? {} : { contact_owner: row.contact_owner }),
+          ...(row.next_step === null ? {} : { next_step: row.next_step }),
+          ...(row.custody === null ? {} : { custody: row.custody }),
+          ...(row.last_reason === null ? {} : { last_reason: row.last_reason }),
+          ...(row.disputed ? { disputed: true } : {}),
+          ...(row.run_state === null
+            ? {}
+            : { run_state: row.run_state, released: row.run_released === true }),
+          ...(row.rider_id === null || name === undefined
+            ? {}
+            : { rider: { id: row.rider_id, name } }),
+          ...(row.morning_state === null
+            ? {}
+            : {
+                morning_notice: {
+                  state: row.morning_state,
+                  ...(row.morning_reason === null ? {} : { reason: row.morning_reason }),
+                },
+              }),
+        },
+      };
+    });
   }
 
   async get(
@@ -1064,12 +1324,14 @@ export class RecipientConfirmationsService {
         from recipient_contact_attempt as a
        where a.order_id = ${orderId}::uuid and a.checkpoint = 'PRE_DISPATCH'
        order by a.performed_at, a.id`);
-    const card = await tx.execute(
-      sql`select committed_date::text as committed_date from melarc.delivery_cards(${`{${orderId}}`}::uuid[])`,
-    );
+    const card = await tx.execute(sql`
+      select order_id, order_code, sender_name, recipient_name, recipient_phone, destination, refined_location_note, zone_name,
+             committed_date::text as committed_date, payer_intent, recipient_minor::text as recipient_minor, size_class, is_high_value,
+             is_serialized_goods, parcel_photo_evidence_id
+        from melarc.delivery_cards(${`{${orderId}}`}::uuid[])`);
     // An order with no commitment (no act makes one) has no delivery day: the record is still read.
-    const committed =
-      (card.rows[0] as { committed_date: string | null } | undefined)?.committed_date ?? null;
+    const carded = card.rows[0] as unknown as DeliveryCardRow | undefined;
+    const committed = carded?.committed_date ?? null;
     const day = await this.#dayFacts(handle, authorized, [
       { order_id: orderId, state: row.state, committed_date: committed },
     ]);
@@ -1106,6 +1368,12 @@ export class RecipientConfirmationsService {
         ...(noticed === undefined
           ? {}
           : { morning_notice: morningNoticeViewOf(noticed as unknown as NoticeStateRow) }),
+        // The number an officer dials, and the rider's own parcel: the record shows the whole card (the lists of staff do not).
+        ...(carded === undefined ||
+        carded.committed_date === null ||
+        carded.recipient_phone === null
+          ? {}
+          : { card: deliveryCardOf(carded) }),
       },
     };
   }

@@ -230,7 +230,9 @@ Which parcels the morning SMS covers, and when calls open, are open (D-02-53), a
 
 ### 5.10 The queue
 
-*Not built: task B10 (the read) and E2 (the screen).* Ops opens on **Needs Ops** across every authorised run of the hub, unassigned orders included, and may switch to **All** or filter by run; **On hold**, **Rider calls** and **Confirmed** (contact only) are views of the same list (R6 §6.2). An order may need Ops and be held at once; counts are of distinct orders within a view and are never summed. Search finds a record across views within the permitted hub; a shared number requires choosing the right parcel; contact details are masked in the list. The officer's view, filters and place survive opening a record; a changed record shows its latest outcome before an officer acts; an active caller and any takeover are visible. The pre-dispatch queue and the cross-checkpoint exceptions stay separately permissioned.
+*The read and the search are built (task B10, 17 December 2026); the screen is E2's.* Ops opens on **Needs Ops** across every authorised run of the hub, unassigned orders included, and may switch to **All** or filter by run; **On hold**, **Rider calls** and **Confirmed** (contact only) are views of the same list (R6 §6.2). An order may need Ops and be held at once; counts are of distinct orders within a view and are never summed. Search finds a record across views within the permitted hub; a shared number requires choosing the right parcel; contact details are masked in the list. The officer's view, filters and place survive opening a record; a changed record shows its latest outcome before an officer acts; an active caller and any takeover are visible. The pre-dispatch queue and the cross-checkpoint exceptions stay separately permissioned.
+
+**As built (`listRecipientConfirmations`, `lookupRecords`).** **Needs Ops** holds: a held state Ops owns; a parcel a carry path meets that nobody has flagged that day for the dispatch decision (`recordHoldFollowUp`, `DISPATCH_REVIEW`); a sender's instruction not yet applied; a sender Ops must tell (a contact notice that reached nobody who can act on it); and a morning text to act on (failed, its outcome unknown, missed, or unsendable for want of a number or an amount; a text is *missed* from the sending time until the day's next sweep sends it). The staff list's card shows the number as a hint and masks any number typed into its words; the officer dials from the record (`getRecipientConfirmation`), and **the rider's list keeps the full card it dials from**. The search is the lookup's kind of the calls (name, order reference or exact number; within a chosen run): [global lookup](../operations/global-lookup.md).
 
 ## 6. Entities — *pointer*
 
@@ -473,7 +475,7 @@ And a rider taken off the run before dispatch reads none of its draft or calls f
 
 **Governs:** §24.2, §20.2, the Product Owner's ruling of 6 December 2026 (the call card), R1 §1.1, R3 §3.1, R6 §6.2 · **Surface:** Melarc Rider, Melarc Ops, backend · **Test level:** integration
 
-*Amended 14 December 2026. Proved today (task B1, `recipient-calls.db.test.ts`): the calls of an assigned draft with their cards, an attempt, and the loss on removal. As built the calls open at assignment, the rider cannot read the draft and an Ops-confirmed order shows only its result: tasks C4 (the release and the draft read) and B6 (the delivery-day call) change these.*
+*Amended 14 December 2026. Proved today (task B1, `recipient-calls.db.test.ts`): the calls of an assigned draft with their cards, an attempt, and the loss on removal. As built the calls open at assignment, the rider cannot read the draft and an Ops-confirmed order shows only its result: tasks C4 (the release and the draft read) and B6 (the delivery-day call) change these. Both are built since; task B10 left the rider's list as it was, with the full card (the staff list alone is masked).*
 
 ### `AC-SLICE-002-33` — The delivery-day call is the rider's even after an Ops confirmation
 
@@ -828,7 +830,7 @@ And returning from an order keeps the officer's view, filters and place.
 
 **Governs:** R6 §6.2 · **Surface:** Melarc Ops · **Test level:** integration
 
-*Added 14 December 2026. Built with task B10 (the read) and E2 (the screen); not built: the built list returns the full number.*
+*Added 14 December 2026. The read and the search are built (task B10, 17 December 2026: `recipient-confirmation-queue.db.test.ts`); keeping the officer's view, filters and place on return is the screen's (E2).*
 
 ## 14. Open questions blocking this feature
 

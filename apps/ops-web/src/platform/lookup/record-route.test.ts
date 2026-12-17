@@ -18,6 +18,7 @@ describe('the page that opens a record the lookup found', () => {
     ['PICKUP_MANIFEST', `/manifests/${ID}`],
     ['VENDOR_ACCOUNT', `/admin/vendors/${ID}`],
     ['RIDER', `/admin/riders/${ID}`],
+    ['RECIPIENT_CONFIRMATION', `/orders/${ID}`],
     ['STAFF_IDENTITY', `/admin/staff/${ID}`],
   ] as const)('opens %s at %s', (kind, route) => {
     expect(recordRoute(kind, ID)).toBe(route);

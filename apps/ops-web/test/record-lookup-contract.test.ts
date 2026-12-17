@@ -164,7 +164,8 @@ describe('the operation lookupRecords in the contract', () => {
     });
     const body = document.components.schemas.RecordLookupRequest;
     expect(body).toMatchObject({ type: 'object', required: ['q'], additionalProperties: false });
-    expect(Object.keys(body?.properties ?? {})).toEqual(['q']);
+    // The text, and the run a person chose to search the calls within (SLICE-002, B10): nothing else.
+    expect(Object.keys(body?.properties ?? {})).toEqual(['q', 'delivery_run_id']);
     expect(body?.properties?.q).toMatchObject({ type: 'string', minLength: 2, maxLength: 64 });
   });
 });
