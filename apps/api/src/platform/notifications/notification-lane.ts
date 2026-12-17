@@ -555,17 +555,20 @@ export class NotificationLane {
       await this.#holdBack(message, 'OVERTAKEN', report);
       return;
     }
-    // A recipient's text that may no longer go (the day, the run, a hold, the amount, the number, the switch or the zone) is held back, with the amount's reason told apart for Ops.
+    // A recipient's text that may no longer go (the day, the run, a hold, the amount, the number, the hub's switch or the zone's) is held back, with the amount's, the number's and a switch's reason told apart for Ops.
     if (
       RECIPIENT_NOTICE_EVENTS.includes(definition.event) &&
       (read.recipient === undefined || read.recipient.blocker !== undefined)
     ) {
+      const blocker = read.recipient?.blocker;
       const reason: SuppressionReason =
-        read.recipient?.blocker === 'AMOUNT_UNRESOLVED'
+        blocker === 'AMOUNT_UNRESOLVED'
           ? 'AMOUNT_UNRESOLVED'
-          : read.recipient?.blocker === 'NO_NUMBER'
+          : blocker === 'NO_NUMBER'
             ? 'NO_DESTINATION'
-            : 'OVERTAKEN';
+            : blocker === 'SWITCHED_OFF' || blocker === 'ZONE_NOT_ENABLED'
+              ? 'KILL_SWITCH'
+              : 'OVERTAKEN';
       await this.#holdBack(message, reason, report);
       return;
     }

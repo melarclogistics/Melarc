@@ -59,6 +59,8 @@ export interface RecipientNoticeReport {
   readonly more: boolean;
   readonly unconfiguredHubs: readonly string[];
   readonly invalidHubs: readonly string[];
+  /** Zones with a parcel waiting for a heads-up that nobody has set a value for: not the same as one turned off. */
+  readonly unsetZones: readonly string[];
 }
 
 interface NoticeRow {
@@ -68,6 +70,7 @@ interface NoticeRow {
   readonly out_more: boolean;
   readonly out_unconfigured_hubs: readonly string[] | null;
   readonly out_invalid_hubs: readonly string[] | null;
+  readonly out_unset_zones: readonly string[] | null;
 }
 
 /** What one transaction did. `more` says the check was full, so that there may be more waiting: run again. */
@@ -218,7 +221,7 @@ export class DeliveryDayEnd {
     };
     const answer = await this.#database.transactionWithContext(context, async (tx) => {
       const result = await tx.execute(
-        sql`select out_morning, out_heads_up, out_failed, out_more, out_unconfigured_hubs::text[] as out_unconfigured_hubs, out_invalid_hubs::text[] as out_invalid_hubs
+        sql`select out_morning, out_heads_up, out_failed, out_more, out_unconfigured_hubs::text[] as out_unconfigured_hubs, out_invalid_hubs::text[] as out_invalid_hubs, out_unset_zones::text[] as out_unset_zones
               from melarc.send_recipient_notices(${RECIPIENT_NOTICE_BATCH_SIZE}::integer)`,
       );
       return result.rows[0] as unknown as NoticeRow | undefined;
@@ -231,6 +234,7 @@ export class DeliveryDayEnd {
       more: answer.out_more,
       unconfiguredHubs: answer.out_unconfigured_hubs ?? [],
       invalidHubs: answer.out_invalid_hubs ?? [],
+      unsetZones: answer.out_unset_zones ?? [],
     };
   }
 
@@ -269,8 +273,9 @@ export function deliveryDayEndTask(options: DeliveryDayEndTaskOptions): Periodic
   let holdHubs: readonly string[] | undefined;
   // The holding clock goes first on the run after one that gave it no time, so that long work on the drafts never starves it.
   let clockOwed = false;
-  // The hubs with no morning time, switch or zone value, told when they change and not at every check: an unset value is the normal state until the owner sets one.
+  // The hubs with no morning time or switch, and the zones with no value while a parcel waits, told when they change and not at every check: an unset value is the normal state until the owner sets one.
   let unconfiguredTold = '';
+  let unsetZonesTold = '';
   return {
     name: 'delivery-day-end',
     intervalMs: options.intervalMs,
@@ -335,6 +340,14 @@ export function deliveryDayEndTask(options: DeliveryDayEndTaskOptions): Periodic
             );
           }
           unconfiguredTold = unset;
+          const zones = report.unsetZones.join(',');
+          if (zones !== unsetZonesTold && zones !== '') {
+            options.logger.warn(
+              { zones: report.unsetZones },
+              'heads-up texts are not sent for a zone with a parcel waiting: nobody has set its value',
+            );
+          }
+          unsetZonesTold = zones;
           if (report.invalidHubs.length > 0) {
             options.logger.error(
               { hubs: report.invalidHubs },

@@ -484,6 +484,105 @@ describe('the optional heads-up (X82; AC-SLICE-002-73)', () => {
     await setting('heads_up_sms_enabled', true);
   });
 
+  /** A zone or a hub setting as it was never set. */
+  const forget = async (key: string, scope = ''): Promise<void> => {
+    await routes.admin.query('set session_replication_role = replica');
+    try {
+      await routes.admin.query(
+        `delete from hub_setting where hub_id = $1 and setting_key = $2 and scope_ref = $3`,
+        [HUB_A, key, scope],
+      );
+    } finally {
+      await routes.admin.query('reset session_replication_role');
+    }
+  };
+  /** Both switches on, and a corridor parcel promised for the next batch day whose heads-up is decided. */
+  const decidedHeadsUp = async (): Promise<string> => {
+    await clear();
+    if (kasoa === undefined) throw new Error('the seed has the zone');
+    await setting('heads_up_sms_enabled', true);
+    await setting('heads_up_sms_zone', true, kasoa.code);
+    const [order] = (await doorstepOrders(routes, vendor, days, [
+      parcel({ zone: kasoa, date: friday() }),
+    ])) as [string];
+    await sweep();
+    expect(await headsOf(order)).toHaveLength(1);
+    return order;
+  };
+
+  // Break caught: a second heads-up text for one that was accepted, or a second decision, after the provider's answer was lost.
+  it('goes once while both switches are on, and an uncertain send is never repeated', async () => {
+    const order = await decidedHeadsUp();
+    answer = { outcome: 'UNKNOWN' };
+    await deliver();
+    await sweep();
+    await deliver();
+    expect(await textsOf(order)).toHaveLength(1);
+    expect(await headsOf(order)).toHaveLength(1);
+  });
+
+  // Break caught: a queued heads-up that outlives its switch, turned off, left unset or made unusable between its decision and its send.
+  it.each([
+    ['the hub’s switch is turned off', () => setting('heads_up_sms_enabled', false)],
+    ['the hub’s switch is not a yes or no', () => setting('heads_up_sms_enabled', 'true')],
+    ['the zone is turned off', () => setting('heads_up_sms_zone', false, kasoa?.code ?? '')],
+    ['the zone’s value is gone', () => forget('heads_up_sms_zone', kasoa?.code ?? '')],
+  ])('sends nothing when %s after the decision, and says why', async (_, change) => {
+    const order = await decidedHeadsUp();
+    await change();
+    await deliver();
+    expect(await textsOf(order)).toEqual([]);
+    expect(await messagesOf(order)).toEqual([
+      { state: 'SUPPRESSED', reason: 'KILL_SWITCH', outcome: null, audience: 'RECIPIENT' },
+    ]);
+  });
+
+  // Break caught: a zone nobody has answered for told as one management turned off, or the other way round.
+  it('tells a zone left unset, with a parcel waiting, apart from one turned off', async () => {
+    await clear();
+    if (kasoa === undefined) throw new Error('the seed has the zone');
+    const [zone] = await routes.rows<{ id: string }>(
+      `select id from service_zone where hub_id = $1 and code = $2`,
+      [HUB_A, kasoa.code],
+    );
+    await setting('heads_up_sms_enabled', true);
+    await forget('heads_up_sms_zone', kasoa.code);
+    const [waiting] = (await doorstepOrders(routes, vendor, days, [
+      parcel({ zone: kasoa, date: friday() }),
+    ])) as [string];
+    expect((await sweep()).unsetZones).toContain(zone?.id);
+    await setting('heads_up_sms_zone', false, kasoa.code);
+    expect((await sweep()).unsetZones).not.toContain(zone?.id);
+    expect(await headsOf(waiting)).toEqual([]);
+  });
+
+  // Break caught: a corridor's days that are not a list of the seven days read as a batch day.
+  it('decides nothing for a corridor whose days are not a list of days', async () => {
+    await clear();
+    if (kasoa === undefined) throw new Error('the seed has the zone');
+    await setting('heads_up_sms_enabled', true);
+    await setting('heads_up_sms_zone', true, kasoa.code);
+    const [order] = (await doorstepOrders(routes, vendor, days, [
+      parcel({ zone: kasoa, date: friday() }),
+    ])) as [string];
+    const [kept] = await routes.rows<{ value: Record<string, unknown> }>(
+      `select value from hub_setting where hub_id = $1 and setting_key = 'service_area_base_fee' and scope_ref = $2
+        order by effective_from desc, version desc limit 1`,
+      [HUB_A, kasoa.serviceArea],
+    );
+    await setting(
+      'service_area_base_fee',
+      { ...kept?.value, days: ['FRI', 'Friday'] },
+      kasoa.serviceArea,
+    );
+    try {
+      await sweep();
+      expect(await headsOf(order)).toEqual([]);
+    } finally {
+      await setting('service_area_base_fee', kept?.value, kasoa.serviceArea);
+    }
+  });
+
   // Break caught: a real provider asked for a heads-up whose legal basis is not cleared, however its words are approved.
   it('is held back from a real provider until its legal basis is cleared', async () => {
     await clear();

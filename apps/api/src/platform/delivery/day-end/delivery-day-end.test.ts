@@ -164,6 +164,7 @@ describe('the day-end lane as a task of the worker', () => {
     more: false,
     unconfiguredHubs: [],
     invalidHubs: [],
+    unsetZones: [],
     ...over,
   });
   const arrange = (
@@ -393,16 +394,21 @@ describe('the day-end lane as a task of the worker', () => {
     );
   });
 
-  // Break caught: an unset morning time logged at every check, or a value nobody can use never told.
-  it('tells a hub with no value once while it stays so, and an unusable one at every check', async () => {
+  // Break caught: an unset morning time or zone logged at every check, or a value nobody can use never told.
+  it('tells a hub or a zone with no value once while it stays so, and an unusable one at every check', async () => {
     const hub = '5eed0100-0000-4000-8000-000000000001';
-    const unset = texts({ unconfiguredHubs: [hub] });
+    const zone = '5eed0100-0000-4000-8000-0000000000aa';
+    const unset = texts({ unconfiguredHubs: [hub], unsetZones: [zone] });
     const lane = arrange(
       Array.from({ length: 3 }, () => report()),
       { notices: [unset, unset, texts({ invalidHubs: [hub] })] },
     );
     for (let run = 0; run < 3; run += 1) await lane.task.run(new AbortController().signal);
-    expect(lane.warn).toHaveBeenCalledTimes(1);
+    expect(lane.warn).toHaveBeenCalledTimes(2);
+    expect(lane.warn).toHaveBeenCalledWith(
+      { zones: [zone] },
+      expect.stringContaining('nobody has set'),
+    );
     expect(lane.error).toHaveBeenCalledWith({ hubs: [hub] }, expect.stringContaining('not usable'));
   });
 

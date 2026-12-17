@@ -1646,6 +1646,13 @@
       "when": 1797518445078,
       "tag": "0234_pickup_draft_stops",
       "breakpoints": true
+    },
+    {
+      "idx": 235,
+      "version": "7",
+      "when": 1797529371759,
+      "tag": "0235_heads_up_switch_at_send",
+      "breakpoints": true
     }
   ]
 }
