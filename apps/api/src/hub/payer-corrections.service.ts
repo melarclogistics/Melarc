@@ -1,5 +1,9 @@
 import { sql } from 'drizzle-orm';
 
+import {
+  auditReconciliation,
+  type ReconciliationRow,
+} from '../platform/audit/audit-reconciliation.js';
 import { requiredNote } from '../platform/audit/required-note.js';
 import { randomUUIDv7 } from '../platform/auth/crypto/uuid-v7.js';
 import type { AuditWriter } from '../platform/auth/ports/audit-writer.port.js';
@@ -391,12 +395,14 @@ export class PayerCorrections {
           'The approver of a correction is not its requester',
         );
       }
+      let followed: ReconciliationRow;
       try {
         // The database asks the decider's own bundle for the tier P that lets a Platform Admin decide the correction they asked for (`melarc.staff_holds_at_tier_p`, migration 0118, as 0032 does for a staff
         // identity): it believes no setting this service writes. The name above is the service's own answer, told before the database's.
-        await tx.execute(
-          sql`select melarc.decide_payer_correction(${correctionId}::uuid, ${decision}::text, ${Number(before.version)}::integer)`,
+        const result = await tx.execute(
+          sql`select * from melarc.decide_payer_correction(${correctionId}::uuid, ${decision}::text, ${Number(before.version)}::integer)`,
         );
+        followed = result.rows[0] as unknown as ReconciliationRow;
       } catch (error) {
         throw this.#refusal(error) ?? error;
       }
@@ -449,6 +455,14 @@ export class PayerCorrections {
             commercial_state: after.resulting_commercial_state,
           },
         });
+        // A gate the correction opened clears an order whose recipient has confirmed (SLICE-002, task B4).
+        await auditReconciliation(
+          this.#options.audit,
+          handle,
+          { id: before.order_id, hubId: before.responsible_hub_id },
+          'PAYER_CORRECTION',
+          followed,
+        );
       }
       const answer = await this.#present(tx, correctionId);
       await this.#complete(handle, scope, 200, answer);

@@ -10,6 +10,7 @@ import {
   WORKER_CREDENTIAL_DELIVERY_ROLE,
   WORKER_EVIDENCE_VALIDATION_ROLE,
   WORKER_NOTIFICATION_ROLE,
+  WORKER_DELIVERY_DAY_END_ROLE,
   WORKER_PICKUP_BACKSTOP_ROLE,
   WORKER_RUNTIME_ROLE,
   WORKER_SESSION_STANDING_CHECK_ROLE,
@@ -40,6 +41,7 @@ const ROLES = [
   WORKER_NOTIFICATION_ROLE,
   WORKER_EVIDENCE_VALIDATION_ROLE,
   WORKER_PICKUP_BACKSTOP_ROLE,
+  WORKER_DELIVERY_DAY_END_ROLE,
   WORKER_SESSION_STANDING_CHECK_ROLE,
   PROVISIONING_ROLE,
 ];
@@ -131,6 +133,7 @@ describe('provisionRoles', () => {
       { rolname: OWNER_ROLE, rolcanlogin: false, ...none },
       { rolname: PROVISIONING_ROLE, rolcanlogin: true, ...none },
       { rolname: WORKER_CREDENTIAL_DELIVERY_ROLE, rolcanlogin: false, ...none },
+      { rolname: WORKER_DELIVERY_DAY_END_ROLE, rolcanlogin: false, ...none },
       { rolname: WORKER_EVIDENCE_VALIDATION_ROLE, rolcanlogin: false, ...none },
       { rolname: WORKER_NOTIFICATION_ROLE, rolcanlogin: false, ...none },
       { rolname: WORKER_PICKUP_BACKSTOP_ROLE, rolcanlogin: false, ...none },
@@ -166,6 +169,13 @@ describe('provisionRoles', () => {
       },
       {
         granted: WORKER_CREDENTIAL_DELIVERY_ROLE,
+        member: WORKER_RUNTIME_ROLE,
+        inherit_option: true,
+        set_option: false,
+        admin_option: false,
+      },
+      {
+        granted: WORKER_DELIVERY_DAY_END_ROLE,
         member: WORKER_RUNTIME_ROLE,
         inherit_option: true,
         set_option: false,
@@ -241,6 +251,9 @@ describe('provisionRoles', () => {
         await loginOutcome(WORKER_PICKUP_BACKSTOP_ROLE, password),
       );
       expect(['28000', '28P01']).toContain(
+        await loginOutcome(WORKER_DELIVERY_DAY_END_ROLE, password),
+      );
+      expect(['28000', '28P01']).toContain(
         await loginOutcome(WORKER_SESSION_STANDING_CHECK_ROLE, password),
       );
     }
@@ -300,6 +313,7 @@ describe('provisionRoles', () => {
     await admin.client.query(`grant ${WORKER_NOTIFICATION_ROLE} to ${PROVISIONING_ROLE}`);
     await admin.client.query(`grant ${WORKER_EVIDENCE_VALIDATION_ROLE} to ${PROVISIONING_ROLE}`);
     await admin.client.query(`grant ${WORKER_PICKUP_BACKSTOP_ROLE} to ${PROVISIONING_ROLE}`);
+    await admin.client.query(`grant ${WORKER_DELIVERY_DAY_END_ROLE} to ${PROVISIONING_ROLE}`);
     await admin.client.query(`grant ${WORKER_SESSION_STANDING_CHECK_ROLE} to ${PROVISIONING_ROLE}`);
     // The worker's capability memberships drifted to the wider form, which would let the login SET ROLE to them.
     for (const capability of [
@@ -307,6 +321,7 @@ describe('provisionRoles', () => {
       WORKER_NOTIFICATION_ROLE,
       WORKER_EVIDENCE_VALIDATION_ROLE,
       WORKER_PICKUP_BACKSTOP_ROLE,
+      WORKER_DELIVERY_DAY_END_ROLE,
       WORKER_SESSION_STANDING_CHECK_ROLE,
     ]) {
       await admin.client.query(
@@ -331,13 +346,14 @@ describe('provisionRoles', () => {
     expect(rows).toEqual([
       { rolname: PROVISIONING_ROLE, ...none, memberships: 0 },
       // The memberships the worker has are its five capabilities, and in the form that inherits and cannot SET ROLE.
-      { rolname: WORKER_RUNTIME_ROLE, ...none, memberships: 5 },
+      { rolname: WORKER_RUNTIME_ROLE, ...none, memberships: 6 },
     ]);
     for (const role of [
       WORKER_CREDENTIAL_DELIVERY_ROLE,
       WORKER_NOTIFICATION_ROLE,
       WORKER_EVIDENCE_VALIDATION_ROLE,
       WORKER_PICKUP_BACKSTOP_ROLE,
+      WORKER_DELIVERY_DAY_END_ROLE,
       WORKER_SESSION_STANDING_CHECK_ROLE,
     ]) {
       const { rows: capability } = await admin.client.query(

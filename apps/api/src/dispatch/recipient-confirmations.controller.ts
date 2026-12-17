@@ -5,6 +5,7 @@ import {
   Controller,
   Get,
   Headers,
+  HttpCode,
   Inject,
   Optional,
   Param,
@@ -33,6 +34,8 @@ import {
 } from '../platform/openapi/operation-statements.js';
 import { RequiresPermission } from '../platform/routes/access-declaration.js';
 import {
+  CALL_CLAIM_BODY,
+  CALL_CLAIM_SCHEMA,
   CONFIRMATION_ATTEMPT_BODY,
   RECIPIENT_CONFIRMATION_PAGE_SCHEMA,
   RECIPIENT_CONFIRMATION_SCHEMA,
@@ -40,10 +43,12 @@ import {
 import { RECIPIENT_CONFIRMATION_STATES } from './recipient-confirmation.schema.js';
 import { RECIPIENT_CONFIRMATIONS_SERVICE } from './recipient-confirmations-providers.js';
 import type {
+  CallClaimView,
   ConfirmationAttemptBody,
   RecipientConfirmationListFilter,
   RecipientConfirmationPage,
   RecipientConfirmationsService,
+  RecipientConfirmationAnswer,
   RecipientConfirmationView,
 } from './recipient-confirmations.service.js';
 
@@ -183,8 +188,11 @@ export class RecipientConfirmationsController {
   @DescribeServers(RIDER_SERVERS)
   @DescribeErrors(
     ErrorCode.CsrfValidationFailed,
+    ErrorCode.DispatchNotCleared,
     ErrorCode.IdempotencyKeyConflict,
+    ErrorCode.InsufficientAuthority,
     ErrorCode.NotFound,
+    ErrorCode.OrderNotCommerciallyCleared,
     ErrorCode.PermissionDenied,
     ErrorCode.ReasonNotValidForCheckpoint,
     ErrorCode.ReasonRequired,
@@ -195,6 +203,8 @@ export class RecipientConfirmationsController {
   @RequiresPermission('dispatch.recipient_confirmation.work', {
     surfaces: ['OPS_PORTAL', 'RIDER_ANDROID'],
     activity: 'qualifying',
+    // A refusal or a dispute recorded here is told to the sender at once, by text where it must act (migration 0227): the sub-ceiling of the operations that can cause one.
+    providerInitiating: true,
   })
   record(
     @Authorized() authorized: AuthorizedRequest,
@@ -202,7 +212,7 @@ export class RecipientConfirmationsController {
     @Body() body: ConfirmationAttemptBody,
     @Headers('idempotency-key') idempotencyKey: string,
     @Req() request: Request,
-  ): Promise<RecipientConfirmationView> {
+  ): Promise<RecipientConfirmationAnswer> {
     if (this.service === undefined) {
       return Promise.reject(new OperationUnavailableError('recordConfirmationAttempt'));
     }
@@ -211,5 +221,36 @@ export class RecipientConfirmationsController {
       idempotencyKey,
       fingerprint: fingerprintOfRequest(request, 'recordConfirmationAttempt'),
     });
+  }
+
+  /** `claimRecipientCall` (task B6): who is calling, shown to the other party; an officer may take it over. */
+  @Post('orders/:id/confirmation/claim')
+  @HttpCode(200)
+  @ContractOperation('claimRecipientCall')
+  @ApiParam({ name: 'id', schema: { type: 'string', format: 'uuid' } })
+  @ApiBody({ schema: CALL_CLAIM_BODY })
+  @ApiResponse({ status: 200, schema: CALL_CLAIM_SCHEMA })
+  @DescribeServers(RIDER_SERVERS)
+  @DescribeErrors(
+    ErrorCode.CsrfValidationFailed,
+    ErrorCode.NotFound,
+    ErrorCode.PermissionDenied,
+    ErrorCode.SessionInvalid,
+    ErrorCode.StateConflict,
+    ErrorCode.ValidationFailed,
+  )
+  @RequiresPermission('dispatch.recipient_confirmation.work', {
+    surfaces: ['OPS_PORTAL', 'RIDER_ANDROID'],
+    activity: 'qualifying',
+  })
+  claim(
+    @Authorized() authorized: AuthorizedRequest,
+    @Param('id') id: string,
+    @Body() body: { takeover?: boolean },
+  ): Promise<CallClaimView> {
+    if (this.service === undefined) {
+      return Promise.reject(new OperationUnavailableError('claimRecipientCall'));
+    }
+    return this.service.claim(authorized, correlation(), id, body);
   }
 }

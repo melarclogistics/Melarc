@@ -1249,10 +1249,17 @@ describe('the close makes the recipient confirmation of each doorstep order it c
     await close(closed.id);
     const open = await clearedPhotoIntake(1);
     const waiting = await orderFor(open, present(open.parcels, 0));
-    // As a close before migration 0173 left them: no record of the call.
+    // As a close before migration 0173 left them: no record of the call, and so no version of its facts (migration 0200 writes one with each, and a
+    // version is kept as written, so the arrangement puts the guards aside).
+    await routes.admin.query('begin');
+    await routes.admin.query('set local session_replication_role = replica');
+    await routes.admin.query(`delete from recipient_contact_version where order_id = any($1)`, [
+      [one.id, two.id],
+    ]);
     await routes.admin.query(`delete from recipient_confirmation where order_id = any($1)`, [
       [one.id, two.id],
     ]);
+    await routes.admin.query('commit');
     expect(await confirmationsOf([one.id, two.id, waiting.id])).toEqual([]);
 
     const migration = clientFor(routes.database.urlFor(MIGRATION_ROLE));

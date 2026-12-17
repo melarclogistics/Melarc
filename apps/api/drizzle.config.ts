@@ -77,8 +77,26 @@ export default defineConfig({
     // SLICE-002 (task A2): the delivery run and its stops, and the recipient confirmation of a doorstep order with its contact attempts.
     './src/dispatch/delivery-run.schema.ts',
     './src/dispatch/delivery-stop.schema.ts',
+    // SLICE-002 (task D1): the approval of a run's load, its judged parcels and the refused attempts.
+    './src/dispatch/delivery-run-approval.schema.ts',
+    // SLICE-002, task D2: the receipt of an approved load, its parcels and the amount expected for each parcel's issue.
+    './src/dispatch/delivery-run-receipt.schema.ts',
+    './src/dispatch/delivery-run-recovery.schema.ts',
+    './src/dispatch/parcel-hold.schema.ts',
+    // SLICE-002 (the repair pass over B4 to D1): what resolves a dispute, and what a cancelled run holds a carried parcel for.
+    './src/dispatch/recipient-dispute-resolution.schema.ts',
+    './src/dispatch/delivery-carry-restriction.schema.ts',
+    './src/dispatch/recipient-call-claim.schema.ts',
+    './src/dispatch/rider-readiness.schema.ts',
     './src/dispatch/recipient-confirmation.schema.ts',
+    // SLICE-002 (task B4): the version of the facts a recipient's call is made about.
+    './src/dispatch/recipient-contact-version.schema.ts',
     './src/dispatch/recipient-contact-attempt.schema.ts',
+    // SLICE-002 (task B7): the contacts kept with one parcel, and their reconfirmation for each delivery day.
+    './src/dispatch/order-contact.schema.ts',
+    './src/dispatch/recipient-agreement.schema.ts',
+    './src/dispatch/vendor-contact-notice.schema.ts',
+    './src/dispatch/recipient-hold.schema.ts',
     // SLICE-002 (task B1): a recipient's request to be delivered somewhere else, made by a call's address correction and decided by Ops (B5).
     './src/dispatch/location-change-request.schema.ts',
   ],

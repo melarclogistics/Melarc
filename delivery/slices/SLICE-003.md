@@ -87,6 +87,7 @@ Check the predecessor capability, the feature criteria and the contract paths ex
 
 - **Features:** [doorstep-delivery](../../features/delivery/doorstep-delivery.md) · [delivery-failure](../../features/delivery/delivery-failure.md) · [cash-collection](../../features/delivery/cash-collection.md)
 - **Depends on:** [SLICE-002](SLICE-002.md) for a started run · [SLICE-001](SLICE-001.md) for a priced order
+- **Carried in:** [§10](#10-carried-in-from-slice-002-the-owners-rounds-of-december-2026), what `SLICE-002`'s rounds of December 2026 agreed and left to this slice
 - **Feeds:** `SLICE-004` cash reconciliation · `SLICE-006` return-to-vendor
 - **Gates:** [definition-of-ready.md](../../standards/definition-of-ready.md) · [definition-of-done.md](../../standards/definition-of-done.md)
 
@@ -125,3 +126,20 @@ Check the predecessor capability, the feature criteria and the contract paths ex
 - `SLICE-004`, `SLICE-006` — this slice **feeds** them. They come after and depend on it, not the reverse
 
 <!-- NORMATIVE-EXCLUSIONS:END -->
+
+## 10. Carried in from SLICE-002: the owner's rounds of December 2026
+
+> **Recorded 14 December 2026 from the Product Owner's Rounds 1 to 6 (13 and 14 December 2026), as [the `SLICE-002` plan](../planning/SLICE-002-IMPLEMENTATION-PLAN.md) audited them.** This section widens nothing and decides nothing: it names what `SLICE-002` agreed and does not build, so that this slice's plan starts from it. **The detail, the round and what `SLICE-002` leaves ready are in [the plan's Appendix E](../planning/SLICE-002-IMPLEMENTATION-PLAN.md#appendix-e--obligations-carried-to-other-slices-and-documents) (E.1, E.2 and E.12), which owns each obligation**; the open decisions are in its §9 (D-02-29, D-02-43, D-02-48, D-02-51, D-02-55).
+
+| Obligation | Round | What `SLICE-002` leaves ready |
+|---|---|---|
+| **The NEXT-STOP call**: the replacement rider introduces themselves; a failed pre-dispatch or NEXT-STOP call alone consumes no attempt and no redelivery fee; a callback while nearby may be taken (`AC-SLICE-003-24`, the second chance of `AC-SLICE-002-32`) | R1 §1.1 d, §1.2 | The conditional carry and its reasons; the closed pre-dispatch checkpoint |
+| **A missed-contact skip resumed while the rider is still nearby**, after live contact, with the parcel aboard; refusals, new restrictions and qualifying failures cannot use it (`SKIPPED` is terminal today and the surface's `next-stop-recovery` row must be reconciled with it) | R3 §3.4·9 | The stop's guard, which this slice restates, and the skip snapshot |
+| **A replacement number given after the receipt**: `correctOrderRecipient` is refused after dispatch (`order_dispatched`), so the case is handled here; the rider's card shows the original and the current number; the OTP goes to the official number only; **`MSC-DEC-384`'s three live calls apply to the new number** | R5 §5.2 (D-02-29, D-02-51) | The instruction record and the refusal |
+| **The cross-checkpoint exception queue** (NEXT-STOP and doorstep contact failures): its own key, reusing the contact record and the caller marker | R6.2 | The caller marker and the contact record |
+| **The handover override** is never triggered by a number change; the OTP goes to the recorded number alone and a recipient may forward it | R1 §1.5 | The additional contacts |
+| **The door's request of a location change** (`requestDeliveryLocationChange`; `AC-SLICE-003-29` amended: the rider **records** the date and the system applies it only by rule) and **in-run postponement and relocation** | R2 §2.2, §2.4 | The request table and Ops's decision, the pre-dispatch rules |
+| **Doorstep collection**: exact cash and change, the Receive MoMo payment, mixed and third-party payments, the unresolved-attempt rule across rider and Ops, the windows, the classifications and the outage rule; the rider's live money view (`AC-SLICE-003-14` is started by `SLICE-002`'s dispatch facts) | R4 §4.3 | The dispatch facts written at the receipt |
+| **Partial transfer between riders during a run**, with the exact parcels, the cash staying with its collector and a recovery by another rider or a spare; `run_custody_handover` is pickup-only today | R4 §4.4.2, §4.4.3 | The stop's one live claim; the supplementary addition |
+| **The return workspace of Round 6.4**: the partial receipt of verified references of undelivered returns, the remaining holder and the reason for each concluded delivery; **a parcel the hub already received stays received**; **three independent reconciliations (pickups, returns, money), none settling another and none closing the day**; cash read-only mid-run. **Whose workspace it is, and the owner of the cash handover (this slice or `SLICE-004`), are open** | R6.4 (D-02-43, D-02-55) | The supplementary addition's idempotent acceptance; the dispatch facts |
+| **Late completion** recorded apart from a failure; a rider still out at the cutoff stays visible; no automatic compensation | R2 §2.5 | The holding area's Melarc-miss entry |

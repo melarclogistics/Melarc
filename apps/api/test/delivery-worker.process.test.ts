@@ -36,6 +36,7 @@ function env(over: Record<string, string> = {}): Record<string, string> {
     DELIVERY_CAPTURE_DIRECTORY: join(tmpdir(), 'melarc-worker-process-test-sink'),
     DELIVERY_WORKER_POLL_INTERVAL_MS: '100',
     PICKUP_BACKSTOP_INTERVAL_MINUTES: '15',
+    DELIVERY_DAY_END_INTERVAL_MINUTES: '15',
     SHUTDOWN_TIMEOUT_MS: '4000',
     ...over,
   };

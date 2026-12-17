@@ -230,6 +230,11 @@ describe('the launch hub’s settings (settings.md sections 7.2 and 7.3)', () =>
     ['pickup_service_window_end', '16:00'],
     ['delivery_service_window_start', '10:00'],
     ['delivery_service_window_end', '16:00'],
+    ['delivery_reschedule_window_days', 14],
+    ['delivery_operating_day_end', '23:59'],
+    ['hold_review_days', 14],
+    ['hold_extension_days', 7],
+    ['hold_persistent_failure_days', 2],
     ['rider_door_wait_minutes', 10],
   ])('seeds %s at the value the document states', (key, expected) => {
     expect(find(key)?.value).toBe(expected);

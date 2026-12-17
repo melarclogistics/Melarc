@@ -293,6 +293,44 @@ export const METRIC_DEFINITIONS = Object.freeze({
       'Hubs the failure backstop could not judge at its latest check (threshold missing or unusable); absent until a check has run.',
   }),
   /**
+   * What each check of the day-end lane came to (SLICE-002, task C5; OBSERVABILITY_AND_RECOVERY.md section 3): `CHECKED` is a check that ran to its end, whether or not it expired anything, and `FAILED`
+   * one that raised (the database was away, or the lane's grant is missing). Closed outcomes, no identifier: which run, and in which hub, is the audit event's and the worker's log.
+   */
+  delivery_day_end_runs_total: define({
+    kind: 'counter',
+    labels: { outcome: ['CHECKED', 'FAILED'] },
+    description: 'Checks of the day-end lane, by outcome.',
+  }),
+  /** Drafts the day-end lane cancelled because their operating day had ended. No label: the run is in the audit event. */
+  delivery_day_end_expired_total: define({
+    kind: 'counter',
+    labels: {},
+    description: 'Delivery drafts expired by the day-end lane.',
+  }),
+  /** Parcels the day-end lane moved to the next day their destination is served. No label: the parcels are in the audit event. */
+  delivery_day_end_rolled_total: define({
+    kind: 'counter',
+    labels: {},
+    description: 'Parcels moved to another day by the day-end lane.',
+  }),
+  /** Runs the day-end lane could not expire inside a check (each left whole, tried again at the next check). A rising count is the lane's alert. */
+  delivery_day_end_run_failures_total: define({
+    kind: 'counter',
+    labels: {},
+    description:
+      'Runs the day-end lane could not expire, and held parcels its clock could not move (each left whole).',
+  }),
+  /**
+   * How many hubs the latest check of the day-end lane could not judge: the hub's `delivery_operating_day_end` is missing or not a time while a draft of a day not after today waits there (nothing is expired
+   * for such a hub and no midnight is invented), or one of its hold settings is unusable while it holds parcels (the holding area's clock does not move them). Read from the lane's memory when the worker's private metrics endpoint is read, and absent until a check has run to its end.
+   */
+  delivery_day_end_unjudged_hubs: define({
+    kind: 'gauge',
+    labels: {},
+    description:
+      'Hubs the day-end lane could not judge at its latest check (end of day, or a hold setting, missing or unusable); absent until a check has run.',
+  }),
+  /**
    * What the malicious-content check came to for each object it was asked about (Run A2, D-A6; SECURITY_DESIGN.md §14.18b): `CLEAN` (the scanner found nothing: the record may be stored),
    * `FLAGGED` (a signature matched: the file is refused and its object removed), `UNAVAILABLE` (the scanner did not answer, or answered what it should not: **the record stays unstored and
    * the call is retried; nothing is stored unscanned**) and `NOT_CONFIGURED` (no scanner is configured, so no evidence can be stored). Served by the API's metrics endpoint. Closed outcomes,

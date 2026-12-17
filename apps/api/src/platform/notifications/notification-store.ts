@@ -5,6 +5,7 @@ import type { Clock } from '../auth/ports/clock.port.js';
 import type { DatabaseService, DatabaseTransaction } from '../database/database.service.js';
 import { NOTIFICATION_LIMITS } from '../database/policy-lock/lock-keys.js';
 import type { SecurityContext } from '../database/transaction-context.js';
+import type { ContactFacts } from './contact-words.js';
 import type { HandshakeFacts, PickupManifestFacts, PickupRequestFacts } from './message-list.js';
 import type {
   NotificationAudience,
@@ -81,6 +82,8 @@ export interface NewNotification {
   readonly timeToLiveMs: number;
   /** The closed tokens the message says beyond the code and the day of its subject (`notification.parameters`); none for most messages. */
   readonly parameters?: Readonly<Record<string, string>>;
+  /** The contact notice the message tells (SLICE-002, B3), which an officer's read of the parcel names. */
+  readonly contactNoticeId?: string;
 }
 
 export interface CheckableMessage {
@@ -135,6 +138,23 @@ export interface PartyNotice {
   readonly amountMinor: number;
   /** Whether the amount is still the payer's own portion and no later notice of the same payer was written for the order (`melarc.notification_party_notice`): a notice that is not current is never sent. */
   readonly stillCurrent: boolean;
+}
+
+/** What a notice to the sender of a held or changed parcel is made from, for one send. */
+export interface ContactNotice {
+  /** The notice in the ledger, which a message written for it names. */
+  readonly noticeId: string;
+  readonly kind: string;
+  /** The facts the words are filled from (`contact-words.ts`). */
+  readonly facts: ContactFacts;
+  readonly destination: string | undefined;
+  readonly orderCode: string;
+  readonly recipientName: string;
+  readonly stillCurrent: boolean;
+  /** The channels the notice chose: a reminder after the Vendor’s first text of the day is listed in the portal only. */
+  readonly channels: readonly string[];
+  /** Whether the text is still needed: a Vendor’s one reminder text of the day speaks for every parcel reminded that day. */
+  readonly textCurrent: boolean;
 }
 
 /**
@@ -314,6 +334,43 @@ export class AggregateReader {
   }
 
   /**
+   * What a notice to the sender of a held or changed parcel is made from (SLICE-002, B3): the parcel's reference, its recipient's name, the Vendor's business phone and whether the notice is still worth sending,
+   * for the one envelope the lane is working on (`melarc.notification_contact_notice`); read for one send and held in memory only.
+   */
+  async contactNotice(): Promise<ContactNotice | undefined> {
+    const found = await this.tx.execute(
+      sql`select notice_id, kind, facts, destination, order_code, recipient_name, still_current, channels, text_current from melarc.notification_contact_notice()`,
+    );
+    const rows = found.rows as unknown as {
+      notice_id: string | null;
+      kind: string | null;
+      facts: ContactFacts | null;
+      destination: string | null;
+      order_code: string | null;
+      recipient_name: string | null;
+      still_current: boolean | null;
+      channels: string[] | null;
+      text_current: boolean | null;
+    }[];
+    const [row] = rows;
+    if (rows.length !== 1 || row === undefined) return undefined;
+    if (typeof row.order_code !== 'string' || typeof row.notice_id !== 'string') return undefined;
+    return {
+      noticeId: row.notice_id,
+      kind: row.kind ?? '',
+      facts: row.facts ?? {},
+      destination:
+        typeof row.destination === 'string' && row.destination !== '' ? row.destination : undefined,
+      orderCode: row.order_code,
+      recipientName: typeof row.recipient_name === 'string' ? row.recipient_name : '',
+      // A fact the database could not state is not current: nothing is told on a guess.
+      stillCurrent: row.still_current === true,
+      channels: row.channels ?? [],
+      textCurrent: row.text_current === true,
+    };
+  }
+
+  /**
    * What the notice of an escalated held parcel is made from (SLICE-008, S8.23): the destination of the one envelope the lane is working on and the order's code. The database gives it for the three events of that notice
    * and for the one order or the one vendor organisation the envelope names: nothing otherwise (`melarc.notification_escalation_notice`).
    */
@@ -376,12 +433,12 @@ export class EnvelopeScope extends AggregateReader {
       )
       insert into notification (id, outbox_id, message_kind, template_version, audience, channel, responsible_hub_id,
                                 vendor_organization_id, subject_type, subject_id, state, suppression_reason, parameters,
-                                expires_at, next_attempt_at)
+                                contact_notice_id, expires_at, next_attempt_at)
       select ${this.#newId()}::uuid, ${envelope.id}::uuid, ${message.messageKind}, ${message.templateVersion},
              ${message.audience}, ${message.channel}, ${envelope.responsibleHubId}::uuid,
              ${envelope.vendorOrganizationId}::uuid, ${envelope.aggregateType}, ${envelope.aggregateId}::uuid,
              ${message.state}, ${message.suppressionReason ?? null}, ${JSON.stringify(message.parameters ?? {})}::jsonb,
-             term.at, case when term.late then term.at else term.moment end
+             ${message.contactNoticeId ?? null}::uuid, term.at, case when term.late then term.at else term.moment end
         from term
       on conflict (outbox_id, message_kind, audience) do nothing
       returning id`);

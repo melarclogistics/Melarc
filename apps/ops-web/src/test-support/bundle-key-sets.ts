@@ -131,6 +131,23 @@ const SENDER_BLOCK_KEYS = ['vendor.sender_block.create', 'vendor.sender_block.li
  */
 const RECIPIENT_CALL_KEYS = ['dispatch.recipient_confirmation.work'] as const;
 
+/**
+ * The keys that build a draft delivery run, order its stops and name its rider (SLICE-002, task C1; `DELIVERY_PLAN_GRANTS` of the seed, permissions.md section 7): Ops Staff and Senior Ops at their hub, the Platform
+ * Admin at every hub. No menu entry or route is behind them yet: the screens of a run are a later step.
+ */
+const DELIVERY_PLAN_KEYS = [
+  'dispatch.run.assign',
+  'dispatch.run.create',
+  'dispatch.run.sequence',
+] as const;
+
+/**
+ * The keys of a rider's readiness (SLICE-002, task C4; `DELIVERY_READINESS_GRANTS` of the seed): Ops Staff records it; Senior Ops and the Platform Admin also substitute and clear a motorcycle. The Rider holds its own
+ * two. No menu entry or route is behind them yet.
+ */
+const READINESS_KEYS = ['dispatch.readiness.record'] as const;
+const MOTORCYCLE_KEYS = ['dispatch.motorcycle.clear', 'dispatch.motorcycle.substitute'] as const;
+
 export const BUNDLE_KEY_SETS = {
   'Ops Staff': [
     'dispatch.read',
@@ -145,6 +162,8 @@ export const BUNDLE_KEY_SETS = {
     ...OPS_STAFF_KEYS_001,
     ...RIDER_AVAILABILITY_KEYS,
     ...RECIPIENT_CALL_KEYS,
+    ...DELIVERY_PLAN_KEYS,
+    ...READINESS_KEYS,
   ],
   'Senior Ops': [
     ...OPS_STAFF_KEYS_001,
@@ -162,6 +181,9 @@ export const BUNDLE_KEY_SETS = {
     ...CONTACT_CORRECTION_KEYS,
     ...SENDER_BLOCK_KEYS,
     ...RECIPIENT_CALL_KEYS,
+    ...DELIVERY_PLAN_KEYS,
+    ...READINESS_KEYS,
+    ...MOTORCYCLE_KEYS,
     'dispatch.read',
     'permission.assignable_bundle.read',
     'settings.reason.read',
@@ -210,6 +232,9 @@ export const BUNDLE_KEY_SETS = {
     ...CONTACT_CORRECTION_KEYS,
     ...SENDER_BLOCK_KEYS,
     ...RECIPIENT_CALL_KEYS,
+    ...DELIVERY_PLAN_KEYS,
+    ...READINESS_KEYS,
+    ...MOTORCYCLE_KEYS,
   ],
   'Finance/Reconciliation': ['pricing.read', 'vendor.read'],
 } as const satisfies Record<string, readonly string[]>;

@@ -37,6 +37,10 @@ import {
   failureBackstopTask,
 } from './platform/delivery/backstop/failure-backstop.js';
 import {
+  DeliveryDayEnd,
+  deliveryDayEndTask,
+} from './platform/delivery/day-end/delivery-day-end.js';
+import {
   unapprovedCredentialWordings,
   type CredentialWording,
 } from './platform/delivery/credential-message-words.js';
@@ -283,6 +287,8 @@ export interface RuntimeOptions {
   readonly evidenceSweepIntervalMs?: number;
   /** How often the failure backstop looks for a failure left undecided: the configuration's `PICKUP_BACKSTOP_INTERVAL_MINUTES` by default. A test gives a short one. */
   readonly backstopIntervalMs?: number;
+  /** How often the day-end lane looks for a draft whose day has ended: the configuration's `DELIVERY_DAY_END_INTERVAL_MINUTES` by default. A test gives a short one. */
+  readonly dayEndIntervalMs?: number;
   /** Where to look for the checkout the sink must stay out of: the working directory and the application's own folder by default. */
   readonly startingPoints?: readonly string[];
   /** What the check that the sink's folder is private reads of the file system: the real one by default. A test gives its own. */
@@ -434,6 +440,9 @@ export function createDeliveryWorkerRuntime(
   // The failure backstop (S1.28, D-A1): a lane of this process under its own capability, which escalates the failures left undecided beyond their hub's threshold and does nothing
   // else. How often it looks is the worker's configuration. What its latest check could not judge is the worker's health, read from here by the metrics endpoint.
   const failureBackstop = new FailureBackstop({ database, clock });
+  // The day-end lane (SLICE-002, task C5): a lane of this process under its own capability, which cancels the undispatched drafts whose operating day has ended and moves their ordinary parcels to the
+  // next day they are served, and does nothing else. How often it looks is the worker's configuration; the hubs it could not judge are the worker's health.
+  const deliveryDayEnd = new DeliveryDayEnd({ database, clock });
 
   const worker = new DeliveryWorker({
     queue,
@@ -481,6 +490,13 @@ export function createDeliveryWorkerRuntime(
         metrics,
         intervalMs: options.backstopIntervalMs ?? config.pickupBackstop.intervalMinutes * 60_000,
       }),
+      deliveryDayEndTask({
+        lane: deliveryDayEnd,
+        logger,
+        metrics,
+        clock,
+        intervalMs: options.dayEndIntervalMs ?? config.deliveryDayEnd.intervalMinutes * 60_000,
+      }),
     ],
   });
 
@@ -514,6 +530,10 @@ export function createDeliveryWorkerRuntime(
           ...(failureBackstop.unusableHubs === undefined
             ? []
             : [{ name: 'pickup_backstop_unusable_hubs', value: failureBackstop.unusableHubs }]),
+          // The hubs the day-end lane could not judge at its latest check; absent until a check has run to its end.
+          ...(deliveryDayEnd.unjudgedHubs === undefined
+            ? []
+            : [{ name: 'delivery_day_end_unjudged_hubs', value: deliveryDayEnd.unjudgedHubs }]),
           // The sessions that outlived their person's standing or bundle (D-09-23): zero in a working platform, served at every read; a read that fails makes the whole read 503, never a zero.
           ...sessionStandingGauges(await sessionStanding.read()),
         ],

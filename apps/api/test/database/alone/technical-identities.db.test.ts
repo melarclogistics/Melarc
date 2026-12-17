@@ -11,6 +11,7 @@ import {
   WORKER_CREDENTIAL_DELIVERY_ROLE,
   WORKER_EVIDENCE_VALIDATION_ROLE,
   WORKER_NOTIFICATION_ROLE,
+  WORKER_DELIVERY_DAY_END_ROLE,
   WORKER_PICKUP_BACKSTOP_ROLE,
   WORKER_RUNTIME_ROLE,
   WORKER_SESSION_STANDING_CHECK_ROLE,
@@ -143,7 +144,7 @@ describe.each(LOGINS)('the login %s', (login) => {
         rolreplication: false,
         member_of_owner: false,
         member_of_migration: false,
-        memberships: login === WORKER_RUNTIME_ROLE ? 5 : 0,
+        memberships: login === WORKER_RUNTIME_ROLE ? 6 : 0,
         database_owner: OWNER_ROLE,
         owned_relations: 0,
         owned_functions: 0,
@@ -250,6 +251,10 @@ describe.each(LOGINS)('the login %s', (login) => {
       (l: string) => `grant ${WORKER_PICKUP_BACKSTOP_ROLE} to ${l}`,
     ],
     [
+      'GRANT the day-end capability to itself (GBT-Y9)',
+      (l: string) => `grant ${WORKER_DELIVERY_DAY_END_ROLE} to ${l}`,
+    ],
+    [
       'GRANT the session standing check capability to itself (GBT-Y9)',
       (l: string) => `grant ${WORKER_SESSION_STANDING_CHECK_ROLE} to ${l}`,
     ],
@@ -324,6 +329,7 @@ describe.each([WORKER_RUNTIME_ROLE, PROVISIONING_ROLE] as const)(
         WORKER_NOTIFICATION_ROLE,
         WORKER_EVIDENCE_VALIDATION_ROLE,
         WORKER_PICKUP_BACKSTOP_ROLE,
+        WORKER_DELIVERY_DAY_END_ROLE,
         WORKER_SESSION_STANDING_CHECK_ROLE,
       ]) {
         expect(await sqlState(client, `set role ${capability}`)).toBe(REFUSED);
@@ -497,7 +503,8 @@ describe('the notification capability role', () => {
       // manifest names. It is granted for the fifth's reason (the lane reads the run, and a policy's functions need EXECUTE for every role that reads the table) and is safe for the same ones: one boolean, no
       // row, no write, the caller's own rights and a fixed search_path; the lane's principal is not a rider, so the branch that calls it is never taken, and it holds no privilege on the custody table it reads.
       // A ninth since SLICE-001 Stage 5, 7b (migration 0199, D-CL14): `melarc.handshake_mark_code_text_not_sent()`, the operation that tells a handshake the text of its code could not be sent, for the one request the envelope names.
-      { rolcanlogin: false, owned: 0, schema_grants: 0, function_grants: 9, memberships_held: 0 },
+      // A tenth since SLICE-002, B3 (migration 0227): `melarc.notification_contact_notice()`, the reference, the sender's business phone and whether the notice of a held or changed parcel is still worth sending.
+      { rolcanlogin: false, owned: 0, schema_grants: 0, function_grants: 10, memberships_held: 0 },
     ]);
     // The envelope and the notification are read whole (neither holds a destination, a text or a code); no table holds DELETE or TRUNCATE.
     expect(facts.tables).toEqual([
@@ -669,23 +676,28 @@ describe('the evidence validation capability role', () => {
   });
 });
 
-// The two capability roles whose one privilege is the execution of one function: the failure backstop's (S1.28, D-A1) and the session standing check's (D-09-23).
+// The capability roles whose only privilege is the execution of named functions: the failure backstop's (S1.28, D-A1), the day-end lane's (SLICE-002, C5 and, for the holding area's clock, B9) and the session standing check's (D-09-23).
 describe.each([
   [
     'the failure backstop',
     WORKER_PICKUP_BACKSTOP_ROLE,
-    'melarc.failure_backstop_escalate(integer)',
+    ['melarc.failure_backstop_escalate(integer)'],
+  ],
+  [
+    'the day-end lane',
+    WORKER_DELIVERY_DAY_END_ROLE,
+    ['melarc.expire_delivery_drafts(integer)', 'melarc.hold_clock_run(integer)'],
   ],
   [
     'the session standing check',
     WORKER_SESSION_STANDING_CHECK_ROLE,
-    'melarc.sessions_outliving_access()',
+    ['melarc.sessions_outliving_access()'],
   ],
-] as const)('%s capability role', (_name, capabilityRole, onlyFunction) => {
+] as const)('%s capability role', (_name, capabilityRole, ownFunctions) => {
   // Break caught (S1.28, D-A1; D-09-23): the capability role being a login, owning something, holding any privilege on a table or a column (the lane or the check reaches its tables
   // only inside the one function it may execute, which runs as the owner), holding the execution of any other function, or being given to anyone but the worker's login in a form
-  // that lets it switch into the role. It is a grant set: it does the one thing its function does and nothing else.
-  it('is a grant set that holds the execution of one function and no table, and has the worker login as its one member', async () => {
+  // that lets it switch into the role. It is a grant set: it does what its functions do and nothing else.
+  it('is a grant set that holds the execution of its own functions and no table, and has the worker login as its one member', async () => {
     const facts = await withClient(database.urlFor('postgres'), async (client) => {
       const role = await client.query<Record<string, unknown>>(
         `select r.rolcanlogin,
@@ -732,9 +744,17 @@ describe.each([
       };
     });
     expect(facts.role).toEqual([
-      { rolcanlogin: false, owned: 0, schema_grants: 0, function_grants: 1, memberships_held: 0 },
+      {
+        rolcanlogin: false,
+        owned: 0,
+        schema_grants: 0,
+        function_grants: ownFunctions.length,
+        memberships_held: 0,
+      },
     ]);
-    expect(facts.functions).toEqual([{ function: onlyFunction, privilege: 'EXECUTE' }]);
+    expect(facts.functions).toEqual(
+      ownFunctions.map((name) => ({ function: name, privilege: 'EXECUTE' })),
+    );
     expect(facts.tables).toEqual([]);
     expect(facts.columns).toEqual([]);
     expect(facts.members).toEqual([

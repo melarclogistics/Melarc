@@ -183,6 +183,8 @@ export const notification = pgTable(
     vendorOrganizationId: uuid('vendor_organization_id'),
     subjectType: text('subject_type').notNull(),
     subjectId: uuid('subject_id').notNull(),
+    /** The contact notice (SLICE-002, B3) a message tells: what an officer reads of its channels; the table of notices holds the foreign key (the platform names no domain table). */
+    contactNoticeId: uuid('contact_notice_id'),
     state: text('state').notNull().default('QUEUED'),
     /** Why a `SUPPRESSED` message was held back. Present exactly when the state is `SUPPRESSED`. */
     suppressionReason: text('suppression_reason'),
@@ -243,6 +245,9 @@ export const notification = pgTable(
     index('notification_hub_recent_idx').on(table.responsibleHubId, table.createdAt),
     // The Ops log filtered to the messages about one record.
     index('notification_subject_idx').on(table.subjectId, table.createdAt),
+    index('notification_contact_notice_idx')
+      .on(table.contactNoticeId)
+      .where(sql`${table.contactNoticeId} IS NOT NULL`),
     // The daily limits count what was sent to one number, and what was sent in all.
     index('notification_number_day_idx')
       .on(table.destinationDigest, table.sentAt)

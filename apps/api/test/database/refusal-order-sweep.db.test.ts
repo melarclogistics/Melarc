@@ -105,12 +105,22 @@ const VENDOR_SERVED = new Set([
   // the location, against the session's own account: a vendor is told that the record is not its own (404) or that its body is not valid (400), and is not refused before the body.
   'createVendorPickupLocation',
   'updateVendorPickupLocation',
+  // SLICE-002, task B3: the vendor's two words about its own held parcel (`vendor.contact_assistance.submit`): it is told the parcel is not its own (404) or that its body is not valid (400).
+  'submitVendorContactAssistance',
+  'recordVendorHoldInstruction',
 ]);
 /**
  * The operations whose key a rider's bundle holds and whose security takes its session, and that the Rider app is nonetheless not served: the key
  * `pickup.collection.confirm` is a vendor's too, and `disputeCollection` is the Vendor app's alone (S1.29), so a rider is refused it by its surface.
  */
-const RIDER_REFUSED_BY_SURFACE = new Set(['disputeCollection']);
+const RIDER_REFUSED_BY_SURFACE = new Set([
+  'disputeCollection',
+  // SLICE-002, tasks B9, B2 and B3: acts of the holding area under the call's key, which the rider's bundle holds, served to the Ops Portal alone.
+  'recordHoldFollowUp',
+  'decideHoldExtension',
+  'reinstateRefusedConfirmation',
+  'recordContactInstruction',
+]);
 /**
  * The `owner` operations (S1.11, `x-permission: owner`) that a rider is served: no key names them, the key is that of the act the record is about (the use case asks for it), and the
  * surface is the Rider app's. A rider is refused the operation that is the staff's (`createEvidenceRetrievalAuthorization`) by its surface.
@@ -233,10 +243,23 @@ const RIDER_KEYS = new Set(
  */
 const SERVED_TO_A_RIDER_WITH_A_BODY = [
   'acceptRunCustodyHandover',
+  // SLICE-002, tasks D2 and B7 and the Batch 5 corrections: the receipt and the report of a load, a contact kept or reconfirmed, and the decision of a request for another place (a rider is then refused INSUFFICIENT_AUTHORITY).
+  'acknowledgeDeliveryRunLoad',
+  'addOrderContact',
+  'decideDeliveryLocationChange',
+  // SLICE-002, task B2: a rider holds the call's key and is refused the escalation INSUFFICIENT_AUTHORITY.
+  'escalateRecipientConfirmation',
+  'reportLoadDiscrepancy',
+  // SLICE-002, task B6: who is calling, with an officer's takeover the rider may not set.
+  'claimRecipientCall',
   'createEvidence',
   'recordCollection',
   // SLICE-002, task B1: the rider makes the first call before dispatch (the Product Owner's ruling of 6 December 2026).
   'recordConfirmationAttempt',
+  // SLICE-002, task C4: the rider's check-in, its reorder of its pending stops and its motorcycle report.
+  'recordRiderReadiness',
+  'reorderMyDeliveryStops',
+  'reportMotorcycleIssue',
   // Stage 5, 9a (D-CL22): the rider takes back a photo it staged by mistake, before the count.
   'releaseParcelPhotos',
   'reportPickupFailure',

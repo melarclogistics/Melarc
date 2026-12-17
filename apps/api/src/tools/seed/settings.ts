@@ -115,6 +115,20 @@ export const SETTINGS: readonly SettingSeed[] = [
     'The platform-wide limit on a vendor’s outstanding account; a near-prepay posture, not a credit line.',
   ),
 
+  company(
+    'delivery_carry_attempts_required',
+    'integer',
+    2,
+    'attempts',
+    'The unsuccessful delivery-day attempts, at least, before a parcel nobody reached may be carried on Ops’s choice (R1 §1.2).',
+  ),
+  company(
+    'delivery_carry_attempt_gap_minutes',
+    'integer',
+    15,
+    'minutes',
+    'The minutes, at least, between the first and the last of those attempts (R1 §1.2).',
+  ),
   // 7.5 Platform — authentication
   platform(
     'session_lifetime_minutes',

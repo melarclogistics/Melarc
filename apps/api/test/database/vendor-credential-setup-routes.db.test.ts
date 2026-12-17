@@ -413,7 +413,7 @@ describe('completeVendorCredentialSetup (AC-SLICE-000-42, -97)', () => {
       await waitUntilBlocked(
         routes.admin,
         routes.database.name,
-        /from vendor_account where id = .* for no key update/,
+        /from "?vendor_account"? where .*for no key update/,
       );
       await holder.query(`update vendor_account set status = 'SUSPENDED' where id = $1`, [
         account.accountId,

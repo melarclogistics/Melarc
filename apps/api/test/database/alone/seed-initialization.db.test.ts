@@ -14,6 +14,7 @@ import {
 import {
   PROVISIONING_ROLE,
   WORKER_NOTIFICATION_ROLE,
+  WORKER_DELIVERY_DAY_END_ROLE,
   WORKER_PICKUP_BACKSTOP_ROLE,
   WORKER_RUNTIME_ROLE,
   WORKER_SESSION_STANDING_CHECK_ROLE,
@@ -818,6 +819,79 @@ describe('the functions, as the catalogue and the posture check see them', () =>
       // SLICE-002, task B1 (migration 0194): the call card, and the recipient's call before dispatch.
       'melarc.delivery_cards',
       'melarc.record_recipient_call',
+      // SLICE-002, task C1 (migration 0203): the planning of a delivery run.
+      'melarc.ready_pool',
+      'melarc.lock_delivery_orders',
+      'melarc.create_delivery_run',
+      'melarc.lock_delivery_run',
+      'melarc.set_delivery_stop_order',
+      'melarc.assign_delivery_rider',
+      'melarc.rider_day_pickups',
+      // SLICE-002, task C4 (migration 0205): readiness, the motorcycle, the release, the rider's plan and its reorder; each judges its caller first.
+      'melarc.rider_readiness_failures',
+      'melarc.record_rider_readiness',
+      'melarc.report_motorcycle',
+      'melarc.clear_motorcycle_report',
+      'melarc.release_delivery_run',
+      'melarc.rider_draft_runs',
+      'melarc.rider_draft_stops',
+      'melarc.rider_is_assigned_to_run',
+      'melarc.lock_my_delivery_run',
+      'melarc.reorder_my_delivery_stops',
+      // SLICE-002, task C2 (migration 0207): the changes of a draft, under the key that builds runs.
+      'melarc.add_delivery_stops',
+      'melarc.remove_delivery_stops',
+      'melarc.transfer_delivery_stops',
+      'melarc.cancel_delivery_run',
+      'melarc.reopen_delivery_run',
+      // SLICE-002, task B6 (migration 0208): the facts a parcel not reached is judged on, and who is calling; each judges its caller first.
+      'melarc.carry_facts',
+      'melarc.claim_recipient_call',
+      // SLICE-002, task D1 (migration 0210): the blockers of a draft, the approval of its load and its withdrawal; each judges its caller first.
+      'melarc.delivery_run_blockers',
+      'melarc.approve_delivery_run_load',
+      'melarc.withdraw_load_approval',
+      // SLICE-002, the repair pass (migration 0211): whether the day of an approval has ended, and the digest of the facts an approval is asked with.
+      'melarc.approval_is_expired',
+      'melarc.delivery_run_review',
+      // SLICE-002, task D2 (migration 0213): the receipt of an approved load.
+      'melarc.receive_delivery_run_load',
+      'melarc.rider_load_approval',
+      'melarc.lock_run_for_receipt',
+      'melarc.report_load_discrepancy',
+      'melarc.resolve_load_discrepancy',
+      'melarc.recall_delivery_run_load',
+      'melarc.receipt_recorder_display',
+      'melarc.day_has_ended',
+      'melarc.next_service_day',
+      'melarc.append_delivery_commitment',
+      'melarc.expire_delivery_drafts',
+      'melarc.add_order_contact',
+      'melarc.end_order_contact',
+      'melarc.list_order_contacts',
+      'melarc.reschedule_judgement',
+      'melarc.apply_routine_reschedule',
+      'melarc.list_delivery_commitments',
+      'melarc.revise_delivery_commitment',
+      // SLICE-002, the Batch 5 corrections (migrations 0220 to 0222).
+      'melarc.call_made_by_rider',
+      'melarc.call_record_after',
+      'melarc.confirm_order_contact',
+      'melarc.decide_location_change',
+      'melarc.list_location_changes',
+      // SLICE-002, tasks B9, B2 and B3 (migrations 0226 and 0227).
+      'melarc.list_held_parcels',
+      'melarc.record_hold_follow_up',
+      'melarc.escalate_recipient_confirmation',
+      'melarc.decide_hold_extension',
+      'melarc.record_contact_instruction',
+      'melarc.record_vendor_hold_instruction',
+      'melarc.apply_contact_instruction',
+      'melarc.reinstate_refused_confirmation',
+      'melarc.order_contact_exception',
+      'melarc.official_number_unreached',
+      'melarc.start_delivery_run',
+      'melarc.delivery_card_originals',
     ]);
     // And the notification lane's, through its grant set and through the worker login that inherits it (the check asks both): the one operation that tells a
     // handshake its code was accepted by the provider (0070), and the one that gives the lane the number a fallback code is texted to (0073, F-23).
@@ -830,11 +904,18 @@ describe('the functions, as the catalogue and the posture check see them', () =>
       'melarc.notification_party_notice',
       // SLICE-008 (migration 0155, S8.23): the destination of a notice of an escalation, for the one envelope the lane is working on.
       'melarc.notification_escalation_notice',
+      // SLICE-002, B3 (migration 0227): the reference, the sender's business phone and whether a contact notice is still worth sending.
+      'melarc.notification_contact_notice',
     ]);
     // And the failure backstop's (S1.28, migration 0084): the one operation that escalates the failures left undecided beyond their hub's threshold, executable by its
     // capability role alone and, through it, by the worker login that inherits it.
     expect(APPROVED_DEFINER_EXECUTE[WORKER_PICKUP_BACKSTOP_ROLE]).toEqual([
       'melarc.failure_backstop_escalate',
+    ]);
+    // And the day-end lane's (SLICE-002, task C5, migration 0217): the one operation that expires the drafts whose operating day has ended.
+    expect(APPROVED_DEFINER_EXECUTE[WORKER_DELIVERY_DAY_END_ROLE]).toEqual([
+      'melarc.expire_delivery_drafts',
+      'melarc.hold_clock_run',
     ]);
     // And the session standing check's (D-09-23, migration 0181): the one read-only count of the sessions that outlived their person, executable by its capability role alone and,
     // through it, by the worker login that inherits it.
@@ -848,7 +929,10 @@ describe('the functions, as the catalogue and the posture check see them', () =>
       'melarc.notification_handshake_number',
       'melarc.notification_party_notice',
       'melarc.notification_escalation_notice',
+      'melarc.notification_contact_notice',
       'melarc.failure_backstop_escalate',
+      'melarc.expire_delivery_drafts',
+      'melarc.hold_clock_run',
       'melarc.sessions_outliving_access',
     ]);
     expect(Object.keys(APPROVED_DEFINER_EXECUTE).toSorted()).toEqual(
@@ -857,6 +941,7 @@ describe('the functions, as the catalogue and the posture check see them', () =>
         PROVISIONING_ROLE,
         WORKER_NOTIFICATION_ROLE,
         WORKER_PICKUP_BACKSTOP_ROLE,
+        WORKER_DELIVERY_DAY_END_ROLE,
         WORKER_SESSION_STANDING_CHECK_ROLE,
         WORKER_RUNTIME_ROLE,
       ].toSorted(),

@@ -56,6 +56,8 @@ export interface HandOverOptions {
    * to be photographed through the HTTP stack (the review of 20 November 2026: an intake of more than a hundred parcels must stay workable).
    */
   readonly bulkPhotos?: boolean;
+  /** The requests are an individual sender's (SLICE-002): made so as the run is arranged, so that the hub's intakes and orders take that sender from the request, as they do in service. */
+  readonly adHocSenderId?: string;
 }
 
 /** `count` stored `PARCEL_PHOTO` records of a stop, as the rider's operations make them, by one statement with the guards put aside. */
@@ -66,6 +68,8 @@ async function bulkParcelPhotos(
   stopId: string,
   hubId: string,
   count: number,
+  /** The request's sender has no Vendor record to carry (an individual's). */
+  individual = false,
 ): Promise<string[]> {
   await routes.admin.query('begin');
   try {
@@ -80,7 +84,7 @@ async function bulkParcelPhotos(
               'test', '1', now()
          from generate_series(1, $5::int) as n
        returning id`,
-      [stopId, riderId, hubId, vendor.row.organizationId, count],
+      [stopId, riderId, hubId, individual ? null : vendor.row.organizationId, count],
     );
     await routes.admin.query('commit');
     return made.rows.map((row) => row.id);
@@ -116,6 +120,17 @@ export async function collectedRun(
     packages: collected.map((counted) => Math.max(3, counted)),
     hubId,
   });
+  if (options.adHocSenderId !== undefined) {
+    await routes.admin.query('set session_replication_role = replica');
+    try {
+      await routes.admin.query(
+        `update pickup_request set vendor_organization_id = null, ad_hoc_sender_id = $2, pickup_intent = 'ADHOC_SENDER' where id = any($1::uuid[])`,
+        [run.stops.map((stop) => stop.requestId), options.adHocSenderId],
+      );
+    } finally {
+      await routes.admin.query('reset session_replication_role');
+    }
+  }
   const photoIds: string[] = [];
   for (const [at, stop] of run.stops.entries()) {
     const counted = collected[at] ?? 3;
@@ -125,7 +140,15 @@ export async function collectedRun(
       options.photos !== true
         ? []
         : options.bulkPhotos === true
-          ? await bulkParcelPhotos(routes, vendor, run.rider.id, stop.id, hubId, counted)
+          ? await bulkParcelPhotos(
+              routes,
+              vendor,
+              run.rider.id,
+              stop.id,
+              hubId,
+              counted,
+              options.adHocSenderId !== undefined,
+            )
           : await parcelPhotosOf(routes, run.rider, stop.id, counted);
     if (options.photos !== true) await excusePhotos(routes, stop.id);
     photoIds.push(...photos);

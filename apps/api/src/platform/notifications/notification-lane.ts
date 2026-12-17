@@ -7,7 +7,9 @@ import type { Metrics } from '../auth/ports/metrics.port.js';
 import type { TextMessageSender } from '../auth/ports/text-message-sender.port.js';
 import { serverErrorIn } from '../database/database-failures.js';
 import { MAX_ATTEMPTS, retryDelayMs } from '../delivery/delivery-schedule.js';
+import { contactParametersOf, contactValuesOf } from './contact-words.js';
 import {
+  CONTACT_NOTICE_EVENTS,
   ESCALATION_NOTICE_EVENTS,
   HANDSHAKE_REQUESTED,
   PARTY_NOTICE_EVENTS,
@@ -329,30 +331,54 @@ export class NotificationLane {
         ) {
           throw new ScopeMismatch();
         }
+        // A notice of a held parcel chooses its channels: a Vendor’s second reminder of a day is listed in its portal and texts nothing (SLICE-002, B3). It is judged current here, before anything is
+        // published, as it is again at each send.
+        const contactEvent = CONTACT_NOTICE_EVENTS.includes(envelope.eventType);
+        const contact = contactEvent ? await scope.contactNotice() : undefined;
+        const chosen = contact?.channels;
         let count = 0;
         let planned = 0;
-        let held = 0;
+        const held: SuppressionReason[] = [];
         for (const message of messages) {
           if (!messageApplies(message, loaded)) continue;
+          if (message.channel === 'SMS' && chosen !== undefined && !chosen.includes('SMS'))
+            continue;
           planned += 1;
-          const parameters = parametersOf(message, envelope.payload);
+          const parameters =
+            contact === undefined
+              ? parametersOf(message, envelope.payload)
+              : contactParametersOf(message.kind, contact.facts);
           // A feed entry is words said to a person on a screen as a text is said on a phone, and no provider stands in front of it: **its wording is approved too**, in every environment (the review of
-          // 20 November 2026, finding 1). An entry whose words nobody approved is written as held back, with its reason, and is never shown; approving the words later does not send what was held.
+          // 20 November 2026, finding 1). An entry whose words nobody approved is written as held back, with its reason, and is never shown; approving the words later does not send what was held. **An entry
+          // of a matter that no longer stands is held back too** (the Batch 6 review): nothing outdated is ever published.
+          const overtaken =
+            message.channel === 'FEED' && contactEvent && contact?.stillCurrent !== true;
           const unapproved =
-            message.channel === 'FEED' && !this.#wordingApproved(message, parameters);
+            message.channel === 'FEED' && !overtaken && !this.#wordingApproved(message, parameters);
+          const reason: SuppressionReason | undefined = overtaken
+            ? 'OVERTAKEN'
+            : unapproved
+              ? 'WORDING_NOT_APPROVED'
+              : undefined;
           const inserted = await scope.insertNotification({
             messageKind: message.kind,
             templateVersion: message.templateVersion,
             audience: message.audience,
             channel: message.channel,
-            state: unapproved ? 'SUPPRESSED' : message.channel === 'FEED' ? 'DELIVERED' : 'QUEUED',
-            ...(unapproved ? { suppressionReason: 'WORDING_NOT_APPROVED' as const } : {}),
+            state:
+              reason !== undefined
+                ? 'SUPPRESSED'
+                : message.channel === 'FEED'
+                  ? 'DELIVERED'
+                  : 'QUEUED',
+            ...(reason === undefined ? {} : { suppressionReason: reason }),
             timeToLiveMs: message.timeToLiveMs,
             parameters,
+            ...(contact === undefined ? {} : { contactNoticeId: contact.noticeId }),
           });
           if (inserted === 'INSERTED') {
             count += 1;
-            if (unapproved) held += 1;
+            if (reason !== undefined) held.push(reason);
           }
         }
         await scope.relayed(planned > 0 ? 'MATERIALISED' : 'NOTHING_TO_SEND');
@@ -360,9 +386,9 @@ export class NotificationLane {
       });
       report.relayed += 1;
       report.notificationsWritten += written.count;
-      report.suppressed += written.held;
-      for (let each = 0; each < written.held; each += 1) {
-        this.#count('notification_suppressed_total', { reason: 'WORDING_NOT_APPROVED' });
+      report.suppressed += written.held.length;
+      for (const reason of written.held) {
+        this.#count('notification_suppressed_total', { reason });
       }
       this.#count('notification_relay_total', {
         outcome: written.planned > 0 ? 'MATERIALISED' : 'NOTHING_TO_SEND',
@@ -464,6 +490,10 @@ export class NotificationLane {
       const escalation = ESCALATION_NOTICE_EVENTS.includes(definition.event)
         ? await reader.escalationNotice()
         : undefined;
+      // A notice of a held or changed parcel (SLICE-002, B3) names the parcel and, for the Vendor, where its business is reached; it is judged current at each attempt.
+      const contact = CONTACT_NOTICE_EVENTS.includes(definition.event)
+        ? await reader.contactNotice()
+        : undefined;
       const phone =
         message.audience === 'AD_HOC_SENDER'
           ? await reader.adHocSenderNumber()
@@ -472,14 +502,21 @@ export class NotificationLane {
             : message.audience === 'VENDOR_NUMBER'
               ? await reader.vendorRegisteredNumber()
               : message.audience === 'VENDOR_CONTACT'
-                ? escalation?.destination
+                ? (contact?.destination ?? escalation?.destination)
                 : message.audience === 'RECIPIENT'
                   ? escalation === undefined
                     ? notice?.phone
                     : escalation.destination
                   : undefined;
       const handshake = carriesCode ? await reader.collectionHandshake() : undefined;
-      return { loaded: withHandshake(aggregate, handshake), handshake, phone, notice, escalation };
+      return {
+        loaded: withHandshake(aggregate, handshake),
+        handshake,
+        phone,
+        notice,
+        escalation,
+        contact,
+      };
     });
     if (read.loaded === undefined || !messageStillTrue(definition, read.loaded)) {
       await this.#holdBack(message, 'OVERTAKEN', report);
@@ -487,6 +524,15 @@ export class NotificationLane {
     }
     // A payer's notice is told only while it is true: the portion it states is still the payer's own and no later decision wrote another notice to the same payer (judged at every attempt, so a retry is judged again).
     if (read.notice !== undefined && !read.notice.stillCurrent) {
+      await this.#holdBack(message, 'OVERTAKEN', report);
+      return;
+    }
+    // A notice of a held parcel that a callback, an instruction or a resolution has overtaken is not sent (judged at every attempt, so a retry is judged again).
+    if (
+      CONTACT_NOTICE_EVENTS.includes(definition.event) &&
+      (read.contact === undefined ||
+        !(definition.channel === 'SMS' ? read.contact.textCurrent : read.contact.stillCurrent))
+    ) {
       await this.#holdBack(message, 'OVERTAKEN', report);
       return;
     }
@@ -561,6 +607,7 @@ export class NotificationLane {
             ? {}
             : { order: read.notice.orderCode, amount: spokenAmount(read.notice.amountMinor) }),
           ...(read.escalation === undefined ? {} : { order: read.escalation.orderCode }),
+          ...(read.contact === undefined ? {} : contactValuesOf(template, read.contact.facts)),
         }),
       );
     } catch (error) {

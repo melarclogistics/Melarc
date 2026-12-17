@@ -77,6 +77,9 @@ export const SETTING_VALUE_TYPES = [
  * Product Owner's and none is seeded, so a manifest holding an overdue request cannot be made until they are. `PICKUP_OVER_COUNT` was admitted on
  * 16 November 2026 (D-D5) for the reason of a count above the booking, the mirror of `PICKUP_SHORT_COUNT`; its three drafted codes are seeded. `PICKUP_RUN_CLOSE` was admitted on
  * 8 December 2026 (D-CL2: the Product Owner chose a reason from a list over a free note) for the reason an officer gives when closing a run in the hub's name; its codes, approved on 9 December 2026, are seeded.
+ * `DELIVERY_STOP_REMOVAL` and `DELIVERY_RUN_CANCELLATION` were admitted by SLICE-002 task C2 (14 December 2026) for the predefined reason of a
+ * parcel taken off a draft delivery run and of a draft cancelled; their words are the Product Owner's (D-02-42) and none is seeded, so those two acts
+ * refuse every code until they are.
  */
 export const WORKFLOW_REASON_DOMAINS = [
   'DELIVERY_FAILURE',
@@ -89,6 +92,8 @@ export const WORKFLOW_REASON_DOMAINS = [
   'PICKUP_CARRYOVER',
   'PICKUP_OVER_COUNT',
   'PICKUP_RUN_CLOSE',
+  'DELIVERY_STOP_REMOVAL',
+  'DELIVERY_RUN_CANCELLATION',
 ] as const;
 export const IDENTITY_REASON_DOMAINS = [
   'SESSION_REVOCATION',

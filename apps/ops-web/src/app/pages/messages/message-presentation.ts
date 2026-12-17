@@ -146,6 +146,18 @@ export const MESSAGE_KIND_LABELS = {
   HELD_PARCEL_ESCALATED_VENDOR_SMS: 'Held parcel: exception approved',
   HELD_PARCEL_ESCALATED_VENDOR_EMAIL: 'Held parcel: exception approved',
   HELD_PARCEL_ESCALATED_RECIPIENT: 'Held parcel: not delivered for now (recipient)',
+  // SLICE-002, B3: the sender's notices of a held or changed parcel (the wording is held until approved). The same words by feed and by text: the channel is told by its own column.
+  VENDOR_DELIVERY_CHANGED_FEED: 'Delivery changed',
+  VENDOR_PARCEL_HELD_FEED: 'Parcel held',
+  VENDOR_ASSISTANCE_FEED: 'Help needed with a parcel',
+  VENDOR_ASSISTANCE_SMS: 'Help needed with a parcel',
+  VENDOR_PARCEL_ISSUE_FEED: 'Problem with a parcel',
+  VENDOR_PARCEL_ISSUE_SMS: 'Problem with a parcel',
+  SENDER_PARCEL_ISSUE_SMS: 'Problem with a parcel',
+  VENDOR_HOLD_REMINDER_FEED: 'Parcel still held',
+  VENDOR_HOLD_REMINDER_SMS: 'Parcel still held',
+  SENDER_HOLD_REMINDER_SMS: 'Parcel still held',
+  SENDER_HELP_REQUIRED_SMS: 'Help needed from the sender',
 } as const satisfies Record<string, string>;
 
 export type KnownMessageKind = keyof typeof MESSAGE_KIND_LABELS;

@@ -724,6 +724,7 @@ describe('the delivery worker in the deployment document (S0.18)', () => {
         KEY_CREDENTIAL_DELIVERY_ACTIVE_VERSION: '1',
         DELIVERY_CAPTURE_DIRECTORY: join(tmpdir(), 'melarc-capture'),
         PICKUP_BACKSTOP_INTERVAL_MINUTES: '15',
+        DELIVERY_DAY_END_INTERVAL_MINUTES: '15',
         ...over,
       });
       return result.ok ? [] : result.problems;
@@ -821,6 +822,10 @@ describe('the delivery worker in the deployment document (S0.18)', () => {
     expect(workerRow('PICKUP_BACKSTOP_INTERVAL_MINUTES')?.[3]).toBe('none');
     expect(refusedWithout('PICKUP_BACKSTOP_INTERVAL_MINUTES')).toBe(true);
     expect(example.PICKUP_BACKSTOP_INTERVAL_MINUTES).toBe('15');
+    expect(workerRow('DELIVERY_DAY_END_INTERVAL_MINUTES')?.[2]).toBe('yes');
+    expect(workerRow('DELIVERY_DAY_END_INTERVAL_MINUTES')?.[3]).toBe('none');
+    expect(refusedWithout('DELIVERY_DAY_END_INTERVAL_MINUTES')).toBe(true);
+    expect(example.DELIVERY_DAY_END_INTERVAL_MINUTES).toBe('15');
   });
 
   // Break caught: a constant changed in the code and not in the record of what was exercised.

@@ -7,6 +7,8 @@ import { serverErrorIn } from '../../src/platform/database/database-failures.js'
 import type { SecurityContext } from '../../src/platform/database/transaction-context.js';
 import { BUNDLE_IDS } from '../../src/tools/seed/bundles.js';
 import type { TestResponse } from '../../src/test-support/test-client.js';
+import { liftProviderCeiling } from './support/provider-ceiling.js';
+import { arrangedDeliveryRun, comingDay } from './support/delivery-runs.js';
 import { handOver } from './support/handed-over.js';
 import { manifestDays, type ManifestDays } from './support/manifest-days.js';
 import { arrangedRider, type ArrangedRider } from './support/runs.js';
@@ -40,6 +42,7 @@ let otherRider: ArrangedRider;
 beforeAll(async () => {
   routes = await startVendorRoutes();
   await seedHubConfiguration(routes.database);
+  await liftProviderCeiling(routes.admin);
   days = await manifestDays(routes.admin);
   vendor = await routes.vendor();
   ops = await routes.actor(BUNDLE_IDS.opsStaff, HUB_A);
@@ -197,34 +200,19 @@ async function oneOrder(intent: Intent = 'RECIPIENT_PAYS'): Promise<string> {
   return order;
 }
 
-const ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
-const runCode = (): string =>
-  `ACC-DR-${Array.from({ length: 6 }, () => ALPHABET[Math.floor(Math.random() * ALPHABET.length)] ?? 'A').join('')}`;
-
-/** A delivery run arranged by the administrator (Milestone C builds the acts), with a stop for each order, in its order. */
+/** A draft of the orders, released for calls where it has a rider (task C1's gate; C4 releases it through the API), or a dispatched run. */
 async function runWith(
   orders: readonly string[],
   facts: { readonly rider?: string | null; readonly state?: 'DRAFT' | 'DISPATCHED' } = {},
 ): Promise<{ readonly id: string; readonly stops: readonly string[] }> {
-  const id = randomUUID();
-  const state = facts.state ?? 'DRAFT';
-  const assigned = facts.rider ?? null;
-  await routes.admin.query(
-    `insert into delivery_run (id, code, responsible_hub_id, service_date, state, assigned_rider_id, assigned_at, dispatched_at, created_by)
-     values ($1, $2, $3, '2026-11-03', $4, $5::uuid, case when $5::uuid is null then null else now() end,
-             case when $4 = 'DISPATCHED' then now() end, $6)`,
-    [id, runCode(), HUB_A, state, assigned, randomUUID()],
-  );
-  const stops: string[] = [];
-  for (const [index, order] of orders.entries()) {
-    const stop = randomUUID();
-    await routes.admin.query(
-      `insert into delivery_stop (id, delivery_run_id, order_id, responsible_hub_id, sequence) values ($1, $2, $3, $4, $5)`,
-      [stop, id, order, HUB_A, index + 1],
-    );
-    stops.push(stop);
-  }
-  return { id, stops };
+  const rider = facts.rider ?? null;
+  return arrangedDeliveryRun(routes.admin, {
+    orders,
+    rider,
+    date: comingDay(),
+    released: rider !== null,
+    ...(facts.state === undefined ? {} : { state: facts.state }),
+  });
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------------
@@ -237,16 +225,32 @@ const LIST = `${API}/recipient-confirmations`;
 type Caller = Actor | ArrangedRider;
 const isStaff = (caller: Caller): caller is Actor => 'identity' in caller;
 
-function call(
+/**
+ * The version the order's facts are at, which a call names (SLICE-002, task B4), read as the administrator: a test of who may call must not depend on
+ * what the caller reads. An order with no confirmation has none, and its call is refused before any version is looked at.
+ */
+const versionNow = async (order: string): Promise<string> =>
+  (
+    await routes.rows<{ id: string }>(
+      `select id from recipient_contact_version where order_id = $1 order by generation desc limit 1`,
+      [order],
+    )
+  )[0]?.id ?? randomUUID();
+
+async function call(
   caller: Caller,
   order: string,
   body: Record<string, unknown>,
   key: string = randomUUID(),
 ): Promise<TestResponse> {
-  return caller.client.post(ATTEMPTS(order), body, {
-    headers: { 'Idempotency-Key': key },
-    ...(isStaff(caller) ? { origin: OPS } : {}),
-  });
+  return caller.client.post(
+    ATTEMPTS(order),
+    { contact_version: await versionNow(order), ...body },
+    {
+      headers: { 'Idempotency-Key': key },
+      ...(isStaff(caller) ? { origin: OPS } : {}),
+    },
+  );
 }
 
 interface AttemptBody {
@@ -833,16 +837,17 @@ describe('the database holds the call for every writer (migration 0194)', () => 
         `update recipient_confirmation set state = 'CONFIRMED' where order_id = '${order}'`,
       ),
     ).toMatch(/^23514:a recipient confirmation moves only with the call that moves it/);
+    const version = await versionNow(order);
     expect(
       await asOwner(
         'dispatch.recipient_confirmation.work',
-        `select * from melarc.record_recipient_call('${order}', 'confirmed', null, null, null, null)`,
+        `select * from melarc.record_recipient_call('${order}', 'confirmed', null, null, null, null, '${version}', null, null, null, null, null)`,
       ),
     ).toBe('ran');
     expect(
       await asOwner(
         'dispatch.read',
-        `select * from melarc.record_recipient_call('${order}', 'confirmed', null, null, null, null)`,
+        `select * from melarc.record_recipient_call('${order}', 'confirmed', null, null, null, null, '${version}', null, null, null, null, null)`,
       ),
     ).toMatch(/^42501:/);
     // The order's fulfilment moves only for a confirmed call: as the administrator, with nothing confirmed, it is refused.
@@ -852,9 +857,10 @@ describe('the database holds the call for every writer (migration 0194)', () => 
         [order],
       ),
     ).rejects.toThrow(/once its recipient has confirmed/);
+    // Since task D2 (migration 0213) an order is assigned by the receipt of the load it is in, and the guard says so.
     await expect(
       routes.admin.query(`update "order" set fulfilment_state = 'ASSIGNED' where id = $1`, [order]),
-    ).rejects.toThrow(/moves by the act that moves it/);
+    ).rejects.toThrow(/assigned by the receipt of the load it is in/);
     // The application's login writes none of the call's tables itself.
     for (const table of ['recipient_contact_attempt', 'location_change_request'] as const) {
       const [grant] = await routes.rows<{ insert: boolean }>(

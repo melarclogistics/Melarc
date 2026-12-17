@@ -38,6 +38,16 @@ export class DeliveryDateRefusal extends Error {
   }
 }
 
+/** Whether the company delivers on the date at all: its calendar is Monday to Saturday (§21.1), and a delivery run is dated on it. */
+export function isOperatingDay(date: string): boolean {
+  return COMPANY_CALENDAR.includes(weekdayOf(date));
+}
+
+/** Whether the date is a batch day of a corridor: a service area served on some days only, and on this one. */
+export function isBatchDay(days: readonly Weekday[], date: string): boolean {
+  return COMPANY_CALENDAR.some((day) => !days.includes(day)) && days.includes(weekdayOf(date));
+}
+
 /** The weekdays on which a destination is served: its service area's base-fee days, or the company's Monday to Saturday for a destination that has no service area. */
 function servedDays(config: HubConfiguration, destination: Destination): readonly Weekday[] {
   if (destination.kind !== 'IN_AREA_DOORSTEP') return COMPANY_CALENDAR;

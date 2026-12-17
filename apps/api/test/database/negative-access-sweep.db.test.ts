@@ -10,6 +10,7 @@ import { TestClient, TestResponse } from '../../src/test-support/test-client.js'
 import { IMPLEMENTED_OPERATIONS } from '../../src/tools/contract/implemented-scope.js';
 import { BUNDLE_IDS, GRANTS } from '../../src/tools/seed/bundles.js';
 import { activateFactor, factorRow, insertFactor } from './support/credentials.js';
+import { bundleThatRevises } from './support/commitment-fixtures.js';
 import { arrangedFixedSession } from './support/http-sessions.js';
 import { insertManifest, insertStop, manifestRow, stopRow } from './support/manifests.js';
 import {
@@ -189,6 +190,8 @@ let refreshSessions: () => Promise<void>;
 let officer: Actor;
 /** A Senior Ops of the first hub, who reads the riders there (`dispatch.read`, at their hub: the Platform Admin of the sweep reads every hub since task P1). */
 let hubOps: Actor;
+/** An officer of the first hub whose bundle holds the two keys of the promise, which no seeded bundle does yet (SLICE-002, task B5). */
+let promiseReader: Actor;
 /** Another party's record of each kind an operation is addressed by: a staff member, a rider, a vendor account, a vendor's browser. */
 let theirs: Readonly<Record<string, string>>;
 
@@ -197,6 +200,7 @@ beforeAll(async () => {
   opsStaff = await routes.opsStaff();
   officer = await routes.platformAdmin();
   hubOps = await routes.seniorOps(HUB_A);
+  promiseReader = await routes.actor(await bundleThatRevises(routes), HUB_A);
 
   const vendorA = await insertVendor(routes.admin, vendorRow({ hubId: HUB_A }));
   const deviceA = await insertDevice(routes.admin, vendorA.accountId);
@@ -301,6 +305,12 @@ beforeAll(async () => {
       `insert into recipient_confirmation (id, order_id, responsible_hub_id) values (gen_random_uuid(), $1, $2)`,
       [orderE.rows[0]?.id, HUB_A],
     );
+    // SLICE-002, task B4: and the version of its facts that migration 0200 writes with a confirmation, which the triggers off do not.
+    await routes.admin.query(
+      `insert into recipient_contact_version (id, order_id, responsible_hub_id, generation, official_phone, destination, cause)
+       values (gen_random_uuid(), $1, $2, 1, '0241234567', '{"address":"Madina"}'::jsonb, 'OPENED')`,
+      [orderE.rows[0]?.id, HUB_A],
+    );
     // S1.39: a payer correction of that order (`approvePayerCorrection` is addressed by one).
     correctionE = await routes.admin.query<{ id: string }>(
       `insert into payer_correction (id, order_id, responsible_hub_id, requested_by, previous_allocation, proposed, note)
@@ -391,6 +401,20 @@ beforeAll(async () => {
     [blockOfHubB, walkIn.id, HUB_B, randomUUID()],
   );
 
+  // SLICE-002, task C1: "another party's" delivery run of the first hub, a draft with no stop: its officer reads it, a Vendor and a Rider never.
+  const runOfHubA = randomUUID();
+  await routes.admin.query(
+    `insert into delivery_run (id, code, responsible_hub_id, service_date, created_by) values ($1, 'ACC-DR-SWEEP2', $2, '2026-11-03', $3)`,
+    [runOfHubA, HUB_A, randomUUID()],
+  );
+
+  const reportOfHubA = randomUUID();
+  await routes.admin.query(
+    `insert into motorcycle_report (id, registration, responsible_hub_id, reference, description, reported_by_actor_type, reported_by)
+     values ($1, 'SWEEPBIKE1', $2, 'ACC-INC-S', 'Arranged for the sweep', 'STAFF', $3)`,
+    [reportOfHubA, HUB_A, randomUUID()],
+  );
+
   theirs = {
     // A staff record (the officer's), a rider who is not this rider, a vendor account and a browser of another vendor, a session, and a
     // trusted browser of the officer.
@@ -403,6 +427,8 @@ beforeAll(async () => {
     pickupRequest: requestC.id,
     pickupManifest: manifestB.id,
     pickupStop: stopB.id,
+    deliveryRun: runOfHubA,
+    motorcycleReport: reportOfHubA,
     runCustodyHandover: handoverD.rows[0]?.id ?? '',
     pickupIntake: intakeE.rows[0]?.id ?? '',
     receivingRun: manifestE.id,
@@ -435,6 +461,10 @@ function kindOf(operation: Operation): string {
   if (operation.path.startsWith('/auth/sessions/')) return 'session';
   if (operation.path.startsWith('/pickup-requests/')) return 'pickupRequest';
   if (operation.path.startsWith('/pickup-manifests/')) return 'pickupManifest';
+  // SLICE-002, task C1: a delivery run.
+  if (operation.path.startsWith('/delivery-runs/')) return 'deliveryRun';
+  if (operation.path.startsWith('/motorcycle-reports/')) return 'motorcycleReport';
+  if (operation.path.startsWith('/riders/')) return 'rider';
   if (operation.path.startsWith('/pickup-stops/')) return 'pickupStop';
   if (operation.path.startsWith('/run-custody-handovers/')) return 'runCustodyHandover';
   if (operation.path.startsWith('/hub-intakes/')) return 'pickupIntake';
@@ -629,6 +659,8 @@ const TABLE_OF: Readonly<Record<string, string>> = {
   pickupRequest: 'pickup_request',
   pickupManifest: 'pickup_manifest',
   pickupStop: 'pickup_stop',
+  deliveryRun: 'delivery_run',
+  motorcycleReport: 'motorcycle_report',
   runCustodyHandover: 'run_custody_handover',
   pickupIntake: 'pickup_intake',
   receivingRun: 'pickup_manifest',
@@ -676,9 +708,57 @@ describe('the existence rule is asked about records that are real (the control o
       previewOrderAmendment: 'order',
       reverseOrderArrival: 'order',
       correctOrderRecipient: 'order',
+      // SLICE-002, task C1: the draft run, its sequence and its rider are addressed by the run.
+      getDeliveryRun: 'deliveryRun',
+      setDeliveryStopOrder: 'deliveryRun',
+      assignDeliveryRider: 'deliveryRun',
+      // SLICE-002, task C4: the release and the rider's reorder by the run, the check-in by the rider, the clearance by the report.
+      releaseDeliveryRunForConfirmation: 'deliveryRun',
+      // SLICE-002, task C2: the changes of a draft, by the run.
+      addDeliveryStops: 'deliveryRun',
+      removeDeliveryStop: 'deliveryRun',
+      transferDeliveryStops: 'deliveryRun',
+      cancelDeliveryRun: 'deliveryRun',
+      reopenDeliveryRun: 'deliveryRun',
+      // SLICE-002, task D1: the approval of a run's load and its withdrawal.
+      approveDeliveryRunLoad: 'deliveryRun',
+      withdrawDeliveryRunApproval: 'deliveryRun',
+      // SLICE-002, task D2: the receipt of the load, by its rider or on its behalf, is addressed by the run.
+      acknowledgeDeliveryRunLoad: 'deliveryRun',
+      recordDeliveryRunLoadReceipt: 'deliveryRun',
+      // SLICE-002, task D2 part 2: the recovery of a load is addressed by the run.
+      reportLoadDiscrepancy: 'deliveryRun',
+      resolveLoadDiscrepancy: 'deliveryRun',
+      recallDeliveryRunLoad: 'deliveryRun',
+      // SLICE-002, task D3: the rider's start is addressed by the run.
+      startDeliveryRun: 'deliveryRun',
+      reorderMyDeliveryStops: 'deliveryRun',
+      recordRiderReadiness: 'rider',
+      clearMotorcycleForService: 'motorcycleReport',
       // SLICE-002, task B1: the recipient's call before dispatch and its record are addressed by the order.
       getRecipientConfirmation: 'order',
       recordConfirmationAttempt: 'order',
+      claimRecipientCall: 'order',
+      // SLICE-002, task B7: the contacts of a parcel are addressed by the order.
+      addOrderContact: 'order',
+      listOrderContacts: 'order',
+      endOrderContact: 'order',
+      confirmOrderContact: 'order',
+      // SLICE-002, the Batch 5 corrections: the requests of a different place, read and decided.
+      listDeliveryLocationChanges: 'order',
+      decideDeliveryLocationChange: 'order',
+      // SLICE-002, tasks B9, B2 and B3: the holding area, the senior queue and a sender's side of a held parcel are addressed by the order.
+      recordHoldFollowUp: 'order',
+      escalateRecipientConfirmation: 'order',
+      decideHoldExtension: 'order',
+      reinstateRefusedConfirmation: 'order',
+      submitVendorContactAssistance: 'order',
+      recordVendorHoldInstruction: 'order',
+      recordContactInstruction: 'order',
+      getOrderContactException: 'order',
+      // SLICE-002, task B5: the promise of an order is addressed by the order.
+      reviseDeliveryCommitment: 'order',
+      listDeliveryCommitments: 'order',
       getPayerCorrection: 'payerCorrection',
       listOrderAmendments: 'order',
       listOrderTermsAdjustments: 'order',
@@ -817,6 +897,7 @@ describe('the existence rule is asked about records that are real (the control o
             'pickupRequest',
             'pickupManifest',
             'pickupStop',
+            'deliveryRun',
             'pickupIntake',
             'order',
             'payerCorrection',
@@ -827,8 +908,10 @@ describe('the existence rule is asked about records that are real (the control o
           ].includes(kindOf(operation)))
           ? hubOps
           : officer;
-      const found = await reader.client.get(pathOf(operation, theirs[kindOf(operation)] ?? ''));
-      const missing = await reader.client.get(pathOf(operation));
+      // The promise's read is held by no seeded bundle: its control is read by the fixture bundle that holds it.
+      const asker = operation.id === 'listDeliveryCommitments' ? promiseReader : reader;
+      const found = await asker.client.get(pathOf(operation, theirs[kindOf(operation)] ?? ''));
+      const missing = await asker.client.get(pathOf(operation));
       expect([found.status, missing.status]).toEqual([200, 404]);
     },
   );

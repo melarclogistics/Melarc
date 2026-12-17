@@ -11,7 +11,7 @@ import { RECIPIENT_CONFIRMATION_STATES } from './recipient-confirmation.schema.j
 const UUID = { type: 'string', format: 'uuid' } as const;
 
 /** A place (openapi.yaml `Location`): coordinates are never required. */
-const LOCATION = {
+export const LOCATION = {
   type: 'object',
   required: ['address'],
   properties: {
@@ -33,6 +33,61 @@ export const LOCATION_MEMBERS = [
 ] as const;
 
 const STATE = { type: 'string', enum: [...RECIPIENT_CONFIRMATION_STATES] } as const;
+const INSTANT = { type: 'string', format: 'date-time' } as const;
+
+/** The paths on which a parcel nobody confirmed may be carried, each on Ops's explicit choice (R1 §1.2). */
+export const CARRY_PATHS = ['NOBODY_REACHED', 'REACHED_BY_OPS', 'THIRD_PARTY_ANSWERED'] as const;
+
+/** A time window an older call recorded (openapi.yaml `RequestedWindow`): history only. **No call takes one now** (the Product Owner, 16 December 2026: no time slots). */
+const WINDOW = {
+  type: 'object',
+  required: ['start', 'end', 'strict'],
+  additionalProperties: false,
+  properties: {
+    start: { type: 'string', pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$' },
+    end: { type: 'string', pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$' },
+    strict: { type: 'boolean' },
+  },
+} as const;
+
+/** What the delivery day asks of the call (openapi.yaml `RecipientDeliveryDay`). */
+const DELIVERY_DAY = {
+  type: 'object',
+  required: [
+    'date',
+    'call_required',
+    'confirmed_by_rider',
+    'confirmed_by_ops',
+    'carry_paths',
+    'carry_holds',
+    'qualifying_attempt_ids',
+  ],
+  additionalProperties: false,
+  properties: {
+    date: { type: ['string', 'null'], format: 'date' },
+    call_required: { type: 'boolean' },
+    confirmed_by_rider: { type: 'boolean' },
+    confirmed_by_ops: { type: 'boolean' },
+    carry_paths: { type: 'array', items: { type: 'string', enum: [...CARRY_PATHS] } },
+    carry_holds: { type: 'array', items: { type: 'string' } },
+    qualifying_attempt_ids: { type: 'array', items: UUID },
+  },
+} as const;
+
+/** Who is calling (openapi.yaml `RecipientCurrentCaller`); the officer's identity is told to staff alone. */
+const CURRENT_CALLER = {
+  type: ['object', 'null'],
+  required: ['actor_type', 'mine', 'claimed_at', 'expires_at', 'takeover'],
+  additionalProperties: false,
+  properties: {
+    actor_type: { type: 'string', enum: ['RIDER', 'OPS'] },
+    actor_id: UUID,
+    mine: { type: 'boolean' },
+    claimed_at: INSTANT,
+    expires_at: INSTANT,
+    takeover: { type: 'boolean' },
+  },
+} as const;
 
 /** The rider's view of one delivery (openapi.yaml `DeliveryCard`): never the price or how it was made. */
 export const DELIVERY_CARD_SCHEMA = described({
@@ -77,10 +132,11 @@ export const DELIVERY_CARD_SCHEMA = described({
 /** One record and every attempt (openapi.yaml `RecipientConfirmation`). */
 export const RECIPIENT_CONFIRMATION_SCHEMA = described({
   type: 'object',
-  required: ['order_id', 'state'],
+  required: ['order_id', 'state', 'contact_version'],
   properties: {
     order_id: UUID,
     state: STATE,
+    contact_version: UUID,
     confirmation_attempts: {
       type: 'array',
       items: {
@@ -92,6 +148,7 @@ export const RECIPIENT_CONFIRMATION_SCHEMA = described({
           'outcome',
           'reason_code',
           'reason_label',
+          'superseded',
         ],
         properties: {
           attempted_at: { type: 'string', format: 'date-time' },
@@ -101,22 +158,33 @@ export const RECIPIENT_CONFIRMATION_SCHEMA = described({
           reason_code: { type: ['string', 'null'] },
           reason_label: { type: ['string', 'null'] },
           note: { type: 'string' },
+          superseded: { type: 'boolean' },
+          attempt_id: UUID,
+          delivery_run_id: { type: ['string', 'null'], format: 'uuid' },
+          takeover: { type: 'boolean' },
+          requested_date: { type: ['string', 'null'], format: 'date' },
+          requested_window: { ...WINDOW, type: ['object', 'null'] },
+          restoration: { type: ['string', 'null'] },
         },
       },
     },
     refined_location_note: { type: ['string', 'null'] },
     escalated_at: { type: ['string', 'null'], format: 'date-time' },
+    delivery_day: DELIVERY_DAY,
+    current_caller: CURRENT_CALLER,
+    replacement_unreached: { type: 'boolean', enum: [true] },
   },
 });
 
 /** One confirmation to work (openapi.yaml `RecipientConfirmationItem`). */
 export const RECIPIENT_CONFIRMATION_ITEM_SCHEMA = described({
   type: 'object',
-  required: ['order_id', 'state', 'escalated_at', 'card'],
+  required: ['order_id', 'state', 'contact_version', 'escalated_at', 'card'],
   additionalProperties: false,
   properties: {
     order_id: UUID,
     state: STATE,
+    contact_version: UUID,
     escalated_at: { type: ['string', 'null'], format: 'date-time' },
     last_outcome: { type: ['string', 'null'], enum: [...PRE_DISPATCH_OUTCOMES, null] },
     last_attempted_at: { type: ['string', 'null'], format: 'date-time' },
@@ -126,6 +194,8 @@ export const RECIPIENT_CONFIRMATION_ITEM_SCHEMA = described({
     delivery_run_id: { type: ['string', 'null'], format: 'uuid' },
     delivery_stop_id: { type: ['string', 'null'], format: 'uuid' },
     card: DELIVERY_CARD_SCHEMA,
+    delivery_day: DELIVERY_DAY,
+    current_caller: CURRENT_CALLER,
   },
 });
 
@@ -141,13 +211,57 @@ export const RECIPIENT_CONFIRMATION_PAGE_SCHEMA = described({
 /** One call (openapi.yaml `ConfirmationAttempt`). */
 export const CONFIRMATION_ATTEMPT_BODY = described({
   type: 'object',
-  required: ['outcome'],
+  required: ['outcome', 'contact_version'],
   additionalProperties: false,
   properties: {
+    contact_version: UUID,
     outcome: { type: 'string', enum: [...PRE_DISPATCH_OUTCOMES] },
     reason_code: { type: 'string' },
     refined_location_note: { type: 'string' },
     corrected_address: LOCATION,
+    agreement: {
+      type: 'object',
+      required: ['agreed_by'],
+      additionalProperties: false,
+      properties: {
+        agreed_by: { type: 'string', enum: ['RECIPIENT', 'DESIGNATED_RECEIVER'] },
+        receiver_contact_id: { type: 'string', format: 'uuid' },
+        receiver: {
+          type: 'object',
+          required: ['name', 'phone'],
+          additionalProperties: false,
+          properties: {
+            name: { type: 'string', minLength: 1, maxLength: 120 },
+            phone: { type: 'string', minLength: 1, maxLength: 32 },
+          },
+        },
+        route_workable: { type: 'boolean' },
+        amount_due_minor: { type: 'integer', minimum: 0 },
+      },
+    },
     note: { type: 'string' },
+    requested_date: { type: 'string', format: 'date' },
+    requested_window: WINDOW,
+    conversation_id: UUID,
+  },
+});
+
+/** Claiming a call (openapi.yaml `RecipientCallClaimRequest` and `RecipientCallClaim`; task B6). */
+export const CALL_CLAIM_BODY = described({
+  type: 'object',
+  additionalProperties: false,
+  properties: { takeover: { type: 'boolean' } },
+});
+
+export const CALL_CLAIM_SCHEMA = described({
+  type: 'object',
+  required: ['order_ids', 'actor_type', 'claimed_at', 'expires_at', 'takeover'],
+  additionalProperties: false,
+  properties: {
+    order_ids: { type: 'array', items: UUID },
+    actor_type: { type: 'string', enum: ['RIDER', 'OPS'] },
+    claimed_at: INSTANT,
+    expires_at: INSTANT,
+    takeover: { type: 'boolean' },
   },
 });

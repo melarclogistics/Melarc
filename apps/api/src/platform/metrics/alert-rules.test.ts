@@ -613,15 +613,20 @@ describe('the alert rules of the failure backstop (S1.28, D-A1)', () => {
 describe('the alert rules of the pickup and hub failure modes (S1.53; F-31)', () => {
   const runs = (outcome: string) => `pickup_backstop_runs_total{outcome="${outcome}"}`;
   const alive = { credential_delivery_oldest_due_age_seconds: 0 };
+  /** The day-end lane of the same worker, checking every 15 minutes (SLICE-002): these rules are not its own. */
+  const dayEnd = (minutes: number) => ({
+    'delivery_day_end_runs_total{outcome="CHECKED"}': Math.floor(minutes / 15) + 1,
+  });
   /** A worker whose backstop runs every 15 minutes, as it does. */
   const worker = (minutes: number, counts: Record<string, number> = {}) =>
     scrape(minutes, {
       ...alive,
+      ...dayEnd(minutes),
       [runs('CHECKED')]: Math.floor(minutes / 15) + 1,
       ...counts,
     });
   /** A worker that is alive and whose backstop has completed no run. */
-  const stalled = (minutes: number) => scrape(minutes, alive);
+  const stalled = (minutes: number) => scrape(minutes, { ...alive, ...dayEnd(minutes) });
   const every = (minutes: number, step: number, make: (minute: number) => Scrape) =>
     Array.from({ length: minutes / step + 1 }, (_, index) => make(index * step));
 
@@ -633,7 +638,11 @@ describe('the alert rules of the pickup and hub failure modes (S1.53; F-31)', ()
     expect(
       firing(
         every(45, 5, (minute) =>
-          scrape(minute, { ...alive, [runs('FAILED')]: Math.floor(minute / 15) + 1 }),
+          scrape(minute, {
+            ...alive,
+            ...dayEnd(minute),
+            [runs('FAILED')]: Math.floor(minute / 15) + 1,
+          }),
         ),
       ),
     ).toEqual(['failure_backstop_not_checking']);
@@ -1304,5 +1313,91 @@ describe('the alert rules of the session standing check (D-09-23)', () => {
       expect(source, name).toContain(`'${name}'`);
       expect(METRIC_DEFINITIONS[name].kind, name).toBe('gauge');
     }
+  });
+});
+
+describe('the alert rules of the day-end lane (SLICE-002; the owner’s decision of 16 December 2026: two missed checks or three failed checks in a row)', () => {
+  const runs = (outcome: string) => `delivery_day_end_runs_total{outcome="${outcome}"}`;
+  const RUN_FAILURES = 'delivery_day_end_run_failures_total';
+  const UNJUDGED = 'delivery_day_end_unjudged_hubs';
+  /** Scrapes every five minutes of a worker that serves its gauges; the lane's counters as given at each quarter hour. The backstop's runs grow, so that only the day-end rules speak. */
+  const lane = (checks: readonly ('ok' | 'raised' | 'left' | 'none')[]): Scrape[] => {
+    let checked = 0;
+    let failed = 0;
+    let left = 0;
+    return checks.flatMap((check, quarter) => {
+      if (check === 'ok') checked += 1;
+      if (check === 'raised') failed += 1;
+      if (check === 'left') {
+        checked += 1;
+        left += 1;
+      }
+      return [0, 5, 10].map((minute) =>
+        scrape(quarter * 15 + minute, {
+          [AGE]: 0,
+          'pickup_backstop_runs_total{outcome="CHECKED"}': quarter * 15 + minute,
+          [runs('CHECKED')]: checked,
+          [runs('FAILED')]: failed,
+          [RUN_FAILURES]: left,
+        }),
+      );
+    });
+  };
+
+  it('fires nothing while every check completes', () => {
+    expect(firing(lane(['ok', 'ok', 'ok', 'ok', 'ok']))).toEqual([]);
+  });
+
+  // Break caught: a lane that stopped looking read as healthy, or told before a second check is missed.
+  it('fires once two checks were missed, and falls quiet when the lane checks again', () => {
+    expect(firing(lane(['ok', 'ok', 'none']))).toEqual([]);
+    expect(firing(lane(['ok', 'ok', 'none', 'none']))).toEqual(['delivery_day_end_checks_missed']);
+    expect(firingAlerts(lane(['ok', 'ok', 'none', 'none'])).map((rule) => rule.severity)).toEqual([
+      'SEV-2',
+    ]);
+    expect(firing(lane(['ok', 'ok', 'none', 'none', 'ok']))).toEqual([]);
+  });
+
+  // Break caught: two failures taken as three, a failure broken by a success counted on, a check that left a run unexpired read as a success, or a recovery that keeps paging.
+  it('fires on three failed checks in a row, a check that left a run unexpired among them, and recovers on a clean one', () => {
+    expect(firing(lane(['ok', 'raised', 'raised']))).toEqual([]);
+    expect(firing(lane(['ok', 'raised', 'raised', 'ok', 'raised', 'raised']))).toEqual([]);
+    expect(firing(lane(['ok', 'raised', 'left', 'raised']))).toEqual([
+      'delivery_day_end_checks_failing',
+    ]);
+    expect(firing(lane(['ok', 'raised', 'raised', 'raised', 'ok']))).toEqual([]);
+  });
+
+  // Break caught: one outage paged twice: a lane that failed and then stopped is told once, as stopped.
+  it('tells one outage once: a lane that failed and then stopped is told as missed alone', () => {
+    expect(firing(lane(['ok', 'raised', 'raised', 'raised', 'none', 'none']))).toEqual([
+      'delivery_day_end_checks_missed',
+    ]);
+  });
+
+  // Break caught: a hub whose end of day is missing or unusable left silent, or paged while the figure is zero or not yet served.
+  it('fires as SEV-3 for a hub the lane cannot judge, and not otherwise', () => {
+    expect(firing([scrape(0, { [UNJUDGED]: 1 })])).toEqual(['delivery_day_end_hub_unjudged']);
+    expect(firing([scrape(0, { [UNJUDGED]: 0 })])).toEqual([]);
+    expect(firing([scrape(0, {})])).toEqual([]);
+  });
+
+  // Break caught: a rule reading a series the catalogue does not define, or a figure the document no longer states.
+  it('reads the catalogue’s series and states its figures in OBSERVABILITY_AND_RECOVERY.md', () => {
+    for (const name of [
+      'delivery_day_end_runs_total',
+      'delivery_day_end_run_failures_total',
+      'delivery_day_end_unjudged_hubs',
+    ] as const) {
+      expect(METRIC_DEFINITIONS[name], name).toBeDefined();
+    }
+    const document = readFileSync(
+      resolve(import.meta.dirname, '../../../../../architecture/OBSERVABILITY_AND_RECOVERY.md'),
+      'utf8',
+    );
+    expect(document).toContain('| **Delivery day end** *(16 December 2026)*|');
+    expect(document).toContain('**two checks missed**');
+    expect(document).toContain('**three failed checks in a row**');
+    expect(document).toContain('5. **Day-end lane missed or failing**');
   });
 });

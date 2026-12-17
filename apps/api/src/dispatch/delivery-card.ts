@@ -55,7 +55,10 @@ function missing(order: string, what: string): Error {
 }
 
 /** The place as the contract names it (openapi.yaml `Location`), and nothing else of what the order stores. */
-function locationOf(order: string, stored: Readonly<Record<string, unknown>> | null): CardLocation {
+export function locationOf(
+  order: string,
+  stored: Readonly<Record<string, unknown>> | null,
+): CardLocation {
   const address = stored?.address;
   if (typeof address !== 'string' || address.trim() === '') throw missing(order, 'address');
   const place: Record<string, string | number> = { address };
@@ -75,6 +78,21 @@ function locationOf(order: string, stored: Readonly<Record<string, unknown>> | n
  * is a server error, never a card made up.
  */
 export function deliveryCardOf(row: DeliveryCardRow): DeliveryCardView {
+  if (row.recipient_phone === null) throw missing(row.order_id, 'recipient');
+  return {
+    ...planningCardOf(row),
+    recipient_phone: row.recipient_phone,
+    parcel_photo_evidence_id: row.parcel_photo_evidence_id,
+  };
+}
+
+/** The card without the recipient's number or the parcel's photo: what a rider plans with before its run is released (task C4). */
+export type DeliveryPlanningCardView = Omit<
+  DeliveryCardView,
+  'recipient_phone' | 'parcel_photo_evidence_id'
+>;
+
+export function planningCardOf(row: DeliveryCardRow): DeliveryPlanningCardView {
   const order = row.order_id;
   const payer = row.payer_intent === null ? undefined : PAYER_OF_INTENT[row.payer_intent];
   if (payer === undefined) throw missing(order, 'payer');
@@ -82,9 +100,7 @@ export function deliveryCardOf(row: DeliveryCardRow): DeliveryCardView {
   if (row.recipient_minor === null || !Number.isSafeInteger(due) || due < 0) {
     throw missing(order, 'amount due');
   }
-  if (row.recipient_name === null || row.recipient_phone === null) {
-    throw missing(order, 'recipient');
-  }
+  if (row.recipient_name === null) throw missing(order, 'recipient');
   if (row.zone_name === null) throw missing(order, 'zone');
   if (row.committed_date === null) throw missing(order, 'delivery date');
   const flags: ('HIGH_VALUE' | 'SERIALIZED_GOODS')[] = [];
@@ -95,7 +111,6 @@ export function deliveryCardOf(row: DeliveryCardRow): DeliveryCardView {
     order_code: row.order_code,
     sender_name: row.sender_name,
     recipient_name: row.recipient_name,
-    recipient_phone: row.recipient_phone,
     destination: locationOf(order, row.destination),
     refined_location_note: row.refined_location_note,
     zone_name: row.zone_name,
@@ -105,6 +120,5 @@ export function deliveryCardOf(row: DeliveryCardRow): DeliveryCardView {
     payment_state: due > 0 ? 'DUE_AT_DOOR' : 'NOTHING_DUE',
     size_class: row.size_class,
     handling_flags: flags,
-    parcel_photo_evidence_id: row.parcel_photo_evidence_id,
   };
 }

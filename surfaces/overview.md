@@ -43,12 +43,13 @@ The rule of thumb: **do-the-work goes to the field surface; configure, approve a
 | Pickup request creation| Ops Portal| Vendor may create for itself|
 | Request confirmation| **Ops Portal only** in V1| Vendor self-confirm deferred|
 | Manifest planning, rider assignment, dispatch| Ops Portal| Rider sees the run, never the plan|
+| Delivery-run planning, release for calls, load approval (`SLICE-002`, not built)| Ops Portal| The rider reads its draft as planning work, then receives the load and starts it|
 | Run execution, collection, evidence| **Rider**| Ops sees outcomes|
 | Handshake| Rider **and** Vendor — two-party by design| Direction fixed by §21.4, `MSC-DEC-114–115`|
 | Hub receiving, blind count, OS&D| **Ops Portal only**| Vendor sees the summary only (§22.9)|
 | Itemization and pricing| **Ops Portal only**| Vendor sees an indicative estimate at booking, then the frozen fee|
 | Booking intake| **Ops Portal and Vendor PWA**| WhatsApp bookings are transcribed by Ops; both channels enforce identical rules|
-| Recipient confirmation call| **Ops Portal only**| —|
+| Recipient confirmation call| Ops Portal and **Rider**, one record| The rider makes the delivery-day call even after an Ops confirmation|
 | Delivery execution, OTP, fee collection| **Rider**| —|
 | Milestone communication| Recipient channel| Vendors also receive in-app (§20.3)|
 | Settings, reasons, courier registry, approvals| **Ops Portal only**| Never vendor- or rider-visible|

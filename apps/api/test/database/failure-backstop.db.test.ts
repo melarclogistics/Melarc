@@ -843,6 +843,7 @@ describe('the lane in the worker’s runtime (D-A1)', () => {
       DELIVERY_CAPTURE_DIRECTORY: sink,
       DELIVERY_WORKER_POLL_INTERVAL_MS: '100',
       PICKUP_BACKSTOP_INTERVAL_MINUTES: '15',
+      DELIVERY_DAY_END_INTERVAL_MINUTES: '15',
       SHUTDOWN_TIMEOUT_MS: '5000',
       ...over,
     });
@@ -980,7 +981,9 @@ describe('the alert for a backstop that is late, on real readings (S1.53)', () =
       at: minutes * 60_000,
       instance: 'worker-1',
       samples: parseExposition(
-        `${renderExposition(registry.snapshot(), [])}\ncredential_delivery_oldest_due_age_seconds 0\n`,
+        `${renderExposition(registry.snapshot(), [])}\ncredential_delivery_oldest_due_age_seconds 0\n` +
+          // The worker's day-end lane ran at each interval too, as a healthy worker's does: this rehearsal is about the backstop's alert alone.
+          `delivery_day_end_runs_total{outcome="CHECKED"} ${String(Math.floor(minutes / 15) + 1)}\n`,
       ),
     });
     const ids = (history: readonly Scrape[]): string[] =>

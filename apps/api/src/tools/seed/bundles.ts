@@ -471,6 +471,84 @@ export const RECIPIENT_CALL_GRANTS: readonly GrantSeed[] = [
   ...fixedAudience(BUNDLE_IDS.rider, 'assigned', ['dispatch.recipient_confirmation.work']),
 ];
 
+/**
+ * The keys that build a draft delivery run, order its stops and name its rider (SLICE-002, task C1; permissions.md section 7, `dispatch.run.create`, `dispatch.run.sequence` and
+ * `dispatch.run.assign`: "A S P · A S: own hub · P: all hubs", MSC-DEC-232). They were in the catalogue and in no bundle. Ops Staff and Senior Ops hold them at their own hub, the Platform Admin at every
+ * hub (as GRANTS gives it); no Rider, Vendor or Finance. Exported for the migration test: migration 0204 carries these rows, as written, for a database seeded before them.
+ */
+export const DELIVERY_PLAN_GRANTS: readonly GrantSeed[] = [
+  ...staff(BUNDLE_IDS.opsStaff, 'A', [
+    ['dispatch.run.create', 'own'],
+    ['dispatch.run.sequence', 'own'],
+    ['dispatch.run.assign', 'own'],
+  ]),
+  ...staff(BUNDLE_IDS.seniorOps, 'S', [
+    ['dispatch.run.create', 'own'],
+    ['dispatch.run.sequence', 'own'],
+    ['dispatch.run.assign', 'own'],
+  ]),
+  ...staff(BUNDLE_IDS.platformAdmin, 'P', [
+    ['dispatch.run.create', 'own'],
+    ['dispatch.run.sequence', 'own'],
+    ['dispatch.run.assign', 'own'],
+  ]),
+];
+
+/**
+ * The keys of a day's readiness (SLICE-002, task C4; permissions.md section 7): `dispatch.readiness.record` for Ops Staff and Senior Ops at their hub,
+ * the Platform Admin at every hub and the Rider for itself; `dispatch.motorcycle.substitute` and `.clear` for Senior Ops at its hub and the Platform
+ * Admin at every hub (`S P`). The Rider also gains `dispatch.run.execute` (its reorder, and later its receipt and start): one release of the Rider's
+ * fixed policy for the whole slice's rider acts, to revision 4 (BUILD_FIXED_POLICY). New keys: migration 0206 puts them in the catalogue of a database
+ * seeded before them. Exported for the migration test.
+ */
+export const DELIVERY_READINESS_GRANTS: readonly GrantSeed[] = [
+  ...staff(BUNDLE_IDS.opsStaff, 'A', [['dispatch.readiness.record', 'own']]),
+  ...staff(BUNDLE_IDS.seniorOps, 'S', [
+    ['dispatch.readiness.record', 'own'],
+    ['dispatch.motorcycle.substitute', 'own'],
+    ['dispatch.motorcycle.clear', 'own'],
+  ]),
+  ...staff(BUNDLE_IDS.platformAdmin, 'P', [
+    ['dispatch.readiness.record', 'own'],
+    ['dispatch.motorcycle.substitute', 'own'],
+    ['dispatch.motorcycle.clear', 'own'],
+  ]),
+  ...fixedAudience(BUNDLE_IDS.rider, 'assigned', [
+    'dispatch.readiness.record',
+    'dispatch.run.execute',
+  ]),
+];
+
+/**
+ * The keys of a delivery promise (permissions.md section 7; the owner's approval of 16 December 2026): `delivery.commitment.revise` for Ops Staff and Senior Ops at their hub and the Platform Admin at every
+ * hub, and `delivery.read` for the same officers, the Rider on its assigned parcels and the Vendor on its own orders. A rider never revises. One release each of the Vendor's (revision 3) and the Rider's
+ * (revision 5) fixed policy. Exported for the migration test: migration 0223 carries these rows, as written, for a database seeded before them.
+ */
+export const DELIVERY_COMMITMENT_GRANTS: readonly GrantSeed[] = [
+  ...staff(BUNDLE_IDS.opsStaff, 'A', [
+    ['delivery.commitment.revise', 'own'],
+    ['delivery.read', 'own'],
+  ]),
+  ...staff(BUNDLE_IDS.seniorOps, 'S', [
+    ['delivery.commitment.revise', 'own'],
+    ['delivery.read', 'own'],
+  ]),
+  ...staff(BUNDLE_IDS.platformAdmin, 'P', [
+    ['delivery.commitment.revise', 'own'],
+    ['delivery.read', 'own'],
+  ]),
+  ...fixedAudience(BUNDLE_IDS.rider, 'assigned', ['delivery.read']),
+  ...fixedAudience(BUNDLE_IDS.vendor, 'own', ['delivery.read']),
+];
+
+/**
+ * The Vendor's own submissions about its held parcels (SLICE-002, task B3; permissions.md section 7; the owner's instruction of 16 December 2026): `vendor.contact_assistance.submit` for the Vendor on its own
+ * orders. One release of the Vendor's fixed policy (revision 4). Exported for the migration test: migration 0228 carries these rows for a database seeded before them.
+ */
+export const CONTACT_ASSISTANCE_GRANTS: readonly GrantSeed[] = [
+  ...fixedAudience(BUNDLE_IDS.vendor, 'own', ['vendor.contact_assistance.submit']),
+];
+
 /** What a new database is seeded with. */
 export const GRANTS: readonly GrantSeed[] = platformAdminAtEveryHub([
   ...SLICE_000_GRANTS,
@@ -488,6 +566,10 @@ export const GRANTS: readonly GrantSeed[] = platformAdminAtEveryHub([
   ...SENDER_BLOCK_GRANTS,
   ...INTAKE_REOPEN_GRANTS,
   ...RECIPIENT_CALL_GRANTS,
+  ...DELIVERY_PLAN_GRANTS,
+  ...DELIVERY_READINESS_GRANTS,
+  ...DELIVERY_COMMITMENT_GRANTS,
+  ...CONTACT_ASSISTANCE_GRANTS,
 ]);
 
 export interface FixedPolicySeed {

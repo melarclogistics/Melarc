@@ -30,6 +30,7 @@ export interface AlertRule {
     | 'Provider down'
     | 'Attestation trust data aging'
     | 'Failure backstop'
+    | 'Delivery day end'
     | 'Evidence scanner'
     | 'Pickup and hub'
     | 'Vendor administration'
@@ -210,6 +211,43 @@ function failuresSinceSuccess(scrapes: readonly Scrape[], channel: string): numb
     const succeeded = successesOf(channel)(now) !== successesOf(channel)(before);
     const failed = Math.max(0, failuresOf(channel)(now) - failuresOf(channel)(before));
     run = succeeded ? 0 : run + failed;
+  }
+  return run;
+}
+
+/** The hubs the day-end lane could not judge at its latest check, and the lane's checks by outcome. */
+const DAY_END_UNJUDGED = 'delivery_day_end_unjudged_hubs';
+const dayEndChecks = (scrape: Scrape, outcome?: string): number =>
+  total(scrape, 'delivery_day_end_runs_total', outcome === undefined ? {} : { outcome });
+/**
+ * Whether two checks were missed: the lane checks at the worker's start and every 15 minutes (`DELIVERY_DAY_END_INTERVAL_MINUTES`), so a worker that is alive and has completed no check of either outcome for 30
+ * minutes has missed two.
+ */
+const dayEndMissed = (scrapes: readonly Scrape[]): boolean => {
+  const last = scrapes.at(-1);
+  const first = scrapes[0];
+  if (last === undefined || first === undefined || !hasAge(last)) return false;
+  if (first.at > last.at - 30 * MINUTE) return false;
+  return increase(scrapes, (scrape) => dayEndChecks(scrape), 30 * MINUTE) === 0;
+};
+/**
+ * The failed checks since the last clean one, read from counters. A check failed when it raised, or when it ran to its end and left a run it could not expire; a check that ran to its end and left none ends the run
+ * of failures (the alert recovers).
+ */
+function dayEndFailedInARow(scrapes: readonly Scrape[]): number {
+  const grown = (before: Scrape, now: Scrape, read: (scrape: Scrape) => number): number =>
+    Math.max(0, read(now) - read(before));
+  let run = 0;
+  for (let index = 1; index < scrapes.length; index += 1) {
+    const before = scrapes[index - 1];
+    const now = scrapes[index];
+    if (before === undefined || now === undefined) continue;
+    const raised = grown(before, now, (scrape) => dayEndChecks(scrape, 'FAILED'));
+    const checked = grown(before, now, (scrape) => dayEndChecks(scrape, 'CHECKED'));
+    const left = grown(before, now, (scrape) =>
+      total(scrape, 'delivery_day_end_run_failures_total'),
+    );
+    run = checked > 0 && left === 0 ? 0 : run + raised + (left > 0 ? checked : 0);
   }
   return run;
 }
@@ -454,6 +492,43 @@ export const ALERT_RULES: readonly AlertRule[] = Object.freeze([
         const runs = (scrape: Scrape) => total(scrape, 'pickup_backstop_runs_total');
         return increase(scrapes, runs, 30 * MINUTE) === 0;
       }),
+  },
+  {
+    id: 'delivery_day_end_hub_unjudged',
+    alert: 'Delivery day end',
+    severity: 'SEV-3',
+    summary:
+      'A hub cannot be judged by the day-end lane: a draft run waits and its delivery_operating_day_end is missing or unusable, or it holds parcels and a hold setting is missing or unusable.',
+    runbook: '§4.3',
+    fires: (history) =>
+      anyInstance(history, (scrapes) => {
+        const last = scrapes.at(-1);
+        return (
+          last !== undefined &&
+          last.samples.has(DAY_END_UNJUDGED) &&
+          total(last, DAY_END_UNJUDGED) > 0
+        );
+      }),
+  },
+  {
+    id: 'delivery_day_end_checks_missed',
+    alert: 'Delivery day end',
+    severity: 'SEV-2',
+    summary:
+      'The day-end lane has missed two checks (none completed or failed for 30 minutes): drafts of an ended day are not being expired or rolled forward.',
+    runbook: '§4.3',
+    fires: (history) => anyInstance(history, dayEndMissed),
+  },
+  {
+    id: 'delivery_day_end_checks_failing',
+    alert: 'Delivery day end',
+    severity: 'SEV-2',
+    summary:
+      'The day-end lane has failed three checks in a row: drafts of an ended day are not being expired or rolled forward.',
+    runbook: '§4.3',
+    // One outage is told once: a lane that also stopped looking is told as missed.
+    fires: (history) =>
+      anyInstance(history, (scrapes) => !dayEndMissed(scrapes) && dayEndFailedInARow(scrapes) >= 3),
   },
   {
     id: 'hub_handover_refused',

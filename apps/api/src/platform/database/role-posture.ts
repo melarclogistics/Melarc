@@ -2,6 +2,7 @@ import {
   API_RUNTIME_ROLE,
   PROVISIONING_ROLE,
   WORKER_NOTIFICATION_ROLE,
+  WORKER_DELIVERY_DAY_END_ROLE,
   WORKER_PICKUP_BACKSTOP_ROLE,
   WORKER_RUNTIME_ROLE,
   WORKER_SESSION_STANDING_CHECK_ROLE,
@@ -330,6 +331,89 @@ export const APPROVED_DEFINER_EXECUTE: Readonly<Record<string, readonly string[]
     // The recipient's call before dispatch (migration `0194`, SLICE-002, task B1; `recordConfirmationAttempt`): under `dispatch.recipient_confirmation.work`, staff for an order of the caller's hubs or the rider who holds the call on a draft; the call's own
     // records written as the caller, the order read and cleared for dispatch as `SYSTEM` under `recipient_call`; every refusal names its code and nothing is written by a refused call.
     'melarc.record_recipient_call',
+    // The planning of a delivery run (migration `0203`, SLICE-002, task C1): each judges the caller as the caller (staff, the exact key, the hub) and writes, where it writes, as the caller; the orders are read as `SYSTEM` under
+    // `delivery_plan`; no number, place or price of an order comes back.
+    'melarc.ready_pool',
+    'melarc.lock_delivery_orders',
+    'melarc.create_delivery_run',
+    'melarc.lock_delivery_run',
+    'melarc.set_delivery_stop_order',
+    'melarc.assign_delivery_rider',
+    'melarc.rider_day_pickups',
+    // SLICE-002, task C4 (migration 0205): readiness, the motorcycle, the release, the rider's plan and its reorder; each judges its caller first.
+    'melarc.rider_readiness_failures',
+    'melarc.record_rider_readiness',
+    'melarc.report_motorcycle',
+    'melarc.clear_motorcycle_report',
+    'melarc.release_delivery_run',
+    'melarc.rider_draft_runs',
+    'melarc.rider_draft_stops',
+    'melarc.rider_is_assigned_to_run',
+    'melarc.lock_my_delivery_run',
+    'melarc.reorder_my_delivery_stops',
+    // SLICE-002, task C2 (migration 0207): the changes of a draft, under the key that builds runs.
+    'melarc.add_delivery_stops',
+    'melarc.remove_delivery_stops',
+    'melarc.transfer_delivery_stops',
+    'melarc.cancel_delivery_run',
+    'melarc.reopen_delivery_run',
+    // SLICE-002, task B6 (migration 0208): the facts a parcel not reached is judged on, and who is calling; each judges its caller first.
+    'melarc.carry_facts',
+    'melarc.claim_recipient_call',
+    // SLICE-002, task D1 (migration 0210): the blockers of a draft, the approval of its load and its withdrawal; each judges its caller first.
+    'melarc.delivery_run_blockers',
+    'melarc.approve_delivery_run_load',
+    'melarc.withdraw_load_approval',
+    // SLICE-002, the repair pass (migration 0211): whether the day of an approval has ended, and the digest of the facts an approval is asked with; each
+    // judges its caller first. (`approve_delivery_run_load` is restated with the digest as its sixth argument.)
+    'melarc.approval_is_expired',
+    'melarc.delivery_run_review',
+    // SLICE-002, task D2 (migration 0213): the receipt of an approved load, by the rider or by an officer on its direct word; it judges its caller first.
+    'melarc.receive_delivery_run_load',
+    'melarc.rider_load_approval',
+    'melarc.lock_run_for_receipt',
+    // SLICE-002, task D2 part 2 (migration 0214): a rider's report against a load, Ops's resolution of it and the recall of a received load; each judges its caller first.
+    'melarc.report_load_discrepancy',
+    'melarc.resolve_load_discrepancy',
+    'melarc.recall_delivery_run_load',
+    'melarc.receipt_recorder_display',
+    // SLICE-002, task C5 (migration 0217): whether a day has ended, the next day a destination is served, the one writer of a revised promise and the day-end lane's one operation; each judges its caller first.
+    'melarc.day_has_ended',
+    'melarc.next_service_day',
+    'melarc.append_delivery_commitment',
+    'melarc.expire_delivery_drafts',
+    // SLICE-002, task B7 (migration 0218): a parcel's contacts, added, read and ended; each judges its caller first (an officer of the hub, or the rider that holds the call).
+    'melarc.add_order_contact',
+    'melarc.end_order_contact',
+    'melarc.list_order_contacts',
+    // SLICE-002, task B5 (migration 0219): the verdict on a new date and the routine reschedule it admits (the owner's only), and the promise's read and an officer's revision (each judges its caller first).
+    'melarc.reschedule_judgement',
+    'melarc.apply_routine_reschedule',
+    'melarc.list_delivery_commitments',
+    'melarc.revise_delivery_commitment',
+    // SLICE-002, the Batch 5 corrections (migrations 0220 to 0222): the rider's answer after its stop was released, a kept contact reconfirmed for the day, and the requests of a different place, read and decided
+    // (each judges its caller first).
+    'melarc.call_made_by_rider',
+    'melarc.call_record_after',
+    'melarc.confirm_order_contact',
+    'melarc.decide_location_change',
+    'melarc.list_location_changes',
+    // SLICE-002, tasks B9 and B2 (migration 0226): the holding area's read and follow-up, the officer's escalation and the one extension (each judges its caller first).
+    'melarc.list_held_parcels',
+    'melarc.record_hold_follow_up',
+    'melarc.escalate_recipient_confirmation',
+    'melarc.decide_hold_extension',
+    // SLICE-002, task B3 (migration 0227): a sender's instructions, their application, the two-party reinstatement and the read of a parcel's exception (each judges its caller first).
+    'melarc.record_contact_instruction',
+    'melarc.record_vendor_hold_instruction',
+    'melarc.apply_contact_instruction',
+    'melarc.reinstate_refused_confirmation',
+    'melarc.order_contact_exception',
+    'melarc.official_number_unreached',
+    // SLICE-002, task D3 (migration 0215): the rider's own start of a received run; it judges its caller first.
+    'melarc.start_delivery_run',
+    // What was written on a parcel, beside what its card says now (R4 section 4.2 Q1 and Q2); judges its caller and the card's own visibility first.
+    'melarc.delivery_card_originals',
   ],
   // The notification lane's grant set holds the one operation that tells a handshake its code was accepted by the provider (migration 0070, S1.27):
   // it moves a handshake from CODE_GENERATED to CODE_DELIVERED at the generation it was told and writes the event, and answers the notification
@@ -346,11 +430,16 @@ export const APPROVED_DEFINER_EXECUTE: Readonly<Record<string, readonly string[]
     'melarc.notification_party_notice',
     // The destination of a notice of an escalation (the vendor's business phone or email, or the recipient's number) and the order's code, for the one envelope the lane is working on (migration 0155, SLICE-008, S8.23).
     'melarc.notification_escalation_notice',
+    // The sender's business phone, the parcel's reference and whether a contact notice is still worth sending, for the one envelope the lane is working on (migration 0227, SLICE-002 B3).
+    'melarc.notification_contact_notice',
   ],
   // The failure backstop lane's grant set holds the one operation that escalates the failures left undecided beyond their hub's threshold (migration 0084, S1.28; D-A1): it
   // answers the pickup_backstop capability alone, reads the failed stops and the hub's threshold, sets the moment of the escalation and writes its event, in one change. The
   // worker's login holds it only through this role, and the check asks both the role and the login that inherits it, so the line is on both.
   [WORKER_PICKUP_BACKSTOP_ROLE]: ['melarc.failure_backstop_escalate'],
+  // The day-end lane's grant set holds the one operation that expires the drafts whose operating day has ended and moves their ordinary parcels to the next eligible day (migration 0217, SLICE-002 task C5):
+  // it answers the delivery_day_end capability alone and does that in one change. The worker's login holds it only through this role, and the check asks both.
+  [WORKER_DELIVERY_DAY_END_ROLE]: ['melarc.expire_delivery_drafts', 'melarc.hold_clock_run'],
   // The session standing check's grant set holds the one read that counts the sessions no act has ended of a person who is not active, and the staff sessions issued from a bundle the person no longer holds
   // (migration 0181, D-09-23): it answers the session_standing_check capability alone, reads nothing but those, writes nothing, and answers four counts. The worker's login holds it only through this role, and
   // the check asks both the role and the login that inherits it, so the line is on both.
@@ -361,7 +450,11 @@ export const APPROVED_DEFINER_EXECUTE: Readonly<Record<string, readonly string[]
     'melarc.notification_handshake_number',
     'melarc.notification_party_notice',
     'melarc.notification_escalation_notice',
+    'melarc.notification_contact_notice',
     'melarc.failure_backstop_escalate',
+    'melarc.expire_delivery_drafts',
+    // The holding area's clock, the day-end lane's second act (migration 0226, SLICE-002 B9).
+    'melarc.hold_clock_run',
     'melarc.sessions_outliving_access',
   ],
 };

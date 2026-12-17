@@ -34,6 +34,7 @@ function workerEnv(
     KEY_CREDENTIAL_DELIVERY_ACTIVE_VERSION: '1',
     DELIVERY_CAPTURE_DIRECTORY: CAPTURE_DIRECTORY,
     PICKUP_BACKSTOP_INTERVAL_MINUTES: '15',
+    DELIVERY_DAY_END_INTERVAL_MINUTES: '15',
   };
   return Object.fromEntries(
     Object.entries({ ...base, ...overrides }).filter(
@@ -131,6 +132,36 @@ describe('the delivery worker’s configuration (S0.18)', () => {
         for (const value of ['0', '-15', '1441', '1.5', '15m', 'fifteen', '0x10', ' 15', '1e1']) {
           expect(keysOf(workerEnv({ PICKUP_BACKSTOP_INTERVAL_MINUTES: value })), value).toEqual([
             'PICKUP_BACKSTOP_INTERVAL_MINUTES',
+          ]);
+        }
+      });
+    });
+
+    // Break caught (SLICE-002, task C5): the cadence of the day-end lane a constant in code or a default of the loader, so that an environment that never set it runs a lane nobody chose, or a value outside
+    // the bounds accepted or read as something else than whole minutes.
+    describe('the cadence of the day-end lane', () => {
+      it('is configuration and required: the worker does not start without it', () => {
+        expect(keysOf(workerEnv({ DELIVERY_DAY_END_INTERVAL_MINUTES: undefined }))).toEqual([
+          'DELIVERY_DAY_END_INTERVAL_MINUTES',
+        ]);
+        const [problem] = problemsOf(workerEnv({ DELIVERY_DAY_END_INTERVAL_MINUTES: undefined }));
+        expect(problem).toMatchObject({
+          key: 'DELIVERY_DAY_END_INTERVAL_MINUTES',
+          problem: 'missing',
+        });
+        expect(problem?.expected).toContain('an integer from 1 to 1440');
+      });
+
+      it('is read in whole minutes, from 1 to 1440, and nothing else', () => {
+        expect(loaded(workerEnv()).deliveryDayEnd).toEqual({ intervalMinutes: 15 });
+        expect(
+          loaded(workerEnv({ DELIVERY_DAY_END_INTERVAL_MINUTES: '1440' })).deliveryDayEnd,
+        ).toEqual({
+          intervalMinutes: 1440,
+        });
+        for (const value of ['0', '-15', '1441', '1.5', '15m', 'fifteen', '0x10', ' 15', '1e1']) {
+          expect(keysOf(workerEnv({ DELIVERY_DAY_END_INTERVAL_MINUTES: value })), value).toEqual([
+            'DELIVERY_DAY_END_INTERVAL_MINUTES',
           ]);
         }
       });
@@ -566,6 +597,7 @@ describe('the delivery worker’s configuration (S0.18)', () => {
         'DELIVERY_WORKER_METRICS_PORT',
         'DELIVERY_WORKER_METRICS_SECRET',
         'PICKUP_BACKSTOP_INTERVAL_MINUTES',
+        'DELIVERY_DAY_END_INTERVAL_MINUTES',
       ]);
     });
   });

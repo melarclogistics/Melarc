@@ -10,20 +10,29 @@ import {
   type AuthorizedRequest,
 } from '../platform/authorization/authorized-request.js';
 import type { OperationRunner } from '../platform/authorization/operation-runner.js';
+import { meetsTier } from '../platform/authorization/tier-policy.js';
 import { guardReasonIn, guardRuleIn } from '../platform/database/database-failures.js';
 import { createScopeProbe } from '../platform/database/scope-probe.js';
 import { isUuid } from '../platform/database/transaction-context.js';
 import { transactionOf } from '../platform/database/transaction-handle.js';
+import { normalisePhone } from '../platform/lookup/normalise-phone.js';
+import type { ConfigurationReader } from '../platform/settings/configuration-reader.js';
+import { routeOf } from '../pricing/order-pricing.js';
 import { ApiException } from '../platform/http/api-exception.js';
 import { ErrorCode } from '../platform/http/error-codes.js';
 import { decodePageToken, encodePageToken } from '../platform/http/page-token.js';
 import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from '../platform/http/pagination.js';
 import { isIdempotencyKey } from '../platform/idempotency/idempotency-scope.js';
 import { deliveryCardOf, type DeliveryCardRow, type DeliveryCardView } from './delivery-card.js';
+import { dayOf, hubToday } from './delivery-run-commands.js';
 import { PRE_DISPATCH_OUTCOMES } from './recipient-contact-attempt.schema.js';
 import { RECIPIENT_CONFIRMATION_STATES } from './recipient-confirmation.schema.js';
 
 const OPERATION = 'recordConfirmationAttempt';
+/** How long a claim of a call is shown (task B6): a technical time-out of an advisory marker that blocks nothing, not a business setting. */
+export const RECIPIENT_CALL_CLAIM_SECONDS = 600;
+/** The states in which a call may still be asked of the delivery day. */
+const CALLABLE = ['AWAITING_ATTEMPT', 'ATTEMPTED_NO_ANSWER', 'CONFIRMED'];
 const ONE_SNAPSHOT = { isolation: 'REPEATABLE READ' } as const;
 /** The states a list may be asked for: `MAX_ATTEMPTS_REACHED` is not offered, because no transition enters it (state-machines.md section 11). */
 const LISTED_STATES = RECIPIENT_CONFIRMATION_STATES.filter(
@@ -34,6 +43,8 @@ export interface RecipientConfirmationsOptions {
   readonly runner: Pick<OperationRunner, 'read' | 'mutate'>;
   readonly audit: AuditWriter;
   readonly idempotency: IdempotencyStore;
+  /** The hub\u2019s configuration, for the zone a requested address resolves to (the server\u2019s own, never the caller\u2019s). */
+  readonly configuration: Pick<ConfigurationReader, 'forHub'>;
 }
 
 export interface RecipientConfirmationListFilter {
@@ -47,11 +58,27 @@ export interface RecipientConfirmationListFilter {
 
 /** openapi.yaml `ConfirmationAttempt`, as the contract has validated it. */
 export interface ConfirmationAttemptBody {
+  /** The version of the facts the call was made about, as a read gave it (SLICE-002, task B4). */
+  readonly contact_version: string;
   readonly outcome: string;
   readonly reason_code?: string;
   readonly refined_location_note?: string;
   readonly corrected_address?: Readonly<Record<string, unknown>>;
   readonly note?: string;
+  /** The day a reschedule asked for (task B6). */
+  readonly requested_date?: string;
+  /** A time slot an older caller may still send: **always refused** (`time_slot_not_offered`), never taken (the Product Owner, 16 December 2026). */
+  readonly requested_window?: unknown;
+  /** The conversation this call was part of: several parcels of one visit (task B6). */
+  readonly conversation_id?: string;
+  /** What this call agreed (Batch 5: one conversation settles a change of place): who spoke, the receiver it names, whether the place is workable on the route and the amount told. Never a time. */
+  readonly agreement?: {
+    readonly agreed_by: 'RECIPIENT' | 'DESIGNATED_RECEIVER';
+    readonly receiver_contact_id?: string;
+    readonly receiver?: { readonly name: string; readonly phone: string };
+    readonly route_workable?: boolean;
+    readonly amount_due_minor?: number;
+  };
 }
 
 /** One attempt of `RecipientConfirmation.confirmation_attempts`. */
@@ -63,21 +90,77 @@ export interface ConfirmationAttemptView {
   readonly reason_code: string | null;
   readonly reason_label: string | null;
   readonly note?: string;
+  /** Whether the call was about facts that had already changed when it was recorded: kept, and counting for nothing. */
+  readonly superseded: boolean;
+  readonly attempt_id: string;
+  readonly delivery_run_id: string | null;
+  readonly takeover: boolean;
+  readonly requested_date: string | null;
+  readonly requested_window: {
+    readonly start: string;
+    readonly end: string;
+    readonly strict: boolean;
+  } | null;
+  /** For a callback after a removal: whether the parcel came back to its draft, or why not. */
+  readonly restoration: string | null;
+}
+
+/** What the delivery day asks of a parcel's call (openapi.yaml `RecipientDeliveryDay`; R1 §1.1, §1.2). */
+export interface DeliveryDayView {
+  /** The committed date; null where the order holds no commitment (no act makes such an order). */
+  readonly date: string | null;
+  readonly call_required: boolean;
+  readonly confirmed_by_rider: boolean;
+  readonly confirmed_by_ops: boolean;
+  readonly carry_paths: readonly string[];
+  readonly carry_holds: readonly string[];
+  readonly qualifying_attempt_ids: readonly string[];
+}
+
+/** Who is calling now (openapi.yaml `RecipientCurrentCaller`). */
+export interface CurrentCallerView {
+  readonly actor_type: 'RIDER' | 'OPS';
+  readonly actor_id?: string;
+  readonly mine: boolean;
+  readonly claimed_at: string;
+  readonly expires_at: string;
+  readonly takeover: boolean;
+}
+
+/** openapi.yaml `RecipientCallClaim`. */
+export interface CallClaimView {
+  readonly order_ids: readonly string[];
+  readonly actor_type: 'RIDER' | 'OPS';
+  readonly claimed_at: string;
+  readonly expires_at: string;
+  readonly takeover: boolean;
 }
 
 /** openapi.yaml `RecipientConfirmation`. */
 export interface RecipientConfirmationView {
   readonly order_id: string;
   readonly state: string;
+  /** The version of the number, the destination and the date now in force: a call names it. */
+  readonly contact_version: string;
   readonly confirmation_attempts: readonly ConfirmationAttemptView[];
   readonly refined_location_note: string | null;
   readonly escalated_at: string | null;
+  readonly delivery_day: DeliveryDayView;
+  readonly current_caller: CurrentCallerView | null;
+  /** Told to staff, and only when so: the official number was replaced and no call has been answered on it. */
+  readonly replacement_unreached?: true;
 }
+
+/** What a call answers: the record, or (to a rider whose own call moved the parcel off its draft) the state and version alone. */
+export type RecipientConfirmationAnswer =
+  | RecipientConfirmationView
+  | Pick<RecipientConfirmationView, 'order_id' | 'state' | 'contact_version'>;
 
 /** openapi.yaml `RecipientConfirmationItem`. */
 export interface RecipientConfirmationItemView {
   readonly order_id: string;
   readonly state: string;
+  readonly contact_version: string;
   readonly escalated_at: string | null;
   readonly last_outcome: string | null;
   readonly last_attempted_at: string | null;
@@ -87,6 +170,8 @@ export interface RecipientConfirmationItemView {
   readonly delivery_run_id: string | null;
   readonly delivery_stop_id: string | null;
   readonly card: DeliveryCardView;
+  readonly delivery_day: DeliveryDayView;
+  readonly current_caller: CurrentCallerView | null;
 }
 
 export interface RecipientConfirmationPage {
@@ -112,9 +197,18 @@ interface AttemptRow {
   readonly pre_dispatch_outcome: string;
   readonly reason_snapshot: { readonly reason_code?: string; readonly label?: string } | null;
   readonly note: string | null;
+  readonly superseded: boolean;
+  readonly id: string;
+  readonly delivery_run_id: string | null;
+  readonly takeover: boolean;
+  readonly requested_date: string | null;
+  readonly window_start: string | null;
+  readonly window_end: string | null;
+  readonly window_strict: boolean | null;
+  readonly restoration: string | null;
 }
 
-/** A row of `melarc.record_recipient_call` (migration 0194). */
+/** A row of `melarc.record_recipient_call` (migrations 0194, 0200 and 0208). */
 interface CallRow {
   readonly attempt_id: string;
   readonly previous_state: string;
@@ -124,6 +218,62 @@ interface CallRow {
   readonly actor_type: 'RIDER' | 'OPS';
   readonly reason_label: string | null;
   readonly hub_id: string;
+  readonly superseded: boolean;
+  readonly delivery_run: string | null;
+  readonly takeover: boolean;
+  readonly restored_stop_id: string | null;
+  readonly restoration: string | null;
+  readonly order_returned: boolean;
+  readonly rescheduled_to: string | Date | null;
+  readonly place_applied: boolean;
+}
+
+interface CarryRow {
+  readonly order_id: string;
+  readonly paths: readonly string[] | null;
+  readonly qualifying: readonly string[] | null;
+  readonly holds: readonly string[] | null;
+  readonly rider_confirmed: boolean;
+  readonly ops_confirmed: boolean;
+}
+
+interface ClaimRow {
+  readonly order_id: string;
+  readonly claimed_by_actor_type: 'RIDER' | 'OPS';
+  readonly claimed_by: string;
+  readonly claimed_at: string | Date;
+  readonly expires_at: string | Date;
+  readonly takeover: boolean;
+}
+
+interface ClaimedRow {
+  readonly order_ids: readonly string[];
+  readonly actor_type: 'RIDER' | 'OPS';
+  readonly claimed_at: string | Date;
+  readonly expires_at: string | Date;
+  readonly takeover: boolean;
+  readonly taken_from_type: 'RIDER' | 'OPS' | null;
+  readonly taken_from: string | null;
+}
+
+/** A refusal the act committed (a superseded call): kept as the answer it was, and told again. */
+interface StoredRefusal {
+  readonly refusal: { readonly code: ErrorCode; readonly message: string; readonly rule: string };
+}
+
+type Settled = RecipientConfirmationAnswer | StoredRefusal;
+
+const SUPERSEDED: StoredRefusal = {
+  refusal: {
+    code: ErrorCode.StateConflict,
+    message: 'What the call was about has changed: read the confirmation again',
+    rule: 'contact_superseded',
+  },
+};
+
+/** What a stored answer of this operation was: the record as it was answered, or the refusal it committed. */
+function answerOfStored(body: Uint8Array): Settled {
+  return JSON.parse(Buffer.from(body).toString('utf8')) as Settled;
 }
 
 const instant = (value: string | Date): string =>
@@ -156,11 +306,52 @@ function attemptViewOf(row: AttemptRow): ConfirmationAttemptView {
     reason_code: reason?.reason_code ?? null,
     reason_label: reason?.label ?? null,
     ...(row.note === null ? {} : { note: row.note }),
+    superseded: row.superseded,
+    attempt_id: row.id,
+    delivery_run_id: row.delivery_run_id,
+    takeover: row.takeover,
+    requested_date: row.requested_date,
+    requested_window:
+      row.window_start === null || row.window_end === null || row.window_strict === null
+        ? null
+        : { start: row.window_start, end: row.window_end, strict: row.window_strict },
+    restoration: row.restoration,
   };
 }
 
+/** Every confirmation has its version from the moment it is made (migration 0200) and the earlier ones by 0201: none is a fault, never a value made up. */
+function versionOrFault(version: string | undefined, orderId: string): string {
+  if (version === undefined) throw new Error(`No contact version for the order ${orderId}`);
+  return version;
+}
+
 /** What the caller said, judged before anything is read: the rules the database holds too, told as the contract names them. */
+/** What the database is told was agreed: a receiver named on the call with its number in the form kept, never a time. */
+function agreementOf(body: ConfirmationAttemptBody): Record<string, unknown> | null {
+  const agreed = body.agreement;
+  if (agreed === undefined) return null;
+  let receiver: Record<string, unknown> | undefined;
+  if (agreed.receiver !== undefined) {
+    const phone = normalisePhone(agreed.receiver.phone);
+    if (phone === undefined) throw invalid('body', '/agreement/receiver/phone', 'number');
+    const name = agreed.receiver.name.trim();
+    if (noteRefusal(name) !== undefined)
+      throw invalid('body', '/agreement/receiver/name', 'content');
+    receiver = { name, phone_e164: phone, phone_as_entered: agreed.receiver.phone.trim() };
+  }
+  return {
+    agreed_by: agreed.agreed_by,
+    ...(agreed.receiver_contact_id === undefined
+      ? {}
+      : { receiver_contact_id: agreed.receiver_contact_id.toLowerCase() }),
+    ...(receiver === undefined ? {} : { receiver }),
+    ...(agreed.route_workable === undefined ? {} : { route_workable: agreed.route_workable }),
+    ...(agreed.amount_due_minor === undefined ? {} : { amount_due_minor: agreed.amount_due_minor }),
+  };
+}
+
 function judgedBody(body: ConfirmationAttemptBody): void {
+  if (!isUuid(body.contact_version)) throw invalid('body', '/contact_version', 'format');
   if (!(PRE_DISPATCH_OUTCOMES as readonly string[]).includes(body.outcome)) {
     throw invalid('body', '/outcome', 'enum');
   }
@@ -180,8 +371,33 @@ function judgedBody(body: ConfirmationAttemptBody): void {
   if (body.outcome === 'address_correction' && body.corrected_address === undefined) {
     throw invalid('body', '/corrected_address', 'corrected_address_required');
   }
-  if (body.outcome !== 'address_correction' && body.corrected_address !== undefined) {
+  if (
+    body.outcome !== 'address_correction' &&
+    body.outcome !== 'reschedule' &&
+    body.corrected_address !== undefined
+  ) {
     throw invalid('body', '/corrected_address', 'corrected_address_not_carried');
+  }
+  const agreed = body.agreement;
+  if (agreed !== undefined) {
+    if (body.outcome === 'unreachable')
+      throw invalid('body', '/agreement', 'agreement_not_carried');
+    if (agreed.agreed_by === 'DESIGNATED_RECEIVER' && agreed.receiver_contact_id === undefined) {
+      throw invalid('body', '/agreement/receiver_contact_id', 'required');
+    }
+    if (
+      agreed.receiver !== undefined &&
+      (agreed.agreed_by !== 'RECIPIENT' || agreed.receiver_contact_id !== undefined)
+    ) {
+      throw invalid('body', '/agreement/receiver', 'receiver_named_by_recipient');
+    }
+  }
+  // Melarc offers no time slot: whatever an older caller sends as one is told so, so that it can never think a time was accepted.
+  if (body.requested_window !== undefined) {
+    throw invalid('body', '/requested_window', 'time_slot_not_offered');
+  }
+  if (body.outcome !== 'reschedule' && body.requested_date !== undefined) {
+    throw invalid('body', '/requested_date', 'requested_not_carried');
   }
   for (const [pointer, text] of [
     ['/note', body.note],
@@ -202,8 +418,17 @@ function refusalOfCall(error: unknown): unknown {
   switch (reason) {
     case 'NOT_FOUND':
       return notFound();
+    case 'INSUFFICIENT_AUTHORITY':
+      // A parcel in the senior queue is called by Senior Ops (SLICE-002, task B2).
+      return ApiException.of(ErrorCode.InsufficientAuthority, 'That call is Senior Ops’s', details);
     case 'STATE_CONFLICT':
-      return ApiException.of(ErrorCode.StateConflict, 'The call cannot be recorded now', details);
+      return ApiException.of(
+        ErrorCode.StateConflict,
+        rule === 'claimed'
+          ? 'Someone is calling this recipient'
+          : 'The call cannot be recorded now',
+        details,
+      );
     case 'REASON_REQUIRED':
       return ApiException.of(ErrorCode.ReasonRequired, 'A reason is required', details);
     case 'REASON_NOT_VALID_FOR_CHECKPOINT':
@@ -214,14 +439,33 @@ function refusalOfCall(error: unknown): unknown {
         'That reason is not one of a call before dispatch',
         { rule: 'reason_checkpoint' },
       );
+    // What the order's clearance can refuse: with the call holding the order's lock neither can happen (task B4), and each is told by name should a
+    // change ever allow one (the two reasons B1 left unmapped).
+    case 'ORDER_NOT_COMMERCIALLY_CLEARED':
+      return ApiException.of(
+        ErrorCode.OrderNotCommerciallyCleared,
+        'The order is not commercially cleared',
+      );
+    case 'RECIPIENT_NOT_CONFIRMED':
+      return ApiException.of(ErrorCode.DispatchNotCleared, 'The recipient has not confirmed');
     case 'VALIDATION_FAILED':
       return invalid(
         'body',
         rule === 'corrected_address_required' || rule === 'corrected_address_not_carried'
           ? '/corrected_address'
-          : rule === 'reason_not_carried'
-            ? '/reason_code'
-            : '/outcome',
+          : rule === 'requested_not_carried' || rule === 'requested_date_past'
+            ? '/requested_date'
+            : rule === 'time_slot_not_offered'
+              ? '/requested_window'
+              : rule === 'not_one_visit'
+                ? '/conversation_id'
+                : rule === 'takeover_by_ops_only'
+                  ? '/takeover'
+                  : rule === 'reason_not_carried'
+                    ? '/reason_code'
+                    : rule === 'contact_version_required' || rule === 'contact_version_unknown'
+                      ? '/contact_version'
+                      : '/outcome',
         rule ?? 'invalid',
       );
     default:
@@ -244,6 +488,9 @@ function refusalOfCall(error: unknown): unknown {
  *   order or body is `IDEMPOTENCY_KEY_CONFLICT`. Every call writes `dispatch.confirmation.attempted`, and a confirmation also
  *   `dispatch.confirmation.confirmed`, on the order, with no number dialled in either (the ledger keeps no destination: the number is on the
  *   attempt). **The Vendor's notice is B3's**: nothing here tells the Vendor.
+ * - **A call names the version of the facts it was made about** (`contact_version`, SLICE-002 task B4). A call about facts that have changed since
+ *   is kept, marked superseded, and answered `409 STATE_CONFLICT` (`contact_superseded`) after its attempt is committed, the same again for a
+ *   retry. **A stored answer is told only to a caller that still has this call**: a rider replaced since is answered `NOT_FOUND`.
  * - **An authorised staff read outside the actor's own hub is audited, without contents** (`auth.hub_boundary.crossed`), as the other reads are.
  */
 export class RecipientConfirmationsService {
@@ -322,7 +569,7 @@ export class RecipientConfirmationsService {
         const read = found.rows as unknown as ConfirmationRow[];
         const page = read.slice(0, size);
         await this.#auditForeignHubs(handle, authorized, page, 'listRecipientConfirmations');
-        const items = await this.#itemsOf(handle, page);
+        const items = await this.#itemsOf(handle, authorized, page);
         const last = page.at(-1);
         return {
           items,
@@ -348,7 +595,7 @@ export class RecipientConfirmationsService {
       correlationId,
       async (handle) => {
         const tx = transactionOf(handle);
-        const view = await this.#confirmationOf(handle, orderId);
+        const view = await this.#confirmationOf(handle, authorized, orderId);
         if (view === undefined) {
           if (authorized.session.principalType === 'STAFF') {
             const hub = await orderProbe(tx, 'order', orderId);
@@ -379,7 +626,7 @@ export class RecipientConfirmationsService {
       readonly idempotencyKey: string;
       readonly fingerprint: string;
     },
-  ): Promise<RecipientConfirmationView> {
+  ): Promise<RecipientConfirmationAnswer> {
     const { runner, audit, idempotency } = this.#options;
     const principalType = authorized.session.principalType;
     if (principalType !== 'STAFF' && principalType !== 'RIDER') {
@@ -391,104 +638,309 @@ export class RecipientConfirmationsService {
     if (!isUuid(orderId)) throw notFound();
     const { body } = request;
     judgedBody(body);
+    const agreement = agreementOf(body);
+    // The zone of the place asked for, resolved by the server before the act: a change of place is applied by rule only within the zone the parcel goes to.
+    const zone =
+      body.corrected_address !== undefined && agreement !== null
+        ? await this.#zoneOf(authorized, correlationId, orderId, body.corrected_address)
+        : null;
 
-    return runner.mutate(authorized, correlationId, async (handle) => {
-      const tx = transactionOf(handle);
-      const scope = {
-        principalType,
-        principalId: authorized.session.principalId.toLowerCase(),
-        operationId: OPERATION,
-        key: request.idempotencyKey,
-      } as const;
-      const begun = await idempotency.begin(handle, scope, request.fingerprint);
-      if (begun.outcome === 'REPLAY') {
-        return JSON.parse(
-          Buffer.from(begun.response.body).toString('utf8'),
-        ) as RecipientConfirmationView;
-      }
-      if (begun.outcome === 'CONFLICT') {
-        throw ApiException.of(
-          ErrorCode.IdempotencyKeyConflict,
-          'That Idempotency-Key was used with a different request',
-        );
-      }
-      if (begun.outcome !== 'NEW') {
-        // A record that began and did not complete is a stranded one (OB-100): the command is not run again, and nothing is invented.
-        throw new Error('An idempotency record of this command is stranded');
-      }
+    const settled = await runner.mutate(
+      authorized,
+      correlationId,
+      async (handle): Promise<Settled> => {
+        const tx = transactionOf(handle);
+        const scope = {
+          principalType,
+          principalId: authorized.session.principalId.toLowerCase(),
+          operationId: OPERATION,
+          key: request.idempotencyKey,
+        } as const;
+        const begun = await idempotency.begin(handle, scope, request.fingerprint);
+        if (begun.outcome === 'REPLAY') {
+          const held = await tx.execute(
+            sql`select 1 from recipient_confirmation where order_id = ${orderId}::uuid`,
+          );
+          const stored = answerOfStored(begun.response.body);
+          // A rider whose own call moved the parcel off its draft was answered with the state alone: that answer is still its own on a retry, a record it no longer holds is not.
+          if (
+            held.rows.length === 0 &&
+            !('refusal' in stored) &&
+            'confirmation_attempts' in stored
+          ) {
+            throw notFound();
+          }
+          return stored;
+        }
+        if (begun.outcome === 'CONFLICT') {
+          throw ApiException.of(
+            ErrorCode.IdempotencyKeyConflict,
+            'That Idempotency-Key was used with a different request',
+          );
+        }
+        if (begun.outcome !== 'NEW') {
+          // A record that began and did not complete is a stranded one (OB-100): the command is not run again, and nothing is invented.
+          throw new Error('An idempotency record of this command is stranded');
+        }
 
-      const blank = (text: string | undefined): string | null =>
-        text === undefined || text.trim() === '' ? null : text;
-      let call: CallRow;
-      try {
-        const made = await tx.execute(sql`
+        const blank = (text: string | undefined): string | null =>
+          text === undefined || text.trim() === '' ? null : text;
+        let call: CallRow;
+        try {
+          const made = await tx.execute(sql`
           select * from melarc.record_recipient_call(
             ${orderId}::uuid, ${body.outcome}, ${body.reason_code ?? null}, ${blank(body.note)},
             ${blank(body.refined_location_note)},
-            ${body.corrected_address === undefined ? null : JSON.stringify(body.corrected_address)}::jsonb)`);
-        const row = made.rows[0] as unknown as CallRow | undefined;
-        if (row === undefined) throw new Error('A recipient call answered nothing');
-        call = row;
-      } catch (error) {
-        throw refusalOfCall(error);
-      }
+            ${body.corrected_address === undefined ? null : JSON.stringify(body.corrected_address)}::jsonb, ${body.contact_version}::uuid,
+            ${body.requested_date ?? null}::date, null::time,
+            null::time, null::boolean,
+            ${body.conversation_id?.toLowerCase() ?? null}::uuid,
+            ${agreement === null ? null : JSON.stringify(agreement)}::jsonb, ${zone}::uuid,
+            ${authorized.session.principalType === 'STAFF' && meetsTier(authorized.grant?.tier ?? null, 'S')})`);
+          const row = made.rows[0] as unknown as CallRow | undefined;
+          if (row === undefined) throw new Error('A recipient call answered nothing');
+          call = row;
+        } catch (error) {
+          throw refusalOfCall(error);
+        }
 
-      const reason =
-        body.outcome === 'unreachable' &&
-        body.reason_code !== undefined &&
-        call.reason_label !== null
-          ? { code: body.reason_code, label: call.reason_label }
-          : undefined;
-      await audit.write(handle, {
-        code: 'dispatch.confirmation.attempted',
-        enhanced: false,
-        outcome: 'SUCCEEDED',
-        object: { type: 'Order', id: orderId },
-        responsibleHubId: call.hub_id,
-        previousState: call.previous_state,
-        resultingState: call.confirmation_state,
-        ...(reason === undefined ? {} : { reason }),
-        relatedIds: {
-          recipient_contact_attempt_id: call.attempt_id,
-          ...(call.request_id === null ? {} : { location_change_request_id: call.request_id }),
-        },
-        detail: {
-          checkpoint: 'PRE_DISPATCH',
-          performed_by_actor_type: call.actor_type,
-          outcome: body.outcome,
-        },
-      });
-      if (call.confirmation_state === 'CONFIRMED') {
+        const reason =
+          body.outcome === 'unreachable' &&
+          body.reason_code !== undefined &&
+          call.reason_label !== null
+            ? { code: body.reason_code, label: call.reason_label }
+            : undefined;
         await audit.write(handle, {
-          code: 'dispatch.confirmation.confirmed',
+          code: 'dispatch.confirmation.attempted',
           enhanced: false,
           outcome: 'SUCCEEDED',
           object: { type: 'Order', id: orderId },
           responsibleHubId: call.hub_id,
           previousState: call.previous_state,
-          resultingState: 'CONFIRMED',
-          relatedIds: { recipient_contact_attempt_id: call.attempt_id },
+          resultingState: call.confirmation_state,
+          ...(reason === undefined ? {} : { reason }),
+          relatedIds: {
+            recipient_contact_attempt_id: call.attempt_id,
+            ...(call.request_id === null ? {} : { location_change_request_id: call.request_id }),
+            ...(call.delivery_run === null ? {} : { delivery_run_id: call.delivery_run }),
+            ...(body.conversation_id === undefined
+              ? {}
+              : { conversation_id: body.conversation_id.toLowerCase() }),
+          },
           detail: {
+            checkpoint: 'PRE_DISPATCH',
             performed_by_actor_type: call.actor_type,
-            cleared_for_dispatch: call.order_state === 'READY_FOR_DISPATCH',
+            outcome: body.outcome,
+            ...(call.superseded ? { superseded: true } : {}),
+            ...(call.takeover ? { takeover: true } : {}),
+            ...(call.order_returned ? { order_returned: true } : {}),
+            ...(call.restoration === null ? {} : { restoration: call.restoration }),
           },
         });
-      }
+        // The callback's restoration is the run's own event (task B6).
+        if (call.restored_stop_id !== null && call.delivery_run !== null) {
+          await audit.write(handle, {
+            code: 'dispatch.run.stop_restored',
+            enhanced: false,
+            outcome: 'SUCCEEDED',
+            object: { type: 'DeliveryRun', id: call.delivery_run },
+            responsibleHubId: call.hub_id,
+            relatedIds: {
+              recipient_contact_attempt_id: call.attempt_id,
+              order_id: orderId,
+              delivery_stop_id: call.restored_stop_id,
+            },
+          });
+        }
+        // A reschedule the rule accepted moved the promise in this very transaction (task B5): the revision is its own event, and so is the reset it caused.
+        if (call.rescheduled_to !== null) {
+          const moved = dayOf(call.rescheduled_to);
+          await audit.write(handle, {
+            code: 'dispatch.commitment.revised',
+            enhanced: false,
+            outcome: 'SUCCEEDED',
+            object: { type: 'Order', id: orderId },
+            responsibleHubId: call.hub_id,
+            relatedIds: { recipient_contact_attempt_id: call.attempt_id },
+            detail: {
+              trigger: 'CALL',
+              change_reason_code: 'CUSTOMER_DEFERRED',
+              requested_by_party: 'RECIPIENT',
+              committed_date: moved,
+              confirmation_reset: call.previous_state === 'CONFIRMED',
+            },
+          });
+          // The reset the new day caused is its own event, tied to the call that asked for the day (a rider's context may write it only so).
+          if (call.previous_state === 'CONFIRMED') {
+            await audit.write(handle, {
+              code: 'dispatch.confirmation.reset',
+              enhanced: false,
+              outcome: 'SUCCEEDED',
+              object: { type: 'Order', id: orderId },
+              responsibleHubId: call.hub_id,
+              previousState: 'CONFIRMED',
+              resultingState: 'AWAITING_ATTEMPT',
+              relatedIds: { recipient_contact_attempt_id: call.attempt_id },
+              detail: { cause: 'COMMITMENT_REVISION', order_returned: call.order_returned },
+            });
+          }
+        }
+        // The place the call agreed, applied by rule in this transaction (Batch 5).
+        if (call.place_applied) {
+          await audit.write(handle, {
+            code: 'dispatch.location_change.applied',
+            enhanced: false,
+            outcome: 'SUCCEEDED',
+            object: { type: 'Order', id: orderId },
+            responsibleHubId: call.hub_id,
+            relatedIds: {
+              recipient_contact_attempt_id: call.attempt_id,
+              ...(call.request_id === null ? {} : { location_change_request_id: call.request_id }),
+            },
+            detail: { decision: 'APPLIED_BY_RULE' },
+          });
+        }
+        if (call.superseded) {
+          await idempotency.complete(handle, scope, {
+            status: 409,
+            body: new TextEncoder().encode(JSON.stringify(SUPERSEDED)),
+          });
+          return SUPERSEDED;
+        }
+        if (call.confirmation_state === 'CONFIRMED') {
+          await audit.write(handle, {
+            code: 'dispatch.confirmation.confirmed',
+            enhanced: false,
+            outcome: 'SUCCEEDED',
+            object: { type: 'Order', id: orderId },
+            responsibleHubId: call.hub_id,
+            previousState: call.previous_state,
+            resultingState: 'CONFIRMED',
+            relatedIds: { recipient_contact_attempt_id: call.attempt_id },
+            detail: {
+              performed_by_actor_type: call.actor_type,
+              cleared_for_dispatch: call.order_state === 'READY_FOR_DISPATCH',
+            },
+          });
+        }
 
-      const after = await this.#confirmationOf(handle, orderId);
-      // The caller wrote this record a moment ago, under the policies it reads by.
-      if (after === undefined) throw new Error('A recorded call cannot be read back');
-      await idempotency.complete(handle, scope, {
-        status: 201,
-        body: new TextEncoder().encode(JSON.stringify(after.confirmation)),
+        const after = await this.#confirmationOf(handle, authorized, orderId);
+        // The caller wrote this record a moment ago, under the policies it reads by, unless its own call moved the parcel off the draft it held (a rider and a routine
+        // reschedule): then it is told the state and the version that follow, and nothing of a parcel it no longer holds.
+        if (after === undefined && call.rescheduled_to === null) {
+          throw new Error('A recorded call cannot be read back');
+        }
+        const answer =
+          after?.confirmation ?? (await this.#recordAfterCall(handle, orderId, call.attempt_id));
+        await idempotency.complete(handle, scope, {
+          status: 201,
+          body: new TextEncoder().encode(JSON.stringify(answer)),
+        });
+        return answer;
+      },
+    );
+    if ('refusal' in settled) {
+      throw ApiException.of(settled.refusal.code, settled.refusal.message, {
+        rule: settled.refusal.rule,
       });
-      return after.confirmation;
+    }
+    return settled;
+  }
+
+  /**
+   * `claimRecipientCall` (task B6): a short marker on every order of the visit the caller holds, so that two people do not ring one recipient. An
+   * officer may take it over, which is audited. It blocks no call and confirms nothing.
+   */
+  async claim(
+    authorized: AuthorizedRequest,
+    correlationId: string,
+    orderId: string,
+    body: { readonly takeover?: boolean },
+  ): Promise<CallClaimView> {
+    const principalType = authorized.session.principalType;
+    if (principalType !== 'STAFF' && principalType !== 'RIDER') {
+      throw ApiException.of(ErrorCode.PermissionDenied, 'Not permitted');
+    }
+    if (!isUuid(orderId)) throw notFound();
+    return this.#options.runner.mutate(authorized, correlationId, async (handle) => {
+      const tx = transactionOf(handle);
+      let claimed: ClaimedRow;
+      try {
+        const made = await tx.execute(sql`
+          select to_json(order_ids) as order_ids, actor_type, claimed_at, expires_at, takeover, taken_from_type, taken_from
+            from melarc.claim_recipient_call(${orderId}::uuid, ${body.takeover ?? false}, ${RECIPIENT_CALL_CLAIM_SECONDS})`);
+        claimed = made.rows[0] as unknown as ClaimedRow;
+      } catch (error) {
+        throw refusalOfCall(error);
+      }
+      if (claimed.takeover && body.takeover === true) {
+        const held = await tx.execute(
+          sql`select responsible_hub_id from recipient_confirmation where order_id = ${orderId}::uuid`,
+        );
+        const hubId = (held.rows[0] as { responsible_hub_id: string }).responsible_hub_id;
+        await this.#options.audit.write(handle, {
+          code: 'dispatch.confirmation.taken_over',
+          enhanced: false,
+          outcome: 'SUCCEEDED',
+          object: { type: 'Order', id: orderId },
+          responsibleHubId: hubId,
+          relatedIds: { order_ids: claimed.order_ids },
+          ...(claimed.taken_from_type === null
+            ? {}
+            : { detail: { taken_from_actor_type: claimed.taken_from_type } }),
+        });
+      }
+      return {
+        order_ids: claimed.order_ids,
+        actor_type: claimed.actor_type,
+        claimed_at: instant(claimed.claimed_at),
+        expires_at: instant(claimed.expires_at),
+        takeover: claimed.takeover,
+      };
     });
   }
 
   /** One record with every attempt, as the caller reads it, and its hub; undefined where the caller reads none. */
+  /** The state and the version a call left behind, to the caller that made it and no longer reads the parcel: no number, no place, no card, no history. */
+  async #recordAfterCall(
+    handle: TransactionHandle,
+    orderId: string,
+    attemptId: string,
+  ): Promise<RecipientConfirmationAnswer> {
+    const found = await transactionOf(handle).execute(
+      sql`select out_state, out_contact_version from melarc.call_record_after(${attemptId}::uuid)`,
+    );
+    const row = found.rows[0] as { out_state: string; out_contact_version: string } | undefined;
+    if (row === undefined) throw new Error('A recorded call cannot be read back');
+    return { order_id: orderId, state: row.out_state, contact_version: row.out_contact_version };
+  }
+
+  /** The zone the requested address resolves to in the parcel\u2019s hub, or none where it resolves to no single zone (then Ops decides). */
+  async #zoneOf(
+    authorized: AuthorizedRequest,
+    correlationId: string,
+    orderId: string,
+    location: Readonly<Record<string, unknown>>,
+  ): Promise<string | null> {
+    // A short transaction of its own (a state-changing request reads only through mutate): the configuration reader opens its own, so it cannot run inside the act.
+    const hub = await this.#options.runner.mutate(authorized, correlationId, async (handle) => {
+      const found = await transactionOf(handle).execute(
+        sql`select responsible_hub_id from recipient_confirmation where order_id = ${orderId}::uuid`,
+      );
+      return (found.rows[0] as { responsible_hub_id: string } | undefined)?.responsible_hub_id;
+    });
+    if (hub === undefined) return null;
+    const config = await this.#options.configuration.forHub(hub);
+    const route = routeOf(config, {
+      address: typeof location.address === 'string' ? location.address : '',
+      ...(typeof location.landmark === 'string' ? { landmark: location.landmark } : {}),
+    });
+    return route.kind === 'RESOLVED' ? route.zone.id : null;
+  }
+
   async #confirmationOf(
     handle: TransactionHandle,
+    authorized: AuthorizedRequest,
     orderId: string,
   ): Promise<
     { readonly confirmation: RecipientConfirmationView; readonly hub: string } | undefined
@@ -498,36 +950,157 @@ export class RecipientConfirmationsService {
       select ${CONFIRMATION_COLUMNS} from recipient_confirmation as c where c.order_id = ${orderId}::uuid`);
     const row = found.rows[0] as unknown as ConfirmationRow | undefined;
     if (row === undefined) return undefined;
+    const version = (await this.#versionsOf(handle, [orderId])).get(orderId);
     const attempts = await tx.execute(sql`
-      select a.order_id, a.performed_at, a.performed_by, a.performed_by_actor_type, a.pre_dispatch_outcome, a.reason_snapshot, a.note
+      select a.order_id, a.performed_at, a.performed_by, a.performed_by_actor_type, a.pre_dispatch_outcome, a.reason_snapshot, a.note, a.superseded,
+             a.id, a.delivery_run_id, a.takeover, a.requested_date::text as requested_date, to_char(a.requested_window_start, 'HH24:MI') as window_start,
+             to_char(a.requested_window_end, 'HH24:MI') as window_end, a.window_strict, a.restoration
         from recipient_contact_attempt as a
        where a.order_id = ${orderId}::uuid and a.checkpoint = 'PRE_DISPATCH'
        order by a.performed_at, a.id`);
+    const card = await tx.execute(
+      sql`select committed_date::text as committed_date from melarc.delivery_cards(${`{${orderId}}`}::uuid[])`,
+    );
+    // An order with no commitment (no act makes one) has no delivery day: the record is still read.
+    const committed =
+      (card.rows[0] as { committed_date: string | null } | undefined)?.committed_date ?? null;
+    const day = await this.#dayFacts(handle, authorized, [
+      { order_id: orderId, state: row.state, committed_date: committed },
+    ]);
+    const facts = day.get(orderId);
+    if (facts === undefined) throw new Error(`No delivery-day facts for the order ${orderId}`);
+    const unreached =
+      authorized.session.principalType === 'STAFF' &&
+      (
+        (
+          await tx.execute(
+            sql`select melarc.official_number_unreached(${orderId}::uuid) as unreached`,
+          )
+        ).rows[0] as { unreached: boolean } | undefined
+      )?.unreached === true;
     return {
       hub: row.responsible_hub_id,
       confirmation: {
         order_id: row.order_id,
         state: row.state,
+        contact_version: versionOrFault(version, row.order_id),
         confirmation_attempts: (attempts.rows as unknown as AttemptRow[]).map(attemptViewOf),
         refined_location_note: row.refined_location_note,
         escalated_at: row.escalated_at === null ? null : instant(row.escalated_at),
+        ...facts,
+        ...(unreached ? { replacement_unreached: true as const } : {}),
       },
     };
   }
 
-  /** The items of a page: the last call of each, its stop where the caller may see the run, and its card. */
+  /** For each order: what its delivery day asks of the call, and who is calling now, as the caller may read them. */
+  async #dayFacts(
+    handle: TransactionHandle,
+    authorized: AuthorizedRequest,
+    orders: readonly {
+      readonly order_id: string;
+      readonly state: string;
+      readonly committed_date: string | null;
+    }[],
+  ): Promise<
+    ReadonlyMap<
+      string,
+      { readonly delivery_day: DeliveryDayView; readonly current_caller: CurrentCallerView | null }
+    >
+  > {
+    const tx = transactionOf(handle);
+    const ids = `{${orders.map((order) => order.order_id).join(',')}}`;
+    const today = await hubToday(handle);
+    const carried = await tx.execute(sql`
+      select order_id, to_json(paths) as paths, to_json(qualifying_attempt_ids) as qualifying, to_json(holds) as holds, rider_confirmed,
+             ops_confirmed
+        from melarc.carry_facts(${ids}::uuid[], ${today}::date)`);
+    const carry = new Map(
+      (carried.rows as unknown as CarryRow[]).map((row) => [row.order_id, row] as const),
+    );
+    const calling = await tx.execute(sql`
+      select order_id, claimed_by_actor_type, claimed_by, claimed_at, expires_at, takeover from recipient_call_claim
+       where order_id = any(${ids}::uuid[]) and ended_at is null and expires_at > now()`);
+    const callerOf = new Map(
+      (calling.rows as unknown as ClaimRow[]).map((row) => [row.order_id, row] as const),
+    );
+    const me = authorized.session.principalId.toLowerCase();
+    const staff = authorized.session.principalType === 'STAFF';
+    return new Map(
+      orders.map((order) => {
+        const facts = carry.get(order.order_id);
+        const claim = callerOf.get(order.order_id);
+        const confirmedByRider =
+          order.committed_date === today && (facts?.rider_confirmed ?? false);
+        return [
+          order.order_id,
+          {
+            delivery_day: {
+              date: order.committed_date,
+              call_required:
+                order.committed_date === today &&
+                !confirmedByRider &&
+                CALLABLE.includes(order.state),
+              confirmed_by_rider: confirmedByRider,
+              confirmed_by_ops: facts?.ops_confirmed ?? false,
+              carry_paths: order.committed_date === today ? (facts?.paths ?? []) : [],
+              carry_holds: facts?.holds ?? [],
+              qualifying_attempt_ids:
+                order.committed_date === today ? (facts?.qualifying ?? []) : [],
+            },
+            current_caller:
+              claim === undefined
+                ? null
+                : {
+                    actor_type: claim.claimed_by_actor_type,
+                    ...(staff ? { actor_id: claim.claimed_by } : {}),
+                    mine: claim.claimed_by === me,
+                    claimed_at: instant(claim.claimed_at),
+                    expires_at: instant(claim.expires_at),
+                    takeover: claim.takeover,
+                  },
+          },
+        ] as const;
+      }),
+    );
+  }
+
+  /** The version each order's facts are at, as the caller may read it (the number and the place it holds are the database's alone). */
+  async #versionsOf(
+    handle: TransactionHandle,
+    orderIds: readonly string[],
+  ): Promise<ReadonlyMap<string, string>> {
+    const found = await transactionOf(handle).execute(sql`
+      select distinct on (v.order_id) v.order_id, v.id from recipient_contact_version as v
+       where v.order_id = any(${`{${orderIds.join(',')}}`}::uuid[])
+       order by v.order_id, v.generation desc`);
+    return new Map(
+      (found.rows as unknown as { order_id: string; id: string }[]).map(
+        (row) => [row.order_id, row.id] as const,
+      ),
+    );
+  }
+
+  /** The items of a page: the last call of each about the facts now in force, its stop where the caller may see the run, and its card. */
   async #itemsOf(
     handle: TransactionHandle,
+    authorized: AuthorizedRequest,
     page: readonly ConfirmationRow[],
   ): Promise<RecipientConfirmationItemView[]> {
     if (page.length === 0) return [];
     const tx = transactionOf(handle);
     const ids = `{${page.map((row) => row.order_id).join(',')}}`;
+    const versionOf = await this.#versionsOf(
+      handle,
+      page.map((row) => row.order_id),
+    );
+    // A call about former facts, superseded or made before a change, is history and no order's last call.
     const lastCalls = await tx.execute(sql`
       select distinct on (a.order_id) a.order_id, a.performed_at, a.performed_by, a.performed_by_actor_type, a.pre_dispatch_outcome,
-             a.reason_snapshot, a.note
+             a.reason_snapshot, a.note, a.superseded
         from recipient_contact_attempt as a
-       where a.order_id = any(${ids}::uuid[]) and a.checkpoint = 'PRE_DISPATCH'
+       where a.order_id = any(${ids}::uuid[]) and a.checkpoint = 'PRE_DISPATCH' and not a.superseded
+         and a.contact_version_id = any(${`{${[...versionOf.values()].join(',')}}`}::uuid[])
        order by a.order_id, a.performed_at desc, a.id desc`);
     const lastOf = new Map(
       (lastCalls.rows as unknown as AttemptRow[]).map((row) => [row.order_id, row] as const),
@@ -549,6 +1122,15 @@ export class RecipientConfirmationsService {
     const cardOf = new Map(
       (cards.rows as unknown as DeliveryCardRow[]).map((row) => [row.order_id, row] as const),
     );
+    const day = await this.#dayFacts(
+      handle,
+      authorized,
+      page.map((row) => ({
+        order_id: row.order_id,
+        state: row.state,
+        committed_date: cardOf.get(row.order_id)?.committed_date ?? null,
+      })),
+    );
     return page.map((row) => {
       const card = cardOf.get(row.order_id);
       // The reader answers for every confirmation the caller reads, under the same policy: one missing is a fault, never a card made up.
@@ -558,6 +1140,7 @@ export class RecipientConfirmationsService {
       return {
         order_id: row.order_id,
         state: row.state,
+        contact_version: versionOrFault(versionOf.get(row.order_id), row.order_id),
         escalated_at: row.escalated_at === null ? null : instant(row.escalated_at),
         last_outcome: last?.pre_dispatch_outcome ?? null,
         last_attempted_at: last === undefined ? null : instant(last.performed_at),
@@ -567,6 +1150,10 @@ export class RecipientConfirmationsService {
         delivery_run_id: stop?.delivery_run_id ?? null,
         delivery_stop_id: stop?.id ?? null,
         card: deliveryCardOf(card),
+        ...(day.get(row.order_id) as {
+          delivery_day: DeliveryDayView;
+          current_caller: CurrentCallerView | null;
+        }),
       };
     });
   }

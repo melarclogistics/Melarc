@@ -101,6 +101,20 @@ const COVERAGE: Readonly<Record<string, readonly string[] | 'a later slice'>> = 
     'ORDER_PAYER_CHANGED_VENDOR_FEED',
     'ORDER_PAYER_CHANGED_RECIPIENT',
   ],
+  // Added to §31.2 on 16 December 2026 (SLICE-002, B3 and the Batch 5 corrections): the sender of a held parcel, and of a changed date or place.
+  'Delivery contact exception': [
+    'VENDOR_PARCEL_HELD_FEED',
+    'VENDOR_ASSISTANCE_FEED',
+    'VENDOR_ASSISTANCE_SMS',
+    'VENDOR_PARCEL_ISSUE_FEED',
+    'VENDOR_PARCEL_ISSUE_SMS',
+    'SENDER_PARCEL_ISSUE_SMS',
+    'VENDOR_HOLD_REMINDER_FEED',
+    'VENDOR_HOLD_REMINDER_SMS',
+    'SENDER_HOLD_REMINDER_SMS',
+    'SENDER_HELP_REQUIRED_SMS',
+  ],
+  'Delivery date or place changed': ['VENDOR_DELIVERY_CHANGED_FEED'],
   // Added to §31.2 on 3 December 2026 (SLICE-008, S8.23): the vendor's business contact (by text, or by email where no phone is registered) and, where a delivery attempt had already started, the recipient, are told of an escalation.
   'Held-parcel escalation (SLICE-008, S8.23)': [
     'HELD_PARCEL_ESCALATED_VENDOR_SMS',
@@ -501,16 +515,45 @@ describe('the wording', () => {
     // The drafts are the first words of the completion of an intake (version 1, superseded by the words of 20 November 2026 and never approved: they said that each parcel was listed for delivery, which a close
     // with the exception does not say), which stay so that a notification recorded under version 1 reads back as it was said, and the text to an individual sender whose pickup Ops skips (D-CL11, 5 December
     // 2026: the owner approves its exact words before any real send). The lane holds an unapproved wording back, a text and a feed entry alike. Every other wording of the list is one the Product Owner has
-    // approved (the three notices of an escalated held parcel on 6 December 2026, D-08-04).
+    // approved (the three notices of an escalated held parcel on 6 December 2026, D-08-04). The notices of a held or changed parcel (SLICE-002, B3) are drafts awaiting that approval: version 2 (the Batch 6
+    // review's proposed words) and the version 1 it supersedes.
     expect(
       TEMPLATES.filter((template) => !isApproved(template))
         .map(keyOfTemplate)
         .toSorted(),
-    ).toEqual([
-      'INTAKE_COMPLETED_SENDER@1',
-      'INTAKE_COMPLETED_VENDOR_FEED@1',
-      'PICKUP_SKIPPED_SENDER@1',
-    ]);
+    ).toEqual(
+      [
+        'INTAKE_COMPLETED_SENDER@1',
+        'INTAKE_COMPLETED_VENDOR_FEED@1',
+        'PICKUP_SKIPPED_SENDER@1',
+        'SENDER_HELP_REQUIRED_SMS@1',
+        'SENDER_HOLD_REMINDER_SMS@1',
+        'SENDER_PARCEL_ISSUE_SMS@1',
+        'VENDOR_ASSISTANCE_FEED@1',
+        'VENDOR_ASSISTANCE_SMS@1',
+        'VENDOR_DELIVERY_CHANGED_FEED@1',
+        'VENDOR_HOLD_REMINDER_FEED@1',
+        'VENDOR_HOLD_REMINDER_SMS@1',
+        'VENDOR_PARCEL_HELD_FEED@1',
+        'VENDOR_PARCEL_ISSUE_FEED@1',
+        'VENDOR_PARCEL_ISSUE_SMS@1',
+        'SENDER_HELP_REQUIRED_SMS@2',
+        'SENDER_HOLD_REMINDER_SMS@2',
+        'SENDER_PARCEL_ISSUE_SMS@2',
+        'VENDOR_ASSISTANCE_FEED@2',
+        'VENDOR_ASSISTANCE_SMS@2',
+        'VENDOR_DELIVERY_CHANGED_FEED@2',
+        'VENDOR_DELIVERY_CHANGED_FEED@2[change=BOTH]',
+        'VENDOR_DELIVERY_CHANGED_FEED@2[change=NONE]',
+        'VENDOR_HOLD_REMINDER_FEED@2',
+        'VENDOR_HOLD_REMINDER_FEED@2[review=UNKNOWN]',
+        'VENDOR_HOLD_REMINDER_SMS@2',
+        'VENDOR_PARCEL_HELD_FEED@2',
+        'VENDOR_PARCEL_HELD_FEED@2[date=UNKNOWN]',
+        'VENDOR_PARCEL_ISSUE_FEED@2',
+        'VENDOR_PARCEL_ISSUE_SMS@2',
+      ].toSorted(),
+    );
     for (const template of approved) {
       const held = APPROVED[keyOfTemplate(template)];
       expect(template.approvedBy, template.kind).toBe('Mathias Elorm, Product Owner');
@@ -547,7 +590,13 @@ describe('the wording', () => {
   // or one that is for nothing (an empty case would match every notification and replace the ordinary wording).
   it('gives a second wording to a feed entry only, for a case that names a parameter the kind carries', () => {
     const seconds = TEMPLATES.filter((template) => template.whenParameters !== undefined);
-    expect(seconds.map(keyOfTemplate)).toEqual(['PICKUP_SKIPPED_VENDOR_FEED@1[action=NONE]']);
+    expect(seconds.map(keyOfTemplate).toSorted()).toEqual([
+      'PICKUP_SKIPPED_VENDOR_FEED@1[action=NONE]',
+      'VENDOR_DELIVERY_CHANGED_FEED@2[change=BOTH]',
+      'VENDOR_DELIVERY_CHANGED_FEED@2[change=NONE]',
+      'VENDOR_HOLD_REMINDER_FEED@2[review=UNKNOWN]',
+      'VENDOR_PARCEL_HELD_FEED@2[date=UNKNOWN]',
+    ]);
     for (const second of seconds) {
       const message = messageOfKind(second.kind);
       expect(message?.channel, second.kind).toBe('FEED');

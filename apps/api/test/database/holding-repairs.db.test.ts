@@ -1,0 +1,637 @@
+import { randomUUID } from 'node:crypto';
+
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import { SystemClock } from '../../src/platform/auth/clock/system.clock.adapter.js';
+import { WORKER_RUNTIME_ROLE } from '../../src/platform/database/technical-roles.js';
+import { DeliveryDayEnd } from '../../src/platform/delivery/day-end/delivery-day-end.js';
+import { BUNDLE_IDS } from '../../src/tools/seed/bundles.js';
+import { SERVICE_ZONES } from '../../src/tools/seed/hub-configuration.js';
+import { setRescheduleWindow } from './support/commitment-fixtures.js';
+import { arrangedDeliveryRun } from './support/delivery-runs.js';
+import { doorstepOrders, type DoorstepFacts } from './support/doorstep-orders.js';
+import { codeOf, holdingArea, noAnswer, post, ruleOf } from './support/holding-area.js';
+import { dayEndsAt2359 } from './support/load-approvals.js';
+import { manifestDays, type ManifestDays } from './support/manifest-days.js';
+import { insertAdHocSender } from './support/pickups.js';
+import { liftProviderCeiling } from './support/provider-ceiling.js';
+import { arrangedRider, type ArrangedRider } from './support/runs.js';
+import { seedHubConfiguration } from './support/seeded.js';
+import { buildService, type BuiltService } from './support/service.js';
+import { API, HUB_A, OPS, type Actor } from './support/staff-routes.js';
+import {
+  startVendorRoutes,
+  type ArrangedVendor,
+  type VendorRoutes,
+} from './support/vendor-routes.js';
+
+/**
+ * SLICE-002, the Batch 6 review's findings 2, 3 and 5 through the real routes and the day-end lane: which days count as failed and what the automatic next day records; an instruction applied only as it
+ * says; and a dispute that stays before Senior Ops, an extension whose limits are fixed when it is granted. **Days that pass are made by moving a parcel's own history back**, in the test database alone.
+ */
+let routes: VendorRoutes;
+let vendor: ArrangedVendor;
+let days: ManifestDays;
+let officer: Actor;
+let senior: Actor;
+let rider: ArrangedRider;
+let work: BuiltService;
+let area: ReturnType<typeof holdingArea>;
+
+beforeAll(async () => {
+  routes = await startVendorRoutes();
+  await seedHubConfiguration(routes.database);
+  await liftProviderCeiling(routes.admin);
+  await dayEndsAt2359(routes);
+  await setRescheduleWindow(routes, 14);
+  days = await manifestDays(routes.admin);
+  vendor = await routes.vendor();
+  officer = await routes.actor(BUNDLE_IDS.opsStaff, HUB_A);
+  senior = await routes.actor(BUNDLE_IDS.seniorOps, HUB_A);
+  rider = await arrangedRider(routes.kit, routes.admin, HUB_A);
+  work = buildService(routes.database, { poolMax: 3, login: WORKER_RUNTIME_ROLE });
+  area = holdingArea({
+    routes,
+    officer,
+    lane: new DeliveryDayEnd({ database: work.service, clock: new SystemClock() }),
+  });
+}, 300_000);
+
+afterAll(async () => {
+  await work.close();
+  await routes.stop();
+});
+
+let next = 0;
+const parcel = (more: DoorstepFacts = {}): DoorstepFacts => {
+  next += 1;
+  return {
+    name: `Repair ${String(next)}`,
+    phone: `+2332409${String(10000 + next)}`,
+    address: `${String(next)} Repair Street`,
+    date: days.today,
+    ...more,
+  };
+};
+
+/** One parcel of today on a released draft of the rider's. */
+async function held(more: DoorstepFacts = {}): Promise<{ run: string; order: string }> {
+  const [order] = await doorstepOrders(routes, vendor, days, [parcel(more)]);
+  if (order === undefined) throw new Error('an order');
+  const { id } = await arrangedDeliveryRun(routes.admin, {
+    orders: [order],
+    date: days.today,
+    rider: rider.id,
+    released: true,
+  });
+  return { run: id, order };
+}
+
+const call = (
+  order: string,
+  body: Record<string, unknown>,
+  caller: Actor | ArrangedRider = officer,
+) => area.call(caller, order, body);
+const missed = async (order: string, caller: Actor | ArrangedRider = officer): Promise<void> => {
+  const answer = await call(order, noAnswer, caller);
+  expect(answer.status, answer.text).toBe(201);
+};
+/** A day passes over the parcel and the day-end lane runs. */
+const pass = async (order: string, count = 1): Promise<void> => {
+  await area.age(order, count);
+  await area.tick();
+};
+const noticeKinds = async (order: string): Promise<string[]> =>
+  (await area.noticesOf(order)).map((notice) => notice.kind);
+const promise = async (order: string) =>
+  (
+    await area.rows<{
+      reason: string | null;
+      party: string | null;
+      asked: string | null;
+      day: string;
+    }>(
+      `select change_reason_code as reason, requested_by_party as party, requested_date::text as asked, committed_date::text as day
+         from delivery_commitment where order_id = $1 and superseded_at is null`,
+      [order],
+    )
+  )[0];
+const stateOf = (order: string) => area.stateOf(order);
+/** The rule a refusal of a named field answers with (a correction or a contact applying an instruction). */
+const violationOf = (response: { json(): unknown }): string | undefined => {
+  const details = (
+    response.json() as { details?: { rule?: string; violations?: { rule: string }[] } }
+  ).details;
+  return details?.violations?.[0]?.rule ?? details?.rule;
+};
+/** A fixture's move of a row with the guards off: a departure or a stop taken off (no bundle is granted the start). */
+async function fixture(statement: string, values: unknown[]): Promise<void> {
+  await routes.admin.query('set session_replication_role = replica');
+  try {
+    await routes.admin.query(statement, values);
+  } finally {
+    await routes.admin.query('reset session_replication_role');
+  }
+}
+/** The calendar days back to the last occurrence of a weekday before today (1 to 7). */
+const daysBackTo = (weekday: number): number => {
+  const today = new Date(`${days.today}T00:00:00Z`).getUTCDay();
+  return (today - weekday + 7) % 7 || 7;
+};
+
+describe('which days count as failed (finding 2; AC-SLICE-002-41, AC-SLICE-002-42)', () => {
+  // Break caught: the status told while the parcel can still be put back, or only when the day ends although the run has left without it, or told twice.
+  it('tells the status when a departed run leaves the parcel behind, not while a draft can take it back', async () => {
+    const { run, order } = await held();
+    await missed(order, rider);
+    await fixture(
+      `update delivery_stop set state = 'SKIPPED', released_at = now(), skip_snapshot = '{"reason_code": "CONFIRMATION_FAILED"}'::jsonb where order_id = $1`,
+      [order],
+    );
+    await area.tick();
+    expect(await noticeKinds(order)).toEqual([]);
+    await fixture(
+      `update delivery_run set state = 'DISPATCHED', dispatched_at = now() where id = $1`,
+      [run],
+    );
+    await area.tick();
+    expect(await noticeKinds(order)).toEqual(['PARCEL_HELD_STATUS']);
+    expect(await stateOf(order)).toBe('ATTEMPTED_NO_ANSWER');
+    await pass(order);
+    expect(await stateOf(order)).toBe('AWAITING_ATTEMPT');
+    expect(await noticeKinds(order)).toEqual(['PARCEL_HELD_STATUS']);
+  });
+
+  // Break caught: the automatic next day written as the customer's own request, or as Melarc's fault, or with a date the recipient never asked for.
+  it('records the automatic next day as contact that failed, set by the system, and keeps the requested date', async () => {
+    const { order } = await held();
+    await missed(order);
+    await missed(order);
+    await pass(order);
+    expect(await promise(order)).toMatchObject({
+      reason: 'CONTACT_UNSUCCESSFUL',
+      party: 'SYSTEM',
+      asked: null,
+    });
+    expect(
+      await area.rows(
+        `select actor_type, detail ->> 'attribution' as attribution from audit_event where object_id = $1 and event_code = 'dispatch.hold.requeued'`,
+        [order],
+      ),
+    ).toEqual([{ actor_type: 'SYSTEM', attribution: 'CUSTOMER' }]);
+    // Two attempts of one day are one failed day.
+    expect(await area.listed(order)).toMatchObject({ failed_days: 1, contact_owner: 'RIDER' });
+  });
+
+  // Break caught: a corridor's off-day counted against the recipient.
+  it('counts a corridor parcel’s miss only on a day its corridor is served', async () => {
+    const corridor = SERVICE_ZONES.find((zone) => zone.serviceArea === 'KASOA_CORRIDOR');
+    if (corridor === undefined) throw new Error('The seed has a corridor zone');
+    const wednesday = await held({ zone: corridor });
+    const friday = await held({ zone: corridor });
+    await missed(wednesday.order);
+    await missed(friday.order);
+    await pass(wednesday.order, daysBackTo(3));
+    await pass(friday.order, daysBackTo(5));
+    expect(await area.listed(wednesday.order)).toMatchObject({ failed_days: 0 });
+    expect(await area.listed(friday.order)).toMatchObject({ failed_days: 1 });
+  });
+
+  // Break caught: a late worker writing a day that has already passed.
+  it('lands a late check on a day still to come', async () => {
+    const { order } = await held();
+    await missed(order);
+    // The check runs three days late.
+    await pass(order, 3);
+    const next = await promise(order);
+    expect(next?.reason).toBe('CONTACT_UNSUCCESSFUL');
+    expect(next?.day.localeCompare(days.today)).toBeGreaterThanOrEqual(0);
+  });
+
+  // Break caught: a day Melarc alone missed breaking the run of failed days, or counted in it.
+  it('joins the failed days across a day Melarc missed', async () => {
+    const { order } = await held();
+    await missed(order);
+    await pass(order);
+    const melarc = await call(order, {
+      outcome: 'unreachable',
+      reason_code: 'CONTACT_NOT_POSSIBLE_MELARC',
+      note: 'Lines down',
+    });
+    expect(melarc.status, melarc.text).toBe(201);
+    await pass(order);
+    expect(await promise(order)).toMatchObject({ reason: 'MELARC_DELAY', party: 'MELARC' });
+    await missed(order);
+    await pass(order);
+    expect(await area.listed(order)).toMatchObject({ failed_days: 2, contact_owner: 'OPS' });
+    expect(
+      (await noticeKinds(order)).filter((kind) => kind === 'ASSISTANCE_REQUESTED'),
+    ).toHaveLength(1);
+  });
+
+  // Break caught: misses of a replaced number counted against the new one, the rider kept off the new number, or no second request when it too fails.
+  it('counts a changed number from its change, and asks again if the new one fails', async () => {
+    const { order } = await held();
+    await missed(order);
+    await pass(order);
+    await missed(order);
+    await pass(order);
+    expect(
+      (await noticeKinds(order)).filter((kind) => kind === 'ASSISTANCE_REQUESTED'),
+    ).toHaveLength(1);
+    const read = await officer.client.get(`${API}/orders/${order}`);
+    const replaced = await officer.client.post(
+      `${API}/orders/${order}/recipient-correction`,
+      { note: 'The shop gave a new number', recipient: { phone: '+233240000321' } },
+      {
+        origin: OPS,
+        headers: { 'If-Match': read.header('etag') ?? '', 'Idempotency-Key': randomUUID() },
+      },
+    );
+    expect(replaced.status, replaced.text).toBe(200);
+    expect(await area.listed(order)).toMatchObject({ failed_days: 0, contact_owner: 'RIDER' });
+    // The first call of the new number is about a day already passed: it moves the parcel to a day, which the next two calls can then fail.
+    await missed(order);
+    await pass(order);
+    expect(await area.listed(order)).toMatchObject({ failed_days: 0 });
+    await missed(order);
+    await pass(order);
+    await missed(order);
+    await pass(order);
+    expect(await area.listed(order)).toMatchObject({ failed_days: 2, contact_owner: 'OPS' });
+    expect(
+      (await noticeKinds(order)).filter((kind) => kind === 'ASSISTANCE_REQUESTED'),
+    ).toHaveLength(2);
+  });
+});
+
+describe('an instruction is applied only as it says (finding 3; X117)', () => {
+  const instruction = async (order: string, kind: string, number: string): Promise<string> => {
+    const recorded = await post(officer, `/orders/${order}/contact-instructions`, {
+      source: 'WHATSAPP',
+      kind,
+      contact_number: number,
+      from_name: 'Ama, the shop',
+    });
+    expect(recorded.status, recorded.text).toBe(201);
+    return (recorded.json() as { instruction_id: string }).instruction_id;
+  };
+  const contactsOf = (order: string) =>
+    area.rows<{ purpose: string }>(`select purpose from order_contact where order_id = $1`, [
+      order,
+    ]);
+  const add = (order: string, purpose: string, source: string, number: string, apply: string) =>
+    post(officer, `/orders/${order}/contacts`, {
+      purpose,
+      phone: number,
+      source,
+      instruction_id: apply,
+    });
+
+  // Break caught: a directions helper made a line to the recipient (or the reverse) because the digits match, a source not the sender's, or a contact kept although its instruction was refused.
+  it('refuses the wrong purpose, the wrong source and the wrong parcel, keeping nothing', async () => {
+    const { order } = await held();
+    const other = await held();
+    await missed(order);
+    const alternative = await instruction(order, 'ALTERNATIVE_CONTACT', '+233240000401');
+    for (const [purpose, source] of [
+      ['DIRECTIONS_HELPER', 'VENDOR'],
+      ['ALTERNATIVE_LINE', 'OPS'],
+    ] as const) {
+      const refused = await add(order, purpose, source, '+233240000401', alternative);
+      expect(violationOf(refused), `${purpose} ${source}`).toBe('instruction_mismatch');
+    }
+    expect(await contactsOf(order)).toEqual([]);
+    const elsewhere = await add(
+      other.order,
+      'ALTERNATIVE_LINE',
+      'VENDOR',
+      '+233240000401',
+      alternative,
+    );
+    expect(violationOf(elsewhere)).toBe('instruction_unknown');
+    const newer = await instruction(order, 'ALTERNATIVE_CONTACT', '+233240000402');
+    expect(
+      violationOf(await add(order, 'ALTERNATIVE_LINE', 'VENDOR', '+233240000401', alternative)),
+    ).toBe('instruction_superseded');
+    const applied = await add(order, 'ALTERNATIVE_LINE', 'VENDOR', '+233240000402', newer);
+    expect(applied.status, applied.text).toBe(201);
+    expect(await contactsOf(order)).toEqual([{ purpose: 'ALTERNATIVE_LINE' }]);
+  });
+
+  // Break caught: two officers applying one instruction both succeeding, or a second contact kept.
+  it('is applied once when two officers apply it at the same moment', async () => {
+    const { order } = await held();
+    await missed(order);
+    const helper = await instruction(order, 'DIRECTIONS_HELPER', '+233240000403');
+    const answers = await Promise.all([
+      add(order, 'DIRECTIONS_HELPER', 'VENDOR', '+233240000403', helper),
+      add(order, 'DIRECTIONS_HELPER', 'VENDOR', '+233240000403', helper),
+    ]);
+    expect(answers.map((each) => each.status).toSorted()).toEqual([201, 409]);
+    expect(await contactsOf(order)).toEqual([{ purpose: 'DIRECTIONS_HELPER' }]);
+  });
+
+  // Break caught: a note of the sender's silencing the reminders, or a suggestion restoring the rider.
+  it('keeps the reminders and the call with Ops after a note or an unapplied suggestion', async () => {
+    const { order } = await held();
+    await missed(order);
+    await pass(order);
+    await missed(order);
+    await pass(order);
+    await instruction(order, 'ALTERNATIVE_CONTACT', '+233240000404');
+    const note = await post(officer, `/orders/${order}/contact-instructions`, {
+      source: 'TELEPHONE',
+      kind: 'CLARIFICATION',
+      note: 'She is at work',
+      from_name: 'Ama',
+    });
+    expect(note.status, note.text).toBe(201);
+    expect(await area.listed(order)).toMatchObject({
+      contact_owner: 'OPS',
+      next_step: 'APPLY_SENDER_INSTRUCTION',
+    });
+    // Without an actionable instruction the reminder of day seven still goes.
+    const other = await held();
+    await area.unreachedTwoDays(other.order);
+    const clarified = await post(officer, `/orders/${other.order}/contact-instructions`, {
+      source: 'TELEPHONE',
+      kind: 'CLARIFICATION',
+      note: 'I will call her',
+      from_name: 'Ama',
+    });
+    expect(clarified.status, clarified.text).toBe(201);
+    await pass(other.order, 5);
+    expect(await noticeKinds(other.order)).toContain('HOLD_REMINDER');
+  });
+});
+
+/** A parcel on which the recipient disputed the fee, then confirmed: it cannot leave until the dispute is answered. */
+async function disputedThenConfirmed(): Promise<string> {
+  const { order } = await held();
+  const disputed = await call(order, {
+    outcome: 'unreachable',
+    reason_code: 'FEE_DISPUTED',
+    note: 'Says the shop pays for delivery',
+  });
+  expect(disputed.status, disputed.text).toBe(201);
+  const confirmed = await call(order, { outcome: 'confirmed' });
+  expect(confirmed.status, confirmed.text).toBe(201);
+  expect(await stateOf(order)).toBe('CONFIRMED');
+  return order;
+}
+const reviewsOf = async (order: string): Promise<string[]> =>
+  (
+    await area.rows<{ reason_code: string }>(
+      `select reason_code from recipient_escalation where order_id = $1 order by escalated_at`,
+      [order],
+    )
+  ).map((row) => row.reason_code);
+const extension = { reason: 'Travelling', vendor_agreement: 'The shop agreed on the telephone' };
+/** The calendar date `count` days from today. */
+const fromToday = (count: number): string => {
+  const date = new Date(`${days.today}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + count);
+  return date.toISOString().slice(0, 10);
+};
+
+describe('a dispute stays before Senior Ops (finding 5)', () => {
+  // Break caught: a later confirmation dropping the case out of the fourteenth day's review, a confirmation undone by the review, or a review placed twice.
+  it('reviews a confirmed, disputed parcel on the fourteenth day, keeping the confirmation', async () => {
+    const order = await disputedThenConfirmed();
+    await pass(order, 14);
+    await area.tick();
+    expect(await reviewsOf(order)).toEqual(['HOLD_REVIEW_14_DAYS']);
+    expect(await stateOf(order)).toBe('CONFIRMED');
+    expect(await area.listed(order)).toMatchObject({
+      category: 'ESCALATED',
+      issue: 'FEE_DISPUTED',
+      contact_owner: 'OPS',
+      next_step: 'SENIOR_REVIEW_RETURN_RECOMMENDED',
+      senior_review: { reason_code: 'HOLD_REVIEW_14_DAYS' },
+    });
+  });
+
+  // Break caught: the fourteenth day lost because an officer had already escalated, or recorded twice.
+  it('records the fourteenth day once for a parcel an officer had already escalated', async () => {
+    const { order } = await held();
+    await missed(order);
+    const escalated = await post(officer, `/orders/${order}/confirmation/escalate`, {
+      reason_code: 'RECIPIENT_NO_DATE',
+      note: 'Will not say when',
+    });
+    expect(escalated.status, escalated.text).toBe(200);
+    await pass(order, 14);
+    await area.tick();
+    expect(await reviewsOf(order)).toEqual(['RECIPIENT_NO_DATE', 'HOLD_REVIEW_14_DAYS']);
+  });
+
+  // Break caught: an extension approved early letting the fourteenth day place it anyway, an expiry answered with no review, or a later hold never reviewed.
+  it('defers the review to an early extension’s expiry, and gives a later hold its own review', async () => {
+    const { order } = await held();
+    await missed(order);
+    await pass(order, 2);
+    const granted = await post(senior, `/orders/${order}/hold-extension`, extension);
+    expect(granted.status, granted.text).toBe(201);
+    await pass(order, 13);
+    expect(await reviewsOf(order)).toEqual([]);
+    expect(await area.listed(order)).toMatchObject({ review_on: fromToday(6) });
+    await pass(order, 6);
+    expect(await reviewsOf(order)).toEqual(['HOLD_EXTENSION_EXPIRED']);
+    expect(
+      await area.rows(
+        `select returned_at is not null as returned from recipient_hold_extension where order_id = $1`,
+        [order],
+      ),
+    ).toEqual([{ returned: true }]);
+    // Senior Ops reaches the recipient: the hold ends; a new one later is reviewed on its own fourteenth day.
+    const reached = await area.call(senior, order, { outcome: 'confirmed', note: 'Reached' });
+    expect(reached.status, reached.text).toBe(201);
+    await pass(order, 1);
+    // The day after, the confirmation of that day is stale and the parcel is called again.
+    await fixture(
+      `update recipient_confirmation set state = 'AWAITING_ATTEMPT' where order_id = $1`,
+      [order],
+    );
+    await fixture(
+      `update "order" set fulfilment_state = 'AWAITING_RECIPIENT_CONFIRMATION' where id = $1`,
+      [order],
+    );
+    await missed(order);
+    await pass(order, 14);
+    expect(await reviewsOf(order)).toEqual(['HOLD_EXTENSION_EXPIRED', 'HOLD_REVIEW_14_DAYS']);
+  });
+
+  // Break caught: a confirmed, disputed parcel's expiry answered without a task for Senior Ops; an extension of a confirmed parcel, which no rule allows.
+  it('returns an expired extension of a disputed parcel confirmed since to Senior Ops, and extends no confirmed one', async () => {
+    const { order } = await held();
+    const disputed = await call(order, {
+      outcome: 'unreachable',
+      reason_code: 'FEE_DISPUTED',
+      note: 'Says the shop pays for delivery',
+    });
+    expect(disputed.status, disputed.text).toBe(201);
+    const granted = await post(senior, `/orders/${order}/hold-extension`, extension);
+    expect(granted.status, granted.text).toBe(201);
+    const confirmed = await call(order, { outcome: 'confirmed' });
+    expect(confirmed.status, confirmed.text).toBe(201);
+    await pass(order, 21);
+    expect(await reviewsOf(order)).toEqual(['HOLD_EXTENSION_EXPIRED']);
+    expect(await stateOf(order)).toBe('CONFIRMED');
+    expect(await area.listed(order)).toMatchObject({
+      category: 'ESCALATED',
+      issue: 'FEE_DISPUTED',
+    });
+    const other = await disputedThenConfirmed();
+    expect(ruleOf(await post(senior, `/orders/${other}/hold-extension`, extension))).toBe(
+      'not_held',
+    );
+  });
+
+  // Break caught: a zero-fee correction closing a denial, which only the separately authorised act may.
+  it('keeps a denied order held after a correction that leaves the recipient nothing to pay', async () => {
+    const { order } = await held();
+    const denied = await call(order, {
+      outcome: 'unreachable',
+      reason_code: 'ORDER_DENIED',
+      note: 'Says she ordered nothing',
+    });
+    expect(denied.status, denied.text).toBe(201);
+    const etagOf = async (actor: Actor, path: string) =>
+      (await actor.client.get(path)).header('etag') ?? '';
+    const asked = await officer.client.post(
+      `${API}/orders/${order}/payer-correction`,
+      { proposed: { payer_intent: 'SENDER_PAYS_FULL' }, note: 'The shop pays' },
+      {
+        origin: OPS,
+        headers: {
+          'If-Match': await etagOf(officer, `${API}/orders/${order}`),
+          'Idempotency-Key': randomUUID(),
+        },
+      },
+    );
+    expect(asked.status, asked.text).toBe(201);
+    const correction = (asked.json() as { id: string }).id;
+    const approved = await senior.client.post(
+      `${API}/payer-corrections/${correction}/decision`,
+      { decision: 'APPROVE' },
+      {
+        origin: OPS,
+        headers: {
+          'If-Match': await etagOf(senior, `${API}/payer-corrections/${correction}`),
+          'Idempotency-Key': randomUUID(),
+        },
+      },
+    );
+    expect(approved.status, approved.text).toBe(200);
+    expect(await area.listed(order)).toMatchObject({ category: 'DISPUTE', issue: 'ORDER_DENIED' });
+  });
+
+  // Break caught: the two words that answer a refusal in the other order, or after the review placed it, not lifting it.
+  it('lifts a refusal with the recipient’s word first, also after the review placed it', async () => {
+    const { order } = await held();
+    const refused = await call(order, {
+      outcome: 'unreachable',
+      reason_code: 'RECIPIENT_DECLINED',
+      note: 'No longer wants it',
+    });
+    expect(refused.status, refused.text).toBe(201);
+    await pass(order, 14);
+    expect(await stateOf(order)).toBe('ESCALATED');
+    for (const party of ['RECIPIENT', 'VENDOR']) {
+      const word = await post(officer, `/orders/${order}/confirmation/reinstate`, {
+        party,
+        note: 'Wants it after all',
+      });
+      expect(word.status, word.text).toBe(200);
+    }
+    expect(await stateOf(order)).toBe('AWAITING_ATTEMPT');
+  });
+});
+
+describe('the one extension’s limits (finding 5; AC-SLICE-002-44)', () => {
+  /** A parcel whose hold is `heldFor` days old and whose original service date is `originalAgo` days past. */
+  async function heldFor(heldDays: number, originalAgo: number): Promise<string> {
+    const { order } = await held();
+    await missed(order);
+    await area.age(order, heldDays);
+    await fixture(
+      `update delivery_commitment set committed_date = $2::date, default_date = $2::date where order_id = $1 and sequence = 1`,
+      [order, fromToday(-originalAgo)],
+    );
+    return order;
+  }
+  const grant = async (order: string) => post(senior, `/orders/${order}/hold-extension`, extension);
+
+  // Break caught: a week counted from the approval, an expired date part granted, a grant after the hold's days are gone, or what was granted not recorded.
+  it('anchors each limit to its own deadline and never grants a part already over', async () => {
+    // Held 17 days (review day 3 days ago), promised 22 days ago: four days left on the hold, the date part over.
+    const late = await grant(await heldFor(17, 22));
+    expect(late.status, late.text).toBe(201);
+    expect(late.json()).toMatchObject({
+      original_deadline: fromToday(-3),
+      expires_on: fromToday(4),
+      delivery_date_limit: null,
+      late_approval: true,
+    });
+    // Held 21 days: the hold's own days are gone, and nothing is granted (the date part alone would be a new rule).
+    expect(ruleOf(await grant(await heldFor(21, 21)))).toBe('extension_deadline_passed');
+  });
+
+  // Break caught: a limit recalculated from a window or an extension changed after the grant.
+  it('keeps the granted date limit when the settings change afterwards', async () => {
+    const order = await heldFor(1, 1);
+    const granted = await grant(order);
+    expect(granted.status, granted.text).toBe(201);
+    expect(granted.json()).toMatchObject({ delivery_date_limit: fromToday(20) });
+    await setRescheduleWindow(routes, 2);
+    try {
+      let target = fromToday(18);
+      if (new Date(`${target}T00:00:00Z`).getUTCDay() === 0) target = fromToday(19);
+      const asked = await call(order, { outcome: 'reschedule', requested_date: target });
+      expect(asked.status, asked.text).toBe(201);
+      expect((await promise(order))?.day).toBe(target);
+    } finally {
+      await setRescheduleWindow(routes, 14);
+    }
+  });
+
+  // Break caught: a grant made before its limit was kept, losing its extra days, or derived from a window set after it.
+  it('derives the limit of an earlier grant from the window in force when it was approved', async () => {
+    const order = await heldFor(1, 1);
+    const granted = await grant(order);
+    expect(granted.status, granted.text).toBe(201);
+    await fixture(
+      `update recipient_hold_extension set date_relief = null, delivery_date_limit = null where order_id = $1`,
+      [order],
+    );
+    await setRescheduleWindow(routes, 2);
+    try {
+      let target = fromToday(18);
+      if (new Date(`${target}T00:00:00Z`).getUTCDay() === 0) target = fromToday(19);
+      const asked = await call(order, { outcome: 'reschedule', requested_date: target });
+      expect(asked.status, asked.text).toBe(201);
+      expect((await promise(order))?.day).toBe(target);
+    } finally {
+      await setRescheduleWindow(routes, 14);
+    }
+  });
+
+  // Break caught: a resolution and an approval both landing, or an extension of an individual sender's parcel with nobody to agree.
+  it('refuses a hold already resolved, and an individual sender’s parcel', async () => {
+    const { order } = await held();
+    await missed(order);
+    await call(order, { outcome: 'confirmed' });
+    expect(ruleOf(await grant(order))).toBe('not_held');
+    const individual = await held();
+    await missed(individual.order);
+    const sender = await insertAdHocSender(routes.admin, { phone: '+233240000555' });
+    await fixture(
+      `update "order" set vendor_organization_id = null, ad_hoc_sender_id = $2 where id = $1`,
+      [individual.order, sender.id],
+    );
+    const refused = await grant(individual.order);
+    expect(codeOf(refused)).toBe('STATE_CONFLICT');
+    expect(ruleOf(refused)).toBe('extension_needs_vendor');
+  });
+});

@@ -42,6 +42,7 @@ function baseEnv(
     KEY_CREDENTIAL_DELIVERY_ACTIVE_VERSION: '1',
     DELIVERY_CAPTURE_DIRECTORY: join(directory, 'sink'),
     PICKUP_BACKSTOP_INTERVAL_MINUTES: '15',
+    DELIVERY_DAY_END_INTERVAL_MINUTES: '15',
     ...over,
   };
 }

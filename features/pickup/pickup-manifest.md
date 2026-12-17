@@ -1,8 +1,8 @@
 # Pickup Manifest
 
 > **Status:** ACTIVE SPECIFICATION — implementation status is stated separately
-> **Version:** 0.12 (SLICE-002 Stage A: a draft manifest gains and loses stops)
-> **Date:** 4 October 2026; revised 6 December 2026
+> **Version:** 0.13 (14 December 2026, C0: Round 3 §3.7's independent cancellation of delivery and pickup assignments, and the open question about predefined reasons; no criterion changed; 0.12, SLICE-002 Stage A: a draft manifest gains and loses stops)
+> **Date:** 4 October 2026; revised 6 December 2026 and 14 December 2026
 > **Domain:** `pickup`
 > **Owns:** the behaviour and acceptance criteria for planning a pickup run — building the manifest, ordering stops, assigning a rider, dispatching, starting and completing
 > **Governed by:** [PROJECT_MASTER_SPECIFICATION.md](../../PROJECT_MASTER_SPECIFICATION.md) §21.2, §35.3, §36.3, §36.4
@@ -429,9 +429,10 @@ And the act is audited as pickup.manifest.stop_removed.
 
 | ID| What it blocks here| Type|
 |---|---|---|
-| —| None| —|
+| —| Nothing blocks `SLICE-001`'s criteria| —|
+| —| Whether taking a stop off a draft, or cancelling a manifest, takes a predefined reason as a delivery draft does (Round 3 §3.4 and §3.7 speak of delivery drafts); `AC-SLICE-002-31` keeps its note| `DECISION_NEEDED` (`SLICE-002`'s task C3)|
 
-No open question blocks this feature. The manifest operations are in the OpenAPI contract — see §12.
+The manifest operations are in the OpenAPI contract — see §12. **A pickup assignment and a delivery assignment are cancelled independently**, Ops being shown the related work (the Product Owner, 13 December 2026, Round 3 §3.7).
 
 ## 15. What this feature still owes its slice
 

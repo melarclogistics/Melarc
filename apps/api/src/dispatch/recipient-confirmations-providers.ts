@@ -6,13 +6,15 @@ import {
   type IdempotencyStore,
 } from '../platform/auth/ports/idempotency-store.port.js';
 import { OPERATION_RUNNER } from '../platform/authorization/authorization-providers.js';
+import { DatabaseService } from '../platform/database/database.service.js';
+import { ConfigurationReader } from '../platform/settings/configuration-reader.js';
 import type { OperationRunner } from '../platform/authorization/operation-runner.js';
 import { RecipientConfirmationsService } from './recipient-confirmations.service.js';
 
 /** The injection token of the service of the recipient's call (SLICE-002, task B1), which its controller asks for. */
 export const RECIPIENT_CONFIRMATIONS_SERVICE = Symbol('RECIPIENT_CONFIRMATIONS_SERVICE');
 
-const optional = (token: symbol) => ({ token, optional: true });
+const optional = (token: symbol | typeof DatabaseService) => ({ token, optional: true });
 
 /**
  * The service, built on the operation runner, the audit writer and the idempotency store the platform provides, and `undefined` where any is
@@ -25,10 +27,24 @@ export const recipientConfirmationsProviders: readonly FactoryProvider[] = [
       runner: OperationRunner | undefined,
       audit: AuditWriter | undefined,
       idempotency: IdempotencyStore | undefined,
+      database: DatabaseService | undefined,
     ): RecipientConfirmationsService | undefined =>
-      runner === undefined || audit === undefined || idempotency === undefined
+      runner === undefined ||
+      audit === undefined ||
+      idempotency === undefined ||
+      database === undefined
         ? undefined
-        : new RecipientConfirmationsService({ runner, audit, idempotency }),
-    inject: [optional(OPERATION_RUNNER), optional(AUDIT_WRITER), optional(IDEMPOTENCY_STORE)],
+        : new RecipientConfirmationsService({
+            runner,
+            audit,
+            idempotency,
+            configuration: new ConfigurationReader(database),
+          }),
+    inject: [
+      optional(OPERATION_RUNNER),
+      optional(AUDIT_WRITER),
+      optional(IDEMPOTENCY_STORE),
+      optional(DatabaseService),
+    ],
   },
 ];

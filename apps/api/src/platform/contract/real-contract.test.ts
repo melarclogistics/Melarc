@@ -450,15 +450,23 @@ describe('the inputs that take a number of parcels state what the column holds (
 
 describe('the Rider operations that name the dedicated host (audit C03)', () => {
   const RIDER_OPERATIONS = [
+    'acknowledgeDeliveryRunLoad',
+    'addOrderContact',
     'arriveAtDeliveryStop',
     'arriveAtPickupStop',
+    'claimRecipientCall',
     'completeEvidenceUpload',
     'completeRiderDeviceEnrolment',
+    'confirmOrderContact',
     'createEvidence',
     'initiateHandshake',
     'recordCollection',
     'recordConfirmationAttempt',
+    'recordRiderReadiness',
     'releaseParcelPhotos',
+    'reorderMyDeliveryStops',
+    'reportLoadDiscrepancy',
+    'reportMotorcycleIssue',
     'reportPickupFailure',
     'requestDeliveryOtp',
     'requestRiderSignInChallenge',
@@ -487,20 +495,20 @@ describe('the Rider operations that name the dedicated host (audit C03)', () => 
     return found.toSorted();
   };
 
-  // Break caught: a server declaration dropped to make a count agree. All nineteen stay: the dedicated host is
+  // Break caught: a server declaration dropped to make a count agree. All twenty-seven stay: the dedicated host is
   // where a native client calls these, and removing one would send it to the cookie-only default. (The three of the
   // collection handshake were added in S1.27: the rider shows and enters codes at the door; the report of a failure in S1.28;
   // the declaration and the completion of a piece of evidence in S1.11: the rider uploads what it captured; the staging of the photos of a count in Run E, D-E1;
-  // the record of the PRE_DISPATCH call in SLICE-002, Stage A: the rider makes the first call, the Product Owner's ruling of 6 December 2026; the hub's handover, the Rider's one offline command, in contract 5.146.0: OB-S1-88; the release of a staged photo in contract 5.161.0: D-CL22.)
-  it('keeps all nineteen operation-level server declarations', () => {
+  // the record of the PRE_DISPATCH call in SLICE-002, Stage A: the rider makes the first call, the Product Owner's ruling of 6 December 2026; the hub's handover, the Rider's one offline command, in contract 5.146.0: OB-S1-88; the release of a staged photo in contract 5.161.0: D-CL22; the rider's check-in, report and reorder in contract 5.167.0, SLICE-002 task C4; who is calling in contract 5.169.0, task B6; the rider's acknowledgement of the load Ops approved in contract 5.173.0, task D2; its report against that load in contract 5.174.0, task D2 part 2; a kept contact reconfirmed for the day in contract 5.179.0.)
+  it('keeps all twenty-seven operation-level server declarations', () => {
     expect(withServers()).toEqual(RIDER_OPERATIONS);
   });
 
   // Break caught: the comment above `servers` giving a different count from the one the document has, which
   // sends the next reader looking for an operation that is not there.
-  it('says in its header comment how many there are, and says nineteen', () => {
+  it('says in its header comment how many there are, and says twenty-seven', () => {
     const text = readFileSync(locateContract(import.meta.dirname), 'utf8');
-    const stated = /declared per operation on the (\w+)\s+# Rider native operations/.exec(text);
+    const stated = /declared per operation on the ([\w-]+)\s+# Rider native operations/.exec(text);
     const words = [
       'zero',
       'one',
@@ -522,31 +530,33 @@ describe('the Rider operations that name the dedicated host (audit C03)', () => 
       'seventeen',
       'eighteen',
       'nineteen',
+      'twenty',
+      'twenty-one',
+      'twenty-two',
+      'twenty-three',
+      'twenty-four',
+      'twenty-five',
+      'twenty-six',
+      'twenty-seven',
     ];
 
     expect(stated?.[1]).toBe(words[withServers().length]);
-    expect(stated?.[1]).toBe('nineteen');
+    expect(stated?.[1]).toBe('twenty-seven');
   });
 });
 
 describe('nullable, written the way OpenAPI 3.1 writes it (audit C02)', () => {
   /**
-   * The 58 properties the contract marked `nullable: true`, a keyword OpenAPI 3.0 has and 3.1 dropped in favour of
+   * The 52 properties the contract marked `nullable: true`, a keyword OpenAPI 3.0 has and 3.1 dropped in favour of
    * a type list with `"null"`. Each is listed by its place under `components/schemas`, so converting them is
    * checked one by one and a property cannot be converted by losing its nullability.
    */
   const NULLABLE_PROPERTIES = [
-    'DeliveryCommitment/properties/requestedDate',
-    'DeliveryCommitment/properties/committedWindowStart',
-    'DeliveryCommitment/properties/committedWindowEnd',
-    'DeliveryCommitment/properties/changeReasonCode',
-    'DeliveryCommitment/properties/requestedByParty',
-    'DeliveryCommitment/properties/approvedByStaffId',
-    'DeliveryCommitment/properties/supersededAt',
-    'DeliveryCommitmentRevision/properties/committedWindowStart',
-    'DeliveryCommitmentRevision/properties/committedWindowEnd',
-    'DeliveryCommitmentRevision/properties/requestedDate',
-    'DeliveryCommitmentRevision/properties/note',
+    'DeliveryCommitment/properties/requested_date',
+    'DeliveryCommitment/properties/change_reason_code',
+    'DeliveryCommitment/properties/requested_by_party',
+    'DeliveryCommitment/properties/approved_by_staff_id',
+    'DeliveryCommitment/properties/superseded_at',
     'ServiceWindowOverride/properties/revisedDate',
     'ServiceWindowOverride/properties/note',
     'ParcelHandlingAssessment/properties/reasonCode',
@@ -647,8 +657,8 @@ describe('nullable, written the way OpenAPI 3.1 writes it (audit C02)', () => {
     };
   };
 
-  it('has 58 places to convert, none of them listed twice', () => {
-    expect(new Set(NULLABLE_PROPERTIES).size).toBe(58);
+  it('has 52 places to convert, none of them listed twice', () => {
+    expect(new Set(NULLABLE_PROPERTIES).size).toBe(52);
   });
 
   // Break caught: the 3.0 keyword staying in a 3.1 document. A tool that reads the document as 3.1 ignores it,
@@ -703,7 +713,7 @@ describe('nullable, written the way OpenAPI 3.1 writes it (audit C02)', () => {
     const mode = judging(
       'DailyOperationsCashReport/properties/moneyFlow/properties/revenueByType/items/properties/commercialMode',
     );
-    const party = judging('DeliveryCommitment/properties/requestedByParty');
+    const party = judging('DeliveryCommitment/properties/requested_by_party');
 
     expect(mode.accepts(null)).toBe(true);
     expect(mode.accepts('STATION_DROP')).toBe(true);

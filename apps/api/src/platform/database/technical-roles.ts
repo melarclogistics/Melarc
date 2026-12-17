@@ -33,6 +33,11 @@ export const WORKER_EVIDENCE_VALIDATION_ROLE = 'melarc_worker_cap_evidence_valid
  */
 export const WORKER_PICKUP_BACKSTOP_ROLE = 'melarc_worker_cap_pickup_backstop';
 /**
+ * The grant set of the day-end lane (SLICE-002, task C5; D-02-38, D-02-42): the same login, a further capability, and the one privilege of executing `melarc.expire_delivery_drafts`. It holds no
+ * privilege on any table: the function runs as the owner and the policies that admit its statements name the capability, the owner and the rows it may reach.
+ */
+export const WORKER_DELIVERY_DAY_END_ROLE = 'melarc_worker_cap_delivery_day_end';
+/**
  * The grant set of the session standing check (D-09-23, the production detector of a session that outlived its person's standing or bundle): the same login, a further capability, and the one privilege of executing
  * `melarc.sessions_outliving_access`, which reads and writes nothing else. It holds no privilege on any table: the function runs as the owner and the policies that admit its statements name the capability and the owner.
  */

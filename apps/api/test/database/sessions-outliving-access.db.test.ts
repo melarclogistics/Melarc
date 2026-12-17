@@ -408,6 +408,7 @@ describe('the gauges in the worker’s runtime, and the two rules on real readin
       DELIVERY_CAPTURE_DIRECTORY: sink,
       DELIVERY_WORKER_POLL_INTERVAL_MS: '100',
       PICKUP_BACKSTOP_INTERVAL_MINUTES: '15',
+      DELIVERY_DAY_END_INTERVAL_MINUTES: '15',
       SHUTDOWN_TIMEOUT_MS: '5000',
       DELIVERY_WORKER_METRICS_PORT: String(port),
       DELIVERY_WORKER_METRICS_HOST: '127.0.0.1',

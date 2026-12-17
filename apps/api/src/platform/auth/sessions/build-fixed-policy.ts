@@ -7,6 +7,10 @@ import type { CompiledFixedPolicy } from './session-authority.js';
  * issues its sessions (what two builds of different revisions do is proved by S0.63). **Revision 2 (S1.8, SLICE-001): the Vendor's six
  * keys and the Rider's seven for the pickup operations**, an addition, so the floor stays 1. **The Rider's revision 3 (SLICE-002, task B1;
  * migration 0195): `dispatch.recipient_confirmation.work` on its assigned parcels, the call before dispatch**, an addition, so the floor stays 1.
+ * **The Rider's revision 4 (SLICE-002, task C4; migration 0206): `dispatch.readiness.record` for itself and `dispatch.run.execute` on its assigned
+ * runs, one release for the whole slice's rider acts**, an addition, so the floor stays 1. **The Vendor's revision 3 and the Rider's revision 5 (SLICE-002; migration 0223): `delivery.read`**, the
+ * Vendor's on its own orders and the Rider's on its assigned parcels, an addition, so the floor stays 1. **The Vendor's revision 4 (SLICE-002, task B3; migration 0228): `vendor.contact_assistance.submit`**, an
+ * addition, so the floor stays 1.
  *
  * **One number, read by three things that must agree.** The build (`app.module.ts` composes it), the seed (`tools/seed/bundles.ts`
  * writes it as the revision of a *new* database, so that a database seeded today holds the latest released revision, which is what
@@ -19,4 +23,4 @@ import type { CompiledFixedPolicy } from './session-authority.js';
  * release in a migration (an addition); one that removes or narrows raises the floor too, in the same migration. A composition that gives
  * its own (a test) replaces this.
  */
-export const BUILD_FIXED_POLICY: CompiledFixedPolicy = Object.freeze({ VENDOR: 2, RIDER: 3 });
+export const BUILD_FIXED_POLICY: CompiledFixedPolicy = Object.freeze({ VENDOR: 4, RIDER: 5 });

@@ -1,5 +1,9 @@
 import { sql } from 'drizzle-orm';
 
+import {
+  auditReconciliation,
+  type ReconciliationRow,
+} from '../platform/audit/audit-reconciliation.js';
 import { requiredNote } from '../platform/audit/required-note.js';
 import { randomUUIDv7 } from '../platform/auth/crypto/uuid-v7.js';
 import type { AuditWriter } from '../platform/auth/ports/audit-writer.port.js';
@@ -81,6 +85,8 @@ export interface OrderTermsChangeView {
   readonly order_code: string;
   readonly kind: TermsChangeKind;
   readonly state: 'REQUESTED' | 'APPROVED' | 'REJECTED';
+  /** The day a change of the day moves the promise to; null for a change of the place. */
+  readonly new_committed_date: string | null;
   readonly requested_by: string;
   readonly requested_by_name: string | null;
   readonly approved_by: string | null;
@@ -119,7 +125,12 @@ export interface TermsChangePage {
 }
 
 export interface TermsChangeRequestBody {
-  readonly location: { readonly address: string; readonly landmark?: string };
+  /** The place the order is to go to; absent where only the day changes (a premium day of a corridor, or back to its batch day). */
+  readonly location?: { readonly address: string; readonly landmark?: string };
+  readonly committed_date?: string;
+  readonly change_reason_code?:
+    'CUSTOMER_DEFERRED' | 'SENDER_SCHEDULED' | 'CORRIDOR_SCHEDULE' | 'MELARC_DELAY';
+  readonly requested_by_party?: 'SENDER' | 'RECIPIENT' | 'MELARC';
   readonly note: string;
   /** The officer's choice of a zone where the server cannot place the address (D-CL63): the zone and why. */
   readonly destination_zone_authorization?: { readonly zone_id: string; readonly note: string };
@@ -135,6 +146,8 @@ export interface TermsChangeDecisionBody {
   readonly decision: 'APPROVE' | 'REJECT';
   readonly reviewed_terms?: string;
   readonly note?: string;
+  /** The sender's consent to a portion that grows: how it was given and by whom (recorded with the officer who decides). */
+  readonly vendor_consent?: { readonly channel: string; readonly given_by: string };
 }
 
 export interface OrderTermsChangesOptions {
@@ -159,6 +172,7 @@ interface ChangeRow {
   readonly previous_terms: unknown;
   readonly proposed_terms: unknown;
   readonly terms_digest: string;
+  readonly new_committed_date: string | null;
   readonly resulting_allocation: unknown;
   readonly resulting_commercial_state: string | null;
   readonly sequence: number | null;
@@ -191,7 +205,7 @@ const conflict = (rule: string, message: string): ApiException =>
 
 const DETAIL_COLUMNS = sql.raw(
   `c.id, c.order_id, c.responsible_hub_id, c.kind, c.state, c.requested_by, c.decided_by, c.order_version, c.proposed_location, c.previous_terms, c.proposed_terms, c.terms_digest,
-   c.resulting_allocation, c.resulting_commercial_state, c.sequence, c.note, c.decision_note, c.created_at, c.decided_at, c.version, c.created_at::text AS position_text, o.code AS order_code`,
+   c.resulting_allocation, c.resulting_commercial_state, c.sequence, c.note, c.decision_note, c.created_at, c.decided_at, c.version, c.new_committed_date::text AS new_committed_date, c.created_at::text AS position_text, o.code AS order_code`,
 );
 
 const locationOf = (value: unknown): TermsLocation => {
@@ -232,6 +246,7 @@ export function termsChangeViewOf(
     order_code: row.order_code,
     kind: row.kind,
     state: row.state,
+    new_committed_date: row.new_committed_date,
     requested_by: row.requested_by,
     requested_by_name: names.get(row.requested_by) ?? null,
     approved_by: row.decided_by,
@@ -296,6 +311,8 @@ type RequestPlan =
       readonly version: number;
       readonly zone: DestinationSnapshot;
       readonly components: unknown;
+      /** For a change of the day alone: the place in force, which stays. */
+      readonly location?: { readonly address: string; readonly landmark?: string };
       readonly deferred?: undefined;
     }
   | { readonly kind: TermsChangeKind; readonly deferred: ApiException };
@@ -346,13 +363,26 @@ export class OrderTermsChanges {
               '/destination_zone_authorization/note',
             ).trim(),
           };
-    const address = request.body.location.address.trim();
-    if (address === '') throw invalid('/location/address', 'required');
-    const landmark = request.body.location.landmark?.trim();
-    const location = {
-      address,
-      ...(landmark === undefined || landmark === '' ? {} : { landmark }),
-    };
+    // A change of the place, or of the day that changes the price: one of the two.
+    const day = request.body.committed_date;
+    if (day === undefined && request.body.location === undefined)
+      throw invalid('/location', 'required');
+    if (day !== undefined && request.body.location !== undefined)
+      throw invalid('/committed_date', 'one_change_at_a_time');
+    if (
+      day !== undefined &&
+      (request.body.change_reason_code === undefined ||
+        request.body.requested_by_party === undefined)
+    ) {
+      throw invalid('/change_reason_code', 'required');
+    }
+    let location: { readonly address: string; readonly landmark?: string } | null = null;
+    if (request.body.location !== undefined) {
+      const address = request.body.location.address.trim();
+      if (address === '') throw invalid('/location/address', 'required');
+      const landmark = request.body.location.landmark?.trim();
+      location = { address, ...(landmark === undefined || landmark === '' ? {} : { landmark }) };
+    }
     const maker = authorized.session.principalId.toLowerCase();
 
     // Phase A (a read, in the context of the route's own key): the order, its terms in force and what the address would give. Nothing is refused here: a refusal is told once a retry has been looked for.
@@ -367,7 +397,7 @@ export class OrderTermsChanges {
     });
     const config = await this.#options.configuration.forHub(found, undefined, true);
     const plan = await this.#options.runner.mutate(authorized, correlationId, (handle) =>
-      this.#plan(handle, orderId, request.ifMatch, location, config, choice),
+      this.#plan(handle, orderId, request.ifMatch, location, config, choice, day ?? null),
     );
 
     // Phase B: in the context of the grant of the key of the kind. A session that lacks it is refused after the retry has been looked for.
@@ -400,7 +430,7 @@ export class OrderTermsChanges {
       const id = randomUUIDv7(this.#options.clock);
       try {
         await tx.execute(
-          sql`select melarc.request_order_terms_change(${id}::uuid, ${orderId}::uuid, ${plan.version}::integer, ${plan.kind}::text, ${JSON.stringify(location)}::jsonb, ${JSON.stringify(plan.zone)}::jsonb, ${JSON.stringify(plan.components)}::jsonb, ${note}::text)`,
+          sql`select melarc.request_order_terms_change(${id}::uuid, ${orderId}::uuid, ${plan.version}::integer, ${plan.kind}::text, ${JSON.stringify(plan.location ?? location)}::jsonb, ${JSON.stringify(plan.zone)}::jsonb, ${JSON.stringify(plan.components)}::jsonb, ${note}::text, ${day ?? null}::date, ${day === undefined ? null : (request.body.change_reason_code ?? null)}::text, ${day === undefined ? null : (request.body.requested_by_party ?? null)}::text)`,
         );
       } catch (error) {
         throw this.#refusal(error) ?? error;
@@ -433,9 +463,10 @@ export class OrderTermsChanges {
     handle: TransactionHandle,
     orderId: string,
     ifMatch: string | undefined,
-    location: { readonly address: string; readonly landmark?: string },
+    requested: { readonly address: string; readonly landmark?: string } | null,
     config: HubConfiguration,
     choice: ZoneChoice | undefined,
+    newDay: string | null,
   ): Promise<RequestPlan> {
     const tx = transactionOf(handle);
     const row = await loadOrder(tx, orderId);
@@ -473,6 +504,39 @@ export class OrderTermsChanges {
       location: { address?: string; landmark?: string; map_link?: string };
       changes?: number;
     };
+    // A new day at the same place: priced for that day in the zone the order goes to now; the database refuses one that keeps the price (that is a revision of the promise).
+    if (newDay !== null) {
+      const snapshot = inForce.destination_zone_snapshot as DestinationSnapshot;
+      let repriced: ReturnType<typeof priceForRoute>;
+      try {
+        repriced = priceForRoute(config, {
+          serviceArea: snapshot.service_area ?? '',
+          committedDate: newDay,
+          sizeClass: row.size_class as 'SMALL' | 'MEDIUM' | 'LARGE',
+          declaredValueMinor: row.declared_value_minor ?? undefined,
+        });
+      } catch (error) {
+        return defer(
+          'REPRICE',
+          conflict(
+            'not_priced',
+            error instanceof Error ? error.message : 'The order cannot be priced',
+          ),
+        );
+      }
+      const here = {
+        address: inForce.location.address ?? '',
+        ...(inForce.location.landmark === undefined ? {} : { landmark: inForce.location.landmark }),
+      };
+      return {
+        kind: 'REPRICE',
+        version,
+        zone: snapshot,
+        components: repriced.snapshot,
+        location: here,
+      };
+    }
+    const location = requested ?? { address: '' };
     // An order that was sent elsewhere before is read from where it goes now: the starting point of the next change is the last approved one, never the order as it was made.
     const moved = (inForce.changes ?? 0) > 0;
     const placed = routeOf(config, location);
@@ -646,10 +710,12 @@ export class OrderTermsChanges {
       }
       // What the checker reviewed was calculated on the rates and zones of the day it was asked: an approval is made on the ones in force now, or the proposal is asked again.
       if (decision === 'APPROVE') await this.#requireTermsCurrent(tx, before, config);
+      let followed: ReconciliationRow;
       try {
-        await tx.execute(
-          sql`select melarc.decide_order_terms_change(${changeId}::uuid, ${decision}::text, ${Number(before.version)}::integer, ${reviewed ?? null}::text, ${decisionNote ?? null}::text, ${decision === 'APPROVE' ? (config.fingerprint ?? null) : null}::text)`,
+        const result = await tx.execute(
+          sql`select * from melarc.decide_order_terms_change(${changeId}::uuid, ${decision}::text, ${Number(before.version)}::integer, ${reviewed ?? null}::text, ${decisionNote ?? null}::text, ${decision === 'APPROVE' ? (config.fingerprint ?? null) : null}::text, ${decision === 'APPROVE' && request.body.vendor_consent !== undefined ? JSON.stringify(request.body.vendor_consent) : null}::jsonb)`,
         );
+        followed = result.rows[0] as unknown as ReconciliationRow;
       } catch (error) {
         throw this.#refusal(error) ?? error;
       }
@@ -719,6 +785,14 @@ export class OrderTermsChanges {
             commercial_state: proposed.commercial_state,
           },
         });
+        // The recipient's call follows where the order now goes (SLICE-002, task B4).
+        await auditReconciliation(
+          this.#options.audit,
+          handle,
+          { id: before.order_id, hubId: before.responsible_hub_id },
+          'TERMS_CHANGE',
+          followed,
+        );
       }
       const done = await this.#present(tx, changeId);
       await this.#complete(handle, scope, 200, done.answer);
@@ -775,6 +849,8 @@ export class OrderTermsChanges {
         components: { kind: string; amount_minor: number }[];
       };
     };
+    // A change of the day keeps the zone in force: only its price for the new day is judged again.
+    const day = row.new_committed_date;
     const placedNow = routeOf(config, locationOf(jsonOf(row.proposed_location)));
     // An officer's choice of a zone (D-CL63: the snapshot holds the note of the authorized selection) is judged by the zone it names: it must still be an active zone of the hub, and the server must not
     // now place the address in another one. An address the server places is judged as before.
@@ -789,9 +865,10 @@ export class OrderTermsChanges {
           })
         : placedNow;
     if (
-      route.kind !== 'RESOLVED' ||
-      route.zone.id !== proposed.destination_zone_snapshot.zone_id ||
-      route.zone.serviceArea !== proposed.destination_zone_snapshot.service_area
+      day === null &&
+      (route.kind !== 'RESOLVED' ||
+        route.zone.id !== proposed.destination_zone_snapshot.zone_id ||
+        route.zone.serviceArea !== proposed.destination_zone_snapshot.service_area)
     ) {
       throw moved();
     }
@@ -814,8 +891,11 @@ export class OrderTermsChanges {
     let priced: ReturnType<typeof priceForRoute>;
     try {
       priced = priceForRoute(config, {
-        serviceArea: route.zone.serviceArea,
-        committedDate: facts.committed_date ?? facts.derived_delivery_date ?? '',
+        serviceArea:
+          day === null && route.kind === 'RESOLVED'
+            ? route.zone.serviceArea
+            : (proposed.destination_zone_snapshot.service_area ?? ''),
+        committedDate: day ?? facts.committed_date ?? facts.derived_delivery_date ?? '',
         sizeClass: facts.size_class as 'SMALL' | 'MEDIUM' | 'LARGE',
         declaredValueMinor: facts.declared_value_minor ?? undefined,
       });

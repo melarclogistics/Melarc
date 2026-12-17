@@ -100,6 +100,7 @@ Per [engineering-standards.md](../../standards/engineering-standards.md) §3. Tw
 ## 8. Related
 
 - **Plan:** [IMPLEMENTATION_PLAN.md](../IMPLEMENTATION_PLAN.md)
+- **Carried in:** [§10](#10-carried-in-from-slice-002-the-owners-rounds-of-december-2026), what `SLICE-002`'s rounds of December 2026 change or add here
 - **Features:** the six at §1
 - **Surfaces:** the three at §1
 - **Gates:** [definition-of-ready.md](../../standards/definition-of-ready.md) · [definition-of-done.md](../../standards/definition-of-done.md)
@@ -142,3 +143,18 @@ Per [engineering-standards.md](../../standards/engineering-standards.md) §3. Tw
 - **SLICE-014 is an integration dependency with no slice document yet.** Resolve the hub fee-configuration path described in the Implementation Plan §4a before demonstrating the priced pickup flow.
 
 <!-- NORMATIVE-EXCLUSIONS:END -->
+
+## 10. Carried in from SLICE-002: the owner's rounds of December 2026
+
+> **Recorded 14 December 2026 from the Product Owner's Rounds 1 to 6 (13 and 14 December 2026), as [the `SLICE-002` plan](../planning/SLICE-002-IMPLEMENTATION-PLAN.md) audited them.** `SLICE-001` is not closed, and these items change what it built or what it will build. **This section widens nothing, builds nothing and decides nothing**: it names the items so that the closure and the addendum start from them. The detail and the round are in [the plan's Appendix E](../planning/SLICE-002-IMPLEMENTATION-PLAN.md#appendix-e--obligations-carried-to-other-slices-and-documents) (E.9, E.10 and E.12), which owns each obligation; the open decisions are in its §9.
+
+| Item | Round | Where in the plan |
+|---|---|---|
+| **A supplementary pickup assignment after departure**, the dispatched manifest preserved and the addition acknowledged by the rider; the rider **calls the Vendor before every pickup**; an insufficient-space report with Ops's options and **the reassignment of one stop** while the first rider continues (`AC-SLICE-001-108` is an unapproved draft) | R3 §3.5 | E.9 |
+| **An intermediate receipt at the hub** of collected parcels while the run stays open: **a partial receipt moves only the physically verified references, shows the remaining holder and keeps the reason for each concluded delivery**, and parcels already received stay received (`AC-SLICE-001-45` blocks a handover until every stop is terminal; `run_custody_handover` is once for a run) | R3 §3.5, R4 §4.4.4, R6.4 | E.9, E.12 |
+| **Booking**: a question for an unusually large, heavy or special parcel; **nine kinds of goods declined**; the **bulky exception** (a surcharge band quoted after collection, Senior Ops approval for each bulky parcel, the payer's agreement, a declined quote holding the parcel). *The surcharge schedule is the owner's and open* | R3 §3.6 | E.9 |
+| **The location model**: `latitude` and `longitude` are built into the shared `Location` and accepted by this slice's code, while Round 3 removes them from the proposed model (a change to this slice's contract and to stored places); a Maps search name and a GhanaPost code are added | R3 §3.3 | D-02-46 |
+| **Two changes to built operations**: the pickup's dispatch and start refuse a **blocked** motorcycle (recommended yes for the block, no for the check-in), and **`correctOrderRecipient` gains an optional link to the instruction that asked for it**; each is shown to the owner with its task | R4 §4.4.1; R5 §5.2 | D-02-37(f), D-02-27 |
+| **The heads-up SMS**: `heads_up_sms_enabled`, the global switch sent at the itemization close, becomes **a flag for each delivery zone read by `SLICE-002`'s lane**; **nothing of this slice's itemization close changes** | R5 §5.3 | D-02-52 |
+| **The hub's physical counts**, the missing-parcel incident and the handwriting of the order reference at hub processing (no slice owns them) | R1 §1.7, R4 §4.2 | E.10, D-02-48 |
+| **The planner's read of a rider's pickup obligations** for the day, shown beside the delivery load (a read through a definer function, never a rule), and the combined itinerary of one rider's pickups and deliveries | R6.1, R3 §3.5 | E.9, E.12 |

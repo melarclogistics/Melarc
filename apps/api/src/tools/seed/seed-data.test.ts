@@ -39,6 +39,10 @@ import {
   SENDER_BLOCK_GRANTS,
   FIRST_AUTHENTICATOR_GRANTS,
   RECIPIENT_CALL_GRANTS,
+  DELIVERY_PLAN_GRANTS,
+  DELIVERY_READINESS_GRANTS,
+  DELIVERY_COMMITMENT_GRANTS,
+  CONTACT_ASSISTANCE_GRANTS,
   RIDER_STANDING_GRANTS,
   RUN_CLOSE_GRANTS,
   SLICE_000_GRANTS,
@@ -246,6 +250,19 @@ describe('the bundles', () => {
     const SLICE_001_INTAKE_REOPEN_KEYS = ['hub.intake.reopen'];
     // SLICE-002, task B1: the key of the recipient's call before dispatch, granted by migration 0195 and the list RECIPIENT_CALL_GRANTS: Ops Staff and Senior Ops at their hub, the Platform Admin at every hub and the Rider on its assigned parcels.
     const SLICE_002_CALL_KEYS = ['dispatch.recipient_confirmation.work'];
+    // SLICE-002, task C1: the keys of a draft run, granted by migration 0204 and the list DELIVERY_PLAN_GRANTS: Ops Staff and Senior Ops at their hub, the Platform Admin at every hub.
+    const SLICE_002_PLAN_KEYS = [
+      'dispatch.run.assign',
+      'dispatch.run.create',
+      'dispatch.run.sequence',
+    ];
+    // SLICE-002, task C4: the keys of a day's readiness, granted by migration 0206 and the list DELIVERY_READINESS_GRANTS (the Rider also gains `dispatch.run.execute`).
+    const SLICE_002_READINESS_KEYS = [
+      'dispatch.motorcycle.clear',
+      'dispatch.motorcycle.substitute',
+      'dispatch.readiness.record',
+      'dispatch.run.execute',
+    ];
     const SLICE_KEYS = [
       ...SLICE_000_KEYS,
       ...SLICE_001_KEYS,
@@ -262,6 +279,13 @@ describe('the bundles', () => {
       ...SLICE_008_SENDER_BLOCK_KEYS,
       ...SLICE_001_INTAKE_REOPEN_KEYS,
       ...SLICE_002_CALL_KEYS,
+      ...SLICE_002_PLAN_KEYS,
+      ...SLICE_002_READINESS_KEYS,
+      // SLICE-002: the keys of a delivery promise (migration 0223, DELIVERY_COMMITMENT_GRANTS).
+      'delivery.commitment.revise',
+      'delivery.read',
+      // SLICE-002, task B3 (migration 0228, CONTACT_ASSISTANCE_GRANTS).
+      'vendor.contact_assistance.submit',
     ];
 
     it('name only keys of the catalogue, once per bundle', () => {
@@ -456,6 +480,39 @@ describe('the bundles', () => {
       expect(scopeOf('rider', 'dispatch.recipient_confirmation.work')).toBe('none');
       expect(scopeOf('finance', 'dispatch.recipient_confirmation.work')).toBeUndefined();
       expect(scopeOf('vendor', 'dispatch.recipient_confirmation.work')).toBeUndefined();
+      // The keys of a draft run: "A S P · A S: own hub · P: all hubs" (SLICE-002, task C1); nobody else holds one.
+      for (const key of SLICE_002_PLAN_KEYS) {
+        expect(scopeOf('opsStaff', key), key).toBe('own');
+        expect(scopeOf('seniorOps', key), key).toBe('own');
+        expect(scopeOf('platformAdmin', key), key).toBe('all');
+        for (const bundle of ['finance', 'rider', 'vendor'] as const) {
+          expect(scopeOf(bundle, key), `${bundle} ${key}`).toBeUndefined();
+        }
+      }
+      // The keys of a day's readiness (SLICE-002, task C4): Ops Staff records; Senior Ops and the Platform Admin also substitute and clear; the Rider records and works its own.
+      expect(scopeOf('opsStaff', 'dispatch.readiness.record')).toBe('own');
+      for (const key of ['dispatch.motorcycle.clear', 'dispatch.motorcycle.substitute']) {
+        expect(scopeOf('opsStaff', key), key).toBeUndefined();
+        expect(scopeOf('seniorOps', key), key).toBe('own');
+        expect(scopeOf('platformAdmin', key), key).toBe('all');
+        expect(scopeOf('rider', key), key).toBeUndefined();
+      }
+      expect(scopeOf('seniorOps', 'dispatch.readiness.record')).toBe('own');
+      expect(scopeOf('platformAdmin', 'dispatch.readiness.record')).toBe('all');
+      expect(scopeOf('rider', 'dispatch.readiness.record')).toBe('none');
+      expect(scopeOf('rider', 'dispatch.run.execute')).toBe('none');
+      // The delivery promise (owner, 16 December 2026): officers revise and read; the Rider and the Vendor only read, and Finance neither.
+      for (const key of ['delivery.commitment.revise', 'delivery.read']) {
+        expect(scopeOf('opsStaff', key), key).toBe('own');
+        expect(scopeOf('seniorOps', key), key).toBe('own');
+        expect(scopeOf('platformAdmin', key), key).toBe('all');
+        expect(scopeOf('finance', key), key).toBeUndefined();
+      }
+      expect(scopeOf('rider', 'delivery.read')).toBe('none');
+      expect(scopeOf('vendor', 'delivery.read')).toBe('none');
+      expect(scopeOf('rider', 'delivery.commitment.revise')).toBeUndefined();
+      expect(scopeOf('vendor', 'delivery.commitment.revise')).toBeUndefined();
+      expect(scopeOf('opsStaff', 'dispatch.run.execute')).toBeUndefined();
       // vendor.organization.approve stays Senior Ops's and Platform Admin's: Ops Staff create and never decide.
       expect(scopeOf('opsStaff', 'vendor.organization.approve')).toBeUndefined();
       expect(scopeOf('seniorOps', 'vendor.organization.approve')).toBe('own');
@@ -513,6 +570,10 @@ describe('the bundles', () => {
         ...SENDER_BLOCK_GRANTS,
         ...INTAKE_REOPEN_GRANTS,
         ...RECIPIENT_CALL_GRANTS,
+        ...DELIVERY_PLAN_GRANTS,
+        ...DELIVERY_READINESS_GRANTS,
+        ...DELIVERY_COMMITMENT_GRANTS,
+        ...CONTACT_ASSISTANCE_GRANTS,
       ];
       expect(GRANTS.map((grant) => `${grant.bundleId}|${grant.permissionKey}`)).toEqual(
         before.map((grant) => `${grant.bundleId}|${grant.permissionKey}`),
@@ -538,16 +599,21 @@ describe('the bundles', () => {
         expect(catalogue.get(key)?.holders, key).toContain('R');
       }
       expect(keysOf(BUNDLE_IDS.vendor).toSorted()).toEqual([
+        'delivery.read',
         'pickup.collection.confirm',
         'pickup.read',
         'pickup.request.cancel',
         'pickup.request.create',
         'pricing.read',
+        'vendor.contact_assistance.submit',
         'vendor.pickup_location.manage',
       ]);
       expect(keysOf(BUNDLE_IDS.rider).toSorted()).toEqual([
+        'delivery.read',
         'dispatch.read',
+        'dispatch.readiness.record',
         'dispatch.recipient_confirmation.work',
+        'dispatch.run.execute',
         'fleet.custody.accept',
         'fleet.custody.read',
         'hub.handover.submit',
@@ -1120,10 +1186,10 @@ describe('the workflow reasons (domain-model.md section 3.9)', () => {
 
   // Break caught (MSC-DEC-409 and the Product Owner's decisions of 7 December 2026): a recipient-contact code, checkpoint set, attribution or requirement that drifted from the table,
   // which decides which reasons a picker offers at the checkpoint before dispatch, at the next stop and at the door.
-  it('are the eight RECIPIENT_CONTACT rows of the document: code, checkpoints, attribution, note and Ops review', () => {
+  it('are the eleven RECIPIENT_CONTACT rows of the document: code, checkpoints, attribution, note and Ops review', () => {
     const rows = parseRecipientContactReasons(DOMAIN_MODEL);
     const seeded = WORKFLOW_REASONS.filter((reason) => reason.domain === 'RECIPIENT_CONTACT');
-    expect(rows).toHaveLength(8);
+    expect(rows).toHaveLength(11);
     expect(seeded.map((reason) => reason.code).toSorted()).toEqual(
       rows.map((row) => row.code).toSorted(),
     );
@@ -1153,7 +1219,7 @@ describe('the workflow reasons (domain-model.md section 3.9)', () => {
   // would make a contact reason do more than say why the call failed (a consumed delivery attempt, an escalation by being selected, a photo, a contact attempt, an approval); a label
   // other than the words decided (the code's own words in sentence case for four, which the Product Owner kept on 7 December 2026, and his own words for the other four); and a code that
   // another domain already holds (a code is the table's primary key).
-  it('are the eight contact reasons decided on 25 September and 7 December 2026, one of them offered at the door alone, none doing more than say why the call failed', () => {
+  it('are the eight contact reasons decided on 25 September and 7 December 2026 and the three of the delivery-day call, none doing more than say why the call failed', () => {
     const seeded = WORKFLOW_REASONS.filter((reason) => reason.domain === 'RECIPIENT_CONTACT');
     const everywhere = ['PRE_DISPATCH', 'NEXT_STOP', 'DOORSTEP'];
     expect(
@@ -1174,6 +1240,10 @@ describe('the workflow reasons (domain-model.md section 3.9)', () => {
       ['PHONE_SWITCHED_OFF', everywhere, 'CUSTOMER', false, false],
       ['NOT_REACHABLE', everywhere, 'CUSTOMER', false, false],
       ['WENT_TO_VOICEMAIL', everywhere, 'CUSTOMER', false, false],
+      // SLICE-002, task B6: before dispatch alone; a third party's answer says who, a fee dispute and an order denied ask Ops.
+      ['THIRD_PARTY_ANSWERED', ['PRE_DISPATCH'], 'CUSTOMER', true, false],
+      ['FEE_DISPUTED', ['PRE_DISPATCH'], 'CUSTOMER', false, true],
+      ['ORDER_DENIED', ['PRE_DISPATCH'], 'EXTERNAL', false, true],
     ]);
     // The document gives no label for four: they are the code's own words in sentence case, which the Product Owner kept on 7 December 2026. The other four are his words (6 and 7 December 2026).
     expect(seeded.map((reason) => [reason.code, reason.label])).toEqual([
@@ -1185,6 +1255,9 @@ describe('the workflow reasons (domain-model.md section 3.9)', () => {
       ['PHONE_SWITCHED_OFF', 'Phone switched off'],
       ['NOT_REACHABLE', 'Not reachable'],
       ['WENT_TO_VOICEMAIL', 'Went to voicemail'],
+      ['THIRD_PARTY_ANSWERED', 'Someone else answered'],
+      ['FEE_DISPUTED', 'Fee disputed'],
+      ['ORDER_DENIED', 'Order denied'],
     ]);
     const others = new Set(
       WORKFLOW_REASONS.filter((reason) => reason.domain !== 'RECIPIENT_CONTACT').map(
