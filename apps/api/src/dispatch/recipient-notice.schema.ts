@@ -4,6 +4,7 @@ import {
   date,
   foreignKey,
   index,
+  integer,
   pgTable,
   type PgTableExtraConfigValue,
   text,
@@ -70,5 +71,22 @@ export const recipientNotice = pgTable(
       'recipient_notice_actor_named',
       sql`(${table.decidedByType} = 'STAFF') = (${table.decidedBy} IS NOT NULL)`,
     ),
+  ],
+);
+
+/**
+ * **Where the day-end lane's check of the recipient's texts stopped** (one row, ever; SLICE-002, Batch 8 A3): a check looks at a bounded page of parcels and goes on after the last one it looked at, so that a
+ * parcel that cannot be told never keeps the ones behind it waiting. The morning's place is for one delivery day. The row's lock keeps two workers from checking at once.
+ */
+export const recipientNoticeClock = pgTable(
+  'recipient_notice_clock',
+  {
+    id: integer('id').primaryKey(),
+    morningServiceDate: date('morning_service_date'),
+    morningAfterOrderId: uuid('morning_after_order_id'),
+    headsUpAfterOrderId: uuid('heads_up_after_order_id'),
+  },
+  (table): PgTableExtraConfigValue[] => [
+    check('recipient_notice_clock_one_row', sql`${table.id} = 1`),
   ],
 );

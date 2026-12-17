@@ -583,6 +583,73 @@ describe('the optional heads-up (X82; AC-SLICE-002-73)', () => {
     }
   });
 
+  // Break caught: parcels that cannot be told keeping the ones behind them waiting, every one looked at by each check, a place moved though its check failed, or a parcel texted twice.
+  it('looks at a page at a time, reaches the parcels behind blocked ones, and moves its place only when its check commits', async () => {
+    await clear();
+    if (kasoa === undefined) throw new Error('the seed has the zone');
+    await setting('heads_up_sms_enabled', true);
+    await setting('heads_up_sms_zone', true, kasoa.code);
+    const run = await loads.releasedRun([parcel(), parcel(), parcel(), parcel()]);
+    const [first, second, third, later] = [...run.orders].sort() as [
+      string,
+      string,
+      string,
+      string,
+    ];
+    for (const blocked of [first, second, third]) await hold(blocked);
+    const [batch] = (await doorstepOrders(routes, vendor, days, [
+      parcel({ zone: kasoa, date: friday() }),
+    ])) as [string];
+    const narrow = new DeliveryDayEnd({
+      database: work.service,
+      clock: new SystemClock(),
+      noticeBatchSize: 2,
+    });
+    const until = async (done: () => Promise<boolean>): Promise<void> => {
+      for (let check = 0; check < 60; check += 1) {
+        if (await done()) return;
+        await narrow.runRecipientNotices();
+      }
+      throw new Error('not reached in sixty checks');
+    };
+    const places = () =>
+      routes.rows(
+        `select morning_after_order_id, heads_up_after_order_id from recipient_notice_clock`,
+      );
+
+    expect((await narrow.runRecipientNotices()).more).toBe(true);
+    expect(await noticesOf(later)).toEqual([]);
+    const kept = await places();
+    const cut = new DeliveryDayEnd({
+      database: {
+        transactionWithContext: (context, decide) =>
+          work.service.transactionWithContext(context, async (tx) => {
+            await decide(tx);
+            throw new Error('cut');
+          }),
+      },
+      clock: new SystemClock(),
+      noticeBatchSize: 2,
+    });
+    await expect(cut.runRecipientNotices()).rejects.toThrow('cut');
+    expect(await places()).toEqual(kept);
+
+    await until(
+      async () => (await noticesOf(later)).length === 1 && (await headsOf(batch)).length === 1,
+    );
+    for (let check = 0; check < 8; check += 1) await narrow.runRecipientNotices();
+    expect(await noticesOf(later)).toHaveLength(1);
+    expect(await headsOf(batch)).toHaveLength(1);
+    // A parcel let go is decided by a later check.
+    await routes.admin.query('set session_replication_role = replica');
+    try {
+      await routes.admin.query('delete from parcel_hold where order_id = $1', [first]);
+    } finally {
+      await routes.admin.query('reset session_replication_role');
+    }
+    await until(async () => (await noticesOf(first)).length === 1);
+  });
+
   // Break caught: a real provider asked for a heads-up whose legal basis is not cleared, however its words are approved.
   it('is held back from a real provider until its legal basis is cleared', async () => {
     await clear();

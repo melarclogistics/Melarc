@@ -14,6 +14,7 @@ import {
   DeliveryDayEnd,
   deliveryDayEndTask,
   MAX_HOLD_CLOCK_ROUNDS,
+  MAX_RECIPIENT_NOTICE_ROUNDS,
   type DayEndReport,
   type HoldClockReport,
   type RecipientNoticeReport,
@@ -113,6 +114,13 @@ describe('the day-end lane’s call (the one function of migration 0217)', () =>
       ).toThrow(RangeError);
     }
     expect(DAY_END_BATCH_SIZE).toBeLessThanOrEqual(200);
+    for (const noticeBatchSize of [0, 501, 2.5]) {
+      expect(
+        () =>
+          new DeliveryDayEnd({ database: {} as never, clock: new ManualClock(), noticeBatchSize }),
+        String(noticeBatchSize),
+      ).toThrow(RangeError);
+    }
   });
 
   // Break caught: a lane that reports a figure of hubs before it has looked (zero reads as "all judged").
@@ -162,6 +170,7 @@ describe('the day-end lane as a task of the worker', () => {
     headsUp: 0,
     failed: 0,
     more: false,
+    busy: false,
     unconfiguredHubs: [],
     invalidHubs: [],
     unsetZones: [],
@@ -175,12 +184,14 @@ describe('the day-end lane as a task of the worker', () => {
       pages?: HoldClockReport[];
       msPerPage?: number;
       msPerDraft?: number;
+      msPerNotice?: number;
     } = {},
   ) => {
     const {
       pages = [page()],
       msPerPage = 0,
       msPerDraft = 0,
+      msPerNotice = 0,
       notices = [texts()],
       ...taskOptions
     } = options;
@@ -209,6 +220,7 @@ describe('the day-end lane as a task of the worker', () => {
         return Promise.resolve((holdPages.length > 1 ? holdPages.shift() : holdPages[0]) ?? page());
       }),
       runRecipientNotices: vi.fn(() => {
+        clock.advance(msPerNotice);
         const next =
           (noticeAnswers.length > 1 ? noticeAnswers.shift() : noticeAnswers[0]) ?? texts();
         return next instanceof Error ? Promise.reject(next) : Promise.resolve(next);
@@ -392,6 +404,50 @@ describe('the day-end lane as a task of the worker', () => {
       { error_type: 'Error' },
       'the recipient texts could not be checked',
     );
+  });
+
+  // Break caught: slow texts taking the whole run every time, so that the drafts and the held parcels are never judged (or the other way round).
+  it('gives the parts that got no time the first turn of the next run, whichever is slow', async () => {
+    const slow = arrange([report(), report(), report()], { msPerNotice: 50_000 });
+    await slow.task.run(new AbortController().signal);
+    expect(slow.order).toEqual([]);
+    await slow.task.run(new AbortController().signal);
+    await slow.task.run(new AbortController().signal);
+    expect(slow.order).toEqual(['drafts', 'clock', 'drafts', 'clock']);
+    expect(slow.lane.runRecipientNotices).toHaveBeenCalledTimes(3);
+    // Where the drafts are the slow one, the texts and the clock go first the run after.
+    const both = arrange([report(), report()], { msPerDraft: 60_100 });
+    await both.task.run(new AbortController().signal);
+    await both.task.run(new AbortController().signal);
+    expect(both.lane.runRecipientNotices).toHaveBeenCalledTimes(2);
+    expect(both.lane.runHoldClock).toHaveBeenCalledTimes(1);
+  });
+
+  // Break caught: a backlog of texts left to the next run though there is time, pages taken past their share, or a place another worker holds asked again.
+  it('takes pages of the texts while more is left, inside their share, and none while another worker holds the place', async () => {
+    const paged = arrange([report()], {
+      notices: [
+        texts({ more: true, morning: 200 }),
+        texts({ more: true, morning: 5 }),
+        texts({ headsUp: 3 }),
+      ],
+    });
+    await paged.task.run(new AbortController().signal);
+    expect(paged.lane.runRecipientNotices).toHaveBeenCalledTimes(3);
+    expect(paged.info).toHaveBeenCalledWith(
+      { morning_texts: 205, heads_ups: 3 },
+      'recipient texts decided',
+    );
+    const slow = arrange([report()], { notices: [texts({ more: true })], msPerNotice: 8_000 });
+    await slow.task.run(new AbortController().signal);
+    // 0 s and 8 s start a page; 16 s is past a quarter of the 60 s budget.
+    expect(slow.lane.runRecipientNotices).toHaveBeenCalledTimes(2);
+    const endless = arrange([report()], { notices: [texts({ more: true })] });
+    await endless.task.run(new AbortController().signal);
+    expect(endless.lane.runRecipientNotices).toHaveBeenCalledTimes(MAX_RECIPIENT_NOTICE_ROUNDS);
+    const busy = arrange([report()], { notices: [texts({ busy: true })] });
+    await busy.task.run(new AbortController().signal);
+    expect(busy.lane.runRecipientNotices).toHaveBeenCalledTimes(1);
   });
 
   // Break caught: an unset morning time or zone logged at every check, or a value nobody can use never told.

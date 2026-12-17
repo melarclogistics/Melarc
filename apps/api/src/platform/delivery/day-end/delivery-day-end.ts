@@ -24,9 +24,13 @@ import type { PeriodicTask } from '../worker/delivery-worker.js';
  * placed, a bounded page at a time, each parcel on its own. **Where a check stopped is kept in the database**, so every held parcel is reached however many there are: the next check, this worker's or another's,
  * goes on from there, tries again what another writer held, and starts over when it has reached the end. One check runs at a time.
  *
- * **Then the recipient's texts before delivery** (task B8; `melarc.send_recipient_notices`, migration 0232): the morning SMS of each hub whose own time has come, for today's draft runs, and the heads-up of the
- * zones management enabled, one notice and one envelope each, for the notification lane to send. It runs before the other acts, so that the morning text is not kept waiting behind them, and its failure is counted
- * and logged and never stops them. **A hub with no time, switch or usable value is told and sends nothing** (no time of day is invented).
+ * **Then the recipient's texts before delivery** (task B8; `melarc.send_recipient_notices`, migrations 0232 to 0236): the morning SMS of each hub whose own time has come, for today's draft runs, and the heads-up of the
+ * zones management enabled, one notice and one envelope each, for the notification lane to send. A check looks at a bounded page of parcels, whether or not a text is decided for them, and its place is kept in the
+ * database, so that parcels that cannot be told never keep the ones behind them waiting. Its failure is counted and logged and never stops the other acts. **A hub with no time, switch or usable value is told and
+ * sends nothing** (no time of day is invented).
+ *
+ * **The three parts take turns.** A run takes the texts, the drafts and the clock in order (the texts first), none of them starting once three quarters of the run's budget are spent; a part that got no time goes
+ * first in the next run, so that a slow or busy one never starves another.
  *
  * **The cadence is configuration** (`DELIVERY_DAY_END_INTERVAL_MINUTES`, required, no default in code). A check that fails is counted and raised for the worker's loop to log and to try again at
  * the next interval; a run that fails inside a check is counted and left whole.
@@ -46,17 +50,25 @@ export interface DeliveryDayEndOptions {
   readonly clock: Pick<Clock, 'now'>;
   /** The most runs one transaction expires (one to two hundred). */
   readonly batchSize?: number;
+  /** The most parcels one check of the recipient's texts looks at (one to five hundred). */
+  readonly noticeBatchSize?: number;
 }
 
-/** The most texts one check of the recipient's notices decides; the rest is the next check's. */
+/** The most parcels one check of the recipient's texts looks at, whether or not a text is decided for them; the next check goes on from there. */
 export const RECIPIENT_NOTICE_BATCH_SIZE = 200;
+/** The most pages of the recipient's texts one run takes, and the share of the run's budget after which it starts no further page. */
+export const MAX_RECIPIENT_NOTICE_ROUNDS = 10;
+export const RECIPIENT_NOTICE_BUDGET_SHARE = 0.25;
 
 /** What one check of the recipient's texts decided, and the hubs it could not judge (a missing value, or one that is not usable). */
 export interface RecipientNoticeReport {
   readonly morning: number;
   readonly headsUp: number;
   readonly failed: number;
+  /** More of this cycle is left: run again. */
   readonly more: boolean;
+  /** Another worker's check holds the place: there is nothing to do here. */
+  readonly busy: boolean;
   readonly unconfiguredHubs: readonly string[];
   readonly invalidHubs: readonly string[];
   /** Zones with a parcel waiting for a heads-up that nobody has set a value for: not the same as one turned off. */
@@ -68,6 +80,7 @@ interface NoticeRow {
   readonly out_heads_up: number;
   readonly out_failed: number;
   readonly out_more: boolean;
+  readonly out_busy: boolean;
   readonly out_unconfigured_hubs: readonly string[] | null;
   readonly out_invalid_hubs: readonly string[] | null;
   readonly out_unset_zones: readonly string[] | null;
@@ -96,7 +109,7 @@ interface FunctionRow {
 /** The most held parcels one transaction of the holding area's clock takes, and the most pages one check takes. */
 export const HOLD_CLOCK_BATCH_SIZE = 100;
 export const MAX_HOLD_CLOCK_ROUNDS = 20;
-/** The part of the run's budget after which the clock starts no further page: the rest is the next check's, so that a long backlog is never a failed check. */
+/** The part of the run's budget after which the clock starts no further page, and no part of a run starts at all: the rest is the next check's, so that a long backlog is never a failed check. */
 export const HOLD_CLOCK_BUDGET_SHARE = 0.75;
 /** The share of a run after which the drafts start no further check, so that the holding clock has its time in the same run. */
 export const DRAFT_BUDGET_SHARE = 0.5;
@@ -133,6 +146,7 @@ export class DeliveryDayEnd {
   readonly #database: Pick<DatabaseService, 'transactionWithContext'>;
   readonly #clock: Pick<Clock, 'now'>;
   readonly #batchSize: number;
+  readonly #noticeBatchSize: number;
   #unjudgedHubs: number | undefined;
 
   constructor(options: DeliveryDayEndOptions) {
@@ -140,9 +154,14 @@ export class DeliveryDayEnd {
     if (!Number.isInteger(batchSize) || batchSize < 1 || batchSize > 200) {
       throw new RangeError('A day-end batch is a whole number of runs, from one to two hundred.');
     }
+    const noticeBatchSize = options.noticeBatchSize ?? RECIPIENT_NOTICE_BATCH_SIZE;
+    if (!Number.isInteger(noticeBatchSize) || noticeBatchSize < 1 || noticeBatchSize > 500) {
+      throw new RangeError('A check of the texts looks at one to five hundred parcels, whole.');
+    }
     this.#database = options.database;
     this.#clock = options.clock;
     this.#batchSize = batchSize;
+    this.#noticeBatchSize = noticeBatchSize;
   }
 
   /**
@@ -221,8 +240,8 @@ export class DeliveryDayEnd {
     };
     const answer = await this.#database.transactionWithContext(context, async (tx) => {
       const result = await tx.execute(
-        sql`select out_morning, out_heads_up, out_failed, out_more, out_unconfigured_hubs::text[] as out_unconfigured_hubs, out_invalid_hubs::text[] as out_invalid_hubs, out_unset_zones::text[] as out_unset_zones
-              from melarc.send_recipient_notices(${RECIPIENT_NOTICE_BATCH_SIZE}::integer)`,
+        sql`select out_morning, out_heads_up, out_failed, out_more, out_busy, out_unconfigured_hubs::text[] as out_unconfigured_hubs, out_invalid_hubs::text[] as out_invalid_hubs, out_unset_zones::text[] as out_unset_zones
+              from melarc.send_recipient_notices(${this.#noticeBatchSize}::integer)`,
       );
       return result.rows[0] as unknown as NoticeRow | undefined;
     });
@@ -232,6 +251,7 @@ export class DeliveryDayEnd {
       headsUp: answer.out_heads_up,
       failed: answer.out_failed,
       more: answer.out_more,
+      busy: answer.out_busy,
       unconfiguredHubs: answer.out_unconfigured_hubs ?? [],
       invalidHubs: answer.out_invalid_hubs ?? [],
       unsetZones: answer.out_unset_zones ?? [],
@@ -243,6 +263,9 @@ export class DeliveryDayEnd {
     this.#unjudgedHubs = count;
   }
 }
+
+/** The three parts of a run of the lane, taken in turn. */
+type Part = 'notices' | 'drafts' | 'clock';
 
 export interface DeliveryDayEndTaskOptions {
   readonly lane: Pick<
@@ -271,8 +294,8 @@ export function deliveryDayEndTask(options: DeliveryDayEndTaskOptions): Periodic
   // The hubs the last completed check of each kind could not judge, kept where a later check is busy or has no time: a lane that did not look never clears the figure.
   let draftHubs: readonly string[] | undefined;
   let holdHubs: readonly string[] | undefined;
-  // The holding clock goes first on the run after one that gave it no time, so that long work on the drafts never starves it.
-  let clockOwed = false;
+  // The order the parts are taken in. A part that got no time in a run goes first in the next, so that a slow or busy one never starves another.
+  let turns: readonly Part[] = ['notices', 'drafts', 'clock'];
   // The hubs with no morning time or switch, and the zones with no value while a parcel waits, told when they change and not at every check: an unset value is the normal state until the owner sets one.
   let unconfiguredTold = '';
   let unsetZonesTold = '';
@@ -285,13 +308,15 @@ export function deliveryDayEndTask(options: DeliveryDayEndTaskOptions): Periodic
       const spent = (share: number): boolean =>
         options.clock.monotonicMilliseconds() - startedAt >= budgetMs * share;
       const done = { expired: 0, rolled: 0, kept: 0, failed: 0 };
-      const held = { requeued: 0, notices: 0, reviews: 0, unjudged: 0, clockStarted: false };
+      const held = { requeued: 0, notices: 0, reviews: 0, unjudged: 0 };
+      const started = new Set<Part>();
       let drafted: readonly string[] | undefined;
       let heldHubs = undefined as readonly string[] | undefined;
       const drafts = async (): Promise<void> => {
         for (let round = 0; round < maxRounds && !stop.aborted; round += 1) {
           // A first check starts while the run has time for one; a later one leaves the clock its share.
           if (spent(round === 0 ? HOLD_CLOCK_BUDGET_SHARE : DRAFT_BUDGET_SHARE)) break;
+          started.add('drafts');
           const report = await options.lane.runOnce();
           drafted = report.unjudgedHubs;
           done.expired += report.expired;
@@ -314,7 +339,7 @@ export function deliveryDayEndTask(options: DeliveryDayEndTaskOptions): Periodic
       const clock = async (): Promise<void> => {
         for (let round = 0; round < MAX_HOLD_CLOCK_ROUNDS && !stop.aborted; round += 1) {
           if (spent(HOLD_CLOCK_BUDGET_SHARE)) break;
-          held.clockStarted = true;
+          started.add('clock');
           const page: HoldClockReport = await options.lane.runHoldClock();
           if (page.busy) break;
           heldHubs = page.unjudgedHubs;
@@ -330,41 +355,25 @@ export function deliveryDayEndTask(options: DeliveryDayEndTaskOptions): Periodic
         }
       };
       const notices = async (): Promise<void> => {
+        const told = { morning: 0, headsUp: 0, failed: 0 };
+        const unconfigured = new Set<string>();
+        const invalid = new Set<string>();
+        const unsetZones = new Set<string>();
+        let looked = false;
         try {
-          const report = await options.lane.runRecipientNotices();
-          const unset = report.unconfiguredHubs.join(',');
-          if (unset !== unconfiguredTold && unset !== '') {
-            options.logger.warn(
-              { hubs: report.unconfiguredHubs },
-              'recipient texts are not sent for a hub: it has set no time for the morning text, or no heads-up switch',
-            );
-          }
-          unconfiguredTold = unset;
-          const zones = report.unsetZones.join(',');
-          if (zones !== unsetZonesTold && zones !== '') {
-            options.logger.warn(
-              { zones: report.unsetZones },
-              'heads-up texts are not sent for a zone with a parcel waiting: nobody has set its value',
-            );
-          }
-          unsetZonesTold = zones;
-          if (report.invalidHubs.length > 0) {
-            options.logger.error(
-              { hubs: report.invalidHubs },
-              'recipient texts are not sent for a hub: a morning time, a heads-up switch or a zone value is not usable',
-            );
-          }
-          if (report.morning + report.headsUp > 0) {
-            options.logger.info(
-              { morning_texts: report.morning, heads_ups: report.headsUp },
-              'recipient texts decided',
-            );
-          }
-          if (report.failed > 0) {
-            options.logger.error(
-              { parcels_failed: report.failed },
-              'a recipient text could not be decided: it is tried again at the next check',
-            );
+          for (let round = 0; round < MAX_RECIPIENT_NOTICE_ROUNDS && !stop.aborted; round += 1) {
+            if (spent(round === 0 ? HOLD_CLOCK_BUDGET_SHARE : RECIPIENT_NOTICE_BUDGET_SHARE)) break;
+            started.add('notices');
+            const report = await options.lane.runRecipientNotices();
+            if (report.busy) break;
+            looked = true;
+            told.morning += report.morning;
+            told.headsUp += report.headsUp;
+            told.failed += report.failed;
+            for (const hub of report.unconfiguredHubs) unconfigured.add(hub);
+            for (const hub of report.invalidHubs) invalid.add(hub);
+            for (const zone of report.unsetZones) unsetZones.add(zone);
+            if (!report.more) break;
           }
         } catch (error) {
           options.metrics.increment('delivery_day_end_runs_total', { outcome: 'FAILED' });
@@ -373,11 +382,45 @@ export function deliveryDayEndTask(options: DeliveryDayEndTaskOptions): Periodic
             'the recipient texts could not be checked',
           );
         }
+        if (!looked) return;
+        const unset = [...unconfigured].sort().join(',');
+        if (unset !== unconfiguredTold && unset !== '') {
+          options.logger.warn(
+            { hubs: [...unconfigured].sort() },
+            'recipient texts are not sent for a hub: it has set no time for the morning text, or no heads-up switch',
+          );
+        }
+        unconfiguredTold = unset;
+        const zones = [...unsetZones].sort().join(',');
+        if (zones !== unsetZonesTold && zones !== '') {
+          options.logger.warn(
+            { zones: [...unsetZones].sort() },
+            'heads-up texts are not sent for a zone with a parcel waiting: nobody has set its value',
+          );
+        }
+        unsetZonesTold = zones;
+        if (invalid.size > 0) {
+          options.logger.error(
+            { hubs: [...invalid].sort() },
+            'recipient texts are not sent for a hub: a morning time, a heads-up switch or a zone value is not usable',
+          );
+        }
+        if (told.morning + told.headsUp > 0) {
+          options.logger.info(
+            { morning_texts: told.morning, heads_ups: told.headsUp },
+            'recipient texts decided',
+          );
+        }
+        if (told.failed > 0) {
+          options.logger.error(
+            { parcels_failed: told.failed },
+            'a recipient text could not be decided: it is tried again at the next check',
+          );
+        }
       };
       try {
-        if (!stop.aborted) await notices();
-        for (const part of clockOwed ? [clock, drafts] : [drafts, clock]) await part();
-        clockOwed = !held.clockStarted && !stop.aborted;
+        const parts: Record<Part, () => Promise<void>> = { notices, drafts, clock };
+        for (const part of turns) if (!stop.aborted) await parts[part]();
         if (held.requeued + held.notices + held.reviews > 0) {
           options.logger.info(
             {
@@ -397,6 +440,11 @@ export function deliveryDayEndTask(options: DeliveryDayEndTaskOptions): Periodic
       } catch (error) {
         options.metrics.increment('delivery_day_end_runs_total', { outcome: 'FAILED' });
         throw error;
+      } finally {
+        turns = [
+          ...turns.filter((part) => !started.has(part)),
+          ...turns.filter((part) => started.has(part)),
+        ];
       }
       if (drafted === undefined && heldHubs === undefined) return;
       options.metrics.increment('delivery_day_end_runs_total', { outcome: 'CHECKED' });
