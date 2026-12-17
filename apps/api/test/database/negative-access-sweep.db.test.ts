@@ -739,6 +739,8 @@ describe('the existence rule is asked about records that are real (the control o
       getRecipientConfirmation: 'order',
       recordConfirmationAttempt: 'order',
       claimRecipientCall: 'order',
+      // SLICE-002, task B8: an officer's early send of the morning text of an order.
+      sendPreDeliverySms: 'order',
       // SLICE-002, task B7: the contacts of a parcel are addressed by the order.
       addOrderContact: 'order',
       listOrderContacts: 'order',

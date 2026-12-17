@@ -457,6 +457,9 @@ describe('who can reach the bootstrap, and by what', () => {
       'melarc.official_number_unreached',
       'melarc.start_delivery_run',
       'melarc.delivery_card_originals',
+      // SLICE-002, task B8 (migration 0232): an officer's early send of the morning text and the read of what became of it.
+      'melarc.request_morning_notice',
+      'melarc.read_morning_notice',
     ]);
   });
 

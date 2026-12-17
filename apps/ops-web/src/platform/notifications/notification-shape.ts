@@ -92,6 +92,8 @@ export const SUPPRESSION_REASONS = [
   'OVERTAKEN',
   'WORDING_NOT_APPROVED',
   'CHANNEL_NOT_AVAILABLE',
+  'AMOUNT_UNRESOLVED',
+  'LEGAL_BASIS_PENDING',
 ] as const satisfies readonly SuppressionReason[];
 
 export const OUTCOME_CLASSES = [

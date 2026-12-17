@@ -66,6 +66,9 @@ export const SUPPRESSION_REASON_LABELS: Readonly<Record<SuppressionReason, strin
   WORDING_NOT_APPROVED: 'The wording is not yet approved for real sending',
   // An email in an environment that has no email provider: it is captured and never sent (release gate G3).
   CHANNEL_NOT_AVAILABLE: 'There is no way to send this kind of message here yet',
+  // SLICE-002, B8: a recipient's morning text whose amount waits on a correction or a change, and a kind whose legal basis is not cleared.
+  AMOUNT_UNRESOLVED: 'The amount due was not yet settled',
+  LEGAL_BASIS_PENDING: 'Waiting for the legal basis to be cleared',
 };
 
 /** How the last attempt, or the message, ended. */
@@ -139,6 +142,7 @@ export const MESSAGE_KIND_LABELS = {
   ORDER_PAYER_CHANGED_VENDOR_FEED: 'Who pays changed',
   ORDER_REPRICED_VENDOR_FEED: 'Price changed',
   RECIPIENT_HEADS_UP: 'Delivery heads-up',
+  DELIVERY_MORNING_RECIPIENT: 'Delivery morning (recipient)',
   RUN_DISPATCHED_RIDER: 'Pickup run dispatched',
   DELIVERY_RUN_DISPATCHED_RIDER: 'Delivery run dispatched',
   RUN_REASSIGNED_RIDER: 'Run reassigned',

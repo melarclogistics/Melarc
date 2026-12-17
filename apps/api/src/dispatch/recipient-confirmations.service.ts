@@ -24,7 +24,7 @@ import { decodePageToken, encodePageToken } from '../platform/http/page-token.js
 import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from '../platform/http/pagination.js';
 import { isIdempotencyKey } from '../platform/idempotency/idempotency-scope.js';
 import { deliveryCardOf, type DeliveryCardRow, type DeliveryCardView } from './delivery-card.js';
-import { dayOf, hubToday } from './delivery-run-commands.js';
+import { beginCommand, completeCommand, dayOf, hubToday } from './delivery-run-commands.js';
 import { PRE_DISPATCH_OUTCOMES } from './recipient-contact-attempt.schema.js';
 import { RECIPIENT_CONFIRMATION_STATES } from './recipient-confirmation.schema.js';
 
@@ -149,7 +149,32 @@ export interface RecipientConfirmationView {
   readonly current_caller: CurrentCallerView | null;
   /** Told to staff, and only when so: the official number was replaced and no call has been answered on it. */
   readonly replacement_unreached?: true;
+  /** Told to staff where a delivery-morning SMS is due for the promised day (SLICE-002, B8). */
+  readonly morning_notice?: MorningNoticeView;
 }
+
+/** openapi.yaml `MorningNotice`: what became of the delivery-morning SMS of one day. */
+export interface MorningNoticeView {
+  readonly service_date: string;
+  readonly state: string;
+  readonly reason?: string;
+  readonly at?: string;
+}
+
+/** What `melarc.read_morning_notice` and `melarc.request_morning_notice` answer. */
+interface NoticeStateRow {
+  readonly out_service_date: string;
+  readonly out_state: string;
+  readonly out_reason: string | null;
+  readonly out_at: string | Date | null;
+}
+
+const morningNoticeViewOf = (row: NoticeStateRow): MorningNoticeView => ({
+  service_date: row.out_service_date,
+  state: row.out_state,
+  ...(row.out_reason === null ? {} : { reason: row.out_reason }),
+  ...(row.out_at === null ? {} : { at: instant(row.out_at) }),
+});
 
 /** What a call answers: the record, or (to a rider whose own call moved the parcel off its draft) the state and version alone. */
 export type RecipientConfirmationAnswer =
@@ -411,6 +436,23 @@ function judgedBody(body: ConfirmationAttemptBody): void {
 }
 
 /** A call the database refused, told as the contract names it. Nothing more is asked of the database: the statement failed inside the act's transaction, which is aborted. */
+/** A morning text asked for where it may not go: the database says which rule, and it is a state the officer cannot send over. */
+function refusalOfMorningText(error: unknown): unknown {
+  const rule = guardRuleIn(error);
+  switch (guardReasonIn(error)) {
+    case 'NOT_FOUND':
+      return notFound();
+    case 'STATE_CONFLICT':
+      return ApiException.of(
+        ErrorCode.StateConflict,
+        'The morning text cannot be sent for this parcel now',
+        rule === undefined ? undefined : { rule },
+      );
+    default:
+      return error;
+  }
+}
+
 function refusalOfCall(error: unknown): unknown {
   const reason = guardReasonIn(error);
   const rule = guardRuleIn(error);
@@ -851,6 +893,70 @@ export class RecipientConfirmationsService {
    * `claimRecipientCall` (task B6): a short marker on every order of the visit the caller holds, so that two people do not ring one recipient. An
    * officer may take it over, which is audited. It blocks no call and confirms nothing.
    */
+  /**
+   * `sendPreDeliverySms` (SLICE-002, B8; R5 section 5.3 decision 2): an officer sends a parcel's delivery-morning SMS earlier than the hub's time. It is decided with the lane's own key, so the lane sends
+   * nothing more, and judged as the lane judges it; where it may not go the refusal says why. The send is the notification lane's and is read back as the record shows it.
+   */
+  async sendPreDeliverySms(
+    authorized: AuthorizedRequest,
+    correlationId: string,
+    orderId: string,
+    command: { readonly idempotencyKey: string; readonly fingerprint: string },
+  ): Promise<MorningNoticeView> {
+    if (authorized.session.principalType !== 'STAFF') {
+      throw ApiException.of(ErrorCode.PermissionDenied, 'Not permitted');
+    }
+    if (!isUuid(orderId)) throw notFound();
+    if (!isIdempotencyKey(command.idempotencyKey)) {
+      throw invalid('header', 'Idempotency-Key', 'format');
+    }
+    const { runner, idempotency, audit } = this.#options;
+    return runner.mutate(authorized, correlationId, async (handle) => {
+      const tx = transactionOf(handle);
+      const scope = {
+        principalType: 'STAFF',
+        principalId: authorized.session.principalId.toLowerCase(),
+        operationId: 'sendPreDeliverySms',
+        key: command.idempotencyKey,
+      } as const;
+      const replay = await beginCommand<MorningNoticeView>(
+        idempotency,
+        handle,
+        scope,
+        command.fingerprint,
+      );
+      if (replay !== undefined) return replay;
+      const hub = await orderProbe(tx, 'order', orderId);
+      if (hub === undefined) throw notFound();
+      if (!scopeIncludesHub(authorized.scope, hub)) {
+        throw ApiException.of(ErrorCode.HubScopeViolation, 'The record is outside your hubs');
+      }
+      let row: (NoticeStateRow & { readonly out_written: boolean }) | undefined;
+      try {
+        const made = await tx.execute(
+          sql`select out_written, out_service_date::text as out_service_date, out_state, out_reason, out_at from melarc.request_morning_notice(${orderId}::uuid)`,
+        );
+        row = made.rows[0] as unknown as typeof row;
+      } catch (error) {
+        throw refusalOfMorningText(error);
+      }
+      if (row === undefined) throw new Error('The morning text answered nothing');
+      if (row.out_written) {
+        await audit.write(handle, {
+          code: 'delivery.pre_delivery_sms.requested',
+          enhanced: false,
+          outcome: 'SUCCEEDED',
+          object: { type: 'Order', id: orderId },
+          responsibleHubId: hub,
+          detail: { service_date: row.out_service_date },
+        });
+      }
+      const answer = morningNoticeViewOf(row);
+      await completeCommand(idempotency, handle, scope, 200, answer);
+      return answer;
+    });
+  }
+
   async claim(
     authorized: AuthorizedRequest,
     correlationId: string,
@@ -978,6 +1084,14 @@ export class RecipientConfirmationsService {
           )
         ).rows[0] as { unreached: boolean } | undefined
       )?.unreached === true;
+    const noticed =
+      authorized.session.principalType === 'STAFF'
+        ? (
+            await tx.execute(
+              sql`select out_service_date::text as out_service_date, out_state, out_reason, out_at from melarc.read_morning_notice(${orderId}::uuid)`,
+            )
+          ).rows[0]
+        : undefined;
     return {
       hub: row.responsible_hub_id,
       confirmation: {
@@ -989,6 +1103,9 @@ export class RecipientConfirmationsService {
         escalated_at: row.escalated_at === null ? null : instant(row.escalated_at),
         ...facts,
         ...(unreached ? { replacement_unreached: true as const } : {}),
+        ...(noticed === undefined
+          ? {}
+          : { morning_notice: morningNoticeViewOf(noticed as unknown as NoticeStateRow) }),
       },
     };
   }

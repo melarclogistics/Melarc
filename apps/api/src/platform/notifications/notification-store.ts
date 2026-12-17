@@ -69,6 +69,8 @@ export interface ClaimedMessage {
   readonly subjectId: string;
   readonly attemptCount: number;
   readonly leaseVersion: number;
+  /** The attempt before this one was cut short after the provider may have been asked (its lease ended with a place reserved). */
+  readonly interrupted?: boolean;
 }
 
 export interface NewNotification {
@@ -125,6 +127,7 @@ interface MessageRow {
   subject_id: string;
   attempt_count: number;
   lease_version: number;
+  interrupted?: boolean;
 }
 
 // A double, not an integer: a feed entry stays for months, which is more milliseconds than a 32-bit integer holds.
@@ -138,6 +141,17 @@ export interface PartyNotice {
   readonly amountMinor: number;
   /** Whether the amount is still the payer's own portion and no later notice of the same payer was written for the order (`melarc.notification_party_notice`): a notice that is not current is never sent. */
   readonly stillCurrent: boolean;
+}
+
+/** What one of the recipient's texts before delivery is made from, for one send. Held in memory only. */
+export interface RecipientNotice {
+  /** Why the text is not to be sent (`melarc.recipient_notice_blocker` and its heads-up counterpart); absent where it may be. */
+  readonly blocker: string | undefined;
+  readonly phone: string | undefined;
+  readonly orderCode: string;
+  readonly amountMinor: number | undefined;
+  readonly serviceDate: string;
+  readonly zoneName: string | undefined;
 }
 
 /** What a notice to the sender of a held or changed parcel is made from, for one send. */
@@ -392,6 +406,38 @@ export class AggregateReader {
     };
   }
 
+  /**
+   * What one of the recipient's texts before delivery is made from (SLICE-002, B8): the number, the parcel's reference, the recipient's own amount, the date, the zone and why it is not to be sent where it
+   * is not, for the one envelope the lane works on (`melarc.notification_recipient_notice`); read for one send and held in memory only.
+   */
+  async recipientNotice(): Promise<RecipientNotice | undefined> {
+    const found = await this.tx.execute(
+      sql`select blocker, phone, order_code, amount_minor, service_date::text as service_date, zone_name from melarc.notification_recipient_notice()`,
+    );
+    const rows = found.rows as unknown as {
+      blocker: string | null;
+      phone: string | null;
+      order_code: string | null;
+      amount_minor: string | null;
+      service_date: string | null;
+      zone_name: string | null;
+    }[];
+    const [row] = rows;
+    if (rows.length !== 1 || row === undefined) return undefined;
+    if (typeof row.order_code !== 'string' || typeof row.service_date !== 'string')
+      return undefined;
+    return {
+      blocker: row.blocker ?? undefined,
+      phone: typeof row.phone === 'string' && row.phone !== '' ? row.phone : undefined,
+      orderCode: row.order_code,
+      amountMinor: /^[0-9]{1,9}$/.test(row.amount_minor ?? '')
+        ? Number(row.amount_minor)
+        : undefined,
+      serviceDate: row.service_date,
+      zoneName: row.zone_name ?? undefined,
+    };
+  }
+
   /** The number of the rider the manifest of the envelope is given to, in E.164; read for one send and held in memory only. */
   async riderNumber(): Promise<string | undefined> {
     const found = await this.tx.execute(sql`select phone from rider_identity`);
@@ -595,19 +641,23 @@ export class NotificationStore {
   /** Leases the next text message or email that is due and not out of date. `null` when there is none. */
   async claimMessage(leaseMs: number): Promise<ClaimedMessage | null> {
     return this.#run(async (tx) => {
+      // **A lease that ended with a place already reserved** means an attempt was cut short after the provider may have been asked: the claim says so (`interrupted`), for a message that is never sent twice.
       const claimed = await tx.execute(sql`
-        update notification set state = 'LEASED', attempt_count = attempt_count + 1, lease_version = lease_version + 1,
+        with due as (
+          select id, state as previous_state from notification
+           where channel in ('SMS', 'EMAIL') and expires_at > clock_timestamp()
+             and ((state in ('QUEUED', 'RETRYABLE') and next_attempt_at <= clock_timestamp())
+               or (state = 'LEASED' and lease_expires_at <= clock_timestamp()))
+           order by next_attempt_at, id
+           limit 1
+           for update skip locked)
+        update notification set state = 'LEASED', attempt_count = notification.attempt_count + 1, lease_version = notification.lease_version + 1,
                lease_owner = ${this.#workerId}, lease_expires_at = clock_timestamp() + ${milliseconds(leaseMs)}
-         where id = (
-           select id from notification
-            where channel in ('SMS', 'EMAIL') and expires_at > clock_timestamp()
-              and ((state in ('QUEUED', 'RETRYABLE') and next_attempt_at <= clock_timestamp())
-                or (state = 'LEASED' and lease_expires_at <= clock_timestamp()))
-            order by next_attempt_at, id
-            limit 1
-            for update skip locked)
-        returning id, outbox_id, message_kind, template_version, audience, responsible_hub_id, vendor_organization_id,
-                  subject_id, attempt_count, lease_version`);
+          from due
+         where notification.id = due.id
+        returning notification.id, notification.outbox_id, notification.message_kind, notification.template_version, notification.audience, notification.responsible_hub_id,
+                  notification.vendor_organization_id, notification.subject_id, notification.attempt_count, notification.lease_version,
+                  (due.previous_state = 'LEASED' and notification.reserved_at is not null) as interrupted`);
       const row = claimed.rows[0] as unknown as MessageRow | undefined;
       if (row === undefined) return null;
       return {
@@ -621,6 +671,7 @@ export class NotificationStore {
         subjectId: row.subject_id,
         attemptCount: row.attempt_count,
         leaseVersion: row.lease_version,
+        interrupted: row.interrupted === true,
       };
     });
   }
@@ -707,7 +758,7 @@ export class NotificationStore {
   /** The message will not be sent: the provider refused it, or its schedule ended. */
   async recordFailed(
     message: ClaimedMessage,
-    outcome: Extract<NotificationOutcomeClass, 'REJECTED' | 'SCHEDULE_EXHAUSTED'>,
+    outcome: Extract<NotificationOutcomeClass, 'REJECTED' | 'SCHEDULE_EXHAUSTED' | 'UNKNOWN'>,
     providerOutcomeClass: string | null,
   ): Promise<void> {
     await this.#fenced((tx) =>

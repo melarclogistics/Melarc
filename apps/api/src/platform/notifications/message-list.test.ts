@@ -122,6 +122,8 @@ const COVERAGE: Readonly<Record<string, readonly string[] | 'a later slice'>> = 
     'HELD_PARCEL_ESCALATED_RECIPIENT',
   ],
   'Recipient heads-up': ['RECIPIENT_HEADS_UP'],
+  // Added to §31.2 on 17 December 2026 (SLICE-002, B8).
+  'Delivery morning (SLICE-002)': ['DELIVERY_MORNING_RECIPIENT'],
   'Delivery run dispatched': ['DELIVERY_RUN_DISPATCHED_RIDER'],
   // The delivery journey is not SLICE-001's: its messages are designed with the slices that build the journey.
   'Courier handoff': 'a later slice',
@@ -552,6 +554,9 @@ describe('the wording', () => {
         'VENDOR_PARCEL_HELD_FEED@2[date=UNKNOWN]',
         'VENDOR_PARCEL_ISSUE_FEED@2',
         'VENDOR_PARCEL_ISSUE_SMS@2',
+        // SLICE-002, B8: the recipient's texts before delivery, drafts on the owner's illustrations.
+        'DELIVERY_MORNING_RECIPIENT@1',
+        'RECIPIENT_HEADS_UP@1',
       ].toSorted(),
     );
     for (const template of approved) {

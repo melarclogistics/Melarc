@@ -414,6 +414,9 @@ export const APPROVED_DEFINER_EXECUTE: Readonly<Record<string, readonly string[]
     'melarc.start_delivery_run',
     // What was written on a parcel, beside what its card says now (R4 section 4.2 Q1 and Q2); judges its caller and the card's own visibility first.
     'melarc.delivery_card_originals',
+    // SLICE-002, task B8 (migration 0232): an officer's early send of the delivery-morning SMS and the read of what became of a parcel's morning text (each judges its caller first).
+    'melarc.request_morning_notice',
+    'melarc.read_morning_notice',
   ],
   // The notification lane's grant set holds the one operation that tells a handshake its code was accepted by the provider (migration 0070, S1.27):
   // it moves a handshake from CODE_GENERATED to CODE_DELIVERED at the generation it was told and writes the event, and answers the notification
@@ -432,6 +435,8 @@ export const APPROVED_DEFINER_EXECUTE: Readonly<Record<string, readonly string[]
     'melarc.notification_escalation_notice',
     // The sender's business phone, the parcel's reference and whether a contact notice is still worth sending, for the one envelope the lane is working on (migration 0227, SLICE-002 B3).
     'melarc.notification_contact_notice',
+    // The number, the reference, the amount and why a recipient's text before delivery may not go, for the one envelope the lane is working on (migration 0232, SLICE-002 B8).
+    'melarc.notification_recipient_notice',
   ],
   // The failure backstop lane's grant set holds the one operation that escalates the failures left undecided beyond their hub's threshold (migration 0084, S1.28; D-A1): it
   // answers the pickup_backstop capability alone, reads the failed stops and the hub's threshold, sets the moment of the escalation and writes its event, in one change. The
@@ -439,7 +444,12 @@ export const APPROVED_DEFINER_EXECUTE: Readonly<Record<string, readonly string[]
   [WORKER_PICKUP_BACKSTOP_ROLE]: ['melarc.failure_backstop_escalate'],
   // The day-end lane's grant set holds the one operation that expires the drafts whose operating day has ended and moves their ordinary parcels to the next eligible day (migration 0217, SLICE-002 task C5):
   // it answers the delivery_day_end capability alone and does that in one change. The worker's login holds it only through this role, and the check asks both.
-  [WORKER_DELIVERY_DAY_END_ROLE]: ['melarc.expire_delivery_drafts', 'melarc.hold_clock_run'],
+  [WORKER_DELIVERY_DAY_END_ROLE]: [
+    'melarc.expire_delivery_drafts',
+    'melarc.hold_clock_run',
+    // The day-end lane's third act: the recipient's texts before delivery, decided with their envelopes (migration 0232, SLICE-002 B8).
+    'melarc.send_recipient_notices',
+  ],
   // The session standing check's grant set holds the one read that counts the sessions no act has ended of a person who is not active, and the staff sessions issued from a bundle the person no longer holds
   // (migration 0181, D-09-23): it answers the session_standing_check capability alone, reads nothing but those, writes nothing, and answers four counts. The worker's login holds it only through this role, and
   // the check asks both the role and the login that inherits it, so the line is on both.
@@ -451,10 +461,12 @@ export const APPROVED_DEFINER_EXECUTE: Readonly<Record<string, readonly string[]
     'melarc.notification_party_notice',
     'melarc.notification_escalation_notice',
     'melarc.notification_contact_notice',
+    'melarc.notification_recipient_notice',
     'melarc.failure_backstop_escalate',
     'melarc.expire_delivery_drafts',
     // The holding area's clock, the day-end lane's second act (migration 0226, SLICE-002 B9).
     'melarc.hold_clock_run',
+    'melarc.send_recipient_notices',
     'melarc.sessions_outliving_access',
   ],
 };

@@ -740,6 +740,35 @@ export const TEMPLATES: readonly Template[] = [
     approvedOn: null,
     approvedDigest: null,
   },
+  {
+    // SLICE-002, B8 (R5 section 5.3): the delivery-morning SMS. A DRAFT on the owner's illustration: no real provider is asked until these exact words and phrases are approved. No payment method, number,
+    // code or link; the amount is the recipient's own, or the words say none is due.
+    kind: 'DELIVERY_MORNING_RECIPIENT',
+    version: 1,
+    title: null,
+    wording:
+      'Melarc Logistics plans to deliver parcel {order} today. {fee} Please expect a call from your rider.',
+    placeholders: ['order', 'fee'],
+    phrases: {
+      'fee.DUE': 'Delivery fee due from you is',
+      'fee.NONE': 'No delivery fee is due.',
+    },
+    approvedBy: null,
+    approvedOn: null,
+    approvedDigest: null,
+  },
+  {
+    // SLICE-002, B8 (D-02-52): the optional heads-up of a batch day. A DRAFT; its legal basis (OQ-028) is a go-live gate besides its approval.
+    kind: 'RECIPIENT_HEADS_UP',
+    version: 1,
+    title: null,
+    wording:
+      'Melarc Logistics has received your parcel {order} for {zone}. Delivery is scheduled for {date}.',
+    placeholders: ['order', 'zone', 'date'],
+    approvedBy: null,
+    approvedOn: null,
+    approvedDigest: null,
+  },
 ];
 
 export class TemplateError extends Error {

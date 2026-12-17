@@ -16,7 +16,12 @@ import { HUB_A } from './support/rls-fixture.js';
  */
 const HUB_UNSET = '22222222-2222-4222-8222-222222222222';
 const HUB_OWN_END = '33333333-3333-4333-8333-333333333333';
-const KEYS = ['delivery_operating_day_end', 'delivery_reschedule_window_days'] as const;
+// Migration 0232 (SLICE-002, B8) adds the heads-up switch the same way.
+const KEYS = [
+  'delivery_operating_day_end',
+  'delivery_reschedule_window_days',
+  'heads_up_sms_enabled',
+] as const;
 
 let built: Built;
 

@@ -1,0 +1,74 @@
+import { sql } from 'drizzle-orm';
+import {
+  check,
+  date,
+  foreignKey,
+  index,
+  pgTable,
+  type PgTableExtraConfigValue,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from 'drizzle-orm/pg-core';
+
+import { orderRecord } from '../hub/order.schema.js';
+
+/** The recipient's texts of SLICE-002 task B8 (R5 section 5.3): the delivery-morning SMS and the optional heads-up of a batch day. */
+export const RECIPIENT_NOTICE_KINDS = ['DELIVERY_MORNING', 'HEADS_UP'] as const;
+export type RecipientNoticeKind = (typeof RECIPIENT_NOTICE_KINDS)[number];
+
+/** Who decided it: the delivery worker's lane, or an officer who sent the morning SMS early (`sendPreDeliverySms`). */
+export const RECIPIENT_NOTICE_ACTORS = ['SYSTEM', 'STAFF'] as const;
+
+const quoted = (values: readonly string[]): string =>
+  values.map((value) => `'${value}'`).join(', ');
+
+/**
+ * **The decision to text a recipient**, apart from what became of it: written once, never changed, and the business key of the send. The morning SMS is **one for a parcel and a delivery day** (an officer's
+ * early send and the lane write the same row, so that neither doubles the other); the heads-up is **one for a parcel**, whatever its date becomes. It holds no number, name, amount or word: the
+ * notification lane reads them for the one send, judged again at that moment. It is not the sender's notice (`vendor_contact_notice`), which a Vendor reads: **nothing here is shown to a Vendor**.
+ */
+export const recipientNotice = pgTable(
+  'recipient_notice',
+  {
+    id: uuid('id').primaryKey(),
+    orderId: uuid('order_id').notNull(),
+    responsibleHubId: uuid('responsible_hub_id').notNull(),
+    kind: text('kind').notNull(),
+    /** The morning SMS: its delivery day. The heads-up: the committed date it first announced. */
+    serviceDate: date('service_date').notNull(),
+    decidedByType: text('decided_by_type').notNull(),
+    /** The officer of an early send; null for the lane. */
+    decidedBy: uuid('decided_by'),
+    decidedAt: timestamp('decided_at', { withTimezone: true })
+      .notNull()
+      .default(sql`clock_timestamp()`),
+  },
+  (table): PgTableExtraConfigValue[] => [
+    foreignKey({
+      name: 'recipient_notice_order_fkey',
+      columns: [table.orderId, table.responsibleHubId],
+      foreignColumns: [orderRecord.id, orderRecord.responsibleHubId],
+    }).onDelete('restrict'),
+    uniqueIndex('recipient_notice_morning_once')
+      .on(table.orderId, table.serviceDate)
+      .where(sql`${table.kind} = 'DELIVERY_MORNING'`),
+    uniqueIndex('recipient_notice_heads_up_once')
+      .on(table.orderId)
+      .where(sql`${table.kind} = 'HEADS_UP'`),
+    index('recipient_notice_order_idx').on(table.orderId, table.serviceDate),
+    check(
+      'recipient_notice_kind_closed',
+      sql.raw(`"recipient_notice"."kind" IN (${quoted(RECIPIENT_NOTICE_KINDS)})`),
+    ),
+    check(
+      'recipient_notice_actor_closed',
+      sql.raw(`"recipient_notice"."decided_by_type" IN (${quoted(RECIPIENT_NOTICE_ACTORS)})`),
+    ),
+    check(
+      'recipient_notice_actor_named',
+      sql`(${table.decidedByType} = 'STAFF') = (${table.decidedBy} IS NOT NULL)`,
+    ),
+  ],
+);

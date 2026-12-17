@@ -8,11 +8,13 @@ import type { TextMessageSender } from '../auth/ports/text-message-sender.port.j
 import { serverErrorIn } from '../database/database-failures.js';
 import { MAX_ATTEMPTS, retryDelayMs } from '../delivery/delivery-schedule.js';
 import { contactParametersOf, contactValuesOf } from './contact-words.js';
+import { recipientValuesOf } from './recipient-words.js';
 import {
   CONTACT_NOTICE_EVENTS,
   ESCALATION_NOTICE_EVENTS,
   HANDSHAKE_REQUESTED,
   PARTY_NOTICE_EVENTS,
+  RECIPIENT_NOTICE_EVENTS,
   messageApplies,
   messageOfKind,
   messageStillTrue,
@@ -68,6 +70,8 @@ export interface LanePolicy {
   readonly withhold: (message: {
     readonly kind: string;
     readonly template: Template;
+    /** The kind waits for the owner to clear its legal basis: no real provider is asked. */
+    readonly awaitsLegalBasis?: boolean;
   }) => Promise<SuppressionReason | null>;
   /** The day's limits in force now. */
   readonly limits: () => Promise<SendLimits>;
@@ -456,6 +460,13 @@ export class NotificationLane {
       this.#count('notification_sends_total', { result: 'REJECTED' });
       return;
     }
+    // A message that is never sent twice whose last attempt was cut short after the provider may have been asked: what became of it is unknown, and it ends so.
+    if (definition.atMostOnce === true && message.interrupted === true) {
+      await store.recordFailed(message, 'UNKNOWN', null);
+      report.failed += 1;
+      this.#count('notification_sends_total', { result: 'UNCERTAIN' });
+      return;
+    }
     if (message.attemptCount > MAX_ATTEMPTS) {
       await store.recordFailed(message, 'SCHEDULE_EXHAUSTED', null);
       report.failed += 1;
@@ -470,7 +481,11 @@ export class NotificationLane {
       return;
     }
 
-    const withheld = await policy.withhold({ kind: message.messageKind, template });
+    const withheld = await policy.withhold({
+      kind: message.messageKind,
+      template,
+      awaitsLegalBasis: definition.awaitsLegalBasis === true,
+    });
     if (withheld !== null) {
       await this.#holdBack(message, withheld, report);
       await this.#codeTextNotSent(message);
@@ -494,6 +509,10 @@ export class NotificationLane {
       const contact = CONTACT_NOTICE_EVENTS.includes(definition.event)
         ? await reader.contactNotice()
         : undefined;
+      // A recipient's text before delivery (SLICE-002, B8) is judged and filled from its own parcel at each attempt, and goes to the recipient's official number and no other.
+      const recipient = RECIPIENT_NOTICE_EVENTS.includes(definition.event)
+        ? await reader.recipientNotice()
+        : undefined;
       const phone =
         message.audience === 'AD_HOC_SENDER'
           ? await reader.adHocSenderNumber()
@@ -504,9 +523,8 @@ export class NotificationLane {
               : message.audience === 'VENDOR_CONTACT'
                 ? (contact?.destination ?? escalation?.destination)
                 : message.audience === 'RECIPIENT'
-                  ? escalation === undefined
-                    ? notice?.phone
-                    : escalation.destination
+                  ? (recipient?.phone ??
+                    (escalation === undefined ? notice?.phone : escalation.destination))
                   : undefined;
       const handshake = carriesCode ? await reader.collectionHandshake() : undefined;
       return {
@@ -516,6 +534,7 @@ export class NotificationLane {
         notice,
         escalation,
         contact,
+        recipient,
       };
     });
     if (read.loaded === undefined || !messageStillTrue(definition, read.loaded)) {
@@ -534,6 +553,20 @@ export class NotificationLane {
         !(definition.channel === 'SMS' ? read.contact.textCurrent : read.contact.stillCurrent))
     ) {
       await this.#holdBack(message, 'OVERTAKEN', report);
+      return;
+    }
+    // A recipient's text that may no longer go (the day, the run, a hold, the amount, the number, the switch or the zone) is held back, with the amount's reason told apart for Ops.
+    if (
+      RECIPIENT_NOTICE_EVENTS.includes(definition.event) &&
+      (read.recipient === undefined || read.recipient.blocker !== undefined)
+    ) {
+      const reason: SuppressionReason =
+        read.recipient?.blocker === 'AMOUNT_UNRESOLVED'
+          ? 'AMOUNT_UNRESOLVED'
+          : read.recipient?.blocker === 'NO_NUMBER'
+            ? 'NO_DESTINATION'
+            : 'OVERTAKEN';
+      await this.#holdBack(message, reason, report);
       return;
     }
     // An escalation's notice is judged on whether it has somewhere to go and nothing else: the item was escalated, and that does not stop being so.
@@ -608,6 +641,7 @@ export class NotificationLane {
             : { order: read.notice.orderCode, amount: spokenAmount(read.notice.amountMinor) }),
           ...(read.escalation === undefined ? {} : { order: read.escalation.orderCode }),
           ...(read.contact === undefined ? {} : contactValuesOf(template, read.contact.facts)),
+          ...(read.recipient === undefined ? {} : recipientValuesOf(template, read.recipient)),
         }),
       );
     } catch (error) {
@@ -628,6 +662,8 @@ export class NotificationLane {
       leaseMs - (providerTimeoutMs ?? 0) - SEND_RECORD_MARGIN_MS
     ) {
       report.leasesLost += 1;
+      // Nothing was asked of the provider: a message that is never sent twice is handed back for the next claim, so that the reserved place is not read as a send cut short.
+      if (definition.atMostOnce === true) await store.recordRetry(message, 0);
       return;
     }
 
@@ -644,7 +680,7 @@ export class NotificationLane {
     if (outcome.outcome === 'ACCEPTED' && read.handshake !== undefined) {
       await this.#codeDelivered(message, read.handshake);
     }
-    await this.#record(message, outcome, report, logger);
+    await this.#record(message, outcome, report, logger, definition.atMostOnce === true);
   }
 
   /** Tells the handshake that the code of the generation it was sent for was accepted by the provider; a failure is logged and nothing else. */
@@ -683,6 +719,7 @@ export class NotificationLane {
     outcome: DeliveryOutcome,
     report: LaneReport,
     logger: Logger,
+    atMostOnce: boolean,
   ): Promise<void> {
     const { store } = this.#options;
     switch (outcome.outcome) {
@@ -713,6 +750,14 @@ export class NotificationLane {
         return;
       }
       case 'UNKNOWN': {
+        // Only a refusal to take it yet says when to ask again (rate limited, unfunded, the window's counter): anything else may have left, and a message never sent twice ends as uncertain.
+        if (atMostOnce && outcome.retryAfterMs === undefined) {
+          await store.recordFailed(message, 'UNKNOWN', null);
+          report.failed += 1;
+          this.#count('notification_sends_total', { result: 'UNCERTAIN' });
+          logger.warn({ outcome: 'UNKNOWN' }, 'notification outcome uncertain: not sent again');
+          return;
+        }
         const delay = retryDelayMs(message.attemptCount, {
           ...(outcome.retryAfterMs === undefined ? {} : { retryAfterMs: outcome.retryAfterMs }),
           random: this.#options.random ?? Math.random,

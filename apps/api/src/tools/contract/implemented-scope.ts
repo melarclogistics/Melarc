@@ -217,6 +217,8 @@ export const IMPLEMENTED_OPERATIONS: readonly string[] = [
   'recordConfirmationAttempt',
   // SLICE-002, task B6: who is calling, and an officer's takeover.
   'claimRecipientCall',
+  // SLICE-002, task B8: an officer sends a parcel's delivery-morning SMS before the hub's time.
+  'sendPreDeliverySms',
   'listReadyPool',
   'createDeliveryRun',
   'listDeliveryRuns',

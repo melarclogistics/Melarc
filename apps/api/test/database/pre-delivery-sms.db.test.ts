@@ -1,0 +1,502 @@
+import { randomUUID } from 'node:crypto';
+
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import { SystemClock } from '../../src/platform/auth/clock/system.clock.adapter.js';
+import type { TextMessageSender } from '../../src/platform/auth/ports/text-message-sender.port.js';
+import { WORKER_RUNTIME_ROLE } from '../../src/platform/database/technical-roles.js';
+import { DeliveryDayEnd } from '../../src/platform/delivery/day-end/delivery-day-end.js';
+import { createLanePolicy, OPEN_SETTINGS } from '../../src/platform/notifications/lane-policy.js';
+import { NotificationLane } from '../../src/platform/notifications/notification-lane.js';
+import { NotificationStore } from '../../src/platform/notifications/notification-store.js';
+import {
+  templateOf,
+  wordingDigest,
+  type Template,
+} from '../../src/platform/notifications/templates.js';
+import { BUNDLE_IDS } from '../../src/tools/seed/bundles.js';
+import { SERVICE_ZONES } from '../../src/tools/seed/hub-configuration.js';
+import { doorstepOrders, type DoorstepFacts } from './support/doorstep-orders.js';
+import { bundleThatApproves, dayEndsAt2359, loadArrangements } from './support/load-approvals.js';
+import { staffReads } from './support/load-receipts.js';
+import { manifestDays, type ManifestDays } from './support/manifest-days.js';
+import { insertAdHocSender } from './support/pickups.js';
+import { liftProviderCeiling } from './support/provider-ceiling.js';
+import { arrangedDeliveryRun } from './support/delivery-runs.js';
+import { seedHubConfiguration } from './support/seeded.js';
+import { buildService, type BuiltService } from './support/service.js';
+import { API, HUB_A, OPS, type Actor } from './support/staff-routes.js';
+import {
+  startVendorRoutes,
+  type ArrangedVendor,
+  type VendorRoutes,
+} from './support/vendor-routes.js';
+
+/**
+ * SLICE-002, task B8 (`AC-SLICE-002-48`, `-72`, `-73`; D-02-45, D-02-52, D-02-53): **the recipient's texts before delivery**. The delivery-morning SMS is decided by the day-end lane at the hub's time (set here
+ * by the test: no default exists), or early by an officer under the same key, and sent by the notification lane to a sender of the test's (no provider is reached), judged again at the send. The words are
+ * drafts: this file's lane reads a test-only approval of them; nothing here approves a word of the product.
+ */
+let routes: VendorRoutes;
+let vendor: ArrangedVendor;
+let days: ManifestDays;
+let officer: Actor;
+let approver: Actor;
+let work: BuiltService;
+let dayEnd: DeliveryDayEnd;
+let loads: ReturnType<typeof loadArrangements>;
+let sent: { destination: string; text: string }[] = [];
+let answer: Awaited<ReturnType<TextMessageSender['send']>> | undefined;
+
+const kasoa = SERVICE_ZONES.find((zone) => zone.code === 'KASOA_CORRIDOR');
+const accra = SERVICE_ZONES.find((zone) => zone.serviceArea === 'ACCRA_TEMA');
+
+/** A hub setting as the owner would set it: a new version, effective now. */
+const setting = async (key: string, value: unknown, scope = ''): Promise<void> => {
+  await routes.admin.query(
+    `insert into hub_setting (id, hub_id, setting_key, scope_ref, version, value, unit, effective_from, created_by)
+     select gen_random_uuid(), $1, $2, $3, coalesce(max(h.version), 0) + 1, $4::jsonb, 'test', clock_timestamp(), $5
+       from hub_setting as h where h.hub_id = $1 and h.setting_key = $2 and h.scope_ref = $3`,
+    [HUB_A, key, scope, JSON.stringify(value), randomUUID()],
+  );
+};
+
+beforeAll(async () => {
+  routes = await startVendorRoutes();
+  await seedHubConfiguration(routes.database);
+  await liftProviderCeiling(routes.admin);
+  await dayEndsAt2359(routes);
+  days = await manifestDays(routes.admin);
+  vendor = await routes.vendor();
+  officer = await routes.actor(BUNDLE_IDS.opsStaff, HUB_A);
+  approver = await routes.actor(await bundleThatApproves(routes), HUB_A);
+  work = buildService(routes.database, { poolMax: 4, login: WORKER_RUNTIME_ROLE });
+  dayEnd = new DeliveryDayEnd({ database: work.service, clock: new SystemClock() });
+  loads = loadArrangements(routes, vendor, days, officer);
+  await setting('delivery_morning_sms_time', '00:00');
+}, 300_000);
+
+afterAll(async () => {
+  await work.close();
+  await routes.stop();
+});
+
+const approvedForTest = (kind: string, version: number): Template | undefined => {
+  const found = templateOf(kind, version);
+  return found === undefined
+    ? undefined
+    : {
+        ...found,
+        approvedBy: 'Test fixture',
+        approvedOn: '2026-01-01',
+        approvedDigest: wordingDigest(found),
+      };
+};
+const sender: TextMessageSender = {
+  send: (message) => {
+    sent.push({ destination: message.destination, text: message.text });
+    return Promise.resolve(answer ?? { outcome: 'ACCEPTED', providerMessageRef: randomUUID() });
+  },
+  status: () => Promise.resolve({ state: 'PENDING' }),
+};
+const lane = (realProvider = false): NotificationLane =>
+  new NotificationLane({
+    store: new NotificationStore({
+      database: work.service,
+      clock: new SystemClock(),
+      workerId: `texts-${randomUUID()}`,
+    }),
+    sender,
+    policy: createLanePolicy({ realProvider, settings: OPEN_SETTINGS }),
+    logger: work.logs.logger,
+    leaseMs: 30_000,
+    firstReceiptCheckMs: 3_600_000,
+    receiptHoldMs: 60_000,
+    random: () => 0.5,
+    templates: approvedForTest,
+    batch: { envelopes: 200, sends: 200, receipts: 0 },
+  });
+const sweep = () => dayEnd.runRecipientNotices();
+const deliver = async (realProvider = false): Promise<void> => {
+  await lane(realProvider).runOnce(new AbortController().signal);
+};
+/** Everything the outstanding notices wrote has left the lane, so that a case reads only its own. */
+const clear = async (): Promise<void> => {
+  await deliver();
+  sent = [];
+  answer = undefined;
+};
+
+let next = 0;
+const parcel = (more: DoorstepFacts = {}): DoorstepFacts => {
+  next += 1;
+  return {
+    name: `Text ${String(next)}`,
+    phone: `+2332409${String(10000 + next)}`,
+    address: `${String(next)} Text Street`,
+    date: days.today,
+    ...more,
+  };
+};
+const phoneOf = async (order: string): Promise<string> =>
+  (
+    await routes.rows<{ phone: string }>(
+      `select recipient ->> 'phone' as phone from "order" where id = $1`,
+      [order],
+    )
+  )[0]?.phone ?? '';
+const codeOf = async (order: string): Promise<string> =>
+  (await routes.rows<{ code: string }>(`select code from "order" where id = $1`, [order]))[0]
+    ?.code ?? '';
+const textsOf = async (order: string): Promise<string[]> => {
+  const phone = await phoneOf(order);
+  return sent.filter((each) => each.destination === phone).map((each) => each.text);
+};
+const noticesOf = async (order: string) =>
+  routes.rows<{ kind: string; decided_by_type: string; service_date: string }>(
+    `select kind, decided_by_type, service_date::text as service_date from recipient_notice where order_id = $1 order by decided_at`,
+    [order],
+  );
+const messagesOf = async (order: string) =>
+  routes.rows<{ state: string; reason: string | null; outcome: string | null; audience: string }>(
+    `select m.state, m.suppression_reason as reason, m.outcome_class as outcome, m.audience
+       from recipient_notice as n join outbox as e on e.correlation_id = n.id::text join notification as m on m.outbox_id = e.id
+      where n.order_id = $1 order by m.created_at`,
+    [order],
+  );
+/** The morning text as the record tells staff. */
+const toldOf = async (order: string) => {
+  const response = await officer.client.get(`${API}/orders/${order}/confirmation`);
+  expect(response.status, response.text).toBe(200);
+  return (response.json() as { morning_notice?: { state: string; reason?: string } })
+    .morning_notice;
+};
+/** A post as the portal makes it, with a key of its own unless one is given. */
+const act = (
+  caller: Actor,
+  path: string,
+  body: Record<string, unknown>,
+  headers: Record<string, string> = {},
+) =>
+  caller.client.post(`${API}${path}`, body, {
+    origin: OPS,
+    headers: { 'Idempotency-Key': randomUUID(), ...headers },
+  });
+const early = (order: string, key: string = randomUUID()) =>
+  act(officer, `/orders/${order}/pre-delivery-sms`, {}, { 'Idempotency-Key': key });
+const hold = async (order: string): Promise<void> => {
+  await routes.admin.query(
+    `insert into parcel_hold (id, order_id, responsible_hub_id, kind, accountable_holder_type, accountable_holder_id, incident_reference, recorded_by)
+     values (gen_random_uuid(), $1, $2, 'DAMAGED', 'STAFF', $3, 'INC-TEXT', $3)`,
+    [order, HUB_A, officer.identity.id],
+  );
+};
+
+describe('the delivery-morning SMS (X80, X81; AC-SLICE-002-48, -72)', () => {
+  // Break caught: a release that texts the recipient, a text before the hub's time, a second text for the parcel and day, or a later addition never sent.
+  it('goes once for each parcel of today’s draft from the hub’s time, to the recipient, with their own amount, and releasing sends nothing', async () => {
+    await clear();
+    await setting('delivery_morning_sms_time', '23:59');
+    const ready = await loads.releasedRun([parcel()]);
+    const [order] = ready.orders as [string];
+    await sweep();
+    expect(await noticesOf(order)).toEqual([]);
+    expect(await toldOf(order)).toMatchObject({ state: 'NOT_DUE' });
+
+    await setting('delivery_morning_sms_time', '00:00');
+    await sweep();
+    await sweep();
+    expect(await noticesOf(order)).toEqual([
+      { kind: 'DELIVERY_MORNING', decided_by_type: 'SYSTEM', service_date: days.today },
+    ]);
+    expect(await toldOf(order)).toMatchObject({ state: 'QUEUED' });
+    await deliver();
+    await deliver();
+    expect(await textsOf(order)).toEqual([
+      `Melarc Logistics plans to deliver parcel ${await codeOf(order)} today. Delivery fee due from you is GHS 35.00. Please expect a call from your rider.`,
+    ]);
+    expect(await toldOf(order)).toMatchObject({ state: 'ACCEPTED' });
+    expect(await messagesOf(order)).toEqual([
+      { state: 'SENT', reason: null, outcome: 'ACCEPTED', audience: 'RECIPIENT' },
+    ]);
+    // The decision is recorded once, by the system; nothing of it is a sender's notice.
+    expect(
+      await routes.rows(
+        `select actor_type, actor_id from audit_event where event_code = 'delivery.pre_delivery_sms.requested' and object_id = $1`,
+        [order],
+      ),
+    ).toEqual([{ actor_type: 'SYSTEM', actor_id: null }]);
+    expect(
+      await routes.rows(`select 1 from vendor_contact_notice where order_id = $1`, [order]),
+    ).toEqual([]);
+
+    // A parcel added after the time is caught by the next check.
+    const [late] = (await doorstepOrders(routes, vendor, days, [parcel()])) as [string];
+    await arrangedDeliveryRun(routes.admin, { orders: [late], date: days.today });
+    await sweep();
+    await deliver();
+    expect(await textsOf(late)).toHaveLength(1);
+  });
+
+  // Break caught: the officer's early send doubled by the lane, or two sends from two asks.
+  it('is replaced, never doubled, by an officer’s early send, and a parcel off every run is not sent', async () => {
+    await clear();
+    const [order] = (await loads.releasedRun([parcel()])).orders as [string];
+    const [offRun] = (await doorstepOrders(routes, vendor, days, [parcel()])) as [string];
+    const key = randomUUID();
+    const [first] = await Promise.all([early(order, key), sweep()]);
+    expect([200, 409]).toContain(first.status);
+    const again = await early(order);
+    expect(again.status, again.text).toBe(200);
+    expect(await noticesOf(order)).toHaveLength(1);
+    await sweep();
+    await deliver();
+    expect(await textsOf(order)).toHaveLength(1);
+    expect(await noticesOf(offRun)).toEqual([]);
+    const refused = await early(offRun);
+    expect(refused.status, refused.text).toBe(409);
+    expect((refused.json() as { details?: { rule?: string } }).details?.rule).toBe('not_on_a_run');
+  });
+
+  // Break caught: the sender's share said as the recipient's, "no fee" said as an amount, or an amount guessed.
+  it('states the recipient’s own share, or that none is due, and sends nothing while the amount is unsettled', async () => {
+    await clear();
+    const ready = await loads.releasedRun([
+      parcel(),
+      parcel({ intent: 'SENDER_PAYS_FULL' }),
+      parcel(),
+    ]);
+    const [split, none, unsettled] = ready.orders as [string, string, string];
+    await routes.admin.query('set session_replication_role = replica');
+    try {
+      await routes.admin.query(
+        `update "order" set payer_allocation = '{"payer_intent": "SPLIT", "sender_minor": 1500, "recipient_minor": 2000}'::jsonb where id = $1`,
+        [split],
+      );
+      // A sender who has paid: nothing of the fee is the recipient's.
+      await routes.admin.query(`update "order" set commercial_state = 'PREPAID' where id = $1`, [
+        none,
+      ]);
+    } finally {
+      await routes.admin.query('reset session_replication_role');
+    }
+    const asked = await act(
+      officer,
+      `/orders/${unsettled}/payer-correction`,
+      { proposed: { payer_intent: 'SENDER_PAYS_FULL' }, note: 'Agreed by both' },
+      { 'If-Match': (await officer.client.get(`${API}/orders/${unsettled}`)).header('etag') ?? '' },
+    );
+    expect(asked.status, asked.text).toBe(201);
+    await sweep();
+    await deliver();
+    expect((await textsOf(split))[0]).toContain('Delivery fee due from you is GHS 20.00.');
+    expect((await textsOf(none))[0]).toContain('No delivery fee is due.');
+    expect(await noticesOf(unsettled)).toEqual([]);
+    expect(await toldOf(unsettled)).toEqual({
+      service_date: days.today,
+      state: 'BLOCKED',
+      reason: 'AMOUNT_UNRESOLVED',
+    });
+    const refused = await early(unsettled);
+    expect((refused.json() as { details?: { rule?: string } }).details?.rule).toBe(
+      'amount_unresolved',
+    );
+  });
+
+  // Break caught: a text decided earlier sent to a replaced number, or for a parcel a hold has since taken out.
+  it('is judged again at the send: the number the order holds then, and nothing for a parcel held since', async () => {
+    await clear();
+    const ready = await loads.releasedRun([parcel(), parcel()]);
+    const [replaced, held] = ready.orders as [string, string];
+    await sweep();
+    const old = await phoneOf(replaced);
+    await routes.admin.query('set session_replication_role = replica');
+    try {
+      await routes.admin.query(
+        `update "order" set recipient = jsonb_set(recipient, '{phone}', '"+233240900999"') where id = $1`,
+        [replaced],
+      );
+    } finally {
+      await routes.admin.query('reset session_replication_role');
+    }
+    await hold(held);
+    await deliver();
+    expect(sent.map((each) => each.destination)).toContain('+233240900999');
+    expect(sent.map((each) => each.destination)).not.toContain(old);
+    expect(await textsOf(held)).toEqual([]);
+    expect(await messagesOf(held)).toEqual([
+      { state: 'SUPPRESSED', reason: 'OVERTAKEN', outcome: null, audience: 'RECIPIENT' },
+    ]);
+    expect(await toldOf(held)).toMatchObject({ state: 'SUPPRESSED', reason: 'OVERTAKEN' });
+  });
+
+  // Break caught: a lost answer sent again, an attempt cut short sent again, or a failed text holding up the approval.
+  it('never sends an uncertain text again, and a text that fails blocks no approval', async () => {
+    await clear();
+    const lost = await loads.confirmedRun([parcel()]);
+    const [order] = lost.orders as [string];
+    answer = { outcome: 'UNKNOWN' };
+    await sweep();
+    await deliver();
+    await deliver();
+    expect(await textsOf(order)).toHaveLength(1);
+    expect(await toldOf(order)).toMatchObject({ state: 'UNCERTAIN' });
+
+    const refusedByProvider = await loads.confirmedRun([parcel()]);
+    const [refusedOrder] = refusedByProvider.orders as [string];
+    answer = { outcome: 'REJECTED', outcomeClass: 'REQUEST_INVALID' };
+    await sweep();
+    await deliver();
+    expect(await toldOf(refusedOrder)).toMatchObject({ state: 'FAILED', reason: 'REJECTED' });
+    const shown = await staffReads(officer, refusedByProvider.run.id);
+    const approved = await act(
+      approver,
+      `/delivery-runs/${refusedByProvider.run.id}/approve-load`,
+      { review_token: shown.run.review_token ?? '' },
+      { 'If-Match': shown.etag },
+    );
+    expect(approved.status, approved.text).toBe(200);
+
+    // An attempt cut short after its place was reserved: what became of it is unknown, and it is not sent again.
+    answer = undefined;
+    const [cut] = (await loads.releasedRun([parcel()])).orders as [string];
+    await sweep();
+    await deliver();
+    await routes.admin.query('set session_replication_role = replica');
+    try {
+      await routes.admin.query(
+        `update notification set state = 'LEASED', sent_at = null, outcome_class = null, provider_message_ref = null, next_receipt_check_at = null,
+                                 lease_owner = 'gone', lease_expires_at = now() - interval '1 second'
+          where id in (select m.id from recipient_notice n join outbox e on e.correlation_id = n.id::text join notification m on m.outbox_id = e.id where n.order_id = $1)`,
+        [cut],
+      );
+    } finally {
+      await routes.admin.query('reset session_replication_role');
+    }
+    sent = [];
+    await deliver();
+    expect(await textsOf(cut)).toEqual([]);
+    expect(await toldOf(cut)).toMatchObject({ state: 'UNCERTAIN' });
+  });
+
+  // Break caught: an individual sender's parcel texted to the sender instead of its recipient.
+  it('goes to the recipient of an individual sender’s parcel, and to nobody else', async () => {
+    await clear();
+    const individual = await insertAdHocSender(routes.admin, { phone: '+233240900888' });
+    const [order] = (await doorstepOrders(routes, vendor, days, [parcel()], {
+      adHocSenderId: individual.id,
+    })) as [string];
+    await arrangedDeliveryRun(routes.admin, { orders: [order], date: days.today });
+    await sweep();
+    await deliver();
+    expect(await textsOf(order)).toHaveLength(1);
+    // The sender is told of their pickup, never of the delivery: the morning text goes to the recipient alone.
+    expect(
+      sent
+        .filter(
+          (each) => each.destination === '+233240900888' && each.text.includes('plans to deliver'),
+        )
+        .map((each) => each.text),
+    ).toEqual([]);
+    expect((await messagesOf(order)).map((message) => message.audience)).toEqual(['RECIPIENT']);
+  });
+});
+
+describe('the optional heads-up (X82; AC-SLICE-002-73)', () => {
+  /** The next Friday after today: the corridor's batch day. */
+  const friday = (): string => {
+    const day = new Date(`${days.today}T00:00:00Z`);
+    do day.setUTCDate(day.getUTCDate() + 1);
+    while (day.getUTCDay() !== 5);
+    return day.toISOString().slice(0, 10);
+  };
+  /** A day after today that is neither Friday nor Sunday: a corridor's off day, agreed at its premium. */
+  const offDay = (): string => {
+    const day = new Date(`${days.today}T00:00:00Z`);
+    do day.setUTCDate(day.getUTCDate() + 1);
+    while (day.getUTCDay() === 5 || day.getUTCDay() === 0);
+    return day.toISOString().slice(0, 10);
+  };
+  const headsOf = async (order: string) =>
+    (await noticesOf(order)).filter((notice) => notice.kind === 'HEADS_UP');
+  const spoken = (date: string): string =>
+    new Intl.DateTimeFormat('en-GB', {
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long',
+      timeZone: 'UTC',
+    })
+      .format(new Date(`${date}T00:00:00Z`))
+      .replace(',', '');
+
+  // Break caught: a zone without a value judged enabled, a disabled one texted, a second heads-up, or a daily area's later date taken for a batch day.
+  it('goes once, to a received parcel of an enabled corridor zone promised for a later batch day, with the commitment’s date', async () => {
+    await clear();
+    if (kasoa === undefined || accra === undefined) throw new Error('the seed has both zones');
+    const [unset] = (await doorstepOrders(routes, vendor, days, [
+      parcel({ zone: kasoa, date: friday() }),
+    ])) as [string];
+    await sweep();
+    expect(await headsOf(unset)).toEqual([]);
+
+    await setting('heads_up_sms_zone', false, kasoa.code);
+    await sweep();
+    expect(await headsOf(unset)).toEqual([]);
+
+    await setting('heads_up_sms_zone', true, kasoa.code);
+    await setting('heads_up_sms_zone', true, accra.code);
+    await setting('heads_up_sms_enabled', false);
+    await sweep();
+    expect(await headsOf(unset)).toEqual([]);
+    await setting('heads_up_sms_enabled', true);
+
+    const [premium, daily] = (await doorstepOrders(routes, vendor, days, [
+      parcel({ zone: kasoa, date: offDay(), premium: true }),
+      parcel({ zone: accra, date: offDay() }),
+    ])) as [string, string];
+    await sweep();
+    await sweep();
+    await deliver();
+    expect(await headsOf(unset)).toHaveLength(1);
+    expect(await textsOf(unset)).toEqual([
+      `Melarc Logistics has received your parcel ${await codeOf(unset)} for ${kasoa.name}. Delivery is scheduled for ${spoken(friday())}.`,
+    ]);
+    expect((await textsOf(premium))[0]).toContain(`scheduled for ${spoken(offDay())}.`);
+    expect(await headsOf(daily)).toEqual([]);
+
+    // A revised date sends no second one.
+    await routes.admin.query('set session_replication_role = replica');
+    try {
+      await routes.admin.query(
+        `update delivery_commitment set committed_date = committed_date + 7 where order_id = $1`,
+        [unset],
+      );
+    } finally {
+      await routes.admin.query('reset session_replication_role');
+    }
+    await sweep();
+    expect(await headsOf(unset)).toHaveLength(1);
+    // The morning text does not depend on the switch or the zones.
+    await setting('heads_up_sms_enabled', false);
+    const [today] = (await loads.releasedRun([parcel({ zone: kasoa })])).orders as [string];
+    await sweep();
+    expect((await noticesOf(today)).map((notice) => notice.kind)).toEqual(['DELIVERY_MORNING']);
+    await setting('heads_up_sms_enabled', true);
+  });
+
+  // Break caught: a real provider asked for a heads-up whose legal basis is not cleared, however its words are approved.
+  it('is held back from a real provider until its legal basis is cleared', async () => {
+    await clear();
+    if (kasoa === undefined) throw new Error('the seed has the zone');
+    await setting('heads_up_sms_zone', true, kasoa.code);
+    const [order] = (await doorstepOrders(routes, vendor, days, [
+      parcel({ zone: kasoa, date: friday() }),
+    ])) as [string];
+    await sweep();
+    await deliver(true);
+    expect(await textsOf(order)).toEqual([]);
+    expect(await messagesOf(order)).toEqual([
+      { state: 'SUPPRESSED', reason: 'LEGAL_BASIS_PENDING', outcome: null, audience: 'RECIPIENT' },
+    ]);
+  });
+});

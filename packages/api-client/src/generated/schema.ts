@@ -2,8 +2,8 @@
  * GENERATED FILE - DO NOT EDIT.
  *
  * Wire types for the Melarc API, generated from contracts/openapi.yaml:
- *   Melarc Platform API 5.182.0
- *   SHA-256 ba89ba89312ae8a96764a8286f80f6f7c06538e48490b4b4e2371c8f3a38b911 (of the contract, line endings normalized to LF)
+ *   Melarc Platform API 5.183.0
+ *   SHA-256 4b881580f95ef0b0316d2eb5eca37906eb3cc38b65c94f6dd969f3d6036e83b6 (of the contract, line endings normalized to LF)
  * Generator: openapi-typescript 7.13.0
  * Regenerate with: pnpm run api-client:generate
  */
@@ -5296,6 +5296,38 @@ export interface paths {
          *     its expiry or a takeover; an officer's takeover never satisfies the Rider's delivery-day call.
          */
         post: operations["claimRecipientCall"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orders/{id}/pre-delivery-sms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send a parcel's delivery-morning SMS before the hub's time
+         * @description `dispatch.recipient_confirmation.work`, Ops only (the delivery worker's lane sends the text at the hub's own time; a Rider sends nothing). **An officer sends the morning SMS earlier**
+         *     (R5 section 5.3 decision 2): it is decided with the lane's own key, one for a parcel and a delivery day, so the lane sends nothing more (replaced, never doubled), and a second request answers what
+         *     was decided. It is judged as the lane judges it, at the moment it is decided and again at the send: a parcel on a pending stop of today's draft run, released or not, cleared and promised for
+         *     today, held by nothing, with its amount resolved and an official number. Otherwise `STATE_CONFLICT` naming the rule: `not_on_a_run`, `not_promised_today`, `not_cleared`, `not_doorstep`,
+         *     `held`, `awaits_ops`, `amount_unresolved`, `no_number` or `day_ended`.
+         *
+         *     **The text is the recipient's own and says nothing else**: the parcel's reference, the recipient's own outstanding amount in whole pesewas or that none is due, and a call to expect; no number, code,
+         *     link or payment method. Its words are drafts: a real provider is asked for none of them until the owner approves them. **A text is never a confirmation, custody, a collection record or a condition of
+         *     an approval, a receipt or a start.** What became of it is `morning_notice` of the record and the message log: an answer of the provider that was lost is `UNCERTAIN` and never re-sent.
+         *     **Audited as `delivery.pre_delivery_sms.requested`** where this request decided it.
+         */
+        post: operations["sendPreDeliverySms"];
         delete?: never;
         options?: never;
         head?: never;
@@ -12753,10 +12785,10 @@ export interface components {
              */
             state: "QUEUED" | "LEASED" | "RETRYABLE" | "SENT" | "DELIVERED" | "FAILED" | "SUPPRESSED" | "EXPIRED";
             /**
-             * @description Why a `SUPPRESSED` message was held back and never sent; present exactly when the state is `SUPPRESSED`. `CHANNEL_NOT_AVAILABLE` is an email in an environment whose provider is a text provider (no email provider exists until release gate G3). `DESTINATION_REFUSED` is reserved for the day the provider's refusals can be told apart; until then every refusal by the provider is a `FAILED` message with the provider's closed word.
+             * @description Why a `SUPPRESSED` message was held back and never sent; present exactly when the state is `SUPPRESSED`. `CHANNEL_NOT_AVAILABLE` is an email in an environment whose provider is a text provider (no email provider exists until release gate G3). `AMOUNT_UNRESOLVED` is a recipient's morning SMS whose amount waits on a payer correction or a change of terms (never guessed); `LEGAL_BASIS_PENDING` is a kind whose legal basis the owner has not cleared (the heads-up, `OQ-028`). `DESTINATION_REFUSED` is reserved for the day the provider's refusals can be told apart; until then every refusal by the provider is a `FAILED` message with the provider's closed word.
              * @enum {string|null}
              */
-            suppression_reason?: "KILL_SWITCH" | "NUMBER_LIMIT" | "DAY_LIMIT" | "WINDOW_LIMIT" | "DESTINATION_NOT_ALLOWED" | "DESTINATION_REFUSED" | "NO_DESTINATION" | "OVERTAKEN" | "WORDING_NOT_APPROVED" | "CHANNEL_NOT_AVAILABLE" | null;
+            suppression_reason?: "KILL_SWITCH" | "NUMBER_LIMIT" | "DAY_LIMIT" | "WINDOW_LIMIT" | "DESTINATION_NOT_ALLOWED" | "DESTINATION_REFUSED" | "NO_DESTINATION" | "OVERTAKEN" | "WORDING_NOT_APPROVED" | "CHANNEL_NOT_AVAILABLE" | "AMOUNT_UNRESOLVED" | "LEGAL_BASIS_PENDING" | null;
             /**
              * @description How the last attempt or the message ended, as a closed word and never as a provider's text.
              * @enum {string|null}
@@ -17618,6 +17650,21 @@ export interface components {
             note?: string;
         };
         /**
+         * @description What became of a parcel's delivery-morning SMS for one day (SLICE-002, B8). `ACCEPTED` is the provider's answer and `DELIVERED` the network's; neither shows the recipient is available. `UNCERTAIN`
+         *     is a lost answer, never re-sent. `BLOCKED` says why it cannot be sent now, `NOT_CONFIGURED` that the hub has set no time, `NOT_DUE` that its time has not come, `MISSED` that it passed, or the run
+         *     left, with no text: the call goes on as ever.
+         */
+        MorningNotice: {
+            /** Format: date */
+            service_date: string;
+            /** @enum {string} */
+            state: "QUEUED" | "ACCEPTED" | "DELIVERED" | "SUPPRESSED" | "FAILED" | "UNCERTAIN" | "BLOCKED" | "NOT_CONFIGURED" | "NOT_DUE" | "MISSED";
+            /** @description Why a `BLOCKED`, `SUPPRESSED` or `FAILED` text stands so, as a closed upper-case word. */
+            reason?: string;
+            /** Format: date-time */
+            at?: string;
+        };
+        /**
          * @description **Only CONFIRMED clears an order for dispatch.** Reschedule, address correction and
          *     unreachable all hold it - three outcomes, one effect, and none of them a failure. Since the
          *     Product Owner's ruling of 6 December 2026 an order need not be confirmed to be planned onto a
@@ -17639,6 +17686,8 @@ export interface components {
         RecipientConfirmation: {
             /** Format: uuid */
             order_id: string;
+            /** @description Told to staff, and only where a delivery-morning SMS is due for the promised day. */
+            morning_notice?: components["schemas"]["MorningNotice"];
             /**
              * @description Told to staff, and only when so: the official number was replaced and no call has been answered on it.
              * @enum {boolean}
@@ -25746,6 +25795,67 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RecipientCallClaim"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    sendPreDeliverySms: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Client-generated. **Required for every operation whose contract declares this parameter**;
+                 *     **all rider mutation commands declare it** unless an operation states otherwise. Same key
+                 *     and same payload replays the original result; same key with a different payload returns
+                 *     409 `IDEMPOTENCY_KEY_CONFLICT`.
+                 *
+                 *     **Rider commands carry it for connection resilience, not because the command is
+                 *     offline-capable** (see rule 4). Ops commands carry it where a repeated submission would
+                 *     otherwise repeat a side effect - `reassignPickupRequestHub`, `cancelPickupRequest`,
+                 *     `escalatePickupRequest`, `extendPickupAttempts`, `submitBlindCount`, `closeHubIntake`
+                 *     and `setManifestStopOrder` are the current examples (the last two added for their new
+                 *     audit events under CRIT-05/CRIT-09, not a repeatable business effect) - and it is why
+                 *     this description no longer says *rider* alone: **a parameter description narrower than
+                 *     the parameter's declared use is a contract disagreeing with itself.**
+                 *
+                 *     **Not every Ops mutation carries it, and the omission is deliberate where a guarded
+                 *     state transition creates no second record and repeats no charge** -
+                 *     `confirmPickupRequest` is the current example: `If-Match` alone already makes a stale
+                 *     retry fail cleanly, and confirmation reserves no credit and moves no money (§5.2.1).
+                 *
+                 *     **The key is scoped to the calling principal and the operation**, so a
+                 *     key chosen by one caller can never match another's. Clients need no coordination and
+                 *     may reuse any value they like across operations.
+                 *
+                 *     **R0 scoped it globally, and the consequence was not a collision.** Two vendors
+                 *     choosing `retry-1` on the same operation is expected behaviour for two independent
+                 *     clients; the second did not get an error, it got a **replay of the first vendor's
+                 *     stored result** - one caller receiving another's response body, through the mechanism
+                 *     that exists to make retries safe.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The morning text of the parcel's day, as it stands */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MorningNotice"];
                 };
             };
             400: components["responses"]["ValidationFailed"];

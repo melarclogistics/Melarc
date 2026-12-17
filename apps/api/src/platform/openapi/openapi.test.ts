@@ -203,6 +203,8 @@ describe('the generated description of the real application', () => {
       ['/orders/{id}/confirmation/attempts', ['post'], ['recordConfirmationAttempt']],
       // SLICE-002, task B6: who is calling.
       ['/orders/{id}/confirmation/claim', ['post'], ['claimRecipientCall']],
+      // SLICE-002, task B8: an officer's early send of the delivery-morning SMS.
+      ['/orders/{id}/pre-delivery-sms', ['post'], ['sendPreDeliverySms']],
       // SLICE-002, task B5: the promise of an order, read and revised.
       ['/orders/{id}/delivery-commitment', ['post'], ['reviseDeliveryCommitment']],
       ['/delivery-commitment-revisions', ['post'], ['reviseDeliveryCommitments']],

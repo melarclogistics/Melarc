@@ -96,6 +96,8 @@ export default defineConfig({
     './src/dispatch/order-contact.schema.ts',
     './src/dispatch/recipient-agreement.schema.ts',
     './src/dispatch/vendor-contact-notice.schema.ts',
+    // SLICE-002 (task B8): the decision to text a recipient before delivery, apart from the sender's notices.
+    './src/dispatch/recipient-notice.schema.ts',
     './src/dispatch/recipient-hold.schema.ts',
     // SLICE-002 (task B1): a recipient's request to be delivered somewhere else, made by a call's address correction and decided by Ops (B5).
     './src/dispatch/location-change-request.schema.ts',

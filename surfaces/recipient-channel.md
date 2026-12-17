@@ -33,11 +33,11 @@ A channel that gates dispatch and closes custody is a surface.
 | Frequency| **Once per parcel**|
 | Content| Informational. **No link and no code** (§20.2)|
 | On reschedule| **Must not repeat** merely because the delivery date moved|
-| Control| Global kill switch — `heads_up_sms_enabled` — and a setting for each zone, not yet in [settings.md](../contracts/settings.md)|
+| Control| The hub's kill switch `heads_up_sms_enabled` and a value for each zone, `heads_up_sms_zone` ([settings.md](../contracts/settings.md)); built (`SLICE-002` task B8), the words drafts and the legal basis (`OQ-028`) held|
 
 ### 3.1a Delivery-morning SMS
 
-*Round 5 §5.3 (14 December 2026) and Round 1 §1.1; not built (`SLICE-002` task B8); the words are drafts.*
+*Round 5 §5.3 (14 December 2026) and Round 1 §1.1; built (`SLICE-002` task B8, 17 December 2026). The words are drafts, so no real provider is asked for them; the time is the hub's `delivery_morning_sms_time`, unset until the owner sets it.*
 
 | Property| Rule|
 |---|---|

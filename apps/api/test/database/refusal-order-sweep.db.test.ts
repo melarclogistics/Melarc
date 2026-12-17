@@ -120,6 +120,8 @@ const RIDER_REFUSED_BY_SURFACE = new Set([
   'decideHoldExtension',
   'reinstateRefusedConfirmation',
   'recordContactInstruction',
+  // SLICE-002, task B8: the officer's early send, served to the Ops Portal alone.
+  'sendPreDeliverySms',
 ]);
 /**
  * The `owner` operations (S1.11, `x-permission: owner`) that a rider is served: no key names them, the key is that of the act the record is about (the use case asks for it), and the

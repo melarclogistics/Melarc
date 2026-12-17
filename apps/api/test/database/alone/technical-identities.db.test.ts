@@ -504,7 +504,8 @@ describe('the notification capability role', () => {
       // row, no write, the caller's own rights and a fixed search_path; the lane's principal is not a rider, so the branch that calls it is never taken, and it holds no privilege on the custody table it reads.
       // A ninth since SLICE-001 Stage 5, 7b (migration 0199, D-CL14): `melarc.handshake_mark_code_text_not_sent()`, the operation that tells a handshake the text of its code could not be sent, for the one request the envelope names.
       // A tenth since SLICE-002, B3 (migration 0227): `melarc.notification_contact_notice()`, the reference, the sender's business phone and whether the notice of a held or changed parcel is still worth sending.
-      { rolcanlogin: false, owned: 0, schema_grants: 0, function_grants: 10, memberships_held: 0 },
+      // An eleventh since SLICE-002, B8 (migration 0232): `melarc.notification_recipient_notice()`, the number, reference and amount of a recipient's text before delivery and whether it may still go.
+      { rolcanlogin: false, owned: 0, schema_grants: 0, function_grants: 11, memberships_held: 0 },
     ]);
     // The envelope and the notification are read whole (neither holds a destination, a text or a code); no table holds DELETE or TRUNCATE.
     expect(facts.tables).toEqual([
@@ -686,7 +687,11 @@ describe.each([
   [
     'the day-end lane',
     WORKER_DELIVERY_DAY_END_ROLE,
-    ['melarc.expire_delivery_drafts(integer)', 'melarc.hold_clock_run(integer)'],
+    [
+      'melarc.expire_delivery_drafts(integer)',
+      'melarc.hold_clock_run(integer)',
+      'melarc.send_recipient_notices(integer)',
+    ],
   ],
   [
     'the session standing check',

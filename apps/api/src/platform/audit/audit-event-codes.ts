@@ -112,6 +112,8 @@ export const AUDIT_EVENT_CODES = [
   'dispatch.confirmation.reinstated',
   'dispatch.run.rollback',
   'dispatch.outbound.cleared',
+  'delivery.pre_delivery_sms.requested',
+  'delivery.heads_up_sms.requested',
   'delivery.stop.arrived',
   'delivery.recipient_contact.recorded',
   'delivery.physical_attempt.failed',

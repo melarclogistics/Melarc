@@ -16,6 +16,7 @@ import {
   MAX_HOLD_CLOCK_ROUNDS,
   type DayEndReport,
   type HoldClockReport,
+  type RecipientNoticeReport,
 } from './delivery-day-end.js';
 
 /**
@@ -156,16 +157,34 @@ describe('the day-end lane as a task of the worker', () => {
     unjudgedHubs: [],
     ...over,
   });
+  const texts = (over: Partial<RecipientNoticeReport> = {}): RecipientNoticeReport => ({
+    morning: 0,
+    headsUp: 0,
+    failed: 0,
+    more: false,
+    unconfiguredHubs: [],
+    invalidHubs: [],
+    ...over,
+  });
   const arrange = (
     reports: (DayEndReport | Error)[],
     options: {
       maxRounds?: number;
+      notices?: (RecipientNoticeReport | Error)[];
       pages?: HoldClockReport[];
       msPerPage?: number;
       msPerDraft?: number;
     } = {},
   ) => {
-    const { pages = [page()], msPerPage = 0, msPerDraft = 0, ...taskOptions } = options;
+    const {
+      pages = [page()],
+      msPerPage = 0,
+      msPerDraft = 0,
+      notices = [texts()],
+      ...taskOptions
+    } = options;
+    const noticeAnswers = [...notices];
+    const warn = vi.fn();
     const order: string[] = [];
     const clock = new ManualClock();
     const holdPages = [...pages];
@@ -188,11 +207,16 @@ describe('the day-end lane as a task of the worker', () => {
         clock.advance(msPerPage);
         return Promise.resolve((holdPages.length > 1 ? holdPages.shift() : holdPages[0]) ?? page());
       }),
+      runRecipientNotices: vi.fn(() => {
+        const next =
+          (noticeAnswers.length > 1 ? noticeAnswers.shift() : noticeAnswers[0]) ?? texts();
+        return next instanceof Error ? Promise.reject(next) : Promise.resolve(next);
+      }),
       recordUnjudged: (count: number) => void recorded.push(count),
     };
     const task = deliveryDayEndTask({
       lane,
-      logger: { info, error } as unknown as Logger,
+      logger: { info, warn, error } as unknown as Logger,
       metrics: {
         increment: (name: string, labels?: Readonly<Record<string, string>>) =>
           void counted.push(labels === undefined ? name : `${name}:${labels.outcome ?? ''}`),
@@ -202,7 +226,7 @@ describe('the day-end lane as a task of the worker', () => {
       clock,
       ...taskOptions,
     });
-    return { task, lane, counted, recorded, info, error, order };
+    return { task, lane, counted, recorded, info, warn, error, order };
   };
 
   // Break caught: a task on another cadence than it was given, or with no budget of its own.
@@ -349,6 +373,37 @@ describe('the day-end lane as a task of the worker', () => {
     );
     for (let run = 0; run < 4; run += 1) await lane.task.run(new AbortController().signal);
     expect(lane.recorded).toEqual([1, 1, 1, 0]);
+  });
+
+  // Break caught: the recipient's texts left waiting behind the drafts, or their failure stopping the drafts and the clock.
+  it("decides the recipient's texts first, and runs the drafts and the clock even when that check fails", async () => {
+    const failing = arrange([report()], { notices: [new Error('no answer')] });
+    await failing.task.run(new AbortController().signal);
+    expect(failing.lane.runRecipientNotices.mock.invocationCallOrder[0]).toBeLessThan(
+      failing.lane.runOnce.mock.invocationCallOrder[0] ?? 0,
+    );
+    expect(failing.order).toEqual(['drafts', 'clock']);
+    expect(failing.counted).toEqual([
+      'delivery_day_end_runs_total:FAILED',
+      'delivery_day_end_runs_total:CHECKED',
+    ]);
+    expect(failing.error).toHaveBeenCalledWith(
+      { error_type: 'Error' },
+      'the recipient texts could not be checked',
+    );
+  });
+
+  // Break caught: an unset morning time logged at every check, or a value nobody can use never told.
+  it('tells a hub with no value once while it stays so, and an unusable one at every check', async () => {
+    const hub = '5eed0100-0000-4000-8000-000000000001';
+    const unset = texts({ unconfiguredHubs: [hub] });
+    const lane = arrange(
+      Array.from({ length: 3 }, () => report()),
+      { notices: [unset, unset, texts({ invalidHubs: [hub] })] },
+    );
+    for (let run = 0; run < 3; run += 1) await lane.task.run(new AbortController().signal);
+    expect(lane.warn).toHaveBeenCalledTimes(1);
+    expect(lane.error).toHaveBeenCalledWith({ hubs: [hub] }, expect.stringContaining('not usable'));
   });
 
   // Break caught: a lane that has never seen the holding clock run reading "no hub" for it.

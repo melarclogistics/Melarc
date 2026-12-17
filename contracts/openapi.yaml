@@ -89,6 +89,7 @@
 #   5.180.0 B9/B2/B3 SLICE-002, Batch 6 (16 December 2026): `listHeldParcels`, `recordHoldFollowUp`, `escalateRecipientConfirmation`, `decideHoldExtension`, `reinstateRefusedConfirmation`, `submitVendorContactAssistance`, `recordVendorHoldInstruction`, `recordContactInstruction` and `getOrderContactException`; `instruction_id` on `addOrderContact` and `correctOrderRecipient`; `replacement_unreached` on the confirmation record; `recordConfirmationAttempt` answers `INSUFFICIENT_AUTHORITY` and counts against the sub-ceiling of the operations that can send a text.
 #   5.181.0 R    SLICE-002, the Batch 6 review repairs (17 December 2026): the holding list adds `issue`, `senior_review`, `review_on` and `extension_date_limit`; an extension says the date limit it grants (`delivery_date_limit`) and refuses an individual sender's parcel; a commitment may read `CONTACT_UNSUCCESSFUL` (the system's, never an officer's); a parcel's exception says whether each notice still stands, each channel's outcome, portal access and the next step, and gives the Vendor its published entry.
 #   5.182.0 R    SLICE-002, the second review of Batch 6 (17 December 2026): descriptions only. An extension lifts no refusal and answers no change asked for; a contact exception asks for one follow-up where the portal a message points to cannot be opened.
+#   5.183.0 N    SLICE-002, task B8 (R5 section 5.3; D-02-45, D-02-52, D-02-53): `sendPreDeliverySms`, an officer's early send of the delivery-morning SMS under the key of the call, decided with the lane's own key so that the lane sends nothing more; `RecipientConfirmation.morning_notice`, told to staff, says what became of the day's text (`MorningNotice`), apart from any confirmation; the message log's held-back reasons gain `AMOUNT_UNRESOLVED` and `LEGAL_BASIS_PENDING`. No operation or member changes otherwise
 # Owns:   the authoritative FE–BE contract for the pickup → hub receiving → itemization thread
 # Governed by: PROJECT_MASTER_SPECIFICATION.md §39.1, §42; contracts/* for every referenced code
 #
@@ -99,7 +100,7 @@ openapi: 3.1.0
 
 info:
   title: Melarc Platform API
-  version: 5.182.0
+  version: 5.183.0
   summary: Pickup request through hub itemization.
   description: |
     Authoritative FE–BE contract per §39.1. Neither frontend nor backend may independently
@@ -8239,6 +8240,50 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/RecipientCallClaim' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /orders/{id}/pre-delivery-sms:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      operationId: sendPreDeliverySms
+      x-permission: dispatch.recipient_confirmation.work
+      x-error-codes:
+        [
+          CSRF_VALIDATION_FAILED,
+          HUB_SCOPE_VIOLATION,
+          IDEMPOTENCY_KEY_CONFLICT,
+          NOT_FOUND,
+          PERMISSION_DENIED,
+          RATE_LIMITED,
+          SESSION_INVALID,
+          STATE_CONFLICT,
+          VALIDATION_FAILED,
+        ]
+      tags: [dispatch]
+      summary: Send a parcel's delivery-morning SMS before the hub's time
+      description: |
+        `dispatch.recipient_confirmation.work`, Ops only (the delivery worker's lane sends the text at the hub's own time; a Rider sends nothing). **An officer sends the morning SMS earlier**
+        (R5 section 5.3 decision 2): it is decided with the lane's own key, one for a parcel and a delivery day, so the lane sends nothing more (replaced, never doubled), and a second request answers what
+        was decided. It is judged as the lane judges it, at the moment it is decided and again at the send: a parcel on a pending stop of today's draft run, released or not, cleared and promised for
+        today, held by nothing, with its amount resolved and an official number. Otherwise `STATE_CONFLICT` naming the rule: `not_on_a_run`, `not_promised_today`, `not_cleared`, `not_doorstep`,
+        `held`, `awaits_ops`, `amount_unresolved`, `no_number` or `day_ended`.
+
+        **The text is the recipient's own and says nothing else**: the parcel's reference, the recipient's own outstanding amount in whole pesewas or that none is due, and a call to expect; no number, code,
+        link or payment method. Its words are drafts: a real provider is asked for none of them until the owner approves them. **A text is never a confirmation, custody, a collection record or a condition of
+        an approval, a receipt or a start.** What became of it is `morning_notice` of the record and the message log: an answer of the provider that was lost is `UNCERTAIN` and never re-sent.
+        **Audited as `delivery.pre_delivery_sms.requested`** where this request decided it.
+      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
+      responses:
+        '200':
+          description: The morning text of the parcel's day, as it stands
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MorningNotice' }
         '400': { $ref: '#/components/responses/ValidationFailed' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -20044,9 +20089,11 @@ components:
             - OVERTAKEN
             - WORDING_NOT_APPROVED
             - CHANNEL_NOT_AVAILABLE
+            - AMOUNT_UNRESOLVED
+            - LEGAL_BASIS_PENDING
             - null
           description: >-
-            Why a `SUPPRESSED` message was held back and never sent; present exactly when the state is `SUPPRESSED`. `CHANNEL_NOT_AVAILABLE` is an email in an environment whose provider is a text provider (no email provider exists until release gate G3). `DESTINATION_REFUSED` is
+            Why a `SUPPRESSED` message was held back and never sent; present exactly when the state is `SUPPRESSED`. `CHANNEL_NOT_AVAILABLE` is an email in an environment whose provider is a text provider (no email provider exists until release gate G3). `AMOUNT_UNRESOLVED` is a recipient's morning SMS whose amount waits on a payer correction or a change of terms (never guessed); `LEGAL_BASIS_PENDING` is a kind whose legal basis the owner has not cleared (the heads-up, `OQ-028`). `DESTINATION_REFUSED` is
             reserved for the day the provider's refusals can be told apart; until then every refusal by the provider is a `FAILED` message
             with the provider's closed word.
         outcome_class:
@@ -26582,11 +26629,32 @@ components:
         **The original destination is never overwritten**. This records what was
         asked for; Ops decides what is authorised.
 
+    MorningNotice:
+      type: object
+      required: [service_date, state]
+      additionalProperties: false
+      properties:
+        service_date: { type: string, format: date }
+        state:
+          type: string
+          enum: [QUEUED, ACCEPTED, DELIVERED, SUPPRESSED, FAILED, UNCERTAIN, BLOCKED, NOT_CONFIGURED, NOT_DUE, MISSED]
+        reason:
+          type: string
+          description: Why a `BLOCKED`, `SUPPRESSED` or `FAILED` text stands so, as a closed upper-case word.
+        at: { type: string, format: date-time }
+      description: |
+        What became of a parcel's delivery-morning SMS for one day (SLICE-002, B8). `ACCEPTED` is the provider's answer and `DELIVERED` the network's; neither shows the recipient is available. `UNCERTAIN`
+        is a lost answer, never re-sent. `BLOCKED` says why it cannot be sent now, `NOT_CONFIGURED` that the hub has set no time, `NOT_DUE` that its time has not come, `MISSED` that it passed, or the run
+        left, with no text: the call goes on as ever.
+
     RecipientConfirmation:
       type: object
       required: [order_id, state, contact_version]
       properties:
         order_id: { type: string, format: uuid }
+        morning_notice:
+          $ref: '#/components/schemas/MorningNotice'
+          description: Told to staff, and only where a delivery-morning SMS is due for the promised day.
         replacement_unreached:
           type: boolean
           enum: [true]

@@ -226,7 +226,7 @@ export const METRIC_DEFINITIONS = Object.freeze({
   /** The result of each attempt to send a business text: the provider took it, will be asked again, refused it, or the schedule ended. */
   notification_sends_total: define({
     kind: 'counter',
-    labels: { result: ['SENT', 'RETRY', 'REJECTED', 'SCHEDULE_EXHAUSTED'] },
+    labels: { result: ['SENT', 'RETRY', 'REJECTED', 'SCHEDULE_EXHAUSTED', 'UNCERTAIN'] },
     description: 'Attempts to send a business text message, by result.',
   }),
   /** A text held back and never sent, by the reason the message log shows: a switch, a limit, the window's guards, an overtaken message. */

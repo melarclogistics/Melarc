@@ -229,6 +229,8 @@ const FIXED_OPERATION_WRITERS: Readonly<Record<string, { operation: string; call
  */
 const TRIGGERED_WRITERS: Readonly<Record<string, readonly string[]>> = {
   'melarc.send_contact_notice': ['recordConfirmationAttempt'],
+  // The recipient's texts (SLICE-002, B8; migration 0232): decided by the delivery worker's lane and, early, by an officer's send.
+  'melarc.write_recipient_notice': ['sendPreDeliverySms'],
 };
 
 /** The operation a writer function names in its own envelope: the literal that follows the originating principal in its `VALUES`. */
@@ -314,6 +316,7 @@ describe('the provider-initiating ceiling covers every operation that writes a n
       'melarc.record_escalation_notices',
       'melarc.send_contact_notice',
       'melarc.shortfall_envelope',
+      'melarc.write_recipient_notice',
     ]);
     for (const [name, expected] of Object.entries(FIXED_OPERATION_WRITERS)) {
       const own = writers.filter((writer) => functionNameOf(writer.statement) === name);
@@ -358,6 +361,7 @@ describe('the provider-initiating ceiling covers every operation that writes a n
       'recordConfirmationAttempt',
       'reportPickupFailure',
       'requestSmsHandshakeFallback',
+      'sendPreDeliverySms',
       'skipPickupStop',
     ]);
   });

@@ -24,6 +24,10 @@ import type { PeriodicTask } from '../worker/delivery-worker.js';
  * placed, a bounded page at a time, each parcel on its own. **Where a check stopped is kept in the database**, so every held parcel is reached however many there are: the next check, this worker's or another's,
  * goes on from there, tries again what another writer held, and starts over when it has reached the end. One check runs at a time.
  *
+ * **Then the recipient's texts before delivery** (task B8; `melarc.send_recipient_notices`, migration 0232): the morning SMS of each hub whose own time has come, for today's draft runs, and the heads-up of the
+ * zones management enabled, one notice and one envelope each, for the notification lane to send. It runs before the other acts, so that the morning text is not kept waiting behind them, and its failure is counted
+ * and logged and never stops them. **A hub with no time, switch or usable value is told and sends nothing** (no time of day is invented).
+ *
  * **The cadence is configuration** (`DELIVERY_DAY_END_INTERVAL_MINUTES`, required, no default in code). A check that fails is counted and raised for the worker's loop to log and to try again at
  * the next interval; a run that fails inside a check is counted and left whole.
  */
@@ -42,6 +46,28 @@ export interface DeliveryDayEndOptions {
   readonly clock: Pick<Clock, 'now'>;
   /** The most runs one transaction expires (one to two hundred). */
   readonly batchSize?: number;
+}
+
+/** The most texts one check of the recipient's notices decides; the rest is the next check's. */
+export const RECIPIENT_NOTICE_BATCH_SIZE = 200;
+
+/** What one check of the recipient's texts decided, and the hubs it could not judge (a missing value, or one that is not usable). */
+export interface RecipientNoticeReport {
+  readonly morning: number;
+  readonly headsUp: number;
+  readonly failed: number;
+  readonly more: boolean;
+  readonly unconfiguredHubs: readonly string[];
+  readonly invalidHubs: readonly string[];
+}
+
+interface NoticeRow {
+  readonly out_morning: number;
+  readonly out_heads_up: number;
+  readonly out_failed: number;
+  readonly out_more: boolean;
+  readonly out_unconfigured_hubs: readonly string[] | null;
+  readonly out_invalid_hubs: readonly string[] | null;
 }
 
 /** What one transaction did. `more` says the check was full, so that there may be more waiting: run again. */
@@ -181,6 +207,33 @@ export class DeliveryDayEnd {
     };
   }
 
+  /** One check of the recipient's texts, in a transaction of its own: what it decides is written with its envelope, or not at all. */
+  async runRecipientNotices(): Promise<RecipientNoticeReport> {
+    const context: SecurityContext = {
+      principalType: 'SYSTEM',
+      principalId: DELIVERY_WORKER_PRINCIPAL_ID,
+      surface: 'SYSTEM',
+      taskCapability: 'delivery_day_end',
+      correlationId: randomUUIDv7(this.#clock),
+    };
+    const answer = await this.#database.transactionWithContext(context, async (tx) => {
+      const result = await tx.execute(
+        sql`select out_morning, out_heads_up, out_failed, out_more, out_unconfigured_hubs::text[] as out_unconfigured_hubs, out_invalid_hubs::text[] as out_invalid_hubs
+              from melarc.send_recipient_notices(${RECIPIENT_NOTICE_BATCH_SIZE}::integer)`,
+      );
+      return result.rows[0] as unknown as NoticeRow | undefined;
+    });
+    if (answer === undefined) throw new Error('The recipient notices gave no answer');
+    return {
+      morning: answer.out_morning,
+      headsUp: answer.out_heads_up,
+      failed: answer.out_failed,
+      more: answer.out_more,
+      unconfiguredHubs: answer.out_unconfigured_hubs ?? [],
+      invalidHubs: answer.out_invalid_hubs ?? [],
+    };
+  }
+
   /** Keeps the figure of a check that ran to its end. */
   recordUnjudged(count: number): void {
     this.#unjudgedHubs = count;
@@ -188,7 +241,10 @@ export class DeliveryDayEnd {
 }
 
 export interface DeliveryDayEndTaskOptions {
-  readonly lane: Pick<DeliveryDayEnd, 'runOnce' | 'runHoldClock' | 'recordUnjudged'>;
+  readonly lane: Pick<
+    DeliveryDayEnd,
+    'runOnce' | 'runHoldClock' | 'runRecipientNotices' | 'recordUnjudged'
+  >;
   readonly logger: Logger;
   readonly metrics: Metrics;
   /** The elapsed time of a run, by which the clock stops starting pages before the run's budget is spent. */
@@ -213,6 +269,8 @@ export function deliveryDayEndTask(options: DeliveryDayEndTaskOptions): Periodic
   let holdHubs: readonly string[] | undefined;
   // The holding clock goes first on the run after one that gave it no time, so that long work on the drafts never starves it.
   let clockOwed = false;
+  // The hubs with no morning time, switch or zone value, told when they change and not at every check: an unset value is the normal state until the owner sets one.
+  let unconfiguredTold = '';
   return {
     name: 'delivery-day-end',
     intervalMs: options.intervalMs,
@@ -266,7 +324,45 @@ export function deliveryDayEndTask(options: DeliveryDayEndTaskOptions): Periodic
           if (!page.more) break;
         }
       };
+      const notices = async (): Promise<void> => {
+        try {
+          const report = await options.lane.runRecipientNotices();
+          const unset = report.unconfiguredHubs.join(',');
+          if (unset !== unconfiguredTold && unset !== '') {
+            options.logger.warn(
+              { hubs: report.unconfiguredHubs },
+              'recipient texts are not sent for a hub: it has set no time for the morning text, or no heads-up switch',
+            );
+          }
+          unconfiguredTold = unset;
+          if (report.invalidHubs.length > 0) {
+            options.logger.error(
+              { hubs: report.invalidHubs },
+              'recipient texts are not sent for a hub: a morning time, a heads-up switch or a zone value is not usable',
+            );
+          }
+          if (report.morning + report.headsUp > 0) {
+            options.logger.info(
+              { morning_texts: report.morning, heads_ups: report.headsUp },
+              'recipient texts decided',
+            );
+          }
+          if (report.failed > 0) {
+            options.logger.error(
+              { parcels_failed: report.failed },
+              'a recipient text could not be decided: it is tried again at the next check',
+            );
+          }
+        } catch (error) {
+          options.metrics.increment('delivery_day_end_runs_total', { outcome: 'FAILED' });
+          options.logger.error(
+            { error_type: error instanceof Error ? error.constructor.name : typeof error },
+            'the recipient texts could not be checked',
+          );
+        }
+      };
       try {
+        if (!stop.aborted) await notices();
         for (const part of clockOwed ? [clock, drafts] : [drafts, clock]) await part();
         clockOwed = !held.clockStarted && !stop.aborted;
         if (held.requeued + held.notices + held.reviews > 0) {

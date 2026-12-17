@@ -729,7 +729,7 @@ And a sent or delivered SMS never proves the recipient is available.
 
 **Governs:** R1 §1.1, R5 §5.3 · **Surface:** Recipient, backend · **Test level:** integration
 
-*Added 14 December 2026. Built with task B8; not built. Which parcels it covers, and when the calls open, are open (D-02-53).*
+*Added 14 December 2026. Built with task B8 (17 December 2026, `pre-delivery-sms.db.test.ts`): the hub's time is the owner's to set (no default), an officer may send it earlier (`sendPreDeliverySms`), the words are drafts, and the calls are not gated on the send (what became of it is the record's `morning_notice`). It covers a pending stop of today's draft run (released or not), as recommended and open for the owner (D-02-53).*
 
 ### `AC-SLICE-002-69` — A routine missed call tells the Vendor nothing
 
@@ -793,7 +793,7 @@ And it carries no payment method, telephone number, OTP or link, and creates no 
 
 **Governs:** R5 §5.3 · **Surface:** Recipient, backend · **Test level:** integration
 
-*Added 14 December 2026. Built with task B8; not built. The words are the owner's drafts; which parcels it covers is open (D-02-53(a)).*
+*Added 14 December 2026. Built with task B8 (17 December 2026): the recipient's own portion in force (no collection exists to take from it until `SLICE-004`); a waiting payer correction or change of terms leaves the amount unresolved. The words are the owner's drafts; which parcels it covers is open (D-02-53(a)).*
 
 ### `AC-SLICE-002-73` — The optional heads-up goes once, in an enabled zone
 
@@ -811,7 +811,7 @@ And neither zone setting affects the delivery-morning SMS.
 
 **Governs:** R5 §5.3 · **Surface:** Recipient, backend · **Test level:** integration
 
-*Added 14 December 2026. Built with task B8; not built. What makes a parcel eligible and a day a batch day is open (D-02-52); a real send also waits for the legal basis (`OQ-028`).*
+*Added 14 December 2026. Built with task B8 (17 December 2026): eligible is a received, cleared parcel held by nothing, promised for a later batch day (or an agreed premium day) of a corridor area, in a zone set `true` (`heads_up_sms_zone`); a daily area has no batch day, so its zones send none (the ambiguous case stays off, D-02-52). A real send also waits for the legal basis (`OQ-028`, held as `LEGAL_BASIS_PENDING`).*
 
 ### `AC-SLICE-002-74` — The queue opens on Needs Ops
 
@@ -861,10 +861,10 @@ And returning from an order keeps the officer's view, filters and place.
 
 | Surface| Status| Gap|
 |---|---|---|
-| Melarc Ops| 🟡 API only| **Built (tasks B1, B4, B6):** the list and its filters, the record, an attempt, the delivery-day facts, who is calling and the takeover; and, 16 December 2026 (tasks B2, B3, B9), the holding area, follow-ups, escalation, the one extension, reinstatement, recorded instructions and a parcel’s exception view. The screens are not built (tasks B8, B10, E2)|
+| Melarc Ops| 🟡 API only| **Built (tasks B1, B4, B6):** the list and its filters, the record, an attempt, the delivery-day facts, who is calling and the takeover; and, 16 December 2026 (tasks B2, B3, B9), the holding area, follow-ups, escalation, the one extension, reinstatement, recorded instructions and a parcel’s exception view. Since 17 December 2026 (task B8), the officer's early send of the morning SMS and its status on the record. The screens are not built (tasks B10, E2)|
 | Melarc Vendor| 🟡 API only| **Built (task B3):** notices, submissions, hold instructions and the parcel’s exception view; the Vendor's app is `SLICE-015`'s|
 | Melarc Rider| 🟡 API only| **Built (tasks B1, B6, C4):** the calls of a released run, each card, the delivery-day call, who is calling and the callback after a removal; the app is `SLICE-016`'s. Screen family L at [rider-android.md](../../surfaces/rider-android.md)|
-| Recipient channel| ⚪ not built| The messages are task B8's; the provider is `OQ-048`|
+| Recipient channel| 🟡 drafts| **Built (task B8):** the delivery-morning SMS and the optional heads-up, decided by the delivery worker and sent by the notification lane; their words are drafts, so no real provider is asked (`OQ-048`, `OQ-028`)|
 
 ## 17. Related
 

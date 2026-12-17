@@ -37,6 +37,7 @@ import {
   CALL_CLAIM_BODY,
   CALL_CLAIM_SCHEMA,
   CONFIRMATION_ATTEMPT_BODY,
+  MORNING_NOTICE_SCHEMA,
   RECIPIENT_CONFIRMATION_PAGE_SCHEMA,
   RECIPIENT_CONFIRMATION_SCHEMA,
 } from './recipient-confirmation-schemas.js';
@@ -49,6 +50,7 @@ import type {
   RecipientConfirmationPage,
   RecipientConfirmationsService,
   RecipientConfirmationAnswer,
+  MorningNoticeView,
   RecipientConfirmationView,
 } from './recipient-confirmations.service.js';
 
@@ -252,5 +254,43 @@ export class RecipientConfirmationsController {
       return Promise.reject(new OperationUnavailableError('claimRecipientCall'));
     }
     return this.service.claim(authorized, correlation(), id, body);
+  }
+
+  /** `sendPreDeliverySms` (task B8): an officer sends the delivery-morning SMS before the hub's time; the lane then sends nothing more for the parcel and day. */
+  @Post('orders/:id/pre-delivery-sms')
+  @HttpCode(200)
+  @ContractOperation('sendPreDeliverySms')
+  @ApiParam({ name: 'id', schema: { type: 'string', format: 'uuid' } })
+  @ApiHeader({ name: 'Idempotency-Key', required: true, schema: IDEMPOTENCY_KEY_SCHEMA })
+  @ApiResponse({ status: 200, schema: MORNING_NOTICE_SCHEMA })
+  @DescribeErrors(
+    ErrorCode.CsrfValidationFailed,
+    ErrorCode.HubScopeViolation,
+    ErrorCode.IdempotencyKeyConflict,
+    ErrorCode.NotFound,
+    ErrorCode.PermissionDenied,
+    ErrorCode.SessionInvalid,
+    ErrorCode.StateConflict,
+    ErrorCode.ValidationFailed,
+  )
+  @RequiresPermission('dispatch.recipient_confirmation.work', {
+    surfaces: ['OPS_PORTAL'],
+    activity: 'qualifying',
+    // The text is the recipient's: the sub-ceiling of the operations that can cause a send.
+    providerInitiating: true,
+  })
+  sendPreDelivery(
+    @Authorized() authorized: AuthorizedRequest,
+    @Param('id') id: string,
+    @Headers('idempotency-key') idempotencyKey: string,
+    @Req() request: Request,
+  ): Promise<MorningNoticeView> {
+    if (this.service === undefined) {
+      return Promise.reject(new OperationUnavailableError('sendPreDeliverySms'));
+    }
+    return this.service.sendPreDeliverySms(authorized, correlation(), id, {
+      idempotencyKey,
+      fingerprint: fingerprintOfRequest(request, 'sendPreDeliverySms'),
+    });
   }
 }

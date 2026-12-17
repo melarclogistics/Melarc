@@ -777,7 +777,23 @@ export const CAPABILITY_ACCESS: Readonly<Record<TaskCapability, CapabilityAccess
       ...on(
         ['AuditEvent'],
         ['INSERT'],
-        '`dispatch.run.approval_withdrawn`, the end a change made, alone',
+        '`dispatch.run.approval_withdrawn`, the end a change made, and the system\u2019s two decisions of a recipient\u2019s text (`delivery.pre_delivery_sms.requested`, `delivery.heads_up_sms.requested`), alone',
+      ),
+      // SLICE-002, task B8 (migration 0232): the recipient's texts before delivery.
+      ...on(
+        ['RecipientNotice'],
+        ['SELECT', 'INSERT'],
+        'only inside the recipient-notice functions, as the owner: one notice for a parcel and a day (the morning text) or for a parcel (the heads-up), written with its envelope',
+      ),
+      ...on(
+        ['Outbox'],
+        ['SELECT', 'INSERT'],
+        'only inside the recipient-notice functions, as the owner: the envelope of one notice, and whether the lane has taken it',
+      ),
+      ...on(
+        ['Notification'],
+        ['SELECT'],
+        'only inside melarc.morning_notice_state, as the owner: what became of one notice of the recipient\u2019s morning text; no destination and no words',
       ),
     ],
     lookups:

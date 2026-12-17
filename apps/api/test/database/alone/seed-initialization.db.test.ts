@@ -892,6 +892,9 @@ describe('the functions, as the catalogue and the posture check see them', () =>
       'melarc.official_number_unreached',
       'melarc.start_delivery_run',
       'melarc.delivery_card_originals',
+      // SLICE-002, task B8 (migration 0232): an officer's early send of the morning text and the read of what became of it.
+      'melarc.request_morning_notice',
+      'melarc.read_morning_notice',
     ]);
     // And the notification lane's, through its grant set and through the worker login that inherits it (the check asks both): the one operation that tells a
     // handshake its code was accepted by the provider (0070), and the one that gives the lane the number a fallback code is texted to (0073, F-23).
@@ -906,6 +909,8 @@ describe('the functions, as the catalogue and the posture check see them', () =>
       'melarc.notification_escalation_notice',
       // SLICE-002, B3 (migration 0227): the reference, the sender's business phone and whether a contact notice is still worth sending.
       'melarc.notification_contact_notice',
+      // SLICE-002, B8 (migration 0232): the recipient's text before delivery, for the one envelope the lane is working on.
+      'melarc.notification_recipient_notice',
     ]);
     // And the failure backstop's (S1.28, migration 0084): the one operation that escalates the failures left undecided beyond their hub's threshold, executable by its
     // capability role alone and, through it, by the worker login that inherits it.
@@ -916,6 +921,7 @@ describe('the functions, as the catalogue and the posture check see them', () =>
     expect(APPROVED_DEFINER_EXECUTE[WORKER_DELIVERY_DAY_END_ROLE]).toEqual([
       'melarc.expire_delivery_drafts',
       'melarc.hold_clock_run',
+      'melarc.send_recipient_notices',
     ]);
     // And the session standing check's (D-09-23, migration 0181): the one read-only count of the sessions that outlived their person, executable by its capability role alone and,
     // through it, by the worker login that inherits it.
@@ -930,9 +936,11 @@ describe('the functions, as the catalogue and the posture check see them', () =>
       'melarc.notification_party_notice',
       'melarc.notification_escalation_notice',
       'melarc.notification_contact_notice',
+      'melarc.notification_recipient_notice',
       'melarc.failure_backstop_escalate',
       'melarc.expire_delivery_drafts',
       'melarc.hold_clock_run',
+      'melarc.send_recipient_notices',
       'melarc.sessions_outliving_access',
     ]);
     expect(Object.keys(APPROVED_DEFINER_EXECUTE).toSorted()).toEqual(

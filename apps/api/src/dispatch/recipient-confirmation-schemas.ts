@@ -129,6 +129,32 @@ export const DELIVERY_CARD_SCHEMA = described({
   },
 });
 
+/** What became of a parcel's delivery-morning SMS for one day (openapi.yaml `MorningNotice`; SLICE-002, B8): never a confirmation, custody or a condition of dispatch. */
+export const MORNING_NOTICE_STATES = [
+  'QUEUED',
+  'ACCEPTED',
+  'DELIVERED',
+  'SUPPRESSED',
+  'FAILED',
+  'UNCERTAIN',
+  'BLOCKED',
+  'NOT_CONFIGURED',
+  'NOT_DUE',
+  'MISSED',
+] as const;
+
+export const MORNING_NOTICE_SCHEMA = described({
+  type: 'object',
+  required: ['service_date', 'state'],
+  additionalProperties: false,
+  properties: {
+    service_date: { type: 'string', format: 'date' },
+    state: { type: 'string', enum: [...MORNING_NOTICE_STATES] },
+    reason: { type: 'string' },
+    at: { type: 'string', format: 'date-time' },
+  },
+});
+
 /** One record and every attempt (openapi.yaml `RecipientConfirmation`). */
 export const RECIPIENT_CONFIRMATION_SCHEMA = described({
   type: 'object',
@@ -173,6 +199,7 @@ export const RECIPIENT_CONFIRMATION_SCHEMA = described({
     delivery_day: DELIVERY_DAY,
     current_caller: CURRENT_CALLER,
     replacement_unreached: { type: 'boolean', enum: [true] },
+    morning_notice: MORNING_NOTICE_SCHEMA,
   },
 });
 

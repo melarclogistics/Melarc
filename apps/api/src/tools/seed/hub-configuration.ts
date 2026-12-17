@@ -151,6 +151,8 @@ export const HUB_SETTINGS: readonly HubSettingSeed[] = [
   wide('hold_extension_days', 7, 'days'),
   wide('hold_persistent_failure_days', 2, 'eligible service days'),
   wide('rider_door_wait_minutes', 10, 'minutes'),
+  // 7.4 notification: the kill switch of the optional heads-up (read by the delivery worker since SLICE-002, B8); no zone is enabled by it.
+  wide('heads_up_sms_enabled', true, 'switch'),
 ];
 
 /**

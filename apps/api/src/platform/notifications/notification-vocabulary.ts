@@ -103,6 +103,10 @@ export const SUPPRESSION_REASONS = [
   'WORDING_NOT_APPROVED',
   // A message for a channel that no provider is composed for in this environment (an email, where only a text provider is): held back and never sent, so that a real environment never pretends an email left (SLICE-008, S8.23).
   'CHANNEL_NOT_AVAILABLE',
+  // A recipient's morning SMS (SLICE-002, B8) whose amount cannot be resolved at the moment of sending (a payer correction or a change of terms waiting): no amount is guessed and nothing is sent.
+  'AMOUNT_UNRESOLVED',
+  // A kind of message whose legal basis the owner has not cleared (the heads-up, OQ-028): held back from a real provider whatever its wording.
+  'LEGAL_BASIS_PENDING',
 ] as const;
 export type SuppressionReason = (typeof SUPPRESSION_REASONS)[number];
 
