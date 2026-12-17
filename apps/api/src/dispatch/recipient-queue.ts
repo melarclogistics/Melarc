@@ -3,6 +3,7 @@
  * (`melarc.recipient_queue_facts`); the five views are derived from them **here, in one place**, so that a view's count and its list cannot disagree. A staff list shows a telephone number masked
  * wherever it stands (the card, a landmark, an address); the full card is the record's and the rider's. Pure: no database.
  */
+import { maskPhoneNumbers } from '../platform/audit/phone-in-text.js';
 import { maskedPhone } from '../platform/lookup/lookup-query.js';
 import type { DeliveryCardView } from './delivery-card.js';
 
@@ -106,18 +107,8 @@ export function countsOf(parcels: readonly (readonly QueueView[])[]): QueueCount
   };
 }
 
-/** Seven or more digits, however they are spaced or bracketed: a telephone number typed into words. */
-const NUMBER_IN_WORDS = /\+?\d(?:[\s().-]{0,2}\d){6,}/g;
-
-/** Words with any telephone number in them masked to its last three digits. */
-export function maskNumbers(text: string): string {
-  return text.replace(NUMBER_IN_WORDS, (found) => {
-    // A date written into words is a date.
-    if (/^\d{4}-\d{2}-\d{2}$/.test(found)) return found;
-    const digits = found.replace(/\D/g, '');
-    return `${'*'.repeat(digits.length - 3)}${digits.slice(-3)}`;
-  });
-}
+/** Words with any telephone number in them masked to its last three digits (the platform's reading of a number in words). */
+export const maskNumbers = maskPhoneNumbers;
 
 /** The card as a staff list shows it: the number as a hint (`+233******567`), and no number in any of its words. */
 export type MaskedDeliveryCardView = Omit<DeliveryCardView, 'recipient_phone'> & {

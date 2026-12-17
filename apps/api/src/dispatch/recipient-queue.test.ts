@@ -105,6 +105,41 @@ describe('the views of the confirmation queue (R6 section 6.2)', () => {
 });
 
 describe('the numbers of a staff list', () => {
+  // Break caught (A1 of the Batch 7 review): a number written with slashes, many spaces or other punctuation left whole in a list's words.
+  it.each([
+    ['024/123/45/67', '567'],
+    ['024   123   4567', '567'],
+    ['024 - 123 - 4567', '567'],
+    ['(024) 123 4567', '567'],
+    ['024.123_4567', '567'],
+    ['024,123,4567', '567'],
+    ['+233 24 123 4567', '567'],
+    ['+233 (0) 24 123 4567', '567'],
+    ['00233241234567', '567'],
+    ['233-24-123-4567', '567'],
+    ['24 123 4567', '567'],
+    ['０２４１２３４５６７', '567'],
+    ['024​123​4567', '567'],
+    ['+44 20 7946 0958', '958'],
+  ])('masks %s', (written, last) => {
+    const masked = maskNumbers(`Ama ${written} at the gate`);
+    expect(masked.replaceAll(/\D/g, '')).toBe(last);
+    expect(masked.startsWith('Ama ')).toBe(true);
+    expect(masked.endsWith(' at the gate')).toBe(true);
+    expect(maskNumbers(masked)).toBe(masked);
+  });
+
+  // Break caught: a date, a reference, a digital address, a house number, an amount or an approved hint destroyed by the masking.
+  it.each([
+    'since 2026-12-17 09:00',
+    'order ACC-OR-7K3M9Q',
+    'GA-543-0125, near AK-039-5028',
+    'House 12, Block 3456, GHS 35.00',
+    'call +233******567',
+  ])('keeps %s', (words) => {
+    expect(maskNumbers(words)).toBe(words);
+  });
+
   // Break caught: a full number left in any words of a list's card.
   it('shows the recipient’s number as a hint and masks any number typed into the card’s words', () => {
     const card: DeliveryCardView = {

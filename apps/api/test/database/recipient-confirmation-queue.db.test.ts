@@ -64,7 +64,11 @@ beforeAll(async () => {
   });
   // Off every run: one waiting, and two recipients of one number.
   [waiting, kwesi, kojo] = (await doorstepOrders(routes, vendor, days, [
-    parcel(),
+    parcel({
+      name: 'Waiting 024/555/12/34',
+      address: '9 Queue Street, ring 024   765   4321',
+      landmark: 'By the kiosk (+233-24-222-3333)',
+    }),
     parcel({ name: 'Kwesi Tetteh', phone: SHARED }),
     parcel({ name: 'Kojo Afriyie', phone: SHARED }),
   ])) as [string, string, string];
@@ -154,6 +158,28 @@ describe('the confirmation queue (AC-SLICE-002-74)', () => {
     const card = entry(all, waiting)?.card;
     expect(card).not.toHaveProperty('recipient_phone');
     expect(card?.recipient_phone_hint).toMatch(/^\+233\*{6}\d{3}$/);
+  });
+
+  // Break caught (A1): a number typed into a name, an address or a landmark, local or international, shown in a list or a search.
+  it('masks a number typed into a parcel’s words in the list and the search', async () => {
+    const stringsOf = (value: unknown): string[] =>
+      typeof value === 'string'
+        ? [value]
+        : value !== null && typeof value === 'object'
+          ? Object.values(value).flatMap(stringsOf)
+          : [];
+    const card = entry(await read(officer, '&view=ALL'), waiting)?.card;
+    const found = await officer.client.post(`${API}/ops/lookup`, { q: 'Waiting' }, { origin: OPS });
+    const titles = (found.json() as { items: { title: string }[] }).items.map((item) => item.title);
+    expect(titles).toHaveLength(1);
+    for (const words of [...stringsOf(card), ...titles]) {
+      for (const number of ['245551234', '247654321', '242223333']) {
+        expect(words.replaceAll(/\D/g, ''), words).not.toContain(number);
+      }
+    }
+    expect(card?.destination).toMatchObject({
+      address: expect.stringContaining('9 Queue Street') as unknown,
+    });
   });
 
   // Break caught: a second page that repeats or skips, or counts that change with the page.

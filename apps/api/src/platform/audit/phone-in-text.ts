@@ -46,6 +46,88 @@ function holdsNumber(normalised: string): boolean {
   return false;
 }
 
+/**
+ * The telephone numbers in a person's words, masked to their last three digits, for what a list shows (SLICE-002, Batch 8). The words are read as above (other scripts' digits, characters that do not show), with a
+ * few more separators (comma, colon, semicolon, bar, hash, backslash). A number is what `holdsPhoneNumber` finds (a Ghanaian prefix for the local form), with `00` for a plus, and, conservatively, a Ghanaian mobile
+ * written without its leading zero and an unbroken figure of nine digits or more. Dates, times, codes, amounts, digital addresses and masked hints stay.
+ */
+export function maskPhoneNumbers(text: string): string {
+  const found = [
+    ...numberSpans(foldedWithPlaces(text, '')),
+    ...numberSpans(foldedWithPlaces(text, ' ')),
+  ].toSorted((a, b) => a.from - b.from);
+  const spans: { from: number; to: number }[] = [];
+  for (const span of found) {
+    const last = spans.at(-1);
+    if (last !== undefined && span.from < last.to) last.to = Math.max(last.to, span.to);
+    else spans.push({ ...span });
+  }
+  let masked = '';
+  let at = 0;
+  for (const span of spans) {
+    const digits = asciiDigits(text.slice(span.from, span.to).normalize('NFKC')).replaceAll(
+      /\D/g,
+      '',
+    );
+    masked +=
+      text.slice(at, span.from) + '*'.repeat(Math.max(digits.length - 3, 1)) + digits.slice(-3);
+    at = span.to;
+  }
+  return masked + text.slice(at);
+}
+
+/** The words with other scripts' digits and dashes made plain, and for each character of them the place in the text it came from. */
+function foldedWithPlaces(text: string, shownAsNothing: '' | ' ') {
+  let folded = '';
+  const places: { from: number; to: number }[] = [];
+  let at = 0;
+  for (const char of text) {
+    const to = at + char.length;
+    const read = /[\p{Cf}\p{Default_Ignorable_Code_Point}\p{M}]/u.test(char)
+      ? shownAsNothing
+      : asciiDigits(char.normalize('NFKC')).replaceAll(/[\p{Pd}\u2212]/gu, '-');
+    places.push(...Array.from({ length: read.length }, () => ({ from: at, to })));
+    folded += read;
+    at = to;
+  }
+  return { folded, places };
+}
+
+/** The places in the text of every stretch of whole groups of digits that is a telephone number. */
+function numberSpans(words: ReturnType<typeof foldedWithPlaces>): { from: number; to: number }[] {
+  const spans: { from: number; to: number }[] = [];
+  for (const run of words.folded.matchAll(/\+?\d(?:[\s().\-/_·,:;|#\\]{0,5}\d)*/g)) {
+    const groups = [...run[0].matchAll(/\d+/g)].map((group) => ({
+      digits: group[0],
+      start: run.index + group.index,
+      end: run.index + group.index + group[0].length,
+    }));
+    for (const [first, opening] of groups.entries()) {
+      let digits = '';
+      let comma = false;
+      let previousEnd = opening.start;
+      for (const [last, group] of groups.slice(first).entries()) {
+        comma ||= words.folded.slice(previousEnd, group.start).includes(',');
+        previousEnd = group.end;
+        digits += group.digits;
+        if (digits.length > 15) break;
+        const plus = first === 0 && run[0].startsWith('+');
+        const number =
+          (plus && /^[1-9]\d{7,14}$/.test(digits)) ||
+          /^(?:00)?233\d{9}$/.test(digits) ||
+          /^00[1-9]\d{7,12}$/.test(digits) ||
+          /^0[2358]\d{8}$/.test(digits) ||
+          (!comma && last <= 2 && /^[25]\d{8}$/.test(digits)) ||
+          (last === 0 && digits.length >= 9);
+        const from = words.places[plus ? run.index : opening.start]?.from;
+        const to = words.places[group.end - 1]?.to;
+        if (number && from !== undefined && to !== undefined) spans.push({ from, to });
+      }
+    }
+  }
+  return spans;
+}
+
 /** The decimal digits of any script as the digits 0 to 9: each script's ten digits are consecutive in Unicode, so a digit's value is its place in its run. */
 function asciiDigits(text: string): string {
   return text.replaceAll(/\p{Nd}/gu, (digit) => {
