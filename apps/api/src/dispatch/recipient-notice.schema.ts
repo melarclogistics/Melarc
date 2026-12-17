@@ -74,6 +74,9 @@ export const recipientNotice = pgTable(
   ],
 );
 
+/** How many parcels whose text a check failed to decide are remembered for the day; beyond it the failure is in the worker's log alone. */
+export const RECIPIENT_NOTICE_FAILED_MAX = 100;
+
 /**
  * **Where the day-end lane's check of the recipient's texts stopped** (one row, ever; SLICE-002, Batch 8 A3): a check looks at a bounded page of parcels and goes on after the last one it looked at, so that a
  * parcel that cannot be told never keeps the ones behind it waiting. The morning's place is for one delivery day. The row's lock keeps two workers from checking at once.
@@ -85,8 +88,19 @@ export const recipientNoticeClock = pgTable(
     morningServiceDate: date('morning_service_date'),
     morningAfterOrderId: uuid('morning_after_order_id'),
     headsUpAfterOrderId: uuid('heads_up_after_order_id'),
+    /** The parcels of the morning's day a check failed to decide: a miss Ops is told, not a wait for the next check. */
+    morningFailedOrderIds: uuid('morning_failed_order_ids')
+      .array()
+      .notNull()
+      .default(sql`'{}'::uuid[]`),
   },
   (table): PgTableExtraConfigValue[] => [
     check('recipient_notice_clock_one_row', sql`${table.id} = 1`),
+    check(
+      'recipient_notice_clock_failed_bounded',
+      sql.raw(
+        `cardinality("recipient_notice_clock"."morning_failed_order_ids") <= ${String(RECIPIENT_NOTICE_FAILED_MAX)}`,
+      ),
+    ),
   ],
 );

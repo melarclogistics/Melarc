@@ -161,6 +161,7 @@ export const MORNING_NOTICE_STATES = [
   'BLOCKED',
   'NOT_CONFIGURED',
   'NOT_DUE',
+  'DUE',
   'MISSED',
 ] as const;
 

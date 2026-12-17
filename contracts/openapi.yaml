@@ -92,6 +92,7 @@
 #   5.183.0 N    SLICE-002, task B8 (R5 section 5.3; D-02-45, D-02-52, D-02-53): `sendPreDeliverySms`, an officer's early send of the delivery-morning SMS under the key of the call, decided with the lane's own key so that the lane sends nothing more; `RecipientConfirmation.morning_notice`, told to staff, says what became of the day's text (`MorningNotice`), apart from any confirmation; the message log's held-back reasons gain `AMOUNT_UNRESOLVED` and `LEGAL_BASIS_PENDING`. No operation or member changes otherwise
 #   5.184.0 S    SLICE-002, task B10 (Round 6.2; D-02-55; `AC-SLICE-002-74`): **the staff list of `listRecipientConfirmations` is the confirmation queue**: views (`view`, `NEEDS_OPS` for staff unless given, `ON_HOLD`, `RIDER_CALLS`, `CONFIRMED`, `ALL`) over the parcels before departure of the officer's hubs, unassigned orders included, with `counts_by_view` (distinct parcels, never summed), `read_at` and each item's `queue` (`QueueEntry`). **A staff list's card is masked** (`MaskedDeliveryCard`: `recipient_phone_hint` in place of `recipient_phone`, and no number in its words); the Rider's list is unchanged; the full card is told on the record (`RecipientConfirmation.card`). `lookupRecords` gains the kind `RECIPIENT_CONFIRMATION` and an optional `delivery_run_id`, and answers every parcel that shares a number (at most 50 besides the other kinds: `items` holds at most 70). No permission key changes
 #   5.185.0 S    SLICE-002, task C3 (`AC-SLICE-002-30`, `-31`): `addPickupStops` and `removePickupStop` are built. **Descriptions**: a draft whose `service_date` has passed gains nothing (`STATE_CONFLICT`, `past_day`), and a stop's `skipped.reason_code` names `STOP_REMOVED`, a removal's, with the officer's note. No operation, member or permission changes
+#   5.186.0 R    SLICE-002, Batch 8 A4: `MorningNotice.state` gains `DUE`: its time has come and the day's next check decides it. `MISSED` is told where a check could not decide it, or the day ended or the load was received with no text, and no queued text goes after the receipt. **A response value is added**: a reader of the state handles it. No operation or member changes
 # Owns:   the authoritative FE–BE contract for the pickup → hub receiving → itemization thread
 # Governed by: PROJECT_MASTER_SPECIFICATION.md §39.1, §42; contracts/* for every referenced code
 #
@@ -102,7 +103,7 @@ openapi: 3.1.0
 
 info:
   title: Melarc Platform API
-  version: 5.185.0
+  version: 5.186.0
   summary: Pickup request through hub itemization.
   description: |
     Authoritative FE–BE contract per §39.1. Neither frontend nor backend may independently
@@ -26680,15 +26681,15 @@ components:
         service_date: { type: string, format: date }
         state:
           type: string
-          enum: [QUEUED, ACCEPTED, DELIVERED, SUPPRESSED, FAILED, UNCERTAIN, BLOCKED, NOT_CONFIGURED, NOT_DUE, MISSED]
+          enum: [QUEUED, ACCEPTED, DELIVERED, SUPPRESSED, FAILED, UNCERTAIN, BLOCKED, NOT_CONFIGURED, NOT_DUE, DUE, MISSED]
         reason:
           type: string
           description: Why a `BLOCKED`, `SUPPRESSED` or `FAILED` text stands so, as a closed upper-case word.
         at: { type: string, format: date-time }
       description: |
         What became of a parcel's delivery-morning SMS for one day (SLICE-002, B8). `ACCEPTED` is the provider's answer and `DELIVERED` the network's; neither shows the recipient is available. `UNCERTAIN`
-        is a lost answer, never re-sent. `BLOCKED` says why it cannot be sent now, `NOT_CONFIGURED` that the hub has set no time, `NOT_DUE` that its time has not come, `MISSED` that it passed, or the run
-        left, with no text: the call goes on as ever.
+        is a lost answer, never re-sent. `BLOCKED` says why it cannot be sent now, `NOT_CONFIGURED` that the hub has set no time, `NOT_DUE` that its time has not come, `DUE` that it has and the day's next
+        check decides it, `MISSED` that a check could not decide it, or the day ended or the load was received with no text: the call goes on as ever.
 
     RecipientConfirmation:
       type: object

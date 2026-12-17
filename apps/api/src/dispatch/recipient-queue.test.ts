@@ -63,6 +63,7 @@ describe('the views of the confirmation queue (R6 section 6.2)', () => {
       ['QUEUED', null],
       ['ACCEPTED', null],
       ['NOT_DUE', null],
+      ['DUE', null],
       ['NOT_CONFIGURED', null],
       ['SUPPRESSED', 'WORDING_NOT_APPROVED'],
       ['BLOCKED', 'HELD'],

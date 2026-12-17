@@ -18,7 +18,7 @@ import { BUNDLE_IDS } from '../../src/tools/seed/bundles.js';
 import { SERVICE_ZONES } from '../../src/tools/seed/hub-configuration.js';
 import { doorstepOrders, type DoorstepFacts } from './support/doorstep-orders.js';
 import { bundleThatApproves, dayEndsAt2359, loadArrangements } from './support/load-approvals.js';
-import { staffReads } from './support/load-receipts.js';
+import { approvedLoad, recorded, staffReads } from './support/load-receipts.js';
 import { manifestDays, type ManifestDays } from './support/manifest-days.js';
 import { insertAdHocSender } from './support/pickups.js';
 import { liftProviderCeiling } from './support/provider-ceiling.js';
@@ -400,6 +400,63 @@ describe('the delivery-morning SMS (X80, X81; AC-SLICE-002-48, -72)', () => {
     ).toEqual([]);
     expect((await messagesOf(order)).map((message) => message.audience)).toEqual(['RECIPIENT']);
   });
+
+  /** Makes every decision of one parcel's notice fail, as a defect would, until the returned call removes it. */
+  const refusing = async (order: string): Promise<() => Promise<void>> => {
+    await routes.admin.query(
+      `create function public.test_refuse_notice() returns trigger language plpgsql as
+       $fn$ begin if new.order_id = '${order}' then raise exception 'refused by the test'; end if; return new; end $fn$;
+       create trigger test_refuse_notice before insert on recipient_notice for each row execute function public.test_refuse_notice()`,
+    );
+    return async () => {
+      await routes.admin.query(
+        'drop trigger test_refuse_notice on recipient_notice; drop function public.test_refuse_notice()',
+      );
+    };
+  };
+
+  // Break caught: a parcel waiting for the day's next check told as missed (Needs Ops for nothing), a decision that failed hidden in the wait, or a text for a load already received.
+  it('waits for the next check, misses only a failed decision or a load received without a text, and sends nothing after the receipt', async () => {
+    await clear();
+    await setting('delivery_morning_sms_time', '23:59');
+    const ready = await loads.releasedRun([parcel(), parcel()]);
+    const [waiting, failing] = ready.orders as [string, string];
+    expect(await toldOf(waiting)).toMatchObject({ state: 'NOT_DUE' });
+    await setting('delivery_morning_sms_time', '00:00');
+    expect(await toldOf(waiting)).toMatchObject({ state: 'DUE' });
+
+    const allow = await refusing(failing);
+    try {
+      await sweep();
+    } finally {
+      await allow();
+    }
+    expect(await toldOf(waiting)).toMatchObject({ state: 'QUEUED' });
+    expect(await toldOf(failing)).toMatchObject({ state: 'MISSED' });
+    await sweep();
+    expect(await toldOf(failing)).toMatchObject({ state: 'QUEUED' });
+    await deliver();
+
+    // A late addition whose load is received before the next check: missed, and nothing is sent after.
+    const late = await loads.confirmedRun([parcel()]);
+    const [lateOrder] = late.orders as [string];
+    expect(await toldOf(lateOrder)).toMatchObject({ state: 'DUE' });
+    const taken = await recorded(approver, await approvedLoad(late, approver, officer));
+    expect(taken.status, taken.text).toBe(200);
+    expect(await toldOf(lateOrder)).toMatchObject({ state: 'MISSED' });
+    await sweep();
+    expect(await noticesOf(lateOrder)).toEqual([]);
+
+    // A text decided before the receipt and not yet sent goes nowhere after it.
+    const queued = await loads.confirmedRun([parcel()]);
+    const [queuedOrder] = queued.orders as [string];
+    await sweep();
+    const received = await recorded(approver, await approvedLoad(queued, approver, officer));
+    expect(received.status, received.text).toBe(200);
+    await deliver();
+    expect(await textsOf(queuedOrder)).toEqual([]);
+    expect(await toldOf(queuedOrder)).toMatchObject({ state: 'SUPPRESSED', reason: 'OVERTAKEN' });
+  });
 });
 
 describe('the optional heads-up (X82; AC-SLICE-002-73)', () => {
@@ -648,6 +705,11 @@ describe('the optional heads-up (X82; AC-SLICE-002-73)', () => {
       await routes.admin.query('reset session_replication_role');
     }
     await until(async () => (await noticesOf(first)).length === 1);
+    // A check of the usual size ends the cycle, so that the cases after this one start at the beginning (the arrangement's order ids are random, not in the order they were made).
+    await sweep();
+    expect(await places()).toEqual([
+      { morning_after_order_id: null, heads_up_after_order_id: null },
+    ]);
   });
 
   // Break caught: a real provider asked for a heads-up whose legal basis is not cleared, however its words are approved.

@@ -2,8 +2,8 @@
  * GENERATED FILE - DO NOT EDIT.
  *
  * Wire types for the Melarc API, generated from contracts/openapi.yaml:
- *   Melarc Platform API 5.185.0
- *   SHA-256 5a4b579ca6cdbb58c1af10a1ccef0f8ad1791f50bb215dbed1d70274947fc733 (of the contract, line endings normalized to LF)
+ *   Melarc Platform API 5.186.0
+ *   SHA-256 4494f8ed7272135672cca73c51a920c2458625466808476e9635801f2fa56650 (of the contract, line endings normalized to LF)
  * Generator: openapi-typescript 7.13.0
  * Regenerate with: pnpm run api-client:generate
  */
@@ -17676,14 +17676,14 @@ export interface components {
         };
         /**
          * @description What became of a parcel's delivery-morning SMS for one day (SLICE-002, B8). `ACCEPTED` is the provider's answer and `DELIVERED` the network's; neither shows the recipient is available. `UNCERTAIN`
-         *     is a lost answer, never re-sent. `BLOCKED` says why it cannot be sent now, `NOT_CONFIGURED` that the hub has set no time, `NOT_DUE` that its time has not come, `MISSED` that it passed, or the run
-         *     left, with no text: the call goes on as ever.
+         *     is a lost answer, never re-sent. `BLOCKED` says why it cannot be sent now, `NOT_CONFIGURED` that the hub has set no time, `NOT_DUE` that its time has not come, `DUE` that it has and the day's next
+         *     check decides it, `MISSED` that a check could not decide it, or the day ended or the load was received with no text: the call goes on as ever.
          */
         MorningNotice: {
             /** Format: date */
             service_date: string;
             /** @enum {string} */
-            state: "QUEUED" | "ACCEPTED" | "DELIVERED" | "SUPPRESSED" | "FAILED" | "UNCERTAIN" | "BLOCKED" | "NOT_CONFIGURED" | "NOT_DUE" | "MISSED";
+            state: "QUEUED" | "ACCEPTED" | "DELIVERED" | "SUPPRESSED" | "FAILED" | "UNCERTAIN" | "BLOCKED" | "NOT_CONFIGURED" | "NOT_DUE" | "DUE" | "MISSED";
             /** @description Why a `BLOCKED`, `SUPPRESSED` or `FAILED` text stands so, as a closed upper-case word. */
             reason?: string;
             /** Format: date-time */
