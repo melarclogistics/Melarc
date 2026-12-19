@@ -1695,6 +1695,13 @@
       "when": 1797638330052,
       "tag": "0241_recipient_notice_miss",
       "breakpoints": true
+    },
+    {
+      "idx": 242,
+      "version": "7",
+      "when": 1797639664343,
+      "tag": "0242_carry_evidence_since_lifting",
+      "breakpoints": true
     }
   ]
 }

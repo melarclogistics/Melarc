@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { checkRefusalReview } from '../../src/tools/database/refusal-review-check.js';
 import { BUNDLE_IDS } from '../../src/tools/seed/bundles.js';
 import { doorstepOrders, type DoorstepFacts } from './support/doorstep-orders.js';
-import { holdingArea, post } from './support/holding-area.js';
+import { holdingArea, noAnswer, post } from './support/holding-area.js';
 import {
   bundleThatApproves,
   dayEndsAt2359,
@@ -378,5 +378,150 @@ describe('a confirmation recorded past a refusal that stands', () => {
     const again = await area.call(officer, order, { outcome: 'confirmed' });
     expect(again.status, again.text).toBe(201);
     expect((await orderState(order))?.fulfilment).toBe('READY_FOR_DISPATCH');
+  });
+});
+
+/**
+ * SLICE-002, Batch 9, F3 of the Batch 8 review: **what was recorded before a refusal was lifted is history and carries nothing.** The parcel is called again once both words lift the refusal
+ * (0231), and 0238 already left a confirmation before it out of the flags that say the parcel is confirmed; the carry's own evidence (the misses, the office's first confirmation, a third party's
+ * answer, the time of the last confirmation, the ids a carry is recorded on) and the load's list of the rider's confirmations read the whole of the day's calls. The row is the legacy one of the
+ * tests above: a refusal, and a confirmation that the order already held, written before 0230.
+ */
+describe('a refusal that was lifted: the calls before it are history', () => {
+  interface Day {
+    carry_paths: string[];
+    qualifying_attempt_ids: string[];
+    carry_holds: string[];
+    call_required: boolean;
+  }
+  const dayOf = async (order: string): Promise<Day> => {
+    const response = await officer.client.get(`${API}/orders/${order}/confirmation`);
+    expect(response.status, response.text).toBe(200);
+    return (response.json() as { delivery_day: Day }).delivery_day;
+  };
+  const attemptsOf = (order: string) =>
+    routes.rows<{ id: string; actor: string; outcome: string; reason: string | null }>(
+      `select id, performed_by_actor_type as actor, pre_dispatch_outcome as outcome, reason_snapshot ->> 'reason_code' as reason
+         from recipient_contact_attempt where order_id = $1 and checkpoint = 'PRE_DISPATCH' and not superseded order by performed_at, id`,
+      [order],
+    );
+  const lifted = async (order: string): Promise<void> => {
+    for (const party of ['RECIPIENT', 'VENDOR']) {
+      const word = await post(officer, `/orders/${order}/confirmation/reinstate`, {
+        party,
+        note: 'Wants it after all',
+      });
+      expect(word.status, word.text).toBe(200);
+    }
+  };
+  /** The approval asked as the approver asks it, the carry the officer chooses named, and the answer whole. */
+  const approveKeeping = async (ready: Ready, stop?: string) => {
+    const shown = await staffReads(officer, ready.run.id);
+    return approver.client.post(
+      `${API}/delivery-runs/${ready.run.id}/approve-load`,
+      {
+        review_token: shown.run.review_token ?? '',
+        ...(stop === undefined
+          ? {}
+          : { kept: [{ stop_id: stop, reason: 'Reached by the office, then missed' }] }),
+      },
+      { origin: OPS, headers: { 'If-Match': shown.etag, 'Idempotency-Key': randomUUID() } },
+    );
+  };
+  interface Approval {
+    approval?: {
+      parcels: {
+        order_id: string;
+        clearance: string;
+        kept_paths?: string[];
+        evidence_attempt_ids: string[];
+      }[];
+    };
+    details?: { violations?: { rule: string }[] };
+  }
+
+  // Break caught: the office's confirmation made before the refusal was lifted offering a carry on the one miss of the rider after it, and recorded as the evidence of the carry.
+  it('offers no carry on the office’s confirmation before it, and carries on what was recorded after it', async () => {
+    const stale = await loads.releasedRun([parcel({ intent: 'RECIPIENT_PAYS' })]);
+    const [old] = stale.orders as [string];
+    const [oldStop] = stale.run.stops as [string];
+    await loads.called(officer, old, { outcome: 'confirmed' });
+    await refusedBeforeItWasConfirmed(old);
+    // The refusal stands, then one word of two: the parcel is told as refused and nothing is offered.
+    expect((await dayOf(old)).carry_paths).toEqual([]);
+    expect(
+      (
+        await post(officer, `/orders/${old}/confirmation/reinstate`, {
+          party: 'RECIPIENT',
+          note: 'Wants it',
+        })
+      ).status,
+    ).toBe(200);
+    expect((await dayOf(old)).carry_paths).toEqual([]);
+    expect(
+      (
+        await post(officer, `/orders/${old}/confirmation/reinstate`, {
+          party: 'VENDOR',
+          note: 'Agreed',
+        })
+      ).status,
+    ).toBe(200);
+    expect(await dayOf(old)).toMatchObject({ call_required: true, carry_paths: [] });
+    // One fresh miss of the rider: the office's confirmation before the lifting does not count, so nothing is offered, and a carry asked for is refused.
+    await loads.called(stale.rider, old, noAnswer);
+    expect(await dayOf(old)).toMatchObject({
+      call_required: true,
+      carry_paths: [],
+      qualifying_attempt_ids: [],
+    });
+    const refused = await approveKeeping(stale, oldStop);
+    expect(refused.status, refused.text).toBe(400);
+    expect((refused.json() as Approval).details?.violations?.map((each) => each.rule)).toContain(
+      'kept_not_eligible',
+    );
+
+    // The office reaches the recipient again after the lifting and the rider then misses: the path is open, on those two attempts and no other.
+    const genuine = await loads.releasedRun([parcel({ intent: 'RECIPIENT_PAYS' })]);
+    const [fresh] = genuine.orders as [string];
+    const [freshStop] = genuine.run.stops as [string];
+    await loads.called(officer, fresh, { outcome: 'confirmed' });
+    await refusedBeforeItWasConfirmed(fresh);
+    await lifted(fresh);
+    await loads.called(officer, fresh, { outcome: 'confirmed' });
+    await loads.called(genuine.rider, fresh, noAnswer);
+    const calls = await attemptsOf(fresh);
+    const wanted = [calls.at(-2)?.id, calls.at(-1)?.id].toSorted();
+    expect(await dayOf(fresh)).toMatchObject({ carry_paths: ['REACHED_BY_OPS'] });
+    expect((await dayOf(fresh)).qualifying_attempt_ids.toSorted()).toEqual(wanted);
+    const carried = await approveKeeping(genuine, freshStop);
+    expect(carried.status, carried.text).toBe(200);
+    const parcelOf = (carried.json() as Approval).approval?.parcels.find(
+      (each) => each.order_id === fresh,
+    );
+    expect(parcelOf).toMatchObject({ clearance: 'CARRIED', kept_paths: ['REACHED_BY_OPS'] });
+    expect(parcelOf?.evidence_attempt_ids.toSorted()).toEqual(wanted);
+  });
+
+  // Break caught: the rider's confirmation before the lifting stored beside the one after it as the evidence that the parcel was confirmed.
+  it('records only the rider’s confirmation after it as the evidence of a confirmed parcel', async () => {
+    const ready = await loads.releasedRun([parcel({ intent: 'RECIPIENT_PAYS' })]);
+    const [order] = ready.orders as [string];
+    await loads.called(ready.rider, order, { outcome: 'confirmed' });
+    await refusedBeforeItWasConfirmed(order);
+    await lifted(order);
+    expect(await dayOf(order)).toMatchObject({ call_required: true, carry_paths: [] });
+    const blocked = await approveKeeping(ready);
+    expect(blocked.status, blocked.text).toBe(422);
+    expect((blocked.json() as Approval).details?.violations?.map((each) => each.rule)).toEqual([
+      'not_called',
+    ]);
+    await loads.called(ready.rider, order, { outcome: 'confirmed' });
+    const calls = await attemptsOf(order);
+    const done = await approveKeeping(ready);
+    expect(done.status, done.text).toBe(200);
+    const parcelOf = (done.json() as Approval).approval?.parcels.find(
+      (each) => each.order_id === order,
+    );
+    expect(parcelOf?.evidence_attempt_ids).toEqual([calls.at(-1)?.id]);
   });
 });
