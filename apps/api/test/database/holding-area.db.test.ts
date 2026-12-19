@@ -17,7 +17,7 @@ import { manifestDays, type ManifestDays } from './support/manifest-days.js';
 import { arrangedRider, type ArrangedRider } from './support/runs.js';
 import { seedHubConfiguration } from './support/seeded.js';
 import { buildService, type BuiltService } from './support/service.js';
-import { API, HUB_A, type Actor } from './support/staff-routes.js';
+import { API, HUB_A, OPS, type Actor } from './support/staff-routes.js';
 import {
   startVendorRoutes,
   type ArrangedVendor,
@@ -418,6 +418,14 @@ describe('a sender’s side of a held parcel (AC-SLICE-002-71)', () => {
     ).items.find((each) => each.order_id === order);
     expect(item?.recipient_name).toBe('Ama *******567');
     expect(item?.follow_up?.note).toBe('Call *******456 after six');
+    // The search names the parcel by its masked name too: a result's title never carries what the list hides.
+    const found = await officer.client.post(`${API}/ops/lookup`, { q: 'Ama' }, { origin: OPS });
+    expect(found.status, found.text).toBe(200);
+    expect(
+      (found.json() as { items: { kind: string; id: string; title: string }[] }).items.find(
+        (each) => each.kind === 'RECIPIENT_CONFIRMATION' && each.id === order,
+      )?.title,
+    ).toBe('Ama *******567');
     // The record is the authorised detail: the name as it was written.
     const record = await officer.client.get(`${API}/orders/${order}/confirmation`);
     expect((record.json() as { card: { recipient_name: string } }).card.recipient_name).toBe(
