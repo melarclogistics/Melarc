@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 
 import { sql } from 'drizzle-orm';
 
+import { maskPhoneNumbers } from '../platform/audit/phone-in-text.js';
 import type { AuditWriter } from '../platform/auth/ports/audit-writer.port.js';
 import type { IdempotencyStore } from '../platform/auth/ports/idempotency-store.port.js';
 import type { TransactionHandle } from '../platform/auth/ports/unit-of-work.port.js';
@@ -93,6 +94,29 @@ interface Row {
   readonly out_hub: string;
 }
 
+/**
+ * An officer's words (Batch 11, the review of Batch 10, finding 08): a telephone number typed into a place or a note of a request is masked to its last three digits, by the rule the staff lists of the dispatch
+ * family already apply to a person's words (`maskPhoneNumbers`). **It is a projection of the answer and nothing else**: what is stored, the zone a requested place resolves to, a decision's own reading of the request
+ * and the `ETag` (the identifiers and decisions of the requests) are made of the whole words, and the rider that holds the call is given the words it was told. A place keeps every member and each member its type: only
+ * its `address` and `landmark` are words.
+ */
+const maskedPlace = (place: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> =>
+  Object.fromEntries(
+    Object.entries(place).map(([member, value]) => [
+      member,
+      (member === 'address' || member === 'landmark') && typeof value === 'string'
+        ? maskPhoneNumbers(value)
+        : value,
+    ]),
+  );
+const maskedForStaff = (view: LocationChangeView): LocationChangeView => ({
+  ...view,
+  original: maskedPlace(view.original),
+  requested: maskedPlace(view.requested),
+  note: view.note === null ? null : maskPhoneNumbers(view.note),
+  decision_note: view.decision_note === null ? null : maskPhoneNumbers(view.decision_note),
+});
+
 const instant = (value: string | Date): string =>
   (value instanceof Date ? value : new Date(value)).toISOString();
 const place = (value: Record<string, unknown> | string): Record<string, unknown> =>
@@ -125,7 +149,11 @@ export class LocationChanges {
     if (!isUuid(orderId)) throw notFound();
     return this.#options.runner.read(authorized, correlationId, async (handle) => {
       const read = await this.#read(handle, orderId.toLowerCase(), kind === 'RIDER');
-      return { body: { items: read.items }, etag: read.etag };
+      // An officer reads the words masked; the rider that holds the call reads them as they were told to it. The `ETag` is the same for both.
+      return {
+        body: { items: kind === 'RIDER' ? read.items : read.items.map(maskedForStaff) },
+        etag: read.etag,
+      };
     });
   }
 
@@ -224,7 +252,8 @@ export class LocationChanges {
         relatedIds: { location_change_request_id: written.id },
         detail: { decision: body.decision === 'ACCEPT' ? 'ACCEPTED' : 'DECLINED' },
       });
-      const answer = { confirmation_state: decided.out_state, request: written };
+      // The answer shows the request as the list shows it to an officer (only an officer decides); the zone was resolved from the stored words above.
+      const answer = { confirmation_state: decided.out_state, request: maskedForStaff(written) };
       await completeCommand(idempotency, handle, scope, 200, answer);
       return answer;
     });

@@ -115,21 +115,39 @@ export type MaskedDeliveryCardView = Omit<DeliveryCardView, 'recipient_phone'> &
   readonly recipient_phone_hint: string;
 };
 
+const wordsOf = (value: string | null): string | null =>
+  value === null ? null : maskNumbers(value);
+const placeOf = (destination: DeliveryCardView['destination']): DeliveryCardView['destination'] =>
+  Object.fromEntries(
+    Object.entries(destination).map(([member, value]) => [
+      member,
+      typeof value === 'string' ? maskNumbers(value) : value,
+    ]),
+  ) as DeliveryCardView['destination'];
+
 export function maskedCardOf(card: DeliveryCardView): MaskedDeliveryCardView {
   const { recipient_phone: phone, destination, ...rest } = card;
-  const words = (value: string | null): string | null =>
-    value === null ? null : maskNumbers(value);
   return {
     ...rest,
     recipient_name: maskNumbers(rest.recipient_name),
-    sender_name: words(rest.sender_name),
-    refined_location_note: words(rest.refined_location_note),
-    destination: Object.fromEntries(
-      Object.entries(destination).map(([member, value]) => [
-        member,
-        typeof value === 'string' ? maskNumbers(value) : value,
-      ]),
-    ) as DeliveryCardView['destination'],
+    sender_name: wordsOf(rest.sender_name),
+    refined_location_note: wordsOf(rest.refined_location_note),
+    destination: placeOf(destination),
     recipient_phone_hint: maskedPhone(phone),
+  };
+}
+
+/**
+ * The card with the telephone numbers in its words masked and the recipient's own number kept (Batch 11, the review of Batch 10, finding 08): for a staff read that still gives the card's number (the ready pool,
+ * which only staff read). The words are the name of the recipient and of the sender, the refined note and every text of the place; the number the card carries is the contracted `recipient_phone`, which this never touches
+ * (taking it off a staff pool is a proposal of delivery/planning/SLICE-002-STAFF-PAYLOAD-REVIEW.md). A projection of the answer: the visits, the suggestions and the pool are worked out from the whole words.
+ */
+export function wordsMaskedCardOf(card: DeliveryCardView): DeliveryCardView {
+  return {
+    ...card,
+    recipient_name: maskNumbers(card.recipient_name),
+    sender_name: wordsOf(card.sender_name),
+    refined_location_note: wordsOf(card.refined_location_note),
+    destination: placeOf(card.destination),
   };
 }

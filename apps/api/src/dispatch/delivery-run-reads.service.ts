@@ -27,6 +27,7 @@ import {
 } from './delivery-run-view.js';
 import { blockersOf, reviewTokenOf } from './delivery-run-approval-view.js';
 import type { DeliveryCardView } from './delivery-card.js';
+import { wordsMaskedCardOf } from './recipient-queue.js';
 import { rankedPoolOf, type RankedPoolRow } from './ready-pool-reader.js';
 import { decodePoolToken, pageOfPool, visitsOf, type Priority } from './ready-pool.js';
 import type { RouteSuggestionPort } from './route-suggestion.port.js';
@@ -208,7 +209,8 @@ export class DeliveryRunReads {
           responsible_hub_id: row.responsible_hub_id,
           commercial_state: row.commercial_state,
           confirmation_state: row.confirmation_state,
-          card,
+          // Only staff read the pool: the words of the card have a telephone number in them masked (the visit, the zone and the suggestion above were made from the whole words); the card's own number is its own.
+          card: wordsMaskedCardOf(card),
           zone: {
             id: row.zone_id ?? '',
             name: card.zone_name,

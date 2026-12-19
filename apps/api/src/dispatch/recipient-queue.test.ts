@@ -6,6 +6,7 @@ import {
   maskedCardOf,
   maskNumbers,
   queueViewsOf,
+  wordsMaskedCardOf,
   type QueueFacts,
   type QueueSignals,
 } from './recipient-queue.js';
@@ -197,5 +198,38 @@ describe('the numbers of a staff list', () => {
     expect(masked.destination.address).toContain('12 Ring Road');
     // A house number or an amount stays.
     expect(maskNumbers('House 12, Block 3456, GHS 35.00')).toBe('House 12, Block 3456, GHS 35.00');
+  });
+
+  // Break caught (Batch 11, finding 08): the recipient's own number masked on a card that is the contracted place of it (or taken off), or a number typed into the words of a staff pool's card left whole.
+  it('masks the words of a card and leaves the recipient’s own number as it is, for the staff read that still gives it', () => {
+    const card: DeliveryCardView = {
+      order_id: '0',
+      order_code: 'ACC-OR-ABC123',
+      sender_name: 'Shop 024 123 4567',
+      recipient_name: 'Ama Mensah (call 0241234566)',
+      recipient_phone: '+233241234567',
+      destination: { address: '12 Ring Road, call 0241234568', landmark: 'near +233-24-123-4569' },
+      refined_location_note: null,
+      zone_name: 'Accra Central',
+      committed_date: TODAY,
+      payer: 'RECIPIENT',
+      amount_due_minor: 3500,
+      payment_state: 'DUE_AT_DOOR',
+      size_class: 'SMALL',
+      handling_flags: [],
+      parcel_photo_evidence_id: null,
+    };
+    const masked = wordsMaskedCardOf(card);
+    expect(masked.recipient_phone).toBe('+233241234567');
+    expect(masked).not.toHaveProperty('recipient_phone_hint');
+    expect(masked).toEqual({
+      ...card,
+      sender_name: 'Shop *******567',
+      recipient_name: 'Ama Mensah (call *******566)',
+      destination: { address: '12 Ring Road, call *******568', landmark: 'near *********569' },
+    });
+    // The card it was made from is not changed, and every member keeps its place and its type.
+    expect(card.destination.address).toBe('12 Ring Road, call 0241234568');
+    expect(Object.keys(masked)).toEqual(Object.keys(card));
   });
 });

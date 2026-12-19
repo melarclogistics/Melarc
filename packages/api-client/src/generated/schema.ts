@@ -2,8 +2,8 @@
  * GENERATED FILE - DO NOT EDIT.
  *
  * Wire types for the Melarc API, generated from contracts/openapi.yaml:
- *   Melarc Platform API 5.189.0
- *   SHA-256 47b35eaadb7f7506506cb03d97a21f9419961554300e17738883f0fd83d560aa (of the contract, line endings normalized to LF)
+ *   Melarc Platform API 5.190.0
+ *   SHA-256 0fd645d0978ef1ddc9fcf7895179fe180e9a3585c62e646d1c4da1a990e7e4b5 (of the contract, line endings normalized to LF)
  * Generator: openapi-typescript 7.13.0
  * Regenerate with: pnpm run api-client:generate
  */
@@ -5032,6 +5032,11 @@ export interface paths {
          *     that exist (2 overdue recovery, 4 premium day, 5 corridor batch day, 6 postponed, 7 other), ordered by priority, then
          *     age. A search by a recipient's name or an order's reference is `lookupRecords`'s, never a query parameter here.
          *
+         *     **The words of a card have any telephone number in them masked to its last three digits** (5.190.0: the recipient's
+         *     and the sender's name, the refined note, and the address and landmark of the place): the visits and the order of
+         *     the pool are worked out from the whole words. The card's `recipient_phone` is the recipient's own number and is as it
+         *     was.
+         *
          *     **The pool is a view, not a promise**: eligibility shown here is judged again when a stop is added. Keyset pages.
          */
         get: operations["listReadyPool"];
@@ -5194,8 +5199,11 @@ export interface paths {
          *     NUMBER_INCORRECT needs a corrected number, RECIPIENT_DECLINED a decision,
          *     CONTACT_NOT_POSSIBLE_MELARC means no call was made at all, and PHONE_SWITCHED_OFF,
          *     NOT_REACHABLE and WENT_TO_VOICEMAIL (the Product Owner's decisions of 7 December 2026) mean
-         *     the number could not be reached: no delivery is made while it cannot be. The Vendor is told
-         *     after every failed call but CONTACT_NOT_POSSIBLE_MELARC, a NO_ANSWER included.
+         *     the number could not be reached: no delivery is made while it cannot be. The Vendor is not told
+         *     of a failed call as such (5.190.0 corrects the sentence that said it was, a NO_ANSWER included): a
+         *     routine missed call tells it nothing, and what it is told, and when (a parcel kept from going out,
+         *     a request for assistance after two unsuccessful eligible service days, a refusal, a fee dispute or an
+         *     order denied at once) is the holding area's (`AC-SLICE-002-22`, `-69`, `-70`).
          *
          *     **The checkpoint closes at dispatch.** An attempt on an order whose run has been dispatched
          *     is STATE_CONFLICT: contact continues at NEXT_STOP.
@@ -10087,6 +10095,14 @@ export interface paths {
          *     by a correction or change of terms that made exactly that place the one in force). **An officer of
          *     the parcel's hub reads it, and the rider that holds the parcel's call** (who is not told an officer's
          *     decision note). **The `ETag` is the version `decideDeliveryLocationChange` takes as `If-Match`.**
+         *
+         *     **The list is whole** (5.190.0; before it ended at the fiftieth request): every request of the parcel is in it, however
+         *     many there are, and the `ETag` is made of every request's identifier and decision, so that a change to an old request
+         *     moves the version and an old request waiting can be decided. **An officer reads the words with any telephone number in
+         *     them masked to its last three digits**: the `address` and the `landmark` of `original` and of `requested`, `note` and
+         *     `decision_note` (a number written in them, as `024 400 0103`, reads `*******103`). The rider that holds the call reads
+         *     the places and its call's note as they were written. The words as they were stored, the `ETag` and every decision
+         *     are those of the whole text; no member changes, and no number a field promises to dial is among these.
          */
         get: operations["listDeliveryLocationChanges"];
         /**
@@ -10101,7 +10117,9 @@ export interface paths {
          *     (`DETAILS_CORRECTION_REQUIRED` to `AWAITING_ATTEMPT`). Where the recipient agreed to exactly what is
          *     applied, on the same day, the call that was made confirms it and nobody is rung again. **The
          *     original destination survives, and the delivery code's destination never moves.** `If-Match` is the
-         *     `ETag` of the list.
+         *     `ETag` of the list. The `request` of the answer is the request as the list shows it to an officer (a
+         *     telephone number written in its words is masked to its last three digits); the place that is applied is
+         *     the one that was stored, as it was written.
          */
         put: operations["decideDeliveryLocationChange"];
         /**
