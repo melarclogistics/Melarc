@@ -709,6 +709,7 @@ export const SIGNED_IN_ROUTES: readonly SignedInRoute[] = [
     access: { permission: 'dispatch.read', capability: 'see delivery runs' },
     menu: null,
   },
+  // @dispatch-e5-routes (SLICE-002, E5: the changed place and the promised day of one order; entries are added after this line and it stays)
   // The signed-in person's own (staff-authentication.md section 5.8): any signed-in staff session, and no permission, because the server shows
   // a person their own trusted browsers and nobody else's. A role that signs in without an authenticator finds it says so. It is a page of the
   // account menu and has no entry in the sidebar.
