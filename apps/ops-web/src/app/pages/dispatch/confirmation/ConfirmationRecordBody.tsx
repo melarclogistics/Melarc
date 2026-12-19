@@ -13,6 +13,7 @@ import {
   useOrderContacts,
 } from '../../../../platform/dispatch/use-confirmation-queries';
 import type { ConfirmationRecordView } from '../../../../platform/dispatch/confirmation-shape';
+import { writeAnswer } from '../../../../platform/query/write-answer';
 import { useRefreshQueueSummary } from '../../../../platform/queue-summary/use-queue-summary';
 import { useSignedInSession } from '../../../../platform/session/use-permissions';
 import { CALL_STATE_MAP } from '../../orders/orders-presentation';
@@ -68,7 +69,7 @@ export function ConfirmationRecordBody({
     changed();
   };
   const recorded = (next: ConfirmationRecordView): void => {
-    client.setQueryData(confirmationRecordKey(orderId), next);
+    void writeAnswer(client, confirmationRecordKey(orderId), next);
     void client.invalidateQueries({ queryKey: confirmationQueueKey });
     void contacts.refetch();
     changed();
