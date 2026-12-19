@@ -6,6 +6,7 @@ import {
   index,
   integer,
   pgTable,
+  primaryKey,
   type PgTableExtraConfigValue,
   text,
   timestamp,
@@ -74,12 +75,10 @@ export const recipientNotice = pgTable(
   ],
 );
 
-/** How many parcels whose text a check failed to decide are remembered for the day; beyond it the failure is in the worker's log alone. */
-export const RECIPIENT_NOTICE_FAILED_MAX = 100;
-
 /**
  * **Where the day-end lane's check of the recipient's texts stopped** (one row, ever; SLICE-002, Batch 8 A3): a check looks at a bounded page of parcels and goes on after the last one it looked at, so that a
- * parcel that cannot be told never keeps the ones behind it waiting. The morning's place is for one delivery day. The row's lock keeps two workers from checking at once.
+ * parcel that cannot be told never keeps the ones behind it waiting. The morning's place is for one delivery day. The row's lock keeps two workers from checking at once. What a check failed to decide is
+ * not kept here but for each parcel (`recipientNoticeMiss`).
  */
 export const recipientNoticeClock = pgTable(
   'recipient_notice_clock',
@@ -88,19 +87,41 @@ export const recipientNoticeClock = pgTable(
     morningServiceDate: date('morning_service_date'),
     morningAfterOrderId: uuid('morning_after_order_id'),
     headsUpAfterOrderId: uuid('heads_up_after_order_id'),
-    /** The parcels of the morning's day a check failed to decide: a miss Ops is told, not a wait for the next check. */
-    morningFailedOrderIds: uuid('morning_failed_order_ids')
-      .array()
-      .notNull()
-      .default(sql`'{}'::uuid[]`),
   },
   (table): PgTableExtraConfigValue[] => [
     check('recipient_notice_clock_one_row', sql`${table.id} = 1`),
+  ],
+);
+
+/**
+ * **A parcel's morning text that a check failed to decide** (SLICE-002, Batch 9, F2 of the Batch 8 review): one row for a parcel and a delivery day, written when a check's decision for the parcel fails and
+ * kept until a later check actually decides it again (a text decided, or the parcel found not to be one: `resolved_at`) or the day ends (the row names its day, so tomorrow's read ignores it). It stands in
+ * place of the day's one array of at most a hundred identifiers, which lost a failure when a retry only met the parcel's lock and stopped recording at the hundredth: **a parcel no check has decided since it
+ * failed is MISSED, whatever else failed that day**, and the work of a check stays bounded by its page. An identifier and two instants, never a business record: nothing reads it but `melarc.morning_notice_state`.
+ */
+export const recipientNoticeMiss = pgTable(
+  'recipient_notice_miss',
+  {
+    orderId: uuid('order_id').notNull(),
+    /** The delivery day of the text the check failed to decide. */
+    serviceDate: date('service_date').notNull(),
+    /** The last check that failed to decide it. */
+    failedAt: timestamp('failed_at', { withTimezone: true })
+      .notNull()
+      .default(sql`clock_timestamp()`),
+    /** A later check decided the parcel (a text, or not eligible): the failure no longer stands. Null while it does. */
+    resolvedAt: timestamp('resolved_at', { withTimezone: true }),
+  },
+  (table): PgTableExtraConfigValue[] => [
+    primaryKey({ name: 'recipient_notice_miss_pkey', columns: [table.orderId, table.serviceDate] }),
+    foreignKey({
+      name: 'recipient_notice_miss_order_fkey',
+      columns: [table.orderId],
+      foreignColumns: [orderRecord.id],
+    }).onDelete('restrict'),
     check(
-      'recipient_notice_clock_failed_bounded',
-      sql.raw(
-        `cardinality("recipient_notice_clock"."morning_failed_order_ids") <= ${String(RECIPIENT_NOTICE_FAILED_MAX)}`,
-      ),
+      'recipient_notice_miss_resolved_after',
+      sql`${table.resolvedAt} IS NULL OR ${table.resolvedAt} >= ${table.failedAt}`,
     ),
   ],
 );

@@ -24,6 +24,7 @@ import { insertAdHocSender } from './support/pickups.js';
 import { liftProviderCeiling } from './support/provider-ceiling.js';
 import { arrangedDeliveryRun } from './support/delivery-runs.js';
 import { seedHubConfiguration } from './support/seeded.js';
+import { clientFor } from './support/test-database.js';
 import { buildService, type BuiltService } from './support/service.js';
 import { API, HUB_A, OPS, type Actor } from './support/staff-routes.js';
 import {
@@ -402,10 +403,10 @@ describe('the delivery-morning SMS (X80, X81; AC-SLICE-002-48, -72)', () => {
   });
 
   /** Makes every decision of one parcel's notice fail, as a defect would, until the returned call removes it. */
-  const refusing = async (order: string): Promise<() => Promise<void>> => {
+  const refusing = async (...orders: string[]): Promise<() => Promise<void>> => {
     await routes.admin.query(
       `create function public.test_refuse_notice() returns trigger language plpgsql as
-       $fn$ begin if new.order_id = '${order}' then raise exception 'refused by the test'; end if; return new; end $fn$;
+       $fn$ begin if new.order_id = any (array['${orders.join("','")}']::uuid[]) then raise exception 'refused by the test'; end if; return new; end $fn$;
        create trigger test_refuse_notice before insert on recipient_notice for each row execute function public.test_refuse_notice()`,
     );
     return async () => {
@@ -414,6 +415,123 @@ describe('the delivery-morning SMS (X80, X81; AC-SLICE-002-48, -72)', () => {
       );
     };
   };
+
+  /** The day's other failed decisions, written directly (their parcels are not made): as many as the lane once remembered at most, a hundred, and the test then fails one more. */
+  const seedMisses = async (count: number): Promise<void> => {
+    await routes.admin.query(
+      `begin; set local session_replication_role = replica;
+       insert into recipient_notice_miss (order_id, service_date) select gen_random_uuid(), '${days.today}'::date from generate_series(1, ${String(Math.trunc(count))});
+       commit`,
+    );
+  };
+
+  // Break caught (F2 of the Batch 8 review): a failed decision forgotten because a retry only met the parcel's lock, so that a parcel no check had decided read as one still waiting (DUE, and not in Needs Ops).
+  it('keeps a failed decision as a miss through a retry that met the parcel’s lock, until a check decides it once', async () => {
+    await clear();
+    await setting('delivery_morning_sms_time', '00:00');
+    const ready = await loads.confirmedRun([parcel(), parcel()]);
+    const [failing, decided] = ready.orders as [string, string];
+
+    // One decision fails: a miss. The other parcel is decided at once.
+    const stop = await refusing(failing);
+    try {
+      await sweep();
+    } finally {
+      await stop();
+    }
+    expect(await toldOf(failing)).toMatchObject({ state: 'MISSED' });
+    expect(await toldOf(decided)).toMatchObject({ state: 'QUEUED' });
+
+    // A retry that only meets the parcel's lock decides nothing about it: the miss stands, and nothing is written or sent for it.
+    const holder = clientFor(routes.database.urlFor('postgres'));
+    await holder.connect();
+    try {
+      await holder.query('begin');
+      await holder.query('select id from "order" where id = $1 for update', [failing]);
+      await sweep();
+      expect(await toldOf(failing)).toMatchObject({ state: 'MISSED' });
+      expect(await noticesOf(failing)).toEqual([]);
+      await holder.query('rollback');
+    } finally {
+      await holder.end();
+    }
+    expect(await toldOf(failing)).toMatchObject({ state: 'MISSED' });
+
+    // The retry that decides it makes the one notice and the one text, and the miss no longer stands.
+    await sweep();
+    await sweep();
+    await deliver();
+    for (const order of [failing, decided]) {
+      expect(await noticesOf(order)).toHaveLength(1);
+      expect(await textsOf(order)).toHaveLength(1);
+      expect(await toldOf(order)).toMatchObject({ state: 'ACCEPTED' });
+    }
+    expect(
+      (
+        await routes.admin.query(
+          'select resolved_at is not null as ended from recipient_notice_miss where order_id = $1',
+          [failing],
+        )
+      ).rows,
+    ).toEqual([{ ended: true }]);
+
+    // After the receipt nothing more is decided or sent.
+    const received = await recorded(approver, await approvedLoad(ready, approver, officer));
+    expect(received.status, received.text).toBe(200);
+    await sweep();
+    await deliver();
+    for (const order of [failing, decided]) {
+      expect(await noticesOf(order)).toHaveLength(1);
+      expect(await textsOf(order)).toHaveLength(1);
+    }
+  });
+
+  // Break caught (F2 of the Batch 8 review): the day's failures were remembered up to a hundred and no further, so that the hundred-and-first parcel a check failed to decide read as one still waiting.
+  it('keeps a failed decision as a miss past the hundredth of the day, and ends it where a check finds the parcel not eligible', async () => {
+    await clear();
+    await setting('delivery_morning_sms_time', '00:00');
+    const ready = await loads.confirmedRun([parcel()]);
+    const [order] = ready.orders as [string];
+
+    // The boundary is seeded directly (their parcels are not made): a hundred others failed today, and one more decision fails.
+    await seedMisses(100);
+    const stop = await refusing(order);
+    try {
+      await sweep();
+    } finally {
+      await stop();
+    }
+    expect(await toldOf(order)).toMatchObject({ state: 'MISSED' });
+    expect(
+      (
+        await routes.admin.query(
+          'select count(*)::int as n from recipient_notice_miss where resolved_at is null and service_date = $1',
+          [days.today],
+        )
+      ).rows,
+    ).toEqual([{ n: 101 }]);
+
+    // A check that finds the parcel not eligible has decided it (a justified end to its eligibility): the failure no longer stands, the others' do, and the parcel reads for what it is.
+    await hold(order);
+    await sweep();
+    expect(await toldOf(order)).toMatchObject({ state: 'BLOCKED', reason: 'HELD' });
+    expect(
+      (
+        await routes.admin.query(
+          'select count(*)::int as n from recipient_notice_miss where resolved_at is null and service_date = $1',
+          [days.today],
+        )
+      ).rows,
+    ).toEqual([{ n: 100 }]);
+    // The hold is let go (its guard keeps it from a delete: the fixture steps round it).
+    await routes.admin.query('set session_replication_role = replica');
+    try {
+      await routes.admin.query('delete from parcel_hold where order_id = $1', [order]);
+    } finally {
+      await routes.admin.query('reset session_replication_role');
+    }
+    expect(await toldOf(order)).toMatchObject({ state: 'DUE' });
+  });
 
   // Break caught: a parcel waiting for the day's next check told as missed (Needs Ops for nothing), a decision that failed hidden in the wait, or a text for a load already received.
   it('waits for the next check, misses only a failed decision or a load received without a text, and sends nothing after the receipt', async () => {
