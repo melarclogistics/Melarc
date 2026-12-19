@@ -6,9 +6,11 @@ import { SystemClock } from '../../src/platform/auth/clock/system.clock.adapter.
 import { WORKER_RUNTIME_ROLE } from '../../src/platform/database/technical-roles.js';
 import { DeliveryDayEnd } from '../../src/platform/delivery/day-end/delivery-day-end.js';
 import { BUNDLE_IDS } from '../../src/tools/seed/bundles.js';
+import { SERVICE_ZONES } from '../../src/tools/seed/hub-configuration.js';
 import {
   addDays,
   bundleThatRevises,
+  nextWeekday,
   setRescheduleWindow,
   weekdayOf,
 } from './support/commitment-fixtures.js';
@@ -260,5 +262,90 @@ describe('a revision of a parcel that stands on a draft', () => {
         older.id,
       ]),
     ).toHaveLength(3);
+  });
+});
+
+/**
+ * Batch 11, finding 02 of the review of Batch 10: **a day that changes the price, moved by the change of terms, leaves the draft and the load's approval as a moved promise does** (the same writer of a later promise, migration
+ * 0220's, called by the approval of the change): a premium day of a corridor and the move back to its batch day, for one parcel of a run whose load is approved.
+ */
+describe('a day moved by the change of terms', () => {
+  const CORRIDOR = SERVICE_ZONES.find((zone) => zone.serviceArea === 'KASOA_CORRIDOR');
+  if (CORRIDOR === undefined) throw new Error('The seed has a Kasoa corridor zone');
+
+  const approvalOf = (id: string) =>
+    rows<{ state: string; ended_cause: string | null }>(
+      `select state, ended_cause from delivery_run_approval where id = $1`,
+      [id],
+    );
+
+  // Break caught: the parcel left on the draft of the old day by the approval of its change (or taken off with the rest), a load approval that stands over a day that has moved, a run that cannot be approved again for the others.
+  it('ends the load’s approval and takes that parcel alone off the draft, and the others are approved again at once', async () => {
+    await setDayEnd('23:59');
+    const batchDay = nextWeekday(days.today, 5);
+    // The first parcel is a premium day of the corridor (today, carrying the off-day fee); the two others are ordinary.
+    const ready = await confirmedRun([
+      parcel({ zone: CORRIDOR, premium: true }),
+      parcel(),
+      parcel(),
+    ]);
+    const [moved, first, last] = ready.orders as [string, string, string];
+    const approved = await approvedLoad(ready, approver, senior);
+    expect(await approvalOf(approved.approval)).toEqual([{ state: 'APPROVED', ended_cause: null }]);
+
+    // The officer asks for the batch day for the premium parcel, and the request ends the approval: the facts it judged are being changed.
+    const read = await officer.client.get(`${API}/orders/${moved}`);
+    const asked = await officer.client.post(
+      `${API}/orders/${moved}/terms-change`,
+      {
+        committed_date: batchDay,
+        change_reason_code: 'CUSTOMER_DEFERRED',
+        requested_by_party: 'RECIPIENT',
+        note: 'The recipient asked for the batch day',
+      },
+      {
+        origin: OPS,
+        headers: { 'If-Match': read.header('etag') ?? '', 'Idempotency-Key': randomUUID() },
+      },
+    );
+    expect(asked.status, asked.text).toBe(201);
+    const change = asked.json() as { id: string; reviewed_terms: string };
+    expect(await approvalOf(approved.approval)).toEqual([
+      { state: 'WITHDRAWN', ended_cause: 'CHANGE_REQUESTED' },
+    ]);
+    // Until it is decided the parcel is where it was.
+    expect(await stopsOf(moved)).toMatchObject([{ state: 'PENDING', released: false }]);
+
+    const shown = await senior.client.get(`${API}/order-terms-changes/${change.id}`);
+    const decided = await senior.client.post(
+      `${API}/order-terms-changes/${change.id}/decision`,
+      { decision: 'APPROVE', reviewed_terms: change.reviewed_terms },
+      {
+        origin: OPS,
+        headers: { 'If-Match': shown.header('etag') ?? '', 'Idempotency-Key': randomUUID() },
+      },
+    );
+    expect(decided.status, decided.text).toBe(200);
+
+    // The parcel that moved is off the draft with its history; the two others stand on it, where they were.
+    expect(await stopsOf(moved)).toEqual([
+      { run: ready.run.id, state: 'SKIPPED', released: true, reason: 'RESCHEDULED' },
+    ]);
+    for (const order of [first, last]) {
+      expect(await stopsOf(order)).toMatchObject([{ state: 'PENDING', released: false }]);
+    }
+    expect(
+      (await commitmentsOf(moved)).map((each) => [each.sequence, each.committed_date]),
+    ).toEqual([
+      [1, days.today],
+      [2, batchDay],
+    ]);
+    // The ended approval stays ended, and the run is approved again for the parcels that are left.
+    expect(await approvalOf(approved.approval)).toEqual([
+      { state: 'WITHDRAWN', ended_cause: 'CHANGE_REQUESTED' },
+    ]);
+    const again = await approvedLoad(ready, approver, senior);
+    expect(again.approval).not.toBe(approved.approval);
+    expect(await approvalOf(again.approval)).toEqual([{ state: 'APPROVED', ended_cause: null }]);
   });
 });

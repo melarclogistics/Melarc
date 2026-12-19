@@ -235,6 +235,108 @@ describe('revising a promise', () => {
     });
   });
 
+  // Break caught (Batch 11, finding 04 of the review of Batch 10): a retry of a revision that a later one has since superseded failing on its old version, answering with the promise now in force as if it were its own
+  // or acting a second time (a third row, a second event, a second notice, a second version of the facts).
+  it('answers a retry after another officer’s later revision with what the first request did, now superseded, and acts no second time', async () => {
+    await setRescheduleWindow(routes, 30);
+    const [order] = await doorstep([parcel({ date: days.day })]);
+    if (order === undefined) throw new Error('an order');
+    const original = days.day;
+    const second = operatingAfter(days.day, 2);
+    const third = operatingAfter(days.day, 4);
+    const opened = await read(reviser, order);
+    expect(opened.status, opened.text).toBe(200);
+    const key = randomUUID();
+    // Officer A moves the day, on the version it read and under its key.
+    const first = await revise(reviser, order, toDay(second), etagOf(opened), key);
+    expect(first.status, first.text).toBe(201);
+    const firstBody = first.json() as Revised;
+    expect(firstBody.commitment).toMatchObject({
+      sequence: 2,
+      committed_date: second,
+      superseded_at: null,
+    });
+    // Officer B, another person, moves it again from the version A left.
+    const seen = await read(officer, order);
+    const later = await revise(officer, order, toDay(third), etagOf(seen));
+    expect(later.status, later.text).toBe(201);
+    const laterBody = later.json() as Revised;
+    expect(laterBody.commitment).toMatchObject({
+      sequence: 3,
+      committed_date: third,
+      superseded_at: null,
+    });
+    expect(laterBody).toMatchObject({
+      previous_committed_date: second,
+      original_committed_date: original,
+    });
+
+    const trace = async () => ({
+      promises: (await rows(`select 1 from delivery_commitment where order_id = $1`, [order]))
+        .length,
+      orderVersion: (
+        await rows<{ version: number }>(`select version from "order" where id = $1`, [order])
+      )[0]?.version,
+      contactVersions: (
+        await rows(`select 1 from recipient_contact_version where order_id = $1`, [order])
+      ).length,
+      events: (
+        await rows(
+          `select 1 from audit_event where to_jsonb(audit_event)::text like '%' || $1 || '%'`,
+          [order],
+        )
+      ).length,
+      revisions: (
+        await rows(
+          `select 1 from audit_event where event_code = 'dispatch.commitment.revised' and object_id = $1`,
+          [order],
+        )
+      ).length,
+      outbox: (
+        await rows(`select 1 from outbox where to_jsonb(outbox)::text like '%' || $1 || '%'`, [
+          order,
+        ])
+      ).length,
+      notices: (await rows(`select 1 from vendor_contact_notice where order_id = $1`, [order]))
+        .length,
+    });
+    const before = await trace();
+    expect(before.promises).toBe(3);
+    expect(before.revisions).toBe(2);
+
+    // A's answer was lost: A asks again, with the same key, body and version as the first time.
+    const retried = await revise(reviser, order, toDay(second), etagOf(opened), key);
+    // The answer is the first one's status and the first revision as the promise reads now: superseded by B's, its dates as they were.
+    expect(retried.status, retried.text).toBe(first.status);
+    const answer = retried.json() as Revised;
+    expect(answer.commitment).toMatchObject({
+      id: firstBody.commitment.id,
+      sequence: 2,
+      committed_date: second,
+      change_reason_code: 'CUSTOMER_DEFERRED',
+      requested_by_party: 'RECIPIENT',
+    });
+    expect(answer.commitment.superseded_at).not.toBeNull();
+    expect(answer).toMatchObject({
+      previous_committed_date: original,
+      original_committed_date: original,
+      confirmation_reset: firstBody.confirmation_reset,
+    });
+    // The version it carries is the one in force (B's), the one a client goes on from.
+    expect(etagOf(retried)).toBe(etagOf(later));
+
+    // No second act: B's is the promise in force, the history is the three rows, and nothing was written for the retry.
+    const history = itemsOf(await read(reviser, order));
+    expect(
+      history.map((each) => [each.sequence, each.committed_date, each.superseded_at === null]),
+    ).toEqual([
+      [1, original, false],
+      [2, second, false],
+      [3, third, true],
+    ]);
+    expect(await trace()).toEqual(before);
+  });
+
   // Break caught: a stale version accepted, no version asked for, a promise revised by two officers at once.
   it('asks for the version it read, and one of two revisions of the same version wins', async () => {
     const [order] = await doorstep([parcel({ date: days.day })]);

@@ -276,3 +276,299 @@ describe('a day that changes the price', () => {
     expect(approved.status, approved.text).toBe(200);
   });
 });
+
+/**
+ * Batch 11, finding 02 of the review of Batch 10: **a day that changes the price goes through the order's change of terms, and that is held at the API.** A premium day of a corridor and the move back to its batch day, asked
+ * by an officer (`requestOrderTermsChange` with `committed_date`, a reason and the party that asked) and decided by a senior officer (`decideOrderTermsChange`): a rejection leaves the day and the price as they were, an
+ * approval moves both once, an order read before another change is refused, a day with a place beside it is not one change, and a session without the key of a repricing asks nothing and decides nothing. (What an
+ * approved day does to a draft and to a load's approval is `delivery-reschedule-release.db.test.ts`.)
+ */
+describe('a day asked of the change of terms, and what holds it', () => {
+  interface Asked {
+    readonly id: string;
+    readonly state: string;
+    readonly reviewed_terms: string;
+    readonly new_committed_date: string | null;
+    readonly resulting_allocation: unknown;
+    readonly previous: { readonly price: { readonly amount_minor: number } };
+    readonly proposed: {
+      readonly price: { readonly amount_minor: number };
+      readonly price_delta: { readonly amount_minor: number };
+      readonly payer_allocation: unknown;
+    };
+  }
+  // The days are worked out once the file has made its days (`days` is read in `beforeAll`, never when the tests are collected).
+  let monday = '';
+  /** The corridor's batch day after the premium monday: the day a premium parcel goes back to. */
+  let batchDay = '';
+  beforeAll(() => {
+    monday = nextWeekday(nextWeekday(days.today, 5, 2), 1);
+    batchDay = nextWeekday(monday, 5);
+  });
+  const note = 'The recipient asked for the batch day';
+  const dayBody = (day: string, more: Record<string, unknown> = {}) => ({
+    committed_date: day,
+    change_reason_code: 'CUSTOMER_DEFERRED',
+    requested_by_party: 'RECIPIENT',
+    note,
+    ...more,
+  });
+  const etagOfOrder = async (order: string): Promise<string> =>
+    (await officer.client.get(`${API}/orders/${order}`)).header('etag') ?? '';
+  const asking = (
+    actor: Actor,
+    order: string,
+    body: Record<string, unknown>,
+    etag: string,
+  ): Promise<TestResponse> =>
+    actor.client.post(`${API}/orders/${order}/terms-change`, body, {
+      origin: OPS,
+      headers: { 'If-Match': etag, 'Idempotency-Key': randomUUID() },
+    });
+  const decision = async (
+    actor: Actor,
+    change: Pick<Asked, 'id' | 'reviewed_terms'>,
+    body: Record<string, unknown>,
+    key: string = randomUUID(),
+  ): Promise<TestResponse> => {
+    const shown = await senior.client.get(`${API}/order-terms-changes/${change.id}`);
+    return actor.client.post(`${API}/order-terms-changes/${change.id}/decision`, body, {
+      origin: OPS,
+      headers: { 'If-Match': shown.header('etag') ?? '', 'Idempotency-Key': key },
+    });
+  };
+  const approveBody = (change: Pick<Asked, 'reviewed_terms'>) => ({
+    decision: 'APPROVE',
+    reviewed_terms: change.reviewed_terms,
+  });
+  const rejectBody = { decision: 'REJECT', note: 'The recipient keeps the day' };
+  const outcome = (response: TestResponse): [number, string | undefined, string | undefined] => {
+    const body = response.json() as {
+      code?: string;
+      details?: { rule?: string; violations?: { rule: string }[] };
+    };
+    return [response.status, body.code, body.details?.rule ?? body.details?.violations?.[0]?.rule];
+  };
+  /** What an order stands on: the day it is promised for, the rows of its promise, the price and the portions it carries and what the read says is in force. */
+  const standingOf = async (order: string) => ({
+    day: await promised(order),
+    promises: (await rows(`select 1 from delivery_commitment where order_id = $1`, [order])).length,
+    held: (
+      await rows(
+        `select payer_allocation, commercial_state, locked_price_minor, terms_changes from "order" where id = $1`,
+        [order],
+      )
+    )[0],
+    inForce: (
+      (await officer.client.get(`${API}/orders/${order}`)).json() as { terms_in_force: unknown }
+    ).terms_in_force,
+    changes: (
+      await rows(`select state from order_terms_change where order_id = $1 order by created_at`, [
+        order,
+      ])
+    ).map((row) => (row as { state: string }).state),
+  });
+  /** A premium day of the corridor: the order is promised for a Monday and carries the corridor's off-day fee. */
+  const premiumOrder = async (more: Record<string, unknown> = {}): Promise<string> => {
+    const [order] = await orders([
+      parcel({ zone: CORRIDOR, date: monday, premium: true, ...more }),
+    ]);
+    if (order === undefined) throw new Error('an order');
+    return order;
+  };
+
+  // Break caught (Batch 11, finding 02): a day moved, or a price repriced, by a change the checker rejected; a rejection that leaves the change standing to be approved later.
+  it('keeps the day and the price as they were when the checker rejects the move back to the batch day', async () => {
+    const order = await premiumOrder();
+    const before = await standingOf(order);
+    const asked = await asking(officer, order, dayBody(batchDay), await etagOfOrder(order));
+    expect(asked.status, asked.text).toBe(201);
+    const change = asked.json() as Asked;
+    expect(change).toMatchObject({ state: 'REQUESTED', new_committed_date: batchDay });
+    // A credit: the batch day carries no off-day fee.
+    expect(change.proposed.price_delta.amount_minor).toBeLessThan(0);
+    // Nothing moves while it waits.
+    const waiting = await standingOf(order);
+    expect(waiting.day).toBe(before.day);
+    expect(waiting.held).toEqual(before.held);
+    expect(waiting.inForce).toEqual(before.inForce);
+
+    const rejected = await decision(senior, change, rejectBody);
+    expect(rejected.status, rejected.text).toBe(200);
+    expect(rejected.json()).toMatchObject({
+      id: change.id,
+      state: 'REJECTED',
+      resulting_allocation: null,
+    });
+    const after = await standingOf(order);
+    expect(after.day).toBe(monday);
+    expect(after.promises).toBe(1);
+    expect(after.held).toEqual(before.held);
+    expect(after.inForce).toEqual(before.inForce);
+    expect(after.changes).toEqual(['REJECTED']);
+    // It is decided: nobody approves it afterwards.
+    expect(outcome(await decision(senior, change, approveBody(change)))).toEqual([
+      409,
+      'STATE_CONFLICT',
+      'already_decided',
+    ]);
+    expect((await standingOf(order)).day).toBe(monday);
+  });
+
+  // Break caught (Batch 11, finding 02): an approval that writes the day without the price (or the price without the day), twice, or a retry of the decision that decides again.
+  it('moves the day and the price once when the checker approves, and a retry of that decision writes nothing more', async () => {
+    const order = await premiumOrder();
+    const before = await standingOf(order);
+    const asked = await asking(officer, order, dayBody(batchDay), await etagOfOrder(order));
+    expect(asked.status, asked.text).toBe(201);
+    const change = asked.json() as Asked;
+    const delta = change.proposed.price_delta.amount_minor;
+    expect(delta).toBeLessThan(0);
+
+    const key = randomUUID();
+    const first = await decision(senior, change, approveBody(change), key);
+    expect(first.status, first.text).toBe(200);
+    expect(first.json()).toMatchObject({
+      id: change.id,
+      state: 'APPROVED',
+      new_committed_date: batchDay,
+    });
+    const after = await standingOf(order);
+    // The day: one more row of the promise, the batch day, and the original kept.
+    expect(after.day).toBe(batchDay);
+    expect(after.promises).toBe(2);
+    // The price: the proposal's, once (one more approved change, one debit or credit beside the frozen price).
+    const inForce = after.inForce as {
+      price: { amount_minor: number };
+      changes: number;
+      adjustments: { kind: string; sequence: number; price_delta: { amount_minor: number } }[];
+    };
+    expect(inForce.price.amount_minor).toBe(change.proposed.price.amount_minor);
+    expect(inForce.price.amount_minor - change.previous.price.amount_minor).toBe(delta);
+    expect(inForce.changes).toBe(1);
+    expect(inForce.adjustments).toMatchObject([
+      { kind: 'REPRICE', sequence: 1, price_delta: { amount_minor: delta } },
+    ]);
+    expect(after.held).toMatchObject({
+      terms_changes: 1,
+      payer_allocation: change.proposed.payer_allocation,
+    });
+    expect(after.held).not.toEqual(before.held);
+    const written = async () => ({
+      promises: (await standingOf(order)).promises,
+      notices: (
+        await rows(`select 1 from outbox where payload ->> 'terms_change' = $1`, [change.id])
+      ).length,
+      approvals: (
+        await rows(
+          `select 1 from audit_event where event_code = 'pricing.reprice.approved' and object_id = $1`,
+          [order],
+        )
+      ).length,
+    });
+    const once = await written();
+    expect(once).toEqual({ promises: 2, notices: 1, approvals: 1 });
+
+    // A lost answer: the same decision again under its key is the same answer, and writes nothing.
+    const again = await decision(senior, change, approveBody(change), key);
+    expect(again.status, again.text).toBe(200);
+    expect((again.json() as Asked).id).toBe(change.id);
+    expect(await written()).toEqual(once);
+    expect((await standingOf(order)).inForce).toEqual(after.inForce);
+    // Another decision of the decided change is refused.
+    expect(outcome(await decision(senior, change, approveBody(change)))).toEqual([
+      409,
+      'STATE_CONFLICT',
+      'already_decided',
+    ]);
+    expect(await written()).toEqual(once);
+  });
+
+  // Break caught (Batch 11, finding 02): a day asked on the version of the order an officer read before another change was made to it.
+  it('refuses a day asked on a version of the order that is no longer the current one, and writes nothing', async () => {
+    const order = await premiumOrder();
+    const read = await etagOfOrder(order);
+    // Another change of the order meanwhile (the surname corrected) makes the version read an old one.
+    const corrected = await officer.client.post(
+      `${API}/orders/${order}/recipient-correction`,
+      { note: 'The surname was wrong', recipient: { name: 'Ama Mensah-Boateng' } },
+      { origin: OPS, headers: { 'If-Match': read, 'Idempotency-Key': randomUUID() } },
+    );
+    expect(corrected.status, corrected.text).toBe(200);
+    const before = await standingOf(order);
+    const stale = await asking(officer, order, dayBody(batchDay), read);
+    expect(outcome(stale)).toEqual([409, 'STATE_CONFLICT', 'stale']);
+    expect(await standingOf(order)).toEqual(before);
+    expect(before.changes).toEqual([]);
+    // On the version it is now, the same day is asked.
+    const fresh = await asking(officer, order, dayBody(batchDay), await etagOfOrder(order));
+    expect(fresh.status, fresh.text).toBe(201);
+  });
+
+  // Break caught (Batch 11, finding 02): a day and a place asked as one change, the place riding in with the day (or the day with the place).
+  it('refuses a day asked with a place beside it: one change at a time', async () => {
+    const order = await premiumOrder();
+    const before = await standingOf(order);
+    const both = await asking(
+      officer,
+      order,
+      dayBody(batchDay, { location: { address: '5 Adenta Road, behind the church' } }),
+      await etagOfOrder(order),
+    );
+    expect(outcome(both)).toEqual([400, 'VALIDATION_FAILED', 'one_change_at_a_time']);
+    expect(await standingOf(order)).toEqual(before);
+    expect(before.changes).toEqual([]);
+  });
+
+  // Break caught (Batch 11, finding 02): the maker's key of a repricing not asked for a day (the day asked under the base key alone), or its refusal worded as another.
+  it('refuses a maker that does not hold the key of a repricing, and changes nothing', async () => {
+    const withoutKey = await routes.actor(await bundleWithout('pricing.reprice.request'), HUB_A);
+    const order = await premiumOrder();
+    const before = await standingOf(order);
+    const refused = await asking(withoutKey, order, dayBody(batchDay), await etagOfOrder(order));
+    expect(outcome(refused)).toEqual([403, 'PERMISSION_DENIED', undefined]);
+    expect(await standingOf(order)).toEqual(before);
+    expect(before.changes).toEqual([]);
+  });
+
+  // Break caught (Batch 11, finding 02): the checker's key of a repricing not asked on the decision of a day (an officer, who holds the maker's key alone, approving or rejecting), or its refusal worded as another.
+  it('refuses a checker that does not hold the key of a repricing, whether it approves or rejects, and changes nothing', async () => {
+    const order = await premiumOrder();
+    const before = await standingOf(order);
+    const asked = await asking(officer, order, dayBody(batchDay), await etagOfOrder(order));
+    expect(asked.status, asked.text).toBe(201);
+    const change = asked.json() as Asked;
+    const denied = [403, 'PERMISSION_DENIED', undefined];
+    // An officer holds neither key of the checker.
+    expect(outcome(await decision(officer, change, approveBody(change)))).toEqual(denied);
+    expect(outcome(await decision(officer, change, rejectBody))).toEqual(denied);
+    // A senior officer who holds the checker's key of a change of the place and not of a repricing is refused by the key of the kind.
+    const noReprice = await routes.actor(
+      await bundleWithout('pricing.reprice.approve', BUNDLE_IDS.seniorOps),
+      HUB_A,
+    );
+    expect(outcome(await decision(noReprice, change, approveBody(change)))).toEqual(denied);
+    expect(outcome(await decision(noReprice, change, rejectBody))).toEqual(denied);
+    const after = await standingOf(order);
+    expect(after.day).toBe(monday);
+    expect(after.changes).toEqual(['REQUESTED']);
+    expect(after.held).toEqual(before.held);
+  });
+});
+
+/** A fixture bundle: the grants of a seeded bundle (Operations Staff's unless another is named) but one. */
+async function bundleWithout(key: string, base: string = BUNDLE_IDS.opsStaff): Promise<string> {
+  const id = randomUUID();
+  await routes.admin.query(
+    `insert into role_bundle (id, name, audience, privileged)
+     select $1::uuid, 'Without ' || $3::text || ' ' || $1::text, audience, privileged from role_bundle where id = $2`,
+    [id, base, key],
+  );
+  const copied = await routes.admin.query(
+    `insert into role_bundle_grant (bundle_id, permission_key, hub_scope, ownership_scope, tier)
+     select $1::uuid, permission_key, hub_scope, ownership_scope, tier from role_bundle_grant where bundle_id = $2 and permission_key <> $3`,
+    [id, base, key],
+  );
+  expect(copied.rowCount).toBeGreaterThan(0);
+  return id;
+}
