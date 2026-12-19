@@ -35,6 +35,10 @@ export interface PoolItemOptions {
   readonly confirmation?: PoolOrderBody['confirmation_state'];
   readonly suggested?: number;
   readonly address?: string;
+  /** The words a person typed into the parcel's place: a landmark, a note on the location, and the name of the sender (a test of what a screen does with a number typed into them). */
+  readonly landmark?: string;
+  readonly note?: string;
+  readonly sender?: string;
 }
 
 /** One parcel of the ready pool. `visit` names the parcel whose key the visit has (the lowest of its parcels), as the server's `visit_key`. */
@@ -49,13 +53,14 @@ export function poolItem(options: PoolItemOptions): PoolOrderBody {
     card: {
       order_id: id,
       order_code: `ACC-OR-${options.letter.toUpperCase()}${options.letter.toUpperCase()}${options.letter.toUpperCase()}222`,
-      sender_name: 'Demo Fabrics Ltd',
+      sender_name: options.sender ?? 'Demo Fabrics Ltd',
       recipient_name: options.name ?? `Recipient ${options.letter.toUpperCase()}`,
       recipient_phone: NUMBER_IN_THE_ANSWER,
       destination: {
         address: options.address ?? `${options.letter.toUpperCase()} Demo Street, ${zone.name}`,
+        ...(options.landmark === undefined ? {} : { landmark: options.landmark }),
       },
-      refined_location_note: null,
+      refined_location_note: options.note ?? null,
       zone_name: zone.name,
       committed_date: '2026-12-21',
       payer: 'RECIPIENT',

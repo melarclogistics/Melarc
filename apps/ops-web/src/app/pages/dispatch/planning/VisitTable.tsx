@@ -8,15 +8,18 @@ import {
   type DataColumn,
   type DataTableHandle,
 } from '../../../../components/ui/data-table/DataTable';
+import { Icon } from '../../../../components/ui/icon/Icon';
 import type { PoolOrderView } from '../../../../platform/dispatch/planning-shape';
 import { CALL_STATE_MAP } from '../../orders/orders-presentation';
 import {
   HANDLING_WORDS,
   parcelsText,
+  PLANNING_WORDS,
   priorityText,
   SIZE_WORDS,
   whereText,
 } from './planning-presentation';
+import './planning-pages.css';
 
 /**
  * A visit as the pool shows it: **the parcels of one recipient at one place, by the server's key** (`visit_key`), in the order the pool gave their first. A number alone makes none and this groups by nothing
@@ -27,20 +30,49 @@ export interface VisitRow {
   /** How many parcels the visit has in the whole day's pool, which may be more than the pages read so far hold. */
   readonly size: number;
   readonly orders: readonly PoolOrderView[];
+  /** What changed in this visit since the officer chose it (B9-05), one sentence for each way, when it is a visit that was chosen and has changed: the row says it where it is drawn. */
+  readonly changed?: readonly string[];
 }
 
-export function visitRowsOf(items: readonly PoolOrderView[]): readonly VisitRow[] {
+/** The visits of the pool as it was read, in the order the pool gave their first; `changed` names the visits chosen that have changed, by key, with what is said of each. */
+export function visitRowsOf(
+  items: readonly PoolOrderView[],
+  changed?: ReadonlyMap<string, readonly string[]>,
+): readonly VisitRow[] {
   const groups = new Map<string, PoolOrderView[]>();
   for (const item of items) {
     const group = groups.get(item.visit_key);
     if (group === undefined) groups.set(item.visit_key, [item]);
     else group.push(item);
   }
-  return [...groups].map(([key, orders]) => ({
-    key,
-    size: orders[0]?.visit_size ?? orders.length,
-    orders,
-  }));
+  return [...groups].map(([key, orders]) => {
+    const sentences = changed?.get(key);
+    return {
+      key,
+      size: orders[0]?.visit_size ?? orders.length,
+      orders,
+      ...(sentences === undefined ? {} : { changed: sentences }),
+    };
+  });
+}
+
+/** What a visit chosen says of its change where the pool draws it: the way it changed, in the words of the load, and no control (the way forward is the load's). */
+function ChangedLine({
+  sentences,
+  prefix,
+}: {
+  readonly sentences: readonly string[];
+  readonly prefix?: string;
+}) {
+  return (
+    <span className="planning-changed planning-changed--row">
+      <Icon name="warning" size="sm" />
+      {prefix === undefined ? null : <span>{prefix}</span>}
+      {sentences.map((sentence) => (
+        <span key={sentence}>{sentence}</span>
+      ))}
+    </span>
+  );
 }
 
 /** The facts of a visit, made once so that the row and the card cannot tell different things. */
@@ -72,6 +104,7 @@ function factsOf(row: VisitRow) {
     size: [...sizes, ...handling].join(', '),
     suggested:
       suggested.length === 0 ? undefined : `Suggested place ${String(Math.min(...suggested))}`,
+    changed: row.changed,
   };
 }
 
@@ -98,11 +131,19 @@ const COLUMNS: readonly DataColumn<VisitRow>[] = [
     rowHeader: true,
     cell: (row) => {
       const facts = factsOf(row);
-      return (
+      const title = (
         <RowTitle
           title={facts.name}
           name={`${parcelsText(row.size)}${facts.partial ? `, ${String(row.orders.length)} read so far` : ''}`}
         />
+      );
+      return facts.changed === undefined ? (
+        title
+      ) : (
+        <span className="planning-visit-cell">
+          {title}
+          <ChangedLine sentences={facts.changed} prefix={PLANNING_WORDS.changed.row} />
+        </span>
       );
     },
   },
@@ -138,6 +179,9 @@ function VisitCard({ row }: { readonly row: VisitRow }) {
           label: 'Where',
           value: <CellLines first={facts.where.first} second={facts.where.second} />,
         },
+        ...(facts.changed === undefined
+          ? []
+          : [{ label: 'Changed', value: <ChangedLine sentences={facts.changed} /> }]),
         { label: 'Priority', value: facts.priority },
         ...(facts.suggested === undefined ? [] : [{ label: 'Suggested', value: facts.suggested }]),
         { label: 'Call', value: facts.call },

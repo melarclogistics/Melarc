@@ -131,3 +131,48 @@
   border-inline-start: 0.25rem solid var(--color-status-danger-border);
   padding-inline-start: var(--space-3);
 }
+
+/*
+ * A visit that changed after it was chosen (B9-05): an icon and the words, never colour alone, in the load (with the way to choose it again) and on its row in the pool (words only). The warning colours
+ * are the kit's, as a stale row of the builder has them.
+ */
+.planning-visit[data-changed='true'] {
+  border-color: var(--color-status-warning-border);
+}
+
+.planning-changed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-inline-start: 0.25rem solid var(--color-status-warning-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-status-warning-background);
+  color: var(--color-status-warning-foreground);
+  font-size: var(--text-body-sm-size);
+  line-height: var(--text-body-sm-line-height);
+}
+
+.planning-changed__words {
+  display: flex;
+  flex: 1 1 12rem;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
+  margin: 0;
+}
+
+.planning-changed--row {
+  align-items: flex-start;
+  gap: var(--space-1) var(--space-2);
+  margin-block-start: var(--space-1);
+}
+
+.planning-visit-cell {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}

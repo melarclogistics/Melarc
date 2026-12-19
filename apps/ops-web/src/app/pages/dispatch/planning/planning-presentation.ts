@@ -6,6 +6,7 @@ import type {
   RunSummaryView,
   SizeClass,
 } from '../../../../platform/dispatch/planning-shape';
+import type { VisitChange } from './visit-changes';
 
 /**
  * The words of the planning screens (SLICE-002, E3: the ready pool, the run builder and the day's runs), in one place: drafts for the Product Owner (`OQ-048`). They name no role, key or person the API did
@@ -76,6 +77,57 @@ export const parcelsText = (count: number): string =>
 export const visitsText = (count: number): string =>
   `${String(count)} ${count === 1 ? 'visit' : 'visits'}`;
 
+const many = (count: number, one: string, others: string): string =>
+  count === 1 ? one : `${String(count)} ${others}`;
+
+/** The runs a visit's parcels are on, as a sentence names them: "run X", "runs X and Y". */
+const runsText = (codes: readonly string[]): string => {
+  const last = codes.at(-1);
+  return codes.length <= 1 || last === undefined
+    ? `run ${codes[0] ?? ''}`
+    : `runs ${codes.slice(0, -1).join(', ')} and ${last}`;
+};
+
+/**
+ * What a visit that changed after it was chosen says, in plain words, one sentence for each way it changed (B9-05). It is drawn on the visit in the load and on its row in the pool, and it never names a
+ * key, a role or the server: the officer is told what is different and what they can do (choose the visit again as it is now, or take it out).
+ */
+export function visitChangeText(change: VisitChange): string {
+  switch (change.kind) {
+    case 'taken': {
+      const runs = [...new Set(change.parcels.map((parcel) => parcel.run))];
+      return change.parcels.length === 1
+        ? `A parcel of this visit is on ${runsText(runs)} now.`
+        : `${String(change.parcels.length)} parcels of this visit are on ${runsText(runs)} now.`;
+    }
+    case 'gone':
+      return change.orderIds.length === 1
+        ? 'A parcel of this visit is no longer in the pool.'
+        : `${String(change.orderIds.length)} parcels of this visit are no longer in the pool.`;
+    case 'moved':
+      return many(
+        change.orderIds.length,
+        'A parcel of this visit moved to another visit.',
+        'parcels of this visit moved to another visit.',
+      );
+    case 'resized':
+      return `This visit now has ${parcelsText(change.now)}, you chose it with ${String(change.chosenWith)}.`;
+    case 'joined':
+      return many(
+        change.orderIds.length,
+        'A parcel joined this visit after you chose it.',
+        'parcels joined this visit after you chose it.',
+      );
+  }
+}
+
+/** What is said on a parcel of a visit that changed, under the parcel (which one it is), where the visit's own sentence says what to do. */
+export const PARCEL_CHANGE_WORDS = {
+  taken: (run: string): string => `Taken: it is on run ${run} now.`,
+  gone: 'No longer in the pool: it may be on another run, or held.',
+  moved: 'It is in another visit now.',
+} as const;
+
 /** The place a pool item goes, for the two lines of a row: its address, and its zone. */
 export const whereText = (
   order: PoolOrderView,
@@ -116,6 +168,25 @@ export const PLANNING_WORDS = {
       'Choose the visits of a day for one hub, then save them as a draft run. Saving reserves the parcels and nothing else: the rider and the release for calls come after, on the run’s page.',
     saveNote:
       'Saving makes a draft with no rider. Assign a rider and release it for calls from the run’s page; saving sends no one a message.',
+    /** Why the save is not open, said beside it and, when the save is tried anyway, as the refusal. The officer is told what to do, and the server's own check at the save is not one of them. */
+    blocked: {
+      changed: (count: number): string =>
+        count === 1
+          ? 'A visit you chose has changed since you chose it. Choose it again as it is now, or take it out of the run, then save.'
+          : `${String(count)} visits you chose have changed since you chose them. Choose each again as it is now, or take it out of the run, then save.`,
+      incomplete:
+        'A visit you chose is not whole yet: all of its parcels go on the same run. Read what is said under it, or take it out of the run.',
+      reading: 'The pool is being read. Save once it has been read.',
+      failed:
+        'The pool could not be read, so what you chose cannot be checked against it. Press Refresh, then save.',
+    },
+  },
+  /** A visit chosen that the pool now says something else of (B9-05). */
+  changed: {
+    visit: 'This visit changed since you chose it.',
+    row: 'Changed since you chose it:',
+    again: 'Choose it again',
+    nothingLeft: 'Nothing of this visit is in the pool now. Take it out of the run.',
   },
   runs: {
     title: 'Delivery runs',

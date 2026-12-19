@@ -14,6 +14,9 @@ import './planning-pages.css';
  * eligible, and a search finds parcels that are held, on a run or promised for another day), so the page looks for it through the pool's pages and says plainly when it is not there.
  *
  * It is not a form of its own: it sits inside the builder's form, so **Enter applies the search and never saves the run**.
+ *
+ * **The words of a result are the judge's** (`parseRecipientSearch`, `confirmation-shape.ts`), which masks a number typed into a name (B9-07): this draws no field the judge did not give it, and the end-to-end test of
+ * the planning workspace (`PlanningWorkspace.test.tsx`) holds the label of the button and the line of the result to it.
  */
 export function PoolSearch({
   hubId,

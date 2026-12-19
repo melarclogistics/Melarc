@@ -4,6 +4,7 @@ import type {
   PoolConfirmationState,
   PoolOrderView,
 } from '../../../../platform/dispatch/planning-shape';
+import { growthOf } from './visit-changes';
 
 /**
  * The runs an officer is building and has not saved (SLICE-002, E3; Round 6 §6.1): **in the application's memory and nowhere else**: not the address, not a storage, not the server, so a reload, another tab and
@@ -194,39 +195,51 @@ export class PlanningDrafts {
     this.#set(key, { ...scope, activeId: id });
   }
 
-  /** Chooses a visit whole: put last in the order, or, if it is chosen already, brought up to date with the parcels read. */
+  /**
+   * Chooses a visit whole: put last in the order. **A visit chosen already is left as it is**: what it holds is what the officer chose, and it changes only by the officer's own act (`replaceVisit`, which
+   * chooses it again as the pool has it now), never by being chosen a second time from another place.
+   */
   pickVisit(key: string, visit: PickedVisit): void {
     this.#updateActive(key, (draft) =>
       draft.visits.some((each) => each.key === visit.key)
-        ? {
-            ...draft,
-            visits: draft.visits.map((each) =>
-              each.key === visit.key ? merged(each, visit) : each,
-            ),
-          }
+        ? draft
         : { ...draft, visits: [...draft.visits, visit] },
     );
   }
 
-  /** Gives each visit chosen the parcels of it that a later page of the pool has now shown, so that a visit chosen across pages is whole. */
+  /**
+   * Gives each visit chosen the parcels of it that a later page of the pool has now shown, so that a visit chosen across pages is whole: **the later pages of the same visit and nothing else**
+   * (`growthOf`). A visit that changed (a parcel of it in another visit, a size other than the one it was chosen with, a parcel that joined it after it was whole, a parcel a saved run holds) takes in
+   * nothing and adopts no size: the page tells the officer what changed and the officer chooses it again or takes it out.
+   */
   addMembers(key: string, orders: readonly PoolOrderView[]): void {
     const scope = this.get(key);
     const draft = scope.drafts.find((each) => each.id === scope.activeId);
     if (draft === undefined || draft.visits.length === 0) return;
     const visits = draft.visits.map((visit) => {
-      const more = orders.filter(
-        (order) =>
-          order.visit_key === visit.key &&
-          !visit.parcels.some((parcel) => parcel.order_id === order.order_id),
-      );
-      const current =
-        orders.find((order) => order.visit_key === visit.key)?.visit_size ?? visit.size;
-      if (more.length === 0 && current === visit.size) return visit;
-      return { ...visit, size: current, parcels: [...visit.parcels, ...more.map(parcelOf)] };
+      const more = growthOf(visit, orders, scope.taken);
+      return more.length === 0
+        ? visit
+        : { ...visit, parcels: [...visit.parcels, ...more.map(parcelOf)] };
     });
     if (visits.some((visit, index) => visit !== draft.visits[index])) {
       this.#updateActive(key, (current) => ({ ...current, visits }));
     }
+  }
+
+  /**
+   * The officer chose a changed visit again as the pool has it now: it takes the place of the held one (the order of the stops and the rest of the draft, its reason among it, stay as they are). A visit
+   * chosen already under the new key (the held one was regrouped into it) is not chosen twice: the new one takes the held one's place and the other goes.
+   */
+  replaceVisit(key: string, heldKey: string, visit: PickedVisit): void {
+    this.#updateActive(key, (draft) => {
+      if (!draft.visits.some((each) => each.key === heldKey)) return draft;
+      const visits = draft.visits.flatMap((each) => {
+        if (each.key === heldKey) return [visit];
+        return each.key === visit.key ? [] : [each];
+      });
+      return { ...draft, visits };
+    });
   }
 
   dropVisit(key: string, visitKey: string): void {
@@ -335,14 +348,6 @@ export class PlanningDrafts {
       activeId: scope.activeId === id ? (drafts[0]?.id ?? scope.activeId) : scope.activeId,
     });
   }
-}
-
-function merged(held: PickedVisit, read: PickedVisit): PickedVisit {
-  const parcels = [...held.parcels];
-  for (const parcel of read.parcels) {
-    if (!parcels.some((each) => each.order_id === parcel.order_id)) parcels.push(parcel);
-  }
-  return { ...held, size: read.size, parcels };
 }
 
 /** The application's one store of drafts. A test lets go of it with `clearPlanningDrafts`. */

@@ -36,7 +36,7 @@ import { useSignedInSession } from '../../../../platform/session/use-permissions
 import { formatInstant, todayText } from '../../../../platform/time/format-time';
 import { calendarDateOf } from '../../../../platform/pickup/pickup-shape';
 import { HeldPanel } from './HeldPanel';
-import { LoadList, type ParcelMark } from './LoadList';
+import { LoadList, type LoadListHandle, type ParcelMark } from './LoadList';
 import { PoolSearch } from './PoolSearch';
 import {
   isComplete,
@@ -49,12 +49,15 @@ import {
 } from './planning-drafts';
 import {
   creationRuleWords,
+  PARCEL_CHANGE_WORDS,
   parcelsText,
   PLANNING_WORDS,
+  visitChangeText,
   visitsText,
 } from './planning-presentation';
 import { RunStrip } from './RunStrip';
 import { VisitTable, visitRowsOf } from './VisitTable';
+import { changedVisitsOf, currentRowsOf } from './visit-changes';
 import './planning-pages.css';
 
 const NO_HUBS: readonly { readonly id: string; readonly display_name: string }[] = [];
@@ -78,6 +81,12 @@ function useWarnBeforeUnload(unsaved: boolean): void {
       window.removeEventListener('beforeunload', warn);
     };
   }, [unsaved]);
+}
+
+/** What holds the save back: its words, and the visit the officer is taken to (a visit that changed, or one that is not whole). */
+interface Blocker {
+  readonly text: string;
+  readonly visit?: string;
 }
 
 interface Refusal {
@@ -156,6 +165,33 @@ export function PlanningWorkspace({ mode }: { readonly mode: 'pool' | 'build' })
     if (readable) readMore();
   }, [readable, readMore, items.length]);
 
+  // **What the pool says of each visit chosen** (B9-05), from the rows actually read and from what this session saved, and nothing else (`visit-changes.ts`): a parcel in another visit, a size other than the one
+  // the visit was chosen with, a parcel that joined it, a parcel on a run saved here, a parcel gone from a pool that was read whole with no filter that could hide it. A visit that changed is told where it
+  // is drawn and is never merged: the officer chooses it again as it is now, or takes it out. It is worked out again when the visits, the rows or what was read change, and not when the officer types.
+  const changed = useMemo(
+    () =>
+      changedVisitsOf(active.visits, {
+        rows: items,
+        read: { complete: fullyRead, zoneId: active.zoneId, locality: active.locality },
+        taken: state.taken,
+      }),
+    [active.visits, active.zoneId, active.locality, items, fullyRead, state.taken],
+  );
+  const tableRows = useMemo(
+    () =>
+      changed.size === 0
+        ? rows
+        : visitRowsOf(
+            items,
+            new Map(
+              [...changed].map(
+                ([visitKey, entry]) => [visitKey, entry.changes.map(visitChangeText)] as const,
+              ),
+            ),
+          ),
+    [changed, items, rows],
+  );
+
   // The place the officer was at in a draft is given back once its pool has been read, whatever page or filter it was left at.
   const scrollTo = useRef<number | undefined>(undefined);
   const settled = !pool.isFetching && (pool.isSuccess || pool.isError);
@@ -175,11 +211,14 @@ export function PlanningWorkspace({ mode }: { readonly mode: 'pool' | 'build' })
     if (!hasNextPage) poolTable.current?.focusResults();
   }, [isFetchingNextPage, hasNextPage]);
   const form = useRef<HTMLFormElement>(null);
+  const loadList = useRef<LoadListHandle>(null);
   const [discarding, setDiscarding] = useState<string | undefined>(undefined);
   const [letGo, setLetGo] = useState(0);
   const [attempts, setAttempts] = useState(0);
   const [refusal, setRefusal] = useState<Refusal | undefined>(undefined);
   const [made, setMade] = useState<string | undefined>(undefined);
+  /** The words the save was refused in when it was tried and could not go (B9-05): told as an alert until what held it back is gone. */
+  const [triedWith, setTriedWith] = useState<string | undefined>(undefined);
   const sent = useRef<{
     readonly key: string;
     readonly draftId: string;
@@ -246,24 +285,45 @@ export function PlanningWorkspace({ mode }: { readonly mode: 'pool' | 'build' })
   const chosenKeys = active.visits.map((visit) => visit.key);
   const parcels = parcelCount(active);
   const overLimit = parcels > MAX_RUN_PARCELS;
-  const reading = incomplete.length > 0 && (hasNextPage || isFetchingNextPage);
 
-  /** A parcel chosen that cannot be trusted any more, in the page's words: taken by a run this visit saved, or gone from the pool when the whole pool was read. */
-  function staleOf(orderId: string): string | undefined {
-    const taker = state.taken.get(orderId);
-    if (taker !== undefined) return `Taken: it is on run ${taker} now.`;
-    const parcel = picked.get(orderId);
-    if (
-      parcel !== undefined &&
-      fullyRead &&
-      active.locality === undefined &&
-      (active.zoneId === undefined || parcel.zone_id === active.zoneId) &&
-      !itemIds.has(orderId)
-    ) {
-      return 'No longer in the pool: it may be on another run, or held.';
+  /** What is said under a parcel of a visit that changed: which parcel it is. */
+  const parcelNotes = new Map<string, string>();
+  for (const { changes } of changed.values()) {
+    for (const change of changes) {
+      if (change.kind === 'taken') {
+        for (const parcel of change.parcels) {
+          parcelNotes.set(parcel.orderId, PARCEL_CHANGE_WORDS.taken(parcel.run));
+        }
+      } else if (change.kind === 'gone') {
+        for (const id of change.orderIds) parcelNotes.set(id, PARCEL_CHANGE_WORDS.gone);
+      } else if (change.kind === 'moved') {
+        for (const id of change.orderIds) parcelNotes.set(id, PARCEL_CHANGE_WORDS.moved);
+      }
+    }
+  }
+  const staleOf = (orderId: string): string | undefined => parcelNotes.get(orderId);
+
+  /**
+   * Why the save is not open now, in the order of what the officer waits for and then does (B9-05): the pool is being read, or its read failed (what was chosen cannot be checked against it), a visit
+   * changed, a visit is not whole. It is the one rule of the button and of the submit: **the button is only the sign of it**, and Enter in a field of the form comes to the same place.
+   */
+  const blocker: Blocker | undefined = (() => {
+    if (mode !== 'build' || active.visits.length === 0) return undefined;
+    const words = PLANNING_WORDS.build.blocked;
+    if (pool.isFetching) return { text: words.reading };
+    if (pool.isError) return { text: words.failed };
+    const [firstChanged] = changed.keys();
+    if (firstChanged !== undefined) {
+      return { text: words.changed(changed.size), visit: firstChanged };
+    }
+    const [firstIncomplete] = incomplete;
+    if (firstIncomplete !== undefined) {
+      return { text: words.incomplete, visit: firstIncomplete.key };
     }
     return undefined;
-  }
+  })();
+  // The refusal that was told is the one that still holds the save back, and no other (it goes when what held the save back goes).
+  if (triedWith !== undefined && blocker?.text !== triedWith) setTriedWith(undefined);
 
   /** What the last refusal named, for the parcels of this draft: by the place each had in the list that was sent. */
   const marks = new Map<string, ParcelMark>();
@@ -312,13 +372,27 @@ export function PlanningWorkspace({ mode }: { readonly mode: 'pool' | 'build' })
     command.dismiss();
   }
 
-  /** A search result is chosen as its visit is: whole. */
+  /**
+   * The officer chooses a visit that changed again, as the pool has it now (B9-05): it takes the place of the held one and **nothing else in the draft moves** (the other visits, their order, the
+   * reason). Where the pool has no such visit the way forward is to take it out, and there is nothing to choose.
+   */
+  function chooseAgain(visitKey: string): void {
+    const held = active.visits.find((visit) => visit.key === visitKey);
+    const visit = held === undefined ? undefined : visitOf(currentRowsOf(held, items));
+    if (visit === undefined) return;
+    drafts.replaceVisit(key, visitKey, visit);
+    command.dismiss();
+  }
+
+  /** A search result is chosen as its visit is: whole. A visit chosen already stays as it was chosen, unless it changed: choosing it again from here is choosing it again as it is now. */
   function chooseOrder(orderId: string): void {
     const order = items.find((candidate) => candidate.order_id === orderId);
     const row =
       order === undefined ? undefined : rows.find((candidate) => candidate.key === order.visit_key);
     const visit = row === undefined ? undefined : visitOf(row.orders);
-    if (visit !== undefined) drafts.pickVisit(key, visit);
+    if (visit === undefined) return;
+    if (changed.has(visit.key)) chooseAgain(visit.key);
+    else drafts.pickVisit(key, visit);
   }
 
   function switchTo(id: string): void {
@@ -333,6 +407,13 @@ export function PlanningWorkspace({ mode }: { readonly mode: 'pool' | 'build' })
     if (mode !== 'build' || locked) return;
     if (day === undefined || hubId === undefined || active.visits.length === 0 || overLimit) {
       setAttempts((count) => count + 1);
+      return;
+    }
+    // The same rule as the button, here where the form is submitted (Enter in a field, a button that was forced): a visit that changed is not saved, a visit that is not whole is not saved and nothing is
+    // saved while the pool is being read or its read failed. The officer is told in words and taken to the visit. The server's own check at the save is the last word and is not touched.
+    if (blocker !== undefined) {
+      setTriedWith(blocker.text);
+      if (blocker.visit !== undefined) loadList.current?.focusVisit(blocker.visit);
       return;
     }
     const reason = active.reason.trim();
@@ -585,7 +666,7 @@ export function PlanningWorkspace({ mode }: { readonly mode: 'pool' | 'build' })
               <>
                 <VisitTable
                   tableRef={poolTable}
-                  rows={rows}
+                  rows={tableRows}
                   chosen={canBuild ? chosenKeys : []}
                   onChoose={choose}
                   status={poolStatus}
@@ -619,23 +700,32 @@ export function PlanningWorkspace({ mode }: { readonly mode: 'pool' | 'build' })
             summary,
             children: (
               <>
+                {triedWith !== undefined ? (
+                  <Alert variant="danger" announce>
+                    {triedWith}
+                  </Alert>
+                ) : null}
                 {overLimit ? (
                   <Alert variant="danger">
                     {`A run holds at most ${String(MAX_RUN_PARCELS)} parcels. Take a visit out, or save the rest as another run.`}
                   </Alert>
                 ) : null}
                 <LoadList
+                  ref={loadList}
                   draft={active}
                   marks={marks}
                   staleOf={staleOf}
+                  changes={changed}
+                  onChooseAgain={chooseAgain}
                   progressOf={(visitKey) => {
                     const visit = active.visits.find((candidate) => candidate.key === visitKey);
                     if (visit === undefined) return undefined;
-                    if (hasNextPage || isFetchingNextPage) {
-                      return `Reading the other ${String(visit.size - visit.parcels.length)} of this visit from the pool…`;
-                    }
+                    // A visit of another zone than the one the pool is narrowed to is not read at all (`readable`), whatever pages are left: the officer is told what to do, and not that it is being read.
                     if (active.zoneId !== undefined && visit.zone_id !== active.zoneId) {
                       return 'Show every zone to read the rest of this visit.';
+                    }
+                    if (hasNextPage || isFetchingNextPage) {
+                      return `Reading the other ${String(visit.size - visit.parcels.length)} of this visit from the pool…`;
                     }
                     return 'Some parcels of this visit are no longer in the pool.';
                   }}
@@ -691,6 +781,11 @@ export function PlanningWorkspace({ mode }: { readonly mode: 'pool' | 'build' })
                     once a rider is assigned: nothing reads them before the run is saved.
                   </p>
                 ) : null}
+                {mode === 'build' ? (
+                  <p className="planning-support" role="status">
+                    {triedWith === undefined ? (blocker?.text ?? '') : ''}
+                  </p>
+                ) : null}
               </>
             ),
             actions:
@@ -700,7 +795,11 @@ export function PlanningWorkspace({ mode }: { readonly mode: 'pool' | 'build' })
                     type="submit"
                     loading={command.phase === 'sending'}
                     disabled={
-                      locked || !canBuild || active.visits.length === 0 || overLimit || reading
+                      locked ||
+                      !canBuild ||
+                      active.visits.length === 0 ||
+                      overLimit ||
+                      blocker !== undefined
                     }
                   >
                     Save as a draft run

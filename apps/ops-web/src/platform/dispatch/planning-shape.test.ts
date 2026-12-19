@@ -82,6 +82,71 @@ describe('the ready pool', () => {
   });
 });
 
+describe('the free text of a parcel of the pool (B9-07)', () => {
+  const typed = [
+    ['slashes', '024/412/3456'],
+    ['repeated spaces', '024    412   3456'],
+  ] as const;
+
+  // Break caught: a number typed into the words of a parcel (a name, an address, a landmark, a note) read off a staff list in full because only the one dedicated number was taken out of the card.
+  it.each(typed)(
+    'masks a number written with %s in the name, the sender, the address, the landmark and the note',
+    (_label, number) => {
+      const page = parsePoolPage(
+        poolPage([
+          poolItem({
+            letter: 'a',
+            name: `Ama ${number}`,
+            sender: `Shop ${number}`,
+            address: `Plot 4, ${number} Oxford Street`,
+            landmark: `Near the mosque ${number}`,
+            note: `Call ${number} at the gate`,
+          }),
+        ]),
+      );
+      const card = page?.items[0]?.card;
+      expect(card?.recipient_name).toBe('Ama *******456');
+      expect(card?.sender_name).toBe('Shop *******456');
+      expect(card?.destination.address).toBe('Plot 4, *******456 Oxford Street');
+      expect(card?.destination.landmark).toBe('Near the mosque *******456');
+      expect(card?.refined_location_note).toBe('Call *******456 at the gate');
+      expect(JSON.stringify(page)).not.toMatch(/4123456|0244123456|412 {1,3}3456/);
+    },
+  );
+
+  // Break caught: a mask that reaches a code, a price, a date, a zone or an ordinary address, so that a parcel cannot be told from another, or a place is lost.
+  it('keeps the code, the zone, the ordinary address and the ids as they were', () => {
+    const page = parsePoolPage(
+      poolPage([
+        poolItem({
+          letter: 'a',
+          name: 'Ama Mensah',
+          address: 'Plot 4 Block 7, Spintex Road',
+          landmark: 'Opposite the mosque',
+          note: 'Deliver on 2026-12-20 at 10:30, pay GHS 35.00',
+        }),
+      ]),
+    );
+    const item = page?.items[0];
+    expect(item?.card).toMatchObject({
+      order_id: orderId('a'),
+      order_code: 'ACC-OR-AAA222',
+      recipient_name: 'Ama Mensah',
+      destination: { address: 'Plot 4 Block 7, Spintex Road', landmark: 'Opposite the mosque' },
+      refined_location_note: 'Deliver on 2026-12-20 at 10:30, pay GHS 35.00',
+      zone_name: 'Osu',
+    });
+    expect(item?.order_id).toBe(orderId('a'));
+    expect(item?.visit_key).toBe(orderId('a'));
+  });
+
+  // Break caught: a number masked twice (the API's own list masks it, and so does the judge) turned into something else.
+  it('leaves words the API already masked as they are', () => {
+    const page = parsePoolPage(poolPage([poolItem({ letter: 'a', name: 'Ama *******456' })]));
+    expect(page?.items[0]?.card.recipient_name).toBe('Ama *******456');
+  });
+});
+
 describe('the runs of the list', () => {
   // Break caught: a total the list did not state drawn as 0, and an approval worked out from the state.
   it('says a parcel count it was not given as none, and carries no visit, approval or collection', () => {

@@ -1,0 +1,800 @@
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { errorResponse, json, type FakeApi } from '../../../../test-support/fake-api';
+import { narrowRoom, restoreRoom } from '../../../../test-support/narrow-room';
+import {
+  createdRun,
+  orderId,
+  poolItem,
+  poolPage,
+  ZONE_LABONE,
+  ZONE_OSU,
+} from '../../../../test-support/planning-fixture';
+import { openPlanning } from '../../../../test-support/planning-world';
+import type { renderApp } from '../../../../test-support/render-app';
+import { todayText } from '../../../../platform/time/format-time';
+import { clearPlanningDrafts } from './planning-drafts';
+
+/**
+ * The planning workspace and a visit that changed after it was chosen (SLICE-002, Batch 10, B9-05), and the words of a parcel that a number was typed into (B9-07). **A visit is chosen whole.** When the pool
+ * is read again and says something else of it (a parcel left it, two joined another visit, a parcel came into it, a parcel is on a run, the parcel is gone from a pool that was read whole) it is told as
+ * changed where it is drawn, and **a changed visit is never saved, never merged and never silently dropped**: the officer chooses it again as it is now, or takes it out. The server's own check at the save is
+ * the last word, and is not touched.
+ */
+const OSU = { id: ZONE_OSU, name: 'Osu', locality: 'Osu' };
+const LABONE = { id: ZONE_LABONE, name: 'Labone', locality: 'Labone' };
+
+/** A parcel of a visit as the server lists it: the visit is the letter of the parcel whose id is its key, and every parcel of a visit has the recipient's name. */
+const item = (letter: string, visit: string, size: number, zone: typeof OSU = OSU) =>
+  poolItem({ letter, visit, visitSize: size, zone, name: `Recipient ${visit.toUpperCase()}` });
+
+const A = poolItem({ letter: 'a', zone: OSU });
+const D = poolItem({ letter: 'd', zone: OSU });
+const E = poolItem({ letter: 'e', zone: OSU });
+const F = poolItem({ letter: 'f', zone: LABONE });
+
+let api: FakeApi;
+afterEach(() => {
+  expect(api.unhandled).toEqual([]);
+  api.restore();
+  clearPlanningDrafts();
+  restoreRoom();
+});
+
+type Handlers = Record<string, (request: Request) => Response | Promise<Response>>;
+
+const open = (handlers: Handlers = {}, path = '/delivery-runs/new') => {
+  const world = openPlanning(path, {
+    handlers: { 'GET /ready-pool': pools([A, D, E]), ...handlers },
+  });
+  api = world.api;
+  return world.view;
+};
+
+/** The pool as the server pages it, one read after another: the first read gives the first pool, the next read the second, and the last is given again. */
+function pools(...reads: readonly (readonly unknown[])[]): () => Response {
+  let calls = 0;
+  return () => {
+    const read = reads[Math.min(calls, reads.length - 1)] ?? [];
+    calls += 1;
+    return json(200, poolPage(read));
+  };
+}
+
+const saves = () =>
+  api.requests.filter(
+    (request) => request.method === 'POST' && request.url.endsWith('/delivery-runs'),
+  );
+const bodyOf = async (index = -1): Promise<unknown> => saves().at(index)?.clone().json();
+const choose = async (view: ReturnType<typeof renderApp>, name: string) => {
+  await view.user.click(
+    await screen.findByRole('checkbox', { name: `Choose the visit of ${name}` }),
+  );
+};
+const chosenText = (text: string | RegExp) =>
+  screen.findByText(text, { selector: 'p[role="status"]' });
+const refresh = (view: ReturnType<typeof renderApp>) =>
+  view.user.click(screen.getByRole('button', { name: 'Refresh' }));
+const saveButton = () => screen.getByRole('button', { name: 'Save as a draft run' });
+const load = () =>
+  screen.getByRole('list', { name: 'The visits chosen, in the order of the stops' });
+const poolTable = () => screen.getByRole('table', { name: 'Visits in the ready pool' });
+const alertSaying = async (text: string | RegExp): Promise<HTMLElement> =>
+  waitFor(() => {
+    const said = screen
+      .getAllByRole('alert')
+      .find((alert) =>
+        text instanceof RegExp ? text.test(alert.textContent) : alert.textContent.includes(text),
+      );
+    if (said === undefined) throw new Error('No alert says it yet');
+    return said;
+  });
+/** The form is submitted as the page's own handler gets it, whatever the button looks like: Enter in a field of the form, or a button that was forced. */
+const submitForm = () => {
+  const form = saveButton().closest('form');
+  if (form === null) throw new Error('The save is not in a form.');
+  fireEvent.submit(form);
+};
+const againName = (name: string) => `Choose the visit of ${name} again, as it is now`;
+const outName = (name: string) => `Take the visit of ${name} out of the run`;
+
+/** Two parcels of one recipient, a visit of two, and what the pool says of them after one of them left it: a visit each. */
+const P = item('p', 'p', 2);
+const Q = item('q', 'p', 2);
+const SPLIT = [item('p', 'p', 1), item('q', 'q', 1)];
+
+/** The page after the officer chose the visit of Recipient P and the pool was read again. */
+async function chosenThenChanged(
+  next: readonly unknown[],
+  options: { readonly path?: string; readonly handlers?: Handlers } = {},
+): Promise<ReturnType<typeof renderApp>> {
+  const view = open({ 'GET /ready-pool': pools([P, Q], next), ...options.handlers }, options.path);
+  await choose(view, 'Recipient P');
+  expect(await chosenText('1 visit and 2 parcels chosen (proposed, not saved)')).toBeVisible();
+  await refresh(view);
+  return view;
+}
+
+describe('a visit that a parcel left (a split)', () => {
+  // Break caught (B9-05): a visit that no longer exists as chosen read as whole (the parcels held as many as the size the pool now gives) and saved, with nothing said to the officer.
+  it('is flagged in the load and in the pool row, in words, with the two ways forward, and the save is blocked', async () => {
+    await chosenThenChanged(SPLIT);
+
+    const flagged = await within(load()).findByText(
+      'A parcel of this visit moved to another visit.',
+    );
+    expect(flagged).toBeVisible();
+    expect(
+      within(load()).getByText('This visit now has 1 parcel, you chose it with 2.'),
+    ).toBeVisible();
+    // The row of the pool says it where it is drawn, too.
+    expect(
+      within(poolTable()).getByText('A parcel of this visit moved to another visit.'),
+    ).toBeVisible();
+    expect(
+      within(poolTable()).getByText('This visit now has 1 parcel, you chose it with 2.'),
+    ).toBeVisible();
+
+    // Two ways forward, and no other: choose it again as it is now, or take it out.
+    expect(within(load()).getByRole('button', { name: againName('Recipient P') })).toBeEnabled();
+    expect(within(load()).getByRole('button', { name: outName('Recipient P') })).toBeEnabled();
+    expect(saveButton()).toBeDisabled();
+    expect(screen.getByText(/A visit you chose has changed since you chose it/)).toBeVisible();
+    expect(saves()).toHaveLength(0);
+  });
+
+  // Break caught: a choice made again that merges (a parcel that left stays in the visit), or loses the visit, or leaves the flag.
+  it('is chosen again as the pool has it now: its parcels are the parcels of its key, the flag goes, and the save sends them', async () => {
+    const view = await chosenThenChanged(SPLIT);
+    await within(load()).findByText('A parcel of this visit moved to another visit.');
+
+    await view.user.click(within(load()).getByRole('button', { name: againName('Recipient P') }));
+
+    expect(await chosenText('1 visit and 1 parcel chosen (proposed, not saved)')).toBeVisible();
+    expect(screen.queryByText(/moved to another visit/)).toBeNull();
+    expect(screen.queryByText(/Changed since you chose it/)).toBeNull();
+    // The press went with its control: the focus is on the visit still, and not on the top of the page.
+    expect(within(load()).getByRole('button', { name: outName('Recipient P') })).toHaveFocus();
+    await waitFor(() => {
+      expect(saveButton()).toBeEnabled();
+    });
+  });
+
+  // Break caught: a visit chosen again that is saved as it was before (the parcel that left still in the run), or a save that sends anything but the parcels the officer now sees chosen.
+  it('is saved once chosen again, with the parcels it has now', async () => {
+    const view = await chosenThenChanged(SPLIT, {
+      handlers: {
+        'POST /delivery-runs': () => json(201, createdRun([orderId('p')], 'n', todayText())),
+      },
+    });
+    await within(load()).findByText('A parcel of this visit moved to another visit.');
+    await view.user.click(within(load()).getByRole('button', { name: againName('Recipient P') }));
+    await waitFor(() => {
+      expect(saveButton()).toBeEnabled();
+    });
+    await view.user.click(saveButton());
+    await waitFor(() => {
+      expect(saves()).toHaveLength(1);
+    });
+    expect(await bodyOf()).toEqual({ order_ids: [orderId('p')], service_date: todayText() });
+  });
+
+  // Break caught: the search's "Choose its visit" bringing a visit chosen already up to date with parcels the officer never saw, or doing nothing for a visit that changed, so that the officer's other way in does not repair it.
+  it('is chosen again by choosing its visit from a search result, as the pool has it now', async () => {
+    const view = await chosenThenChanged(SPLIT, {
+      handlers: {
+        'POST /ops/lookup': () =>
+          json(200, {
+            items: [
+              {
+                kind: 'RECIPIENT_CONFIRMATION',
+                id: orderId('p'),
+                code: 'ACC-OR-PPP222',
+                title: 'Recipient P',
+                state: 'AWAITING_ATTEMPT',
+                service_date: todayText(),
+              },
+            ],
+          }),
+      },
+    });
+    await within(load()).findByText('A parcel of this visit moved to another visit.');
+
+    await view.user.type(
+      screen.getByRole('searchbox', { name: /Search the pool/ }),
+      'Recipient{Enter}',
+    );
+    await view.user.click(
+      await screen.findByRole('button', { name: 'Choose the visit of ACC-OR-PPP222' }),
+    );
+
+    expect(await chosenText('1 visit and 1 parcel chosen (proposed, not saved)')).toBeVisible();
+    expect(screen.queryByText(/moved to another visit/)).toBeNull();
+    await waitFor(() => {
+      expect(saveButton()).toBeEnabled();
+    });
+  });
+
+  // Break caught: a way forward that is no way out: the visit taken out leaves the flag on the page, or its parcels in the run.
+  it('is taken out, and the save is open again for what is left', async () => {
+    const view = open({ 'GET /ready-pool': pools([P, Q, A], [...SPLIT, A]) });
+    await choose(view, 'Recipient P');
+    await choose(view, 'Recipient A');
+    await refresh(view);
+    await within(load()).findByText('A parcel of this visit moved to another visit.');
+    expect(saveButton()).toBeDisabled();
+
+    await view.user.click(within(load()).getByRole('button', { name: outName('Recipient P') }));
+
+    expect(await chosenText('1 visit and 1 parcel chosen (proposed, not saved)')).toBeVisible();
+    expect(screen.queryByText(/Changed since you chose it/)).toBeNull();
+    await waitFor(() => {
+      expect(saveButton()).toBeEnabled();
+    });
+  });
+});
+
+describe('a visit that was regrouped', () => {
+  const REGROUPED = [item('o', 'o', 3), item('p', 'o', 3), item('q', 'o', 3)];
+
+  // Break caught: two parcels that joined a visit with a third taken as nothing, because no row of the pool carries the key the visit was chosen under.
+  it('is flagged though no row carries its key, and is chosen again as the visit its parcels are in now', async () => {
+    const view = await chosenThenChanged(REGROUPED);
+
+    expect(
+      await within(load()).findByText('2 parcels of this visit moved to another visit.'),
+    ).toBeVisible();
+    expect(saveButton()).toBeDisabled();
+    // The visit they are in now is in the pool, and not chosen.
+    expect(
+      screen.getByRole('checkbox', { name: 'Choose the visit of Recipient O' }),
+    ).not.toBeChecked();
+
+    await view.user.click(within(load()).getByRole('button', { name: againName('Recipient P') }));
+
+    expect(await chosenText('1 visit and 3 parcels chosen (proposed, not saved)')).toBeVisible();
+    expect(
+      within(load()).getByRole('list', { name: 'Parcels of the visit of Recipient O' }),
+    ).toBeVisible();
+    expect(screen.queryByText(/moved to another visit/)).toBeNull();
+  });
+});
+
+describe('a visit that grew', () => {
+  const GREW = [item('p', 'p', 3), item('q', 'p', 3), item('r', 'p', 3)];
+
+  // Break caught: a parcel that came into a visit after it was whole added to it without a word, and its new size adopted, so that a visit chosen as two is saved as three.
+  it('is flagged with the size it was chosen with, keeps the parcels the officer chose, and is chosen again with the new one', async () => {
+    const view = await chosenThenChanged(GREW);
+
+    expect(
+      await within(load()).findByText('This visit now has 3 parcels, you chose it with 2.'),
+    ).toBeVisible();
+    expect(
+      within(
+        screen.getByRole('list', { name: 'Parcels of the visit of Recipient P' }),
+      ).getAllByRole('listitem'),
+    ).toHaveLength(2);
+    expect(saveButton()).toBeDisabled();
+
+    await view.user.click(within(load()).getByRole('button', { name: againName('Recipient P') }));
+
+    expect(await chosenText('1 visit and 3 parcels chosen (proposed, not saved)')).toBeVisible();
+    expect(
+      within(
+        screen.getByRole('list', { name: 'Parcels of the visit of Recipient P' }),
+      ).getAllByRole('listitem'),
+    ).toHaveLength(3);
+  });
+});
+
+describe('what a read that was not whole cannot prove', () => {
+  // Break caught: every visit chosen on another page flagged gone at each refresh, because the page that lists it was not read again.
+  it('flags nothing when a parcel is not on the first page of the pool that was read again', async () => {
+    const view = open({
+      'GET /ready-pool': (() => {
+        let calls = 0;
+        return () => {
+          calls += 1;
+          return json(200, poolPage(calls === 1 ? [A, D] : [D], 'second'));
+        };
+      })(),
+    });
+    await choose(view, 'Recipient A');
+
+    await refresh(view);
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('checkbox', { name: 'Choose the visit of Recipient A' }),
+      ).toBeNull();
+    });
+
+    expect(
+      within(load()).getByRole('list', { name: 'Parcels of the visit of Recipient A' }),
+    ).toBeVisible();
+    expect(screen.queryByText(/no longer in the pool/i)).toBeNull();
+    expect(screen.queryByText(/Changed since you chose it/)).toBeNull();
+    await waitFor(() => {
+      expect(saveButton()).toBeEnabled();
+    });
+  });
+
+  // Break caught: a visit of another zone, or in no place that was asked for, flagged gone by a read that was narrowed to a zone or a place and so never could have listed it; and the rule widened or narrowed away.
+  it('flags nothing for a parcel a read narrowed to another zone or to a place does not list, and flags it where the read of its own zone lacks it', async () => {
+    const byQuery = (request: Request): Response => {
+      const query = new URL(request.url).searchParams;
+      if (query.get('locality') === 'Labone' || query.get('zone') === ZONE_LABONE) {
+        return json(200, poolPage([F]));
+      }
+      if (query.get('zone') === ZONE_OSU) return json(200, poolPage([D]));
+      return json(200, poolPage([A, D, F]));
+    };
+    const view = open({ 'GET /ready-pool': byQuery });
+    await choose(view, 'Recipient A');
+
+    const gone = (name: string) =>
+      waitFor(() => {
+        expect(screen.queryByRole('checkbox', { name: `Choose the visit of ${name}` })).toBeNull();
+      });
+
+    // Another zone: Recipient A is not in it, and nothing is said.
+    await view.user.selectOptions(screen.getByRole('combobox', { name: 'Zone' }), 'Labone');
+    await gone('Recipient A');
+    expect(screen.getByRole('checkbox', { name: 'Choose the visit of Recipient F' })).toBeVisible();
+    expect(screen.queryByText(/Changed since you chose it/)).toBeNull();
+    expect(screen.queryByText(/no longer in the pool/i)).toBeNull();
+    await waitFor(() => {
+      expect(saveButton()).toBeEnabled();
+    });
+
+    // A place: the read is narrowed to it, so it proves nothing of a parcel of another place.
+    await view.user.selectOptions(screen.getByRole('combobox', { name: 'Zone' }), 'All zones');
+    expect(
+      await screen.findByRole('checkbox', { name: 'Choose the visit of Recipient A' }),
+    ).toBeChecked();
+    await view.user.selectOptions(
+      screen.getByRole('combobox', { name: 'Place within the zone' }),
+      'Labone',
+    );
+    await gone('Recipient A');
+    expect(screen.getByRole('checkbox', { name: 'Choose the visit of Recipient F' })).toBeVisible();
+    expect(screen.queryByText(/no longer in the pool/i)).toBeNull();
+
+    // The zone the parcel is in, read whole, does not list it: that is the proof the page already took.
+    await view.user.selectOptions(screen.getByRole('combobox', { name: 'Zone' }), 'Osu');
+    expect(
+      await within(load()).findByText('A parcel of this visit is no longer in the pool.'),
+    ).toBeVisible();
+  });
+});
+
+describe('a parcel that another officer claimed', () => {
+  // Break caught: a parcel that is no longer in the pool saved with the visit, or told in the words of another change, or offered a way forward that cannot work.
+  it('is flagged with its own words when the pool read whole no longer lists it, and the visit can only be taken out', async () => {
+    const view = open({ 'GET /ready-pool': pools([A, D, E], [A, E]) });
+    await choose(view, 'Recipient A');
+    await choose(view, 'Recipient D');
+    await refresh(view);
+
+    expect(
+      await within(load()).findByText('A parcel of this visit is no longer in the pool.'),
+    ).toBeVisible();
+    // The parcel is marked too, as the page marked it before.
+    expect(
+      screen.getByText(/No longer in the pool: it may be on another run, or held/),
+    ).toBeVisible();
+    expect(within(load()).queryByRole('button', { name: againName('Recipient D') })).toBeNull();
+    expect(saveButton()).toBeDisabled();
+
+    await view.user.click(within(load()).getByRole('button', { name: outName('Recipient D') }));
+    await waitFor(() => {
+      expect(saveButton()).toBeEnabled();
+    });
+    expect(screen.queryByText(/no longer in the pool/i)).toBeNull();
+  });
+
+  // Break caught: the server's own check at the save replaced by the page's: a parcel that was claimed after the pool was read must still be refused by the server and drawn on the parcel.
+  it('is refused by the server at the save when the page did not know, and the refusal is drawn on the parcel', async () => {
+    const view = open({
+      'POST /delivery-runs': () =>
+        errorResponse(409, 'STATE_CONFLICT', {
+          violations: [
+            {
+              in: 'body',
+              pointer: '/order_ids/1',
+              rule: 'already_on_a_run',
+              code: 'STATE_CONFLICT',
+              delivery_run_id: orderId('r'),
+            },
+          ],
+        }),
+    });
+    await choose(view, 'Recipient A');
+    await choose(view, 'Recipient D');
+    await view.user.click(saveButton());
+
+    await alertSaying(/Some parcels were put on another run while you chose/);
+    const refused = screen.getByRole('list', { name: 'Parcels of the visit of Recipient D' });
+    expect(within(refused).getByText('This parcel was put on another run.')).toBeVisible();
+    expect(saves()).toHaveLength(1);
+    expect(await bodyOf()).toEqual({
+      order_ids: [orderId('a'), orderId('d')],
+      service_date: todayText(),
+    });
+  });
+});
+
+describe('a parcel that a run saved here holds', () => {
+  // Break caught: a parcel that is on a run the officer saved offered again in another draft, because the pool read had not caught up (or the draft was never looked at).
+  it('is flagged in the draft that still holds it, with the run that holds it, and not as gone', async () => {
+    const view = open({
+      'GET /ready-pool': pools([A, D], [D]),
+      'POST /delivery-runs': () => json(201, createdRun([orderId('a')], 'n', todayText())),
+    });
+    await choose(view, 'Recipient A');
+    await view.user.click(screen.getByRole('button', { name: 'Start another run' }));
+    await choose(view, 'Recipient A');
+    await view.user.click(screen.getByRole('tab', { name: /Run 1/ }));
+    await view.user.click(saveButton());
+    expect(await screen.findByText('A saved run’s page')).toBeVisible();
+
+    await act(async () => {
+      await view.router.navigate('/delivery-runs/new');
+    });
+
+    await screen.findByRole('list', { name: 'The visits chosen, in the order of the stops' });
+    expect(
+      await within(load()).findByText('A parcel of this visit is on run ACC-DR-NNN333 now.'),
+    ).toBeVisible();
+    expect(screen.queryByText('A parcel of this visit is no longer in the pool.')).toBeNull();
+    expect(saveButton()).toBeDisabled();
+  });
+});
+
+describe('the visits that did not change', () => {
+  // Break caught: the visits that did not change moved, rebuilt or emptied when another one is chosen again (their place, their order, or the reason the officer wrote).
+  it('keep their place, their order and the officer’s reason when a visit is chosen again', async () => {
+    const urgent = poolItem({ letter: 'h', zone: OSU, level: 3, facts: ['premium'] });
+    const view = open({
+      'GET /ready-pool': pools([urgent, A, D, P, Q], [urgent, A, D, ...SPLIT]),
+      'POST /delivery-runs': () =>
+        json(201, createdRun([orderId('d'), orderId('a'), orderId('p')], 'n', todayText())),
+    });
+    await choose(view, 'Recipient A');
+    await choose(view, 'Recipient P');
+    await choose(view, 'Recipient D');
+    const control = (name: string) => screen.getByRole('button', { name });
+    await view.user.click(control('Move the visit of Recipient D earlier'));
+    await view.user.click(control('Move the visit of Recipient D earlier'));
+    const reason = await screen.findByRole('textbox', {
+      name: /Why is a higher-priority parcel of a zone left out/,
+    });
+    await view.user.type(reason, 'The road to Osu is shut until noon');
+    const headings = () =>
+      within(load())
+        .getAllByRole('heading', { level: 3 })
+        .map((h) => h.textContent);
+    expect(headings()).toEqual(['1. Recipient D', '2. Recipient A', '3. Recipient P']);
+
+    await refresh(view);
+    await within(load()).findByText('A parcel of this visit moved to another visit.');
+    // Only the visit that changed is told, and the others are as they were.
+    expect(screen.getAllByText('A parcel of this visit moved to another visit.')).toHaveLength(2);
+    await view.user.click(within(load()).getByRole('button', { name: againName('Recipient P') }));
+
+    expect(await chosenText('3 visits and 3 parcels chosen (proposed, not saved)')).toBeVisible();
+    expect(headings()).toEqual(['1. Recipient D', '2. Recipient A', '3. Recipient P']);
+    expect(screen.getByRole('textbox', { name: /Why is a higher-priority parcel/ })).toHaveValue(
+      'The road to Osu is shut until noon',
+    );
+    await waitFor(() => {
+      expect(saveButton()).toBeEnabled();
+    });
+    await view.user.click(saveButton());
+    await waitFor(() => {
+      expect(saves()).toHaveLength(1);
+    });
+    expect(await bodyOf()).toEqual({
+      order_ids: [orderId('d'), orderId('a'), orderId('p')],
+      service_date: todayText(),
+      priority_reason: 'The road to Osu is shut until noon',
+    });
+  });
+});
+
+describe('a save that the page does not let through', () => {
+  // Break caught (B9-05): the block only on the button, so that Enter in a field of the form, or a button that was forced, sent a changed visit to the server.
+  it('is refused inside the submit for a visit that changed, with words and the focus on the visit, and nothing is sent', async () => {
+    await chosenThenChanged(SPLIT);
+    await within(load()).findByText('A parcel of this visit moved to another visit.');
+
+    submitForm();
+
+    const said = await alertSaying(/A visit you chose has changed since you chose it/);
+    expect(said).toBeVisible();
+    expect(within(load()).getByRole('button', { name: againName('Recipient P') })).toHaveFocus();
+    expect(saves()).toHaveLength(0);
+  });
+
+  // Break caught: a visit whose other parcels were never read saved partial, which is what "a visit is chosen whole" forbids (the button was only held while a next page was being read).
+  it('is refused for a visit that is not whole, whose rest the read cannot show, and is open again when it is', async () => {
+    const byQuery = (request: Request): Response =>
+      new URL(request.url).searchParams.get('zone') === ZONE_OSU
+        ? json(200, poolPage([item('b', 'b', 2)]))
+        : json(200, poolPage([item('b', 'b', 2), item('c', 'b', 2, LABONE)]));
+    const view = open({ 'GET /ready-pool': byQuery });
+    await screen.findByRole('checkbox', { name: 'Choose the visit of Recipient B' });
+    await view.user.selectOptions(screen.getByRole('combobox', { name: 'Zone' }), 'Osu');
+    await waitFor(() => {
+      expect(screen.getByText(/1 read so far/)).toBeVisible();
+    });
+    await choose(view, 'Recipient B');
+    expect(await chosenText('1 visit and 1 parcel chosen (proposed, not saved)')).toBeVisible();
+    expect(saveButton()).toBeDisabled();
+    expect(screen.getByText(/A visit you chose is not whole yet/)).toBeVisible();
+
+    submitForm();
+
+    await alertSaying(/A visit you chose is not whole yet/);
+    expect(within(load()).getByRole('button', { name: outName('Recipient B') })).toHaveFocus();
+    expect(saves()).toHaveLength(0);
+
+    // The rest of the visit is read once every zone is shown, and the visit is whole.
+    await view.user.selectOptions(screen.getByRole('combobox', { name: 'Zone' }), 'All zones');
+    await waitFor(() => {
+      expect(saveButton()).toBeEnabled();
+    });
+    expect(screen.queryByText(/A visit you chose is not whole yet/)).toBeNull();
+  });
+
+  // Break caught: the rest of a visit told as "being read" when nothing reads it (the pool has more pages, but the filter is on a zone that is not the visit's), so that the officer who cannot save is never told to show every zone.
+  it('tells the officer to show every zone, and not that the rest is being read, when a filter is on another zone', async () => {
+    const byQuery = (request: Request): Response | Promise<Response> => {
+      const query = new URL(request.url).searchParams;
+      if (query.get('zone') === ZONE_LABONE) return json(200, poolPage([F], 'more'));
+      // The rest of the visit is on the second page, which is on its way.
+      if (query.get('page_token') === 'second') return new Promise<Response>(() => undefined);
+      return json(200, poolPage([item('b', 'b', 2), F], 'second'));
+    };
+    const view = open({ 'GET /ready-pool': byQuery });
+    await choose(view, 'Recipient B');
+    expect(
+      await within(load()).findByText('Reading the other 1 of this visit from the pool…'),
+    ).toBeVisible();
+
+    await view.user.selectOptions(screen.getByRole('combobox', { name: 'Zone' }), 'Labone');
+
+    expect(
+      await within(load()).findByText('Show every zone to read the rest of this visit.'),
+    ).toBeVisible();
+    expect(within(load()).queryByText(/Reading the other/)).toBeNull();
+  });
+
+  // Break caught: a save sent while the pool is being read again, when a change the officer has not yet seen may be on its way, and one sent on a read that failed.
+  it('is refused while the pool is being read again, and while its read failed, and nothing is sent', async () => {
+    let reads = 0;
+    const view = open({
+      'GET /ready-pool': () => {
+        reads += 1;
+        if (reads === 1) return json(200, poolPage([A, D]));
+        if (reads === 2) return new Promise<Response>(() => undefined);
+        return json(200, poolPage([A, D]));
+      },
+    });
+    await choose(view, 'Recipient A');
+    await view.user.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => {
+      expect(screen.getByText('Checking…')).toBeVisible();
+    });
+    expect(saveButton()).toBeDisabled();
+    expect(screen.getByText('The pool is being read. Save once it has been read.')).toBeVisible();
+
+    submitForm();
+
+    await alertSaying('The pool is being read. Save once it has been read.');
+    expect(saves()).toHaveLength(0);
+  });
+
+  // Break caught: a save sent on a pool whose last read failed (what was chosen cannot be checked against it), or a save that stays shut once the pool has been read again.
+  it('is refused when the read of the pool failed, and is open again once it is read', async () => {
+    let reads = 0;
+    const view = open({
+      'GET /ready-pool': () => {
+        reads += 1;
+        return reads === 2 ? errorResponse(500, 'INTERNAL_ERROR') : json(200, poolPage([A, D]));
+      },
+    });
+    await choose(view, 'Recipient A');
+    await refresh(view);
+    await waitFor(() => {
+      expect(screen.getByText(/Refresh failed/)).toBeVisible();
+    });
+    const failed =
+      'The pool could not be read, so what you chose cannot be checked against it. Press Refresh, then save.';
+    expect(saveButton()).toBeDisabled();
+    expect(screen.getByText(failed)).toBeVisible();
+
+    submitForm();
+
+    await alertSaying(failed);
+    expect(saves()).toHaveLength(0);
+
+    await refresh(view);
+    await waitFor(() => {
+      expect(saveButton()).toBeEnabled();
+    });
+    expect(screen.queryByText(failed)).toBeNull();
+  });
+});
+
+describe('the pool, and a visit that changed', () => {
+  // Break caught: the flag drawn on the builder alone, so that an officer who is only choosing in the pool is told nothing of a visit that changed.
+  it('is flagged in the pool’s own page, with the way to the builder', async () => {
+    await chosenThenChanged(SPLIT, { path: '/ready-pool' });
+
+    expect(
+      await within(load()).findByText('A parcel of this visit moved to another visit.'),
+    ).toBeVisible();
+    expect(within(load()).getByRole('button', { name: againName('Recipient P') })).toBeEnabled();
+    expect(screen.getByRole('link', { name: 'Review and save this run' })).toHaveAttribute(
+      'href',
+      '/delivery-runs/new',
+    );
+  });
+
+  // Break caught: a pool row drawn as a card that says nothing of the change that the table row says.
+  it('is flagged on the card of its row in a narrow room', async () => {
+    narrowRoom();
+    await chosenThenChanged(SPLIT);
+
+    expect(
+      await within(load()).findByText('A parcel of this visit moved to another visit.'),
+    ).toBeVisible();
+    const card = screen
+      .getByRole('checkbox', { name: 'Choose the visit of Recipient P' })
+      .closest('[data-row-id]');
+    expect(card).not.toBeNull();
+    expect(
+      within(card as HTMLElement).getByText('A parcel of this visit moved to another visit.'),
+    ).toBeVisible();
+  });
+});
+
+describe('a number typed into the words of a parcel', () => {
+  const SLASHES = 'Ama 024/412/3456';
+  const SPACES = 'Kofi 024    412   3456';
+  const FULL_NUMBER = /024\/412\/3456|024 {2,}412 {2,}3456|0244123456|4123456/;
+  const typed = [
+    poolItem({
+      letter: 'x',
+      zone: OSU,
+      name: SLASHES,
+      address: 'House 12, 024    412   3456 Oxford Street',
+      landmark: 'Opposite the mosque, 024/412/3456',
+    }),
+    poolItem({ letter: 'y', zone: OSU, name: SPACES, address: 'Plot 4 Block 7, Spintex Road' }),
+  ];
+
+  // Break caught (B9-07): a number typed into a name or an address read off the list, the load, the label of a control, the search results or the held parcels because only the number of the card was taken out.
+  it('is masked on the pool list, in the chosen load, in every label built from a name, in the search results and in the held parcels', async () => {
+    const view = open({
+      'GET /ready-pool': () => json(200, poolPage(typed)),
+      'GET /held-parcels': () =>
+        json(200, {
+          items: [
+            {
+              order_id: orderId('h'),
+              order_code: 'ACC-OR-HHH222',
+              hub_id: '5b6c7d8e-9f01-4a2b-8c3d-4e5f6a7b8c9d',
+              recipient_name: 'Held 024/412/3456',
+              category: 'PHYSICAL',
+              confirmation_state: 'CONFIRMED',
+              fulfilment_state: 'READY_FOR_DISPATCH',
+              held_since: '2026-12-19T09:00:00.000Z',
+              age_days: 2,
+              failed_days: 0,
+              contact_owner: null,
+              committed_date: '2026-12-21',
+              last_reason: null,
+              follow_up: null,
+              extension_expires_on: null,
+              extension_date_limit: null,
+              review_on: null,
+              issue: null,
+              senior_review: null,
+              next_step: 'RESOLVE_PHYSICAL_HOLD',
+              custody: 'HUB',
+              instruction: null,
+            },
+          ],
+          next_page_token: null,
+        }),
+      'POST /ops/lookup': () =>
+        json(200, {
+          items: [
+            {
+              kind: 'RECIPIENT_CONFIRMATION',
+              id: orderId('x'),
+              code: 'ACC-OR-XXX222',
+              title: SLASHES,
+              state: 'AWAITING_ATTEMPT',
+              phone_hint: '+233******456',
+              service_date: todayText(),
+            },
+            {
+              kind: 'RECIPIENT_CONFIRMATION',
+              id: orderId('y'),
+              code: null,
+              title: SPACES,
+              state: 'AWAITING_ATTEMPT',
+              service_date: todayText(),
+            },
+          ],
+        }),
+      'POST /delivery-runs': () =>
+        json(201, createdRun([orderId('x'), orderId('y')], 'n', todayText())),
+    });
+
+    // The pool list: the label of each box is built from the name, and the rows are drawn once the pool is read.
+    expect(
+      await screen.findByRole('checkbox', { name: 'Choose the visit of Ama *******456' }),
+    ).toBeVisible();
+    const table = poolTable();
+    expect(within(table).getByText('Ama *******456')).toBeVisible();
+    expect(within(table).getByText('Kofi *******456')).toBeVisible();
+    expect(within(table).getByText('House 12, *******456 Oxford Street')).toBeVisible();
+    // What is not a number is as it was: an ordinary address and an order's code.
+    expect(within(table).getByText('Plot 4 Block 7, Spintex Road')).toBeVisible();
+    expect(within(table).getByText('ACC-OR-XXX222')).toBeVisible();
+    // The label of the box is built from the name.
+    await choose(view, 'Ama *******456');
+    await choose(view, 'Kofi *******456');
+
+    // The chosen load, and every label that is built from a name.
+    const chosen = load();
+    expect(within(chosen).getByRole('heading', { name: '1. Ama *******456' })).toBeVisible();
+    expect(
+      within(chosen).getByRole('list', { name: 'Parcels of the visit of Ama *******456' }),
+    ).toBeVisible();
+    expect(
+      within(chosen).getByRole('button', { name: 'Move the visit of Kofi *******456 earlier' }),
+    ).toBeVisible();
+    expect(
+      within(chosen).getByRole('button', {
+        name: 'Take the visit of Ama *******456 out of the run',
+      }),
+    ).toBeVisible();
+    expect(within(chosen).getByText('House 12, *******456 Oxford Street, Osu')).toBeVisible();
+    expect(within(chosen).getByText('Plot 4 Block 7, Spintex Road, Osu')).toBeVisible();
+
+    // The search results.
+    await view.user.type(screen.getByRole('searchbox', { name: /Search the pool/ }), 'Ama{Enter}');
+    const results = await screen.findByRole('list', { name: 'Search results' });
+    expect(await within(results).findByText(/Ama \*{7}456/)).toBeVisible();
+    expect(
+      within(results).getByRole('button', { name: 'Choose the visit of ACC-OR-XXX222' }),
+    ).toBeVisible();
+    expect(
+      within(results).getByRole('button', { name: 'Choose the visit of Kofi *******456' }),
+    ).toBeVisible();
+
+    // The held parcels.
+    const held = await screen.findByRole('list', { name: /Held parcels/ });
+    expect(within(held).getByText(/Held \*{7}456/)).toBeVisible();
+
+    // The number is nowhere, in a text or in an attribute.
+    expect(document.body.innerHTML).not.toMatch(FULL_NUMBER);
+
+    // The masking changes what is shown and never what is sent.
+    await view.user.click(saveButton());
+    await waitFor(() => {
+      expect(saves()).toHaveLength(1);
+    });
+    expect(await bodyOf()).toEqual({
+      order_ids: [orderId('x'), orderId('y')],
+      service_date: todayText(),
+    });
+    expect(JSON.stringify(await bodyOf())).not.toMatch(FULL_NUMBER);
+  });
+});

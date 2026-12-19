@@ -1,5 +1,6 @@
 import { calendarDateOf, parseLocation, type LocationView } from '../pickup/pickup-shape';
 import { instantOf, isOneOf, isRecord, lineOf, uuidOf } from '../staff/staff-shape';
+import { maskPhoneNumbers } from './mask-numbers';
 
 /**
  * What the planning screens (SLICE-002, E3: R9 the ready pool, R10 the run builder, R11 the day's runs) believe of an answer, judged field by field before anything is drawn, as the pickup, manifest and
@@ -13,6 +14,10 @@ import { instantOf, isOneOf, isRecord, lineOf, uuidOf } from '../staff/staff-sha
  *    so approval is never inferred from `DRAFT`, and a count the list did not state is `null` and never 0.
  * 3. **A refusal of a creation names its parcels by position** (`/order_ids/3`), which `creationConflictsOf` reads from the error body (the generic failure keeps only the place and the rule), together with the
  *    run and stop that already hold a parcel where the caller's scope reaches them.
+ *
+ * **The free text of a parcel is judged too (B9-07).** A name, a sender, an address, a landmark and a note are words a person typed, and a number typed into them is no less a number: the judges apply the
+ * API's own rule (`maskPhoneNumbers`, `mask-numbers.ts`) to every one of them, so that what a screen draws, a draft keeps, a label says and a dialog asks is already masked, and no screen can build text from
+ * a raw field. Codes, zone names, dates and prices are not free text and are not touched; the identifiers a save sends are never masked.
  */
 
 export const POOL_COMMERCIAL_STATES = ['CREDIT_RESERVED', 'PREPAID', 'NO_VENDOR_CHARGE'] as const;
@@ -112,6 +117,20 @@ const MAX_ROWS = 200;
 
 const nullableLine = (value: unknown): string | null | undefined =>
   value === undefined || value === null ? null : lineOf(value);
+/** A line of words a person typed, with any number in it masked to its last three digits. */
+const wordsLine = (value: unknown): string | undefined => {
+  const line = lineOf(value);
+  return line === undefined ? undefined : maskPhoneNumbers(line);
+};
+const nullableWords = (value: unknown): string | null | undefined =>
+  value === undefined || value === null ? null : wordsLine(value);
+/** A place as the words of the person who typed it, with any number in the address and the landmark masked. */
+function maskedLocation(location: LocationView): LocationView {
+  return {
+    address: maskPhoneNumbers(location.address),
+    ...(location.landmark === undefined ? {} : { landmark: maskPhoneNumbers(location.landmark) }),
+  };
+}
 const nullableInstant = (value: unknown): string | null | undefined =>
   value === undefined || value === null ? null : instantOf(value);
 const count = (value: unknown): number | undefined =>
@@ -138,10 +157,11 @@ export function parsePoolCard(body: unknown): PoolCardView | undefined {
   if (!isRecord(body)) return undefined;
   const order_id = uuidOf(body.order_id);
   const order_code = lineOf(body.order_code);
-  const sender = nullableLine(body.sender_name);
-  const recipient = lineOf(body.recipient_name);
-  const destination = parseLocation(body.destination);
-  const refined = nullableLine(body.refined_location_note);
+  const sender = nullableWords(body.sender_name);
+  const recipient = wordsLine(body.recipient_name);
+  const place = parseLocation(body.destination);
+  const destination = place === undefined ? undefined : maskedLocation(place);
+  const refined = nullableWords(body.refined_location_note);
   const zone = lineOf(body.zone_name);
   const committed = calendarDateOf(body.committed_date);
   const flags = body.handling_flags ?? [];
