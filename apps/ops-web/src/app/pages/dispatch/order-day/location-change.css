@@ -1,0 +1,69 @@
+/*
+ * The screen of an order's changed place (SLICE-002, E5, R7). Layout only: every colour, size and space comes from tokens.css, and the components do the rest. There is no table: each request is lists of
+ * facts, and the two places sit side by side where the room allows and one above the other where it does not, never scrolling sideways at 320 px (an address wraps wherever it must).
+ */
+.location-back {
+  margin: 0 0 var(--space-4);
+}
+
+.location-request {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.location-request__standing {
+  margin: 0;
+  font-weight: var(--text-heading-sm-weight);
+  overflow-wrap: anywhere;
+}
+
+/* The place in force beside the place asked for: two columns when each can have 18rem, one under the other when not. */
+.location-places {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  gap: var(--space-4);
+  margin: 0;
+}
+
+.location-places > * {
+  min-width: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-md);
+  overflow-wrap: anywhere;
+}
+
+.location-request dl,
+.location-request dd {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.location-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+}
+
+.location-acts__cannot,
+.location-note {
+  margin: 0;
+  max-width: 40rem;
+}
+
+.location-refusal-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The notice of what was decided: it takes focus when it appears, and the ring is the page's own (`:focus-visible`, base.css). */
+.location-notice {
+  display: grid;
+  gap: var(--space-2);
+}

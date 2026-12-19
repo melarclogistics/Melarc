@@ -55,6 +55,8 @@ import { RiderDevicePage } from '../pages/riders/RiderDevicePage';
 import { RiderDeviceRegisterPage } from '../pages/riders/RiderDeviceRegisterPage';
 import { RiderListPage } from '../pages/riders/RiderListPage';
 import { RiderNewPage } from '../pages/riders/RiderNewPage';
+import { DeliveryCommitmentPage } from '../pages/dispatch/order-day/DeliveryCommitmentPage';
+import { DeliveryLocationChangePage } from '../pages/dispatch/order-day/DeliveryLocationChangePage';
 import { DeliveryRunPage } from '../pages/dispatch/run/DeliveryRunPage';
 import { RunsReviewPage } from '../pages/dispatch/run/RunsReviewPage';
 import { VendorApplicationPage } from '../pages/vendors/VendorApplicationPage';
@@ -710,6 +712,22 @@ export const SIGNED_IN_ROUTES: readonly SignedInRoute[] = [
     menu: null,
   },
   // @dispatch-e5-routes (SLICE-002, E5: the changed place and the promised day of one order; entries are added after this line and it stays)
+  // The requests to change an order's place, and what was decided of each (SLICE-002, E5 R7): read under `dispatch.read`; accepting or declining the newest request that waits is behind the key of the calls, which the page
+  // asks of the session and the server asks again. It has no entry of its own: it is reached from the call of the parcel and from the order.
+  {
+    path: '/orders/:id/delivery-location-change',
+    element: <DeliveryLocationChangePage />,
+    access: { permission: 'dispatch.read', capability: 'see the calls to recipients' },
+    menu: null,
+  },
+  // The days an order is promised for, and moving one on a request (SLICE-002, E5 R8): read under `delivery.read`; moving the day is behind the key of its own, which the page asks of the session and the server asks again.
+  // It has no entry of its own: it is reached from the call of the parcel and from the order.
+  {
+    path: '/orders/:id/delivery-commitment',
+    element: <DeliveryCommitmentPage />,
+    access: { permission: 'delivery.read', capability: 'see the days promised for a delivery' },
+    menu: null,
+  },
   // The signed-in person's own (staff-authentication.md section 5.8): any signed-in staff session, and no permission, because the server shows
   // a person their own trusted browsers and nobody else's. A role that signs in without an authenticator finds it says so. It is a page of the
   // account menu and has no entry in the sidebar.

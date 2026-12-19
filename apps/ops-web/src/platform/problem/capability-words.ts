@@ -97,6 +97,8 @@ const CAPABILITY = {
   // The delivery side of the day (SLICE-002, E2 to E4): the calls to recipients, the sender's exception, the run and its load, each behind its own key. The words are drafts for the Product Owner (OQ-048).
   'dispatch.recipient_confirmation.work': 'work the calls to recipients',
   'delivery.read': 'see what became of a sender’s notices',
+  // The promised day of an order (SLICE-002, E5): moving it on a request is its own key. The words are a draft for the Product Owner (OQ-048).
+  'delivery.commitment.revise': 'move a delivery day',
   'dispatch.run.create': 'build and change delivery runs',
   'dispatch.run.sequence': 'put the stops of a delivery run in order',
   'dispatch.run.assign': 'give a delivery run its rider and release it for calls',
@@ -118,6 +120,8 @@ const READ_WITH_THE_SAME_KEY = [
   'see held parcels',
   'see the ready pool',
   'see delivery runs',
+  // `delivery.read` also reads the history of an order's promised days (SLICE-002, E5, R8), which is not what its own words say (the sender's notices).
+  'see the days promised for a delivery',
   'apply a corrected number to an order',
   'see vendor applications',
   'decide a vendor’s application',

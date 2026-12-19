@@ -1,0 +1,22 @@
+/*
+ * The screen of an order's promised days (SLICE-002, E5, R8). Layout only: every colour, size and space comes from tokens.css; the components do the rest.
+ */
+.commitment-lines {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.commitment-move {
+  max-width: 40rem;
+}
+
+.commitment-note {
+  margin: 0;
+}
+
+.commitment-note + .commitment-note {
+  margin-top: var(--space-3);
+}

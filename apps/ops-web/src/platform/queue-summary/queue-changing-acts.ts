@@ -274,6 +274,11 @@ export const QUEUE_NEUTRAL_CALLS: readonly QueueNeutralCall[] = [
       ['POST', '/delivery-runs/{id}/recall-load', 'recallDeliveryRunLoad'],
     ],
   ),
+  // SLICE-002, E5 R8: the day an order is promised for, moved on a request. The queue summary counts the six queues of the pickup family and none of the promises or the delivery days; the page reads its own history again, and the runs and the pool it moved the parcel out of (`useReadAgainAfterRevision`).
+  ...neutral(
+    'Moves the day an order is promised for on a request (a new promise is appended and the one before it is kept), which none of the six queues counts: the stop leaves the old day’s draft, and the runs, the pool and the calls read their own lists.',
+    [['POST', '/orders/{id}/delivery-commitment', 'reviseDeliveryCommitment']],
+  ),
   // SLICE-002, E2: the calls to recipients and the holding area. The queue summary counts the six queues of the pickup family and none of these (the recipient queue's own counts are in its list, `counts_by_view`).
   ...neutral(
     'Works the call of a parcel before dispatch (a claim, a call, the early text, the contacts, the sender’s answer, a word of a refusal, an escalation, the follow-up and the extension of a hold), which none of the six queues counts: the queue of the calls reads its own counts with its list.',
@@ -290,6 +295,11 @@ export const QUEUE_NEUTRAL_CALLS: readonly QueueNeutralCall[] = [
       ['POST', '/orders/{id}/hold-follow-up', 'recordHoldFollowUp'],
       ['POST', '/orders/{id}/hold-extension', 'decideHoldExtension'],
     ],
+  ),
+  // SLICE-002, E5 R7: the officer's decision of a place a recipient or a sender asked for.
+  ...neutral(
+    'Decides a request to change the place an order goes to (accepts it, or declines it and sends the parcel back to be called): none of the six queues counts the requests or the calls, and the queue of the calls reads its own counts with its list.',
+    [['PUT', '/orders/{id}/delivery-location-change', 'decideDeliveryLocationChange']],
   ),
   ...neutral('Changes the order or the custody of a run, and no queue counts either.', [
     ['PUT', '/pickup-manifests/{id}/stops', 'setManifestStopOrder'],
