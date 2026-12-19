@@ -53,6 +53,12 @@ a rider and dispatches, a rider handset (a client, as the Rider app does not exi
 a stale read. Its pool of confirmed requests is the arrangement `add-confirmed-pickups`, because a booking needs what the seed does not hold; the
 dispatch text is read from the capture sink with `readTexts`, since a text of the notification lane carries its words and no link.
 
+The delivery walk of SLICE-002 (E6) adds three entries to the same closed list, each labelled as arranged or fixture evidence by the journey that uses it:
+`add-collected-delivery` (a run the rider has finished collecting, with one photographed stop, whose custody is dated noon of the hub's previous day, so that
+the orders a journey makes on the real screens are promised today), `add-dispatch-approver-bundle` (a staff role that holds the key to approve, receive and
+recall a load, which no seeded bundle holds) and `set-morning-sms-time` (the hub's delivery-morning time, which the owner has not set, without which the Ops
+record offers no early send of the text).
+
 ## The trusted HTTPS origin (S0.23)
 
 The identity slice's cookies are `Secure`, which a plain-HTTP origin cannot prove in every engine, so the slice needs a browser-facing

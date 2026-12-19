@@ -273,6 +273,9 @@ export async function resumeAdministrator(
 /** What a collected run was counted at: the photographed stop, then the stop counted without photos. */
 type Counts = readonly [photographed: string, unphotographed: string];
 
+/** Which run of the walk a collected delivery is (`0` to `5`, one for each journey), and how many parcels its one stop carries (`1` to `8`). */
+type Delivery = readonly [place: string, parcels: string];
+
 export type Arrangement =
   | readonly ['expire-setup-grant', workEmail: string, purpose: string]
   | readonly ['expire-mfa-challenge', workEmail: string]
@@ -291,7 +294,13 @@ export type Arrangement =
   // A name by which an address is placed in a zone of the launch hub, by the zone's code (Run K): the seed holds no alias, so the checker's request for another address has nothing to place without one.
   | readonly ['add-zone-alias', alias: string, zoneCode: string]
   // The weekday a corridor's flat fee is for, moved: the seed's corridors cost what Accra & Tema costs on their batch day (Friday), so an order moved into one is priced differently only on the days that are not it (the hosted run of Thursday 3 December 2026).
-  | readonly ['set-corridor-batch-day', serviceArea: string, weekday: string];
+  | readonly ['set-corridor-batch-day', serviceArea: string, weekday: string]
+  // The run of a delivery's own walk (SLICE-002, E6, A1): ONE run its rider has finished collecting, with ONE photographed stop of `parcels` parcels (1 to 8) of the demonstration vendor, for the hub's current day, **whose custody is dated noon of the hub's previous day** so that the real itemization, made later on the real screens, promises each order the first served day after yesterday (today, Monday to Saturday for Accra & Tema; a corridor only on its batch day). `place` (0 to 5) names the run and its request (`ACC-MF-HXP2MN` and `ACC-PR-HXP2MN` for 0, then `HXQ3MN`, `HXR4MN`, `HXS5MN`, `HXT6MN` and `HXU7MN`), so that each journey has a run of its own; a place made twice is refused. The sender pays nothing: every order owes its own fee (`RECIPIENT_PAYS`).
+  | readonly ['add-collected-delivery', rider: string, vendor: string, ...delivery: Delivery]
+  // A fixture authority (SLICE-002, E6, A2): a staff role `Fixture dispatch approver (e2e)` with what Ops Staff holds and `dispatch.run.dispatch` at the reach of `dispatch.run.create`. The real seed grants that key to no bundle and still does not; the evidence of a journey that uses the role says so. Made once (the name is unique); the real "Add a staff profile" screen then offers it as a role.
+  | readonly ['add-dispatch-approver-bundle']
+  // The hub's delivery-morning time, `HH:MM` on the hub's clock (SLICE-002, E6, A3): a fixture of a run's database, the owner has not set it (D-02-53(a)). The Ops record offers the early send of the morning text only while it is due or not yet due, never while no time is set.
+  | readonly ['set-morning-sms-time', time: string];
 
 export async function arrange(database: string, ...arrangement: Arrangement): Promise<number> {
   const [name, ...args] = arrangement;
