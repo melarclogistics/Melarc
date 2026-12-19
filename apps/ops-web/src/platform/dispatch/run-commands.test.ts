@@ -6,6 +6,7 @@ import {
   approvalFixture,
   CODE,
   DAY,
+  editAnswerOf,
   openReportFixture,
   ORDER,
   readinessFixture,
@@ -66,6 +67,36 @@ const bodyOf = async (): Promise<unknown> => last().clone().json();
 const headers = () => ({
   key: last().headers.get('Idempotency-Key'),
   match: last().headers.get('If-Match'),
+});
+
+describe('what the answer of an act says of what blocks the approval', () => {
+  const answerOf = (body: Record<string, unknown>) => () => json(200, body, { ETag: '"v8"' });
+
+  // Break caught: the answer of an act that edits the run (the run without the checks, as the API gives it) read as a run with nothing in the way, so that a page that drew it offered the approval on a read that had never been made.
+  it('is a run whose checks are unknown for each act that edits the run, and a run whose checks are told for the approval and the withdrawal', async () => {
+    const smaller = answerOf(editAnswerOf(runFixture({ blockers: [], review_token: 'token-9' })));
+    api = installFakeApi({
+      [`POST /delivery-runs/${RUN_ID}/release`]: smaller,
+      [`POST /delivery-runs/${RUN_ID}/add-stops`]: smaller,
+      [`POST /delivery-runs/${RUN_ID}/approve-load`]: answerOf(
+        runFixture({ blockers: [], review_token: 'token-9' }),
+      ),
+    });
+    const released = await releaseDeliveryRunForConfirmation(client(), RUN_ID, VERSION, KEY);
+    expect(released.run.blockers).toBeNull();
+    expect(released.run.review_token).toBeNull();
+    const added = await addDeliveryStops(client(), RUN_ID, VERSION, { order_ids: [ORDER.c] }, KEY);
+    expect(added.run.blockers).toBeNull();
+    const approved = await approveDeliveryRunLoad(
+      client(),
+      RUN_ID,
+      VERSION,
+      { review_token: 'token-9', replaces: null },
+      KEY,
+    );
+    expect(approved.run.blockers).toEqual([]);
+    expect(approved.run.review_token).toBe('token-9');
+  });
 });
 
 describe('the acts of planning a draft', () => {

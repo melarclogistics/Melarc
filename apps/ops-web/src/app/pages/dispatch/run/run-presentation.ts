@@ -7,6 +7,7 @@ import type {
   NextAction,
   ReadinessFailure,
   RecallOutcome,
+  RunRecord,
   RunState,
   RunStopView,
   RunView,
@@ -234,3 +235,159 @@ export function loadStageOf(run: RunView): LoadStage {
   if (run.approval?.state === 'APPROVED') return 'approved';
   return run.released_for_confirmation_at === null ? 'draft' : 'released';
 }
+
+/* ------------------------------------------------------------------------------- where a load stands */
+
+/**
+ * **Where the load of a run stands, decided once** (B9-04): the receipt, the approval, the recall and the review of several runs all ask this, so that none reads the approval its own way (an approval whose
+ * day has ended was offered a receipt by one and counted by another).
+ *
+ * - `live`: an approval stands (approved, and its day has not ended);
+ * - `expired`: approved, and its day has ended, so it no longer stands (the stored state is still approved: the read says so);
+ * - `received`: the rider acknowledged it (a receipt that stands, and the approval it consumed);
+ * - `recalled`: it was received and recalled, and no approval stands since;
+ * - `ended`: the approval was withdrawn or replaced, and nothing stands in its place;
+ * - `none`: no approval was made.
+ *
+ * A receipt that stands is told before an approval, and an approval that stands before a receipt that was recalled (a new approval after a recall): what the officer has in front of them is the newest.
+ */
+export type LoadStanding = 'none' | 'live' | 'expired' | 'received' | 'recalled' | 'ended';
+
+export function loadStandingOf(run: RunView): LoadStanding {
+  const { approval, receipt } = run;
+  if (receipt?.state === 'ACTIVE') return 'received';
+  if (approval?.state === 'RECEIVED')
+    return receipt?.state === 'RECALLED' ? 'recalled' : 'received';
+  if (approval?.state === 'APPROVED') return approval.expired ? 'expired' : 'live';
+  if (receipt?.state === 'RECALLED') return 'recalled';
+  if (approval?.state === 'WITHDRAWN' || approval?.state === 'SUPERSEDED') return 'ended';
+  return 'none';
+}
+
+/** Whether a load is told approved: its approval stands, or the rider has received it. **The card of a run and the total of a review both ask this**, so that they cannot count one run two ways. */
+export const isApprovedStanding = (standing: LoadStanding): boolean =>
+  standing === 'live' || standing === 'received';
+
+/** What the badge of a load says. A load that was ended keeps the words of its approval (withdrawn, replaced); one that was never approved has no badge. */
+export type LoadBadge = 'live' | 'expired' | 'received' | 'recalled' | 'withdrawn' | 'replaced';
+
+export const LOAD_BADGE_MAP: StatusMap<LoadBadge> = {
+  live: { tone: 'success', label: 'Approved' },
+  expired: { tone: 'warning', label: 'Approval expired' },
+  received: { tone: 'success', label: 'Received by the rider' },
+  recalled: { tone: 'neutral', label: 'Recalled' },
+  withdrawn: { tone: 'neutral', label: 'Withdrawn' },
+  replaced: { tone: 'neutral', label: 'Replaced by a later approval' },
+};
+
+export function loadBadgeOf(run: RunView): LoadBadge | undefined {
+  const standing = loadStandingOf(run);
+  if (standing === 'none') return undefined;
+  if (standing === 'ended') return run.approval?.state === 'WITHDRAWN' ? 'withdrawn' : 'replaced';
+  return standing;
+}
+
+/* ------------------------------------------------------------------------------ what a question was about */
+
+/**
+ * **What a question about the load was opened on** (B9-04): the run, the approval, the review token, the version and where the load stands. A dialog that sends an act about the load keeps these as they were
+ * when it was opened and sends them, never what the page reads while it is open; and when the load as it reads now is not the one it was opened on, it **cannot be answered** and the officer opens it again
+ * (`LoadActDialog`). The answer an officer gave about one load (a tick that says the rider told them so) is never carried to another.
+ */
+export interface LoadFacts {
+  readonly runId: string;
+  readonly approvalId: string | null;
+  readonly token: string | null;
+  readonly version: string;
+  readonly standing: LoadStanding;
+}
+
+export const loadFactsOf = (record: RunRecord): LoadFacts => ({
+  runId: record.run.id,
+  approvalId: record.run.approval?.id ?? null,
+  token: record.run.review_token,
+  version: record.etag,
+  standing: loadStandingOf(record.run),
+});
+
+export const sameLoadFacts = (a: LoadFacts, b: LoadFacts): boolean =>
+  a.runId === b.runId &&
+  a.approvalId === b.approvalId &&
+  a.token === b.token &&
+  a.version === b.version &&
+  a.standing === b.standing;
+
+/* --------------------------------------------------------------------------------- the checks of a draft */
+
+/**
+ * Whether what blocks the approval of this draft is **not known**: the answer the page holds (the reply of an act that edited the run) did not carry the review, and nothing has read it since. A run that is
+ * not a draft has nothing to approve, so it has nothing that was not read. **Unknown is never "nothing blocks"**: every sentence, count and act that would say so asks this first.
+ */
+export const checksUnread = (run: RunView): boolean =>
+  run.state === 'DRAFT' && run.blockers === null;
+
+export const CHECKS_UNREAD_WORDS = {
+  title: 'The checks have not been read since the change',
+  reading: 'Reading what keeps the load from being approved…',
+  saved:
+    'Your change was saved. What keeps the load from being approved could not be read after it, so this page does not say that nothing is in the way. Approving the load and recording its receipt are off until it has been read.',
+  retry: 'Read the checks',
+  inApproval: 'The checks have not been read since the change, so the load cannot be approved yet.',
+  inReceipt: 'The receipt cannot be recorded until the checks have been read.',
+  parcel: 'Not read since the change',
+  sentence:
+    'Released for calls. The checks that say whether the load can be approved have not been read since the change.',
+  count: (unread: number): string =>
+    `${String(unread)} ${unread === 1 ? 'run has' : 'runs have'} checks not read since the last change.`,
+} as const;
+
+/** What a dialog says when the load is not the one it was opened on. */
+export const LOAD_CHANGED_WORDS =
+  'The load changed while this question was open, so it can no longer be answered. Close it and open it again to see the load as it is now.';
+
+/* ------------------------------------------------------------------------------------ groups of a review */
+
+/** The most runs one review holds, **a technical bound and not a rule**: a day has a handful. The list refuses to build a longer address, and the review refuses a longer one that was typed. */
+export const MOST_RUNS_IN_A_REVIEW = 100;
+
+/** The most runs read and drawn at once: a longer selection is read in groups of this many, each its own bounded read. */
+export const RUNS_IN_A_GROUP = 12;
+
+/** What the list says when more runs are chosen than one review holds: the choice is kept, and nothing is cut to fit. */
+export const reviewTooManyWords = (count: number): string =>
+  `You chose ${String(count)} runs. A review holds at most ${String(MOST_RUNS_IN_A_REVIEW)}, so that none is left out unseen. Clear some of the runs you chose and review them in turns.`;
+
+/**
+ * **The address of the review of these runs, or the words that refuse it** (B9-06b): every run in the address, in the order they were chosen, or none and the reason. A selection past the bound is never cut to
+ * fit (the review would drop the rest without a word), and one at the bound is not refused.
+ */
+export function reviewAddressOf(
+  ids: readonly string[],
+): { readonly href: string } | { readonly refused: string } {
+  if (ids.length > MOST_RUNS_IN_A_REVIEW) return { refused: reviewTooManyWords(ids.length) };
+  const query = new URLSearchParams();
+  for (const id of ids) query.append('run', id);
+  return { href: `/delivery-runs/review?${query.toString()}` };
+}
+
+/** One group of a review: its runs, and the places they hold in the whole selection (counted from 1, both ends included). */
+export interface ReviewGroup {
+  readonly ids: readonly string[];
+  readonly first: number;
+  readonly last: number;
+}
+
+export function groupsOf(ids: readonly string[]): readonly ReviewGroup[] {
+  const groups: ReviewGroup[] = [];
+  for (let start = 0; start < ids.length; start += RUNS_IN_A_GROUP) {
+    const group = ids.slice(start, start + RUNS_IN_A_GROUP);
+    groups.push({ ids: group, first: start + 1, last: start + group.length });
+  }
+  return groups;
+}
+
+/** "Runs 1 to 12 of 13": which runs of how many are on screen. */
+export const groupTextOf = (group: ReviewGroup, total: number): string =>
+  group.first === group.last
+    ? `Run ${String(group.first)} of ${String(total)}`
+    : `Runs ${String(group.first)} to ${String(group.last)} of ${String(total)}`;

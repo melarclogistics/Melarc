@@ -14,6 +14,7 @@ import {
   approvedParcel,
   blockerFixture,
   CODE,
+  editAnswerOf,
   nth,
   ORDER,
   reasonsAnswer,
@@ -284,13 +285,25 @@ describe('the carry and the approval', () => {
 
   // Break caught: the other way out, taking the parcel off, left unfinished: the old collection still drawn, or the approval still blocked, or a carry sent that nobody chose.
   it('takes the parcel off instead, and approves the revised list on the server’s new counts and collection', async () => {
-    const { user } = open(() => answer(roundSixRun01({ blockers: [CARRY_OFFER] })), APPROVER, {
-      'GET /reason-definitions': () =>
-        json(200, reasonsAnswer([{ code: 'WRONG_ROUND', label: 'Wrong round' }])),
-      [`POST ${PATH}/remove-stop`]: () => answer(withoutTheCarriedParcel(), 'v2'),
-      [APPROVE]: () =>
-        answer(withoutTheCarriedParcel({ approval: approvalOf(['b', 'c', 'd', 'e']) }), 'v3'),
-    });
+    let taken = false;
+    const { user } = open(
+      () =>
+        taken
+          ? answer(withoutTheCarriedParcel(), 'v2')
+          : answer(roundSixRun01({ blockers: [CARRY_OFFER] })),
+      APPROVER,
+      {
+        'GET /reason-definitions': () =>
+          json(200, reasonsAnswer([{ code: 'WRONG_ROUND', label: 'Wrong round' }])),
+        // What the API answers: the run without the checks. The read that follows has them.
+        [`POST ${PATH}/remove-stop`]: () => {
+          taken = true;
+          return answer(editAnswerOf(withoutTheCarriedParcel()), 'v2');
+        },
+        [APPROVE]: () =>
+          answer(withoutTheCarriedParcel({ approval: approvalOf(['b', 'c', 'd', 'e']) }), 'v3'),
+      },
+    );
     expect((await screen.findAllByText('GH₵85.00')).length).toBeGreaterThan(0);
     expect(factsOf('Parcels').every((value) => value === '5')).toBe(true);
 
@@ -314,7 +327,11 @@ describe('the carry and the approval', () => {
     expect(factsOf('Possible collection').every((value) => value.startsWith('GH₵50.00'))).toBe(
       true,
     );
-    // Nothing stands in the way and nothing is offered to carry: the revised list is approved as it is, on the new token and the new version.
+    // Nothing stands in the way and nothing is offered to carry: the revised list is approved as it is, on the new token and the new version the read that followed the answer gave.
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Approve the load' })).toBeEnabled();
+    });
+    expect(sent(READ)).toHaveLength(2);
     expect(screen.queryByRole('heading', { name: /Not ready to approve/ })).toBeNull();
     expect(screen.queryByRole('group', { name: 'Parcels you may carry with a reason' })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Approve the load' }));
@@ -710,13 +727,20 @@ describe('an approval that stands, ends or is withdrawn', () => {
       review_token: 'token-3',
       approval: ended,
     });
+    let removed = false;
     const { user } = open(
-      () => answer(roundSixRun01({ blockers: [held], review_token: 'token-2', approval: ended })),
+      () =>
+        removed
+          ? answer(revised, 'v2')
+          : answer(roundSixRun01({ blockers: [held], review_token: 'token-2', approval: ended })),
       APPROVER,
       {
         'GET /reason-definitions': () =>
           json(200, reasonsAnswer([{ code: 'HELD', label: 'Parcel held' }])),
-        [`POST ${PATH}/remove-stop`]: () => answer(revised, 'v2'),
+        [`POST ${PATH}/remove-stop`]: () => {
+          removed = true;
+          return answer(editAnswerOf(revised), 'v2');
+        },
         [APPROVE]: () => answer(roundSixRun01({ ...revised, approval: approvalOf(['a']) }), 'v3'),
       },
     );
@@ -736,7 +760,10 @@ describe('an approval that stands, ends or is withdrawn', () => {
     await user.click(within(take).getByRole('button', { name: 'Take off' }));
     await screen.findByText('The parcels are taken off the run and stay in its history.');
 
-    // The revised list can be reviewed: the approval that ended is not the one this replaces, and the new token and version are the ones sent.
+    // The revised list can be reviewed once it has been read: the approval that ended is not the one this replaces, and the new token and version are the ones sent.
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Approve the load' })).toBeEnabled();
+    });
     await user.click(screen.getByRole('button', { name: 'Approve the load' }));
     await user.click(
       within(await screen.findByRole('alertdialog', { name: 'Approve this load?' })).getByRole(
@@ -764,5 +791,314 @@ describe('an approval that stands, ends or is withdrawn', () => {
       await screen.findByText('The day of this approval has ended, so it no longer stands.'),
     ).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Approve the load' })).toBeNull();
+  });
+});
+
+/**
+ * **A change whose checks have not been read is not a change with nothing in the way** (B9-03). The answer of the removal is the run without what blocks an approval; until the read that follows tells, the
+ * page says the checks are unread, offers no carry and no approval, and a parcel is not told as one with no issue.
+ */
+describe('the approval after a change whose checks are not read yet', () => {
+  const REMOVE = `POST ${PATH}/remove-stop`;
+
+  async function takeOff(user: ReturnType<typeof open>['user']) {
+    await user.click(await screen.findByRole('button', { name: 'Take TM-257 off the run' }));
+    const take = await screen.findByRole('alertdialog', { name: 'Take this parcel off the run?' });
+    await user.selectOptions(
+      await within(take).findByRole('combobox', { name: /Reason/ }),
+      'WRONG_ROUND',
+    );
+    await user.click(within(take).getByRole('button', { name: 'Take off' }));
+  }
+
+  // Break caught: the checks of a run that was edited drawn as none, with the approval offered on the token of the read before the edit.
+  it('offers no carry and no approval, says why, and draws no parcel as one with no issue, until the checks are read', async () => {
+    let taken = false;
+    let reading: (response: Response) => void = () => undefined;
+    const held = new Promise<Response>((resolve) => {
+      reading = resolve;
+    });
+    const { user } = open(
+      () => (taken ? held : answer(roundSixRun01({ blockers: [CARRY_OFFER, CALL_OWED] }))),
+      APPROVER,
+      {
+        'GET /reason-definitions': () =>
+          json(200, reasonsAnswer([{ code: 'WRONG_ROUND', label: 'Wrong round' }])),
+        [REMOVE]: () => {
+          taken = true;
+          return answer(editAnswerOf(withoutTheCarriedParcel()), 'v2');
+        },
+      },
+    );
+    await takeOff(user);
+
+    expect(
+      await screen.findByText('Reading what keeps the load from being approved…'),
+    ).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Approve the load' })).toBeDisabled();
+    expect(
+      screen.getByText(
+        'The checks have not been read since the change, so the load cannot be approved yet.',
+      ),
+    ).toBeVisible();
+    expect(screen.queryByRole('group', { name: 'Parcels you may carry with a reason' })).toBeNull();
+    expect(screen.queryByRole('list', { name: BLOCKS })).toBeNull();
+    // A parcel is not told to have no issue: the table says the checks were not read for each of the four that stay, and never "None".
+    const table = await screen.findByRole('table', { name: 'Parcels of the run' });
+    expect(within(table).getAllByText('Not read since the change')).toHaveLength(4);
+    expect(within(table).queryByText('None')).toBeNull();
+
+    reading(answer(withoutTheCarriedParcel(), 'v2'));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Approve the load' })).toBeEnabled();
+    });
+    expect(screen.queryByText('Reading what keeps the load from being approved…')).toBeNull();
+  });
+
+  // Break caught: an approval sent on the version of the answer of an edit with the token of a read before it: the token is the read's after the edit, or none is sent.
+  it('sends the approval on the token of the read that followed the change, never on one from before it', async () => {
+    let taken = false;
+    const { user } = open(
+      () =>
+        taken
+          ? answer(withoutTheCarriedParcel({ review_token: 'token-after' }), 'v2')
+          : answer(roundSixRun01({ blockers: [CARRY_OFFER], review_token: 'token-before' })),
+      APPROVER,
+      {
+        'GET /reason-definitions': () =>
+          json(200, reasonsAnswer([{ code: 'WRONG_ROUND', label: 'Wrong round' }])),
+        [REMOVE]: () => {
+          taken = true;
+          return answer(editAnswerOf(withoutTheCarriedParcel({ review_token: 'token-x' })), 'v2');
+        },
+        [APPROVE]: () =>
+          answer(withoutTheCarriedParcel({ approval: approvalOf(['b', 'c', 'd', 'e']) }), 'v3'),
+      },
+    );
+    await takeOff(user);
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Approve the load' })).toBeEnabled();
+    });
+    await user.click(screen.getByRole('button', { name: 'Approve the load' }));
+    await user.click(
+      within(await screen.findByRole('alertdialog', { name: 'Approve this load?' })).getByRole(
+        'button',
+        { name: 'Approve the load' },
+      ),
+    );
+    expect(await screen.findByText(APPROVED_NOTICE)).toBeVisible();
+    const post = sent(APPROVE)[0];
+    expect(post?.headers.get('If-Match')).toBe('"v2"');
+    expect(await post?.clone().json()).toEqual({ review_token: 'token-after', replaces: null });
+  });
+});
+
+/**
+ * **A question about the approval is answered about the load it was opened on** (B9-04). The approval and its withdrawal keep the run, the version and the review token they were opened on, and the carry the officer
+ * had chosen, and send those as one command: when the load as the page reads it is another (a token that moved, an approval that ended), the question cannot be answered, and a new one starts clean.
+ */
+describe('a question about the approval that changes while it is open', () => {
+  const CHANGED = /The load changed while this question was open/;
+  const everyParcel = ['a', 'b', 'c', 'd', 'e'] as const;
+
+  const readAgain = (queryClient: ReturnType<typeof open>['queryClient']) =>
+    act(async () => {
+      await queryClient.invalidateQueries({ queryKey: ['dispatch', 'run'] });
+    });
+
+  // Break caught: an approval sent on the token and version of the read the page holds when the officer presses the button, and not on those of the load they were asked about, because another officer's call moved them while the question was open.
+  it('cannot approve once the facts moved under it, and asks again on the new token and version', async () => {
+    let token = 'token-1';
+    let version = 'v1';
+    const { user, queryClient } = open(
+      () => answer(roundSixRun01({ blockers: [], review_token: token }), version),
+      APPROVER,
+      {
+        [APPROVE]: () =>
+          answer(roundSixRun01({ blockers: [], approval: approvalOf([...everyParcel]) }), 'v3'),
+      },
+    );
+    await user.click(await screen.findByRole('button', { name: 'Approve the load' }));
+    const question = await screen.findByRole('alertdialog', { name: 'Approve this load?' });
+
+    token = 'token-2';
+    version = 'v2';
+    await readAgain(queryClient);
+
+    expect(await within(question).findByText(CHANGED)).toBeVisible();
+    expect(within(question).getByRole('button', { name: 'Approve the load' })).toBeDisabled();
+    await user.click(within(question).getByRole('button', { name: 'Approve the load' }));
+    expect(sent(APPROVE)).toHaveLength(0);
+
+    await user.click(within(question).getByRole('button', { name: 'Cancel' }));
+    await user.click(await screen.findByRole('button', { name: 'Approve the load' }));
+    const again = await screen.findByRole('alertdialog', { name: 'Approve this load?' });
+    expect(within(again).queryByText(CHANGED)).toBeNull();
+    await user.click(within(again).getByRole('button', { name: 'Approve the load' }));
+    expect(await screen.findByText(APPROVED_NOTICE)).toBeVisible();
+    expect(sent(APPROVE)).toHaveLength(1);
+    expect(sent(APPROVE)[0]?.headers.get('If-Match')).toBe('"v2"');
+    expect(await sent(APPROVE)[0]?.clone().json()).toEqual({
+      review_token: 'token-2',
+      replaces: null,
+    });
+  });
+
+  // Break caught: a withdrawal sent for an approval that another officer ended while the question was open, and the reason written about one approval kept for the next.
+  it('cannot withdraw an approval that has ended meanwhile, and asks for the reason afresh each time it is opened', async () => {
+    let ended = false;
+    const live = () => roundSixRun01({ blockers: [], approval: approvalOf([...everyParcel]) });
+    const { user, queryClient } = open(
+      () =>
+        ended
+          ? answer(
+              roundSixRun01({
+                blockers: [],
+                review_token: 'token-2',
+                approval: approvalOf([...everyParcel], {
+                  state: 'WITHDRAWN',
+                  ended_at: '2026-12-19T08:40:00.000Z',
+                  ended_cause: 'CALL_RECORDED',
+                }),
+              }),
+              'v2',
+            )
+          : answer(live()),
+      APPROVER,
+    );
+    // The reason written about this approval is not carried to the next opening of the question.
+    await user.click(await screen.findByRole('button', { name: 'Withdraw the approval' }));
+    const first = await screen.findByRole('alertdialog', { name: 'Withdraw the approval?' });
+    await user.type(
+      within(first).getByRole('textbox', { name: /Why it is withdrawn/ }),
+      'The wrong rider',
+    );
+    await user.click(within(first).getByRole('button', { name: 'Cancel' }));
+    await user.click(await screen.findByRole('button', { name: 'Withdraw the approval' }));
+    const second = await screen.findByRole('alertdialog', { name: 'Withdraw the approval?' });
+    expect(within(second).getByRole('textbox', { name: /Why it is withdrawn/ })).toHaveValue('');
+    await user.type(
+      within(second).getByRole('textbox', { name: /Why it is withdrawn/ }),
+      'The wrong rider',
+    );
+
+    ended = true;
+    await readAgain(queryClient);
+
+    expect(await within(second).findByText(CHANGED)).toBeVisible();
+    expect(within(second).getByRole('button', { name: 'Withdraw the approval' })).toBeDisabled();
+    await user.click(within(second).getByRole('button', { name: 'Withdraw the approval' }));
+    expect(sent(WITHDRAW)).toHaveLength(0);
+    await user.click(within(second).getByRole('button', { name: 'Cancel' }));
+    // The approval ended of itself: nothing is left to withdraw, and the page says how it ended.
+    expect(screen.queryByRole('button', { name: 'Withdraw the approval' })).toBeNull();
+    expect(await screen.findByText(/A call was recorded\./)).toBeVisible();
+  });
+
+  // Break caught: a retry of an approval whose outcome was not known that sends the carry as the panel holds it now (the officer changed their words behind the question), under the key of the first.
+  it('is sent again exactly as it was sent, carry included, under the same key, when its outcome was not known', async () => {
+    let attempts = 0;
+    const { user } = open(() => answer(roundSixRun01({ blockers: [CARRY_OFFER] })), APPROVER, {
+      [APPROVE]: () => {
+        attempts += 1;
+        return attempts === 1
+          ? refusal(500, 'INTERNAL_ERROR')
+          : answer(roundSixRun01({ blockers: [], approval: approvalOf([...everyParcel]) }), 'v2');
+      },
+    });
+    await user.click(await screen.findByRole('checkbox', { name: CARRY_BOX }));
+    await user.type(screen.getByRole('textbox', { name: CARRY_WHY }), 'Reached twice');
+    await user.click(screen.getByRole('button', { name: 'Approve the load' }));
+    const question = await screen.findByRole('alertdialog', { name: 'Approve this load?' });
+    await user.click(within(question).getByRole('button', { name: 'Approve the load' }));
+    expect(
+      await within(question).findByText(/We could not confirm whether this was done/),
+    ).toBeVisible();
+
+    // The officer's words in the page behind the question change: they are not what is sent again.
+    await user.type(screen.getByRole('textbox', { name: CARRY_WHY }), ' and again');
+    await user.click(within(question).getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText(APPROVED_NOTICE)).toBeVisible();
+
+    expect(sent(APPROVE)).toHaveLength(2);
+    const [first, second] = [sent(APPROVE)[0], sent(APPROVE)[1]];
+    expect(await first?.clone().json()).toEqual({
+      review_token: 'token-1',
+      replaces: null,
+      kept: [{ stop_id: STOP.a, reason: 'Reached twice' }],
+    });
+    expect(await second?.clone().json()).toEqual(await first?.clone().json());
+    expect(second?.headers.get('Idempotency-Key')).toBe(first?.headers.get('Idempotency-Key'));
+    expect(second?.headers.get('If-Match')).toBe(first?.headers.get('If-Match'));
+  });
+});
+
+/**
+ * **The words of the load carry no number a person typed** (B9-07): the reason a parcel was carried for, the note that ended an approval, and the words of the reports are masked as the run is judged.
+ */
+describe('a number typed into the words of the load', () => {
+  const THE_NUMBER = /0\D{0,6}2\D{0,6}4\D{0,6}4\D{0,6}1\D{0,6}2\D{0,6}3\D{0,6}4\D{0,6}5\D{0,6}6/;
+
+  // Break caught: the reason an officer gave for carrying a parcel, or the note that ended an approval, drawn with a number the officer typed into it.
+  it('is masked in the reason a parcel was carried for and in the note that ended an approval', async () => {
+    const carried = approvedParcel('a', {
+      clearance: 'CARRIED',
+      kept_reason: 'Reached 024/412/3456 twice',
+      kept_paths: ['NOBODY_REACHED'],
+      evidence_attempt_ids: [],
+    });
+    open(() =>
+      answer(
+        roundSixRun01({
+          blockers: [],
+          approval: approvalOf([], { parcels: [carried, approvedParcel('b')] }),
+        }),
+      ),
+    );
+    const judged = within(await screen.findByRole('list', { name: 'Parcels the approval judged' }));
+    expect(judged.getAllByRole('listitem')[0]).toHaveTextContent(
+      'TM-257: carried by the office. Reached *******456 twice (Nobody could be reached after two attempts)',
+    );
+    expect(document.body.innerHTML).not.toMatch(THE_NUMBER);
+  });
+
+  it('is masked in the note of an approval that ended', async () => {
+    open(() =>
+      answer(
+        roundSixRun01({
+          blockers: [],
+          approval: approvalOf(['a', 'b'], {
+            state: 'WITHDRAWN',
+            ended_at: '2026-12-19T08:40:00.000Z',
+            ended_cause: 'OFFICER',
+            end_note: 'Called 024    412   3456 about it',
+          }),
+        }),
+      ),
+    );
+    expect(
+      await screen.findByText(/The approval was withdrawn\. Called \*{7}456 about it/),
+    ).toBeVisible();
+    expect(document.body.innerHTML).not.toMatch(THE_NUMBER);
+  });
+});
+
+describe('the approval of a run whose reply gives a token and no checks', () => {
+  // Break caught: an approval gated on the token alone, so that a reply that carried a token and not what blocks the approval was approved on what nobody had read.
+  it('stays off: a token is not the checks', async () => {
+    open(() =>
+      answer({
+        ...editAnswerOf(roundSixRun01({ blockers: [CARRY_OFFER] })),
+        review_token: 'token-1',
+      }),
+    );
+    expect(await screen.findByRole('button', { name: 'Approve the load' })).toBeDisabled();
+    expect(
+      screen.getByText(
+        'The checks have not been read since the change, so the load cannot be approved yet.',
+      ),
+    ).toBeVisible();
+    expect(screen.queryByRole('group', { name: 'Parcels you may carry with a reason' })).toBeNull();
+    expect(sent(APPROVE)).toHaveLength(0);
   });
 });

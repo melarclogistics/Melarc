@@ -13,10 +13,14 @@ import {
 } from '../../../../test-support/interface-states';
 import { narrowRoom, restoreRoom } from '../../../../test-support/narrow-room';
 import { renderApp } from '../../../../test-support/render-app';
+import { poolItem, poolPage } from '../../../../test-support/planning-fixture';
 import { riderDetailFixture, riderFixture } from '../../../../test-support/rider-fixture';
 import {
+  blockerFixture,
+  cardFixture,
   CODE,
   DAY,
+  editAnswerOf,
   OTHER_RUN_ID,
   ORDER,
   nth,
@@ -24,6 +28,7 @@ import {
   readinessFixture,
   readinessPage,
   reasonsAnswer,
+  RELEASED,
   RIDER_ID,
   RUN_HUB_ID,
   RUN_ID,
@@ -165,15 +170,26 @@ describe('the release of a run for calls', () => {
   // Break caught: a release offered to a rider the readiness says is not ready, and its failures told in a toast; then the release, once the rider is, under both headers and sending nothing to a customer.
   it('is not offered while the rider is not ready, and is done once the check-in is recorded', async () => {
     let verdict = ready;
-    const { user } = open(() => answer(runFixture()), PLANNER, {
-      'GET /rider-readiness': () => json(200, readinessPage([verdict])),
-      [`PUT /riders/${RIDER_ID}/readiness`]: () => {
-        verdict = readinessFixture();
-        return json(200, verdict);
+    let released = false;
+    const { user } = open(
+      () =>
+        released
+          ? answer(runFixture({ released_for_confirmation_at: RELEASED }), 'v2')
+          : answer(runFixture()),
+      PLANNER,
+      {
+        'GET /rider-readiness': () => json(200, readinessPage([verdict])),
+        [`PUT /riders/${RIDER_ID}/readiness`]: () => {
+          verdict = readinessFixture();
+          return json(200, verdict);
+        },
+        // What the API answers: the run, and not what blocks its approval.
+        [`POST /delivery-runs/${RUN_ID}/release`]: () => {
+          released = true;
+          return answer(editAnswerOf(runFixture({ released_for_confirmation_at: RELEASED })), 'v2');
+        },
       },
-      [`POST /delivery-runs/${RUN_ID}/release`]: () =>
-        answer(runFixture({ released_for_confirmation_at: '2026-12-19T07:00:00.000Z' }), 'v2'),
-    });
+    );
 
     expect(await screen.findByText('The rider has not checked in today.')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Release for calls' })).toBeDisabled();
@@ -210,8 +226,10 @@ describe('the release of a run for calls', () => {
     const post = sent(`POST /delivery-runs/${RUN_ID}/release`)[0];
     expect(post?.headers.get('If-Match')).toBe('"v1"');
     expect(post?.headers.get('Idempotency-Key')).toMatch(KEY);
-    // The page was given the answer and the new version: it read the run at first and again after the check-in (a release may then be possible), and the release's answer was drawn without a third read.
-    expect(sent(READ)).toHaveLength(2);
+    // The run was read at first, again after the check-in (a release may then be possible), and once more after the release: the release's answer does not say what blocks an approval.
+    await waitFor(() => {
+      expect(sent(READ)).toHaveLength(3);
+    });
     expect(screen.queryByText(DIAGNOSTIC)).toBeNull();
   });
 
@@ -258,6 +276,167 @@ describe('the release of a run for calls', () => {
     const clear = sent(`POST /motorcycle-reports/${String(openReportFixture().id)}/clear`)[0];
     expect(clear?.headers.get('If-Match')).toBe('"report-1"');
     expect(clear?.headers.get('Idempotency-Key')).toBeNull();
+  });
+});
+
+/**
+ * **What blocks an approval is read again after an act that edited the run** (B9-03). The answer of a release, an assignment, an addition, a removal, a move, a cancellation, a reopening or an order is the run
+ * without `blockers` and `review_token` (`editAnswerOf`), so the page writes it (its stops and its version are the new truth) and reads the run again at once: until the read has told, the checks are
+ * **unread**, which is never "nothing is in the way".
+ */
+describe('the checks after an act that edited the run', () => {
+  const OFFICER = [...PLANNER, 'dispatch.run.dispatch'];
+  const OWED = blockerFixture({
+    rule: 'rider_call_owed',
+    stop_id: STOP.b,
+    order_id: ORDER.b,
+    carry_paths: [],
+    next_action: 'CALL_RECIPIENT',
+  });
+  const RELEASE = `POST /delivery-runs/${RUN_ID}/release`;
+  const releasedRun = (overrides: Record<string, unknown> = {}) =>
+    runFixture({ released_for_confirmation_at: RELEASED, ...overrides });
+
+  async function release(user: ReturnType<typeof open>['user']) {
+    await user.click(await screen.findByRole('button', { name: 'Release for calls' }));
+    const question = await screen.findByRole('alertdialog', {
+      name: 'Release this run for calls?',
+    });
+    await user.click(within(question).getByRole('button', { name: 'Release for calls' }));
+  }
+
+  // Break caught: the answer of a release drawn as if it had been read whole, so that a run with a call still owed says "approve the load when you are satisfied" and offers the approval until the next reload.
+  it('says the checks are unread while the run is read again, offers no approval, and then draws what the read told', async () => {
+    let released = false;
+    let reading: (response: Response) => void = () => undefined;
+    const held = new Promise<Response>((resolve) => {
+      reading = resolve;
+    });
+    const { user } = open(() => (released ? held : answer(runFixture())), OFFICER, {
+      [RELEASE]: () => {
+        released = true;
+        return answer(editAnswerOf(releasedRun()), 'v2');
+      },
+    });
+    await release(user);
+
+    // The answer is the new truth for the stops and the version; what blocks the approval is not in it, and the page says so and does not say that nothing does.
+    expect(
+      await screen.findByText('Reading what keeps the load from being approved…'),
+    ).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Approve the load' })).toBeDisabled();
+    expect(screen.queryByText(/Approve the load when you are satisfied/)).toBeNull();
+    expect(screen.queryByRole('heading', { name: /Not ready to approve/ })).toBeNull();
+    expect(
+      screen.getByText(
+        'Released for calls. The checks that say whether the load can be approved have not been read since the change.',
+      ),
+    ).toBeVisible();
+
+    // The read tells what blocks it, on the token it was read with.
+    reading(answer(releasedRun({ blockers: [OWED], review_token: 'token-2' }), 'v2'));
+    expect(
+      await screen.findByRole('heading', {
+        level: 2,
+        name: 'Not ready to approve: 1 thing needs attention',
+      }),
+    ).toBeVisible();
+    expect(screen.queryByText('Reading what keeps the load from being approved…')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Approve the load' })).toBeDisabled();
+    expect(sent(READ)).toHaveLength(2);
+  });
+
+  // Break caught: a run released and read again, whose second read said nothing blocks it, drawn as one that cannot be told apart from a run nobody has read since the release.
+  it('offers the approval once the read says that nothing blocks it, on the token of that read', async () => {
+    let released = false;
+    const { user } = open(
+      () =>
+        released
+          ? answer(releasedRun({ blockers: [], review_token: 'token-2' }), 'v2')
+          : answer(runFixture()),
+      OFFICER,
+      {
+        [RELEASE]: () => {
+          released = true;
+          return answer(editAnswerOf(releasedRun()), 'v2');
+        },
+      },
+    );
+    await release(user);
+    expect(
+      await screen.findByText(/Released for calls\. Approve the load when you are satisfied/),
+    ).toBeVisible();
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Approve the load' })).toBeEnabled();
+    });
+    expect(screen.queryByRole('button', { name: 'Read the checks' })).toBeNull();
+  });
+
+  // Break caught: a change that was saved but whose checks could not be read, told as a failure of the change, or as nothing at all: the approval must stay off and the officer must have a way to read them.
+  it('says the change was saved when the checks cannot be read, keeps the approval off, and reads them when asked', async () => {
+    let released = false;
+    let reads = 0;
+    const { user } = open(
+      () => {
+        if (!released) return answer(runFixture());
+        reads += 1;
+        return reads === 1
+          ? refusal(500, 'INTERNAL_ERROR')
+          : answer(releasedRun({ blockers: [], review_token: 'token-2' }), 'v2');
+      },
+      OFFICER,
+      {
+        [RELEASE]: () => {
+          released = true;
+          return answer(editAnswerOf(releasedRun()), 'v2');
+        },
+      },
+    );
+    await release(user);
+
+    // The change stands; what the page cannot say it does not say, and it says it once: the line that tells any kept page's failed refresh is not drawn beside it.
+    expect(await screen.findByText(/Your change was saved\./)).toBeVisible();
+    expect(screen.queryByText('This could not be refreshed.')).toBeNull();
+    expect(screen.getAllByRole('button', { name: /Try again|Read the checks/ })).toHaveLength(1);
+    expect(
+      screen.getByText(/The run is released: the rider can now call these recipients/),
+    ).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Approve the load' })).toBeDisabled();
+    expect(screen.queryByText(/Approve the load when you are satisfied/)).toBeNull();
+    expect(screen.queryByText(DIAGNOSTIC)).toBeNull();
+
+    // The retry reads the run, and the page is whole again.
+    await user.click(screen.getByRole('button', { name: 'Read the checks' }));
+    await waitFor(() => {
+      expect(screen.queryByText(/Your change was saved\./)).toBeNull();
+    });
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Approve the load' })).toBeEnabled();
+    });
+    expect(reads).toBe(2);
+  });
+
+  // Break caught: a retry of the read that leaves the checks unread (a button that does nothing), or that reads another run.
+  it('keeps the approval off and the retry offered when the read fails again', async () => {
+    let released = false;
+    const { user } = open(
+      () => (released ? refusal(500, 'INTERNAL_ERROR') : answer(runFixture())),
+      OFFICER,
+      {
+        [RELEASE]: () => {
+          released = true;
+          return answer(editAnswerOf(releasedRun()), 'v2');
+        },
+      },
+    );
+    await release(user);
+    await user.click(await screen.findByRole('button', { name: 'Read the checks' }));
+    await waitFor(() => {
+      expect(sent(READ)).toHaveLength(3);
+    });
+    expect(await screen.findByText(/Your change was saved\./)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Read the checks' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Approve the load' })).toBeDisabled();
   });
 });
 
@@ -421,32 +600,42 @@ describe('the acts on a draft, and who may take them', () => {
   // Break caught: the parcels of one recipient taken off one at a time by default, or a removal sent with a reason the page made up when the catalogue has none.
   it('takes a whole visit off together for a reason of the catalogue, under the run’s version and a key', async () => {
     const visit = '00000000-0000-4000-8000-00000000cafe';
+    let removed = false;
+    // The read that follows the answer is held, so that the page is seen between the two: with an instant answer both land in one render and the answer alone is never drawn.
+    let reading: (response: Response) => void = () => undefined;
+    const held = new Promise<Response>((resolve) => {
+      reading = resolve;
+    });
+    const taken = () =>
+      runFixture({
+        stops: [
+          stopFixture('a', { state: 'SKIPPED', skip_reason_code: 'STOP_REMOVED' }),
+          stopFixture('b', { state: 'SKIPPED', skip_reason_code: 'STOP_REMOVED' }),
+          stopFixture('c'),
+        ],
+      });
     const { user } = open(
       () =>
-        answer(
-          runFixture({
-            stops: [
-              stopFixture('a', { visit_key: visit, recipient_parcel_count: 2 }),
-              stopFixture('b', { visit_key: visit, recipient_parcel_count: 2 }),
-              stopFixture('c'),
-            ],
-          }),
-        ),
+        removed
+          ? held
+          : answer(
+              runFixture({
+                stops: [
+                  stopFixture('a', { visit_key: visit, recipient_parcel_count: 2 }),
+                  stopFixture('b', { visit_key: visit, recipient_parcel_count: 2 }),
+                  stopFixture('c'),
+                ],
+              }),
+            ),
       PLANNER,
       {
         'GET /reason-definitions': () =>
           json(200, reasonsAnswer([{ code: 'WRONG_ROUND', label: 'Wrong round' }])),
-        [`POST /delivery-runs/${RUN_ID}/remove-stop`]: () =>
-          answer(
-            runFixture({
-              stops: [
-                stopFixture('a', { state: 'SKIPPED', skip_reason_code: 'STOP_REMOVED' }),
-                stopFixture('b', { state: 'SKIPPED', skip_reason_code: 'STOP_REMOVED' }),
-                stopFixture('c'),
-              ],
-            }),
-            'v2',
-          ),
+        // What the API answers: the run without the checks.
+        [`POST /delivery-runs/${RUN_ID}/remove-stop`]: () => {
+          removed = true;
+          return answer(editAnswerOf(taken()), 'v2');
+        },
       },
     );
     await table();
@@ -477,6 +666,28 @@ describe('the acts on a draft, and who may take them', () => {
       stop_ids: [STOP.a, STOP.b],
       reason_code: 'WRONG_ROUND',
     });
+
+    // The answer is drawn at once, with the rows it changed marked and the checks unread; the read that follows is on its way.
+    const marked = async (index: number) =>
+      nth(within(await table()).getAllByRole('rowheader'), index)
+        .closest('tr')
+        ?.getAttribute('data-changed');
+    expect(
+      await screen.findByText('Reading what keeps the load from being approved…'),
+    ).toBeVisible();
+    expect(await marked(0)).toBe('true');
+    expect(await marked(1)).toBe('true');
+    expect(await marked(2)).toBeNull();
+
+    // The read tells: it changes no row of its own, so the rows the act changed are still marked, and the parcels now say what the read found.
+    reading(answer(taken(), 'v2'));
+    await waitFor(() => {
+      expect(screen.queryAllByText('Not read since the change')).toHaveLength(0);
+    });
+    expect(sent(READ)).toHaveLength(2);
+    expect(await marked(0)).toBe('true');
+    expect(await marked(1)).toBe('true');
+    expect(await marked(2)).toBeNull();
   });
 
   // Break caught: a catalogue with no active reason hiding the way out of the act, or the act sent with a code the page wrote.
@@ -505,51 +716,58 @@ describe('the parcels moved to another draft, and the order they are worked in',
   // Break caught: a move that named only this run's version, or that left the other run as it was read, or that sent again on the old version after a conflict.
   it('moves under both runs’ versions, tells a conflict as neither run changed, and reads both again', async () => {
     let refuse = true;
-    const { user } = open(() => answer(runFixture()), PLANNER, {
-      'GET /delivery-runs': () =>
-        json(200, {
-          items: [
-            {
-              id: RUN_ID,
-              code: 'ACC-DR-7KQ2MZ',
-              state: 'DRAFT',
-              service_date: DAY,
-              responsible_hub_id: RUN_HUB_ID,
-              assigned_rider_id: RIDER_ID,
-              released_for_confirmation_at: null,
-              parcel_count: 2,
-            },
-            {
+    let moved = false;
+    const { user } = open(
+      () =>
+        moved ? answer(runFixture({ stops: [stopFixture('b')] }), 'v2') : answer(runFixture()),
+      PLANNER,
+      {
+        'GET /delivery-runs': () =>
+          json(200, {
+            items: [
+              {
+                id: RUN_ID,
+                code: 'ACC-DR-7KQ2MZ',
+                state: 'DRAFT',
+                service_date: DAY,
+                responsible_hub_id: RUN_HUB_ID,
+                assigned_rider_id: RIDER_ID,
+                released_for_confirmation_at: null,
+                parcel_count: 2,
+              },
+              {
+                id: OTHER_RUN_ID,
+                code: 'ACC-DR-9XM4TQ',
+                state: 'DRAFT',
+                service_date: DAY,
+                responsible_hub_id: RUN_HUB_ID,
+                assigned_rider_id: null,
+                released_for_confirmation_at: null,
+                parcel_count: 1,
+              },
+            ],
+            next_page_token: null,
+          }),
+        [`GET /delivery-runs/${OTHER_RUN_ID}`]: () =>
+          answer(
+            runFixture({
               id: OTHER_RUN_ID,
               code: 'ACC-DR-9XM4TQ',
-              state: 'DRAFT',
-              service_date: DAY,
-              responsible_hub_id: RUN_HUB_ID,
               assigned_rider_id: null,
-              released_for_confirmation_at: null,
-              parcel_count: 1,
-            },
-          ],
-          next_page_token: null,
-        }),
-      [`GET /delivery-runs/${OTHER_RUN_ID}`]: () =>
-        answer(
-          runFixture({
-            id: OTHER_RUN_ID,
-            code: 'ACC-DR-9XM4TQ',
-            assigned_rider_id: null,
-            stops: [stopFixture('c')],
-          }),
-          'o1',
-        ),
-      [`POST /delivery-runs/${RUN_ID}/transfer-stops`]: () => {
-        if (refuse) {
-          refuse = false;
-          return refusal(409, 'STATE_CONFLICT');
-        }
-        return answer(runFixture({ stops: [stopFixture('b')] }), 'v2');
+              stops: [stopFixture('c')],
+            }),
+            'o1',
+          ),
+        [`POST /delivery-runs/${RUN_ID}/transfer-stops`]: () => {
+          if (refuse) {
+            refuse = false;
+            return refusal(409, 'STATE_CONFLICT');
+          }
+          moved = true;
+          return answer(editAnswerOf(runFixture({ stops: [stopFixture('b')] })), 'v2');
+        },
       },
-    });
+    );
     await table();
     await user.click(screen.getByRole('checkbox', { name: `Select ${CODE.a}` }));
     await user.click(screen.getByRole('button', { name: 'Move 1 to another run' }));
@@ -589,6 +807,16 @@ describe('the parcels moved to another draft, and the order they are worked in',
       await screen.findByText('The parcels were moved. Both runs were read again.'),
     ).toBeVisible();
     expect(sent(`POST /delivery-runs/${RUN_ID}/transfer-stops`)).toHaveLength(2);
+
+    // Neither run, nor the day's list that shows them, is left as it was read: the run the parcels left (its answer does not carry the checks) and the run they went to, and the list of drafts the move was
+    // chosen from, are each asked for again.
+    await waitFor(() => {
+      expect(sent(READ)).toHaveLength(3);
+      expect(sent(`GET /delivery-runs/${OTHER_RUN_ID}`)).toHaveLength(3);
+      expect(sent('GET /delivery-runs')).toHaveLength(2);
+    });
+    expect(await table()).toBeVisible();
+    expect(screen.queryByRole('checkbox', { name: `Select ${CODE.a}` })).toBeNull();
   });
 
   // Break caught: the order the officer arranged thrown away by a refresh that found the run changed, or sent over the newer run without being looked at.
@@ -640,6 +868,125 @@ describe('the parcels moved to another draft, and the order they are worked in',
     const second = sent(`PUT /delivery-runs/${RUN_ID}/stops`)[1];
     expect(second?.headers.get('If-Match')).toBe('"v2"');
     expect(await second?.clone().json()).toEqual({ ordered_stop_ids: [STOP.b, STOP.a, STOP.c] });
+  });
+});
+
+/**
+ * **A number typed into the words of a parcel is drawn nowhere** (B9-07). The staff read of a run carries the name, the address, the landmark and the notes a person wrote on a parcel; the judge masks a number in
+ * them (`mask-numbers.ts`), so the page, its dialogs and the labels of its controls are built on text that has none. A code, an ordinary address and what the server says differs are as the server gave them.
+ */
+describe('a number typed into the words of a parcel, on the page and in its dialogs', () => {
+  const SLASHES = 'Ama 024/412/3456';
+  /** The ten digits of the number, with up to six other characters between any two: however it was written, it is found. */
+  const THE_NUMBER = /0\D{0,6}2\D{0,6}4\D{0,6}4\D{0,6}1\D{0,6}2\D{0,6}3\D{0,6}4\D{0,6}5\D{0,6}6/;
+  const withNumbers = () =>
+    runFixture({
+      stops: [
+        stopFixture('a', {
+          card: cardFixture('a', {
+            recipient_name: SLASHES,
+            sender_name: 'Sender 024    412   3456',
+            destination: {
+              address: '12 Palm Road 024    412   3456',
+              landmark: 'Near 024/412/3456',
+            },
+            refined_location_note: 'Back door 024    412   3456',
+          }),
+          original: {
+            recipient_name: 'Kofi 024    412   3456',
+            recipient_phone: SOME_NUMBER,
+            destination: { address: 'Old Road 024/412/3456', landmark: 'By 024/412/3456' },
+          },
+          differences: ['RECIPIENT_NAME', 'DESTINATION', 'RECIPIENT_PHONE'],
+        }),
+        stopFixture('b', {
+          card: cardFixture('b', { destination: { address: '10 Oxford Street, Osu' } }),
+        }),
+      ],
+    });
+
+  // Break caught: a number typed into a name, an address or a landmark drawn whole on the page, in a card, in the label of a control or in the label the officer is told the parcel was written with, because only the number's own field was left out.
+  it('is masked in the rows, the cards and what the label said, while a code, an ordinary address and the differences stay as the server gave them', async () => {
+    open(() => answer(withNumbers()));
+    const rows = within(await table()).getAllByRole('rowheader');
+    expect(rows[0]).toHaveTextContent('Ama *******456');
+    expect(document.body.innerHTML).not.toMatch(THE_NUMBER);
+    expect(document.body.textContent).toContain('12 Palm Road *******456');
+    // What the label said, as the server's differences name them: the words are the label's, with the number masked in them, and the difference that is only the number's says so.
+    expect(screen.getByText('The label said Kofi *******456.')).toBeVisible();
+    expect(screen.getByText('The label said Old Road *******456.')).toBeVisible();
+    expect(screen.getByText('The recipient’s number differs from the label’s.')).toBeVisible();
+    // An ordinary address and the code of an order are not touched.
+    expect(screen.getByText('10 Oxford Street, Osu')).toBeVisible();
+    expect(within(nth(rows, 1)).getByRole('link', { name: CODE.b })).toBeVisible();
+  });
+
+  // Break caught: the cards of a narrow room built from the raw fields, so that the number a person typed shows on a phone and not on a desk.
+  it('is masked in the cards of a narrow room', async () => {
+    narrowRoom();
+    open(() => answer(withNumbers()));
+    expect(await screen.findByRole('heading', { level: 2, name: CODE.a })).toBeVisible();
+    expect(document.body.innerHTML).not.toMatch(THE_NUMBER);
+    expect(document.body.textContent).toContain('Ama *******456');
+  });
+
+  // Break caught: the label of a parcel in a question (taking it off, moving it, ordering it) built from the raw name, so that the dialog draws what the page no longer does.
+  it('is masked in the question of taking a parcel off, of moving it, and in the order the parcels are worked in', async () => {
+    const { user } = open(() => answer(withNumbers()), PLANNER, {
+      'GET /reason-definitions': () =>
+        json(200, reasonsAnswer([{ code: 'WRONG_ROUND', label: 'Wrong round' }])),
+      'GET /delivery-runs': () => json(200, { items: [], next_page_token: null }),
+    });
+    await table();
+    await user.click(screen.getByRole('checkbox', { name: `Select ${CODE.a}` }));
+
+    await user.click(screen.getByRole('button', { name: 'Take 1 off the run' }));
+    const take = await screen.findByRole('alertdialog', { name: 'Take this parcel off the run?' });
+    expect(
+      within(take).getByRole('checkbox', { name: `${CODE.a} · Ama *******456` }),
+    ).toBeChecked();
+    expect(document.body.innerHTML).not.toMatch(THE_NUMBER);
+    await user.click(within(take).getByRole('button', { name: 'Cancel' }));
+
+    await user.click(screen.getByRole('button', { name: 'Move 1 to another run' }));
+    const move = await screen.findByRole('alertdialog', {
+      name: 'Move this parcel to another run?',
+    });
+    expect(
+      within(move).getByRole('checkbox', { name: `${CODE.a} · Ama *******456` }),
+    ).toBeChecked();
+    expect(document.body.innerHTML).not.toMatch(THE_NUMBER);
+    await user.click(within(move).getByRole('button', { name: 'Cancel' }));
+
+    await user.click(screen.getByRole('button', { name: 'Change the order' }));
+    const order = await screen.findByRole('list', { name: 'Order of the parcels' });
+    expect(order).toHaveTextContent(`${CODE.a} · Ama *******456`);
+    expect(document.body.innerHTML).not.toMatch(THE_NUMBER);
+  });
+
+  // Break caught: the parcels offered to add built from a pool read that the judge of the pool did not mask, so that the question of adding draws what the run's page does not.
+  it('is masked in the parcels of the pool offered to add', async () => {
+    const { user } = open(() => answer(withNumbers()), PLANNER, {
+      'GET /ready-pool': () =>
+        json(
+          200,
+          poolPage([
+            poolItem({
+              letter: 'x',
+              name: SLASHES,
+              landmark: 'Near 024/412/3456',
+              note: 'Door 024    412   3456',
+            }),
+          ]),
+        ),
+    });
+    await table();
+    await user.click(screen.getByRole('button', { name: 'Add parcels' }));
+    const add = await screen.findByRole('alertdialog', { name: 'Add parcels to this run?' });
+    expect(
+      await within(add).findByRole('checkbox', { name: /ACC-OR-XXX222 · Ama \*{7}456 · Osu/ }),
+    ).toBeVisible();
+    expect(document.body.innerHTML).not.toMatch(THE_NUMBER);
   });
 });
 

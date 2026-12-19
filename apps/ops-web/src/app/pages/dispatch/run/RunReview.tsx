@@ -24,12 +24,18 @@ import type {
 } from '../../../../platform/dispatch/run-shape';
 import { problemOf } from '../../../../platform/problem/problem-copy';
 import { formatInstant } from '../../../../platform/time/format-time';
-import { ActDialog } from '../../manifests/ManifestActDialogs';
+import { LoadActDialog } from './LoadActDialog';
 import { callPathOf } from './RunStops';
 import {
   APPROVAL_STATE_MAP,
   CARRY_PATH_WORDS,
+  CHECKS_UNREAD_WORDS,
+  checksUnread,
   END_CAUSE_WORDS,
+  LOAD_BADGE_MAP,
+  loadBadgeOf,
+  loadFactsOf,
+  loadStandingOf,
   NEXT_ACTION_WORDS,
   referenceOf,
   ruleText,
@@ -55,9 +61,9 @@ export function blockerReference(
   return referenceOf(run, blocker);
 }
 
-/** The parcels the server offers a carry for: a blocker of a parcel with a path its facts meet. */
+/** The parcels the server offers a carry for: a blocker of a parcel with a path its facts meet. **Nothing is offered while the checks are unread**: an offer is the server's, and none was read. */
 export const carryOffers = (run: RunView): readonly BlockerView[] =>
-  run.blockers.filter(
+  (run.blockers ?? []).filter(
     (blocker) =>
       blocker.code === 'DISPATCH_NOT_CLEARED' &&
       blocker.stop_id !== null &&
@@ -135,21 +141,62 @@ function BlockerAction({
   }
 }
 
+/** How the page reads the checks again: whether a read is on its way, and the retry. */
+export interface ChecksRead {
+  readonly reading: boolean;
+  readonly onRead: () => unknown;
+}
+
+/**
+ * **What the page says when it does not know what blocks the approval** (B9-03): the answer of an act that edited the run does not carry the checks, and the page reads them at once. Until a read has told,
+ * the sentence is never "nothing is in the way": it says the checks have not been read since the change, and, when the read could not be had, that the change was saved and the checks can be read again.
+ * Every act that depends on the checks (the approval, the receipt) is off until they are read.
+ */
+export function ChecksNotRead({ read }: { readonly read: ChecksRead }) {
+  return (
+    <Panel title={CHECKS_UNREAD_WORDS.title}>
+      {read.reading ? (
+        <p role="status">{CHECKS_UNREAD_WORDS.reading}</p>
+      ) : (
+        <>
+          <Alert variant="danger" announce>
+            <p>{CHECKS_UNREAD_WORDS.saved}</p>
+          </Alert>
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => {
+              void read.onRead();
+            }}
+          >
+            {CHECKS_UNREAD_WORDS.retry}
+          </Button>
+        </>
+      )}
+    </Panel>
+  );
+}
+
 /**
  * **Every current blocker above the parcel list**, each with its reference, its rule in words and the next permitted act. A blocker that offers a carry says that the carry is chosen below, with a reason;
- * one that offers none says there is no override. The list is the server's read of the run now and is refreshed with the run.
+ * one that offers none says there is no override. The list is the server's read of the run now and is refreshed with the run. **A draft whose checks were not read says so** (`ChecksNotRead`), and is never
+ * drawn as one with nothing in the way: the absence of this panel means that the read found nothing, and that is all it means.
  */
 export function RunBlockers({
   run,
   acts,
   openRunLink,
+  read,
 }: {
   readonly run: RunView;
   readonly acts?: BlockerActs;
   /** A review of several runs sends the officer to the run's own page for the act a blocker names. */
   readonly openRunLink?: string;
+  /** How the checks are read again, when the page holds an answer that did not carry them. */
+  readonly read: ChecksRead;
 }) {
-  if (run.state !== 'DRAFT' || run.blockers.length === 0) return null;
+  if (checksUnread(run)) return <ChecksNotRead read={read} />;
+  if (run.state !== 'DRAFT' || run.blockers === null || run.blockers.length === 0) return null;
   const count = run.blockers.length;
   return (
     <Panel
@@ -194,9 +241,9 @@ export interface LastRefusal {
   readonly checks: readonly RefusedCheckView[];
 }
 
-/** Whether a check of an earlier attempt is still a blocker of the run as it reads now: the same rule at the same parcel. */
-const stillStands = (run: RunView, check: RefusedCheckView): boolean =>
-  run.blockers.some(
+/** Whether a check of an earlier attempt is still a blocker of the run as it reads now: the same rule at the same parcel. `undefined` when the checks have not been read, which is neither. */
+const stillStands = (run: RunView, check: RefusedCheckView): boolean | undefined =>
+  run.blockers?.some(
     (blocker) =>
       blocker.rule === check.rule &&
       (blocker.stop_id === check.stop_id ||
@@ -231,9 +278,11 @@ export function RefusalPanel({
                 {`: ${ruleText(check.rule)}`}
               </p>
               <p>
-                {stillStands(run, check)
-                  ? 'This still stands: it is in the list above.'
-                  : 'This no longer stands in the run as it reads now.'}
+                {stillStands(run, check) === undefined
+                  ? 'The checks have not been read since, so whether this still stands is not known.'
+                  : stillStands(run, check) === true
+                    ? 'This still stands: it is in the list above.'
+                    : 'This no longer stands in the run as it reads now.'}
                 {check.carry_paths.length === 0
                   ? ''
                   : ` A carry was on offer: ${check.carry_paths.map((path) => CARRY_PATH_WORDS[path] ?? path).join('; ')}.`}
@@ -258,10 +307,92 @@ interface Choices {
 
 const NO_CHOICES: Choices['kept'] = {};
 
+/** What the approval is sent as: the run, the version and the review token the question was opened on, and the carry the officer chose for each parcel the server offered one for. */
 interface ApproveCommand {
+  readonly runId: string;
   readonly version: string;
   readonly token: string;
   readonly kept: readonly { readonly stop_id: string; readonly reason: string }[];
+}
+
+/** What the withdrawal is sent as. */
+interface WithdrawCommand {
+  readonly runId: string;
+  readonly version: string;
+  readonly reason: string;
+}
+
+/** The question the panel is asking, **with the record it was opened on**: what it sends is that record's, and it is not answerable once the page reads another load (`LoadActDialog`). */
+type Asked =
+  | {
+      readonly kind: 'approve';
+      readonly opened: RunRecord;
+      readonly token: string;
+      readonly kept: ApproveCommand['kept'];
+    }
+  | { readonly kind: 'withdraw'; readonly opened: RunRecord };
+
+/** The withdrawal's question: its reason is the officer's words about this load, and is asked afresh each time the question is opened. */
+function WithdrawDialog({
+  opened,
+  now,
+  onDone,
+  onCancel,
+  onReload,
+}: {
+  readonly opened: RunRecord;
+  readonly now: RunRecord;
+  readonly onDone: (record: RunRecord) => void;
+  readonly onCancel: () => void;
+  readonly onReload: () => unknown;
+}) {
+  const client = useApiClient();
+  const [reason, setReason] = useState('');
+  const [reasonError, setReasonError] = useState<string | undefined>(undefined);
+  return (
+    <LoadActDialog<WithdrawCommand, RunRecord>
+      title="Withdraw the approval?"
+      consequence={
+        <p>The load is no longer approved. Nothing moves: the parcels stay where they are.</p>
+      }
+      confirmLabel="Withdraw the approval"
+      confirmVariant="danger"
+      operation="withdrawDeliveryRunApproval"
+      retryable
+      openedOn={loadFactsOf(opened)}
+      now={loadFactsOf(now)}
+      build={() => {
+        if (reason.trim() === '') {
+          setReasonError('Say why the approval is withdrawn.');
+          return undefined;
+        }
+        return { runId: opened.run.id, version: opened.etag, reason: reason.trim() };
+      }}
+      send={(command, key) =>
+        withdrawDeliveryRunApproval(client, command.runId, command.version, command.reason, key)
+      }
+      onDone={onDone}
+      onCancel={onCancel}
+      onReload={onReload}
+    >
+      <Field
+        label="Why it is withdrawn"
+        required
+        {...(reasonError === undefined ? {} : { error: reasonError })}
+      >
+        <Textarea
+          name="reason"
+          rows={3}
+          maxLength={500}
+          value={reason}
+          onChange={(event) => {
+            setReason(event.target.value);
+            setReasonError(undefined);
+          }}
+        />
+      </Field>
+    </LoadActDialog>
+  );
 }
 
 /** What the live approval judged, parcel by parcel: how each was cleared, and what it may collect. */
@@ -315,7 +446,7 @@ export function RunApprovalPanel({
   onRefused,
   onNotice,
 }: RunApprovalProps) {
-  const { run, etag } = record;
+  const { run } = record;
   const client = useApiClient();
   const offers = carryOffers(run);
   // What the officer chose is of the facts they were shown: it is kept with the token of the run it was made on, and **a choice made on another token is not a choice** (a call, a hold, a rider or the stops
@@ -323,42 +454,49 @@ export function RunApprovalPanel({
   const [choices, setChoices] = useState<Choices>({ token: run.review_token, kept: NO_CHOICES });
   const standing = choices.token === run.review_token;
   const kept = standing ? choices.kept : NO_CHOICES;
-  const obsolete = !standing && Object.values(choices.kept).some((text) => text !== undefined);
+  // What was not read is not nothing: the approval waits for a read that told, and says so. A token that is missing because the checks were not read is no change of the facts, so nothing is told cleared.
+  const unread = run.blockers === null;
+  const obsolete =
+    !unread && !standing && Object.values(choices.kept).some((text) => text !== undefined);
   const choose = (next: Choices['kept']) => {
     setChoices({ token: run.review_token, kept: next });
   };
   const [missing, setMissing] = useState<ReadonlySet<string>>(new Set());
-  const [dialog, setDialog] = useState<'approve' | 'withdraw' | undefined>(undefined);
-  const [reason, setReason] = useState('');
-  const [reasonError, setReasonError] = useState<string | undefined>(undefined);
+  const [asked, setAsked] = useState<Asked | undefined>(undefined);
 
-  const live = run.approval?.state === 'APPROVED' ? run.approval : null;
+  // Where the load stands is decided once (`loadStandingOf`): an approval stands, or it does not, and one whose day has ended is offered no withdrawal and no second approval over it.
+  const loadStanding = loadStandingOf(run);
+  const badge = loadBadgeOf(run);
+  const live = loadStanding === 'live' ? run.approval : null;
   const covered = (blocker: BlockerView): boolean =>
     blocker.stop_id !== null &&
     blocker.code === 'DISPATCH_NOT_CLEARED' &&
     blocker.carry_paths.length > 0 &&
     kept[blocker.stop_id] !== undefined;
-  const uncovered = run.blockers.filter((blocker) => !covered(blocker));
+  const uncovered = (run.blockers ?? []).filter((blocker) => !covered(blocker));
   const isDraft = run.state === 'DRAFT';
   const released = run.released_for_confirmation_at !== null;
+  // A load is asked for its approval when nothing stands: none was made, it ended, or it was recalled.
+  const askable =
+    loadStanding === 'none' || loadStanding === 'ended' || loadStanding === 'recalled';
 
   const approvalRows = (
     <>
-      {live === null ? null : (
+      {run.approval !== null && (loadStanding === 'live' || loadStanding === 'expired') ? (
         <>
           <p>
-            <StatusBadge status={live.state} map={APPROVAL_STATE_MAP} />{' '}
-            {`Approved ${formatInstant(live.approved_at) ?? live.approved_at}. The hub keeps custody of the parcels until the rider acknowledges them.`}
+            {badge === undefined ? null : <StatusBadge status={badge} map={LOAD_BADGE_MAP} />}{' '}
+            {`Approved ${formatInstant(run.approval.approved_at) ?? run.approval.approved_at}. The hub keeps custody of the parcels until the rider acknowledges them.`}
           </p>
-          {live.expired ? (
+          {loadStanding === 'expired' ? (
             <Alert variant="danger" announce>
               <p>The day of this approval has ended, so it no longer stands.</p>
             </Alert>
           ) : null}
           <ApprovedParcels run={run} />
         </>
-      )}
-      {run.approval !== null && live === null ? (
+      ) : null}
+      {run.approval !== null && loadStanding !== 'live' && loadStanding !== 'expired' ? (
         <p>
           <StatusBadge status={run.approval.state} map={APPROVAL_STATE_MAP} />{' '}
           {run.approval.ended_cause === null ? '' : `${END_CAUSE_WORDS[run.approval.ended_cause]}.`}
@@ -405,7 +543,7 @@ export function RunApprovalPanel({
           </p>
         </Alert>
       ) : null}
-      {!isDraft || !released || live !== null || !canDispatch ? null : (
+      {!isDraft || !released || !askable || !canDispatch ? null : (
         <>
           {offers.length === 0 ? null : (
             <fieldset className="dispatch-run-choices">
@@ -457,19 +595,35 @@ export function RunApprovalPanel({
           <div className="dispatch-run-acts">
             <Button
               type="button"
-              disabled={uncovered.length > 0 || run.review_token === null}
+              disabled={unread || uncovered.length > 0 || run.review_token === null}
               onClick={() => {
                 const empty = Object.entries(kept).filter(([, text]) => text?.trim() === '');
                 if (empty.length > 0) {
                   setMissing(new Set(empty.map(([id]) => id)));
                   return;
                 }
-                setDialog('approve');
+                const token = run.review_token;
+                if (token === null) return;
+                // The question is of the record and the choices of this moment, and is sent as they are: only a carry the server offers in the run as it reads now (a choice made for a parcel it no longer
+                // offers is not sent), on the version and the token of this record.
+                setAsked({
+                  kind: 'approve',
+                  opened: record,
+                  token,
+                  kept: offers.flatMap((offer) => {
+                    const text = kept[offer.stop_id ?? ''];
+                    return offer.stop_id === null || text === undefined
+                      ? []
+                      : [{ stop_id: offer.stop_id, reason: text.trim() }];
+                  }),
+                });
               }}
             >
               Approve the load
             </Button>
-            {uncovered.length === 0 ? null : (
+            {unread ? (
+              <p>{CHECKS_UNREAD_WORDS.inApproval}</p>
+            ) : uncovered.length === 0 ? null : (
               <p>{`Not approved yet: ${String(uncovered.length)} ${uncovered.length === 1 ? 'thing needs' : 'things need'} attention above.`}</p>
             )}
           </div>
@@ -481,16 +635,15 @@ export function RunApprovalPanel({
             type="button"
             variant="secondary"
             onClick={() => {
-              setDialog('withdraw');
+              setAsked({ kind: 'withdraw', opened: record });
             }}
           >
             Withdraw the approval
           </Button>
         </div>
       )}
-      {dialog === 'approve' && run.review_token !== null ? (
-        <ActDialog<ApproveCommand, RunRecord>
-          open
+      {asked?.kind === 'approve' ? (
+        <LoadActDialog<ApproveCommand, RunRecord>
           title="Approve this load?"
           consequence={
             <p>
@@ -502,22 +655,19 @@ export function RunApprovalPanel({
           confirmLabel="Approve the load"
           operation="approveDeliveryRunLoad"
           retryable
+          openedOn={loadFactsOf(asked.opened)}
+          now={loadFactsOf(record)}
           build={() => ({
-            version: etag,
-            token: run.review_token ?? '',
-            // Only a carry the server offers in the run as it reads now: a choice made for a parcel it no longer offers is not sent.
-            kept: offers.flatMap((offer) => {
-              const text = kept[offer.stop_id ?? ''];
-              return offer.stop_id === null || text === undefined
-                ? []
-                : [{ stop_id: offer.stop_id, reason: text.trim() }];
-            }),
+            runId: asked.opened.run.id,
+            version: asked.opened.etag,
+            token: asked.token,
+            kept: asked.kept,
           })}
           send={async (command, key) => {
             try {
               return await approveDeliveryRunLoad(
                 client,
-                run.id,
+                command.runId,
                 command.version,
                 {
                   review_token: command.token,
@@ -543,7 +693,7 @@ export function RunApprovalPanel({
             }
           }}
           onDone={(next) => {
-            setDialog(undefined);
+            setAsked(undefined);
             choose(NO_CHOICES);
             onAnswered(next);
             onNotice?.(
@@ -551,67 +701,32 @@ export function RunApprovalPanel({
             );
           }}
           onCancel={() => {
-            setDialog(undefined);
+            setAsked(undefined);
           }}
           onReload={() => {
             // The facts the officer approved on are not the facts now: the question closes, so that the run is looked at again and the approval is asked for on purpose.
-            setDialog(undefined);
+            setAsked(undefined);
             return onReload();
           }}
         />
       ) : null}
-      {dialog === 'withdraw' && live !== null ? (
-        <ActDialog<{ readonly version: string; readonly reason: string }, RunRecord>
-          open
-          title="Withdraw the approval?"
-          consequence={
-            <p>The load is no longer approved. Nothing moves: the parcels stay where they are.</p>
-          }
-          confirmLabel="Withdraw the approval"
-          confirmVariant="danger"
-          operation="withdrawDeliveryRunApproval"
-          retryable
-          build={() => {
-            if (reason.trim() === '') {
-              setReasonError('Say why the approval is withdrawn.');
-              return undefined;
-            }
-            return { version: etag, reason: reason.trim() };
-          }}
-          send={(command, key) =>
-            withdrawDeliveryRunApproval(client, run.id, command.version, command.reason, key)
-          }
+      {asked?.kind === 'withdraw' ? (
+        <WithdrawDialog
+          opened={asked.opened}
+          now={record}
           onDone={(next) => {
-            setDialog(undefined);
-            setReason('');
+            setAsked(undefined);
             onAnswered(next);
             onNotice?.('The approval was withdrawn.');
           }}
           onCancel={() => {
-            setDialog(undefined);
+            setAsked(undefined);
           }}
           onReload={() => {
-            setDialog(undefined);
+            setAsked(undefined);
             return onReload();
           }}
-        >
-          <Field
-            label="Why it is withdrawn"
-            required
-            {...(reasonError === undefined ? {} : { error: reasonError })}
-          >
-            <Textarea
-              name="reason"
-              rows={3}
-              maxLength={500}
-              value={reason}
-              onChange={(event) => {
-                setReason(event.target.value);
-                setReasonError(undefined);
-              }}
-            />
-          </Field>
-        </ActDialog>
+        />
       ) : null}
     </Panel>
   );

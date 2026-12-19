@@ -2,8 +2,12 @@ import { describe, expect, it } from 'vitest';
 
 import {
   approvalFixture,
+  approvedParcel,
   blockerFixture,
+  cardFixture,
   discrepancyFixture,
+  editAnswerOf,
+  nth,
   openReportFixture,
   readinessFixture,
   readinessPage,
@@ -163,5 +167,162 @@ describe('the checks a refused approval lists', () => {
       parseRefusedChecks({ code: 'STATE_CONFLICT', details: { rule: 'facts_changed' } }),
     ).toEqual([]);
     expect(parseRefusedChecks(undefined)).toEqual([]);
+  });
+});
+
+/**
+ * **What blocks an approval is known only when the answer says it** (B9-03). The run's own read, and the answers of an approval and a withdrawal, carry `blockers` and `review_token`; the answer of
+ * every other act (a release, an assignment, an addition, a removal, a move, a cancellation, a reopening, an order, a resolved report, a recall) is the run without them. A missing key is **unknown**
+ * and never "nothing blocks": the judge keeps the three apart, so that no screen can read an absence as an empty list.
+ */
+describe('what blocks an approval: unknown, none or told', () => {
+  // Break caught: a reply that did not carry the review read as an empty list, so that a page drew "nothing is in the way" about a run it had not been told anything of.
+  it('reads a reply with no blockers as unknown, with no token, and not as none', () => {
+    const run = parseRun(editAnswerOf(runFixture({ blockers: [blockerFixture()] })));
+    expect(run).toBeDefined();
+    expect(run?.blockers).toBeNull();
+    expect(run?.review_token).toBeNull();
+  });
+
+  // Break caught: the other way, an empty list the server did tell read as unknown, which would keep a clear run from ever being approved.
+  it('reads a list that is there and empty as none: the server said nothing blocks', () => {
+    const run = parseRun(runFixture({ blockers: [], review_token: 'token-9' }));
+    expect(run?.blockers).toEqual([]);
+    expect(run?.review_token).toBe('token-9');
+  });
+
+  // Break caught: a list that is told dropped, or reordered, on its way into the page.
+  it('reads the blockers that are there, in the order the server gave them', () => {
+    const run = parseRun(
+      runFixture({
+        blockers: [blockerFixture({ rule: 'unreached' }), blockerFixture({ rule: 'held_for_ops' })],
+      }),
+    );
+    expect(run?.blockers?.map((blocker) => blocker.rule)).toEqual(['unreached', 'held_for_ops']);
+  });
+
+  // Break caught: a null (which the contract has no place for) read as a list of nothing.
+  it('reads a blockers value that is null as unknown, and refuses one that is not a list', () => {
+    expect(parseRun({ ...runFixture(), blockers: null })?.blockers).toBeNull();
+    expect(parseRun({ ...runFixture(), blockers: 'none' })).toBeUndefined();
+    expect(parseRun({ ...runFixture(), blockers: { length: 0 } })).toBeUndefined();
+  });
+});
+
+/**
+ * **A number typed into the free text of a parcel is masked in the judge** (B9-07): the staff read of a run carries the words a person wrote on a parcel (a name, an address, a landmark, a note), and the
+ * rule that masks a number in them is the API's own (`mask-numbers.ts`). Applied here, every display of the run (the list, the page, each dialog, the label of a control) is covered at once.
+ */
+describe('a number typed into the words of a parcel', () => {
+  const SLASHES = 'Ama 024/412/3456';
+  const SPACED = 'Opposite 024    412   3456';
+  const MASKED_SLASHES = 'Ama *******456';
+  const MASKED_SPACED = 'Opposite *******456';
+
+  // Break caught: a number typed into a name, an address, a landmark or a note of a parcel's card drawn whole because only the dedicated number field was taken out of the answer.
+  it('is masked in the card, the stop and the original of a parcel', () => {
+    const run = parseRun(
+      runFixture({
+        stops: [
+          stopFixture('a', {
+            refined_location_note: `Gate 4, ${SPACED}`,
+            card: cardFixture('a', {
+              sender_name: SLASHES,
+              recipient_name: SLASHES,
+              destination: { address: `12 Palm Road ${SPACED}`, landmark: SPACED },
+              refined_location_note: SPACED,
+            }),
+            original: {
+              recipient_name: SLASHES,
+              recipient_phone: SOME_NUMBER,
+              destination: { address: SPACED, landmark: SPACED },
+            },
+          }),
+        ],
+      }),
+    );
+    const stop = nth(run?.stops ?? [], 0);
+    expect(stop.card).toMatchObject({
+      sender_name: MASKED_SLASHES,
+      recipient_name: MASKED_SLASHES,
+      address: '12 Palm Road Opposite *******456',
+      landmark: MASKED_SPACED,
+      refined_location_note: MASKED_SPACED,
+    });
+    expect(stop.refined_location_note).toBe('Gate 4, Opposite *******456');
+    expect(stop.original).toEqual({
+      recipient_name: MASKED_SLASHES,
+      address: MASKED_SPACED,
+      landmark: MASKED_SPACED,
+    });
+    expect(JSON.stringify(run)).not.toMatch(/024[\s/]+412[\s/]+3456/);
+  });
+
+  // Break caught: a mask so wide that it takes the code of an order, an ordinary address, a price or a date, or that spoils what the server computed (a comparison on the stored values).
+  it('leaves a code, an ordinary address, an amount, a date and the differences as the server gave them', () => {
+    const run = parseRun(
+      runFixture({
+        stops: [
+          stopFixture('a', {
+            differences: ['RECIPIENT_NAME', 'RECIPIENT_PHONE', 'DESTINATION'],
+            card: cardFixture('a', {
+              destination: { address: '12 Oxford Street, Osu', landmark: 'Plot 4 Block 7' },
+            }),
+          }),
+        ],
+      }),
+    );
+    const stop = nth(run?.stops ?? [], 0);
+    expect(stop.card?.order_code).toBe('TM-257');
+    expect(stop.card?.address).toBe('12 Oxford Street, Osu');
+    expect(stop.card?.landmark).toBe('Plot 4 Block 7');
+    expect(stop.card?.amount_due_minor).toBe(3500);
+    expect(stop.card?.committed_date).toBe('2026-12-19');
+    expect(stop.differences).toEqual(['RECIPIENT_NAME', 'RECIPIENT_PHONE', 'DESTINATION']);
+  });
+
+  // Break caught: the text of the load (the reason an officer carried a parcel for, the note that ended an approval, who recorded a receipt, a report and its closing) drawn with a number in it.
+  it('is masked in the words of the approval, the receipt and the reports against the load', () => {
+    const run = parseRun(
+      runFixture({
+        approval: approvalFixture({
+          end_note: `Called ${SLASHES}`,
+          parcels: [
+            approvedParcel('a', { clearance: 'CARRIED', kept_reason: `Reached ${SPACED}` }),
+          ],
+        }),
+        receipt: receiptFixture({ recorded_by_display: SLASHES }),
+        discrepancies: [
+          discrepancyFixture({
+            note: `Told ${SPACED}`,
+            resolution_note: `Closed ${SLASHES}`,
+            parcel_reference: SLASHES,
+          }),
+        ],
+      }),
+    );
+    expect(run?.approval?.end_note).toBe('Called Ama *******456');
+    expect(run?.approval?.parcels[0]?.kept_reason).toBe('Reached Opposite *******456');
+    expect(run?.receipt?.recorded_by_display).toBe(MASKED_SLASHES);
+    expect(run?.discrepancies[0]).toMatchObject({
+      note: 'Told Opposite *******456',
+      resolution_note: 'Closed Ama *******456',
+      parcel_reference: MASKED_SLASHES,
+    });
+    expect(JSON.stringify(run)).not.toMatch(/024[\s/]+412[\s/]+3456/);
+  });
+
+  // Break caught: a text the API already masked masked again into something else (the list masks it, then the judge does).
+  it('is the same when the text was masked already', () => {
+    const run = parseRun(
+      runFixture({
+        stops: [
+          stopFixture('a', {
+            card: cardFixture('a', { recipient_name: MASKED_SLASHES }),
+          }),
+        ],
+      }),
+    );
+    expect(nth(run?.stops ?? [], 0).card?.recipient_name).toBe(MASKED_SLASHES);
   });
 });

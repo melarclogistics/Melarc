@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
@@ -16,8 +16,12 @@ import {
   approvalOf,
   approvedParcel,
   blockerFixture,
+  editAnswerOf,
+  fixtureId,
+  nth,
   ORDER,
   OTHER_RUN_ID,
+  receiptFixture,
   roundSixRun01,
   roundSixRun02,
   runApi,
@@ -25,6 +29,8 @@ import {
   STOP,
 } from '../../../../test-support/run-fixture';
 import { etag, refusal } from '../../../../test-support/staff-api';
+import { MOST_RUNS_IN_A_REVIEW } from './run-presentation';
+import { runsOf } from './RunsReviewPage';
 
 /**
  * `/delivery-runs/review?run=…&run=…` (SLICE-002, E4 R13; X95 and X96, Round 6 §6.3): several runs reviewed together and **each approved by its own act**. A blocked run stays a draft with its parcels named
@@ -499,4 +505,295 @@ describeInterfaceStates('the review of delivery runs', {
       ).toHaveLength(0);
     },
   },
+});
+
+/**
+ * **A review of more than twelve runs reads and shows them twelve at a time, and drops none** (B9-06b). The whole selection stays in the address; the page says which runs of how many are on screen and how many
+ * remain to be reviewed, counts only the group on screen and says so, and each run keeps its own approval (there is no bulk act). More than a hundred is refused in words and nothing is read.
+ */
+describe('a review of more than twelve runs', () => {
+  const idOf = (index: number): string => fixtureId(2000 + index);
+  const codeOf = (index: number): string => `ACC-DR-${String(2000 + index)}`;
+  const runAt = (index: number, overrides: Record<string, unknown> = {}) =>
+    roundSixRun02({
+      id: idOf(index),
+      code: codeOf(index),
+      review_token: `token-${String(index)}`,
+      ...overrides,
+    });
+  const readOf = (index: number) => `GET /delivery-runs/${idOf(index)}`;
+  const approveOf = (index: number) => `POST /delivery-runs/${idOf(index)}/approve-load`;
+  const addressOf = (count: number): string =>
+    `/delivery-runs/review?${Array.from({ length: count }, (_, index) => `run=${idOf(index)}`).join('&')}`;
+
+  function openMany(count: number, handlers: Record<string, Handler> = {}) {
+    const reads = Object.fromEntries(
+      Array.from({ length: count }, (_, index) => [
+        readOf(index),
+        () => answer(runAt(index), `v${String(index)}`),
+      ]),
+    );
+    api = installFakeApi(
+      runApi(APPROVER, () => answer(runAt(0), 'v0'), { ...reads, ...handlers }, idOf(0)),
+    );
+    return renderApp(addressOf(count));
+  }
+  const cards = () => screen.queryAllByRole('region', { name: /^ACC-DR-2/ });
+
+  // Break caught: a thirteenth run chosen and never shown, because the review kept the first twelve and said nothing.
+  it('shows twelve of thirteen runs, says which and how many remain, reads only those twelve and counts only them', async () => {
+    openMany(13);
+    expect(await screen.findByRole('region', { name: codeOf(11) })).toBeVisible();
+    await waitFor(() => {
+      expect(cards()).toHaveLength(12);
+    });
+    expect(screen.getAllByText(/Runs 1 to 12 of 13\./).length).toBeGreaterThan(0);
+    expect(screen.getByText(/1 run remains to be reviewed in the other groups\./)).toBeVisible();
+    // The count is of the group on screen, and says so: it is never the whole.
+    expect(
+      await screen.findByText(
+        'In these 12 runs: 0 approved. 0 need attention. 1 run is in the other groups and not counted here.',
+      ),
+    ).toBeVisible();
+    // The thirteenth was not read: the reads are of the group on screen.
+    expect(sent(readOf(12))).toHaveLength(0);
+    expect(sent(readOf(0))).toHaveLength(1);
+    expect(screen.queryByRole('region', { name: codeOf(12) })).toBeNull();
+    // The way on is drawn above the runs and below them.
+    expect(screen.getAllByRole('button', { name: 'Next runs' })).toHaveLength(2);
+    expect(screen.queryByRole('button', { name: 'Previous runs' })).toBeNull();
+  });
+
+  // Break caught: the thirteenth run not reachable, or approved by an act that was sent for every run, or on the token and the version of another.
+  it('reaches the thirteenth run on the next group, and approving it sends its own request and no other', async () => {
+    const { user } = openMany(13, {
+      [approveOf(12)]: () =>
+        answer(runAt(12, { approval: approvalOf(['f', 'g']), review_token: 'token-12b' }), 'v12b'),
+    });
+    await screen.findByRole('region', { name: codeOf(11) });
+    await user.click(nth(screen.getAllByRole('button', { name: 'Next runs' }), 0));
+
+    const last = await screen.findByRole('region', { name: codeOf(12) });
+    expect(screen.getAllByText(/Run 13 of 13\./).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('region', { name: codeOf(0) })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Next runs' })).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'Previous runs' }).length).toBeGreaterThan(0);
+    expect(
+      await screen.findByText(
+        'In this run: 0 approved. 0 need attention. 12 runs are in the other groups and not counted here.',
+      ),
+    ).toBeVisible();
+    expect(screen.getByText(/Every run of the selection has been shown\./)).toBeVisible();
+
+    await user.click(within(last).getByRole('button', { name: 'Approve the load' }));
+    await user.click(
+      within(await screen.findByRole('alertdialog', { name: 'Approve this load?' })).getByRole(
+        'button',
+        { name: 'Approve the load' },
+      ),
+    );
+    expect(await within(last).findByText(APPROVED_NOTICE)).toBeVisible();
+    // Its own request, on its own version and token; no other run was asked.
+    const approvals = api.requests.filter((request) =>
+      new URL(request.url).pathname.endsWith('/approve-load'),
+    );
+    expect(approvals).toHaveLength(1);
+    expect(approvals[0]?.url).toContain(idOf(12));
+    expect(approvals[0]?.headers.get('If-Match')).toBe('"v12"');
+    expect(await approvals[0]?.clone().json()).toEqual({
+      review_token: 'token-12',
+      replaces: null,
+    });
+    expect(await screen.findByText(/1 approved\. 0 need attention\./)).toBeVisible();
+  });
+
+  // Break caught: the selection narrowed to the group on screen (the address rewritten), or a choice typed for a run lost when the officer went to look at the others and came back.
+  it('keeps the whole selection in the address and what was typed for a run, moving between the groups', async () => {
+    const carry = blockerFixture({
+      rule: 'unreached',
+      stop_id: STOP.f,
+      order_id: ORDER.f,
+      carry_paths: ['NOBODY_REACHED'],
+      next_action: 'CHOOSE_CARRY_OR_REMOVE',
+    });
+    const { user, router } = openMany(13, {
+      [readOf(0)]: () => answer(runAt(0, { blockers: [carry] }), 'v0'),
+    });
+    const first = await screen.findByRole('region', { name: codeOf(0) });
+    await user.click(
+      within(first).getByRole('checkbox', { name: 'Carry TM-270 without the rider’s call' }),
+    );
+    await user.type(
+      within(first).getByRole('textbox', { name: /Why TM-270 is carried/ }),
+      'Reached twice',
+    );
+
+    await user.click(nth(screen.getAllByRole('button', { name: 'Next runs' }), 0));
+    await screen.findByRole('region', { name: codeOf(12) });
+    // The whole selection is still in the address, every run of it, in the order it was chosen.
+    const named = new URLSearchParams(router.state.location.search).getAll('run');
+    expect(named).toEqual(Array.from({ length: 13 }, (_, index) => idOf(index)));
+
+    await user.click(nth(screen.getAllByRole('button', { name: 'Previous runs' }), 0));
+    const back = await screen.findByRole('region', { name: codeOf(0) });
+    expect(within(back).getByRole('textbox', { name: /Why TM-270 is carried/ })).toHaveValue(
+      'Reached twice',
+    );
+    expect(screen.queryByRole('region', { name: codeOf(12) })).toBeNull();
+    // Coming back reads the group again (twelve reads), and never the others at once.
+    await waitFor(() => {
+      expect(sent(readOf(0))).toHaveLength(2);
+    });
+    expect(sent(readOf(12))).toHaveLength(1);
+    expect(sent(approveOf(0))).toHaveLength(0);
+  });
+
+  // Break caught: a button of the keyboard's reach only by the pointer, or focus lost to the page when the button the officer pressed has gone with the last group.
+  it('is reached and used from the keyboard, and keeps the officer’s place on the line that says where they are', async () => {
+    const { user } = openMany(13);
+    await screen.findByRole('region', { name: codeOf(11) });
+    const next = nth(screen.getAllByRole('button', { name: 'Next runs' }), 0);
+    act(() => {
+      next.focus();
+    });
+    expect(next).toHaveFocus();
+    await user.keyboard('{Enter}');
+    await screen.findByRole('region', { name: codeOf(12) });
+    await waitFor(() => {
+      expect(document.activeElement).toHaveTextContent('Run 13 of 13.');
+    });
+  });
+
+  // Break caught: a review of more than a hundred runs drawn from the first twelve, as if the rest were not asked for.
+  it('refuses more than a hundred runs in words, reads none and draws no group', async () => {
+    expect(MOST_RUNS_IN_A_REVIEW).toBe(100);
+    api = installFakeApi(runApi(APPROVER, () => answer(runAt(0), 'v0'), {}, idOf(0)));
+    renderApp(addressOf(MOST_RUNS_IN_A_REVIEW + 1));
+    expect(
+      await screen.findByRole('heading', { level: 2, name: 'Too many runs for one review' }),
+    ).toBeVisible();
+    expect(
+      screen.getByText(/The address names 101 runs\. One review holds at most 100/),
+    ).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Next runs' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Read the runs again' })).toBeNull();
+    expect(
+      api.requests.filter((request) =>
+        /\/delivery-runs\/[0-9a-f-]{36}$/.test(new URL(request.url).pathname),
+      ),
+    ).toEqual([]);
+  });
+});
+
+describe('the runs an address names', () => {
+  const id = (n: number) => fixtureId(3000 + n);
+  const query = (...ids: string[]) => new URLSearchParams(ids.map((each) => ['run', each]));
+
+  // Break caught: a run past the twelfth dropped from the list without a word.
+  it('keeps every real run once, in the order they were chosen, with no limit of its own', () => {
+    const many = Array.from({ length: 150 }, (_, index) => id(index));
+    expect(runsOf(query(...many))).toEqual(many);
+    expect(runsOf(query(id(1), id(2), id(1), 'not-an-id', id(3)))).toEqual([id(1), id(2), id(3)]);
+    expect(runsOf(new URLSearchParams())).toEqual([]);
+  });
+});
+
+/**
+ * **A card and the total of a review agree by construction** (B9-04): where a load stands is decided once (`loadStandingOf`), and the badge of a card and the count of the approved are both read from it. An approval
+ * whose day has ended is not counted approved and is not told approved; a load the rider received is both.
+ */
+describe('the card and the total of a review of runs that stand differently', () => {
+  const four = (index: number) => fixtureId(4000 + index);
+  const code = (index: number) => `ACC-DR-${String(4000 + index)}`;
+  const base = (index: number, overrides: Record<string, unknown> = {}) =>
+    roundSixRun02({ id: four(index), code: code(index), ...overrides });
+  const world: Record<string, Record<string, unknown>> = {
+    live: base(0, { approval: approvalOf(['f', 'g']) }),
+    expired: base(1, { approval: approvalOf(['f', 'g'], { expired: true }) }),
+    received: base(2, {
+      state: 'DISPATCHED',
+      dispatched_at: '2026-12-19T08:30:00.000Z',
+      approval: approvalOf(['f', 'g'], { state: 'RECEIVED', ended_cause: 'RECEIVED' }),
+      receipt: receiptFixture({ parcel_count: 2 }),
+    }),
+    recalled: base(3, {
+      approval: approvalOf(['f', 'g'], { state: 'SUPERSEDED', ended_cause: 'REPLACED' }),
+      receipt: receiptFixture({ state: 'RECALLED', recalled_at: '2026-12-19T09:30:00.000Z' }),
+    }),
+  };
+
+  // Break caught: a run counted approved by the total that its card tells as expired, or told approved by the card that the total leaves out (the three files each read the approval their own way).
+  it('count the same runs approved: the badge of each card and the total are read from one classification', async () => {
+    api = installFakeApi(
+      runApi(
+        APPROVER,
+        () => answer(world.live),
+        Object.fromEntries(
+          Object.entries(world).map(([, run], index) => [
+            `GET /delivery-runs/${four(index)}`,
+            () => answer(run),
+          ]),
+        ),
+        four(0),
+      ),
+    );
+    renderApp(
+      `/delivery-runs/review?${[0, 1, 2, 3].map((index) => `run=${four(index)}`).join('&')}`,
+    );
+    const live = await screen.findByRole('region', { name: code(0) });
+    const expired = await screen.findByRole('region', { name: code(1) });
+    const received = await screen.findByRole('region', { name: code(2) });
+    const recalled = await screen.findByRole('region', { name: code(3) });
+
+    expect(within(live).getAllByText('Approved').length).toBeGreaterThan(0);
+    expect(within(expired).getAllByText('Approval expired').length).toBeGreaterThan(0);
+    expect(within(expired).queryByText('Approved')).toBeNull();
+    expect(within(received).getAllByText('Received by the rider').length).toBeGreaterThan(0);
+    expect(within(recalled).getAllByText('Recalled').length).toBeGreaterThan(0);
+    // An approval whose day has ended is offered no withdrawal and no second approval over it; a load that stands is offered its withdrawal.
+    expect(within(expired).queryByRole('button', { name: 'Withdraw the approval' })).toBeNull();
+    expect(within(expired).queryByRole('button', { name: 'Approve the load' })).toBeNull();
+    expect(within(live).getByRole('button', { name: 'Withdraw the approval' })).toBeVisible();
+
+    // The cards that tell their load approved are exactly the runs the total counts: two, the one that stands and the one the rider received. The expired one needs attention.
+    const told = [live, expired, received, recalled].filter(
+      (card) =>
+        within(card).queryAllByText('Approved').length > 0 ||
+        within(card).queryAllByText('Received by the rider').length > 0,
+    ).length;
+    expect(told).toBe(2);
+    expect(await screen.findByText('2 approved. 1 needs attention.')).toBeVisible();
+  });
+});
+
+/**
+ * **A run whose checks were not read is neither clear nor blocked** (B9-03): a review that draws such a run says so, offers no approval for it and counts it as what it is, never as nothing in the way.
+ */
+describe('a run in a review whose checks have not been read', () => {
+  // Break caught: a run whose read did not carry the checks counted as one with nothing in the way, and its approval offered.
+  it('says the checks are unread, offers no approval, and counts the run as unread', async () => {
+    const { user } = open({ [READ_02]: () => answer(editAnswerOf(roundSixRun02()), 'o1') });
+    const two = await card(RUN_02);
+    expect(
+      within(two).getByRole('heading', { name: 'The checks have not been read since the change' }),
+    ).toBeVisible();
+    expect(approve(two)).toBeDisabled();
+    expect(
+      within(two).getByText(
+        'The checks have not been read since the change, so the load cannot be approved yet.',
+      ),
+    ).toBeVisible();
+    expect(
+      await screen.findByText(
+        /0 approved\. 1 needs attention\. 1 run has checks not read since the last change\./,
+      ),
+    ).toBeVisible();
+    // The retry reads that run again, and the run is told as the read tells.
+    api.on(READ_02, () => answer(roundSixRun02(), 'o2'));
+    await user.click(within(two).getByRole('button', { name: 'Read the checks' }));
+    await waitFor(() => {
+      expect(approve(two)).toBeEnabled();
+    });
+    expect(await screen.findByText('0 approved. 1 needs attention.')).toBeVisible();
+  });
 });

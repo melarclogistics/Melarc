@@ -201,6 +201,17 @@ export function runFixture(overrides: Json = {}): Json {
   };
 }
 
+/**
+ * The answer of an edit or planning act as the API gives it: **the run `read.view` without `blockers` and `review_token`** (`delivery-run-edits.service.ts`, `delivery-run-planning.service.ts` and the
+ * recovery service answer `{ run: read.view }`; only the run's own read, the approval's and the withdrawal's answers carry the review, as the contract's `DeliveryRun.blockers` says). Made from a run
+ * as the read gives it, so that a test can show what a page does with a reply that does not say what blocks an approval: it must never take that for "nothing blocks".
+ */
+export function editAnswerOf(run: Json): Json {
+  return Object.fromEntries(
+    Object.entries(run).filter(([key]) => key !== 'blockers' && key !== 'review_token'),
+  );
+}
+
 export const readinessFixture = (overrides: Json = {}): Json => ({
   rider_id: RIDER_ID,
   responsible_hub_id: RUN_HUB_ID,

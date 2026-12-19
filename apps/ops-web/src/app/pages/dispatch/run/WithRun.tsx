@@ -18,6 +18,7 @@ import { copyFor, problemOf } from '../../../../platform/problem/problem-copy';
 import { useSignedInSession } from '../../../../platform/session/use-permissions';
 import { UUID } from '../../staff/WithProfile';
 import '../dispatch-pages.css';
+import { checksUnread } from './run-presentation';
 
 /** The key of the list's own route (`route-registry.tsx` holds the route to it): the way back is offered to whoever may read the list. */
 const LIST_PERMISSION = 'dispatch.read';
@@ -135,7 +136,10 @@ function Reading({ id, children }: WithRunProps) {
         </ReadState>
       ) : (
         <>
-          <RefreshFailed query={query} operation="getDeliveryRun" />
+          {/* A draft whose checks were not read tells a read that failed in its own words, with its own retry (`ChecksNotRead`): the kept line would say it a second time. */}
+          {checksUnread(record.run) ? null : (
+            <RefreshFailed query={query} operation="getDeliveryRun" />
+          )}
           {children(record, query)}
         </>
       )}

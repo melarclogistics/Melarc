@@ -15,7 +15,8 @@ import type { TimelineEntry } from '../../../../components/ui/timeline/Timeline'
 import { useApiClient } from '../../../../platform/api/api-client';
 import { setDeliveryStopOrder, type ReopenedRun } from '../../../../platform/dispatch/run-commands';
 import type { NotRestoredView, RunRecord, RunView } from '../../../../platform/dispatch/run-shape';
-import { readinessKey, runReadKey } from '../../../../platform/dispatch/use-run-queries';
+import { runListKey } from '../../../../platform/dispatch/use-planning-queries';
+import { readinessKey, runKey, runReadKey } from '../../../../platform/dispatch/use-run-queries';
 import { writeAnswer } from '../../../../platform/query/write-answer';
 import { useRiderName } from '../../../../platform/rider/use-rider-queries';
 import { useSignedInSession } from '../../../../platform/session/use-permissions';
@@ -40,6 +41,8 @@ import { RefusalPanel, RunApprovalPanel, RunBlockers, type LastRefusal } from '.
 import { RunStops } from './RunStops';
 import { WithRun } from './WithRun';
 import {
+  CHECKS_UNREAD_WORDS,
+  checksUnread,
   END_CAUSE_WORDS,
   RUN_STATE_MAP,
   SKIP_WORDS,
@@ -104,6 +107,8 @@ function sentenceOf(run: RunView, riderName: string | undefined): string {
         ? 'The approval’s day has ended, so it no longer stands.'
         : `The load is approved. The hub keeps the parcels until ${rider.toLowerCase() === 'the rider' ? 'the rider acknowledges' : `${rider} acknowledges`} them.`;
     case 'released':
+      // What was not read is not nothing: a run whose checks were not read says so, and never that nothing is in the way.
+      if (run.blockers === null) return CHECKS_UNREAD_WORDS.sentence;
       return run.blockers.length === 0
         ? 'Released for calls. Approve the load when you are satisfied with each parcel.'
         : 'Released for calls. Some parcels still need attention before the load can be approved.';
@@ -206,6 +211,7 @@ function RunBody({
   const [changed, setChanged] = useState<readonly string[]>([]);
   const noticeBox = useRef<HTMLDivElement>(null);
   const previous = useRef<ReadonlyMap<string, string> | undefined>(undefined);
+  const wasUnread = useRef(false);
   const previousEtag = useRef(etag);
   const riderName = useRiderName(run.assigned_rider_id ?? '', run.assigned_rider_id !== null);
   const { verdict } = useRunRiderReadiness(run);
@@ -220,10 +226,15 @@ function RunBody({
     const signature = signatureOf(run);
     const before = previous.current;
     previous.current = signature;
+    // The read that completes the answer of an act (the page drew the answer, whose checks were not read, and read the run again) changes no row of its own: the rows the act changed stay marked, and the
+    // rows it finds changed besides are marked with them.
+    const completes = wasUnread.current && !checksUnread(run);
+    wasUnread.current = checksUnread(run);
     if (before !== undefined) {
-      setChanged(
-        [...signature].filter(([id, value]) => before.get(id) !== value).map(([id]) => id),
-      );
+      const moved = [...signature]
+        .filter(([id, value]) => before.get(id) !== value)
+        .map(([id]) => id);
+      setChanged((marked) => (completes ? [...new Set([...marked, ...moved])] : moved));
     }
     if (previousEtag.current !== etag) {
       previousEtag.current = etag;
@@ -246,8 +257,15 @@ function RunBody({
   }, [run, etag]);
 
   const reload = () => query.refetch();
-  const answered = (next: RunRecord, text?: ReactNode) => {
-    void writeAnswer(queryClient, runReadKey(run.id), next);
+  /**
+   * An act was done. Its answer is the new truth for the stops and the version, and goes into the run's read through the one door; **most acts answer the run without the checks** (what blocks an approval,
+   * and the token it is asked with), so the run is read again at once and that read replaces the answer: the checks are never carried over from an earlier read into a later load, and until the read has
+   * told, they are unread and the page says so. What shows the runs beside this page (the day's list, the riders' readiness) is read again too, and so is every other run the act touched.
+   */
+  const answered = (next: RunRecord, text?: ReactNode, alsoRead: readonly string[] = []) => {
+    void writeAnswer(queryClient, runReadKey(run.id), next).then(() => {
+      if (next.run.blockers === null) void query.refetch();
+    });
     setDialog(undefined);
     setSelected([]);
     setOrder(undefined);
@@ -255,6 +273,8 @@ function RunBody({
     setRefusal(undefined);
     if (text !== undefined) setNotice(text);
     void queryClient.invalidateQueries({ queryKey: readinessKey });
+    void queryClient.invalidateQueries({ queryKey: runListKey });
+    for (const other of alsoRead) void queryClient.invalidateQueries({ queryKey: runKey(other) });
   };
   const notRestored = (rows: readonly NotRestoredView[]): ReactNode =>
     rows.length === 0 ? null : (
@@ -457,6 +477,7 @@ function RunBody({
       )}
       <RunBlockers
         run={run}
+        read={{ reading: query.isFetching, onRead: reload }}
         acts={{
           canEdit,
           canAssign,
@@ -680,8 +701,10 @@ function RunBody({
           run={run}
           etag={etag}
           stopIds={dialog.stopIds}
-          onDone={(next) => {
-            answered(next, 'The parcels were moved. Both runs were read again.');
+          onDone={(moved) => {
+            answered(moved.record, 'The parcels were moved. Both runs were read again.', [
+              moved.targetId,
+            ]);
           }}
           onCancel={() => {
             setDialog(undefined);

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 
+import { Alert } from '../../../../components/ui/alert/Alert';
 import { ButtonLink } from '../../../../components/ui/button/ButtonLink';
 import { CardFacts } from '../../../../components/ui/card-facts/CardFacts';
 import { OperationalCode } from '../../../../components/ui/code/OperationalCode';
@@ -42,7 +43,7 @@ import { formatInstant, todayText } from '../../../../platform/time/format-time'
 import { serviceDateText } from '../../pickup/pickup-presentation';
 import { requestOfClick, restoreQueuePlace } from '../../pickup/queue-return';
 import { hubNameOf } from '../../staff/staff-presentation';
-import { RUN_STATE_MAP } from '../run/run-presentation';
+import { RUN_STATE_MAP, reviewAddressOf } from '../run/run-presentation';
 import {
   parcelsText,
   PLANNING_WORDS,
@@ -260,6 +261,8 @@ export function DeliveryRunsPage() {
     readonly runs: ReadonlyMap<string, RunListState>;
   }>({ signature, runs: new Map() });
   const chosenRuns = chosen.signature === signature ? chosen.runs : new Map<string, RunListState>();
+  // The words of a review that was asked for with more runs than it holds: told where the act is, and gone when the choice changes. Nothing is cut and nothing is opened.
+  const [reviewRefusal, setReviewRefusal] = useState<string | undefined>(undefined);
 
   const { discard } = continuity;
   useEffect(() => {
@@ -490,9 +493,16 @@ export function DeliveryRunsPage() {
             ),
           }}
           notice={
-            <p className="planning-note">
-              {PLANNING_WORDS.runs.approvalNote} <Link to="/ready-pool">Open the ready pool</Link>
-            </p>
+            <>
+              <p className="planning-note">
+                {PLANNING_WORDS.runs.approvalNote} <Link to="/ready-pool">Open the ready pool</Link>
+              </p>
+              {reviewRefusal === undefined ? null : (
+                <Alert variant="danger" announce>
+                  <p>{reviewRefusal}</p>
+                </Alert>
+              )}
+            </>
           }
           result={result}
           empty={empty}
@@ -511,6 +521,7 @@ export function DeliveryRunsPage() {
             selection: {
               selectedIds: [...chosenRuns.keys()],
               onChange: (ids) => {
+                setReviewRefusal(undefined);
                 const known = new Map<string, RunListState>();
                 for (const id of ids) {
                   const row = rows.find((candidate) => candidate.id === id);
@@ -535,9 +546,14 @@ export function DeliveryRunsPage() {
                   note: (left) =>
                     `${String(left)} cannot be reviewed: only a draft, or a run whose load was received and has not started, is reviewed.`,
                   onRun: (ids) => {
-                    const query = new URLSearchParams();
-                    for (const id of ids) query.append('run', id);
-                    void navigate(`/delivery-runs/review?${query.toString()}`);
+                    // Every run chosen is in the address, or the review is not opened and the choice is kept (a hundred at most).
+                    const address = reviewAddressOf(ids);
+                    if ('refused' in address) {
+                      setReviewRefusal(address.refused);
+                      return;
+                    }
+                    setReviewRefusal(undefined);
+                    void navigate(address.href);
                   },
                 },
               ],

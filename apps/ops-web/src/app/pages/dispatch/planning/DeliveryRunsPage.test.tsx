@@ -1,5 +1,5 @@
 import { screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   errorResponse,
@@ -23,7 +23,14 @@ import { openPlanning, queryOf } from '../../../../test-support/planning-world';
 import { renderApp } from '../../../../test-support/render-app';
 import { sessionWith, staffApi } from '../../../../test-support/staff-api';
 import { todayText } from '../../../../platform/time/format-time';
-import { RUN_STATE_MAP } from '../run/run-presentation';
+import { RUN_STATE_MAP, reviewAddressOf, reviewTooManyWords } from '../run/run-presentation';
+
+// The address of a review is asked of `reviewAddressOf`, which is the real function in every test but the one that says what the list does with a refusal: a hundred and one boxes are a hundred and one
+// presses, and what a hundred and one runs are refused for is held by the unit test of the function itself (`run-presentation.test.ts`).
+vi.mock('../run/run-presentation', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../run/run-presentation')>();
+  return { ...original, reviewAddressOf: vi.fn(original.reviewAddressOf) };
+});
 
 /**
  * The day's delivery runs (`/delivery-runs`, R11; SLICE-002, E3): a list of summaries read for one day, narrowed by what the server filters, that **never asks for a run's detail** and says nothing of a run's
@@ -226,6 +233,40 @@ describe('the delivery runs: choosing runs to review', () => {
       runId('c'),
     ]);
     expect(await screen.findByText('The review of several runs')).toBeVisible();
+    expect(api.requests.some((request) => request.method !== 'GET')).toBe(false);
+  });
+});
+
+describe('the delivery runs: more runs chosen than a review holds', () => {
+  // Break caught: a review opened for more runs than it holds with the address cut to fit (the rest of the choice lost without a word), or a refusal that clears the choice, or words that stay once the choice has changed.
+  it('says in words that the choice is too long, opens nothing, keeps the choice, and takes the words away when the choice changes', async () => {
+    const view = open();
+    await table();
+    const box = screen.getByRole('checkbox', { name: 'Choose ACC-DR-AAA333 for review' });
+    await view.user.click(box);
+    vi.mocked(reviewAddressOf).mockReturnValueOnce({ refused: reviewTooManyWords(101) });
+    await view.user.click(await screen.findByRole('button', { name: 'Review 1 run' }));
+
+    expect(
+      await screen.findByText(/You chose 101 runs\. A review holds at most 100/),
+    ).toBeVisible();
+    expect(view.router.state.location.pathname).toBe('/delivery-runs');
+    expect(screen.getByRole('checkbox', { name: 'Choose ACC-DR-AAA333 for review' })).toBeChecked();
+    expect(screen.getByRole('button', { name: 'Review 1 run' })).toBeVisible();
+
+    // The choice changes: the words are gone, and the review opens with the runs chosen.
+    await view.user.click(
+      screen.getByRole('checkbox', { name: 'Choose ACC-DR-BBB333 for review' }),
+    );
+    expect(screen.queryByText(/You chose 101 runs/)).toBeNull();
+    await view.user.click(await screen.findByRole('button', { name: 'Review 2 runs' }));
+    await waitFor(() => {
+      expect(view.router.state.location.pathname).toBe('/delivery-runs/review');
+    });
+    expect(new URLSearchParams(view.router.state.location.search).getAll('run')).toEqual([
+      runId('a'),
+      runId('b'),
+    ]);
     expect(api.requests.some((request) => request.method !== 'GET')).toBe(false);
   });
 });

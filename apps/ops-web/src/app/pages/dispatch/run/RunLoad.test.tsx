@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
@@ -12,6 +12,7 @@ import {
   APPROVAL_ID,
   approvalOf,
   discrepancyFixture,
+  editAnswerOf,
   fixtureId,
   OFFICER_ID,
   ORDER,
@@ -1020,6 +1021,9 @@ describe('a session without the key of the dispatch', () => {
     ]) {
       expect(screen.queryByRole('button', { name })).toBeNull();
     }
+    // Nothing was asked of the server but the reads: no act is sent for a session that holds no key of it.
+    expect(api.requests.filter((request) => request.method !== 'GET')).toEqual([]);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 
   // Break caught: the acts of the load offered to a planner because the page could read the run: each would be refused by the server, and a button that cannot work teaches nothing.
@@ -1058,5 +1062,416 @@ describe('a session without the key of the dispatch', () => {
     expect(
       screen.queryByRole('checkbox', { name: /physically verified|cannot be found/ }),
     ).toBeNull();
+    expect(api.requests.filter((request) => request.method !== 'GET')).toEqual([]);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+});
+
+/**
+ * **A question about the load is answered about the load it was opened on** (B9-04). A dialog that sends an act about the load keeps the run, the approval, the review token and the version it was opened on,
+ * and sends those and the officer's answers as one command: while it is open, if the load as the page reads it is no longer that one (another approval, a token that moved, a day that ended, a receipt that
+ * stands, a recall recorded), it cannot be answered, says so, and the officer opens it again, with the rider's word asked for afresh. The server stays the judge: nothing here opens a way round it.
+ */
+describe('a question about the load that changes while it is open', () => {
+  const CHANGED = /The load changed while this question was open/;
+  const DIRECT = 'The rider told me directly that these exact parcels are in their hands';
+  const NEW_APPROVAL = fixtureId(310);
+
+  /** The question of the receipt, answered in every part but the confirmation. */
+  async function askForTheReceipt(user: ReturnType<typeof open>['user']) {
+    await user.click(
+      await screen.findByRole('button', { name: 'Record the receipt for the rider' }),
+    );
+    const question = await screen.findByRole('alertdialog', {
+      name: 'Record the receipt for the rider?',
+    });
+    await user.click(
+      within(question).getByRole('radio', { name: 'The rider told me themselves on a call' }),
+    );
+    await user.click(within(question).getByRole('radio', { name: 'Their connection was lost' }));
+    await user.click(within(question).getByRole('checkbox', { name: DIRECT }));
+    return question;
+  }
+
+  const readAgain = (queryClient: ReturnType<typeof open>['queryClient']) =>
+    act(async () => {
+      await queryClient.invalidateQueries({ queryKey: ['dispatch', 'run'] });
+    });
+
+  // Break caught: the choices an officer made about one approval sent against another that replaced it while the question was open (the ids and the token came from the page's current props, the choices from the dialog).
+  it('cannot be answered once another approval replaces the one it was opened on, and a new question starts clean and is sent on the new ids', async () => {
+    let load = approvedDraft();
+    let version = 'v1';
+    const { user, queryClient } = open(() => answer(load, version), APPROVER, {
+      [RECEIPT]: () => answer(received(), 'v3'),
+    });
+    const question = await askForTheReceipt(user);
+
+    // Another officer withdrew the approval and approved again: another approval, a new token, a new version.
+    load = approvedDraft({
+      approval: approvalOf(['c', 'd'], { id: NEW_APPROVAL }),
+      review_token: 'token-2',
+    });
+    version = 'v2';
+    await readAgain(queryClient);
+
+    expect(await within(question).findByText(CHANGED)).toBeVisible();
+    expect(within(question).getByRole('button', { name: 'Record the receipt' })).toBeDisabled();
+    await user.click(within(question).getByRole('button', { name: 'Record the receipt' }));
+    expect(sent(RECEIPT)).toHaveLength(0);
+
+    // The officer closes it and opens it again: the load as it is now, and none of what was said about the other: the word of the rider is asked for afresh.
+    await user.click(within(question).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+    });
+    await user.click(screen.getByRole('button', { name: 'Record the receipt for the rider' }));
+    const again = await screen.findByRole('alertdialog', {
+      name: 'Record the receipt for the rider?',
+    });
+    expect(within(again).queryByText(CHANGED)).toBeNull();
+    expect(within(again).getByRole('checkbox', { name: DIRECT })).not.toBeChecked();
+    for (const radio of within(again).getAllByRole('radio')) expect(radio).not.toBeChecked();
+    await user.click(within(again).getByRole('radio', { name: 'The rider told me in person' }));
+    await user.click(
+      within(again).getByRole('radio', { name: 'They had a temporary technical problem' }),
+    );
+    await user.click(within(again).getByRole('checkbox', { name: DIRECT }));
+    await user.click(within(again).getByRole('button', { name: 'Record the receipt' }));
+
+    expect(
+      await screen.findByText(
+        'The receipt is recorded. The rider starts the run on their own device.',
+      ),
+    ).toBeVisible();
+    expect(sent(RECEIPT)).toHaveLength(1);
+    const post = sent(RECEIPT)[0];
+    expect(post?.headers.get('If-Match')).toBe('"v2"');
+    expect(await post?.clone().json()).toEqual({
+      approval_id: NEW_APPROVAL,
+      review_token: 'token-2',
+      confirmation_method: 'IN_PERSON',
+      reason: 'TEMPORARY_TECHNICAL_PROBLEM',
+    });
+  });
+
+  // Break caught: a receipt recorded for an approval whose day ended while the question was open, and offered again afterwards for one that no longer stands.
+  it('cannot be answered once the day of the approval has ended, and the receipt is offered no more', async () => {
+    let load = approvedDraft();
+    const { user, queryClient } = open(() => answer(load), APPROVER);
+    const question = await askForTheReceipt(user);
+
+    load = approvedDraft({ approval: approvalOf(['c', 'd'], { expired: true }) });
+    await readAgain(queryClient);
+
+    expect(await within(question).findByText(CHANGED)).toBeVisible();
+    expect(within(question).getByRole('button', { name: 'Record the receipt' })).toBeDisabled();
+    await user.click(within(question).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+    });
+    // An approval that no longer stands is offered no receipt, no recording and no withdrawal.
+    expect(screen.queryByRole('button', { name: 'Record the receipt for the rider' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Withdraw the approval' })).toBeNull();
+    expect(sent(RECEIPT)).toHaveLength(0);
+  });
+
+  // Break caught: a second receipt recorded over the rider's own, which was made while the question was open.
+  it('cannot be answered once a receipt stands, and shows the receipt that does', async () => {
+    let load = approvedDraft();
+    const { user, queryClient } = open(() => answer(load), APPROVER);
+    const question = await askForTheReceipt(user);
+
+    load = received();
+    await readAgain(queryClient);
+
+    expect(await within(question).findByText(CHANGED)).toBeVisible();
+    expect(within(question).getByRole('button', { name: 'Record the receipt' })).toBeDisabled();
+    await user.click(within(question).getByRole('button', { name: 'Cancel' }));
+    expect(
+      await screen.findByText('Acknowledged by the rider on their own handset.'),
+    ).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Record the receipt for the rider' })).toBeNull();
+    expect(sent(RECEIPT)).toHaveLength(0);
+  });
+
+  // Break caught: a recall sent for a load that another officer recorded a parcel of since, on the record as it was when the question was opened.
+  it('cannot send a recall once another officer recorded a parcel of it', async () => {
+    let load = received();
+    let version = 'v1';
+    const { user, queryClient } = open(() => answer(load, version), APPROVER, {
+      [RECALL]: () => answer(partial(), 'v3'),
+    });
+    await user.click(
+      await screen.findByRole('checkbox', {
+        name: 'TM-261 was physically verified back at the hub',
+      }),
+    );
+    await user.type(
+      screen.getByRole('textbox', { name: /Reference of the verification of TM-261/ }),
+      'VER-261',
+    );
+    await user.click(screen.getByRole('button', { name: 'Open the recall' }));
+    const question = await screen.findByRole('alertdialog', { name: 'Recall this load?' });
+
+    load = partial();
+    version = 'v2';
+    await readAgain(queryClient);
+
+    expect(await within(question).findByText(CHANGED)).toBeVisible();
+    expect(within(question).getByRole('button', { name: 'Recall the load' })).toBeDisabled();
+    await user.click(within(question).getByRole('button', { name: 'Recall the load' }));
+    expect(sent(RECALL)).toHaveLength(0);
+    await user.click(within(question).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+    });
+    // Asked again on the record as it is now: only the parcel still waiting, on the version just read.
+    await user.click(
+      await screen.findByRole('checkbox', {
+        name: 'TM-262 was physically verified back at the hub',
+      }),
+    );
+    await user.type(
+      screen.getByRole('textbox', { name: /Reference of the verification of TM-262/ }),
+      'VER-262',
+    );
+    await user.click(screen.getByRole('button', { name: 'Record what the hub has verified' }));
+    const second = await screen.findByRole('alertdialog', { name: 'Record the recall so far?' });
+    await user.click(within(second).getByRole('button', { name: 'Record it' }));
+    await screen.findByText(
+      'The recall is recorded. Parcels not yet verified back stay the rider’s to account for.',
+    );
+    expect(sent(RECALL)).toHaveLength(1);
+    expect(sent(RECALL)[0]?.headers.get('If-Match')).toBe('"v2"');
+    expect(await sent(RECALL)[0]?.clone().json()).toEqual({
+      verified: [{ order_id: ORDER.d, reference: 'VER-262' }],
+      held: [],
+    });
+  });
+
+  // Break caught: the closing of a report sent for a run that changed while the question was open (the report may be closed already, or the load may have moved).
+  it('cannot close a report once the run changed under the question', async () => {
+    const report = discrepancyFixture({ kind: 'MISSING', order_id: ORDER.c });
+    const route = `POST ${PATH}/load-discrepancies/${String(report.id)}/resolve`;
+    let version = 'v1';
+    const { user, queryClient } = open(
+      () => answer(received({ discrepancies: [report], discrepancies_open_count: 1 }), version),
+      APPROVER,
+      { [route]: () => answer(received(), 'v3') },
+    );
+    await user.click(
+      await screen.findByRole('button', { name: 'Close the report: Missing (TM-261)' }),
+    );
+    const question = await screen.findByRole('alertdialog', { name: 'Close this report?' });
+    await user.type(
+      within(question).getByRole('textbox', { name: /In words/ }),
+      'Found in the bag',
+    );
+    await user.type(
+      within(question).getByRole('textbox', { name: /Reference of the check/ }),
+      'CHK-9',
+    );
+
+    version = 'v2';
+    await readAgain(queryClient);
+
+    expect(await within(question).findByText(CHANGED)).toBeVisible();
+    expect(within(question).getByRole('button', { name: 'Close the report' })).toBeDisabled();
+    await user.click(within(question).getByRole('button', { name: 'Close the report' }));
+    expect(sent(route)).toHaveLength(0);
+  });
+
+  // Break caught: a retry after an outcome nobody knows that sends what the form says now (the officer touched it) or what the page reads now, under the same key: the server would meet two different acts as one.
+  it('is sent again exactly as it was sent, under the same key, when its outcome was not known', async () => {
+    let attempts = 0;
+    const { user } = open(() => answer(approvedDraft()), APPROVER, {
+      [RECEIPT]: () => {
+        attempts += 1;
+        return attempts === 1 ? refusal(500, 'INTERNAL_ERROR') : answer(received(), 'v2');
+      },
+    });
+    const question = await askForTheReceipt(user);
+    await user.click(within(question).getByRole('button', { name: 'Record the receipt' }));
+    expect(
+      await within(question).findByText(/We could not confirm whether this was done/),
+    ).toBeVisible();
+
+    // The form is still in front of the officer: what they change now is not what was sent, and is not what is sent again.
+    await user.click(within(question).getByRole('radio', { name: 'The rider told me in person' }));
+    await user.click(
+      within(question).getByRole('radio', { name: 'They had a temporary technical problem' }),
+    );
+    await user.click(within(question).getByRole('button', { name: 'Try again' }));
+
+    expect(
+      await screen.findByText(
+        'The receipt is recorded. The rider starts the run on their own device.',
+      ),
+    ).toBeVisible();
+    expect(sent(RECEIPT)).toHaveLength(2);
+    const [first, second] = [sent(RECEIPT)[0], sent(RECEIPT)[1]];
+    expect(await second?.clone().json()).toEqual(await first?.clone().json());
+    expect(await first?.clone().json()).toEqual({
+      approval_id: APPROVAL_ID,
+      review_token: 'token-1',
+      confirmation_method: 'PHONE_CALL',
+      reason: 'CONNECTIVITY_LOSS',
+    });
+    expect(second?.headers.get('Idempotency-Key')).toBe(first?.headers.get('Idempotency-Key'));
+    expect(second?.headers.get('If-Match')).toBe(first?.headers.get('If-Match'));
+  });
+
+  // Break caught: the closing of a report sent again with the words the form holds now (the fields were read when the request was made, not when the officer confirmed), under the key of the first.
+  it('closes a report with the words that were sent, when its outcome was not known and the form was touched', async () => {
+    const report = discrepancyFixture({ kind: 'MISSING', order_id: ORDER.c });
+    const route = `POST ${PATH}/load-discrepancies/${String(report.id)}/resolve`;
+    let attempts = 0;
+    const { user } = open(
+      () => answer(received({ discrepancies: [report], discrepancies_open_count: 1 })),
+      APPROVER,
+      {
+        [route]: () => {
+          attempts += 1;
+          return attempts === 1 ? refusal(500, 'INTERNAL_ERROR') : answer(received(), 'v2');
+        },
+      },
+    );
+    await user.click(
+      await screen.findByRole('button', { name: 'Close the report: Missing (TM-261)' }),
+    );
+    const question = await screen.findByRole('alertdialog', { name: 'Close this report?' });
+    await user.type(
+      within(question).getByRole('textbox', { name: /In words/ }),
+      'Found in the bag',
+    );
+    await user.type(
+      within(question).getByRole('textbox', { name: /Reference of the check/ }),
+      'CHK-9',
+    );
+    await user.click(within(question).getByRole('button', { name: 'Close the report' }));
+    expect(
+      await within(question).findByText(/We could not confirm whether this was done/),
+    ).toBeVisible();
+
+    await user.type(within(question).getByRole('textbox', { name: /In words/ }), ' and then lost');
+    await user.click(within(question).getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('The report is closed.')).toBeVisible();
+
+    expect(sent(route)).toHaveLength(2);
+    expect(await sent(route)[1]?.clone().json()).toEqual(await sent(route)[0]?.clone().json());
+    expect(await sent(route)[0]?.clone().json()).toEqual({
+      resolution: 'VERIFIED',
+      reference: 'CHK-9',
+      note: 'Found in the bag',
+    });
+    expect(sent(route)[1]?.headers.get('Idempotency-Key')).toBe(
+      sent(route)[0]?.headers.get('Idempotency-Key'),
+    );
+  });
+
+  // Break caught: an act whose outcome is not known sent again for a load that has changed, because the retry button stayed on the dialog of a load that is no longer there.
+  it('is not offered to be sent again for a load that changed, only the record is', async () => {
+    let load = approvedDraft();
+    const { user, queryClient } = open(() => answer(load), APPROVER, {
+      [RECEIPT]: () => refusal(500, 'INTERNAL_ERROR'),
+    });
+    const question = await askForTheReceipt(user);
+    await user.click(within(question).getByRole('button', { name: 'Record the receipt' }));
+    expect(await within(question).findByRole('button', { name: 'Try again' })).toBeVisible();
+
+    load = received();
+    await readAgain(queryClient);
+
+    expect(await within(question).findByText(CHANGED)).toBeVisible();
+    expect(within(question).queryByRole('button', { name: 'Try again' })).toBeNull();
+    expect(within(question).getByRole('button', { name: 'Check the record' })).toBeVisible();
+    expect(sent(RECEIPT)).toHaveLength(1);
+  });
+});
+
+describe('the receipt of a load whose checks have not been read', () => {
+  // Break caught: a receipt offered on a token the page holds and on checks nobody has read since the change, because only the token gated it.
+  it('is off, says why, and is offered once the checks are read', async () => {
+    let read = false;
+    const { user } = open(
+      () =>
+        read
+          ? answer(approvedDraft(), 'v2')
+          : answer({ ...editAnswerOf(approvedDraft()), review_token: 'token-1' }),
+      APPROVER,
+    );
+    const button = await screen.findByRole('button', { name: 'Record the receipt for the rider' });
+    expect(button).toBeDisabled();
+    expect(
+      screen.getByText('The receipt cannot be recorded until the checks have been read.'),
+    ).toBeVisible();
+    await user.click(button);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(sent(RECEIPT)).toHaveLength(0);
+
+    // The checks are read: the receipt is offered, on the version of that read.
+    read = true;
+    await user.click(await screen.findByRole('button', { name: 'Read the checks' }));
+    await waitFor(() => {
+      expect(
+        screen.getByRole('button', { name: 'Record the receipt for the rider' }),
+      ).toBeEnabled();
+    });
+    expect(
+      screen.queryByText('The receipt cannot be recorded until the checks have been read.'),
+    ).toBeNull();
+  });
+});
+
+/**
+ * **The words of the receipt and of the reports carry no number a person typed** (B9-07): who recorded a receipt (a display name), what a report says of a parcel, and how it was closed pass the masker as the run is judged.
+ */
+describe('a number typed into the words of the receipt and the reports', () => {
+  const THE_NUMBER = /0\D{0,6}2\D{0,6}4\D{0,6}4\D{0,6}1\D{0,6}2\D{0,6}3\D{0,6}4\D{0,6}5\D{0,6}6/;
+
+  // Break caught: the name of whoever recorded a receipt, a report's note or the words it was closed with drawn with a number typed into them, while the code of the parcel beside them is kept.
+  it('is masked in who recorded the receipt and in what a report says and how it was closed, and the code of a parcel is kept', async () => {
+    open(() =>
+      answer(
+        received({
+          receipt: receiptFixture({
+            method: 'OPS_ASSISTED',
+            recorded_by_type: 'STAFF',
+            recorded_by: OFFICER_ID,
+            recorded_by_display: 'Ama 024/412/3456',
+            confirmation_method: 'PHONE_CALL',
+            assisted_reason: 'CONNECTIVITY_LOSS',
+            parcel_count: 2,
+          }),
+          discrepancies: [
+            discrepancyFixture({ note: 'Told 024    412   3456 at the door' }),
+            discrepancyFixture({
+              id: fixtureId(601),
+              kind: 'UNEXPECTED',
+              order_id: null,
+              parcel_reference: 'TM-999',
+              state: 'RESOLVED',
+              resolution: 'RETURN_VERIFIED',
+              resolved_at: '2026-12-19T08:50:00.000Z',
+              resolution_note: 'Closed 024/412/3456 at the hub',
+            }),
+          ],
+          discrepancies_open_count: 1,
+        }),
+      ),
+    );
+    expect(
+      await screen.findByText(
+        'Recorded by Ama *******456 on the rider’s word, on a call with the rider, because the rider’s connection was lost.',
+      ),
+    ).toBeVisible();
+    const reports = within(screen.getByRole('list', { name: 'Reports against the load' }));
+    expect(reports.getAllByRole('listitem')[0]).toHaveTextContent('Told *******456 at the door');
+    expect(reports.getAllByRole('listitem')[1]).toHaveTextContent('Not expected: TM-999');
+    expect(reports.getAllByRole('listitem')[1]).toHaveTextContent(
+      'Its return was verified, 19 Dec, 08:50: Closed *******456 at the hub',
+    );
+    expect(document.body.innerHTML).not.toMatch(THE_NUMBER);
   });
 });

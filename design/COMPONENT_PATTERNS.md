@@ -2265,6 +2265,12 @@ The status of a record in words (§18 is the pattern; this is its look and its t
 | `LOAD_APPROVAL` | `SUPERSEDED` | neutral | Replaced by a later approval |
 | `LOAD_APPROVAL` | `WITHDRAWN` | neutral | Withdrawn |
 | `LOAD_APPROVAL` | `RECEIVED` | success | Received by the rider |
+| `LOAD_STANDING` | `live` | success | Approved |
+| `LOAD_STANDING` | `expired` | waiting | Approval expired |
+| `LOAD_STANDING` | `received` | success | Received by the rider |
+| `LOAD_STANDING` | `recalled` | neutral | Recalled |
+| `LOAD_STANDING` | `withdrawn` | neutral | Withdrawn |
+| `LOAD_STANDING` | `replaced` | neutral | Replaced by a later approval |
 | `LOAD_DISCREPANCY` | `OPEN` | waiting | Open |
 | `LOAD_DISCREPANCY` | `RESOLVED` | success | Resolved |
 | `LOAD_RECALL` | `PENDING` | waiting | Not verified back yet |

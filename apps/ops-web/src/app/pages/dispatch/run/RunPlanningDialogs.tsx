@@ -462,6 +462,12 @@ export function TakeOffDialog({
 
 /* ---------------------------------------------------------------------------- moving parcels to a draft */
 
+/** The run the parcels left, as the move answered it, and **the run they went to**: the answer is the first's alone, so the page is told the second to read it again too. */
+export interface MovedParcels {
+  readonly record: RunRecord;
+  readonly targetId: string;
+}
+
 export function MoveParcelsDialog({
   run,
   etag,
@@ -469,7 +475,10 @@ export function MoveParcelsDialog({
   onDone,
   onCancel,
   onReload,
-}: ActProps & { readonly stopIds: readonly string[] }) {
+}: Omit<ActProps, 'onDone'> & {
+  readonly stopIds: readonly string[];
+  readonly onDone: (moved: MovedParcels) => void;
+}) {
   const client = useApiClient();
   const others = useRuns({
     hubId: run.responsible_hub_id,
@@ -492,7 +501,7 @@ export function MoveParcelsDialog({
         readonly targetId: string;
         readonly targetVersion: string;
       },
-      RunRecord
+      MovedParcels
     >
       open
       title={
@@ -521,8 +530,8 @@ export function MoveParcelsDialog({
         }
         return { ids: moving, targetId: target, targetVersion: targetRun.data.etag, version: etag };
       }}
-      send={(command, key) =>
-        transferDeliveryStops(
+      send={async (command, key) => ({
+        record: await transferDeliveryStops(
           client,
           run.id,
           command.version,
@@ -532,8 +541,10 @@ export function MoveParcelsDialog({
             target_etag: command.targetVersion,
           },
           key,
-        )
-      }
+        ),
+        // The run they went to is the command's, never the field's now: the officer may have touched it while the answer was on its way.
+        targetId: command.targetId,
+      })}
       onDone={onDone}
       onCancel={onCancel}
       // The act is refused whole, so both runs are read again: the version of the other one is no longer the one the move named.

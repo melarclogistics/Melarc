@@ -12,6 +12,7 @@ import { HELD_CATEGORY_MAP, MORNING_NOTICE_MAP } from '../pages/dispatch/dispatc
 import {
   APPROVAL_STATE_MAP,
   DISCREPANCY_STATE_MAP,
+  LOAD_BADGE_MAP,
   RECALL_OUTCOME_MAP,
   RUN_STATE_MAP,
 } from '../pages/dispatch/run/run-presentation';
@@ -90,6 +91,8 @@ export const STATUS_TABLE = {
   // The day's delivery runs and their load (SLICE-002, E3 and E4): where a run stands, where its approval stands, a report against the load, and what a recall found of a parcel.
   DELIVERY_RUN: RUN_STATE_MAP,
   LOAD_APPROVAL: APPROVAL_STATE_MAP,
+  // Where a load stands as an officer reads it (B9-04): an approval that stands, one whose day ended, a received load, a recalled one, a withdrawn approval and a replaced one: one rule for the run's page and the review.
+  LOAD_STANDING: LOAD_BADGE_MAP,
   LOAD_DISCREPANCY: DISCREPANCY_STATE_MAP,
   LOAD_RECALL: RECALL_OUTCOME_MAP,
 } as const satisfies Readonly<Record<string, StatusMap<string>>>;

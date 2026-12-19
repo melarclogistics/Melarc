@@ -14,6 +14,8 @@ import { StatusBadge, type StatusMap } from '../../../../components/ui/status-ba
 import type { BlockerView, RunStopView, RunView } from '../../../../platform/dispatch/run-shape';
 import { CALL_STATE_MAP } from '../../orders/orders-presentation';
 import {
+  CHECKS_UNREAD_WORDS,
+  checksUnread,
   NEXT_ACTION_WORDS,
   SKIP_WORDS,
   pendingStops,
@@ -34,16 +36,22 @@ const PAYER_WORDS = { SENDER: 'Sender pays', RECIPIENT: 'Recipient pays', SPLIT:
 export const callPathOf = (run: RunView, orderId: string): string =>
   `/pre-dispatch-confirmation/${orderId}?run=${run.id}`;
 
-/** The blockers that are of one parcel, by its stop or its order. */
-export const blockersOf = (run: RunView, stop: RunStopView): readonly BlockerView[] =>
-  run.blockers.filter(
+/**
+ * The blockers that are of one parcel, by its stop or its order, **or `null` when the checks of a draft were not read**: a parcel with no issue is a parcel the read found none for, and a parcel the page has
+ * not been told of is not one.
+ */
+export const blockersOf = (run: RunView, stop: RunStopView): readonly BlockerView[] | null => {
+  if (run.blockers === null) return checksUnread(run) ? null : [];
+  return run.blockers.filter(
     (blocker) =>
       blocker.stop_id === stop.id ||
       (blocker.stop_id === null && blocker.order_id === stop.order_id),
   );
+};
 
 /** The issues of one parcel as a line of words each: the rule and the action it leaves open. Text only: the actions are the blockers' panel's. */
-function Issues({ blockers }: { readonly blockers: readonly BlockerView[] }) {
+function Issues({ blockers }: { readonly blockers: readonly BlockerView[] | null }) {
+  if (blockers === null) return <span>{CHECKS_UNREAD_WORDS.parcel}</span>;
   if (blockers.length === 0) return <span>None</span>;
   return (
     <ul className="dispatch-run-issues">

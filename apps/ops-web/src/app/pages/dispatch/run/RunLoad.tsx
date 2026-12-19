@@ -28,13 +28,17 @@ import { useDeliveryRun } from '../../../../platform/dispatch/use-run-queries';
 import { problemOf } from '../../../../platform/problem/problem-copy';
 import { formatInstant } from '../../../../platform/time/format-time';
 import { UUID } from '../../staff/WithProfile';
-import { ActDialog } from '../../manifests/ManifestActDialogs';
+import { LoadActDialog } from './LoadActDialog';
 import {
   ASSISTED_REASON_WORDS,
+  CHECKS_UNREAD_WORDS,
+  checksUnread,
   CONFIRMATION_METHOD_WORDS,
   DISCREPANCY_KIND_WORDS,
   DISCREPANCY_STATE_MAP,
   EXPECTATION_WORDS,
+  loadFactsOf,
+  loadStandingOf,
   PENDING_WORDS,
   RECALL_OUTCOME_MAP,
   RESOLUTION_WORDS,
@@ -46,6 +50,10 @@ import {
  * The load after its approval (SLICE-002, E4 R13; D2, D3 and the recall): **the receipt, the reports against the load and the recall**, each its own panel with its own acts. Every act is the key
  * of the dispatch that no bundle holds (`dispatch.run.dispatch`): a reader keeps every read here and is offered none. **There is no start control anywhere**: the rider starts the run on its own device, and
  * the page says so; nothing here acts as the rider, works offline or makes a dispatch of the client's own.
+ *
+ * **Every question these panels ask is about the load it was opened on** (B9-04): the panel keeps the record it was opened on (the run, the approval, the token and the version) and the dialog sends those, with
+ * what the officer wrote, as one command (`LoadActDialog`); when the load as the page reads it is no longer that one, the question cannot be answered and is opened again. **Where the load stands is decided by
+ * `loadStandingOf`** and by nothing here: an approval whose day has ended is offered no receipt.
  */
 
 /** The checks a refused receipt failed, each with its parcel: the same words as a refused approval. */
@@ -71,18 +79,32 @@ function RefusedChecks({
 
 /* ------------------------------------------------------------------------------------------- the receipt */
 
+/** What the receipt is sent as: the run, the approval, the token and the version the question was opened on, and how the rider's word reached the officer and why the rider could not acknowledge the load itself. */
+interface ReceiptCommand {
+  readonly runId: string;
+  readonly approvalId: string;
+  readonly token: string;
+  readonly version: string;
+  readonly method: 'IN_PERSON' | 'PHONE_CALL';
+  readonly reason: 'CONNECTIVITY_LOSS' | 'TEMPORARY_TECHNICAL_PROBLEM';
+}
+
 function ReceiptDialog({
-  record,
+  opened,
+  now,
   onDone,
   onCancel,
   onReload,
 }: {
-  readonly record: RunRecord;
+  /** The record the question was opened on: what it lists and what it sends are this one's. */
+  readonly opened: RunRecord;
+  /** The record as the page reads it now: the question cannot be answered once it is no longer the one it was opened on. */
+  readonly now: RunRecord;
   readonly onDone: (record: RunRecord) => void;
   readonly onCancel: () => void;
   readonly onReload: () => unknown;
 }) {
-  const { run, etag } = record;
+  const { run, etag } = opened;
   const client = useApiClient();
   const approval = run.approval;
   const [method, setMethod] = useState<string | null>(null);
@@ -95,15 +117,7 @@ function ReceiptDialog({
   const approvalId = approval.id;
 
   return (
-    <ActDialog<
-      {
-        readonly version: string;
-        readonly method: 'IN_PERSON' | 'PHONE_CALL';
-        readonly reason: 'CONNECTIVITY_LOSS' | 'TEMPORARY_TECHNICAL_PROBLEM';
-      },
-      RunRecord
-    >
-      open
+    <LoadActDialog<ReceiptCommand, RunRecord>
       title="Record the receipt for the rider?"
       consequence={
         <p>
@@ -115,6 +129,8 @@ function ReceiptDialog({
       confirmLabel="Record the receipt"
       operation="recordDeliveryRunLoadReceipt"
       retryable
+      openedOn={loadFactsOf(opened)}
+      now={loadFactsOf(now)}
       build={() => {
         if (method !== 'IN_PERSON' && method !== 'PHONE_CALL') {
           setError('Say how the rider’s word reached you.');
@@ -128,17 +144,17 @@ function ReceiptDialog({
           setError('Record the receipt only on the rider’s own direct word.');
           return undefined;
         }
-        return { version: etag, method, reason };
+        return { runId: run.id, approvalId, token, version: etag, method, reason };
       }}
       send={async (command, key) => {
         try {
           return await recordDeliveryRunLoadReceipt(
             client,
-            run.id,
+            command.runId,
             command.version,
             {
-              approval_id: approvalId,
-              review_token: token,
+              approval_id: command.approvalId,
+              review_token: command.token,
               confirmation_method: command.method,
               reason: command.reason,
             },
@@ -197,7 +213,7 @@ function ReceiptDialog({
           setError(undefined);
         }}
       />
-    </ActDialog>
+    </LoadActDialog>
   );
 }
 
@@ -212,7 +228,8 @@ export interface LoadPanelProps {
 /**
  * **The receipt that stands is shown first** (its actual recorder, method and reason, which are not the caller's), and only then, for an approved load with none, the act that records one for the rider. The
  * cash a receipt expects is the server's record of what it expects and **never cash taken**: this page creates no cash entry. A received load is dispatched and **awaits the rider's start**, which is not
- * an act of this page; a notice that is late or has failed changes nothing here, and the load stays visible.
+ * an act of this page; a notice that is late or has failed changes nothing here, and the load stays visible. **The act is offered for an approval that stands and no other** (`loadStandingOf`: one whose day
+ * has ended offers no receipt), and **is off until the checks have been read**: the receipt is asked with the token of that read.
  */
 export function RunReceipt({
   record,
@@ -222,97 +239,113 @@ export function RunReceipt({
   onNotice,
 }: LoadPanelProps) {
   const { run } = record;
-  const [open, setOpen] = useState(false);
+  // The record the question was opened on: what it lists and sends are this one's, and the dialog is not answerable once the page reads another load.
+  const [asked, setAsked] = useState<RunRecord | undefined>(undefined);
   const receipt = run.receipt;
-  const live = run.approval?.state === 'APPROVED' ? run.approval : null;
-  const canRecord =
-    canDispatch && run.state === 'DRAFT' && live !== null && run.review_token !== null;
-  if (receipt === null && live === null) return null;
+  const standing = loadStandingOf(run);
+  const unread = checksUnread(run);
+  const canRecord = canDispatch && run.state === 'DRAFT' && standing === 'live';
+  // The question stays in front of the officer when the load changes under it (an approval whose day ended has no panel of its own to draw): the dialog says so, and is closed by the officer.
+  const question =
+    asked === undefined ? null : (
+      <ReceiptDialog
+        opened={asked}
+        now={record}
+        onDone={(next) => {
+          setAsked(undefined);
+          onAnswered(next);
+          onNotice('The receipt is recorded. The rider starts the run on their own device.');
+        }}
+        onCancel={() => {
+          setAsked(undefined);
+        }}
+        onReload={() => {
+          // The load the officer was asked to confirm may not be the load now: the question closes, and the run is looked at again.
+          setAsked(undefined);
+          return onReload();
+        }}
+      />
+    );
+  // The question is always the second child of the same fragment, so that it is the same dialog (and keeps what the officer ticked) whether or not the panel beside it has anything to draw.
+  if (receipt === null && standing !== 'live')
+    return (
+      <>
+        {null}
+        {question}
+      </>
+    );
   return (
-    <Panel title="Receipt of the load">
-      {receipt === null ? (
-        <p>The rider has not acknowledged the load. The hub keeps the parcels until they do.</p>
-      ) : (
-        <>
-          <p>
-            <strong>{receipt.state === 'ACTIVE' ? 'Received' : 'Recalled'}</strong>
-            {` ${formatInstant(receipt.received_at) ?? receipt.received_at}: ${String(receipt.parcel_count)} ${receipt.parcel_count === 1 ? 'parcel' : 'parcels'}.`}
-          </p>
-          <p>
-            {receipt.method === 'RIDER'
-              ? 'Acknowledged by the rider on their own handset.'
-              : `Recorded by ${receipt.recorded_by_display ?? 'an officer'} on the rider’s word${receipt.confirmation_method === null ? '' : `, ${CONFIRMATION_METHOD_WORDS[receipt.confirmation_method] ?? ''}`}${receipt.assisted_reason === null ? '' : `, because ${ASSISTED_REASON_WORDS[receipt.assisted_reason] ?? ''}`}.`}
-          </p>
-          {run.state === 'DISPATCHED' ? (
+    <>
+      <Panel title="Receipt of the load">
+        {receipt === null ? (
+          <p>The rider has not acknowledged the load. The hub keeps the parcels until they do.</p>
+        ) : (
+          <>
             <p>
-              The load is received and awaits the rider’s start. Only the rider starts the run, on
-              their own device: there is no start here.
+              <strong>{receipt.state === 'ACTIVE' ? 'Received' : 'Recalled'}</strong>
+              {` ${formatInstant(receipt.received_at) ?? receipt.received_at}: ${String(receipt.parcel_count)} ${receipt.parcel_count === 1 ? 'parcel' : 'parcels'}.`}
             </p>
-          ) : null}
-          {receipt.expectations.length === 0 ? null : (
-            <>
+            <p>
+              {receipt.method === 'RIDER'
+                ? 'Acknowledged by the rider on their own handset.'
+                : `Recorded by ${receipt.recorded_by_display ?? 'an officer'} on the rider’s word${receipt.confirmation_method === null ? '' : `, ${CONFIRMATION_METHOD_WORDS[receipt.confirmation_method] ?? ''}`}${receipt.assisted_reason === null ? '' : `, because ${ASSISTED_REASON_WORDS[receipt.assisted_reason] ?? ''}`}.`}
+            </p>
+            {run.state === 'DISPATCHED' ? (
               <p>
-                What the server expects at the doors, parcel by parcel. Nothing has been collected,
-                and no cash entry is made from this page.
+                The load is received and awaits the rider’s start. Only the rider starts the run, on
+                their own device: there is no start here.
               </p>
-              <ul className="dispatch-run-approved" aria-label="Cash the receipt expects">
-                {receipt.expectations.map((expectation) => (
-                  <li key={expectation.order_id}>
-                    <strong>{referenceOf(run, { order_id: expectation.order_id })}</strong>{' '}
-                    <MoneyAmount amountMinor={expectation.expected_minor} currency="GHS" />
-                    {expectation.conditional ? ', only if the recipient pays in cash' : ''}
-                    {`: ${EXPECTATION_WORDS[expectation.state] ?? expectation.state}`}
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
-        </>
-      )}
-      {run.receipt_history.length === 0 ? null : (
-        <ul className="dispatch-run-approved" aria-label="Earlier receipts">
-          {run.receipt_history.map((earlier) => (
-            <li key={earlier.id}>
-              {`${earlier.state === 'RECALLED' ? 'Recalled' : 'Received'} ${formatInstant(earlier.received_at) ?? earlier.received_at}, ${String(earlier.parcel_count)} parcels`}
-              {earlier.recalled_at === null
-                ? ''
-                : `, recalled ${formatInstant(earlier.recalled_at) ?? earlier.recalled_at}`}
-            </li>
-          ))}
-        </ul>
-      )}
-      {canRecord && (receipt === null || receipt.state === 'RECALLED') ? (
-        <div className="dispatch-run-acts">
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={() => {
-              setOpen(true);
-            }}
-          >
-            Record the receipt for the rider
-          </Button>
-        </div>
-      ) : null}
-      {open ? (
-        <ReceiptDialog
-          record={record}
-          onDone={(next) => {
-            setOpen(false);
-            onAnswered(next);
-            onNotice('The receipt is recorded. The rider starts the run on their own device.');
-          }}
-          onCancel={() => {
-            setOpen(false);
-          }}
-          onReload={() => {
-            // The load the officer was asked to confirm may not be the load now: the question closes, and the run is looked at again.
-            setOpen(false);
-            return onReload();
-          }}
-        />
-      ) : null}
-    </Panel>
+            ) : null}
+            {receipt.expectations.length === 0 ? null : (
+              <>
+                <p>
+                  What the server expects at the doors, parcel by parcel. Nothing has been
+                  collected, and no cash entry is made from this page.
+                </p>
+                <ul className="dispatch-run-approved" aria-label="Cash the receipt expects">
+                  {receipt.expectations.map((expectation) => (
+                    <li key={expectation.order_id}>
+                      <strong>{referenceOf(run, { order_id: expectation.order_id })}</strong>{' '}
+                      <MoneyAmount amountMinor={expectation.expected_minor} currency="GHS" />
+                      {expectation.conditional ? ', only if the recipient pays in cash' : ''}
+                      {`: ${EXPECTATION_WORDS[expectation.state] ?? expectation.state}`}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </>
+        )}
+        {run.receipt_history.length === 0 ? null : (
+          <ul className="dispatch-run-approved" aria-label="Earlier receipts">
+            {run.receipt_history.map((earlier) => (
+              <li key={earlier.id}>
+                {`${earlier.state === 'RECALLED' ? 'Recalled' : 'Received'} ${formatInstant(earlier.received_at) ?? earlier.received_at}, ${String(earlier.parcel_count)} parcels`}
+                {earlier.recalled_at === null
+                  ? ''
+                  : `, recalled ${formatInstant(earlier.recalled_at) ?? earlier.recalled_at}`}
+              </li>
+            ))}
+          </ul>
+        )}
+        {canRecord ? (
+          <div className="dispatch-run-acts">
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={unread || run.review_token === null}
+              onClick={() => {
+                setAsked(record);
+              }}
+            >
+              Record the receipt for the rider
+            </Button>
+            {unread ? <p>{CHECKS_UNREAD_WORDS.inReceipt}</p> : null}
+          </div>
+        ) : null}
+      </Panel>
+      {question}
+    </>
   );
 }
 
@@ -380,19 +413,35 @@ function resolutionsOf(report: DiscrepancyView, received: boolean): readonly Res
   }
 }
 
+/** What the closing of a report is sent as: the run and the report it is of, how it is closed and what the officer wrote (what was not written is an empty text and is not sent). */
+interface ResolveCommand {
+  readonly runId: string;
+  readonly reportId: string;
+  readonly resolution: DiscrepancyResolutionBody['resolution'];
+  readonly incident_reference: string;
+  readonly reference: string;
+  readonly identified_order_id: string;
+  readonly note: string;
+}
+
 function ResolveDialog({
-  run,
+  opened,
+  now,
   report,
   onDone,
   onCancel,
   onReload,
 }: {
-  readonly run: RunView;
+  /** The record the question was opened on. */
+  readonly opened: RunRecord;
+  /** The record as the page reads it now. */
+  readonly now: RunRecord;
   readonly report: DiscrepancyView;
   readonly onDone: (record: RunRecord) => void;
   readonly onCancel: () => void;
   readonly onReload: () => unknown;
 }) {
+  const { run } = opened;
   const client = useApiClient();
   const options = resolutionsOf(report, run.state !== 'DRAFT');
   const [choice, setChoice] = useState<string | null>(
@@ -408,8 +457,7 @@ function ResolveDialog({
   };
 
   return (
-    <ActDialog<{ readonly resolution: DiscrepancyResolutionBody['resolution'] }, RunRecord>
-      open
+    <LoadActDialog<ResolveCommand, RunRecord>
       title="Close this report?"
       consequence={
         <p>
@@ -420,6 +468,8 @@ function ResolveDialog({
       confirmLabel="Close the report"
       operation="resolveLoadDiscrepancy"
       retryable
+      openedOn={loadFactsOf(opened)}
+      now={loadFactsOf(now)}
       build={() => {
         if (selected === undefined) {
           setError('Choose how the report is closed.');
@@ -438,23 +488,31 @@ function ResolveDialog({
           setError('The identifier of an order looks like 8-4-4-4-12 letters and digits.');
           return undefined;
         }
-        return { resolution: selected.value };
+        return {
+          runId: run.id,
+          reportId: report.id,
+          resolution: selected.value,
+          incident_reference: text('incident_reference'),
+          reference: text('reference'),
+          identified_order_id: text('identified_order_id'),
+          note: text('note'),
+        };
       }}
       send={(command, key) =>
         resolveLoadDiscrepancy(
           client,
-          run.id,
-          report.id,
+          command.runId,
+          command.reportId,
           {
             resolution: command.resolution,
-            ...(text('incident_reference') === ''
+            ...(command.incident_reference === ''
               ? {}
-              : { incident_reference: text('incident_reference') }),
-            ...(text('reference') === '' ? {} : { reference: text('reference') }),
-            ...(text('identified_order_id') === ''
+              : { incident_reference: command.incident_reference }),
+            ...(command.reference === '' ? {} : { reference: command.reference }),
+            ...(command.identified_order_id === ''
               ? {}
-              : { identified_order_id: text('identified_order_id') }),
-            ...(text('note') === '' ? {} : { note: text('note') }),
+              : { identified_order_id: command.identified_order_id }),
+            ...(command.note === '' ? {} : { note: command.note }),
           },
           key,
         )
@@ -537,7 +595,7 @@ function ResolveDialog({
           />
         </Field>
       ) : null}
-    </ActDialog>
+    </LoadActDialog>
   );
 }
 
@@ -682,66 +740,85 @@ export function RunReports({
   onNotice,
 }: LoadPanelProps) {
   const { run } = record;
-  const [resolving, setResolving] = useState<DiscrepancyView | undefined>(undefined);
-  if (run.discrepancies.length === 0 && run.discrepancies_open_count === 0) return null;
+  // The report and the record the question was opened on: the closing is of that report on that load, and the dialog is not answerable once the page reads another.
+  const [resolving, setResolving] = useState<
+    { readonly report: DiscrepancyView; readonly opened: RunRecord } | undefined
+  >(undefined);
+  const question =
+    resolving === undefined ? null : (
+      <ResolveDialog
+        opened={resolving.opened}
+        now={record}
+        report={resolving.report}
+        onDone={(next) => {
+          setResolving(undefined);
+          onAnswered(next);
+          onNotice('The report is closed.');
+        }}
+        onCancel={() => {
+          setResolving(undefined);
+        }}
+        onReload={() => {
+          // The report may have been closed by someone else, or the load may have changed: the question closes and the run is looked at again.
+          setResolving(undefined);
+          return onReload();
+        }}
+      />
+    );
+  // The question stays when the list it came from has gone (the last report was closed under it): the dialog says the load changed.
+  if (run.discrepancies.length === 0 && run.discrepancies_open_count === 0) {
+    return (
+      <>
+        {null}
+        {question}
+      </>
+    );
+  }
   return (
-    <Panel title={`Reports against the load: ${String(run.discrepancies_open_count)} open`}>
-      <div id="reports">
-        {run.discrepancies_open_count > 0 ? (
-          <p>
-            {run.state === 'DRAFT'
-              ? 'An open report ends the approval of the load and keeps it from being approved.'
-              : 'An open report blocks the rider’s start, even for a receipt recorded by the office.'}
-          </p>
-        ) : null}
-        <ul className="dispatch-run-reports" aria-label="Reports against the load">
-          {run.discrepancies.map((report) => (
-            <Report
-              key={report.id}
+    <>
+      <Panel title={`Reports against the load: ${String(run.discrepancies_open_count)} open`}>
+        <div id="reports">
+          {run.discrepancies_open_count > 0 ? (
+            <p>
+              {run.state === 'DRAFT'
+                ? 'An open report ends the approval of the load and keeps it from being approved.'
+                : 'An open report blocks the rider’s start, even for a receipt recorded by the office.'}
+            </p>
+          ) : null}
+          <ul className="dispatch-run-reports" aria-label="Reports against the load">
+            {run.discrepancies.map((report) => (
+              <Report
+                key={report.id}
+                run={run}
+                report={report}
+                canDispatch={canDispatch}
+                onResolve={() => {
+                  setResolving({ report, opened: record });
+                }}
+              />
+            ))}
+          </ul>
+          {run.discrepancies_next_page_token === null ? null : (
+            <MoreReports
               run={run}
-              report={report}
+              token={run.discrepancies_next_page_token}
               canDispatch={canDispatch}
-              onResolve={() => {
-                setResolving(report);
+              onResolve={(report) => {
+                setResolving({ report, opened: record });
               }}
             />
-          ))}
-        </ul>
-        {run.discrepancies_next_page_token === null ? null : (
-          <MoreReports
-            run={run}
-            token={run.discrepancies_next_page_token}
-            canDispatch={canDispatch}
-            onResolve={setResolving}
-          />
-        )}
-      </div>
-      {resolving === undefined ? null : (
-        <ResolveDialog
-          run={run}
-          report={resolving}
-          onDone={(next) => {
-            setResolving(undefined);
-            onAnswered(next);
-            onNotice('The report is closed.');
-          }}
-          onCancel={() => {
-            setResolving(undefined);
-          }}
-          onReload={() => {
-            // The report may have been closed by someone else, or the load may have changed: the question closes and the run is looked at again.
-            setResolving(undefined);
-            return onReload();
-          }}
-        />
-      )}
-    </Panel>
+          )}
+        </div>
+      </Panel>
+      {question}
+    </>
   );
 }
 
 /* ------------------------------------------------------------------------------------------- the recall */
 
 interface RecallCommand {
+  readonly runId: string;
   readonly version: string;
   readonly verified: readonly { readonly order_id: string; readonly reference: string }[];
   readonly held: readonly { readonly order_id: string; readonly incident_reference: string }[];
@@ -752,28 +829,89 @@ interface RecallCommand {
  * The recall of a received load, **before the rider's start only**. The first request opens it and freezes the load; each later one is repeated as the hub verifies parcels back. **Only a parcel the hub has
  * physically verified, with the reference of that verification, is restored**; one that cannot be found stays the rider's to account for, and a senior officer may hold it as not recovered with its incident,
  * after which it keeps its claim and its open expectation outside planning. The recall completes in the request that settles the last parcel. After the rider's departure the page offers none, and says so.
+ * **The recall that is asked is the one the officer saw when they opened the question**: the parcels still waiting, the version and the run are taken from that record at that moment and sent as one command, and
+ * the question is not answerable once the load as the page reads it is another (a parcel another officer recorded, a start).
  */
 export function RunRecall({ record, canDispatch, onAnswered, onReload, onNotice }: LoadPanelProps) {
   const { run, etag } = record;
   const client = useApiClient();
-  const [open, setOpen] = useState(false);
+  const [asked, setAsked] = useState<
+    { readonly opened: RunRecord; readonly command: RecallCommand } | undefined
+  >(undefined);
   const [verified, setVerified] = useState<Readonly<Record<string, string | undefined>>>({});
   const [held, setHeld] = useState<Readonly<Record<string, string | undefined>>>({});
   const [escalate, setEscalate] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
 
+  // The question stays in front of the officer when the load changes under it (the rider started the run, a parcel was recorded): the dialog says so, and is closed by the officer.
+  const question =
+    asked === undefined ? null : (
+      <LoadActDialog<RecallCommand, RunRecord>
+        title={asked.opened.run.recall === null ? 'Recall this load?' : 'Record the recall so far?'}
+        consequence={
+          <p>
+            The load is frozen: no start, no edit and no new receipt. The rider stays accountable
+            for every parcel the hub has not verified back. The recall completes only when every
+            parcel is verified back or held as not recovered, and the run is then a draft again.
+          </p>
+        }
+        confirmLabel={asked.opened.run.recall === null ? 'Recall the load' : 'Record it'}
+        confirmVariant="danger"
+        operation="recallDeliveryRunLoad"
+        retryable={false}
+        openedOn={loadFactsOf(asked.opened)}
+        now={loadFactsOf(record)}
+        build={() => asked.command}
+        send={(command) =>
+          recallDeliveryRunLoad(client, command.runId, command.version, {
+            verified: [...command.verified],
+            held: [...command.held],
+            ...(command.escalate ? { escalate: true } : {}),
+          })
+        }
+        onDone={(next) => {
+          setAsked(undefined);
+          setVerified({});
+          setHeld({});
+          setEscalate(false);
+          onAnswered(next);
+          onNotice(
+            next.run.state === 'DRAFT'
+              ? 'The recall is complete: the run is a draft again.'
+              : 'The recall is recorded. Parcels not yet verified back stay the rider’s to account for.',
+          );
+        }}
+        onCancel={() => {
+          setAsked(undefined);
+        }}
+        onReload={() => {
+          // What the hub verified is of the run as it was read: the question closes, and what is still waiting is looked at again.
+          setAsked(undefined);
+          return onReload();
+        }}
+      />
+    );
   if (run.state === 'IN_PROGRESS' || run.state === 'COMPLETED') {
     return (
-      <Panel title="Recall of the load">
-        <p>
-          The rider has started the run. A recall is possible before the start only: what happens
-          after the departure is not part of this page.
-        </p>
-      </Panel>
+      <>
+        <Panel title="Recall of the load">
+          <p>
+            The rider has started the run. A recall is possible before the start only: what happens
+            after the departure is not part of this page.
+          </p>
+        </Panel>
+        {question}
+      </>
     );
   }
-  const received = run.state === 'DISPATCHED' && run.receipt?.state === 'ACTIVE';
-  if (!received && run.recall === null) return null;
+  const received = run.state === 'DISPATCHED' && loadStandingOf(run) === 'received';
+  if (!received && run.recall === null)
+    return (
+      <>
+        {null}
+        {question}
+      </>
+    );
 
   const recalled = new Map(
     (run.recall?.parcels ?? []).map((parcel) => [parcel.order_id, parcel] as const),
@@ -787,191 +925,158 @@ export function RunRecall({ record, canDispatch, onAnswered, onReload, onNotice 
   );
 
   return (
-    <Panel title="Recall of the load">
-      <div id="recall">
-        {run.recall === null ? (
-          <p>
-            No recall is open. Until the rider starts, the load can be recalled: the hub then
-            verifies each parcel back.
-          </p>
-        ) : (
-          <p>
-            {run.recall.state === 'OPEN'
-              ? 'A recall is open: the load is frozen, and the rider stays accountable for every parcel the hub has not verified back.'
-              : 'The recall is complete.'}
-            {run.recall.escalated_at === null ? '' : ' The gap was recorded for a senior decision.'}
-          </p>
-        )}
-        <ul className="dispatch-run-approved" aria-label="Parcels of the received load">
-          {loadOrders.map((orderId) => {
-            const parcel = recalled.get(orderId);
-            const outcome = parcel?.outcome ?? 'PENDING';
-            return (
-              <li key={orderId}>
-                <strong>{referenceOf(run, { order_id: orderId })}</strong>{' '}
-                <StatusBadge status={outcome} map={RECALL_OUTCOME_MAP} />
-                {outcome === 'PENDING'
-                  ? ' The rider is accountable for it.'
-                  : outcome === 'VERIFIED'
-                    ? ` Verified back${parcel?.reference === null || parcel?.reference === undefined ? '' : `, reference ${parcel.reference}`}. It returns to the state it held before the receipt.`
-                    : ` The hub holds the claim${parcel?.reference === null || parcel?.reference === undefined ? '' : `, incident ${parcel.reference}`}. It stays outside planning.`}
-              </li>
-            );
-          })}
-        </ul>
-        {canDispatch && received && (run.recall === null || run.recall.state === 'OPEN') ? (
-          <>
-            {outstanding.length === 0 ? null : (
-              <fieldset className="dispatch-run-choices">
-                <legend>Parcels not yet verified back</legend>
-                <p>
-                  Restore only a parcel the hub has physically verified, with the reference of that
-                  verification.
-                </p>
-                {error === undefined ? null : <p className="dispatch-run-error">{error}</p>}
-                {outstanding.map((orderId) => {
-                  const code = referenceOf(run, { order_id: orderId });
-                  return (
-                    <div key={orderId}>
-                      <Checkbox
-                        label={`${code} was physically verified back at the hub`}
-                        checked={verified[orderId] !== undefined}
-                        onChange={(event) => {
-                          setVerified({
-                            ...verified,
-                            [orderId]: event.target.checked ? '' : undefined,
-                          });
-                          setHeld({ ...held, [orderId]: undefined });
-                          setError(undefined);
-                        }}
-                      />
-                      {verified[orderId] === undefined ? null : (
-                        <Field label={`Reference of the verification of ${code}`} required>
-                          <Input
-                            name={`verified-${orderId}`}
-                            maxLength={120}
-                            value={verified[orderId] ?? ''}
-                            onChange={(event) => {
-                              setVerified({ ...verified, [orderId]: event.target.value });
-                            }}
-                          />
-                        </Field>
-                      )}
-                      <Checkbox
-                        label={`${code} cannot be found: hold it as not recovered`}
-                        help="This needs the authority of a senior officer, with the incident it is held for."
-                        checked={held[orderId] !== undefined}
-                        onChange={(event) => {
-                          setHeld({ ...held, [orderId]: event.target.checked ? '' : undefined });
-                          setVerified({ ...verified, [orderId]: undefined });
-                          setError(undefined);
-                        }}
-                      />
-                      {held[orderId] === undefined ? null : (
-                        <Field label={`Incident for ${code}`} required>
-                          <Input
-                            name={`held-${orderId}`}
-                            maxLength={120}
-                            value={held[orderId] ?? ''}
-                            onChange={(event) => {
-                              setHeld({ ...held, [orderId]: event.target.value });
-                            }}
-                          />
-                        </Field>
-                      )}
-                    </div>
-                  );
-                })}
-              </fieldset>
-            )}
-            <Checkbox
-              label="Record the gap for a senior decision"
-              help="This records that parcels are still unaccounted for and clears nothing."
-              checked={escalate}
-              onChange={(event) => {
-                setEscalate(event.target.checked);
-              }}
-            />
-            <div className="dispatch-run-acts">
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={() => {
-                  const missing = [...Object.values(verified), ...Object.values(held)].some(
-                    (value) => value?.trim() === '',
-                  );
-                  if (missing) {
-                    setError('Give the reference or the incident of each parcel you chose.');
-                    return;
-                  }
-                  setOpen(true);
-                }}
-              >
-                {run.recall === null ? 'Open the recall' : 'Record what the hub has verified'}
-              </Button>
-            </div>
-          </>
-        ) : null}
-      </div>
-      {open ? (
-        <ActDialog<RecallCommand, RunRecord>
-          open
-          title={run.recall === null ? 'Recall this load?' : 'Record the recall so far?'}
-          consequence={
+    <>
+      <Panel title="Recall of the load">
+        <div id="recall">
+          {run.recall === null ? (
             <p>
-              The load is frozen: no start, no edit and no new receipt. The rider stays accountable
-              for every parcel the hub has not verified back. The recall completes only when every
-              parcel is verified back or held as not recovered, and the run is then a draft again.
+              No recall is open. Until the rider starts, the load can be recalled: the hub then
+              verifies each parcel back.
             </p>
-          }
-          confirmLabel={run.recall === null ? 'Recall the load' : 'Record it'}
-          confirmVariant="danger"
-          operation="recallDeliveryRunLoad"
-          retryable={false}
-          build={() => ({
-            version: etag,
-            // Only a parcel still waiting in the run as it reads now: what another officer has verified since is not sent again.
-            verified: outstanding.flatMap((order_id) => {
-              const reference = verified[order_id];
-              return reference === undefined ? [] : [{ order_id, reference: reference.trim() }];
-            }),
-            held: outstanding.flatMap((order_id) => {
-              const incident = held[order_id];
-              return incident === undefined
-                ? []
-                : [{ order_id, incident_reference: incident.trim() }];
-            }),
-            escalate,
-          })}
-          send={(command) =>
-            recallDeliveryRunLoad(client, run.id, command.version, {
-              verified: [...command.verified],
-              held: [...command.held],
-              ...(command.escalate ? { escalate: true } : {}),
-            })
-          }
-          onDone={(next) => {
-            setOpen(false);
-            setVerified({});
-            setHeld({});
-            setEscalate(false);
-            onAnswered(next);
-            onNotice(
-              next.run.state === 'DRAFT'
-                ? 'The recall is complete: the run is a draft again.'
-                : 'The recall is recorded. Parcels not yet verified back stay the rider’s to account for.',
-            );
-          }}
-          onCancel={() => {
-            setOpen(false);
-          }}
-          onReload={() => {
-            // What the hub verified is of the run as it was read: the question closes, and what is still waiting is looked at again.
-            setOpen(false);
-            return onReload();
-          }}
-        />
-      ) : null}
-    </Panel>
+          ) : (
+            <p>
+              {run.recall.state === 'OPEN'
+                ? 'A recall is open: the load is frozen, and the rider stays accountable for every parcel the hub has not verified back.'
+                : 'The recall is complete.'}
+              {run.recall.escalated_at === null
+                ? ''
+                : ' The gap was recorded for a senior decision.'}
+            </p>
+          )}
+          <ul className="dispatch-run-approved" aria-label="Parcels of the received load">
+            {loadOrders.map((orderId) => {
+              const parcel = recalled.get(orderId);
+              const outcome = parcel?.outcome ?? 'PENDING';
+              return (
+                <li key={orderId}>
+                  <strong>{referenceOf(run, { order_id: orderId })}</strong>{' '}
+                  <StatusBadge status={outcome} map={RECALL_OUTCOME_MAP} />
+                  {outcome === 'PENDING'
+                    ? ' The rider is accountable for it.'
+                    : outcome === 'VERIFIED'
+                      ? ` Verified back${parcel?.reference === null || parcel?.reference === undefined ? '' : `, reference ${parcel.reference}`}. It returns to the state it held before the receipt.`
+                      : ` The hub holds the claim${parcel?.reference === null || parcel?.reference === undefined ? '' : `, incident ${parcel.reference}`}. It stays outside planning.`}
+                </li>
+              );
+            })}
+          </ul>
+          {canDispatch && received && (run.recall === null || run.recall.state === 'OPEN') ? (
+            <>
+              {outstanding.length === 0 ? null : (
+                <fieldset className="dispatch-run-choices">
+                  <legend>Parcels not yet verified back</legend>
+                  <p>
+                    Restore only a parcel the hub has physically verified, with the reference of
+                    that verification.
+                  </p>
+                  {error === undefined ? null : <p className="dispatch-run-error">{error}</p>}
+                  {outstanding.map((orderId) => {
+                    const code = referenceOf(run, { order_id: orderId });
+                    return (
+                      <div key={orderId}>
+                        <Checkbox
+                          label={`${code} was physically verified back at the hub`}
+                          checked={verified[orderId] !== undefined}
+                          onChange={(event) => {
+                            setVerified({
+                              ...verified,
+                              [orderId]: event.target.checked ? '' : undefined,
+                            });
+                            setHeld({ ...held, [orderId]: undefined });
+                            setError(undefined);
+                          }}
+                        />
+                        {verified[orderId] === undefined ? null : (
+                          <Field label={`Reference of the verification of ${code}`} required>
+                            <Input
+                              name={`verified-${orderId}`}
+                              maxLength={120}
+                              value={verified[orderId] ?? ''}
+                              onChange={(event) => {
+                                setVerified({ ...verified, [orderId]: event.target.value });
+                              }}
+                            />
+                          </Field>
+                        )}
+                        <Checkbox
+                          label={`${code} cannot be found: hold it as not recovered`}
+                          help="This needs the authority of a senior officer, with the incident it is held for."
+                          checked={held[orderId] !== undefined}
+                          onChange={(event) => {
+                            setHeld({ ...held, [orderId]: event.target.checked ? '' : undefined });
+                            setVerified({ ...verified, [orderId]: undefined });
+                            setError(undefined);
+                          }}
+                        />
+                        {held[orderId] === undefined ? null : (
+                          <Field label={`Incident for ${code}`} required>
+                            <Input
+                              name={`held-${orderId}`}
+                              maxLength={120}
+                              value={held[orderId] ?? ''}
+                              onChange={(event) => {
+                                setHeld({ ...held, [orderId]: event.target.value });
+                              }}
+                            />
+                          </Field>
+                        )}
+                      </div>
+                    );
+                  })}
+                </fieldset>
+              )}
+              <Checkbox
+                label="Record the gap for a senior decision"
+                help="This records that parcels are still unaccounted for and clears nothing."
+                checked={escalate}
+                onChange={(event) => {
+                  setEscalate(event.target.checked);
+                }}
+              />
+              <div className="dispatch-run-acts">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => {
+                    const missing = [...Object.values(verified), ...Object.values(held)].some(
+                      (value) => value?.trim() === '',
+                    );
+                    if (missing) {
+                      setError('Give the reference or the incident of each parcel you chose.');
+                      return;
+                    }
+                    // The question is of this record and of what the officer wrote now: the parcels still waiting in the run as it reads at this moment (what another officer has verified since is not sent
+                    // again), the version and the run. All of it is held with the question, and none of it is read again when the question is answered.
+                    setAsked({
+                      opened: record,
+                      command: {
+                        runId: run.id,
+                        version: etag,
+                        verified: outstanding.flatMap((order_id) => {
+                          const reference = verified[order_id];
+                          return reference === undefined
+                            ? []
+                            : [{ order_id, reference: reference.trim() }];
+                        }),
+                        held: outstanding.flatMap((order_id) => {
+                          const incident = held[order_id];
+                          return incident === undefined
+                            ? []
+                            : [{ order_id, incident_reference: incident.trim() }];
+                        }),
+                        escalate,
+                      },
+                    });
+                  }}
+                >
+                  {run.recall === null ? 'Open the recall' : 'Record what the hub has verified'}
+                </Button>
+              </div>
+            </>
+          ) : null}
+        </div>
+      </Panel>
+      {question}
+    </>
   );
 }

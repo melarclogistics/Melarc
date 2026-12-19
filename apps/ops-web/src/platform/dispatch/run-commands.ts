@@ -36,6 +36,11 @@ import {
  *
  * `dispatchDeliveryRun` is **never called**: only the rider starts a run, and no act here moves a run to the road. No act sends a state, a count, a total or a sequence number it worked out: the server
  * decides, and the only text sent is what the officer wrote.
+ *
+ * **Which answers carry the checks** (B9-03; the API's `delivery-run-reads.service.ts`, `delivery-run-approval.service.ts`, `delivery-run-receipts.service.ts` and the contract's `DeliveryRun.blockers`): what
+ * blocks an approval (`blockers`) and the token it is asked with (`review_token`) are in the run's own read and in the answers of `approveDeliveryRunLoad`, `withdrawDeliveryRunApproval` and
+ * `recordDeliveryRunLoadReceipt` (whose run has nothing to approve: `blockers: []`, no token). **The answer of every other act here is the run without them** (`parseRun` reads that as unknown, never as
+ * "nothing blocks"): the page writes such an answer for its stops and its version, and reads the run again before it offers a decision that rests on the checks.
  */
 export type StopOrderBody = components['schemas']['DeliveryStopOrder'];
 export type StopsAddBody = components['schemas']['DeliveryStopsAdd'];

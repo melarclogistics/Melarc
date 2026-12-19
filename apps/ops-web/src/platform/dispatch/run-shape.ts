@@ -1,5 +1,6 @@
 import { calendarDateOf } from '../pickup/pickup-shape';
 import { instantOf, isOneOf, isRecord, lineOf, uuidOf } from '../staff/staff-shape';
+import { maskPhoneNumbers } from './mask-numbers';
 
 /**
  * What the run's page (SLICE-002, E3 R12 and E4 R13) believes of an answer, judged field by field before anything is drawn, as the pickup, manifest and confirmation screens' are. The types are the
@@ -9,6 +10,13 @@ import { instantOf, isOneOf, isRecord, lineOf, uuidOf } from '../staff/staff-sha
  * **What a stop does not carry here.** A staff read of a run carries each parcel's card **with the recipient's number**, and the original details with it; this page is not the authorised record of a
  * call (that is R2's), so **the judge has no place for a number**: a stop keeps the name, the place and the amounts, and `differences` says that the number differs without drawing either. No answer
  * is told here of what the server did not say: the counts, the possible collection and the rider's pickups are the server's and are never worked out by the page.
+ *
+ * **A number typed into the free text of a parcel is masked here, once** (B9-07): the name, the address, the landmark and the notes of a card, a stop and the original, and the words of the load (a reason
+ * a parcel was carried for, the note that ended an approval, who recorded a receipt, a report and its closing) pass `maskPhoneNumbers`, the API's own rule, so that no display built on the judge (a list, the
+ * page, a dialog, the label of a control) can draw one. A code, a price, a date and the `differences` the server computed are not free text and are kept as given.
+ *
+ * **What blocks an approval is known only when the answer says it** (B9-03): `blockers` is `null` for an answer that did not carry the review (the answers of the acts that edit the run), and `[]` only when
+ * the answer carried it and nothing blocks.
  */
 
 const MAX_STOPS = 200;
@@ -26,6 +34,20 @@ const nullableUuid = (value: unknown): string | null | undefined =>
 const noteOf = (value: unknown): string | null | undefined => {
   if (value === undefined || value === null) return null;
   return typeof value === 'string' && value.length <= MAX_NOTE ? value : undefined;
+};
+/** A line of free text, **with a number typed into it masked** (`maskPhoneNumbers`): what a name, an address or a landmark of a parcel is read as. */
+const maskedLine = (value: unknown): string | undefined => {
+  const line = lineOf(value);
+  return line === undefined ? undefined : maskPhoneNumbers(line);
+};
+const maskedNullableLine = (value: unknown): string | null | undefined => {
+  const line = nullableLine(value);
+  return typeof line === 'string' ? maskPhoneNumbers(line) : line;
+};
+/** A note of free text, **with a number typed into it masked**. */
+const maskedNote = (value: unknown): string | null | undefined => {
+  const note = noteOf(value);
+  return typeof note === 'string' ? maskPhoneNumbers(note) : note;
 };
 const uuidList = (value: unknown): string[] | undefined => {
   if (!Array.isArray(value)) return undefined;
@@ -374,13 +396,15 @@ function parseCardBody(
   if (body === undefined || body === null) return null;
   if (!isRecord(body)) return undefined;
   const code = lineOf(body.order_code);
-  const sender = nullableLine(body.sender_name);
-  const recipient = lineOf(body.recipient_name);
-  const refined = noteOf(body.refined_location_note);
+  const sender = maskedNullableLine(body.sender_name);
+  const recipient = maskedLine(body.recipient_name);
+  const refined = maskedNote(body.refined_location_note);
   const zone = lineOf(body.zone_name);
   const committed = calendarDateOf(body.committed_date);
-  const place = isRecord(body.destination) ? lineOf(body.destination.address) : undefined;
-  const landmark = isRecord(body.destination) ? nullableLine(body.destination.landmark) : undefined;
+  const place = isRecord(body.destination) ? maskedLine(body.destination.address) : undefined;
+  const landmark = isRecord(body.destination)
+    ? maskedNullableLine(body.destination.landmark)
+    : undefined;
   const flags = body.handling_flags ?? [];
   if (
     code === undefined ||
@@ -423,7 +447,7 @@ export function parseRunStop(body: unknown): RunStopView | undefined {
   const id = uuidOf(body.id);
   const order_id = uuidOf(body.order_id);
   const visit = nullableUuid(body.visit_key);
-  const refined = noteOf(body.refined_location_note);
+  const refined = maskedNote(body.refined_location_note);
   const skip = nullableLine(body.skip_reason_code);
   const confirmation = body.confirmation_state ?? null;
   // A staff read carries the card; a stop with none (a rider's unreleased draft) carries `planning`, the card without a number: either is a place and amounts.
@@ -448,9 +472,11 @@ export function parseRunStop(body: unknown): RunStopView | undefined {
   if (body.original !== undefined && body.original !== null) {
     const raw = body.original;
     if (!isRecord(raw)) return undefined;
-    const name = lineOf(raw.recipient_name);
-    const place = isRecord(raw.destination) ? lineOf(raw.destination.address) : undefined;
-    const landmark = isRecord(raw.destination) ? nullableLine(raw.destination.landmark) : undefined;
+    const name = maskedLine(raw.recipient_name);
+    const place = isRecord(raw.destination) ? maskedLine(raw.destination.address) : undefined;
+    const landmark = isRecord(raw.destination)
+      ? maskedNullableLine(raw.destination.landmark)
+      : undefined;
     if (name === undefined || place === undefined || landmark === undefined) return undefined;
     original = { recipient_name: name, address: place, landmark };
   }
@@ -535,7 +561,7 @@ function parseApproval(body: unknown): ApprovalView | null | undefined {
   if (summary === undefined || !isRecord(body) || !Array.isArray(body.parcels)) return undefined;
   const rider = uuidOf(body.rider_id);
   const replaces = nullableUuid(body.replaces);
-  const note = noteOf(body.end_note);
+  const note = maskedNote(body.end_note);
   if (
     rider === undefined ||
     replaces === undefined ||
@@ -550,7 +576,7 @@ function parseApproval(body: unknown): ApprovalView | null | undefined {
     const order_id = uuidOf(entry.order_id);
     const stop_id = uuidOf(entry.stop_id);
     const day = calendarDateOf(entry.committed_date);
-    const reason = noteOf(entry.kept_reason);
+    const reason = maskedNote(entry.kept_reason);
     const evidence = uuidList(entry.evidence_attempt_ids ?? []);
     const paths = entry.kept_paths ?? [];
     if (
@@ -655,7 +681,7 @@ function parseReceiptSummary(body: unknown): ReceiptSummaryView | undefined {
   if (!isRecord(body)) return undefined;
   const id = uuidOf(body.id);
   const approval = uuidOf(body.approval_id);
-  const display = nullableLine(body.recorded_by_display);
+  const display = maskedNullableLine(body.recorded_by_display);
   const received = instantOf(body.received_at);
   const recalled = nullableInstant(body.recalled_at);
   const confirmation = body.confirmation_method ?? null;
@@ -748,14 +774,14 @@ function parseDiscrepancy(body: unknown): DiscrepancyView | undefined {
   if (!isRecord(body)) return undefined;
   const id = uuidOf(body.id);
   const order = nullableUuid(body.order_id);
-  const reference = nullableLine(body.parcel_reference);
-  const note = noteOf(body.note);
+  const reference = maskedNullableLine(body.parcel_reference);
+  const note = maskedNote(body.note);
   const evidence = uuidList(body.evidence_ids ?? []);
   const approval = nullableUuid(body.approval_id);
   const receipt = nullableUuid(body.receipt_id);
   const reported = instantOf(body.reported_at);
   const resolved = nullableInstant(body.resolved_at);
-  const resolutionNote = noteOf(body.resolution_note);
+  const resolutionNote = maskedNote(body.resolution_note);
   const identified = nullableUuid(body.identified_order_id);
   const verification = nullableLine(body.verification_reference);
   const resolution = body.resolution ?? null;
@@ -889,7 +915,13 @@ export interface RunView {
   readonly stops: readonly RunStopView[];
   readonly approval: ApprovalView | null;
   readonly approval_history: readonly ApprovalSummaryView[];
-  readonly blockers: readonly BlockerView[];
+  /**
+   * What an approval of the draft would refuse now, **or `null` when this answer did not carry the review**: the run's own read and the answers of an approval and a withdrawal do, the answers of the acts
+   * that edit the run do not. `null` is **unknown**, never "nothing blocks": `[]` is only an answer that carried the review and found nothing in the way. A screen that has to say what blocks the load says,
+   * for `null`, that the checks have not been read since the change, and offers every act that depends on them only once a read has told.
+   */
+  readonly blockers: readonly BlockerView[] | null;
+  /** The digest of the facts the officer was shown, which an approval and a receipt are asked with. `null` for an answer that did not carry the review (and for a run that is not a draft). */
   readonly review_token: string | null;
   readonly receipt: ReceiptView | null;
   readonly receipt_history: readonly ReceiptSummaryView[];
@@ -955,11 +987,16 @@ export function parseRun(body: unknown): RunView | undefined {
     if (summary === undefined) return undefined;
     history.push(summary);
   }
-  const blockers: BlockerView[] = [];
-  for (const entry of (body.blockers ?? []) as unknown[]) {
-    const blocker = parseBlocker(entry);
-    if (blocker === undefined) return undefined;
-    blockers.push(blocker);
+  // A missing key is not an empty list: an answer that did not carry the review does not say that nothing blocks.
+  let blockers: BlockerView[] | null = null;
+  if (body.blockers !== undefined && body.blockers !== null) {
+    if (!Array.isArray(body.blockers)) return undefined;
+    blockers = [];
+    for (const entry of body.blockers as unknown[]) {
+      const blocker = parseBlocker(entry);
+      if (blocker === undefined) return undefined;
+      blockers.push(blocker);
+    }
   }
   const token =
     body.review_token === undefined || body.review_token === null
