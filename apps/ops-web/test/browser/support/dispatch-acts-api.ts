@@ -25,6 +25,12 @@ import {
   runFixture,
   stopFixture,
 } from '../../../src/test-support/run-data';
+import { listBody, promise } from '../../../src/test-support/commitment-data';
+import {
+  decidedAnswer,
+  locationList,
+  type LocationChangeBody,
+} from '../../../src/test-support/location-data';
 import type { DispatchApi } from './dispatch-api';
 
 /**
@@ -60,6 +66,21 @@ export interface ActsOptions {
   readonly runStart?: RunStart;
   /** The first answer to the call is lost on its way back (the act is done and the connection fails), so that a page that sends it again is seen to send the same key. */
   readonly loseTheFirstAnswerOfTheCall?: boolean;
+  /** The same for another act: the first answer to the decision of a changed place, or to the moving of a day, is lost on its way back. */
+  readonly loseTheFirstAnswerOf?: 'decision' | 'revision';
+  /** The requests to change the place of one order (E5, R7), and how the stand-in answers an acceptance: a choice of the test, never the API's judgement (the rule is the API's own). */
+  readonly locations?: {
+    readonly orderId: string;
+    readonly requests: readonly LocationChangeBody[];
+    readonly accept?: 'accepts' | 'needs-terms-change';
+  };
+  /** The promises of one order (E5, R8), and how the stand-in answers a revision. When the order is the first parcel of the run and the answer is 'applies', the parcel leaves the draft of the old day with the system's reason, as migration 0220 does. */
+  readonly commitments?: {
+    readonly orderId: string;
+    readonly promises: readonly Json[];
+    readonly answer?: 'applies' | 'price-would-change' | 'beyond-window';
+    readonly leavesTheDraft?: boolean;
+  };
 }
 
 export interface ActsApi {
@@ -172,11 +193,25 @@ export async function stubDispatchActs(
     keysSeen: new Map(),
     applied: [],
   };
-  let lostOnce = options.loseTheFirstAnswerOfTheCall !== true;
+  const losing =
+    options.loseTheFirstAnswerOfTheCall === true
+      ? '/confirmation/attempts'
+      : options.loseTheFirstAnswerOf === 'decision'
+        ? '/delivery-location-change'
+        : options.loseTheFirstAnswerOf === 'revision'
+          ? '/delivery-commitment'
+          : undefined;
+  let lostOnce = losing === undefined;
   const attempts: Json[] = [];
   let call: Json | undefined;
   let run = startingRun(options.runStart ?? 'blocked-draft');
   let version = 1;
+  let requests: LocationChangeBody[] = [...(options.locations?.requests ?? [])];
+  let locationVersion = 1;
+  const locationEtag = (): string => `"loc-list-v${String(locationVersion)}"`;
+  let promises: Json[] = [...(options.commitments?.promises ?? [])];
+  let promiseVersion = 1;
+  const promiseEtag = (): string => `"com-list-v${String(promiseVersion)}"`;
   const etag = (): string => `"run-${String(version)}"`;
   const replies = new Map<
     string,
@@ -228,6 +263,24 @@ export async function stubDispatchActs(
       reads.calls.push(`GET ${pathname}`);
       return json(route, 200, reasonsAnswer([REMOVAL_REASON]));
     }
+    if (
+      method === 'GET' &&
+      options.locations !== undefined &&
+      path === `/orders/${options.locations.orderId}/delivery-location-change`
+    ) {
+      acts.reads.push(`GET ${path}`);
+      reads.calls.push(`GET ${pathname}`);
+      return json(route, 200, locationList(requests), { etag: locationEtag() });
+    }
+    if (
+      method === 'GET' &&
+      options.commitments !== undefined &&
+      path === `/orders/${options.commitments.orderId}/delivery-commitments`
+    ) {
+      acts.reads.push(`GET ${path}`);
+      reads.calls.push(`GET ${pathname}`);
+      return json(route, 200, listBody(promises), { etag: promiseEtag() });
+    }
     if (method === 'GET') {
       if (path === `/orders/${ORDER_A}/contacts` || path === '/recipient-confirmations') {
         acts.reads.push(`GET ${path}`);
@@ -261,7 +314,7 @@ export async function stubDispatchActs(
       acts.applied.push(`${method} ${path}`);
       if (key !== undefined)
         replies.set(`${method} ${path} ${key}`, { status, body: answer, headers });
-      if (!lostOnce && path.endsWith('/confirmation/attempts')) {
+      if (!lostOnce && losing !== undefined && path.endsWith(losing)) {
         lostOnce = true;
         return route.abort('failed');
       }
@@ -375,6 +428,175 @@ export async function stubDispatchActs(
         }),
       };
       return answered(200, editAnswerOf(run), { etag: etag() });
+    }
+
+    if (
+      method === 'PUT' &&
+      options.locations !== undefined &&
+      path === `/orders/${options.locations.orderId}/delivery-location-change`
+    ) {
+      acts.writes.push(done);
+      reads.calls.push(`${method} ${pathname}`);
+      const sent = body ?? {};
+      const headers = route.request().headers();
+      if (key === undefined || key.length < 8) acts.breaches.push(`${path}: no Idempotency-Key`);
+      if (headers['if-match'] !== locationEtag()) {
+        acts.breaches.push(
+          `${path}: If-Match ${String(headers['if-match'])} is not the version given (${locationEtag()})`,
+        );
+        return conflict(route, 'etag_mismatch');
+      }
+      const waiting = requests.find((request) => request.id === sent.request_id);
+      if (waiting?.decision !== null) {
+        acts.breaches.push(`${path}: the request is not one that waits`);
+        return conflict(route, 'request_decided');
+      }
+      if (
+        sent.decision === 'DECLINE' &&
+        (typeof sent.note !== 'string' || sent.note.trim() === '')
+      ) {
+        acts.breaches.push(`${path}: a decline with no note`);
+        return json(route, 400, {
+          code: 'VALIDATION_FAILED',
+          message: 'A note is needed',
+          request_id: 'stand-in-request',
+        });
+      }
+      if (sent.decision === 'ACCEPT' && options.locations.accept === 'needs-terms-change') {
+        return json(route, 409, {
+          code: 'STATE_CONFLICT',
+          message: 'The place cannot be applied here',
+          details: { rule: 'needs_terms_change', next_action: 'REQUEST_TERMS_CHANGE' },
+          request_id: 'stand-in-request',
+        });
+      }
+      const decided: LocationChangeBody =
+        sent.decision === 'ACCEPT'
+          ? {
+              ...waiting,
+              decision: 'ACCEPTED',
+              decided_at: '2026-12-19T09:55:00.000Z',
+              decided_by_type: 'STAFF',
+            }
+          : {
+              ...waiting,
+              decision: 'DECLINED',
+              decided_at: '2026-12-19T09:55:00.000Z',
+              decided_by_type: 'STAFF',
+              decision_note: String(sent.note),
+            };
+      requests = requests.map((request) => (request.id === waiting.id ? decided : request));
+      locationVersion += 1;
+      return answered(
+        200,
+        decidedAnswer(decided, sent.decision === 'ACCEPT' ? 'CONFIRMED' : 'AWAITING_ATTEMPT'),
+      );
+    }
+
+    if (
+      method === 'POST' &&
+      options.commitments !== undefined &&
+      path === `/orders/${options.commitments.orderId}/delivery-commitment`
+    ) {
+      acts.writes.push(done);
+      reads.calls.push(`${method} ${pathname}`);
+      const sent = body ?? {};
+      const headers = route.request().headers();
+      if (key === undefined || key.length < 8) acts.breaches.push(`${path}: no Idempotency-Key`);
+      if (headers['if-match'] !== promiseEtag()) {
+        acts.breaches.push(
+          `${path}: If-Match ${String(headers['if-match'])} is not the version given (${promiseEtag()})`,
+        );
+        return conflict(route, 'etag_mismatch');
+      }
+      const party = sent.requested_by_party;
+      const reason = sent.change_reason_code;
+      const belongs: Record<string, string> = {
+        CUSTOMER_DEFERRED: 'RECIPIENT',
+        SENDER_SCHEDULED: 'SENDER',
+        CORRIDOR_SCHEDULE: 'MELARC',
+        MELARC_DELAY: 'MELARC',
+      };
+      if (typeof reason !== 'string' || belongs[reason] !== party) {
+        acts.breaches.push(
+          `${path}: the reason ${String(reason)} does not belong to the party ${String(party)}`,
+        );
+        return json(route, 400, {
+          code: 'VALIDATION_FAILED',
+          message: "The reason is not that party's",
+          request_id: 'stand-in-request',
+        });
+      }
+      if (options.commitments.answer === 'price-would-change') {
+        return json(route, 409, {
+          code: 'STATE_CONFLICT',
+          message: 'The day changes the price',
+          details: { rule: 'price_would_change', next_action: 'REQUEST_REPRICING' },
+          request_id: 'stand-in-request',
+        });
+      }
+      if (options.commitments.answer === 'beyond-window') {
+        return json(route, 409, {
+          code: 'STATE_CONFLICT',
+          message: 'Beyond the window',
+          details: { rule: 'beyond_window', next_action: 'VENDOR_AGREEMENT_AND_SENIOR_EXTENSION' },
+          request_id: 'stand-in-request',
+        });
+      }
+      const inForce = promises.at(-1);
+      if (inForce === undefined) return conflict(route, 'no_commitment');
+      const next = promise({
+        sequence: promises.length + 1,
+        default_date: inForce.default_date,
+        requested_date:
+          reason === 'CUSTOMER_DEFERRED' || reason === 'SENDER_SCHEDULED'
+            ? sent.committed_date
+            : null,
+        committed_date: sent.committed_date,
+        change_reason_code: reason,
+        requested_by_party: party,
+        approved_by_staff_id: OFFICER_ID,
+        created_at: '2026-12-19T09:50:00.000Z',
+      });
+      const previous = String(inForce.committed_date);
+      promises = [
+        ...promises.slice(0, -1),
+        { ...inForce, superseded_at: '2026-12-19T09:50:00.000Z' },
+        next,
+      ];
+      promiseVersion += 1;
+      if (options.commitments.leavesTheDraft === true) {
+        // As migration 0220 does: the parcel standing on a draft of another day is taken off it in the same change, kept as history with the system's reason, and a live approval of its load ends.
+        version += 1;
+        const stops = (run.stops as Json[]).map((stop) =>
+          stop.order_id === options.commitments?.orderId
+            ? stopFixture(stop.id === STOP.b ? 'b' : 'a', {
+                state: 'SKIPPED',
+                skip_reason_code: 'RESCHEDULED',
+              })
+            : stop,
+        );
+        const left = stops.filter((stop) => stop.state === 'PENDING');
+        run = {
+          ...run,
+          stops,
+          parcel_count: left.length,
+          visit_count: left.length,
+          possible_collection_minor: left.length * 3500,
+          approval: null,
+          review_token: 'token-3',
+        };
+      }
+      return answered(
+        201,
+        {
+          commitment: next,
+          previous_committed_date: previous,
+          original_committed_date: String(inForce.default_date),
+          confirmation_reset: true,
+        },
+        { etag: promiseEtag() },
+      );
     }
 
     // A write nobody answers is a failure of the test, listed with the other requests that have no answer.

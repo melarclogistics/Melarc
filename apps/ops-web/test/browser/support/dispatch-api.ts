@@ -1,5 +1,6 @@
 import type { Page, Route } from '@playwright/test';
 
+import { COMMITMENT_ORDER, MOVED_ONCE, listBody } from '../../../src/test-support/commitment-data';
 import {
   CONFIRMATION_HUB_ID,
   ORDER_A,
@@ -13,6 +14,13 @@ import {
   reasonsBody,
   record,
 } from '../../../src/test-support/confirmation-data';
+import {
+  LOCATION_ETAG,
+  LOCATION_ORDER_ID,
+  appliedByRule,
+  locationChange,
+  locationList,
+} from '../../../src/test-support/location-data';
 import {
   PLANNING_HUB_ID,
   ZONE_LABONE,
@@ -53,6 +61,16 @@ export const HUBS = { calls: CONFIRMATION_HUB_ID, pool: PLANNING_HUB_ID, run: RU
 export const KEYS = {
   calls: ['dispatch.read', 'dispatch.recipient_confirmation.work', 'settings.reason.read'],
   planner: ['dispatch.read', 'dispatch.run.create'],
+  /** The officer of the two screens of an order's place and day (E5): reads both, decides a changed place and moves a day. */
+  orderDay: [
+    'dispatch.read',
+    'dispatch.recipient_confirmation.work',
+    'delivery.read',
+    'delivery.commitment.revise',
+    'pricing.read',
+  ],
+  /** An officer who only reads them. */
+  orderDayReader: ['dispatch.read', 'delivery.read', 'pricing.read'],
   dispatcher: [
     'dispatch.read',
     'dispatch.run.create',
@@ -144,6 +162,12 @@ async function answer(route: Route, api: DispatchApi, method: string, path: stri
         );
       case `/api/v1/delivery-runs/${RUN_ID}`:
         return ok(route, runFixture(), { etag: '"run-1"' });
+      case `/api/v1/orders/${LOCATION_ORDER_ID}/delivery-location-change`:
+        return ok(route, locationList([locationChange(), appliedByRule()]), {
+          etag: LOCATION_ETAG,
+        });
+      case `/api/v1/orders/${COMMITMENT_ORDER}/delivery-commitments`:
+        return ok(route, listBody(MOVED_ONCE), { etag: '"com-list-v1"' });
       case '/api/v1/rider-readiness':
         return ok(route, readinessPage());
       case `/api/v1/ops/riders/${RIDER_ID}`:
