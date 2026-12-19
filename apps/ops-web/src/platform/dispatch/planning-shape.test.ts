@@ -1,0 +1,171 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  createdRun,
+  NUMBER_IN_THE_ANSWER,
+  orderId,
+  poolItem,
+  poolPage,
+  runItem,
+  runsPage,
+  ZONE_LABONE,
+} from '../../test-support/planning-fixture';
+import {
+  creationRefusalOf,
+  parseCreatedRun,
+  parsePoolPage,
+  parseRunListPage,
+} from './planning-shape';
+
+/**
+ * What the planning screens believe of an answer (SLICE-002, E3): the pool without the recipient's number, a run of the list without a total it does not have, and a refused creation read by the place of
+ * each parcel. Each case breaks a rule of the judges, so that a screen that drew a number, a made-up count or a refusal of another parcel would fail here first.
+ */
+describe('the ready pool', () => {
+  // Break caught: the whole delivery card (its number included) carried into a staff list.
+  it('reads every parcel and keeps no number of a recipient', () => {
+    const page = parsePoolPage(
+      poolPage(
+        [
+          poolItem({ letter: 'a', level: 4, facts: ['premium'], suggested: 2 }),
+          poolItem({ letter: 'b' }),
+        ],
+        'next-1',
+      ),
+    );
+    expect(page?.items.map((item) => item.card.recipient_name)).toEqual([
+      'Recipient A',
+      'Recipient B',
+    ]);
+    expect(page?.next_page_token).toBe('next-1');
+    expect(page?.items[0]).toMatchObject({
+      visit_size: 1,
+      priority: { level: 4, facts: ['premium'] },
+      suggested_position: 2,
+    });
+    expect(JSON.stringify(page)).not.toContain(NUMBER_IN_THE_ANSWER.slice(-7));
+    expect(JSON.stringify(page)).not.toContain('recipient_phone');
+  });
+
+  // Break caught: a parcel taken as one of a visit on the strength of anything but the server's key.
+  it('takes the visit from the server’s key and its size, and a number alone makes none', () => {
+    const page = parsePoolPage(
+      poolPage([
+        poolItem({ letter: 'a', visit: 'a', visitSize: 2 }),
+        poolItem({ letter: 'b', visit: 'a', visitSize: 2 }),
+        poolItem({ letter: 'c' }),
+      ]),
+    );
+    expect(page?.items.map((item) => item.visit_key)).toEqual([
+      orderId('a'),
+      orderId('a'),
+      orderId('c'),
+    ]);
+  });
+
+  // Break caught: an answer that is not the API's drawn in part.
+  it('refuses the whole answer for one parcel that is not the API’s', () => {
+    const good = poolItem({ letter: 'a' });
+    for (const bad of [
+      { ...poolItem({ letter: 'b' }), priority: { level: 9, facts: [] } },
+      { ...poolItem({ letter: 'b' }), priority: { level: 4, facts: ['express'] } },
+      { ...poolItem({ letter: 'b' }), confirmation_state: 'REFUSED' },
+      { ...poolItem({ letter: 'b' }), visit_key: 'not-an-id' },
+      { ...poolItem({ letter: 'b' }), visit_size: 0 },
+      { ...poolItem({ letter: 'b' }), zone: { id: ZONE_LABONE } },
+      { ...poolItem({ letter: 'b' }), card: { ...poolItem({ letter: 'c' }).card } },
+    ]) {
+      expect(parsePoolPage(poolPage([good, bad]))).toBeUndefined();
+    }
+    expect(parsePoolPage({ items: 'none', next_page_token: null })).toBeUndefined();
+    expect(parsePoolPage(null)).toBeUndefined();
+  });
+});
+
+describe('the runs of the list', () => {
+  // Break caught: a total the list did not state drawn as 0, and an approval worked out from the state.
+  it('says a parcel count it was not given as none, and carries no visit, approval or collection', () => {
+    const page = parseRunListPage(
+      runsPage([
+        runItem({
+          letter: 'a',
+          parcels: 4,
+          rider: orderId('r'),
+          released: '2026-12-21T07:30:00.000Z',
+        }),
+        runItem({ letter: 'b', parcels: null }),
+      ]),
+    );
+    expect(page?.items.map((run) => run.parcel_count)).toEqual([4, null]);
+    expect(page?.items[0]).toMatchObject({ state: 'DRAFT', assigned_rider_id: orderId('r') });
+    for (const run of page?.items ?? []) {
+      expect(Object.keys(run)).not.toEqual(
+        expect.arrayContaining(['visit_count', 'approval', 'possible_collection_minor']),
+      );
+    }
+  });
+
+  it('refuses a state the contract does not have, and a code that is not one', () => {
+    expect(
+      parseRunListPage(runsPage([{ ...runItem({ letter: 'a' }), state: 'APPROVED' }])),
+    ).toBeUndefined();
+    expect(parseRunListPage(runsPage([{ ...runItem({ letter: 'a' }), code: '' }]))).toBeUndefined();
+  });
+
+  it('reads a creation’s answer as the draft with its stops', () => {
+    const made = parseCreatedRun(createdRun([orderId('a'), orderId('b')]), '"v1"');
+    expect(made).toMatchObject({ etag: '"v1"', stop_count: 2, run: { state: 'DRAFT' } });
+  });
+});
+
+describe('the refusal of a creation', () => {
+  // Break caught: a refused parcel named by its identifier from the page's memory of another list, or only the first of the violations kept.
+  it('names every parcel by its place in the list that was sent, with the run that holds it', () => {
+    const refusal = creationRefusalOf({
+      code: 'STATE_CONFLICT',
+      message: 'Diagnostic text that must never be read.',
+      details: {
+        violations: [
+          { in: 'body', pointer: '/order_ids/0', rule: 'held', code: 'VALIDATION_FAILED' },
+          {
+            in: 'body',
+            pointer: '/order_ids/3',
+            rule: 'already_on_a_run',
+            code: 'STATE_CONFLICT',
+            delivery_run_id: orderId('r'),
+            delivery_stop_id: orderId('s'),
+          },
+          { in: 'body', pointer: '/service_date', rule: 'past' },
+          { in: 'body', pointer: '/order_ids/x', rule: 'held' },
+          { in: 'body', pointer: '/order_ids/2', rule: 'not a rule!' },
+        ],
+      },
+    });
+    expect(refusal.parcels).toEqual([
+      {
+        position: 0,
+        rule: 'held',
+        code: 'VALIDATION_FAILED',
+        delivery_run_id: null,
+        delivery_stop_id: null,
+      },
+      {
+        position: 3,
+        rule: 'already_on_a_run',
+        code: 'STATE_CONFLICT',
+        delivery_run_id: orderId('r'),
+        delivery_stop_id: orderId('s'),
+      },
+    ]);
+    expect(refusal.fields).toEqual([{ pointer: '/service_date', rule: 'past' }]);
+    expect(JSON.stringify(refusal)).not.toContain('Diagnostic');
+  });
+
+  it('reads nothing from a body that is not an error', () => {
+    expect(creationRefusalOf(undefined)).toEqual({ parcels: [], fields: [] });
+    expect(creationRefusalOf({ details: { violations: 'none' } })).toEqual({
+      parcels: [],
+      fields: [],
+    });
+  });
+});

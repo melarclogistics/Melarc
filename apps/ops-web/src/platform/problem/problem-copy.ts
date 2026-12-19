@@ -12,8 +12,10 @@ import { MANIFEST_COPY } from './manifest-copy';
 import { NOTIFICATION_COPY } from './notification-copy';
 import { ORDERS_COPY } from './orders-copy';
 import { PICKUP_COPY } from './pickup-copy';
+import { PLANNING_COPY } from './planning-copy';
 import { PICKUP_WORK_COPY } from './pickup-work-copy';
 import { RIDER_COPY } from './rider-copy';
+import { RUN_COPY } from './run-copy';
 import { STAFF_COPY } from './staff-copy';
 import { RATE_LIMITED_MESSAGE, rateLimitWaitSeconds } from './rate-limit';
 import { VENDOR_COPY } from './vendor-copy';
@@ -360,6 +362,8 @@ export const PROBLEM_COPY: readonly CopyRule[] = [
   ...ORDERS_COPY,
   ...NOTIFICATION_COPY,
   ...DISPATCH_COPY,
+  ...PLANNING_COPY,
+  ...RUN_COPY,
 ];
 
 const DEFAULT_MESSAGE: Readonly<Record<Exclude<ProblemKind, 'forbidden'>, string>> = {

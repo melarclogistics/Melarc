@@ -53,6 +53,7 @@ function Doer() {
             stopId: ID,
             parcel_id: ID,
             contact_id: ID,
+            discrepancy_id: ID,
           },
         },
         body: {},
@@ -68,7 +69,8 @@ const concrete = (path: string): string =>
     .replaceAll('{riderId}', ID)
     .replaceAll('{stopId}', ID)
     .replaceAll('{parcel_id}', ID)
-    .replaceAll('{contact_id}', ID);
+    .replaceAll('{contact_id}', ID)
+    .replaceAll('{discrepancy_id}', ID);
 
 const summaryReads = () => api.requests.filter((request) => request.url.endsWith(SUMMARY)).length;
 

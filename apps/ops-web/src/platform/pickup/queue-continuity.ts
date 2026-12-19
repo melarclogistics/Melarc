@@ -34,13 +34,14 @@ const LONGEST_SEARCH = 256;
  * a memory is made for unless it is told another; the manifest list (S1.25) and the approver's queue (run 5) keep their place by the same rules, each
  * in a memory of its own.
  */
-export type ContinuityList = 'pickup' | 'manifests' | 'approvals' | 'confirmation';
+export type ContinuityList = 'pickup' | 'manifests' | 'approvals' | 'confirmation' | 'runs';
 export const LIST_PATHS: Readonly<Record<ContinuityList, string>> = {
   pickup: '/pickup-requests',
   manifests: '/manifests',
   approvals: '/approvals',
-  // The calls to recipients (SLICE-002, E2): the list keeps its place apart from the others'.
+  // The calls to recipients (SLICE-002, E2) and the day's delivery runs (E3): each keeps its place apart from the others'.
   confirmation: '/pre-dispatch-confirmation',
+  runs: '/delivery-runs',
 };
 
 /**
@@ -52,6 +53,7 @@ export const RECORD_PATHS: Readonly<Record<ContinuityList, string>> = {
   manifests: '/manifests',
   approvals: '/pickup-requests',
   confirmation: '/pre-dispatch-confirmation',
+  runs: '/delivery-runs',
 };
 
 /** The address of the pickup queue, and of the requests under it. */

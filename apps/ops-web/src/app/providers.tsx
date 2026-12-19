@@ -14,6 +14,7 @@ import { LANDING_PATH } from '../platform/session/paths';
 import { SessionBoundary } from '../platform/session/session-boundary';
 import { SessionProvider } from '../platform/session/SessionProvider';
 import { SessionStore } from '../platform/session/session-store';
+import { clearPlanningDrafts } from './pages/dispatch/planning/planning-drafts';
 
 /** The `termination_reason` the API records for a session that its owner ended (contracts/openapi.yaml, `signOut`). */
 const SIGNED_OUT = 'SIGNED_OUT';
@@ -34,9 +35,10 @@ export interface AppProvidersProps {
 
 /**
  * Application-wide providers. One query client, one session store, one session boundary and one API client per application
- * instance, created once, and made together because a session ending is one event with three effects: the store forgets who
- * was signed in, the query client forgets what they were shown (`endSession`), and the person goes to the landing, whose
- * guard sends them on to sign-in with nothing that says why (surfaces/ops-portal.md section 7).
+ * instance, created once, and made together because a session ending is one event with four effects: the store forgets who
+ * was signed in, the query client forgets what they were shown (`endSession`), the runs they had chosen and not saved are let
+ * go (`clearPlanningDrafts`), and the person goes to the landing, whose guard sends them on to sign-in with nothing that says
+ * why (surfaces/ops-portal.md section 7).
  *
  * The boundary is where the event is noticed, for every call the page makes (`SessionBoundary`): the API client is scoped by
  * it, so a query, a mutation and a screen's direct call (a secret is fetched that way) end the session alike, and an answer to
@@ -54,6 +56,8 @@ export function AppProviders({ children, navigate, queryClient: given }: AppProv
         store: session,
         onEnded: () => {
           endSession(queryClient);
+          // The runs an officer chose and did not save name recipients and their addresses: they are the signed-out person's and are let go with the cache.
+          clearPlanningDrafts();
           session.end();
           navigate?.(LANDING_PATH);
         },

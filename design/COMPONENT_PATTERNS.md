@@ -2256,6 +2256,20 @@ The status of a record in words (§18 is the pattern; this is its look and its t
 | `HELD_PARCEL` | `ARRANGEMENT` | waiting | Arrangement to decide |
 | `HELD_PARCEL` | `CONTACT` | waiting | Not reached |
 | `HELD_PARCEL` | `SCHEDULED` | info | Agreed for a later day |
+| `DELIVERY_RUN` | `DRAFT` | neutral | Draft |
+| `DELIVERY_RUN` | `DISPATCHED` | info | Received, not started |
+| `DELIVERY_RUN` | `IN_PROGRESS` | success | On the road |
+| `DELIVERY_RUN` | `COMPLETED` | success | Completed |
+| `DELIVERY_RUN` | `CANCELLED` | neutral | Cancelled |
+| `LOAD_APPROVAL` | `APPROVED` | success | Approved |
+| `LOAD_APPROVAL` | `SUPERSEDED` | neutral | Replaced by a later approval |
+| `LOAD_APPROVAL` | `WITHDRAWN` | neutral | Withdrawn |
+| `LOAD_APPROVAL` | `RECEIVED` | success | Received by the rider |
+| `LOAD_DISCREPANCY` | `OPEN` | waiting | Open |
+| `LOAD_DISCREPANCY` | `RESOLVED` | success | Resolved |
+| `LOAD_RECALL` | `PENDING` | waiting | Not verified back yet |
+| `LOAD_RECALL` | `VERIFIED` | success | Verified back at the hub |
+| `LOAD_RECALL` | `HELD` | danger | Held as not recovered |
 
 
 The same state name in two domains (`PENDING`, `ACTIVE`, `CANCELLED`) is two different states of two different records. The words are sentence case and plain, with no raw value and no full stop.

@@ -41,6 +41,9 @@ import { ConfirmationQueuePage } from '../pages/dispatch/confirmation/Confirmati
 import { ConfirmationRecordPage } from '../pages/dispatch/confirmation/ConfirmationRecordPage';
 import { EscalationsPage } from '../pages/dispatch/confirmation/EscalationsPage';
 import { HeldParcelsPage } from '../pages/dispatch/confirmation/HeldParcelsPage';
+import { DeliveryRunsPage } from '../pages/dispatch/planning/DeliveryRunsPage';
+import { ReadyPoolPage } from '../pages/dispatch/planning/ReadyPoolPage';
+import { RunBuilderPage } from '../pages/dispatch/planning/RunBuilderPage';
 import { SessionsPage } from '../pages/staff/SessionsPage';
 import { StaffCreatePage } from '../pages/staff/StaffCreatePage';
 import { StaffDetailPage } from '../pages/staff/StaffDetailPage';
@@ -52,6 +55,8 @@ import { RiderDevicePage } from '../pages/riders/RiderDevicePage';
 import { RiderDeviceRegisterPage } from '../pages/riders/RiderDeviceRegisterPage';
 import { RiderListPage } from '../pages/riders/RiderListPage';
 import { RiderNewPage } from '../pages/riders/RiderNewPage';
+import { DeliveryRunPage } from '../pages/dispatch/run/DeliveryRunPage';
+import { RunsReviewPage } from '../pages/dispatch/run/RunsReviewPage';
 import { VendorApplicationPage } from '../pages/vendors/VendorApplicationPage';
 import { VendorHeldItemsPage } from '../pages/vendors/VendorHeldItemsPage';
 import { VendorApprovalsPage } from '../pages/vendors/VendorApprovalsPage';
@@ -649,6 +654,59 @@ export const SIGNED_IN_ROUTES: readonly SignedInRoute[] = [
     path: '/escalations',
     element: <EscalationsPage />,
     access: { permission: 'dispatch.read', capability: 'see held parcels' },
+    menu: null,
+  },
+  // @dispatch-e3-routes (SLICE-002, E3: the ready pool, the run builder and the day's runs; entries are added after this line and it stays)
+  // One run on one page (SLICE-002, E3 R12 and E4 R13): its planning, its release, the approval of its load, the receipt, the reports against it and the recall. It is read under `dispatch.read`; every act on it is
+  // behind the key of its own, which the page asks of the session and the server asks again. It has no entry of its own: it is reached from the day's runs.
+  {
+    path: '/delivery-runs/:id',
+    element: <DeliveryRunPage />,
+    access: { permission: 'dispatch.read', capability: 'see delivery runs' },
+    menu: null,
+  },
+  // Planning the day's deliveries (SLICE-002, E3): the ready pool (R9), a run built from it and saved (R10, behind the key that builds a run) and the day's runs (R11). The pool and the runs are read under
+  // `dispatch.read`; the first two are the Dispatch group's entries, and the builder has none of its own: it is reached from the pool and from the list of runs.
+  {
+    path: '/ready-pool',
+    element: <ReadyPoolPage />,
+    access: { permission: 'dispatch.read', capability: 'see the ready pool' },
+    menu: {
+      place: 'sidebar',
+      group: 'dispatch',
+      label: 'Ready pool',
+      icon: 'ready-pool',
+      order: 2,
+      description:
+        'See the parcels ready to go on a run, by zone, and choose the visits of the next run.',
+    },
+  },
+  {
+    path: '/delivery-runs/new',
+    element: <RunBuilderPage />,
+    access: { permission: 'dispatch.run.create' },
+    menu: null,
+  },
+  {
+    path: '/delivery-runs',
+    element: <DeliveryRunsPage />,
+    access: { permission: 'dispatch.read', capability: 'see delivery runs' },
+    menu: {
+      place: 'sidebar',
+      group: 'dispatch',
+      label: 'Delivery runs',
+      icon: 'delivery-runs',
+      order: 3,
+      description:
+        'See the day’s delivery runs, their riders and parcels, and choose runs to review.',
+    },
+  },
+  // @dispatch-e4-routes (SLICE-002, E4: the review of several runs; entries are added after this line and it stays)
+  // Several runs reviewed together, each approved by its own act (SLICE-002, E4 R13): the runs are named in the address by their identifiers alone. No entry of its own: it is reached from the day's runs.
+  {
+    path: '/delivery-runs/review',
+    element: <RunsReviewPage />,
+    access: { permission: 'dispatch.read', capability: 'see delivery runs' },
     menu: null,
   },
   // The signed-in person's own (staff-authentication.md section 5.8): any signed-in staff session, and no permission, because the server shows

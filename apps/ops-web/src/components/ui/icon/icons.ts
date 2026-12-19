@@ -6,6 +6,7 @@ import {
   ArrowUpDown,
   Bike,
   Binoculars,
+  Boxes,
   Building2,
   Calendar,
   Camera,
@@ -48,6 +49,7 @@ import {
   ReceiptText,
   RotateCcw,
   RotateCw,
+  Route,
   Scale,
   Search,
   Store,
@@ -108,6 +110,9 @@ export const ICONS = {
   'closed-vendors': Archive,
   // The calls to recipients before dispatch (SLICE-002, E2): the queue's entry.
   'recipient-confirmation': PhoneCall,
+  // Planning the day's deliveries (SLICE-002, E3): the parcels that are ready to be put on a run, and the runs of the day.
+  'ready-pool': Boxes,
+  'delivery-runs': Route,
   messages: MessageSquareText,
   staff: Users,
   'add-staff': UserPlus,

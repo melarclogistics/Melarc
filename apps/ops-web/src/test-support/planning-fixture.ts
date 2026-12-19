@@ -1,0 +1,134 @@
+import type { components } from '@melarc/api-client';
+
+import { PICKUP_HUB_ID } from './pickup-fixture';
+
+/**
+ * Real-shaped answers of the planning reads and acts (SLICE-002, E3: the ready pool, the day's runs, a saved run), for tests. Every field the contract requires is present and each value is synthetic;
+ * the types are the contract's: nothing here describes the wire a second time. **A pool item carries the whole delivery card, the recipient's number included, as the contract's does**, so that the
+ * tests prove the portal draws none of it.
+ */
+type PoolOrderBody = components['schemas']['ReadyPoolOrder'];
+type RunBody = components['schemas']['DeliveryRun'];
+
+export { PICKUP_HUB_ID as PLANNING_HUB_ID };
+export const OTHER_HUB_ID = '6c7d8e9f-0a12-4b3c-8d4e-5f6a7b8c9d0e';
+export const ZONE_OSU = 'a1a1a1a1-0000-4000-8000-000000000001';
+export const ZONE_LABONE = 'a1a1a1a1-0000-4000-8000-000000000002';
+export const ZONE_TEMA = 'a1a1a1a1-0000-4000-8000-000000000003';
+
+const hex = (letter: string): string => letter.charCodeAt(0).toString(16).padStart(2, '0');
+/** A parcel's identifier, by a letter, so that a test can name one and the lists stay in order. */
+export const orderId = (letter: string): string =>
+  `b0b0b0${hex(letter)}-0000-4000-8000-0000000000${hex(letter)}`;
+export const runId = (letter: string): string =>
+  `c0c0c0${hex(letter)}-0000-4000-8000-0000000000${hex(letter)}`;
+export const NUMBER_IN_THE_ANSWER = '+233241112233';
+
+export interface PoolItemOptions {
+  readonly letter: string;
+  readonly visit?: string;
+  readonly visitSize?: number;
+  readonly name?: string;
+  readonly zone?: { id: string; name: string; locality?: string | null };
+  readonly level?: number;
+  readonly facts?: PoolOrderBody['priority']['facts'];
+  readonly confirmation?: PoolOrderBody['confirmation_state'];
+  readonly suggested?: number;
+  readonly address?: string;
+}
+
+/** One parcel of the ready pool. `visit` names the parcel whose key the visit has (the lowest of its parcels), as the server's `visit_key`. */
+export function poolItem(options: PoolItemOptions): PoolOrderBody {
+  const id = orderId(options.letter);
+  const zone = options.zone ?? { id: ZONE_OSU, name: 'Osu', locality: 'Osu' };
+  return {
+    order_id: id,
+    responsible_hub_id: PICKUP_HUB_ID,
+    commercial_state: 'PREPAID',
+    confirmation_state: options.confirmation ?? 'AWAITING_ATTEMPT',
+    card: {
+      order_id: id,
+      order_code: `ACC-OR-${options.letter.toUpperCase()}${options.letter.toUpperCase()}${options.letter.toUpperCase()}222`,
+      sender_name: 'Demo Fabrics Ltd',
+      recipient_name: options.name ?? `Recipient ${options.letter.toUpperCase()}`,
+      recipient_phone: NUMBER_IN_THE_ANSWER,
+      destination: {
+        address: options.address ?? `${options.letter.toUpperCase()} Demo Street, ${zone.name}`,
+      },
+      refined_location_note: null,
+      zone_name: zone.name,
+      committed_date: '2026-12-21',
+      payer: 'RECIPIENT',
+      amount_due_minor: 3500,
+      payment_state: 'DUE_AT_DOOR',
+      size_class: 'SMALL',
+      handling_flags: [],
+      parcel_photo_evidence_id: null,
+    },
+    zone: { id: zone.id, name: zone.name, service_area: 'Accra', locality: zone.locality ?? null },
+    visit_key: options.visit === undefined ? id : orderId(options.visit),
+    visit_size: options.visitSize ?? 1,
+    priority: { level: options.level ?? 7, facts: options.facts ?? [] },
+    ...(options.suggested === undefined ? {} : { suggested_position: options.suggested }),
+  };
+}
+
+/** A page of the pool; a test of a judge gives it items that are not the contract's on purpose, so it takes any. */
+export const poolPage = (items: readonly unknown[], next: string | null = null) => ({
+  items,
+  next_page_token: next,
+});
+
+export interface RunOptions {
+  readonly letter: string;
+  readonly state?: RunBody['state'];
+  readonly rider?: string | null;
+  readonly released?: string | null;
+  readonly parcels?: number | null;
+  readonly date?: string;
+}
+
+/** One run as the list gives it: a summary with the parcel count staff are given. Nothing of its visits, approval or collection. */
+export function runItem(options: RunOptions): Record<string, unknown> {
+  return {
+    id: runId(options.letter),
+    code: `ACC-DR-${options.letter.toUpperCase()}${options.letter.toUpperCase()}${options.letter.toUpperCase()}333`,
+    state: options.state ?? 'DRAFT',
+    service_date: options.date ?? '2026-12-21',
+    responsible_hub_id: PICKUP_HUB_ID,
+    assigned_rider_id: options.rider ?? null,
+    courier_provider_id: null,
+    assigned_at: null,
+    dispatched_at: null,
+    started_at: null,
+    released_for_confirmation_at: options.released ?? null,
+    cancelled_at: null,
+    cancellation_reason_code: null,
+    ...(options.parcels === null ? {} : { parcel_count: options.parcels ?? 3 }),
+  };
+}
+
+export const runsPage = (
+  items: readonly Record<string, unknown>[],
+  next: string | null = null,
+) => ({
+  items,
+  next_page_token: next,
+});
+
+/** The run a creation made: a draft with a stop for each parcel listed, as the server makes it. */
+export function createdRun(
+  orderIds: readonly string[],
+  letter = 'n',
+  date = '2026-12-21',
+): Record<string, unknown> {
+  return {
+    ...runItem({ letter, parcels: orderIds.length, date }),
+    stops: orderIds.map((id, index) => ({
+      id: `d${String(index)}d0d0d0-0000-4000-8000-000000000000`,
+      order_id: id,
+      sequence: index + 1,
+      state: 'PENDING',
+    })),
+  };
+}

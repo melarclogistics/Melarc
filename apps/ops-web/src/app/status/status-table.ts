@@ -10,6 +10,12 @@ import {
 } from '../pages/manifests/manifest-presentation';
 import { HELD_CATEGORY_MAP, MORNING_NOTICE_MAP } from '../pages/dispatch/dispatch-presentation';
 import {
+  APPROVAL_STATE_MAP,
+  DISCREPANCY_STATE_MAP,
+  RECALL_OUTCOME_MAP,
+  RUN_STATE_MAP,
+} from '../pages/dispatch/run/run-presentation';
+import {
   CONDITION_MAP,
   INTAKE_STATE_MAP,
   VARIANCE_MAP,
@@ -81,6 +87,11 @@ export const STATUS_TABLE = {
   // The recipient-confirmation screens (SLICE-002, E2): where the delivery-morning text stands, and under which heading a held parcel is listed.
   MORNING_TEXT: MORNING_NOTICE_MAP,
   HELD_PARCEL: HELD_CATEGORY_MAP,
+  // The day's delivery runs and their load (SLICE-002, E3 and E4): where a run stands, where its approval stands, a report against the load, and what a recall found of a parcel.
+  DELIVERY_RUN: RUN_STATE_MAP,
+  LOAD_APPROVAL: APPROVAL_STATE_MAP,
+  LOAD_DISCREPANCY: DISCREPANCY_STATE_MAP,
+  LOAD_RECALL: RECALL_OUTCOME_MAP,
 } as const satisfies Readonly<Record<string, StatusMap<string>>>;
 
 export type StatusDomain = keyof typeof STATUS_TABLE;

@@ -1,0 +1,767 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+
+import {
+  installFakeApi,
+  json,
+  type FakeApi,
+  type Handler,
+} from '../../../../test-support/fake-api';
+import {
+  describeInterfaceStates,
+  OFFLINE_NOT_APPLICABLE,
+} from '../../../../test-support/interface-states';
+import { narrowRoom, restoreRoom } from '../../../../test-support/narrow-room';
+import { renderApp } from '../../../../test-support/render-app';
+import { riderDetailFixture, riderFixture } from '../../../../test-support/rider-fixture';
+import {
+  CODE,
+  DAY,
+  OTHER_RUN_ID,
+  ORDER,
+  nth,
+  openReportFixture,
+  readinessFixture,
+  readinessPage,
+  reasonsAnswer,
+  RIDER_ID,
+  RUN_HUB_ID,
+  RUN_ID,
+  runFixture,
+  SOME_NUMBER,
+  STOP,
+  stopFixture,
+} from '../../../../test-support/run-fixture';
+import { etag, refusal, sessionWith, staffApi } from '../../../../test-support/staff-api';
+
+/**
+ * `/delivery-runs/{id}` as the planning of a draft (SLICE-002, E3 R12; X83 to X88): where the run stands, each parcel's call in effect, the server's counts and collection, the rider's readiness and each
+ * act of planning on its own control, with the headers its operation declares. **The server decides**: the page shows what it read and what an act answered, and never a number of a recipient.
+ */
+const PATH = `/delivery-runs/${RUN_ID}`;
+const READ = `GET /delivery-runs/${RUN_ID}`;
+const DIAGNOSTIC = /Diagnostic text that must never reach a screen\./;
+const KEY = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const PLANNER = [
+  'dispatch.read',
+  'dispatch.run.create',
+  'dispatch.run.sequence',
+  'dispatch.run.assign',
+  'dispatch.readiness.record',
+  'settings.reason.read',
+];
+
+let api: FakeApi;
+afterEach(() => {
+  expect(api.unhandled).toEqual([]);
+  api.restore();
+  restoreRoom();
+});
+
+const answer = (body: unknown, version = 'v1'): Response => json(200, body, etag(version));
+
+function open(
+  read: Handler = () => answer(runFixture()),
+  keys: readonly string[] = PLANNER,
+  handlers: Record<string, Handler> = {},
+) {
+  api = installFakeApi(
+    staffApi(
+      sessionWith(keys, { authorized_hubs: [{ id: RUN_HUB_ID, display_name: 'Accra Central' }] }),
+      {
+        [READ]: read,
+        [`GET /ops/riders/${RIDER_ID}`]: () =>
+          json(
+            200,
+            riderDetailFixture(riderFixture({ id: RIDER_ID, full_name: 'Kofi Rider' }), []),
+            etag('rd1'),
+          ),
+        'GET /rider-readiness': () => json(200, readinessPage()),
+        ...handlers,
+      },
+    ),
+  );
+  return renderApp(PATH);
+}
+
+const table = async (): Promise<HTMLElement> => {
+  const found = await screen.findByRole('table', { name: 'Parcels of the run' });
+  await waitFor(() => {
+    expect(found).not.toHaveAttribute('aria-busy', 'true');
+  });
+  return found;
+};
+const sent = (route: string) =>
+  api.requests.filter(
+    (request) =>
+      `${request.method} ${new URL(request.url).pathname.replace(/^\/api\/v1/, '')}` === route,
+  );
+const ready = readinessFixture({
+  ready: false,
+  failures: ['not_checked_in'],
+  status: null,
+  motorcycle: null,
+});
+
+describe('the run as it stands', () => {
+  it('tells the parcels, the calls in effect, the server’s counts and the collection, and no number of a recipient', async () => {
+    open(() =>
+      answer(
+        runFixture({
+          stops: [stopFixture('a'), stopFixture('b', { confirmation_state: 'AWAITING_ATTEMPT' })],
+        }),
+      ),
+    );
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'ACC-DR-7KQ2MZ' })).toBeVisible();
+    const rows = within(await table()).getAllByRole('rowheader');
+    expect(rows.map((row) => row.textContent)).toEqual([
+      expect.stringContaining(CODE.a),
+      expect.stringContaining(CODE.b),
+    ]);
+    expect(within(rows[0]?.closest('tr') as HTMLElement).getByText('Confirmed')).toBeVisible();
+    expect(
+      within(rows[1]?.closest('tr') as HTMLElement).getByText('Waiting for the call'),
+    ).toBeVisible();
+    expect((await screen.findAllByText('Kofi Rider')).length).toBeGreaterThan(0);
+    // The server's own counts and collection: never worked out from the list.
+    expect(screen.getAllByText('GH₵70.00').length).toBeGreaterThan(0);
+    expect(screen.getByText('1 pickup, 3 packages declared')).toBeVisible();
+    // A staff read carries the number of each recipient; the run's page is not the authorised record of a call, and draws none.
+    expect(document.body.textContent).not.toContain(SOME_NUMBER);
+    // The parcel opens its call on the page of the call.
+    expect(within(nth(rows, 0)).getByRole('link', { name: CODE.a })).toHaveAttribute(
+      'href',
+      `/pre-dispatch-confirmation/${ORDER.a}?run=${RUN_ID}`,
+    );
+    // Nothing starts a run from this page.
+    expect(screen.queryByRole('button', { name: /start|dispatch/i })).toBeNull();
+  });
+
+  // Break caught: a parcel added after the release drawn like the others, so that the rider's calls already made and the new ones are told apart by nobody.
+  it('marks a parcel added after the release and says nothing of restarting the calls already made', async () => {
+    open(() =>
+      answer(
+        runFixture({
+          released_for_confirmation_at: '2026-12-19T07:00:00.000Z',
+          stops: [
+            stopFixture('a'),
+            stopFixture('b', { new_since_release: true, confirmation_state: 'AWAITING_ATTEMPT' }),
+          ],
+        }),
+      ),
+    );
+    const rows = within(await table()).getAllByRole('rowheader');
+    expect(
+      within(rows[1]?.closest('tr') as HTMLElement).getByText('Added after the release'),
+    ).toBeVisible();
+    expect(
+      within(rows[0]?.closest('tr') as HTMLElement).queryByText('Added after the release'),
+    ).toBeNull();
+  });
+});
+
+describe('the release of a run for calls', () => {
+  // Break caught: a release offered to a rider the readiness says is not ready, and its failures told in a toast; then the release, once the rider is, under both headers and sending nothing to a customer.
+  it('is not offered while the rider is not ready, and is done once the check-in is recorded', async () => {
+    let verdict = ready;
+    const { user } = open(() => answer(runFixture()), PLANNER, {
+      'GET /rider-readiness': () => json(200, readinessPage([verdict])),
+      [`PUT /riders/${RIDER_ID}/readiness`]: () => {
+        verdict = readinessFixture();
+        return json(200, verdict);
+      },
+      [`POST /delivery-runs/${RUN_ID}/release`]: () =>
+        answer(runFixture({ released_for_confirmation_at: '2026-12-19T07:00:00.000Z' }), 'v2'),
+    });
+
+    expect(await screen.findByText('The rider has not checked in today.')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Release for calls' })).toBeDisabled();
+
+    await user.click(screen.getByRole('button', { name: 'Record the check-in' }));
+    const checkIn = await screen.findByRole('alertdialog', {
+      name: 'Record the rider’s check-in?',
+    });
+    await user.click(within(checkIn).getByRole('radio', { name: 'Checked in' }));
+    await user.click(within(checkIn).getByRole('button', { name: 'Record the check-in' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+    });
+    const put = sent(`PUT /riders/${RIDER_ID}/readiness`)[0];
+    expect(put?.headers.get('Idempotency-Key')).toMatch(KEY);
+    expect(await put?.clone().json()).toEqual({ service_date: DAY, status: 'CHECKED_IN' });
+
+    const release = await screen.findByRole('button', { name: 'Release for calls' });
+    await waitFor(() => {
+      expect(release).toBeEnabled();
+    });
+    await user.click(release);
+    const question = await screen.findByRole('alertdialog', {
+      name: 'Release this run for calls?',
+    });
+    expect(within(question).getByText(/No message goes to any customer/)).toBeVisible();
+    await user.click(within(question).getByRole('button', { name: 'Release for calls' }));
+
+    expect(
+      await screen.findByText(
+        /The run is released: the rider can now call these recipients\. No customer was messaged\./,
+      ),
+    ).toBeVisible();
+    const post = sent(`POST /delivery-runs/${RUN_ID}/release`)[0];
+    expect(post?.headers.get('If-Match')).toBe('"v1"');
+    expect(post?.headers.get('Idempotency-Key')).toMatch(KEY);
+    // The page was given the answer and the new version: it read the run at first and again after the check-in (a release may then be possible), and the release's answer was drawn without a third read.
+    expect(sent(READ)).toHaveLength(2);
+    expect(screen.queryByText(DIAGNOSTIC)).toBeNull();
+  });
+
+  // Break caught: the open report of a motorcycle left to anyone to clear, or cleared on the run's version and not the report's.
+  it('names a report that blocks the motorcycle and clears it only on the report’s own version, for a session that may', async () => {
+    const { user } = open(() => answer(runFixture()), [...PLANNER, 'dispatch.motorcycle.clear'], {
+      'GET /rider-readiness': () =>
+        json(
+          200,
+          readinessPage(
+            [
+              readinessFixture({
+                ready: false,
+                failures: ['motorcycle_reported'],
+                motorcycle: { registration: 'GR-1234-20', serviceable: null, blocked: true },
+              }),
+            ],
+            [openReportFixture()],
+          ),
+        ),
+      [`POST /motorcycle-reports/${String(openReportFixture().id)}/clear`]: () =>
+        json(200, {
+          ...openReportFixture(),
+          etag: undefined,
+          cleared_at: '2026-12-19T09:00:00.000Z',
+          clear_reason: 'Checked',
+        }),
+    });
+    expect(
+      await screen.findByText('The motorcycle has a report open and cannot be used.'),
+    ).toBeVisible();
+    expect(screen.getByText(/A report is open on GR-1234-20 \(WO-77\)/)).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Clear the motorcycle for service' }));
+    const question = await screen.findByRole('alertdialog', {
+      name: 'Clear GR-1234-20 for service?',
+    });
+    await user.type(within(question).getByRole('textbox', { name: /What was checked/ }), 'Checked');
+    await user.click(within(question).getByRole('button', { name: 'Clear for service' }));
+    await waitFor(() => {
+      expect(sent(`POST /motorcycle-reports/${String(openReportFixture().id)}/clear`)).toHaveLength(
+        1,
+      );
+    });
+    const clear = sent(`POST /motorcycle-reports/${String(openReportFixture().id)}/clear`)[0];
+    expect(clear?.headers.get('If-Match')).toBe('"report-1"');
+    expect(clear?.headers.get('Idempotency-Key')).toBeNull();
+  });
+});
+
+describe('the motorcycle a rider takes with the check-in', () => {
+  const PUT = `PUT /riders/${RIDER_ID}/readiness`;
+  const SUBSTITUTER = [...PLANNER, 'dispatch.motorcycle.substitute'];
+
+  // Break caught: another motorcycle given to a rider by a session that may not substitute one (the server refuses it after the officer was invited to), or a substitution sent with no registration.
+  it('offers another motorcycle only to a session that may substitute one, asks for its registration and sends it under a key', async () => {
+    const { user } = open(() => answer(runFixture()), SUBSTITUTER, {
+      [PUT]: () =>
+        json(
+          200,
+          readinessFixture({
+            motorcycle: { registration: 'GR-9999-21', serviceable: null, blocked: false },
+          }),
+        ),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Record the check-in' }));
+    const question = await screen.findByRole('alertdialog', {
+      name: 'Record the rider’s check-in?',
+    });
+    await user.click(within(question).getByRole('radio', { name: 'Checked in' }));
+    expect(within(question).getByText('The rider holds GR-1234-20.')).toBeVisible();
+    const other = within(question).getByRole('checkbox', {
+      name: 'Give the rider another motorcycle (a substitution)',
+    });
+    expect(other).not.toBeChecked();
+    expect(
+      within(question).queryByRole('textbox', { name: /Registration of the other motorcycle/ }),
+    ).toBeNull();
+
+    // The other motorcycle is named before anything is sent.
+    await user.click(other);
+    await user.click(within(question).getByRole('button', { name: 'Record the check-in' }));
+    expect(
+      await within(question).findByText('Give the registration of the other motorcycle.'),
+    ).toBeVisible();
+    expect(sent(PUT)).toHaveLength(0);
+    await user.type(
+      within(question).getByRole('textbox', { name: /Registration of the other motorcycle/ }),
+      'GR-9999-21',
+    );
+    await user.click(within(question).getByRole('button', { name: 'Record the check-in' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+    });
+    expect(sent(PUT)[0]?.headers.get('Idempotency-Key')).toMatch(KEY);
+    expect(await sent(PUT)[0]?.clone().json()).toEqual({
+      service_date: DAY,
+      status: 'CHECKED_IN',
+      motorcycle_registration: 'GR-9999-21',
+    });
+  });
+
+  // Break caught: a substitution the officer chose, wrote and then took back, sent all the same with the registration still in the field.
+  it('sends no other motorcycle when the substitution was chosen and then taken back', async () => {
+    const { user } = open(() => answer(runFixture()), SUBSTITUTER, {
+      [PUT]: () => json(200, readinessFixture()),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Record the check-in' }));
+    const question = await screen.findByRole('alertdialog', {
+      name: 'Record the rider’s check-in?',
+    });
+    await user.click(within(question).getByRole('radio', { name: 'Checked in' }));
+    const other = within(question).getByRole('checkbox', {
+      name: 'Give the rider another motorcycle (a substitution)',
+    });
+    await user.click(other);
+    await user.type(
+      within(question).getByRole('textbox', { name: /Registration of the other motorcycle/ }),
+      'GR-9999-21',
+    );
+    await user.click(other);
+    expect(
+      within(question).queryByRole('textbox', { name: /Registration of the other motorcycle/ }),
+    ).toBeNull();
+    await user.click(within(question).getByRole('button', { name: 'Record the check-in' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+    });
+    expect(await sent(PUT)[0]?.clone().json()).toEqual({ service_date: DAY, status: 'CHECKED_IN' });
+  });
+
+  // Break caught: a way to change the motorcycle held offered to a session whose key does not allow it, or a plain check-in that sends the motorcycle held as if it were a change.
+  it('offers a session that may not substitute one no way to change the motorcycle held, says so, and sends a plain check-in', async () => {
+    const { user } = open(() => answer(runFixture()), PLANNER, {
+      [PUT]: () => json(200, readinessFixture()),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Record the check-in' }));
+    const question = await screen.findByRole('alertdialog', {
+      name: 'Record the rider’s check-in?',
+    });
+    expect(within(question).getByText('The rider holds GR-1234-20.')).toBeVisible();
+    expect(
+      within(question).getByText(
+        'Giving the rider another motorcycle is for an officer who may substitute one.',
+      ),
+    ).toBeVisible();
+    expect(within(question).queryByRole('checkbox', { name: /another motorcycle/ })).toBeNull();
+    expect(within(question).queryByRole('textbox', { name: /otorcycle/ })).toBeNull();
+
+    await user.click(within(question).getByRole('radio', { name: 'Checked in' }));
+    await user.click(within(question).getByRole('button', { name: 'Record the check-in' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+    });
+    expect(await sent(PUT)[0]?.clone().json()).toEqual({ service_date: DAY, status: 'CHECKED_IN' });
+  });
+
+  // Break caught: a refusal for want of authority (a bike taken after one was given back today is a substitution, which the read does not say) told as a fault to try again.
+  it('tells a motorcycle taken after one was given back, refused for want of authority, in words', async () => {
+    const { user } = open(() => answer(runFixture()), PLANNER, {
+      'GET /rider-readiness': () => json(200, readinessPage([ready])),
+      [PUT]: () => refusal(403, 'INSUFFICIENT_AUTHORITY'),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Record the check-in' }));
+    const question = await screen.findByRole('alertdialog', {
+      name: 'Record the rider’s check-in?',
+    });
+    await user.click(within(question).getByRole('radio', { name: 'Checked in' }));
+    await user.type(
+      within(question).getByRole('textbox', { name: /Motorcycle registration/ }),
+      'GR-9999-21',
+    );
+    await user.click(within(question).getByRole('button', { name: 'Record the check-in' }));
+    expect(
+      await within(question).findByText(
+        'Giving a rider a different motorcycle needs more authority than your account has.',
+      ),
+    ).toBeVisible();
+    expect(await sent(PUT)[0]?.clone().json()).toEqual({
+      service_date: DAY,
+      status: 'CHECKED_IN',
+      motorcycle_registration: 'GR-9999-21',
+    });
+    expect(screen.queryByText(DIAGNOSTIC)).toBeNull();
+  });
+});
+
+describe('the acts on a draft, and who may take them', () => {
+  // Break caught: a reader offered the acts of planning, or a selection of parcels, because the page could read the run.
+  it('offers a reader the run and none of the acts, and names no key', async () => {
+    open(() => answer(runFixture()), ['dispatch.read']);
+    await table();
+    for (const name of [
+      'Add parcels',
+      'Assign a rider',
+      'Release for calls',
+      'Change the order',
+      'Cancel this run',
+      'Record the check-in',
+      'Approve the load',
+    ]) {
+      expect(screen.queryByRole('button', { name })).toBeNull();
+    }
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(screen.queryByText(/dispatch\./)).toBeNull();
+  });
+
+  // Break caught: the parcels of one recipient taken off one at a time by default, or a removal sent with a reason the page made up when the catalogue has none.
+  it('takes a whole visit off together for a reason of the catalogue, under the run’s version and a key', async () => {
+    const visit = '00000000-0000-4000-8000-00000000cafe';
+    const { user } = open(
+      () =>
+        answer(
+          runFixture({
+            stops: [
+              stopFixture('a', { visit_key: visit, recipient_parcel_count: 2 }),
+              stopFixture('b', { visit_key: visit, recipient_parcel_count: 2 }),
+              stopFixture('c'),
+            ],
+          }),
+        ),
+      PLANNER,
+      {
+        'GET /reason-definitions': () =>
+          json(200, reasonsAnswer([{ code: 'WRONG_ROUND', label: 'Wrong round' }])),
+        [`POST /delivery-runs/${RUN_ID}/remove-stop`]: () =>
+          answer(
+            runFixture({
+              stops: [
+                stopFixture('a', { state: 'SKIPPED', skip_reason_code: 'STOP_REMOVED' }),
+                stopFixture('b', { state: 'SKIPPED', skip_reason_code: 'STOP_REMOVED' }),
+                stopFixture('c'),
+              ],
+            }),
+            'v2',
+          ),
+      },
+    );
+    await table();
+    await user.click(screen.getByRole('checkbox', { name: `Select ${CODE.a}` }));
+    // The whole visit is chosen with the parcel: the other parcel of the recipient is chosen too, and the one of another recipient is not.
+    expect(screen.getByRole('checkbox', { name: `Select ${CODE.b}` })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: `Select ${CODE.c}` })).not.toBeChecked();
+
+    await user.click(screen.getByRole('button', { name: 'Take 2 off the run' }));
+    const question = await screen.findByRole('alertdialog', {
+      name: 'Take 2 parcels off the run?',
+    });
+    expect(within(question).getByRole('checkbox', { name: new RegExp(CODE.a) })).toBeChecked();
+    expect(within(question).getByRole('checkbox', { name: new RegExp(CODE.b) })).toBeChecked();
+    await user.selectOptions(
+      await within(question).findByRole('combobox', { name: /Reason/ }),
+      'WRONG_ROUND',
+    );
+    await user.click(within(question).getByRole('button', { name: 'Take off' }));
+
+    expect(
+      await screen.findByText('The parcels are taken off the run and stay in its history.'),
+    ).toBeVisible();
+    const post = sent(`POST /delivery-runs/${RUN_ID}/remove-stop`)[0];
+    expect(post?.headers.get('If-Match')).toBe('"v1"');
+    expect(post?.headers.get('Idempotency-Key')).toMatch(KEY);
+    expect(await post?.clone().json()).toEqual({
+      stop_ids: [STOP.a, STOP.b],
+      reason_code: 'WRONG_ROUND',
+    });
+  });
+
+  // Break caught: a catalogue with no active reason hiding the way out of the act, or the act sent with a code the page wrote.
+  it('says the parcel cannot be taken off yet when the catalogue has no reason, and sends nothing', async () => {
+    const { user } = open(() => answer(runFixture()), PLANNER, {
+      'GET /reason-definitions': () => json(200, []),
+    });
+    await table();
+    await user.click(screen.getByRole('checkbox', { name: `Select ${CODE.a}` }));
+    await user.click(screen.getByRole('button', { name: /Take 1 off the run/ }));
+    const question = await screen.findByRole('alertdialog', {
+      name: 'Take this parcel off the run?',
+    });
+    expect(
+      await within(question).findByText(
+        'No reason is available for this action, so it cannot be done now.',
+      ),
+    ).toBeVisible();
+    await user.click(within(question).getByRole('button', { name: 'Take off' }));
+    expect(sent(`POST /delivery-runs/${RUN_ID}/remove-stop`)).toHaveLength(0);
+    expect(within(question).queryByRole('combobox', { name: /Reason/ })).toBeNull();
+  });
+});
+
+describe('the parcels moved to another draft, and the order they are worked in', () => {
+  // Break caught: a move that named only this run's version, or that left the other run as it was read, or that sent again on the old version after a conflict.
+  it('moves under both runs’ versions, tells a conflict as neither run changed, and reads both again', async () => {
+    let refuse = true;
+    const { user } = open(() => answer(runFixture()), PLANNER, {
+      'GET /delivery-runs': () =>
+        json(200, {
+          items: [
+            {
+              id: RUN_ID,
+              code: 'ACC-DR-7KQ2MZ',
+              state: 'DRAFT',
+              service_date: DAY,
+              responsible_hub_id: RUN_HUB_ID,
+              assigned_rider_id: RIDER_ID,
+              released_for_confirmation_at: null,
+              parcel_count: 2,
+            },
+            {
+              id: OTHER_RUN_ID,
+              code: 'ACC-DR-9XM4TQ',
+              state: 'DRAFT',
+              service_date: DAY,
+              responsible_hub_id: RUN_HUB_ID,
+              assigned_rider_id: null,
+              released_for_confirmation_at: null,
+              parcel_count: 1,
+            },
+          ],
+          next_page_token: null,
+        }),
+      [`GET /delivery-runs/${OTHER_RUN_ID}`]: () =>
+        answer(
+          runFixture({
+            id: OTHER_RUN_ID,
+            code: 'ACC-DR-9XM4TQ',
+            assigned_rider_id: null,
+            stops: [stopFixture('c')],
+          }),
+          'o1',
+        ),
+      [`POST /delivery-runs/${RUN_ID}/transfer-stops`]: () => {
+        if (refuse) {
+          refuse = false;
+          return refusal(409, 'STATE_CONFLICT');
+        }
+        return answer(runFixture({ stops: [stopFixture('b')] }), 'v2');
+      },
+    });
+    await table();
+    await user.click(screen.getByRole('checkbox', { name: `Select ${CODE.a}` }));
+    await user.click(screen.getByRole('button', { name: 'Move 1 to another run' }));
+    const question = await screen.findByRole('alertdialog', {
+      name: 'Move this parcel to another run?',
+    });
+    await user.selectOptions(
+      await within(question).findByRole('combobox', { name: /Move to/ }),
+      OTHER_RUN_ID,
+    );
+    await waitFor(() => {
+      expect(sent(`GET /delivery-runs/${OTHER_RUN_ID}`)).toHaveLength(1);
+    });
+    await user.click(within(question).getByRole('button', { name: 'Move the parcels' }));
+
+    // The act is refused whole, and says so: neither run was changed.
+    expect(
+      await within(question).findByText(/Neither run was changed: read them again/),
+    ).toBeVisible();
+    const first = sent(`POST /delivery-runs/${RUN_ID}/transfer-stops`)[0];
+    expect(first?.headers.get('If-Match')).toBe('"v1"');
+    expect(await first?.clone().json()).toEqual({
+      stop_ids: [STOP.a],
+      target_run_id: OTHER_RUN_ID,
+      target_etag: '"o1"',
+    });
+
+    // The record is read again, both runs of it, and what was chosen stays to be looked at.
+    await user.click(within(question).getByRole('button', { name: 'Reload the record' }));
+    await waitFor(() => {
+      expect(sent(READ)).toHaveLength(2);
+      expect(sent(`GET /delivery-runs/${OTHER_RUN_ID}`)).toHaveLength(2);
+    });
+    expect(within(question).getByRole('checkbox', { name: new RegExp(CODE.a) })).toBeChecked();
+    await user.click(within(question).getByRole('button', { name: 'Move the parcels' }));
+    expect(
+      await screen.findByText('The parcels were moved. Both runs were read again.'),
+    ).toBeVisible();
+    expect(sent(`POST /delivery-runs/${RUN_ID}/transfer-stops`)).toHaveLength(2);
+  });
+
+  // Break caught: the order the officer arranged thrown away by a refresh that found the run changed, or sent over the newer run without being looked at.
+  it('keeps the order the officer arranged through a refresh that found the run changed, and sends it only when saved again', async () => {
+    let version = 'v1';
+    let stops: unknown[] = [stopFixture('a'), stopFixture('b')];
+    const { user } = open(() => answer(runFixture({ stops }), version), PLANNER, {
+      [`PUT /delivery-runs/${RUN_ID}/stops`]: (request) => {
+        if (request.headers.get('If-Match') === '"v1"') {
+          // Another officer added a parcel meanwhile.
+          version = 'v2';
+          stops = [stopFixture('a'), stopFixture('b'), stopFixture('c')];
+          return refusal(409, 'STATE_CONFLICT');
+        }
+        return answer(
+          runFixture({ stops: [stopFixture('b'), stopFixture('a'), stopFixture('c')] }),
+          'v3',
+        );
+      },
+    });
+    await table();
+    await user.click(screen.getByRole('button', { name: 'Change the order' }));
+    const list = await screen.findByRole('list', { name: 'Order of the parcels' });
+    const up = within(list).getAllByRole('button', { name: /up/i });
+    await user.click(nth(up, 1));
+    await user.click(screen.getByRole('button', { name: 'Save the order' }));
+    const question = await screen.findByRole('alertdialog', { name: 'Save this order?' });
+    await user.click(within(question).getByRole('button', { name: 'Save the order' }));
+    expect(await within(question).findByText(/This run changed after you opened it/)).toBeVisible();
+    expect(sent(`PUT /delivery-runs/${RUN_ID}/stops`)).toHaveLength(1);
+
+    await user.click(within(question).getByRole('button', { name: 'Reload the record' }));
+    expect(
+      await screen.findByText(
+        /The run changed while you were ordering the parcels\. Your order is kept/,
+      ),
+    ).toBeVisible();
+    // The order the officer arranged is what is shown (the two they moved), with the parcel that came meanwhile after them; nothing was sent over the newer run.
+    const names = within(await screen.findByRole('list', { name: 'Order of the parcels' }))
+      .getAllByRole('listitem')
+      .map((item) => item.textContent);
+    expect(names[0]).toContain(CODE.b);
+    expect(names[1]).toContain(CODE.a);
+    expect(names[2]).toContain(CODE.c);
+    expect(sent(`PUT /delivery-runs/${RUN_ID}/stops`)).toHaveLength(1);
+
+    await user.click(within(question).getByRole('button', { name: 'Save the order' }));
+    expect(await screen.findByText('The order is saved.')).toBeVisible();
+    const second = sent(`PUT /delivery-runs/${RUN_ID}/stops`)[1];
+    expect(second?.headers.get('If-Match')).toBe('"v2"');
+    expect(await second?.clone().json()).toEqual({ ordered_stop_ids: [STOP.b, STOP.a, STOP.c] });
+  });
+});
+
+describe('a narrow screen', () => {
+  // Break caught: the parcels of the run lost on a phone, or drawn with the facts of the table's columns missing.
+  it('draws each parcel as a card with its call, its place and what it may collect', async () => {
+    narrowRoom();
+    open(() => answer(runFixture()));
+    expect(await screen.findByRole('heading', { level: 2, name: CODE.a })).toBeVisible();
+    expect(screen.getByRole('heading', { level: 2, name: CODE.b })).toBeVisible();
+    expect(screen.queryByRole('table', { name: 'Parcels of the run' })).toBeNull();
+    expect(screen.getAllByText('Confirmed').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('GH₵35.00').length).toBeGreaterThan(0);
+  });
+});
+
+describeInterfaceStates('the delivery run page', {
+  loading: {
+    test: async () => {
+      open(() => new Promise<Response>(() => undefined));
+      expect(await screen.findByText('Loading the delivery run…')).toBeVisible();
+    },
+  },
+  empty: {
+    test: async () => {
+      open(() =>
+        answer(
+          runFixture({ stops: [], parcel_count: 0, visit_count: 0, possible_collection_minor: 0 }),
+        ),
+      );
+      expect(
+        await screen.findByText('This run has no parcel. Add parcels from the pool.'),
+      ).toBeVisible();
+    },
+  },
+  'validation error': {
+    test: async () => {
+      const { user } = open(() => answer(runFixture()), PLANNER, {
+        'GET /reason-definitions': () =>
+          json(200, reasonsAnswer([{ code: 'WRONG_ROUND', label: 'Wrong round' }])),
+      });
+      await table();
+      await user.click(screen.getByRole('checkbox', { name: `Select ${CODE.a}` }));
+      await user.click(screen.getByRole('button', { name: /Take 1 off the run/ }));
+      const question = await screen.findByRole('alertdialog', {
+        name: 'Take this parcel off the run?',
+      });
+      await user.click(within(question).getByRole('button', { name: 'Take off' }));
+      expect(await within(question).findByText('Choose a reason.')).toBeVisible();
+    },
+  },
+  error: {
+    test: async () => {
+      open(() => refusal(500, 'INTERNAL_ERROR'));
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'This delivery run could not be loaded.',
+      );
+      expect(screen.queryByText(DIAGNOSTIC)).toBeNull();
+    },
+  },
+  retry: {
+    test: async () => {
+      let attempts = 0;
+      const { user } = open(() => {
+        attempts += 1;
+        return attempts === 1 ? refusal(500, 'INTERNAL_ERROR') : answer(runFixture());
+      });
+      await user.click(await screen.findByRole('button', { name: 'Try again' }));
+      expect(await screen.findByRole('heading', { level: 1, name: 'ACC-DR-7KQ2MZ' })).toBeVisible();
+    },
+  },
+  offline: { inapplicable: OFFLINE_NOT_APPLICABLE },
+  'stale / conflict': {
+    test: async () => {
+      const { user } = open(() => answer(runFixture({ assigned_rider_id: null })), PLANNER, {
+        [`POST /delivery-runs/${RUN_ID}/assign-rider`]: () => refusal(409, 'STATE_CONFLICT'),
+        'GET /ops/riders': () =>
+          json(200, {
+            items: [riderFixture({ id: RIDER_ID, full_name: 'Kofi Rider' })],
+            next_page_token: null,
+          }),
+      });
+      await user.click(await screen.findByRole('button', { name: 'Assign a rider' }));
+      const question = await screen.findByRole('alertdialog', { name: 'Assign this rider?' });
+      await user.click(await within(question).findByRole('button', { name: 'Choose: Kofi Rider' }));
+      await user.click(within(question).getByRole('button', { name: 'Assign the rider' }));
+      expect(
+        await within(question).findByText(/This run changed after you opened it/),
+      ).toBeVisible();
+      expect(within(question).getByRole('button', { name: 'Reload the record' })).toBeVisible();
+    },
+  },
+  success: {
+    test: async () => {
+      const { user } = open(() => answer(runFixture({ assigned_rider_id: null })), PLANNER, {
+        [`POST /delivery-runs/${RUN_ID}/assign-rider`]: (request) => {
+          expect(request.headers.get('Idempotency-Key')).toBeNull();
+          return answer(runFixture(), 'v2');
+        },
+        'GET /ops/riders': () =>
+          json(200, {
+            items: [riderFixture({ id: RIDER_ID, full_name: 'Kofi Rider' })],
+            next_page_token: null,
+          }),
+      });
+      await user.click(await screen.findByRole('button', { name: 'Assign a rider' }));
+      const question = await screen.findByRole('alertdialog', { name: 'Assign this rider?' });
+      await user.click(await within(question).findByRole('button', { name: 'Choose: Kofi Rider' }));
+      await user.click(within(question).getByRole('button', { name: 'Assign the rider' }));
+      expect(
+        await screen.findByText('The rider is assigned. Nothing was sent to anyone.'),
+      ).toBeVisible();
+    },
+  },
+  'permission-restricted': {
+    test: async () => {
+      open(() => refusal(403, 'PERMISSION_DENIED'), ['dispatch.read']);
+      expect(
+        await screen.findByText(
+          'Your account can’t see delivery runs. Ask an administrator for access.',
+        ),
+      ).toBeVisible();
+    },
+  },
+});

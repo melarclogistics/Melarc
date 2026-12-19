@@ -1,0 +1,143 @@
+import { ApiError } from '@melarc/api-client/browser';
+import { describe, expect, it } from 'vitest';
+
+import { OperationFailure } from '../api/api-response';
+import { problemOf, PROBLEM_COPY } from './problem-copy';
+import { RUN_COPY } from './run-copy';
+
+/**
+ * The words of the run's page and the review of its load (SLICE-002, E3 R12 and E4 R13), in the one table the Ops Portal keeps, keyed by operation, context and code. Proposed for the Product Owner to
+ * review with the composed screens. The tests pin that every act and read of these pages has words of its own, that none names a role, a key or a token, that a refusal which declares a rule is worded
+ * by the rule and a conflict by its code, and that no two rules speak for one place.
+ */
+const OPERATIONS = [
+  'getDeliveryRun',
+  'listRiderReadiness',
+  'listReasonDefinitions',
+  'listReadyPool',
+  'setDeliveryStopOrder',
+  'addDeliveryStops',
+  'removeDeliveryStop',
+  'transferDeliveryStops',
+  'cancelDeliveryRun',
+  'reopenDeliveryRun',
+  'assignDeliveryRider',
+  'releaseDeliveryRunForConfirmation',
+  'recordRiderReadiness',
+  'reportMotorcycleIssue',
+  'clearMotorcycleForService',
+  'approveDeliveryRunLoad',
+  'withdrawDeliveryRunApproval',
+  'recordDeliveryRunLoadReceipt',
+  'resolveLoadDiscrepancy',
+  'recallDeliveryRunLoad',
+];
+
+const failure = (status: number, code: string, rule?: string): OperationFailure =>
+  new OperationFailure(
+    new ApiError({ kind: 'http', status, code }),
+    [],
+    rule === undefined ? {} : { rule },
+  );
+
+describe('the words of the run’s pages', () => {
+  it('are in the table the screens read', () => {
+    for (const rule of RUN_COPY) expect(PROBLEM_COPY).toContain(rule);
+  });
+
+  // Break caught: a rule written for a place nothing asks for, which is words nobody will ever read.
+  it('have no rule for an operation these pages do not call', () => {
+    for (const rule of RUN_COPY) expect(OPERATIONS, rule.text).toContain(rule.operation);
+  });
+
+  // Break caught: an act whose failure falls back to the words of nothing in particular: "something went wrong" over a load that may or may not have been approved.
+  it('say, for every act and read these pages make, what failed and what to do', () => {
+    // The two reads that these pages share with other pages are worded for the part of the page that asks (a context), and the rest by the operation alone.
+    const BY_CONTEXT = ['listReasonDefinitions', 'listReadyPool'];
+    for (const operation of OPERATIONS.filter((name) => !BY_CONTEXT.includes(name))) {
+      const general = RUN_COPY.find(
+        (rule) =>
+          rule.operation === operation && rule.context === undefined && rule.code === undefined,
+      );
+      expect(general, operation).toBeDefined();
+      expect(problemOf(failure(500, 'INTERNAL_ERROR'), { operation }).message).toBe(general?.text);
+    }
+    for (const [operation, context] of [
+      ['listReasonDefinitions', 'run-removal'],
+      ['listReasonDefinitions', 'run-cancellation'],
+      ['listReadyPool', 'run-add'],
+    ] as const) {
+      expect(
+        RUN_COPY.find((rule) => rule.operation === operation && rule.context === context),
+        `${operation} ${context}`,
+      ).toBeDefined();
+    }
+  });
+
+  it('have no two rules for the same place', () => {
+    const seen = new Set<string>();
+    for (const rule of RUN_COPY) {
+      const place = `${rule.operation ?? ''}|${rule.context ?? ''}|${rule.code ?? ''}`;
+      expect(seen.has(place), place).toBe(false);
+      seen.add(place);
+    }
+  });
+
+  // Break caught: a role, a permission key, an engineer's word or a delivery time in the words an officer reads.
+  it('name no role, key, token, price or delivery time', () => {
+    for (const rule of RUN_COPY) {
+      expect(rule.text, rule.text).not.toMatch(
+        /\b(Platform Admin|Senior Ops|Ops Staff|administrator role)\b/,
+      );
+      expect(rule.text, rule.text).not.toMatch(
+        /\b(dispatch|delivery|pricing|hub|settings)\.[a-z_]+/,
+      );
+      expect(rule.text, rule.text).not.toMatch(/\b(the server|token|idempotency|etag|If-Match)\b/i);
+      expect(rule.text, rule.text).not.toMatch(/\bGHS\s?\d|\d{1,2}:\d{2}/);
+    }
+  });
+
+  // Break caught: a refusal because the facts moved told as a general failure to try again, which approves nothing and teaches nothing.
+  it('word an approval refused because the facts moved by the rule, and a conflict by its code', () => {
+    const moved = problemOf(failure(409, 'STATE_CONFLICT', 'facts_changed'), {
+      operation: 'approveDeliveryRunLoad',
+    }).message;
+    expect(moved).toMatch(/changed before the approval was asked for/);
+    const another = problemOf(failure(409, 'STATE_CONFLICT', 'approval_replaced'), {
+      operation: 'approveDeliveryRunLoad',
+    }).message;
+    expect(another).toMatch(/Another approval is live/);
+    // A conflict with a rule these words do not know is worded by the code of the operation, never by the rule's own text.
+    const unknown = problemOf(failure(409, 'STATE_CONFLICT', 'a_rule_nobody_has_worded'), {
+      operation: 'approveDeliveryRunLoad',
+    }).message;
+    expect(unknown).toMatch(/not as you were shown it/);
+    expect(unknown).not.toContain('a_rule_nobody_has_worded');
+  });
+
+  // Break caught: a refusal of an approval that names no check, so that the page's list reads as an afterthought; each code of the first failure has its own words.
+  it('word each code an approval can be refused with, and say the checks are listed', () => {
+    for (const code of [
+      'DISPATCH_NOT_CLEARED',
+      'ORDER_NOT_COMMERCIALLY_CLEARED',
+      'RIDER_UNAVAILABLE',
+      'NO_SERVICEABLE_MOTORCYCLE',
+      'VALIDATION_FAILED',
+    ]) {
+      const message = problemOf(failure(422, code), {
+        operation: 'approveDeliveryRunLoad',
+      }).message;
+      expect(message, code).toMatch(/Every check that failed is listed below\./);
+      expect(message, code).toMatch(/^The load was not approved/);
+    }
+  });
+
+  // Break caught: a diagnostic of the server reaching the officer through the words of a refusal.
+  it('never carry the failure’s own message', () => {
+    const message = problemOf(failure(422, 'DISPATCH_NOT_CLEARED'), {
+      operation: 'approveDeliveryRunLoad',
+    }).message;
+    expect(message).not.toContain('The API answered');
+    expect(message).not.toContain('DISPATCH_NOT_CLEARED');
+  });
+});

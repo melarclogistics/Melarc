@@ -246,6 +246,34 @@ export const QUEUE_NEUTRAL_CALLS: readonly QueueNeutralCall[] = [
       ['POST', '/pickup-requests/{id}/cancellation-charge/waiver', 'waiveCancellationCharge'],
     ],
   ),
+  // SLICE-002, E3 and E4: the day's delivery runs (the draft, its stops, its rider and release, the rider's check-in and the motorcycle, and the load's approval, receipt, discrepancies and recall). The queue
+  // summary counts the six queues of the pickup family and none of these.
+  ...neutral(
+    'Plans or works a delivery run or its load (a draft and its stops, its rider and release, the check-in and the motorcycle, the approval, the receipt, a discrepancy, the recall), which none of the six queues counts: the runs read their own state with their own lists.',
+    [
+      ['POST', '/delivery-runs', 'createDeliveryRun'],
+      ['PUT', '/delivery-runs/{id}/stops', 'setDeliveryStopOrder'],
+      ['POST', '/delivery-runs/{id}/add-stops', 'addDeliveryStops'],
+      ['POST', '/delivery-runs/{id}/remove-stop', 'removeDeliveryStop'],
+      ['POST', '/delivery-runs/{id}/transfer-stops', 'transferDeliveryStops'],
+      ['POST', '/delivery-runs/{id}/cancel', 'cancelDeliveryRun'],
+      ['POST', '/delivery-runs/{id}/reopen', 'reopenDeliveryRun'],
+      ['POST', '/delivery-runs/{id}/assign-rider', 'assignDeliveryRider'],
+      ['POST', '/delivery-runs/{id}/release', 'releaseDeliveryRunForConfirmation'],
+      ['PUT', '/riders/{id}/readiness', 'recordRiderReadiness'],
+      ['POST', '/motorcycle-reports', 'reportMotorcycleIssue'],
+      ['POST', '/motorcycle-reports/{id}/clear', 'clearMotorcycleForService'],
+      ['POST', '/delivery-runs/{id}/approve-load', 'approveDeliveryRunLoad'],
+      ['POST', '/delivery-runs/{id}/withdraw-approval', 'withdrawDeliveryRunApproval'],
+      ['POST', '/delivery-runs/{id}/record-receipt', 'recordDeliveryRunLoadReceipt'],
+      [
+        'POST',
+        '/delivery-runs/{id}/load-discrepancies/{discrepancy_id}/resolve',
+        'resolveLoadDiscrepancy',
+      ],
+      ['POST', '/delivery-runs/{id}/recall-load', 'recallDeliveryRunLoad'],
+    ],
+  ),
   // SLICE-002, E2: the calls to recipients and the holding area. The queue summary counts the six queues of the pickup family and none of these (the recipient queue's own counts are in its list, `counts_by_view`).
   ...neutral(
     'Works the call of a parcel before dispatch (a claim, a call, the early text, the contacts, the sender’s answer, a word of a refusal, an escalation, the follow-up and the extension of a hold), which none of the six queues counts: the queue of the calls reads its own counts with its list.',
