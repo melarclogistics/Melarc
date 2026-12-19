@@ -221,16 +221,24 @@ export const LOCATION_WORDS = {
       no: 'Said not to be reachable on the day’s route',
       notSaid: 'Not said',
     },
+    // The call that applied the place confirms THIS change and nothing else (B10-07): the rider's own call on the day of delivery is a separate requirement, which an Ops-only agreement leaves owing
+    // (`place-agreement.db.test.ts`), so nothing here says that nobody is rung again, or that the rider's call is done or not needed.
     appliedSaid: {
-      yes: 'Yes: the call that was made confirmed this place, so nobody is rung again',
+      yes: 'The agreed place was applied. No repeat call is needed to confirm this change.',
       no: 'No: the call that was made has not confirmed this place',
+    },
+    /** The rider's own call on the day of delivery, which this page does not read: where it is seen is the parcel's call page. */
+    riderCall: {
+      label: 'The rider’s own call',
+      text: 'A separate requirement: the rider’s own call on the day of delivery. This page does not show whether it is done.',
+      link: 'See the call',
     },
   },
   acts: { accept: 'Accept this place', decline: 'Decline this place' },
   accept: {
     title: 'Accept this place?',
     consequence:
-      'The place asked for is applied to the order only where it can be: in the same service area and at the same price, with nothing paid for, reserved, dispatched or held. Where it cannot, nothing is changed and you are told what to do next. The place the order had stays on record. If the recipient agreed to exactly this place on the call, that call confirms it and nobody is rung again.',
+      'The place asked for is applied to the order only where it can be: in the same service area and at the same price, with nothing paid for, reserved, dispatched or held. Where it cannot, nothing is changed and you are told what to do next. The place the order had stays on record. If the recipient agreed to exactly this place on the call, that call confirms it and no repeat call is needed to confirm this change. The rider’s own call on the day of delivery is a separate requirement.',
     confirm: 'Accept this place',
   },
   decline: {

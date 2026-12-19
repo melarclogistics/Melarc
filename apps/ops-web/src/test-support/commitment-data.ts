@@ -16,6 +16,12 @@ export const NEXT_LIST_VERSION = 'c2';
 export const READ_KEYS = ['delivery.read'] as const;
 export const REVISE_KEYS = ['delivery.read', 'delivery.commitment.revise'] as const;
 export const REVISE_WITH_LINKS = [...REVISE_KEYS, 'dispatch.read', 'pricing.read'] as const;
+/** An officer who may also ask for a day that changes the price: the key of the order's items and the key of repricing, and the price (which reads the order the request is made on). */
+export const ASK_KEYS = [
+  ...REVISE_WITH_LINKS,
+  'hub.intake.itemize',
+  'pricing.reprice.request',
+] as const;
 
 /** The identifier of the nth promise of the order (1 to 9). */
 export const promiseId = (sequence: number): string =>
@@ -54,6 +60,27 @@ export const MOVED_ONCE = [
     committed_date: '2026-12-21',
     change_reason_code: 'CUSTOMER_DEFERRED',
     requested_by_party: 'RECIPIENT',
+    approved_by_staff_id: APPROVER_ID,
+    created_at: '2026-12-16T09:30:00.000Z',
+  }),
+];
+
+/**
+ * An order whose first promise is **not** the day ordinary service gave (a day was asked for at intake, which migration 0217 allows): the standard day is the 18th, the first promise the 21st, and the one in force
+ * the 22nd. The standard day and the first promised day are two days, and nothing here lets one stand for the other.
+ */
+export const ASKED_AT_INTAKE = [
+  promise({
+    requested_date: '2026-12-21',
+    committed_date: '2026-12-21',
+    superseded_at: '2026-12-16T09:30:00.000Z',
+  }),
+  promise({
+    sequence: 2,
+    requested_date: '2026-12-22',
+    committed_date: '2026-12-22',
+    change_reason_code: 'SENDER_SCHEDULED',
+    requested_by_party: 'SENDER',
     approved_by_staff_id: APPROVER_ID,
     created_at: '2026-12-16T09:30:00.000Z',
   }),
@@ -127,3 +154,60 @@ export function revisedBody(overrides: Record<string, unknown> = {}) {
     ...overrides,
   };
 }
+
+/**
+ * **The days of B10-04**: an order promised for Monday the 21st; officer A moves it to Tuesday the 22nd and the answer is lost; officer B later moves it to Wednesday the 23rd; and A sends the same request
+ * again, under the same key, with the same body and the version A first read. The API answers that retry with the promise **as it stands now**: Tuesday's row, replaced, with the day before it (Monday) and
+ * the first day (Monday). Each is as `listDeliveryCommitments` gives it.
+ */
+export const MONDAY = '2026-12-21';
+export const TUESDAY = '2026-12-22';
+export const WEDNESDAY = '2026-12-23';
+
+/** The order before either move: the one promise, Monday's, in force. */
+export const MONDAY_ONLY = [promise({ default_date: MONDAY, committed_date: MONDAY })];
+
+/** Tuesday's promise (officer A's move: the sender scheduled it), replaced or in force. */
+export const tuesdayByA = (supersededAt: string | null) =>
+  promise({
+    sequence: 2,
+    default_date: MONDAY,
+    requested_date: TUESDAY,
+    committed_date: TUESDAY,
+    change_reason_code: 'SENDER_SCHEDULED',
+    requested_by_party: 'SENDER',
+    approved_by_staff_id: APPROVER_ID,
+    created_at: '2026-12-19T09:00:00.000Z',
+    superseded_at: supersededAt,
+  });
+
+/** Wednesday's promise (officer B's move: Melarc could not keep Tuesday), in force. */
+export const WEDNESDAY_BY_B = promise({
+  sequence: 3,
+  default_date: MONDAY,
+  committed_date: WEDNESDAY,
+  change_reason_code: 'MELARC_DELAY',
+  requested_by_party: 'MELARC',
+  approved_by_staff_id: APPROVER_ID,
+  created_at: '2026-12-19T10:00:00.000Z',
+});
+
+/** The history once both moves were made: three promises, Monday's and Tuesday's replaced, Wednesday's in force. */
+export const AFTER_BOTH_MOVES = [
+  promise({
+    default_date: MONDAY,
+    committed_date: MONDAY,
+    superseded_at: '2026-12-19T09:00:00.000Z',
+  }),
+  tuesdayByA('2026-12-19T10:00:00.000Z'),
+  WEDNESDAY_BY_B,
+];
+
+/** What the retry of officer A's move is answered with after officer B's: Tuesday's promise as it stands now (replaced), Monday before it, Monday first, and the call reset by the first move. */
+export const replayOfA = () =>
+  revisedBody({
+    commitment: tuesdayByA('2026-12-19T10:00:00.000Z'),
+    previous_committed_date: MONDAY,
+    original_committed_date: MONDAY,
+    confirmation_reset: true,
+  });

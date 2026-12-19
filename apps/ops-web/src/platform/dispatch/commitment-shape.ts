@@ -58,19 +58,19 @@ export interface CommitmentHistoryView {
   readonly items: readonly CommitmentView[];
 }
 
-/** What a revision answers: the new promise, the day it replaced, the first day and whether the confirmation of the old day was reset. */
+/**
+ * What a revision answers, **as it was recorded**: the new promise, the day it replaced, the first day and whether the confirmation of the old day was reset. **It is not the promise in force now**: a retry
+ * of a move that was done is answered with the promise as it stands (the contract's own account of a retry), so that a move a later move has replaced comes back with `superseded_at` filled in. `in_force` says
+ * which it is; a page that tells the officer what the order is promised for reads the history for it and never takes it from here.
+ */
 export interface RevisedView {
   readonly commitment: CommitmentView;
   readonly previous_committed_date: string;
   readonly original_committed_date: string;
   readonly confirmation_reset: boolean;
+  /** The promise this move made is still the one in force. False for the replay of a move that a later move has since replaced: the first move succeeded, and it is no longer the day. */
+  readonly in_force: boolean;
 }
-
-/**
- * The most promises one history can hold. An order is moved on a request, once or twice, inside a window of days; a history longer than a thousand is not the API's, and the judge refuses it
- * so that a runaway answer is not drawn (and the timeline of a thousand entries not built) for want of a bound.
- */
-const MAX_PROMISES = 1000;
 
 /**
  * A member that is `null` or a judged value; `undefined` for a value that is neither. **A member that is absent is neither**: the contract requires every member of a promise and gives `null` where there is
@@ -134,8 +134,8 @@ function parseCommitment(body: unknown): CommitmentView | undefined {
 export function parseCommitmentList(body: unknown): CommitmentHistoryView | undefined {
   if (!isRecord(body)) return undefined;
   if (body.next_page_token !== null || !Array.isArray(body.items)) return undefined;
+  // No ceiling on the number of promises: the contract gives none, the list is whole by its own rule (`next_page_token` is null), and what is judged is every promise and the one in force, not the length.
   const entries: readonly unknown[] = body.items;
-  if (entries.length > MAX_PROMISES) return undefined;
   const items: CommitmentView[] = [];
   for (const entry of entries) {
     const item = parseCommitment(entry);
@@ -152,7 +152,12 @@ export function parseCommitmentList(body: unknown): CommitmentHistoryView | unde
   return { items };
 }
 
-/** `reviseDeliveryCommitment`: the promise it made, which is in force and is not the first, and the days before it. Anything else is not the answer to a revision. */
+/**
+ * `reviseDeliveryCommitment`: the promise it made, which is not the first, and the days before it, **as recorded**. The promise is in force when the answer is the first one the move gets, and **is already
+ * replaced when a retry of the same move is answered after a later move** (the API answers a retry with the promise as it is read now, so `superseded_at` is filled in): that is a move that succeeded,
+ * and the judge says so (`in_force`) and refuses nothing for it. Anything that is not a promise the way `listDeliveryCommitments` gives one, or is the first promise, is not the answer to a revision.
+ * "Exactly one promise is in force, the last" is the history's rule (`parseCommitmentList`) and is held there.
+ */
 export function parseRevised(body: unknown): RevisedView | undefined {
   if (!isRecord(body)) return undefined;
   const commitment = parseCommitment(body.commitment);
@@ -163,7 +168,6 @@ export function parseRevised(body: unknown): RevisedView | undefined {
     previous === undefined ||
     original === undefined ||
     typeof body.confirmation_reset !== 'boolean' ||
-    commitment.superseded_at !== null ||
     commitment.sequence < 2
   ) {
     return undefined;
@@ -173,5 +177,6 @@ export function parseRevised(body: unknown): RevisedView | undefined {
     previous_committed_date: previous,
     original_committed_date: original,
     confirmation_reset: body.confirmation_reset,
+    in_force: commitment.superseded_at === null,
   };
 }

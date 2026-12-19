@@ -569,6 +569,53 @@ export async function requestOrderTermsChange(
   return made;
 }
 
+/** The day a change of terms asks for, who asked for it and the reason that belongs to them (the contract's `OrderTermsChangeRequest`): all three, and never with a place. */
+export type OrderDayRequest = Required<
+  Pick<
+    Schemas['OrderTermsChangeRequest'],
+    'committed_date' | 'change_reason_code' | 'requested_by_party'
+  >
+>;
+
+/**
+ * `requestOrderTermsChange` for **a day** (SLICE-002, B10-02; `hub.intake.itemize`, and the key of repricing: a day that changes the price is a repricing, and the server says so): asks to promise a confirmed
+ * order for another day when that adds or removes the corridor's off-day fee, **which a revision of the promise never does** (`price_would_change`). The same operation, endpoint and answer as the request for
+ * another address, with the body the contract gives it: **the day, the party that asked, the reason that is theirs and a note, and never a place** (the two are one change at a time, `one_change_at_a_time`),
+ * on **the order's own version** (the `ETag` of `getOrder`, never the list of promises') and under a key. The server classifies the change, works out the price for the day and who pays it, and a checker decides:
+ * nothing here works out a price, a day or a state. The answer is judged to be this order's and **for the day that was asked**, so that a request for something else is an answer that is not the API's.
+ */
+export async function requestOrderDayChange(
+  client: ApiClient,
+  orderId: string,
+  day: OrderDayRequest,
+  note: string,
+  version: string,
+  idempotencyKey: string,
+): Promise<TermsChangeWithVersion> {
+  const answer = answerOf(
+    await client.POST('/orders/{id}/terms-change', {
+      params: {
+        path: { id: orderId },
+        header: { 'Idempotency-Key': idempotencyKey, 'If-Match': version },
+      },
+      body: {
+        committed_date: day.committed_date,
+        change_reason_code: day.change_reason_code,
+        requested_by_party: day.requested_by_party,
+        note,
+      },
+    }),
+  );
+  const made = termsChangeOf(answer);
+  if (
+    made.change.order_id.toLowerCase() !== orderId.toLowerCase() ||
+    made.change.new_committed_date !== day.committed_date
+  ) {
+    throw unexpectedResponse(answer.status);
+  }
+  return made;
+}
+
 /** `decideOrderTermsChange`: a checker approves (naming the terms they read) or rejects, on the version of the change that was read and under a key. */
 export async function decideOrderTermsChange(
   client: ApiClient,

@@ -1,7 +1,12 @@
 import type { Page } from '@playwright/test';
 
 import { ORDER_A, VERSION_A } from '../../src/test-support/confirmation-data';
-import { COMMITMENT_ORDER, ONE_PROMISE } from '../../src/test-support/commitment-data';
+import {
+  COMMITMENT_ORDER,
+  MONDAY_ONLY,
+  ONE_PROMISE,
+  promise,
+} from '../../src/test-support/commitment-data';
 import {
   LOCATION_ORDER_ID,
   REQUEST_A,
@@ -48,6 +53,8 @@ interface Screen {
   readonly ready: (page: Page) => Promise<void>;
   /** Whether the page is the authorised record of a call, the one place a number to dial is drawn. */
   readonly dialsANumber?: true;
+  /** The order the page names by its own read (`getOrder`, for a session that holds the price key; B10-08), under the code given: the stand-in of the acts answers it, and the reads' stand-in answers nothing of an order. */
+  readonly orders?: readonly { readonly id: string; readonly code: string }[];
 }
 
 const calls: DispatchWorld = { hub: HUBS.calls, permissions: KEYS.calls };
@@ -105,6 +112,7 @@ const SCREENS: readonly Screen[] = [
     name: 'the requests to change the place',
     path: `/orders/${LOCATION_ORDER_ID}/delivery-location-change`,
     world: { hub: HUBS.calls, permissions: KEYS.orderDay },
+    orders: [{ id: LOCATION_ORDER_ID, code: 'ACC-OR-7KQ2MZ' }],
     heading: 'Requests to change the place',
     ready: async (page) => {
       await expect(page.getByText('4 Cedar Lane, Labone, Accra').first()).toBeVisible();
@@ -114,6 +122,7 @@ const SCREENS: readonly Screen[] = [
     name: 'the days promised',
     path: `/orders/${COMMITMENT_ORDER}/delivery-commitment`,
     world: { hub: HUBS.calls, permissions: KEYS.orderDay },
+    orders: [{ id: COMMITMENT_ORDER, code: 'ACC-OR-7KQ2MZ' }],
     heading: 'The days promised',
     ready: async (page) => {
       await expect(page.getByText('2nd promise', { exact: false }).first()).toBeVisible();
@@ -142,6 +151,8 @@ async function reach(
 ): Promise<{ api: DispatchApi; watch: ReturnType<typeof watchPage> }> {
   const watch = watchPage(page);
   const api = await stubDispatchApi(page, screen.world);
+  // The order that names a page is read by the page's own read: answered by the stand-in of the acts, which hands every other request on to the reads'.
+  if (screen.orders !== undefined) await stubDispatchActs(page, api, { orders: screen.orders });
   await page.goto(screen.path);
   await expect(page.getByRole('heading', { level: 1, name: screen.heading })).toBeVisible();
   await screen.ready(page);
@@ -480,6 +491,11 @@ test.describe('a load received for the rider and recalled', () => {
  */
 const orderDay: DispatchWorld = { hub: HUBS.calls, permissions: KEYS.orderDay };
 const orderDayReader: DispatchWorld = { hub: HUBS.calls, permissions: KEYS.orderDayReader };
+/** An officer who may also ask for a day that changes the price: the order's items and repricing beside the price. */
+const askWorld: DispatchWorld = {
+  hub: HUBS.calls,
+  permissions: [...KEYS.orderDay, 'hub.intake.itemize', 'pricing.reprice.request'],
+};
 const LOCATION_PATH = `/orders/${LOCATION_ORDER_ID}/delivery-location-change`;
 const listReads = (acts: { reads: readonly string[] }, path: string): number =>
   acts.reads.filter((read) => read === `GET ${path}`).length;
@@ -500,6 +516,19 @@ test.describe('a changed place, decided by Ops', () => {
   const waiting = { orderId: LOCATION_ORDER_ID, requests: [locationChange()] };
   const heading = (page: Page) =>
     page.getByRole('heading', { level: 1, name: 'Requests to change the place' });
+
+  // Break caught (B10-08): a page of a changed place that names no order, or names it by anything but the order's own read.
+  test('names the order by its own read, in the header and in the question of a decision', async ({
+    page,
+  }) => {
+    await reachPlace(page, { locations: { ...waiting, accept: 'accepts' } });
+    await expect(heading(page)).toBeVisible();
+    await expect(page.getByText('Order ACC-OR-7KQ2MZ.', { exact: false }).first()).toBeVisible();
+    await page.getByRole('button', { name: 'Accept this place' }).click();
+    await expect(
+      page.getByRole('alertdialog').getByText('This is about order ACC-OR-7KQ2MZ.'),
+    ).toBeVisible();
+  });
 
   // Break caught: the place asked for drawn instead of the original, an acceptance sent on a version other than the list's, a key missing, or an outcome drawn that the API did not answer.
   test('accepts the place on the version of the list that was read, keeps the original beside it and reads the list again', async ({
@@ -585,8 +614,9 @@ test.describe('a changed place, decided by Ops', () => {
     expect(acts.breaches).toEqual([]);
   });
 
-  // Break caught: an exact same-day agreement that the call applied shown as waiting for Ops, or the officer offered a decision (and a second call) the rule already made.
-  test('shows a place the call applied by rule, says nobody is rung again, and offers no decision', async ({
+  // Break caught: an exact same-day agreement that the call applied shown as waiting for Ops, the officer offered a decision (and a second call) the rule already made, or "nobody is rung again" told of a place
+  // applied by Ops alone while the rider still owes the call of the delivery day (B10-07).
+  test('shows a place the call applied by rule, says no repeat call is needed to confirm it and that the rider’s own call is separate, and offers no decision', async ({
     page,
   }) => {
     const { acts } = await reachPlace(page, {
@@ -594,7 +624,19 @@ test.describe('a changed place, decided by Ops', () => {
     });
     await expect(heading(page)).toBeVisible();
 
-    await expect(page.getByText('nobody is rung again', { exact: false }).first()).toBeVisible();
+    await expect(
+      page.getByText('No repeat call is needed to confirm this change', { exact: false }).first(),
+    ).toBeVisible();
+    await expect(
+      page.getByText('A separate requirement: the rider’s own call on the day of delivery', {
+        exact: false,
+      }),
+    ).toBeVisible();
+    await expect(page.getByText('nobody is rung', { exact: false })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'See the call' })).toHaveAttribute(
+      'href',
+      `/pre-dispatch-confirmation/${LOCATION_ORDER_ID}`,
+    );
     await expect(page.getByRole('button', { name: 'Accept this place' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Decline this place' })).toHaveCount(0);
     expect(acts.writes).toEqual([]);
@@ -710,23 +752,75 @@ test.describe('the days an order is promised for', () => {
     expect(watch.problems).toEqual([]);
   });
 
-  // Break caught: a change of price decided here (the off-day premium goes through the order's terms), or no way on for the officer.
-  test('refers a day that changes the price to the order, and moves nothing', async ({ page }) => {
+  // Break caught (B10-02): a day that changes the price referred to the order's page (whose only form asks for an address), moved by the revision, asked for on the version of the list of promises, or asked for
+  // with a place; or a refusal with no way on for an officer who may ask.
+  test('asks for the change of price when the day changes it: a review, the order’s own version, a note, a day and no address, and moves nothing', async ({
+    page,
+  }) => {
+    const { acts } = await reachDays(
+      page,
+      { commitments: { ...oneDay.commitments, answer: 'price-would-change' } },
+      askWorld,
+    );
+    await moveTo(page, '28/12/2026');
+    await expect(page.getByText('That day would change the price', { exact: false })).toBeVisible();
+    // The order's page is not the way on from the refusal: it asks for an address. (The page keeps its own link to the order, above its heading, as the way back.)
+    const refusal = page.getByRole('alertdialog', { name: 'Move the promised day?' });
+    await expect(refusal.getByRole('link', { name: /open the order/i })).toHaveCount(0);
+    await expect(
+      refusal.getByRole('button', { name: 'Ask for the change of price' }),
+    ).toBeVisible();
+
+    await page.getByRole('button', { name: 'Ask for the change of price' }).click();
+    const question = page.getByRole('alertdialog', { name: 'Ask for a change of price?' });
+    await expect(question.getByText('ACC-OR-7KQ2MZ')).toBeVisible();
+    await question
+      .getByLabel('Note for the senior officer')
+      .fill('The recipient is away that Monday');
+    await question.getByRole('button', { name: 'Ask a senior officer' }).click();
+
+    await expect(
+      page.getByText('Asked. A senior officer will decide.', { exact: false }),
+    ).toBeVisible();
+    // Two writes: the revision that was refused for the price, and the request for the day, on the order's own version.
+    expect(acts.writes).toHaveLength(2);
+    expect(acts.writes[1]).toMatchObject({
+      method: 'POST',
+      path: `/orders/${ORDER.a}/terms-change`,
+      ifMatch: '"order-v1"',
+    });
+    expect(acts.writes[1]?.idempotencyKey ?? '').not.toBe('');
+    expect(acts.writes[1]?.body).toEqual({
+      committed_date: '2026-12-28',
+      requested_by_party: 'RECIPIENT',
+      change_reason_code: 'CUSTOMER_DEFERRED',
+      note: 'The recipient is away that Monday',
+    });
+    expect(acts.termsChanges()).toHaveLength(1);
+    // Nothing was moved: no promise was added, and the history is as it was.
+    await expect(page.getByText('2nd promise', { exact: false })).toHaveCount(0);
+    expect(acts.applied).toEqual([`POST /orders/${ORDER.a}/terms-change`]);
+    expect(acts.breaches).toEqual([]);
+  });
+
+  // Break caught (B10-02): a button for a session that cannot ask, or a dead end that does not say what its account cannot do.
+  test('tells a session that may not ask for the change of price what its account cannot do', async ({
+    page,
+  }) => {
     const { acts } = await reachDays(page, {
       commitments: { ...oneDay.commitments, answer: 'price-would-change' },
     });
-
     await moveTo(page, '28/12/2026');
-
     await expect(
-      page
-        .getByRole('link', { name: /order/i })
-        .filter({ hasText: /open the order/i })
-        .first(),
-    ).toHaveAttribute('href', `/orders/${ORDER.a}`);
-    await expect(page.getByText('2nd promise', { exact: false })).toHaveCount(0);
-    expect(acts.applied).toEqual([]);
-    expect(acts.breaches).toEqual([]);
+      page.getByText(
+        'Your account can’t ask for an order to be moved to a day that changes its price',
+        {
+          exact: false,
+        },
+      ),
+    ).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Ask for the change of price' })).toHaveCount(0);
+    expect(acts.writes).toHaveLength(1);
   });
 
   // Break caught: an extension granted from this screen, or no way to the parcels that wait for the Vendor's agreement and a senior decision.
@@ -770,5 +864,109 @@ test.describe('the days an order is promised for', () => {
     expect(acts.writes[1]?.body).toEqual(acts.writes[0]?.body);
     expect(acts.applied).toEqual([`POST ${COMMITMENT_PATH}`]);
     expect(acts.breaches).toEqual([]);
+  });
+
+  // Break caught (B10-08): a page of the days that names no order, or that names it by anything but the order's own read.
+  test('names the order by its own read', async ({ page }) => {
+    await reachDays(page, oneDay);
+    await expect(page.getByText('Order ACC-OR-7KQ2MZ.', { exact: false }).first()).toBeVisible();
+  });
+
+  // Break caught (B10-07, "Original day"): the standard service day told as the first promised day. A day asked for at intake makes the first promise another day than the standard one, and the move says
+  // which: the first for the first promise's own day.
+  test('tells the first promised day by the first promise, which a day asked for at intake makes another day than the standard service day', async ({
+    page,
+  }) => {
+    const askedAtIntake = promise({
+      requested_date: '2026-12-21',
+      committed_date: '2026-12-21',
+    });
+    expect(askedAtIntake.default_date).toBe('2026-12-18');
+    await reachDays(page, {
+      commitments: { orderId: ORDER.a, promises: [askedAtIntake], answer: 'applies' },
+    });
+    await expect(page.getByText('Standard service day: Fri 18 Dec 2026.')).toBeVisible();
+
+    await moveTo(page, '28/12/2026');
+
+    await expect(
+      page.getByText(
+        'Before this it was promised for Mon 21 Dec 2026, and first for Mon 21 Dec 2026.',
+      ),
+    ).toBeVisible();
+    await expect(page.getByText('first for Fri 18 Dec 2026', { exact: false })).toHaveCount(0);
+    await expect(page.getByText('First promised day: Mon 21 Dec 2026.')).toBeVisible();
+  });
+
+  // Break caught (B10-04): a retry of a move that was done, answered after another officer moved the day again, read as an answer that is not the API's (the officer is left in doubt for ever) or told as the day
+  // the order is promised for; or a second move made to get out of the doubt.
+  test('tells a move that was done and later replaced as both, reads the days again and shows three promises with the last in force, and moves nothing twice', async ({
+    page,
+  }) => {
+    const { acts } = await reachDays(page, {
+      commitments: { orderId: ORDER.a, promises: MONDAY_ONLY, answer: 'applies' },
+      loseTheFirstAnswerOf: 'revision',
+    });
+    // Officer A moves Monday to Tuesday, and the answer is lost on its way back.
+    await moveTo(page, '22/12/2026');
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+    // Officer B then moves the day again, to Wednesday.
+    acts.anotherOfficerMoves('2026-12-23');
+    // A sends the same request again: the same key, the same body, the version A first read.
+    await page.getByRole('button', { name: 'Try again' }).click();
+
+    await expect(
+      page.getByText('Your move to Tue 22 Dec 2026 was recorded: the first request did succeed.'),
+    ).toBeVisible();
+    await expect(page.getByText('The order is promised for Wed 23 Dec 2026 now.')).toBeVisible();
+    await expect(page.getByText(/^The order is now promised for/)).toHaveCount(0);
+    await expect(page.getByText(/(1st|2nd|3rd) promise: /)).toHaveCount(3);
+    // The same request, once: A sent it twice and it was done once; B's move is the second act, and there is no third.
+    expect(acts.writes).toHaveLength(2);
+    expect(acts.writes[1]?.idempotencyKey).toBe(acts.writes[0]?.idempotencyKey);
+    expect(acts.writes[1]?.ifMatch).toBe(acts.writes[0]?.ifMatch);
+    expect(acts.writes[1]?.body).toEqual(acts.writes[0]?.body);
+    expect(acts.applied).toEqual([`POST ${COMMITMENT_PATH}`, `POST ${COMMITMENT_PATH}`]);
+    expect(acts.promises().map((each) => each.committed_date)).toEqual([
+      '2026-12-21',
+      '2026-12-22',
+      '2026-12-23',
+    ]);
+    expect(acts.breaches).toEqual([]);
+  });
+
+  // Break caught (B10-04): a failed read of the history after such a retry that states the stale day, or offers a second move, or has no way to read again.
+  test('offers a read again and nothing else when the days promised cannot be read after such a retry, and recovers', async ({
+    page,
+  }) => {
+    const { acts } = await reachDays(page, {
+      commitments: {
+        orderId: ORDER.a,
+        promises: MONDAY_ONLY,
+        answer: 'applies',
+        historyReadsThatFail: [2],
+      },
+      loseTheFirstAnswerOf: 'revision',
+    });
+    await moveTo(page, '22/12/2026');
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+    acts.anotherOfficerMoves('2026-12-23');
+    await page.getByRole('button', { name: 'Try again' }).click();
+
+    await expect(
+      page.getByText('The days promised could not be read just now', { exact: false }),
+    ).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Move the day' })).toHaveCount(0);
+    await expect(page.getByText(/Promised for/)).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Read the days again' })).toBeVisible();
+    expect(acts.writes).toHaveLength(2);
+
+    await page.getByRole('button', { name: 'Read the days again' }).click();
+
+    await expect(page.getByText('The order is promised for Wed 23 Dec 2026 now.')).toBeVisible();
+    await expect(page.getByText(/(1st|2nd|3rd) promise: /)).toHaveCount(3);
+    await expect(page.getByRole('button', { name: 'Move the day' })).toBeVisible();
+    expect(acts.writes).toHaveLength(2);
+    expect(acts.applied).toEqual([`POST ${COMMITMENT_PATH}`, `POST ${COMMITMENT_PATH}`]);
   });
 });

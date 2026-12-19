@@ -4,9 +4,16 @@ import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
+  ORDER_CODE_OF_THE_TESTS,
+  orderRead,
+  SIMILAR_ORDER,
+  SIMILAR_ORDER_CODE,
+} from '../../../../test-support/commitment-fixture';
+import {
   accepted,
   appliedByRule,
   declined,
+  exactSameDayAgreement,
   LOCATION_ATTEMPT_ID,
   LOCATION_ETAG,
   LOCATION_ETAG_LATER,
@@ -52,6 +59,7 @@ import { runKey } from '../../../../platform/dispatch/use-run-queries';
  */
 const PATH = `/orders/${LOCATION_ORDER_ID}/delivery-location-change`;
 const LIST = `GET ${PATH}`;
+const ORDER_READ = `GET /orders/${LOCATION_ORDER_ID}`;
 const DECIDE = `PUT ${PATH}`;
 const KEY = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const DIAGNOSTIC = /Diagnostic text that must never reach a screen\./;
@@ -117,7 +125,7 @@ describe('a request that waits for a decision', () => {
     expect(fact('Recorded').getByText('The rider, 19 Dec, 08:30')).toBeVisible();
     expect(fact('Note').getByText('The recipient is at the shop from now on.')).toBeVisible();
     expect(screen.getByText('Nobody has decided this yet.')).toBeVisible();
-    expect(screen.getByText('A new place was asked for. It waits for a decision.')).toBeVisible();
+    expect(screen.getByText(/A new place was asked for\. It waits for a decision\./)).toBeVisible();
   });
 
   it('tells a request the sender made, and one the office recorded, in their own words', async () => {
@@ -194,8 +202,8 @@ describe('a request that waits for a decision', () => {
 });
 
 describe('what was decided already', () => {
-  // Break caught: an agreement applied by the call told as waiting for an officer, or "nobody is rung again" left unsaid, so that an officer rings a recipient who has already confirmed.
-  it('tells an exact same-day agreement applied by rule: the call confirmed the place and nobody is rung again', async () => {
+  // Break caught: an agreement applied by the call told as waiting for an officer, or "no repeat call is needed to confirm this change" left unsaid, so that an officer rings a recipient who has already confirmed.
+  it('tells an exact same-day agreement applied by rule: the call confirmed the place and no repeat call is needed to confirm this change', async () => {
     open([appliedByRule()]);
     await page();
     expect(
@@ -205,9 +213,10 @@ describe('what was decided already', () => {
     ).toBeVisible();
     expect(
       fact('Agreement applied').getByText(
-        /Yes: the call that was made confirmed this place, so nobody is rung again/,
+        'The agreed place was applied. No repeat call is needed to confirm this change.',
       ),
     ).toBeVisible();
+    expect(document.body.textContent).not.toMatch(/nobody is rung/i);
     expect(fact('Agreed for').getByText('Sat 19 Dec 2026')).toBeVisible();
     expect(
       fact('Route to the new place').getByText('Said to be reachable on the day’s route'),
@@ -217,7 +226,39 @@ describe('what was decided already', () => {
     expect(screen.queryByRole('heading', { name: 'Waiting for a decision' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Accept this place' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Decline this place' })).toBeNull();
-    expect(screen.getByText('The latest request was applied by rule.')).toBeVisible();
+    expect(screen.getByText(/The latest request was applied by rule\./)).toBeVisible();
+  });
+
+  // Break caught (B10-07): a place the call applied told as "nobody is rung again", which is false of a place applied by Ops alone while the rider still owes the call of the delivery day (the database test
+  // `place-agreement.db.test.ts` proves the case). The page says that no repeat call is needed to confirm THIS change, that the rider's own call is a separate requirement it does not show, and where the
+  // officer sees it; it never tells that call as done or as not needed.
+  it('says, beside an agreement the call applied, that the rider’s own call is a separate requirement, that this page does not show it, and where it is shown', async () => {
+    open([appliedByRule({ recorded_by_type: 'OPS' })], LOCATION_WORK_KEYS);
+    await page();
+    const rider = fact('The rider’s own call');
+    expect(
+      rider.getByText(/A separate requirement: the rider’s own call on the day of delivery/),
+    ).toBeVisible();
+    expect(rider.getByText(/This page does not show whether it is done/)).toBeVisible();
+    // Where the officer sees it: the parcel's call page, which this session may open (it holds the key that reads the calls, as the page itself needs).
+    expect(rider.getByRole('link', { name: 'See the call' })).toHaveAttribute(
+      'href',
+      `/pre-dispatch-confirmation/${LOCATION_ORDER_ID}`,
+    );
+    expect(document.body.textContent).not.toMatch(/nobody is rung|no one is rung|rung again/i);
+    expect(document.body.textContent).not.toMatch(
+      /rider’s (own )?call (is|was) (done|made|not needed)/i,
+    );
+  });
+
+  it('says nothing of the rider’s call for a request with no agreement, and for an agreement the call did not apply', async () => {
+    open([
+      locationChange({ id: REQUEST_A }),
+      appliedByRule({ agreement: exactSameDayAgreement({ applied: false }) }),
+    ]);
+    await page();
+    expect(screen.queryByText('The rider’s own call')).toBeNull();
+    expect(screen.queryByRole('link', { name: 'See the call' })).toBeNull();
   });
 
   it('tells a place applied by a change of the order, and one an officer accepted', async () => {
@@ -352,9 +393,10 @@ describe('the acts on the request that waits', () => {
     ).toBeVisible();
     expect(
       within(dialog).getByText(
-        /If the recipient agreed to exactly this place on the call, that call confirms it and nobody is rung again/,
+        /If the recipient agreed to exactly this place on the call, that call confirms it and no repeat call is needed to confirm this change/,
       ),
     ).toBeVisible();
+    expect(within(dialog).queryByText(/nobody is rung/i)).toBeNull();
     expect(sent(DECIDE)).toHaveLength(0);
     await user.click(within(dialog).getByRole('button', { name: 'Accept this place' }));
     await waitFor(() => {
@@ -616,6 +658,7 @@ describe('a place that cannot be applied', () => {
   // Break caught: a refusal that has a reason told as a failure to save, a next act left unsaid, or a link to a page that is not the next act.
   it.each(RULES)('tells %s with the next act and its pages', async (rule, words, links) => {
     const { user } = open([locationChange()], LOCATION_ORDER_KEYS, {
+      [ORDER_READ]: () => orderRead(LOCATION_ORDER_ID),
       [DECIDE]: () => refusal(409, 'STATE_CONFLICT', { rule, next_action: 'THE_APIS_OWN_WORDS' }),
     });
     await page();
@@ -894,6 +937,143 @@ describe('the words people typed', () => {
   });
 });
 
+describe('which order it is', () => {
+  const sentence = () => document.querySelector('.ui-record-header__sentence')?.textContent ?? '';
+  const withOrder = (id = LOCATION_ORDER_ID, code = ORDER_CODE_OF_THE_TESTS) => ({
+    [`GET /orders/${id}`]: () => orderRead(id, code),
+  });
+
+  // Break caught (B10-08): a page of a changed place that names no order, so that an officer who decides between two orders that look alike has only the places to tell them apart.
+  it('names the order by the code its own read gives, in the header and in the title of the tab', async () => {
+    open([locationChange()], LOCATION_ORDER_KEYS, withOrder());
+    await page();
+    await waitFor(() => {
+      expect(sentence()).toBe(
+        `Order ${ORDER_CODE_OF_THE_TESTS}. A new place was asked for. It waits for a decision.`,
+      );
+    });
+    await waitFor(() => {
+      expect(document.title).toBe(
+        `Requests to change the place · ${ORDER_CODE_OF_THE_TESTS} · Melarc Ops Portal`,
+      );
+    });
+  });
+
+  // Break caught (B10-08): the order's read, which carries the recipient's number in full (it is the order's own page's read), drawn on a page that needs only the order's code.
+  it('draws nothing of the order but its code: no number of the recipient from the read that names it', async () => {
+    open([locationChange()], LOCATION_ORDER_KEYS, withOrder());
+    await page();
+    await screen.findByText(new RegExp(`^Order ${ORDER_CODE_OF_THE_TESTS}\\.`));
+    expect(document.body.textContent).not.toMatch(/233\s?24|024\s?123|\+233|0241234567/);
+    expect(document.body.innerHTML).not.toMatch(/233241234567|024 123 4567/);
+  });
+
+  // Break caught (B10-08): a question that does not say which order it decides, however clear the page behind it: the decision of a place is made in the question.
+  it('names the order in the question of each decision', async () => {
+    const { user } = open([locationChange()], LOCATION_ORDER_KEYS, withOrder());
+    await page();
+    await screen.findByText(new RegExp(`^Order ${ORDER_CODE_OF_THE_TESTS}\\.`));
+    await user.click(await accept());
+    const acceptDialog = await screen.findByRole('alertdialog', { name: 'Accept this place?' });
+    expect(
+      within(acceptDialog).getByText(`This is about order ${ORDER_CODE_OF_THE_TESTS}.`),
+    ).toBeVisible();
+    await user.click(within(acceptDialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+    });
+    await user.click(await decline());
+    const declineDialog = await screen.findByRole('alertdialog', { name: 'Decline this place?' });
+    expect(
+      within(declineDialog).getByText(`This is about order ${ORDER_CODE_OF_THE_TESTS}.`),
+    ).toBeVisible();
+  });
+
+  // Break caught (B10-08): the page of one order naming the other, between two orders whose codes differ in one character and whose recipient has one name: direct entry must name exactly the order in the address.
+  it('names exactly the order whose identifier is in the address, between two orders that differ in one character and have the same recipient', async () => {
+    const similarPath = `/orders/${SIMILAR_ORDER}/delivery-location-change`;
+    api = installFakeApi(
+      locationApi(LOCATION_ORDER_KEYS, {
+        [LIST]: () => locationRead([locationChange()]),
+        [`GET ${similarPath}`]: () => locationRead([locationChange()]),
+        ...withOrder(LOCATION_ORDER_ID, ORDER_CODE_OF_THE_TESTS),
+        ...withOrder(SIMILAR_ORDER, SIMILAR_ORDER_CODE),
+      }),
+    );
+    const first = renderApp(PATH);
+    await screen.findByText(new RegExp(`^Order ${ORDER_CODE_OF_THE_TESTS}\\.`));
+    expect(document.body.textContent).not.toContain(SIMILAR_ORDER_CODE);
+    first.unmount();
+
+    const second = renderApp(similarPath);
+    await screen.findByText(new RegExp(`^Order ${SIMILAR_ORDER_CODE}\\.`));
+    expect(document.body.textContent).not.toContain(ORDER_CODE_OF_THE_TESTS);
+    await second.user.click(await accept());
+    const dialog = await screen.findByRole('alertdialog', { name: 'Accept this place?' });
+    expect(within(dialog).getByText(`This is about order ${SIMILAR_ORDER_CODE}.`)).toBeVisible();
+    expect(within(dialog).queryByText(new RegExp(ORDER_CODE_OF_THE_TESTS))).toBeNull();
+  });
+
+  // Break caught (B10-08): the code of another order drawn under this page because the read of this one was answered with that one.
+  it('never names an order by an answer that is for another order', async () => {
+    open([locationChange()], LOCATION_ORDER_KEYS, {
+      [ORDER_READ]: () => orderRead(SIMILAR_ORDER, SIMILAR_ORDER_CODE),
+    });
+    await page();
+    expect(await screen.findByText(/The order’s code could not be read just now\./)).toBeVisible();
+    expect(document.body.textContent).not.toContain(SIMILAR_ORDER_CODE);
+  });
+
+  // Break caught (B10-08): a broader permission forced to name the order (the read of the price asked for a session that holds none), or a question that says nothing where it names nobody.
+  it('says plainly that the order’s code is not shown to a session that may not read the price, in the page and in the question, and asks for no order', async () => {
+    const { user } = open([locationChange()], LOCATION_WORK_KEYS);
+    await page();
+    await waitFor(() => {
+      expect(sentence()).toBe(
+        'The order’s code is not shown to your account. A new place was asked for. It waits for a decision.',
+      );
+    });
+    await user.click(await accept());
+    const dialog = await screen.findByRole('alertdialog', { name: 'Accept this place?' });
+    expect(
+      within(dialog).getByText('The order’s code is not shown to your account.'),
+    ).toBeVisible();
+    expect(
+      api.requests.some(
+        (request) => new URL(request.url).pathname === `/api/v1/orders/${LOCATION_ORDER_ID}`,
+      ),
+    ).toBe(false);
+  });
+
+  it('says that the code could not be read when the order’s read fails, and keeps the page and its acts', async () => {
+    open([locationChange()], LOCATION_ORDER_KEYS, {
+      [ORDER_READ]: () => refusal(500, 'INTERNAL_ERROR'),
+    });
+    await page();
+    await waitFor(() => {
+      expect(sentence()).toBe(
+        'The order’s code could not be read just now. A new place was asked for. It waits for a decision.',
+      );
+    });
+    expect(await accept()).toBeVisible();
+    expect(await decline()).toBeVisible();
+  });
+
+  // Break caught (B10-08): a code taken from the address (a label in the query or the hash).
+  it('takes nothing of the order’s name from the address', async () => {
+    open(
+      [locationChange()],
+      LOCATION_ORDER_KEYS,
+      withOrder(),
+      `${PATH}?order=ACC-OR-LABEL1&code=ACC-OR-LABEL2#ACC-OR-LABEL3`,
+    );
+    await page();
+    await screen.findByText(new RegExp(`^Order ${ORDER_CODE_OF_THE_TESTS}\\.`));
+    expect(document.body.textContent).not.toMatch(/LABEL/);
+    expect(document.title).not.toMatch(/LABEL/);
+  });
+});
+
 describe('the way in and the way back', () => {
   it('goes back to the call, and offers no way to the order to a session that may not open it', async () => {
     open([locationChange()], LOCATION_WORK_KEYS);
@@ -906,7 +1086,9 @@ describe('the way in and the way back', () => {
   });
 
   it('opens the order for a session that may', async () => {
-    open([locationChange()], LOCATION_ORDER_KEYS);
+    open([locationChange()], LOCATION_ORDER_KEYS, {
+      [ORDER_READ]: () => orderRead(LOCATION_ORDER_ID),
+    });
     await page();
     expect(screen.getByRole('link', { name: 'Open the order' })).toHaveAttribute(
       'href',
@@ -946,7 +1128,7 @@ describe('the way in and the way back', () => {
       await screen.findByRole('heading', { name: 'No request to change the place' }),
     ).toBeVisible();
     expect(
-      screen.getAllByText('Nobody has asked for this parcel to go to another place.'),
+      screen.getAllByText(/Nobody has asked for this parcel to go to another place\./),
     ).not.toHaveLength(0);
     expect(screen.getByRole('link', { name: 'Back to the call' })).toBeVisible();
     expect(

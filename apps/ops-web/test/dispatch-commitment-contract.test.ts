@@ -14,7 +14,11 @@ import {
   REVISION_PARTIES,
   REVISION_REASONS,
 } from '../src/platform/dispatch/commitment-shape';
-import { COMMITMENT_RULES } from '../src/platform/problem/commitment-copy';
+import {
+  COMMITMENT_RULES,
+  DAY_PRICE_REQUEST,
+  DAY_PRICE_RULES,
+} from '../src/platform/problem/commitment-copy';
 import { listBody, promise, revisedBody } from '../src/test-support/commitment-data';
 
 /**
@@ -27,9 +31,11 @@ const ROOT = resolve(import.meta.dirname, '../../..');
 const CONTRACT = resolve(ROOT, 'contracts/openapi.yaml');
 const API_SERVICE = resolve(ROOT, 'apps/api/src/dispatch/delivery-commitments.service.ts');
 const MIGRATIONS = resolve(ROOT, 'apps/api/migrations');
+const TERMS_SERVICE = resolve(ROOT, 'apps/api/src/hub/order-terms-changes.service.ts');
 
 interface Schema {
   readonly enum?: readonly (string | null)[];
+  readonly additionalProperties?: boolean;
   readonly required?: readonly string[];
   readonly properties?: Record<string, Schema>;
   readonly items?: Schema;
@@ -216,6 +222,94 @@ describe('the rules a refusal of a revision can name', () => {
     );
     expect(refusals.size).toBeGreaterThanOrEqual(15);
     expect([...refusals].toSorted()).toEqual(Object.keys(COMMITMENT_RULES).toSorted());
+  });
+});
+
+describe('the request for a day that changes the price (B10-02)', () => {
+  const service = readFileSync(TERMS_SERVICE, 'utf8');
+  const request = schema('OrderTermsChangeRequest');
+  const named = (text: string, pattern: RegExp): string[] =>
+    [...text.matchAll(pattern)].map((match) => match[1] ?? '');
+
+  // Break caught: a request for a day built from a shape the contract does not have (another member, no note, a place beside the day), which the server refuses as `one_change_at_a_time` or by its note after the
+  // officer has filled in the review.
+  it('is the contract’s own request: a day, who asked and why from the same lists as the revision, a required note, and a place that is never sent with them', () => {
+    expect(request.additionalProperties).toBe(false);
+    expect([...(request.required ?? [])]).toEqual(['note']);
+    const properties = request.properties ?? {};
+    expect(Object.keys(properties).toSorted()).toEqual([
+      'change_reason_code',
+      'committed_date',
+      'destination_zone_authorization',
+      'location',
+      'note',
+      'requested_by_party',
+    ]);
+    // The day's reason and party are the revision's own: one pairing, one list, whichever way the day is asked for.
+    sameAs(REVISION_REASONS, properties.change_reason_code);
+    sameAs(REVISION_PARTIES, properties.requested_by_party);
+    // The description says that it is a place or a day, one of the two.
+    expect((request as { description?: string }).description ?? '').toMatch(/one of the two/);
+  });
+
+  // Break caught: the keys the page asks of a session that are not the ones the API asks (a button for an officer the server refuses after the note was written, or none for one it admits).
+  it('is behind the keys the page asks of the session, and takes the order’s own version and a key', () => {
+    expect(headers('requestOrderTermsChange')).toEqual(['IdempotencyKey', 'IfMatch']);
+    expect(operation('requestOrderTermsChange').op['x-permission']).toBe('hub.intake.itemize');
+    expect(operation('getOrder').op['x-permission']).toBe('pricing.read');
+    // A day is classified as a repricing, whose maker holds the key of repricing (the server's own table of makers and the plan of a day).
+    expect(service).toMatch(/MAKER_KEY = \{[^}]*REPRICE: 'pricing\.reprice\.request'/s);
+    expect(service).toMatch(/if \(newDay !== null\) \{[\s\S]*?kind: 'REPRICE'/);
+    const page = readFileSync(
+      resolve(import.meta.dirname, '../src/app/pages/dispatch/order-day/MoveDaySection.tsx'),
+      'utf8',
+    );
+    for (const key of ['hub.intake.itemize', 'pricing.reprice.request', 'pricing.read']) {
+      expect(page, key).toContain(`holds('${key}')`);
+    }
+  });
+
+  // Break caught: the day's words kept under an operation the contract does not have, so that no refusal is ever worded by them.
+  it('is worded under the contract’s operation, told for the day', () => {
+    const [operationId, suffix] = DAY_PRICE_REQUEST.split(':');
+    expect(operation(operationId ?? '').op.operationId).toBe('requestOrderTermsChange');
+    expect(suffix).toBe('day');
+  });
+
+  // Break caught: a rule the API or the database can name for a request of a day that this page has no words for, told as "something new"; or words kept for a rule that no day can raise.
+  it('words every rule a day can be refused with, as the API and the database name them, and no other', () => {
+    const lastGuard = lastDefinitionOf('order_terms_change_guard');
+    // The part of the guard that judges a request (an insert), which ends where the decision's begins.
+    const insert = lastGuard.slice(0, lastGuard.indexOf('-- A decision:'));
+    const request = lastDefinitionOf('request_order_terms_change');
+    const fromDatabase = named(`${insert}\n${request}`, /HINT = 'rule=([a-z_]+)'/g);
+    const fromService = [
+      ...named(service, /conflict\(\s*'([a-z_]+)'/g),
+      ...named(service, /invalid\('[^']*',\s*'([a-z_]+)'\)/g),
+    ];
+    // What only a request for an address can raise (the day has none of an address, a zone or a route), and what only a decision raises (this is the request).
+    const ONLY_FOR_AN_ADDRESS = [
+      'address',
+      'enum',
+      'invalid',
+      'kind_mismatch',
+      'no_change',
+      'no_route_change',
+      'zone_resolved',
+      'zone_not_available',
+      // The decision's: a change already decided, the terms a checker read that moved.
+      'already_decided',
+      'terms_changed',
+    ];
+    // What the page never causes: a day always comes with the one day, its party and its reason, which the form completes before the review opens.
+    const NEVER_CAUSED_BY_THE_PAGE = ['one_change_at_a_time', 'required'];
+    const reachable = new Set(
+      [...fromDatabase, ...fromService].filter(
+        (rule) => !ONLY_FOR_AN_ADDRESS.includes(rule) && !NEVER_CAUSED_BY_THE_PAGE.includes(rule),
+      ),
+    );
+    expect(reachable.size).toBeGreaterThanOrEqual(8);
+    expect([...reachable].toSorted()).toEqual(Object.keys(DAY_PRICE_RULES).toSorted());
   });
 });
 

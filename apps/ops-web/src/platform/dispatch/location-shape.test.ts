@@ -297,6 +297,24 @@ describe('the list of requests', () => {
     expect(parseLocationChangeList({ items: many })?.items).toHaveLength(300);
   });
 
+  // Break caught: a ceiling on the number of requests the API does not have (B10-06, the portal's half): the contract promises every request of the order, and a list refused at the 1,001st is a page that cannot be loaded.
+  it('reads every request of an order at the boundary of a thousand and past it, and still judges each', () => {
+    const requests = (length: number) =>
+      Array.from({ length }, (_unused, index) =>
+        locationChange({
+          id: `3d4e5f60-7182-4a39-9b4c-${String(index).padStart(12, '0')}`,
+          recorded_at: '2026-12-17T08:00:00.000Z',
+        }),
+      );
+    expect(parseLocationChangeList({ items: requests(1000) })?.items).toHaveLength(1000);
+    expect(parseLocationChangeList({ items: requests(1001) })?.items).toHaveLength(1001);
+    expect(parseLocationChangeList({ items: requests(2500) })?.items).toHaveLength(2500);
+    // A request that is not the API's, deep in a long list, refuses the whole list.
+    const broken: unknown[] = requests(1001);
+    broken[900] = { ...asBody(broken[900]), decision: 'X' };
+    expect(parseLocationChangeList({ items: broken })).toBeUndefined();
+  });
+
   // Break caught: one bad request skipped, so that the list is drawn without the request it could not read and an officer decides on what is left.
   it('refuses the whole list for one request that is not the API’s, and a list that is not one', () => {
     expect(

@@ -25,6 +25,7 @@ import { Section } from '../confirmation/Section';
 import { AcceptDialog, DeclineDialog } from './LocationDecisionDialogs';
 import { headerSentence, readsAgainAfter } from './location-presentation';
 import { LocationRequestSection } from './LocationRequestSection';
+import { identitySentence, type OrderIdentity } from './order-identity';
 import './location-change.css';
 
 /** What the page tells above the requests after something happened: what was decided, or that the requests changed under the officer's hand. */
@@ -64,7 +65,14 @@ function NoticeLine({ notice }: { readonly notice: Notice }) {
  * The acts are offered to a session that holds the key of the calls, and only on the newest request that waits. Each takes the `ETag` of the list as it is read, a decision refused for a reason says what to do
  * next, a stale one reads the list again and keeps what the officer wrote, and a decision that was made tells every read that shows the parcel that it moved.
  */
-export function LocationChangeBody({ orderId }: { readonly orderId: string }) {
+export function LocationChangeBody({
+  orderId,
+  identity,
+}: {
+  readonly orderId: string;
+  /** Which order this is, from the order's own read: the header and each question say it. */
+  readonly identity: OrderIdentity;
+}) {
   const me = useSignedInSession();
   const list = useLocationChanges(orderId, me !== undefined);
   const afterDecision = useAfterLocationDecision(orderId);
@@ -94,6 +102,8 @@ export function LocationChangeBody({ orderId }: { readonly orderId: string }) {
 
   if (me === undefined) return null;
   const canWork = me.holds('dispatch.recipient_confirmation.work');
+  // The rider's own call is seen on the parcel's call page: a link to it only for a session that may open it, so that none leads anyone to a refusal.
+  const callPath = me.holds('dispatch.read') ? `/pre-dispatch-confirmation/${orderId}` : undefined;
   const mayOpen = (page: LocationNextPage): boolean => {
     switch (page) {
       case 'order':
@@ -163,6 +173,7 @@ export function LocationChangeBody({ orderId }: { readonly orderId: string }) {
 
   const dialogProps = (requestId: string) => ({
     orderId,
+    identity,
     requestId,
     etag: () => latestEtag.current,
     mayOpen,
@@ -192,7 +203,9 @@ export function LocationChangeBody({ orderId }: { readonly orderId: string }) {
               header={{
                 code: LOCATION_WORDS.title,
                 titleKind: 'name',
-                sentence: headerSentence(requests, newest),
+                sentence: [identitySentence(identity), headerSentence(requests, newest)]
+                  .filter((part) => part !== undefined)
+                  .join(' '),
               }}
               acts={{
                 secondary: (
@@ -224,13 +237,19 @@ export function LocationChangeBody({ orderId }: { readonly orderId: string }) {
                     </EmptyState>
                   ) : null}
                   {newest === undefined ? null : (
-                    <LocationRequestSection request={newest} waiting acts={actsOf(newest)} />
+                    <LocationRequestSection
+                      request={newest}
+                      waiting
+                      acts={actsOf(newest)}
+                      {...(callPath === undefined ? {} : { callPath })}
+                    />
                   )}
                   {others.map((request, index) => (
                     <LocationRequestSection
                       key={`${String(index)}:${request.id}`}
                       request={request}
                       waiting={false}
+                      {...(callPath === undefined ? {} : { callPath })}
                     />
                   ))}
                 </>

@@ -42,12 +42,11 @@ export function useCommitments(orderId: string, enabled = true): UseQueryResult<
 const RUN_READS = ['dispatch', 'run'] as const;
 
 /**
- * The reads a moved day makes out of date, **each named by its own file's key** and none by a copy of it here: the order's own history of promises (this page's), the call of the parcel and the queue of
- * the calls, the held parcels, the ready pool, the day's runs, any run (a draft the parcel left, a live approval that ended) and the order's own page.
+ * The reads a moved day makes out of date **besides the history of the order's own promises**, each named by its own file's key and none by a copy of it here: the call of the parcel and the queue of the
+ * calls, the held parcels, the ready pool, the day's runs, any run (a draft the parcel left, a live approval that ended) and the order's own page.
  */
-export function readsMovedByARevision(orderId: string) {
+function readsBesideTheHistory(orderId: string) {
   return [
-    commitmentKey(orderId),
     confirmationRecordKey(orderId),
     confirmationQueueKey,
     heldParcelsKey,
@@ -56,6 +55,11 @@ export function readsMovedByARevision(orderId: string) {
     RUN_READS,
     orderKey(orderId),
   ] as const;
+}
+
+/** The reads a moved day makes out of date: the order's own history of promises (this page's), and every read beside it. */
+export function readsMovedByARevision(orderId: string) {
+  return [commitmentKey(orderId), ...readsBesideTheHistory(orderId)] as const;
 }
 
 /**
@@ -67,6 +71,22 @@ export function useReadAgainAfterRevision(orderId: string): () => void {
   const refreshSummary = useRefreshQueueSummary();
   return useCallback(() => {
     for (const queryKey of readsMovedByARevision(orderId)) {
+      void queries.invalidateQueries({ queryKey });
+    }
+    void refreshSummary();
+  }, [queries, refreshSummary, orderId]);
+}
+
+/**
+ * What the page does when a move it sent again was answered as one that a later move had replaced (B10-04): the move was done, once, some time ago, so what it made out of date is told so (every read beside the
+ * history) and the counts of the queues are read again; **the history itself is the page's to read and to wait for** (`useCommitments().refetch()`), because the page may say what the order is promised for only from a
+ * history it has read after the answer. Nothing is written into any read.
+ */
+export function useReadAgainAfterReplay(orderId: string): () => void {
+  const queries = useQueryClient();
+  const refreshSummary = useRefreshQueueSummary();
+  return useCallback(() => {
+    for (const queryKey of readsBesideTheHistory(orderId)) {
       void queries.invalidateQueries({ queryKey });
     }
     void refreshSummary();

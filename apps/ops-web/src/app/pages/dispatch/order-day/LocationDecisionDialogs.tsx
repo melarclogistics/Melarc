@@ -23,6 +23,7 @@ import { LOCATION_WORDS, type LocationNextPage } from '../../../../platform/prob
 import { copyFor, type Problem } from '../../../../platform/problem/problem-copy';
 import { sentenceOf } from '../dispatch-presentation';
 import { isKnownRule, nextActsOf } from './location-presentation';
+import { identityQuestion, type OrderIdentity } from './order-identity';
 
 /**
  * The two questions of the screen of an order's changed place (SLICE-002, E5, R7): accepting the place asked for and declining it. Each is an alert dialog over the confirmed command, so that a lost answer never
@@ -87,6 +88,8 @@ function RefusalAside({
 
 interface DecisionDialogProps {
   readonly orderId: string;
+  /** Which order the question is about, from the order's own read: the question says it, so that no decision is made about an order nobody named. */
+  readonly identity: OrderIdentity;
   readonly title: string;
   readonly consequence: ReactNode;
   readonly confirmLabel: string;
@@ -105,6 +108,7 @@ interface DecisionDialogProps {
 /** The dialog of one decision, over `useConfirmedCommand`. It is drawn only while it is open (its caller draws it or not), and starts clean each time. */
 function DecisionDialog({
   orderId,
+  identity,
   title,
   consequence,
   confirmLabel,
@@ -145,7 +149,12 @@ function DecisionDialog({
       open
       role="alertdialog"
       title={title}
-      description={consequence}
+      description={
+        <>
+          <p>{identityQuestion(identity)}</p>
+          {consequence}
+        </>
+      }
       {...(command.locked ? {} : { onRequestClose: onCancel })}
     >
       <form
@@ -184,6 +193,7 @@ function DecisionDialog({
 
 interface DialogProps {
   readonly orderId: string;
+  readonly identity: OrderIdentity;
   readonly requestId: string;
   /** The version of the list as it is read now: asked when the officer confirms, so that a list read again in the meantime is the version the decision is about. */
   readonly etag: () => string | undefined;

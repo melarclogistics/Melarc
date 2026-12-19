@@ -3,18 +3,35 @@ import type { UserEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
+  AFTER_BOTH_MOVES,
+  ASK_KEYS,
   COMMITMENT_ORDER,
+  creditBody,
+  NEXT_ORDER_VERSION,
+  ORDER_CODE_OF_THE_TESTS,
+  ORDER_VERSION,
   LIST_VERSION,
+  MONDAY_ONLY,
   MOVED_ONCE,
   NEXT_LIST_VERSION,
   REVISE_KEYS,
   REVISE_WITH_LINKS,
   commitmentApi,
   commitmentList,
+  orderRead,
   promise,
+  replayOfA,
   revisedAnswer,
+  SIMILAR_ORDER,
+  SIMILAR_ORDER_CODE,
+  termsChangeAnswer,
 } from '../../../../test-support/commitment-fixture';
-import { installFakeApi, type FakeApi, type Handler } from '../../../../test-support/fake-api';
+import {
+  installFakeApi,
+  json,
+  type FakeApi,
+  type Handler,
+} from '../../../../test-support/fake-api';
 import { renderApp } from '../../../../test-support/render-app';
 import { etag, refusal } from '../../../../test-support/staff-api';
 import { commitmentKey } from '../../../../platform/dispatch/use-commitment-queries';
@@ -26,7 +43,12 @@ import {
 import { poolKey, runListKey } from '../../../../platform/dispatch/use-planning-queries';
 import { runKey } from '../../../../platform/dispatch/use-run-queries';
 import { orderKey } from '../../../../platform/hub-orders/use-orders-queries';
-import { COMMITMENT_RULES } from '../../../../platform/problem/commitment-copy';
+import {
+  COMMITMENT_RULES,
+  COMMITMENT_WORDS,
+  DAY_PRICE_RULES,
+} from '../../../../platform/problem/commitment-copy';
+import { cannotText } from '../../../../platform/problem/capability-words';
 
 /**
  * Moving the day of an order on a request (`reviseDeliveryCommitment`; SLICE-002, E5, R8): the form (a day, who asked, why: a reason only of the one who asked, nothing chosen for the officer), the
@@ -35,6 +57,8 @@ import { COMMITMENT_RULES } from '../../../../platform/problem/commitment-copy';
  */
 const LIST = `GET /orders/${COMMITMENT_ORDER}/delivery-commitments`;
 const REVISE = `POST /orders/${COMMITMENT_ORDER}/delivery-commitment`;
+const ORDER = `GET /orders/${COMMITMENT_ORDER}`;
+const TERMS = `POST /orders/${COMMITMENT_ORDER}/terms-change`;
 const SUMMARY = 'GET /ops/queue-summary';
 const KEY = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const OTHER_ORDER = '9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a';
@@ -52,7 +76,13 @@ function open(
   handlers: Record<string, Handler> = {},
   items: readonly unknown[] = MOVED_ONCE,
 ) {
-  api = installFakeApi(commitmentApi(keys, { [LIST]: () => commitmentList(items), ...handlers }));
+  // A session that holds the price key reads the order, which names it (B10-08): a test that is about something else answers that read as the API would.
+  const named: Record<string, Handler> = keys.includes('pricing.read')
+    ? { [ORDER]: () => orderRead() }
+    : {};
+  api = installFakeApi(
+    commitmentApi(keys, { [LIST]: () => commitmentList(items), ...named, ...handlers }),
+  );
   return renderApp(`/orders/${COMMITMENT_ORDER}/delivery-commitment`);
 }
 
@@ -343,6 +373,39 @@ describe('the move', () => {
     expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 
+  // Break caught (B10-07, "Original day"): the first day told as the standard service day. A day asked for at intake makes the first promise another day (migration 0217), and the answer says which: the
+  // first day is the first promise's own committed day, which the page tells as it is given and never as the standard day of the promise it made.
+  it('tells the first day as the answer gives it, which a day asked for at intake makes another day than the standard service day', async () => {
+    const { user } = open(
+      REVISE_KEYS,
+      {
+        [REVISE]: () =>
+          revisedAnswer({
+            commitment: promise({
+              sequence: 2,
+              default_date: '2026-12-18',
+              requested_date: '2026-12-22',
+              committed_date: '2026-12-22',
+              change_reason_code: 'SENDER_SCHEDULED',
+              requested_by_party: 'SENDER',
+            }),
+            previous_committed_date: '2026-12-21',
+            original_committed_date: '2026-12-21',
+          }),
+      },
+      [promise({ requested_date: '2026-12-21', committed_date: '2026-12-21' })],
+    );
+    await page();
+    await fillAsSender(user);
+    await confirm(user, await asking(user));
+    expect(
+      await screen.findByText(
+        'Before this it was promised for Mon 21 Dec 2026, and first for Mon 21 Dec 2026.',
+      ),
+    ).toBeVisible();
+    expect(document.body.textContent).not.toMatch(/first for Fri 18 Dec 2026/);
+  });
+
   it('says that no confirmation was reset when the answer says none was', async () => {
     const { user } = open(REVISE_KEYS, {
       [REVISE]: () => revisedAnswer({ confirmation_reset: false }),
@@ -385,7 +448,9 @@ describe('the move', () => {
     await fillAsSender(user);
     await confirm(user, await asking(user));
     expect(
-      await screen.findByText('Promised for Tue 22 Dec 2026. First promised for Fri 18 Dec 2026.'),
+      await screen.findByText(
+        /Promised for Tue 22 Dec 2026\. First promised for Fri 18 Dec 2026\./,
+      ),
     ).toBeVisible();
     const items = Array.from(
       screen.getByRole('list', { name: 'Every promise of the record' }).children,
@@ -634,14 +699,13 @@ describe('a refusal', () => {
     code: string,
     link: { readonly name: string; readonly href: string } | undefined,
   ];
-  const ORDER_LINK = { name: 'Open the order', href: `/orders/${COMMITMENT_ORDER}` } as const;
   const HELD_LINK = { name: 'Open the held parcels', href: '/held-parcels' } as const;
   const CASES: readonly Case[] = [
     ['not_an_operating_day', 422, 'SERVICE_DATE_NOT_PERMITTED', undefined],
     ['past', 422, 'SERVICE_DATE_NOT_PERMITTED', undefined],
     ['no_change', 409, 'STATE_CONFLICT', undefined],
     ['no_commitment', 409, 'STATE_CONFLICT', undefined],
-    ['price_would_change', 409, 'STATE_CONFLICT', ORDER_LINK],
+    ['price_would_change', 409, 'STATE_CONFLICT', undefined],
     ['window_unset', 409, 'STATE_CONFLICT', undefined],
     ['window_invalid', 409, 'STATE_CONFLICT', undefined],
     ['beyond_window', 409, 'STATE_CONFLICT', HELD_LINK],
@@ -678,6 +742,20 @@ describe('a refusal', () => {
       }
       expect(screen.queryByText(/The order is now promised for/)).toBeNull();
       expect(sent(REVISE)).toHaveLength(1);
+      // A price is the one refusal whose next act is an act of this page: for a session that may not ask for it, the words say so (the keys are not those of a day's move).
+      if (rule === 'price_would_change') {
+        expect(
+          within(dialog).getByText(
+            cannotText(
+              'pricing.reprice.request',
+              'ask for an order to be moved to a day that changes its price',
+            ),
+          ),
+        ).toBeVisible();
+        expect(
+          within(dialog).queryByRole('button', { name: COMMITMENT_WORDS.priceReview.act }),
+        ).toBeNull();
+      }
       // Only a refusal that says the order changed under the officer's hand reads the history again; every other leaves it as it was read.
       if (rule === 'etag_mismatch' || rule === 'stop_moved') {
         await waitFor(() => {
@@ -691,10 +769,7 @@ describe('a refusal', () => {
 
   // Break caught: a link to a page the session may not open (the order's page needs the price, the held parcels need the calls), which would lead the officer to a refusal.
   it('offers a link only to a session that may open the page it leads to', async () => {
-    for (const [rule, name] of [
-      ['price_would_change', 'Open the order'],
-      ['beyond_window', 'Open the held parcels'],
-    ] as const) {
+    for (const [rule, name] of [['beyond_window', 'Open the held parcels']] as const) {
       const { user, unmount } = open(REVISE_KEYS, {
         [REVISE]: () => refusal(409, 'STATE_CONFLICT', { rule }),
       });
@@ -815,6 +890,658 @@ describe('a refusal', () => {
     await screen.findByText('The order is now promised for Tue 22 Dec 2026.');
     const [first, second] = sent(REVISE);
     expect(second?.headers.get('Idempotency-Key')).not.toBe(first?.headers.get('Idempotency-Key'));
+  });
+});
+
+describe('which order the questions are about', () => {
+  // Break caught (B10-08): a question that does not say which order it moves the day of, however clear the page behind it: the move is confirmed in the question.
+  it('names the order, by its own read, in the question of a move', async () => {
+    const { user } = open(REVISE_WITH_LINKS);
+    await page();
+    await fillAsSender(user);
+    const dialog = await asking(user);
+    expect(
+      await within(dialog).findByText(`This is about order ${ORDER_CODE_OF_THE_TESTS}.`),
+    ).toBeVisible();
+    // The facts to be sent are the same four as before: the order is the question's own line.
+    expect(
+      within(dialog)
+        .getAllByRole('term')
+        .map((term) => term.textContent),
+    ).toEqual(['Promised now', 'New day', 'Asked by', 'Why']);
+  });
+
+  // Break caught (B10-08): the question of one order naming the other, between two orders whose codes differ in one character and whose recipient has one name: direct entry names exactly the order in the address.
+  it('names exactly the order whose identifier is in the address, between two orders that differ in one character and have the same recipient', async () => {
+    api = installFakeApi(
+      commitmentApi(REVISE_WITH_LINKS, {
+        [`GET /orders/${SIMILAR_ORDER}/delivery-commitments`]: () => commitmentList(MOVED_ONCE),
+        [`GET /orders/${SIMILAR_ORDER}`]: () => orderRead(SIMILAR_ORDER, SIMILAR_ORDER_CODE),
+        [ORDER]: () => orderRead(COMMITMENT_ORDER, ORDER_CODE_OF_THE_TESTS),
+        [LIST]: () => commitmentList(MOVED_ONCE),
+      }),
+    );
+    const view = renderApp(`/orders/${SIMILAR_ORDER}/delivery-commitment`);
+    await page();
+    await fillAsSender(view.user);
+    const dialog = await asking(view.user);
+    expect(
+      await within(dialog).findByText(`This is about order ${SIMILAR_ORDER_CODE}.`),
+    ).toBeVisible();
+    expect(within(dialog).queryByText(new RegExp(ORDER_CODE_OF_THE_TESTS))).toBeNull();
+    expect(sent(`POST /orders/${SIMILAR_ORDER}/delivery-commitment`)).toHaveLength(0);
+  });
+
+  // Break caught (B10-08): a question that says nothing where it names nobody, or one that names an order for a session whose account was never shown its code.
+  it('says that the order’s code is not shown to the account, in the question, for a session that may not read the price', async () => {
+    const { user } = open(REVISE_KEYS);
+    await page();
+    await fillAsSender(user);
+    const dialog = await asking(user);
+    expect(
+      within(dialog).getByText('The order’s code is not shown to your account.'),
+    ).toBeVisible();
+    expect(within(dialog).queryByText(/This is about order/)).toBeNull();
+  });
+});
+
+describe('a move whose answer was lost, sent again after a later move had replaced it', () => {
+  // The days of B10-04. Officer A moves Monday to Tuesday and the answer is lost; officer B moves Tuesday to Wednesday; A sends the same request again (the same key, the same body, the version A first read). The API
+  // answers with Tuesday's promise as it stands now: replaced. The first move succeeded, and Tuesday is no longer the order's day.
+  const REPLAY = json(201, replayOfA(), { ETag: '"c3"' });
+
+  /** The page where A has the lost answer in doubt: the history is Monday's alone until the page reads it again, and then it is the three promises. */
+  function inDoubt(
+    options: { readonly rereads?: readonly (() => Response | Promise<Response>)[] } = {},
+  ) {
+    let posts = 0;
+    let reads = 0;
+    const rereads = options.rereads ?? [() => commitmentList(AFTER_BOTH_MOVES, 'c3')];
+    const view = open(
+      REVISE_KEYS,
+      {
+        [REVISE]: () => {
+          posts += 1;
+          return posts === 1 ? Promise.reject(new TypeError('Failed to fetch')) : REPLAY.clone();
+        },
+        [LIST]: () => {
+          reads += 1;
+          if (reads === 1) return commitmentList(MONDAY_ONLY, 'c1');
+          const next = rereads[Math.min(reads - 2, rereads.length - 1)];
+          if (next === undefined) throw new Error('No read was planned.');
+          return next();
+        },
+      },
+      MONDAY_ONLY,
+    );
+    return { ...view, reads: () => reads, posts: () => posts };
+  }
+  async function retry(user: UserEvent): Promise<void> {
+    await page();
+    await fillAsSender(user);
+    const dialog = await asking(user);
+    await confirm(user, dialog);
+    await within(dialog).findByText(/We could not confirm whether this was done/);
+    await user.click(within(dialog).getByRole('button', { name: 'Try again' }));
+  }
+
+  // Break caught: a retry that succeeded read as an answer that is not the API's (the judge refused a promise that is replaced already), which leaves the officer's command in doubt for ever, and the way out
+  // (a second move) a duplicate of the first.
+  it('tells the first move succeeded and was later replaced, reads the days promised, and only then says what the order is promised for', async () => {
+    const view = inDoubt();
+    await retry(view.user);
+    // What was recorded, in the officer's own day, and that a later move replaced it: never "the order is now promised for Tue".
+    expect(
+      await screen.findByText(
+        'Your move to Tue 22 Dec 2026 was recorded: the first request did succeed.',
+      ),
+    ).toBeVisible();
+    expect(
+      screen.getByText(
+        'A later move has replaced it, so it is not the day the order is promised for now.',
+      ),
+    ).toBeVisible();
+    expect(screen.queryByText(/The order is now promised for/)).toBeNull();
+    // The day the order is promised for now is told from the history that was read after the retry: Wednesday.
+    expect(await screen.findByText('The order is promised for Wed 23 Dec 2026 now.')).toBeVisible();
+    expect(view.reads()).toBe(2);
+    const items = Array.from(
+      screen.getByRole('list', { name: 'Every promise of the record' }).children,
+    ) as HTMLElement[];
+    expect(items).toHaveLength(3);
+    expect(items.map((item) => item.getAttribute('aria-current'))).toEqual([null, null, 'step']);
+    expect(within(nth(items, 0)).getByText('1st promise: Mon 21 Dec 2026')).toBeVisible();
+    expect(within(nth(items, 1)).getByText('2nd promise: Tue 22 Dec 2026')).toBeVisible();
+    expect(within(nth(items, 2)).getByText('3rd promise: Wed 23 Dec 2026')).toBeVisible();
+    expect(
+      screen.getByText(/Promised for Wed 23 Dec 2026\. First promised for Mon 21 Dec 2026\./),
+    ).toBeVisible();
+    // It was the same request, once: one key, one version, one body, and no third send.
+    expect(sent(REVISE)).toHaveLength(2);
+    const [first, second] = sent(REVISE);
+    expect(second?.headers.get('Idempotency-Key')).toBe(first?.headers.get('Idempotency-Key'));
+    expect(second?.headers.get('If-Match')).toBe('"c1"');
+    expect(first?.headers.get('If-Match')).toBe('"c1"');
+    expect(await second?.clone().json()).toEqual(await first?.clone().json());
+    // The move that was done is not offered again as the order's way on: the form is back, empty.
+    expect(dayField()).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'Move the day' })).toBeVisible();
+  });
+
+  // Break caught: the day stated before the history was read again (the page's own history still says Monday), or the form to move the day left under a history that is not known to be current.
+  it('says no day, offers no move and shows no history while the days promised are being read again', async () => {
+    let release: (response: Response) => void = () => undefined;
+    const pending = new Promise<Response>((resolve) => {
+      release = resolve;
+    });
+    const view = inDoubt({ rereads: [() => pending] });
+    await retry(view.user);
+    expect(
+      await screen.findByText(
+        'Your move to Tue 22 Dec 2026 was recorded: the first request did succeed.',
+      ),
+    ).toBeVisible();
+    expect(screen.getByText('Reading the days promised…')).toBeVisible();
+    expect(screen.queryByText(/Promised for/)).toBeNull();
+    expect(screen.queryByText(/The order is promised for/)).toBeNull();
+    expect(screen.queryByRole('list', { name: 'Every promise of the record' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Move the day' })).toBeNull();
+    expect(screen.queryByRole('group', { name: /The new day/ })).toBeNull();
+    release(commitmentList(AFTER_BOTH_MOVES, 'c3'));
+    expect(await screen.findByText('The order is promised for Wed 23 Dec 2026 now.')).toBeVisible();
+    expect(sent(REVISE)).toHaveLength(2);
+  });
+
+  // Break caught: a failed read that states the stale day, offers the move again (a second move on a history nobody has read), or has no way to read again.
+  it('offers a read again and nothing else when that read fails, states no day, and recovers when it is read', async () => {
+    const view = inDoubt({
+      rereads: [() => refusal(500, 'INTERNAL_ERROR'), () => commitmentList(AFTER_BOTH_MOVES, 'c3')],
+    });
+    await retry(view.user);
+    expect(
+      await screen.findByText(
+        'The days promised could not be read just now, so the day the order is promised for now is not shown. Nothing was sent again.',
+      ),
+    ).toBeVisible();
+    // The recorded move is still told as it was, and no day is stated: not Monday (the stale history), not Tuesday (the replaced move), not Wednesday (not read).
+    expect(
+      screen.getByText('Your move to Tue 22 Dec 2026 was recorded: the first request did succeed.'),
+    ).toBeVisible();
+    expect(screen.queryByText(/Promised for/)).toBeNull();
+    expect(screen.queryByText(/The order is promised for/)).toBeNull();
+    expect(screen.queryByText('In force')).toBeNull();
+    expect(screen.queryByRole('list', { name: 'Every promise of the record' })).toBeNull();
+    // No way to move a day from this state: no form, no button, no dialog; and one way on only: the read.
+    expect(screen.queryByRole('button', { name: 'Move the day' })).toBeNull();
+    expect(screen.queryByRole('group', { name: /The new day/ })).toBeNull();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Read the days again' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    expect(sent(REVISE)).toHaveLength(2);
+
+    await view.user.click(screen.getByRole('button', { name: 'Read the days again' }));
+    expect(await screen.findByText('The order is promised for Wed 23 Dec 2026 now.')).toBeVisible();
+    expect(view.reads()).toBe(3);
+    expect(
+      Array.from(screen.getByRole('list', { name: 'Every promise of the record' }).children),
+    ).toHaveLength(3);
+    expect(screen.getByRole('button', { name: 'Move the day' })).toBeVisible();
+    // Reading was all that was done: nothing was sent again.
+    expect(sent(REVISE)).toHaveLength(2);
+  });
+
+  // Break caught: a replay that is still the order's day told as a replaced one (the old, common path), which would send the officer to read a history for nothing.
+  it('keeps telling a retry that is still the order’s day as it did: the order is now promised for it', async () => {
+    let posts = 0;
+    const { user } = open(REVISE_KEYS, {
+      [REVISE]: () => {
+        posts += 1;
+        return posts === 1 ? Promise.reject(new TypeError('Failed to fetch')) : revisedAnswer();
+      },
+    });
+    await retry(user);
+    expect(await screen.findByText('The order is now promised for Tue 22 Dec 2026.')).toBeVisible();
+    expect(screen.queryByText(/was recorded: the first request did succeed/)).toBeNull();
+  });
+});
+
+describe('a day that changes the price, asked for as a change of price', () => {
+  // The finding of B10-02: a day that adds or removes the corridor's off-day fee is refused by the revision (`price_would_change`) and was referred to the order's page, whose form of a change of terms asks for an
+  // address only. The page now asks for the day through the same request and the same checker: an explicit review, the order's own version, a required note, and a senior officer who decides.
+  const PRICE_REFUSED = () =>
+    refusal(409, 'STATE_CONFLICT', {
+      rule: 'price_would_change',
+      next_action: 'REQUEST_REPRICING',
+    });
+  const ASK = COMMITMENT_WORDS.priceReview;
+  const review = () => screen.findByRole('alertdialog', { name: ASK.title });
+
+  /** A session that may ask: the page reads the order that names it and the version the request is made on. */
+  function openToAsk(handlers: Record<string, Handler> = {}, keys: readonly string[] = ASK_KEYS) {
+    return open(keys, { [REVISE]: PRICE_REFUSED, [TERMS]: () => termsChangeAnswer(), ...handlers });
+  }
+  /** The officer moves the day to the 22nd as the sender, is refused for the price, and asks for the change. */
+  async function toTheReview(user: UserEvent): Promise<HTMLElement> {
+    await page();
+    await fillAsSender(user);
+    const dialog = await asking(user);
+    await confirm(user, dialog);
+    await within(dialog).findByText(COMMITMENT_RULES.price_would_change.text);
+    await user.click(within(dialog).getByRole('button', { name: ASK.act }));
+    return review();
+  }
+  const noteField = (dialog: HTMLElement) =>
+    within(dialog).getByLabelText(new RegExp(ASK.noteLabel));
+  const askForIt = (user: UserEvent, dialog: HTMLElement) =>
+    user.click(within(dialog).getByRole('button', { name: ASK.confirm }));
+
+  // Break caught: a refusal for the price that leads nowhere (or to the order's page, whose only form asks for an address), so that an officer who can see the day is wanted has no way to ask for it.
+  it('offers the change of price beside the refusal for the price, to a session that may ask for it, and moves nothing', async () => {
+    const { user } = openToAsk();
+    await page();
+    await fillAsSender(user);
+    const dialog = await asking(user);
+    await confirm(user, dialog);
+    expect(await within(dialog).findByText(COMMITMENT_RULES.price_would_change.text)).toBeVisible();
+    expect(within(dialog).getByRole('button', { name: ASK.act })).toBeVisible();
+    // The order's page is not the way: it asks for an address.
+    expect(within(dialog).queryByRole('link', { name: /order/i })).toBeNull();
+    expect(sent(REVISE)).toHaveLength(1);
+    expect(sent(TERMS)).toHaveLength(0);
+  });
+
+  // Break caught: a button for a session that cannot ask (the server would refuse it after the officer had written a note), or a dead end that does not say who can.
+  it('tells a session that may not ask what its account cannot do, and offers no button', async () => {
+    for (const keys of [
+      REVISE_WITH_LINKS,
+      // The price key alone is not enough: the request is also behind the order's items and repricing.
+      [...REVISE_WITH_LINKS, 'hub.intake.itemize'],
+      [...REVISE_WITH_LINKS, 'pricing.reprice.request'],
+      // Nor are the two without the price: the order's version is read under it.
+      [...REVISE_KEYS, 'hub.intake.itemize', 'pricing.reprice.request'],
+    ]) {
+      const { user, unmount } = openToAsk({}, keys);
+      await page();
+      await fillAsSender(user);
+      const dialog = await asking(user);
+      await confirm(user, dialog);
+      await within(dialog).findByText(COMMITMENT_RULES.price_would_change.text);
+      expect(within(dialog).queryByRole('button', { name: ASK.act })).toBeNull();
+      expect(
+        within(dialog).getByText(
+          cannotText(
+            'pricing.reprice.request',
+            'ask for an order to be moved to a day that changes its price',
+          ),
+        ),
+      ).toBeVisible();
+      unmount();
+      api.restore();
+    }
+    api = installFakeApi({});
+  });
+
+  // Break caught: a review that does not say which order, which days, who asked and why before a request is made, or that asks for no note, or that does not say a senior officer decides and nothing changes until then.
+  it('opens a review that names the order, the day now and the new day, who asked and why, asks for a note, and says a senior officer decides', async () => {
+    const { user } = openToAsk();
+    const dialog = await toTheReview(user);
+    // The question says which order it is about, from the order's own read, before anything else.
+    expect(
+      await within(dialog).findByText(`This is about order ${ORDER_CODE_OF_THE_TESTS}.`),
+    ).toBeVisible();
+    expect(
+      within(dialog)
+        .getAllByRole('term')
+        .map((term) => term.textContent),
+    ).toEqual(['Promised now', 'New day', 'Asked by', 'Why the day is moved']);
+    expect(
+      within(dialog)
+        .getAllByRole('definition')
+        .map((fact) => fact.textContent),
+    ).toEqual([
+      'Mon 21 Dec 2026',
+      'Tue 22 Dec 2026',
+      'The sender',
+      'The sender scheduled another day',
+    ]);
+    for (const paragraph of ASK.consequence)
+      expect(within(dialog).getByText(paragraph)).toBeVisible();
+    expect(noteField(dialog)).toBeRequired();
+    expect(noteField(dialog)).toHaveValue('');
+    // The move dialog is gone: the officer is at a question of one act.
+    expect(screen.getAllByRole('alertdialog')).toHaveLength(1);
+    expect(sent(TERMS)).toHaveLength(0);
+  });
+
+  // Break caught: a request sent with no note (the server's refusal is the only word the officer has), or a note that is blanks.
+  it('asks for a note and sends nothing until there is one', async () => {
+    const { user } = openToAsk();
+    const dialog = await toTheReview(user);
+    await askForIt(user, dialog);
+    expect(await within(dialog).findByText(ASK.noteRequired)).toBeVisible();
+    await user.type(noteField(dialog), '   ');
+    await askForIt(user, dialog);
+    expect(within(dialog).getByText(ASK.noteRequired)).toBeVisible();
+    expect(sent(TERMS)).toHaveLength(0);
+  });
+
+  // Break caught: the request made on the version of the list of promises (a version of another thing), on a version of the order read before the review was opened, with an address (a fake one), without the party
+  // and the reason, or without a fresh key.
+  it('asks for the day on the order’s own version read when the review opened, with the day, who asked, why and the note, and no address', async () => {
+    let orderReads = 0;
+    const { user } = openToAsk({
+      [ORDER]: () => {
+        orderReads += 1;
+        return orderRead(
+          COMMITMENT_ORDER,
+          ORDER_CODE_OF_THE_TESTS,
+          orderReads === 1 ? ORDER_VERSION : NEXT_ORDER_VERSION,
+        );
+      },
+    });
+    const dialog = await toTheReview(user);
+    // The review read the order again when it opened: the version is the second read's, which the page now holds.
+    await waitFor(() => {
+      expect(orderReads).toBe(2);
+    });
+    await user.type(noteField(dialog), 'The recipient will be away on Monday');
+    await askForIt(user, dialog);
+    await waitFor(() => {
+      expect(sent(TERMS)).toHaveLength(1);
+    });
+    const request = sent(TERMS)[0];
+    expect(request?.headers.get('If-Match')).toBe(`"${NEXT_ORDER_VERSION}"`);
+    expect(request?.headers.get('If-Match')).not.toBe(`"${LIST_VERSION}"`);
+    expect(request?.headers.get('Idempotency-Key') ?? '').toMatch(KEY);
+    expect(await bodyOf(TERMS)).toEqual({
+      committed_date: '2026-12-22',
+      requested_by_party: 'SENDER',
+      change_reason_code: 'SENDER_SCHEDULED',
+      note: 'The recipient will be away on Monday',
+    });
+    expect(await bodyOf(TERMS)).not.toHaveProperty('location');
+  });
+
+  // Break caught: the answer drawn as a day that was moved (the page's history changed, or the day called the order's), a price worked out by the page, or no way to the checker's page for a session that may open it.
+  it('tells what the answer carries, as the server gave it, and moves nothing: the days promised stay as they were', async () => {
+    const { user } = openToAsk();
+    const dialog = await toTheReview(user);
+    await user.type(noteField(dialog), 'The recipient will be away on Monday');
+    await askForIt(user, dialog);
+    expect(await screen.findByText(ASK.asked.lead)).toBeVisible();
+    await waitFor(() => {
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+    });
+    const facts = (label: string) =>
+      within(screen.getAllByText(label, { selector: 'dt' })[0]?.closest('div') as HTMLElement);
+    expect(facts(ASK.asked.facts.newDay).getByText('Tue 22 Dec 2026')).toBeVisible();
+    expect(facts(ASK.asked.facts.priceNow).getByText('GH₵35.00')).toBeVisible();
+    expect(facts(ASK.asked.facts.priceAfter).getByText('GH₵80.00')).toBeVisible();
+    expect(facts(ASK.asked.facts.difference).getByText('GH₵45.00 more')).toBeVisible();
+    expect(
+      facts(ASK.asked.facts.payAfter).getByText(
+        'The sender pays GH₵0.00 and the recipient pays GH₵80.00.',
+      ),
+    ).toBeVisible();
+    expect(
+      facts(ASK.asked.facts.told).getByText(/each person whose own share changes is told/),
+    ).toBeVisible();
+    // The checker's page, for a session that may open it: this one holds no key of the changes of terms.
+    expect(screen.queryByRole('link', { name: ASK.asked.open })).toBeNull();
+    expect(screen.getByText(ASK.asked.findIt)).toBeVisible();
+    // Nothing was moved: the history is as it was read, the order's day is still the one it had, and nothing was said done.
+    expect(sent(LIST)).toHaveLength(1);
+    expect(screen.queryByText(/The order is now promised for/)).toBeNull();
+    expect(screen.getByText(/Promised for Mon 21 Dec 2026/)).toBeVisible();
+    // The form is empty, to be filled for another move.
+    expect(dayField()).toHaveValue('');
+  });
+
+  it('links the request to the checker’s page, for a session that may open it', async () => {
+    const { user } = openToAsk({}, [...ASK_KEYS, 'pricing.correction.create']);
+    const dialog = await toTheReview(user);
+    await user.type(noteField(dialog), 'A reason');
+    await askForIt(user, dialog);
+    const link = await screen.findByRole('link', { name: ASK.asked.open });
+    expect(link).toHaveAttribute(
+      'href',
+      '/order-terms-changes/01a124d3-7400-7c98-a17d-279f809e87a3',
+    );
+    expect(screen.queryByText(ASK.asked.findIt)).toBeNull();
+  });
+
+  // Break caught: a move back to the batch day (a credit) told as a charge, or sent as a different kind of request than a premium day: the request is the same, and the sign of the difference is the server's.
+  it('asks for a move back to the batch day by the same request, and tells its difference as a credit', async () => {
+    const { user } = openToAsk({
+      [TERMS]: () => json(201, creditBody(COMMITMENT_ORDER, '2026-12-22'), { ETag: '"t2"' }),
+    });
+    const dialog = await toTheReview(user);
+    await user.type(noteField(dialog), 'Back to the batch day');
+    await askForIt(user, dialog);
+    expect(await screen.findByText('GH₵45.00 less')).toBeVisible();
+    expect(await bodyOf(TERMS)).toEqual({
+      committed_date: '2026-12-22',
+      requested_by_party: 'SENDER',
+      change_reason_code: 'SENDER_SCHEDULED',
+      note: 'Back to the batch day',
+    });
+  });
+
+  // Break caught: an act that changes the day or the price when it was refused or cancelled, or a cancel that sends the request anyway or loses what the officer chose.
+  it('changes nothing when it is cancelled, and keeps what was chosen', async () => {
+    const { user } = openToAsk();
+    const dialog = await toTheReview(user);
+    await user.type(noteField(dialog), 'A reason');
+    await user.click(within(dialog).getByRole('button', { name: ASK.cancel }));
+    await waitFor(() => {
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+    });
+    expect(sent(TERMS)).toHaveLength(0);
+    expect(dayField()).toHaveValue('22/12/2026');
+    expect(screen.getByRole('radio', { name: 'The sender' })).toBeChecked();
+    expect(reasonField()).toHaveValue('SENDER_SCHEDULED');
+    expect(sent(LIST)).toHaveLength(1);
+  });
+
+  // Break caught: a stale order (the version the review read is not the server's now) that is sent again as it was, or that loses the officer's note; or one that reads again only when a button is pressed.
+  it('tells a stale order as it is, reads the order again at once, keeps the note, and asks the next time on the new version and a new key', async () => {
+    let posts = 0;
+    let orderReads = 0;
+    const { user } = openToAsk({
+      [ORDER]: () => {
+        orderReads += 1;
+        return orderRead(
+          COMMITMENT_ORDER,
+          ORDER_CODE_OF_THE_TESTS,
+          orderReads <= 2 ? ORDER_VERSION : NEXT_ORDER_VERSION,
+        );
+      },
+      [TERMS]: () => {
+        posts += 1;
+        return posts === 1
+          ? refusal(409, 'STATE_CONFLICT', { rule: 'stale' })
+          : termsChangeAnswer();
+      },
+    });
+    const dialog = await toTheReview(user);
+    await user.type(noteField(dialog), 'The recipient will be away on Monday');
+    await askForIt(user, dialog);
+    expect(await within(dialog).findByText(DAY_PRICE_RULES.stale)).toBeVisible();
+    // The order is read again without a press, and the note is where the officer left it.
+    await waitFor(() => {
+      expect(orderReads).toBe(3);
+    });
+    expect(noteField(dialog)).toHaveValue('The recipient will be away on Monday');
+    expect(screen.queryByText(ASK.asked.lead)).toBeNull();
+    // The way out of the refusal is the record, as for a move; what was written is kept all through.
+    await user.click(within(dialog).getByRole('button', { name: 'Reload the record' }));
+    await waitFor(() => {
+      expect(orderReads).toBe(4);
+    });
+    expect(noteField(dialog)).toHaveValue('The recipient will be away on Monday');
+    await askForIt(user, await review());
+    expect(await screen.findByText(ASK.asked.lead)).toBeVisible();
+    const [first, second] = sent(TERMS);
+    expect(first?.headers.get('If-Match')).toBe(`"${ORDER_VERSION}"`);
+    expect(second?.headers.get('If-Match')).toBe(`"${NEXT_ORDER_VERSION}"`);
+    expect(second?.headers.get('Idempotency-Key')).not.toBe(first?.headers.get('Idempotency-Key'));
+    expect(await second?.clone().json()).toEqual(await first?.clone().json());
+  });
+
+  // Break caught: a lost answer that is a second request (a new key, another body or another version), which would leave two requests waiting for one day.
+  it('is sent again unchanged under the same key after a lost answer, and asks once', async () => {
+    let posts = 0;
+    const { user } = openToAsk({
+      [TERMS]: () => {
+        posts += 1;
+        return posts === 1 ? Promise.reject(new TypeError('Failed to fetch')) : termsChangeAnswer();
+      },
+    });
+    const dialog = await toTheReview(user);
+    await user.type(noteField(dialog), 'A reason');
+    await askForIt(user, dialog);
+    expect(
+      await within(dialog).findByText(/We could not confirm whether this was done/),
+    ).toBeVisible();
+    // The note cannot be changed while the outcome is in doubt: what a retry sends is what was sent.
+    await user.click(within(dialog).getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText(ASK.asked.lead)).toBeVisible();
+    const [first, second] = sent(TERMS);
+    expect(second?.headers.get('Idempotency-Key')).toBe(first?.headers.get('Idempotency-Key'));
+    expect(second?.headers.get('If-Match')).toBe(first?.headers.get('If-Match'));
+    expect(await second?.clone().json()).toEqual(await first?.clone().json());
+  });
+
+  // Break caught: a refusal of the request told in the words of an address (the table of the orders speaks of "another address"), or a rule nobody wrote words for hidden.
+  it.each(Object.entries(DAY_PRICE_RULES).filter(([rule]) => rule !== 'stale'))(
+    'tells %s as it is for a day, with nothing asked for',
+    async (rule, words) => {
+      const { user } = openToAsk({
+        [TERMS]: () => refusal(409, 'STATE_CONFLICT', { rule }),
+      });
+      const dialog = await toTheReview(user);
+      await user.type(noteField(dialog), 'A reason');
+      await askForIt(user, dialog);
+      expect(await within(dialog).findByText(words)).toBeVisible();
+      // What the refusal says is about a day: no word of an address is in what it says (the note's own help is not a refusal).
+      const said = within(dialog)
+        .getAllByRole('alert')
+        .map((alert) => alert.textContent)
+        .join(' ');
+      expect(said).not.toMatch(/address/i);
+      expect(sent(TERMS)).toHaveLength(1);
+      expect(screen.queryByText(ASK.asked.lead)).toBeNull();
+    },
+  );
+
+  it('tells a rule it has no words for in sentence case beside the words of its code, and hides none', async () => {
+    const { user } = openToAsk({
+      [TERMS]: () => refusal(409, 'STATE_CONFLICT', { rule: 'a_new_rule_of_the_api' }),
+    });
+    const dialog = await toTheReview(user);
+    await user.type(noteField(dialog), 'A reason');
+    await askForIt(user, dialog);
+    expect(await within(dialog).findByText(/Nothing was asked for/)).toBeVisible();
+    expect(within(dialog).getByText('The rule behind it: A new rule of the api.')).toBeVisible();
+  });
+
+  // Break caught: a note the API refused told as a failure of the whole request, or told in the words of an address, or left unmarked on its field.
+  it('marks the note when the server refuses it, in the words of the note', async () => {
+    const { user } = openToAsk({
+      [TERMS]: () =>
+        json(400, {
+          code: 'VALIDATION_FAILED',
+          message: 'Diagnostic text that must never reach a screen.',
+          details: { violations: [{ in: 'body', pointer: '/note', rule: 'phone_number' }] },
+        }),
+    });
+    const dialog = await toTheReview(user);
+    await user.type(noteField(dialog), 'Ring 0241234567');
+    await askForIt(user, dialog);
+    expect((await within(dialog).findAllByText(ASK.noteRefused)).length).toBeGreaterThan(0);
+    expect(noteField(dialog)).toHaveAttribute('aria-invalid', 'true');
+    expect(within(dialog).queryByText(DIAGNOSTIC)).toBeNull();
+  });
+
+  // Break caught: a request sent on the version the page had before the review read the order again (the read that the review made when it opened is still on its way), which the server then refuses as stale.
+  it('sends nothing while the order is being read as the review opens, and goes on the version of that read once it arrives', async () => {
+    let orderReads = 0;
+    let release: (response: Response) => void = () => undefined;
+    const pending = new Promise<Response>((resolve) => {
+      release = resolve;
+    });
+    const { user } = openToAsk({
+      [ORDER]: () => {
+        orderReads += 1;
+        return orderReads === 2
+          ? pending
+          : orderRead(COMMITMENT_ORDER, ORDER_CODE_OF_THE_TESTS, ORDER_VERSION);
+      },
+    });
+    const dialog = await toTheReview(user);
+    await waitFor(() => {
+      expect(orderReads).toBe(2);
+    });
+    expect(within(dialog).getByText(ASK.readingOrder)).toBeVisible();
+    await user.type(noteField(dialog), 'A reason');
+    await askForIt(user, dialog);
+    expect(sent(TERMS)).toHaveLength(0);
+    release(orderRead(COMMITMENT_ORDER, ORDER_CODE_OF_THE_TESTS, NEXT_ORDER_VERSION));
+    await waitFor(() => {
+      expect(within(dialog).queryByText(ASK.readingOrder)).toBeNull();
+    });
+    await askForIt(user, dialog);
+    expect(await screen.findByText(ASK.asked.lead)).toBeVisible();
+    expect(sent(TERMS)).toHaveLength(1);
+    expect(sent(TERMS)[0]?.headers.get('If-Match')).toBe(`"${NEXT_ORDER_VERSION}"`);
+  });
+
+  // Break caught: a request sent without the order's version (the read failed or is on its way), or a failed read of the order with no way to read it again.
+  it('asks for nothing while the order is not read, and says so, with a way to read it again', async () => {
+    let orderReads = 0;
+    const { user } = openToAsk({
+      [ORDER]: () => {
+        orderReads += 1;
+        return orderReads === 1
+          ? orderRead(COMMITMENT_ORDER)
+          : orderReads === 2
+            ? refusal(500, 'INTERNAL_ERROR')
+            : orderRead(COMMITMENT_ORDER, ORDER_CODE_OF_THE_TESTS, NEXT_ORDER_VERSION);
+      },
+    });
+    const dialog = await toTheReview(user);
+    expect(await within(dialog).findByText(ASK.orderRefused)).toBeVisible();
+    await user.type(noteField(dialog), 'A reason');
+    await askForIt(user, dialog);
+    expect(sent(TERMS)).toHaveLength(0);
+    await user.click(within(dialog).getByRole('button', { name: ASK.readOrderAgain }));
+    await waitFor(() => {
+      expect(orderReads).toBe(3);
+    });
+    await waitFor(() => {
+      expect(within(dialog).queryByText(ASK.orderRefused)).toBeNull();
+    });
+    await askForIt(user, dialog);
+    expect(await screen.findByText(ASK.asked.lead)).toBeVisible();
+    expect(sent(TERMS)[0]?.headers.get('If-Match')).toBe(`"${NEXT_ORDER_VERSION}"`);
+  });
+
+  // Break caught: a request for a session that holds the keys but whose seat is another hub told as a day that failed, or a missing key told in the words of an address.
+  it('tells a refusal of authority in the words of the day', async () => {
+    const { user } = openToAsk({
+      [TERMS]: () => refusal(403, 'PERMISSION_DENIED'),
+    });
+    const dialog = await toTheReview(user);
+    await user.type(noteField(dialog), 'A reason');
+    await askForIt(user, dialog);
+    expect(
+      await within(dialog).findByText(
+        cannotText(
+          'pricing.reprice.request',
+          'ask for an order to be moved to a day that changes its price',
+        ),
+      ),
+    ).toBeVisible();
   });
 });
 

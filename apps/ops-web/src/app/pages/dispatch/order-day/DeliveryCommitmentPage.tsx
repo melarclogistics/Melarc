@@ -7,6 +7,7 @@ import { NotFoundPage } from '../../NotFoundPage';
 import { orderPath } from '../../orders/orders-presentation';
 import '../dispatch-pages.css';
 import { DeliveryCommitmentBody } from './DeliveryCommitmentBody';
+import { identityTitle, useOrderIdentity } from './order-identity';
 
 /**
  * The way back, above the record: **to the call of the parcel and to the order, each only for a session that may open it** (the call is read under the key that reads the calls, the order's page under the
@@ -34,11 +35,25 @@ export function DeliveryCommitmentPage() {
   const { id } = useParams();
   const orderId = uuidOf(id)?.toLowerCase();
   if (orderId === undefined) return <NotFoundPage />;
+  return <OrderDays orderId={orderId} />;
+}
+
+/**
+ * The page of one order, **named by the order's own read** (B10-08): the code is in the title of the tab and the header, from `getOrder` for the identifier of the address and from nothing else, and a session
+ * that may not read the order is told that the code is not shown to it.
+ */
+function OrderDays({ orderId }: { readonly orderId: string }) {
+  const identity = useOrderIdentity(orderId);
+  const code = identityTitle(identity);
   return (
     <>
-      <title>The days promised · Melarc Ops Portal</title>
+      <title>
+        {code === undefined
+          ? 'The days promised · Melarc Ops Portal'
+          : `The days promised · ${code} · Melarc Ops Portal`}
+      </title>
       <WayBack orderId={orderId} />
-      <DeliveryCommitmentBody orderId={orderId} />
+      <DeliveryCommitmentBody orderId={orderId} identity={identity} />
     </>
   );
 }

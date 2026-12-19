@@ -26,6 +26,7 @@ import {
   stopFixture,
 } from '../../../src/test-support/run-data';
 import { listBody, promise } from '../../../src/test-support/commitment-data';
+import { captured } from '../../../src/test-support/orders-fixture';
 import {
   decidedAnswer,
   locationList,
@@ -80,7 +81,14 @@ export interface ActsOptions {
     readonly promises: readonly Json[];
     readonly answer?: 'applies' | 'price-would-change' | 'beyond-window';
     readonly leavesTheDraft?: boolean;
+    /** The reads of the history that fail, by their place among the reads of it (1 is the first): a read that is lost on its way, so that a page that must read the history again is seen to offer a read and nothing else. */
+    readonly historyReadsThatFail?: readonly number[];
   };
+  /**
+   * The orders the pages name and ask the request of a day on (E5, B10-02 and B10-08): each is read at `GET /orders/{id}` with the code given, and the version `"order-v1"` that a request for a day is made on
+   * (a request on another version is refused as stale, as the API does). **By default the order of each page of the options is there, under a code of its own.**
+   */
+  readonly orders?: readonly { readonly id: string; readonly code: string }[];
 }
 
 export interface ActsApi {
@@ -98,6 +106,15 @@ export interface ActsApi {
   readonly run: () => Json;
   /** The version of the run the stand-in last gave. */
   readonly version: () => string;
+  /** The promises of the order as the stand-in holds them now (the first is the oldest). */
+  readonly promises: () => readonly Json[];
+  /**
+   * **Another officer moves the order's day** (B10-04): a promise is appended and the one in force is replaced, as the API does for any officer. It is one act of the stand-in, listed in `applied` as any
+   * move is, so that a test counts the acts and sees that a retry of the first adds none.
+   */
+  readonly anotherOfficerMoves: (day: string) => void;
+  /** The requests for a day that changes the price the stand-in took (E5, B10-02): what was asked for, as the stand-in kept it. */
+  readonly termsChanges: () => readonly Json[];
 }
 
 const JSON_HEADERS = { 'content-type': 'application/json', 'cache-control': 'no-store' };
@@ -143,6 +160,14 @@ function callRecord(answer: CallAnswer, body: Json | undefined, taken: Json[]): 
   });
 }
 
+/** The request for a day as the API answers it: captured from the API (a corridor order asked for its off-day), given the order, its code and the day asked for. */
+const termsChangeFixture = (orderId: string, code: string, day: string): Json => ({
+  ...captured('terms-change-reprice-moves-day'),
+  order_id: orderId,
+  order_code: code,
+  new_committed_date: day,
+});
+
 const stopSkipped = (stop: keyof typeof STOP): Json =>
   stopFixture(stop, { state: 'SKIPPED', skip_reason_code: 'STOP_REMOVED' });
 
@@ -186,7 +211,10 @@ export async function stubDispatchActs(
   options: ActsOptions = {},
 ): Promise<ActsApi> {
   const callAnswer = options.callAnswer ?? 'confirms-the-place';
-  const acts: Omit<ActsApi, 'run' | 'version'> = {
+  const acts: Omit<
+    ActsApi,
+    'run' | 'version' | 'promises' | 'anotherOfficerMoves' | 'termsChanges'
+  > = {
     writes: [],
     breaches: [],
     reads: [],
@@ -213,6 +241,35 @@ export async function stubDispatchActs(
   let promiseVersion = 1;
   const promiseEtag = (): string => `"com-list-v${String(promiseVersion)}"`;
   const etag = (): string => `"run-${String(version)}"`;
+  /** What each key of a move made, so that a key sent again is answered with that promise **as it stands now**, as the API answers a retry: replaced, if a later move replaced it. */
+  const revisions = new Map<string, { readonly commitmentId: string; readonly reset: boolean }>();
+  let historyReads = 0;
+  const orders = options.orders ?? [
+    ...(options.commitments === undefined
+      ? []
+      : [{ id: options.commitments.orderId, code: 'ACC-OR-7KQ2MZ' }]),
+    ...(options.locations === undefined
+      ? []
+      : [{ id: options.locations.orderId, code: 'ACC-OR-7KQ2MZ' }]),
+  ];
+  const orderEtag = '"order-v1"';
+  const termsChanges: Json[] = [];
+
+  /** The answer of a move for a promise: the promise as it stands now, the day before it, the first day and what the move reset. The first answer and a retry's are this one function. */
+  function revisionAsItStands(commitmentId: string, reset: boolean): Json | undefined {
+    const found = promises.find((each) => each.id === commitmentId);
+    if (found === undefined) return undefined;
+    const before = promises.find((each) => each.sequence === Number(found.sequence) - 1);
+    const first = promises.find((each) => each.sequence === 1);
+    if (before === undefined || first === undefined) return undefined;
+    return {
+      commitment: found,
+      previous_committed_date: String(before.committed_date),
+      // The first day is the first promise's own committed day, never the standard service day: a day asked for at intake makes them two.
+      original_committed_date: String(first.committed_date),
+      confirmation_reset: reset,
+    };
+  }
   const replies = new Map<
     string,
     { status: number; body: unknown; headers: Record<string, string> }
@@ -279,7 +336,27 @@ export async function stubDispatchActs(
     ) {
       acts.reads.push(`GET ${path}`);
       reads.calls.push(`GET ${pathname}`);
+      historyReads += 1;
+      if (options.commitments.historyReadsThatFail?.includes(historyReads) === true) {
+        return json(route, 500, {
+          code: 'INTERNAL_ERROR',
+          message: 'The history could not be read',
+          request_id: 'stand-in-request',
+        });
+      }
       return json(route, 200, listBody(promises), { etag: promiseEtag() });
+    }
+    // The order that names a page (`getOrder`): the code is the stand-in's, the version one that never moves.
+    const read = orders.find((each) => method === 'GET' && path === `/orders/${each.id}`);
+    if (read !== undefined) {
+      acts.reads.push(`GET ${path}`);
+      reads.calls.push(`GET ${pathname}`);
+      return json(
+        route,
+        200,
+        { ...captured('order'), id: read.id, code: read.code },
+        { etag: orderEtag },
+      );
     }
     if (method === 'GET') {
       if (path === `/orders/${ORDER_A}/contacts` || path === '/recipient-confirmations') {
@@ -303,6 +380,20 @@ export async function stubDispatchActs(
     // A key sent again is the same act: the answer it had, and nothing done twice.
     if (key !== undefined) {
       acts.keysSeen.set(key, (acts.keysSeen.get(key) ?? 0) + 1);
+      // A move sent again is answered with the promise **as it stands now** (the API's own account of a retry): replaced, with `superseded_at`, if a later move replaced it, and no second move made.
+      const made = revisions.get(key);
+      if (
+        made !== undefined &&
+        method === 'POST' &&
+        options.commitments !== undefined &&
+        path === `/orders/${options.commitments.orderId}/delivery-commitment`
+      ) {
+        acts.writes.push(done);
+        reads.calls.push(`${method} ${pathname}`);
+        return json(route, 201, revisionAsItStands(made.commitmentId, made.reset), {
+          etag: promiseEtag(),
+        });
+      }
       const earlier = replies.get(`${method} ${path} ${key}`);
       if (earlier !== undefined) {
         acts.writes.push(done);
@@ -558,13 +649,13 @@ export async function stubDispatchActs(
         approved_by_staff_id: OFFICER_ID,
         created_at: '2026-12-19T09:50:00.000Z',
       });
-      const previous = String(inForce.committed_date);
       promises = [
         ...promises.slice(0, -1),
         { ...inForce, superseded_at: '2026-12-19T09:50:00.000Z' },
         next,
       ];
       promiseVersion += 1;
+      if (key !== undefined) revisions.set(key, { commitmentId: next.id, reset: true });
       if (options.commitments.leavesTheDraft === true) {
         // As migration 0220 does: the parcel standing on a draft of another day is taken off it in the same change, kept as history with the system's reason, and a live approval of its load ends.
         version += 1;
@@ -587,16 +678,45 @@ export async function stubDispatchActs(
           review_token: 'token-3',
         };
       }
-      return answered(
-        201,
-        {
-          commitment: next,
-          previous_committed_date: previous,
-          original_committed_date: String(inForce.default_date),
-          confirmation_reset: true,
-        },
-        { etag: promiseEtag() },
-      );
+      return answered(201, revisionAsItStands(next.id, true), { etag: promiseEtag() });
+    }
+
+    // The request for a day that changes the price, as a change of terms (B10-02): on the order's own version, a day with its party and its reason, a note, and never a place.
+    const target = orders.find(
+      (each) => method === 'POST' && path === `/orders/${each.id}/terms-change`,
+    );
+    if (target !== undefined) {
+      acts.writes.push(done);
+      reads.calls.push(`${method} ${pathname}`);
+      const headers = route.request().headers();
+      const sent = body ?? {};
+      if (key === undefined || key.length < 8) acts.breaches.push(`${path}: no Idempotency-Key`);
+      if (headers['if-match'] !== orderEtag) {
+        acts.breaches.push(
+          `${path}: If-Match ${String(headers['if-match'])} is not the order's own version (${orderEtag})`,
+        );
+        return conflict(route, 'stale');
+      }
+      if ('location' in sent || 'destination_zone_authorization' in sent) {
+        acts.breaches.push(`${path}: a day is asked for together with a place`);
+      }
+      if (
+        typeof sent.committed_date !== 'string' ||
+        typeof sent.change_reason_code !== 'string' ||
+        typeof sent.requested_by_party !== 'string' ||
+        typeof sent.note !== 'string' ||
+        sent.note.trim() === ''
+      ) {
+        acts.breaches.push(`${path}: a request for a day without its day, party, reason or note`);
+        return json(route, 400, {
+          code: 'VALIDATION_FAILED',
+          message: 'The request is not valid',
+          request_id: 'stand-in-request',
+        });
+      }
+      const asked = termsChangeFixture(target.id, target.code, sent.committed_date);
+      termsChanges.push({ ...asked, note: sent.note });
+      return answered(201, asked, { etag: '"terms-v1"' });
     }
 
     // A write nobody answers is a failure of the test, listed with the other requests that have no answer.
@@ -608,5 +728,25 @@ export async function stubDispatchActs(
     ...acts,
     run: () => run,
     version: etag,
+    promises: () => promises,
+    anotherOfficerMoves: (day: string) => {
+      const inForce = promises.at(-1);
+      if (inForce === undefined) throw new Error('The order holds no promise to move.');
+      const stamp = '2026-12-19T10:30:00.000Z';
+      const next = promise({
+        sequence: promises.length + 1,
+        default_date: inForce.default_date,
+        requested_date: null,
+        committed_date: day,
+        change_reason_code: 'MELARC_DELAY',
+        requested_by_party: 'MELARC',
+        approved_by_staff_id: OFFICER_ID,
+        created_at: stamp,
+      });
+      promises = [...promises.slice(0, -1), { ...inForce, superseded_at: stamp }, next];
+      promiseVersion += 1;
+      acts.applied.push(`POST /orders/${options.commitments?.orderId ?? ''}/delivery-commitment`);
+    },
+    termsChanges: () => termsChanges,
   };
 }

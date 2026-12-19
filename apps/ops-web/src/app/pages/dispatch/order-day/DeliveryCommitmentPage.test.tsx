@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import {
   APPROVER_ID,
+  ASKED_AT_INTAKE,
   COMMITMENT_ORDER,
   FULL_HISTORY,
   MOVED_ONCE,
@@ -12,9 +13,13 @@ import {
   REVISE_WITH_LINKS,
   commitmentApi,
   commitmentList,
+  ORDER_CODE_OF_THE_TESTS,
+  orderRead,
   promise,
   promiseId,
   revisedAnswer,
+  SIMILAR_ORDER,
+  SIMILAR_ORDER_CODE,
 } from '../../../../test-support/commitment-fixture';
 import { installFakeApi, type FakeApi, type Handler } from '../../../../test-support/fake-api';
 import {
@@ -31,6 +36,7 @@ import { refusal } from '../../../../test-support/staff-api';
  * nine states of the whole are at the end of this file.
  */
 const LIST = `GET /orders/${COMMITMENT_ORDER}/delivery-commitments`;
+const ORDER = `GET /orders/${COMMITMENT_ORDER}`;
 const REVISE = `POST /orders/${COMMITMENT_ORDER}/delivery-commitment`;
 const DIAGNOSTIC = /Diagnostic text that must never reach a screen\./;
 
@@ -112,16 +118,38 @@ describe('the days promised', () => {
     expect(within(nth(items, 5)).getByText('Recorded 18 Dec, 18:00.')).toBeVisible();
   });
 
-  // Break caught: the original day, or the day asked for, lost from a promise, so that a move cannot be read against what was first expected and what was asked.
-  it('tells the original day of each promise and the day asked for where one was', async () => {
+  // Break caught: the standard service day, or the day asked for, lost from a promise, so that a move cannot be read against what ordinary service gave and what was asked.
+  it('tells the standard service day of each promise and the day asked for where one was', async () => {
     open(MOVED_ONCE);
     await page();
     const first = nth(entries(), 0);
     const second = nth(entries(), 1);
-    expect(within(first).getByText('Original day: Fri 18 Dec 2026.')).toBeVisible();
+    expect(within(first).getByText('Standard service day: Fri 18 Dec 2026.')).toBeVisible();
     expect(within(first).queryByText(/Asked for/)).toBeNull();
-    expect(within(second).getByText('Original day: Fri 18 Dec 2026.')).toBeVisible();
+    expect(within(second).getByText('Standard service day: Fri 18 Dec 2026.')).toBeVisible();
     expect(within(second).getByText('Asked for: Mon 21 Dec 2026.')).toBeVisible();
+    expect(document.body.textContent).not.toMatch(/Original day/);
+  });
+
+  // Break caught (B10-07, "Original day"): the day ordinary service gave told as the original day, or as the first promised one, for an order whose first promise is another day because a day was asked for at
+  // intake (migration 0217 allows it): the standard day, the first promised day and the promise's own day are three facts, each with its own label, and distinct dates prove none is taken for another.
+  it('tells the standard service day and the first promised day apart, where a day asked for at intake made them two', async () => {
+    open(ASKED_AT_INTAKE);
+    await page();
+    const first = nth(entries(), 0);
+    const second = nth(entries(), 1);
+    expect(within(first).getByText('1st promise: Mon 21 Dec 2026')).toBeVisible();
+    expect(within(first).getByText('Standard service day: Fri 18 Dec 2026.')).toBeVisible();
+    // The first promise is the first promised day: its title says so, and it is not said twice there.
+    expect(within(first).queryByText(/First promised day/)).toBeNull();
+    expect(within(second).getByText('2nd promise: Tue 22 Dec 2026')).toBeVisible();
+    expect(within(second).getByText('Standard service day: Fri 18 Dec 2026.')).toBeVisible();
+    expect(within(second).getByText('First promised day: Mon 21 Dec 2026.')).toBeVisible();
+    expect(within(second).getByText('Asked for: Tue 22 Dec 2026.')).toBeVisible();
+    expect(
+      screen.getByText(/Promised for Tue 22 Dec 2026\. First promised for Mon 21 Dec 2026\./),
+    ).toBeVisible();
+    expect(document.body.textContent).not.toMatch(/Original day/);
   });
 
   // Break caught: who asked and why told by one half, or a recipient's own request told as if Melarc had missed the day (which would charge a customer's choice to Melarc's record).
@@ -171,14 +199,15 @@ describe('the days promised', () => {
     open(MOVED_ONCE);
     await page();
     expect(
-      screen.getByText('Promised for Mon 21 Dec 2026. First promised for Fri 18 Dec 2026.'),
+      screen.getByText(/Promised for Mon 21 Dec 2026\. First promised for Fri 18 Dec 2026\./),
     ).toBeVisible();
   });
 
   it('says where the order stands for an order that was never moved', async () => {
     open(ONE_PROMISE);
     await page();
-    expect(screen.getByText('Promised for Fri 18 Dec 2026.')).toBeVisible();
+    expect(screen.getByText(/Promised for Fri 18 Dec 2026\./)).toBeVisible();
+    expect(screen.queryByText(/First promised for/)).toBeNull();
     expect(entries()).toHaveLength(1);
   });
 });
@@ -217,7 +246,7 @@ describe('what the read does not give', () => {
 describe('the way back', () => {
   // Break caught: a link to a page the session may not open (the call or the order), or a page with no way back for one that may.
   it('links to the call and to the order only for a session that may open each', async () => {
-    open(MOVED_ONCE, REVISE_WITH_LINKS);
+    open(MOVED_ONCE, REVISE_WITH_LINKS, { [ORDER]: () => orderRead() });
     await page();
     expect(screen.getByRole('link', { name: 'Back to the call' })).toHaveAttribute(
       'href',
@@ -244,6 +273,116 @@ describe('the way back', () => {
   });
 });
 
+describe('which order it is', () => {
+  const sentence = () => document.querySelector('.ui-record-header__sentence')?.textContent ?? '';
+
+  // Break caught (B10-08): a page that names no order (two orders that look alike are told apart by nothing), or one that takes the name from the address, a link or a label instead of from the order's own read.
+  it('names the order by the code its own read gives, in the header and in the title of the tab', async () => {
+    open(MOVED_ONCE, REVISE_WITH_LINKS, { [ORDER]: () => orderRead() });
+    await page();
+    await waitFor(() => {
+      expect(sentence()).toBe(
+        `Order ${ORDER_CODE_OF_THE_TESTS}. Promised for Mon 21 Dec 2026. First promised for Fri 18 Dec 2026.`,
+      );
+    });
+    await waitFor(() => {
+      expect(document.title).toBe(
+        `The days promised · ${ORDER_CODE_OF_THE_TESTS} · Melarc Ops Portal`,
+      );
+    });
+  });
+
+  // Break caught (B10-08): the order's read, which carries the recipient's number in full (it is the order's own page's read), drawn on a page that needs only the order's code.
+  it('draws nothing of the order but its code: no number of the recipient, whole or masked, from the read that names it', async () => {
+    open(MOVED_ONCE, REVISE_WITH_LINKS, { [ORDER]: () => orderRead() });
+    await page();
+    await screen.findByText(new RegExp(`^Order ${ORDER_CODE_OF_THE_TESTS}\\.`));
+    expect(document.body.textContent).not.toMatch(/233\s?24|024\s?123|\+233|0241234567/);
+    expect(document.body.innerHTML).not.toMatch(/233241234567|024 123 4567/);
+  });
+
+  // Break caught (B10-08): the right order named for the wrong reason (the address trusted), which two orders with codes one character apart and the same recipient would expose: the page of one must name that one.
+  it('names exactly the order whose identifier is in the address, between two orders that differ in one character and have the same recipient', async () => {
+    api = installFakeApi(
+      commitmentApi(REVISE_WITH_LINKS, {
+        [LIST]: () => commitmentList(MOVED_ONCE),
+        [ORDER]: () => orderRead(COMMITMENT_ORDER, ORDER_CODE_OF_THE_TESTS),
+        [`GET /orders/${SIMILAR_ORDER}`]: () => orderRead(SIMILAR_ORDER, SIMILAR_ORDER_CODE),
+        [`GET /orders/${SIMILAR_ORDER}/delivery-commitments`]: () => commitmentList(MOVED_ONCE),
+      }),
+    );
+    const { unmount } = renderApp(`/orders/${COMMITMENT_ORDER}/delivery-commitment`);
+    await screen.findByText(new RegExp(`^Order ${ORDER_CODE_OF_THE_TESTS}\\.`));
+    expect(document.body.textContent).not.toContain(SIMILAR_ORDER_CODE);
+    unmount();
+
+    renderApp(`/orders/${SIMILAR_ORDER}/delivery-commitment`);
+    await screen.findByText(new RegExp(`^Order ${SIMILAR_ORDER_CODE}\\.`));
+    expect(document.body.textContent).not.toContain(ORDER_CODE_OF_THE_TESTS);
+    // Each page asked for its own order and no other.
+    const asked = api.requests.map((request) => new URL(request.url).pathname);
+    expect(asked).toContain(`/api/v1/orders/${SIMILAR_ORDER}`);
+  });
+
+  // Break caught (B10-08): the code of another order drawn under this page's address because the read of one order was answered with another (the judge of the read names the order it is for).
+  it('never names an order by an answer that is for another order', async () => {
+    open(MOVED_ONCE, REVISE_WITH_LINKS, {
+      [ORDER]: () => orderRead(SIMILAR_ORDER, SIMILAR_ORDER_CODE),
+    });
+    await page();
+    expect(await screen.findByText(/The order’s code could not be read just now\./)).toBeVisible();
+    expect(document.body.textContent).not.toContain(SIMILAR_ORDER_CODE);
+    // The page works as it did: the history is there.
+    expect(entries()).toHaveLength(2);
+  });
+
+  // Break caught (B10-08): a code from the address (a label in the query, a name in the hash) drawn as the order's identity.
+  it('takes nothing of the order’s name from the address', async () => {
+    open(
+      MOVED_ONCE,
+      REVISE_WITH_LINKS,
+      { [ORDER]: () => orderRead() },
+      `/orders/${COMMITMENT_ORDER}/delivery-commitment?order=ACC-OR-LABEL1&code=ACC-OR-LABEL2#ACC-OR-LABEL3`,
+    );
+    await page();
+    await screen.findByText(new RegExp(`^Order ${ORDER_CODE_OF_THE_TESTS}\\.`));
+    expect(document.body.textContent).not.toMatch(/LABEL/);
+    expect(document.title).not.toMatch(/LABEL/);
+  });
+
+  // Break caught (B10-08): a read of the order sent for a session that may not read it (forcing a broader permission), or a page that is told as if it named the order when it cannot.
+  it('says plainly that the order’s code is not shown to a session that may not read the price, asks for no order, and keeps the page', async () => {
+    open(MOVED_ONCE, REVISE_KEYS);
+    await page();
+    await waitFor(() => {
+      expect(sentence()).toBe(
+        'The order’s code is not shown to your account. Promised for Mon 21 Dec 2026. First promised for Fri 18 Dec 2026.',
+      );
+    });
+    expect(
+      api.requests.some(
+        (request) => new URL(request.url).pathname === `/api/v1/orders/${COMMITMENT_ORDER}`,
+      ),
+    ).toBe(false);
+    expect(entries()).toHaveLength(2);
+    expect(screen.getByRole('button', { name: 'Move the day' })).toBeVisible();
+    expect(document.title).toBe('The days promised · Melarc Ops Portal');
+  });
+
+  // Break caught (B10-08): a failed read of the order that stops the page (nothing is lost but the name), or one that is told as if the code were shown.
+  it('says that the code could not be read when the order’s read fails, and keeps the page working', async () => {
+    open(MOVED_ONCE, REVISE_WITH_LINKS, { [ORDER]: () => refusal(500, 'INTERNAL_ERROR') });
+    await page();
+    await waitFor(() => {
+      expect(sentence()).toBe(
+        'The order’s code could not be read just now. Promised for Mon 21 Dec 2026. First promised for Fri 18 Dec 2026.',
+      );
+    });
+    expect(entries()).toHaveLength(2);
+    expect(screen.getByRole('button', { name: 'Move the day' })).toBeVisible();
+  });
+});
+
 describe('a direct link', () => {
   // Break caught: an address that is not an order's identifier sent to the API as it is (a path made of text), or a page drawn for nothing.
   it('is not found for an address that is not an order’s identifier, and asks the API for nothing', async () => {
@@ -252,14 +391,20 @@ describe('a direct link', () => {
     expect(api.requests.some((request) => request.url.includes('delivery-commitment'))).toBe(false);
   });
 
-  it('opens at its own address and reads the history of that order, and asks for nothing else of the call or the order', async () => {
-    open(MOVED_ONCE, REVISE_WITH_LINKS);
+  it('opens at its own address and reads the history of that order, and of the order only what names it, and nothing of the call', async () => {
+    open(MOVED_ONCE, REVISE_WITH_LINKS, { [ORDER]: () => orderRead() });
     await page();
+    await screen.findByText(new RegExp(`^Order ${ORDER_CODE_OF_THE_TESTS}\\.`));
     const reads = api.requests
       .filter((request) => request.method === 'GET')
       .map((request) => new URL(request.url).pathname.replace(/^\/api\/v1/, ''))
       .filter((path) => path.startsWith('/orders'));
-    expect(reads).toEqual([`/orders/${COMMITMENT_ORDER}/delivery-commitments`]);
+    expect(reads.toSorted()).toEqual(
+      [
+        `/orders/${COMMITMENT_ORDER}`,
+        `/orders/${COMMITMENT_ORDER}/delivery-commitments`,
+      ].toSorted(),
+    );
     expect(writes()).toHaveLength(0);
   });
 
@@ -288,7 +433,7 @@ describe('an order that holds no promise', () => {
   it('says there is none, and offers no act even to a session that may move a day', async () => {
     open([], REVISE_KEYS);
     await page();
-    expect(screen.getByText('No day is promised for this order yet.')).toBeVisible();
+    expect(screen.getByText(/No day is promised for this order yet\./)).toBeVisible();
     expect(
       screen.getByText('This order has no promise on record: there is no day to show or to move.'),
     ).toBeVisible();
@@ -359,7 +504,7 @@ describeInterfaceStates('the days promised', {
   empty: {
     test: async () => {
       open([], REVISE_KEYS);
-      expect(await screen.findByText('No day is promised for this order yet.')).toBeVisible();
+      expect(await screen.findByText(/No day is promised for this order yet\./)).toBeVisible();
     },
   },
   'validation error': {

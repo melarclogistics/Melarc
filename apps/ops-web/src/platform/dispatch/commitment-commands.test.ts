@@ -6,6 +6,7 @@ import {
   LIST_VERSION,
   MOVED_ONCE,
   listBody,
+  replayOfA,
   revisedBody,
 } from '../../test-support/commitment-data';
 import { errorResponse, installFakeApi, json, type FakeApi } from '../../test-support/fake-api';
@@ -112,6 +113,19 @@ describe('the revision of a promise', () => {
     expect(revised.commitment.committed_date).toBe('2026-12-22');
     expect(revised.previous_committed_date).toBe('2026-12-21');
     expect(revised.original_committed_date).toBe('2026-12-18');
+    expect(revised.confirmation_reset).toBe(true);
+  });
+
+  // Break caught (B10-04): the answer to a retry of a move that a later move has replaced (the API answers a retry with the promise as it stands now) refused as an answer that is not the API's, which leaves the
+  // outcome of a move that was done in doubt for ever. It is the move that was done, and it says it is no longer in force.
+  it('answers a retry that a later move has replaced as the move that was done, no longer in force, with the days as they were recorded', async () => {
+    api = installFakeApi({ [`POST ${PATH}`]: () => json(201, replayOfA(), etag('c3')) });
+    const revised = await send();
+    expect(revised.in_force).toBe(false);
+    expect(revised.commitment).toMatchObject({ sequence: 2, committed_date: '2026-12-22' });
+    expect(revised.commitment.superseded_at).toBe('2026-12-19T10:00:00.000Z');
+    expect(revised.previous_committed_date).toBe('2026-12-21');
+    expect(revised.original_committed_date).toBe('2026-12-21');
     expect(revised.confirmation_reset).toBe(true);
   });
 

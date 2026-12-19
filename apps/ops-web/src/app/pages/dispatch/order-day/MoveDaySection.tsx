@@ -16,8 +16,11 @@ import {
   type CommitmentRevisionBody,
 } from '../../../../platform/dispatch/commitment-commands';
 import type { CommitmentView, RevisedView } from '../../../../platform/dispatch/commitment-shape';
+import type { TermsChangeWithVersion } from '../../../../platform/hub-orders/orders-commands';
 import { cannotText } from '../../../../platform/problem/capability-words';
 import {
+  actOfRule,
+  COMMITMENT_WORDS,
   fieldOfRule,
   isKnownRule,
   isStaleRule,
@@ -27,7 +30,6 @@ import type { Problem } from '../../../../platform/problem/problem-copy';
 import { useSignedInSession } from '../../../../platform/session/use-permissions';
 import { todayText } from '../../../../platform/time/format-time';
 import { ActDialog } from '../../manifests/ManifestActDialogs';
-import { orderPath } from '../../orders/orders-presentation';
 import { serviceDateText } from '../../pickup/pickup-presentation';
 import { sentenceOf } from '../dispatch-presentation';
 import {
@@ -41,6 +43,8 @@ import {
 } from './commitment-form-model';
 import './commitment-pages.css';
 import { PARTY_OPTION_WORDS, REASON_OPTION_WORDS } from './commitment-presentation';
+import { PriceRequested, PriceReview } from './MoveDayPriceReview';
+import { identityQuestion, type OrderIdentity } from './order-identity';
 
 /** The one request: what the officer chose, and **the version of the history as it was read** (the `If-Match`), held together so that a retry is the same act under the same key. */
 interface RevisionCommand {
@@ -52,21 +56,44 @@ interface RevisionCommand {
 const NOT_A_MISS = 'A day moved at the recipient’s request is not a Melarc miss.';
 
 /**
- * What an officer may do next about a refusal, beside its words: **the page it leads to where the session may open it** (the order's page for a price, the held parcels for a hold or a window; never a link
- * to a page the session cannot open), and **a rule this page has no words for, told in sentence case and never hidden**.
+ * What an officer may do next about a refusal, beside its words: **the page it leads to where the session may open it** (the held parcels for a hold or a window; never a link to a page the session cannot
+ * open), **the act of this page it leads to where the session may take it** (a price is asked for as a change of price, which a senior officer decides: the session that may not ask is told what its account cannot
+ * do, and never left at a dead end), and **a rule this page has no words for, told in sentence case and never hidden**.
  */
-function NextAct({ problem, orderId }: { readonly problem: Problem; readonly orderId: string }) {
+function NextAct({
+  problem,
+  onAskPrice,
+}: {
+  readonly problem: Problem;
+  readonly onAskPrice: () => void;
+}) {
   const me = useSignedInSession();
   const link = linkOfRule(problem.rule);
+  // The request for a day that changes the price is behind the order's items and repricing, and reads the order it is made on under the price's key: all three are asked of the session here, and the server asks again.
+  const mayAsk =
+    me?.holds('hub.intake.itemize') === true &&
+    me.holds('pricing.reprice.request') &&
+    me.holds('pricing.read');
   return (
     <>
       {problem.rule === undefined || isKnownRule(problem.rule) ? null : (
         <p>{`The rule behind it: ${sentenceOf(problem.rule)}.`}</p>
       )}
-      {link === 'order' && me?.holds('pricing.read') === true ? (
-        <p>
-          <Link to={orderPath(orderId)}>Open the order</Link>
-        </p>
+      {actOfRule(problem.rule) === 'ask-price-change' ? (
+        mayAsk ? (
+          <p>
+            <Button type="button" variant="secondary" onClick={onAskPrice}>
+              {COMMITMENT_WORDS.priceReview.act}
+            </Button>
+          </p>
+        ) : (
+          <p>
+            {cannotText(
+              'pricing.reprice.request',
+              'ask for an order to be moved to a day that changes its price',
+            )}
+          </p>
+        )
       ) : null}
       {link === 'held-parcels' && me?.holds('dispatch.read') === true ? (
         <p>
@@ -84,6 +111,7 @@ function NextAct({ problem, orderId }: { readonly problem: Problem; readonly ord
  */
 function MoveQuestion({
   orderId,
+  identity,
   form,
   inForce,
   version,
@@ -91,8 +119,11 @@ function MoveQuestion({
   onCancel,
   onReload,
   onRefused,
+  onAskPrice,
 }: {
   readonly orderId: string;
+  /** Which order the question is about, from the order's own read: it is the question's first line (B10-08). */
+  readonly identity: OrderIdentity;
   readonly form: MoveForm;
   /** The promise in force as the page reads it now: what the day is before this move. */
   readonly inForce: CommitmentView;
@@ -101,6 +132,8 @@ function MoveQuestion({
   readonly onCancel: () => void;
   readonly onReload: () => unknown;
   readonly onRefused: (problem: Problem) => void;
+  /** The day would change the price and the officer chooses to ask for the change of price: the question is closed and the review opens, with what was chosen. */
+  readonly onAskPrice: () => void;
 }) {
   const client = useApiClient();
   const built = buildRevision(form);
@@ -110,6 +143,7 @@ function MoveQuestion({
       title="Move the promised day?"
       consequence={
         <>
+          <p>{identityQuestion(identity)}</p>
           <p>
             The order is promised for the new day. The promise it has now stays in the history,
             unchanged.
@@ -133,7 +167,7 @@ function MoveQuestion({
       onCancel={onCancel}
       onReload={onReload}
       onRefused={onRefused}
-      aside={(problem) => <NextAct problem={problem} orderId={orderId} />}
+      aside={(problem) => <NextAct problem={problem} onAskPrice={onAskPrice} />}
     >
       <DescriptionList
         items={[
@@ -179,13 +213,17 @@ function Moved({ revised }: { readonly revised: RevisedView }) {
  */
 export function MoveDaySection({
   orderId,
+  identity,
   version,
   inForce,
   canRevise,
   onMoved,
+  onReplaced,
   onReload,
 }: {
   readonly orderId: string;
+  /** Which order this is, from the order's own read: each question says it. */
+  readonly identity: OrderIdentity;
   /** The version of the history as it was read: the `If-Match` of the move. */
   readonly version: string;
   /** The promise in force. */
@@ -194,12 +232,21 @@ export function MoveDaySection({
   readonly canRevise: boolean;
   /** The day was moved: the page reads again what the move made out of date. */
   readonly onMoved: () => void;
+  /**
+   * The move was done, and the answer to its retry is that a later move has replaced it (B10-04): **the page tells that, reads the history and says what the order is promised for only from that read**. The section
+   * says nothing of a current day and offers nothing more from here: it is not drawn until the history is read.
+   */
+  readonly onReplaced: (recorded: RevisedView) => void;
   readonly onReload: () => unknown;
 }) {
   const [form, setForm] = useState<MoveForm>(EMPTY_MOVE_FORM);
   const [errors, setErrors] = useState<MoveErrors>({});
   const [asking, setAsking] = useState(false);
   const [moved, setMoved] = useState<RevisedView | undefined>(undefined);
+  /** The review of a change of price is open (B10-02): the day the revision refused, asked for as a change of terms. */
+  const [pricing, setPricing] = useState(false);
+  /** A change of price that was asked for, as the API answered it: nothing is moved by it, and a senior officer decides it. */
+  const [asked, setAsked] = useState<TermsChangeWithVersion | undefined>(undefined);
   /** The words of a refusal that is about the day, kept on its field until the day is changed. */
   const [dayRefused, setDayRefused] = useState<string | undefined>(undefined);
   const [attempts, setAttempts] = useState(0);
@@ -220,6 +267,7 @@ export function MoveDaySection({
 
   function change(patch: Partial<MoveForm>): void {
     setMoved(undefined);
+    setAsked(undefined);
     setErrors({});
     if ('day' in patch) setDayRefused(undefined);
     setForm((current) => ({ ...current, ...patch }));
@@ -243,6 +291,7 @@ export function MoveDaySection({
     <Panel title="Move the day">
       <div className="commitment-move">
         {moved === undefined ? null : <Moved revised={moved} />}
+        {asked === undefined ? null : <PriceRequested change={asked.change} />}
         <form
           ref={formElement}
           noValidate
@@ -278,6 +327,7 @@ export function MoveDaySection({
               const party = ASKING_PARTIES.find((each) => each === value);
               if (party === undefined) return;
               setMoved(undefined);
+              setAsked(undefined);
               setErrors({});
               setForm((current) => changeParty(current, party));
             }}
@@ -313,6 +363,7 @@ export function MoveDaySection({
       {asking ? (
         <MoveQuestion
           orderId={orderId}
+          identity={identity}
           form={form}
           inForce={inForce}
           version={version}
@@ -321,8 +372,13 @@ export function MoveDaySection({
             setForm(EMPTY_MOVE_FORM);
             setErrors({});
             setDayRefused(undefined);
-            setMoved(revised);
-            onMoved();
+            if (revised.in_force) {
+              setMoved(revised);
+              onMoved();
+            } else {
+              // The first request succeeded and a later move replaced it: the day it made is not the order's day, and the page reads the history before it says which day is.
+              onReplaced(revised);
+            }
           }}
           onCancel={() => {
             setAsking(false);
@@ -332,6 +388,27 @@ export function MoveDaySection({
             if (fieldOfRule(problem.rule) === 'day') setDayRefused(problem.message);
             // The order changed under the officer's hand: the history is read again at once, so that the question shows the day it holds now, and what was chosen is kept.
             if (isStaleRule(problem.rule)) void onReload();
+          }}
+          onAskPrice={() => {
+            setAsking(false);
+            setPricing(true);
+          }}
+        />
+      ) : null}
+      {pricing ? (
+        <PriceReview
+          orderId={orderId}
+          form={form}
+          inForce={inForce}
+          onDone={(answer) => {
+            setPricing(false);
+            setForm(EMPTY_MOVE_FORM);
+            setErrors({});
+            setDayRefused(undefined);
+            setAsked(answer);
+          }}
+          onCancel={() => {
+            setPricing(false);
           }}
         />
       ) : null}

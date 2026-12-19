@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { FULL_HISTORY, ONE_PROMISE, promise } from '../../../../test-support/commitment-data';
+import {
+  ASKED_AT_INTAKE,
+  FULL_HISTORY,
+  ONE_PROMISE,
+  promise,
+} from '../../../../test-support/commitment-data';
 import {
   COMMITMENT_PARTIES,
   COMMITMENT_REASONS,
@@ -9,6 +14,7 @@ import {
   REVISION_REASONS,
 } from '../../../../platform/dispatch/commitment-shape';
 import {
+  firstPromiseOf,
   ordinalText,
   PARTY_OPTION_WORDS,
   REASON_OPTION_WORDS,
@@ -151,6 +157,34 @@ describe('where the order stands', () => {
     expect(standingSentence(history(FULL_HISTORY))).toBe(
       'Promised for Mon 28 Dec 2026. First promised for Fri 18 Dec 2026.',
     );
+  });
+
+  // Break caught (B10-07, "Original day"): the first promised day taken from the standard service day. A date asked for at intake gives a first promise that is another day (migration 0217), and "first
+  // promised for" is the first promise's own committed date, whatever the standard day was.
+  it('says the first promised day by the first promise’s own committed day, which a day asked for at intake makes another day than the standard one', () => {
+    const items = history(ASKED_AT_INTAKE);
+    expect(items[0]?.default_date).toBe('2026-12-18');
+    expect(items[0]?.committed_date).toBe('2026-12-21');
+    expect(standingSentence(items)).toBe(
+      'Promised for Tue 22 Dec 2026. First promised for Mon 21 Dec 2026.',
+    );
+    expect(standingSentence(items)).not.toMatch(/18 Dec/);
+  });
+
+  it('takes the first promise by its number, and tells no first day for a history that does not hold it', () => {
+    const items = history(ASKED_AT_INTAKE);
+    expect(firstPromiseOf(items)?.sequence).toBe(1);
+    const later = history([
+      promise({
+        sequence: 2,
+        committed_date: '2026-12-21',
+        superseded_at: '2026-12-17T09:30:00.000Z',
+      }),
+      promise({ sequence: 3, committed_date: '2026-12-22' }),
+    ]);
+    expect(firstPromiseOf(later)).toBeUndefined();
+    // No first day is made up from the oldest promise that is there.
+    expect(standingSentence(later)).toBe('Promised for Tue 22 Dec 2026.');
   });
 
   // Break caught: an order with no promise told as one promised for a day, or as nothing at all.

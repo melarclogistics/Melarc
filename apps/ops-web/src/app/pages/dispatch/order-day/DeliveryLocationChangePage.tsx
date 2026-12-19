@@ -6,6 +6,7 @@ import { useSignedInSession } from '../../../../platform/session/use-permissions
 import { uuidOf } from '../../../../platform/staff/staff-shape';
 import { NotFoundPage } from '../../NotFoundPage';
 import { LocationChangeBody } from './LocationChangeBody';
+import { identityTitle, useOrderIdentity } from './order-identity';
 import './location-change.css';
 
 /**
@@ -36,11 +37,25 @@ export function DeliveryLocationChangePage() {
   const { id } = useParams();
   const orderId = uuidOf(id);
   if (orderId === undefined) return <NotFoundPage />;
+  return <OrderRequests orderId={orderId} />;
+}
+
+/**
+ * The page of one order, **named by the order's own read** (B10-08): the code is in the title of the tab, in the header and in each question, from `getOrder` for the identifier of the address and from nothing
+ * else; a session that may not read the order is told that the code is not shown to it, and the page works as it did.
+ */
+function OrderRequests({ orderId }: { readonly orderId: string }) {
+  const identity = useOrderIdentity(orderId);
+  const code = identityTitle(identity);
   return (
     <>
-      <title>{`${LOCATION_WORDS.title} · Melarc Ops Portal`}</title>
+      <title>
+        {code === undefined
+          ? `${LOCATION_WORDS.title} · Melarc Ops Portal`
+          : `${LOCATION_WORDS.title} · ${code} · Melarc Ops Portal`}
+      </title>
       <Ways orderId={orderId} />
-      <LocationChangeBody orderId={orderId} />
+      <LocationChangeBody orderId={orderId} identity={identity} />
     </>
   );
 }

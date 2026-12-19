@@ -92,7 +92,7 @@ describe('what the call agreed', () => {
     expect(routeWords(null)).not.toMatch(/reachable/);
   });
 
-  it('tells whether the call confirmed the place, and says nobody is rung again only when it did', () => {
+  it('tells whether the call confirmed the place, and says that no repeat call is needed to confirm it only when it did', () => {
     const agreed = (applied: boolean) => {
       const agreement = view(
         appliedByRule({ agreement: exactSameDayAgreement({ applied }) }),
@@ -100,8 +100,11 @@ describe('what the call agreed', () => {
       if (agreement === null) throw new Error('No agreement.');
       return agreementItems(agreement).find((item) => item.label === 'Agreement applied')?.value;
     };
-    expect(agreed(true)).toMatch(/nobody is rung again/);
-    expect(agreed(false)).not.toMatch(/nobody is rung again/);
+    expect(agreed(true)).toBe(
+      'The agreed place was applied. No repeat call is needed to confirm this change.',
+    );
+    expect(agreed(true)).not.toMatch(/nobody is rung/);
+    expect(agreed(false)).not.toMatch(/repeat call/);
     expect(agreed(false)).toBe('No: the call that was made has not confirmed this place');
   });
 });

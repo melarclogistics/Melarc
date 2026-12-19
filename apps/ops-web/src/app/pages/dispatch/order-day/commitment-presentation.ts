@@ -85,15 +85,23 @@ export function storyOf(promise: CommitmentView): string {
 }
 
 /**
- * Where the order stands, in one sentence for the header: the day it is promised for (the promise in force, which is the last) and, once the day was moved, the day it was first promised for. An order
- * with no promise says so. **No window, no extension and no count is made of the days between**: no read gives them.
+ * **The first promise**: the one numbered 1, and no other (B10-07). The day it promised is "the first promised day", which is **not the standard service day** (`default_date`): a day asked for at intake gives
+ * a first promise that is another day (migration 0217). A history that does not hold the first promise has no first day, and none is made up from the oldest promise that is there.
+ */
+export function firstPromiseOf(items: readonly CommitmentView[]): CommitmentView | undefined {
+  return items.find((each) => each.sequence === 1);
+}
+
+/**
+ * Where the order stands, in one sentence for the header: the day it is promised for (the promise in force, which is the last) and, once the day was moved, the day it was first promised for (**the first
+ * promise's own committed day**, never the standard service day). An order with no promise says so. **No window, no extension and no count is made of the days between**: no read gives them.
  */
 export function standingSentence(items: readonly CommitmentView[]): string {
   const inForce = items.at(-1);
-  const first = items[0];
-  if (inForce === undefined || first === undefined) return 'No day is promised for this order yet.';
+  if (inForce === undefined) return 'No day is promised for this order yet.';
   const now = `Promised for ${serviceDateText(inForce.committed_date)}.`;
-  return inForce.sequence === first.sequence
+  const first = firstPromiseOf(items);
+  return first === undefined || inForce.sequence === first.sequence
     ? now
     : `${now} First promised for ${serviceDateText(first.committed_date)}.`;
 }

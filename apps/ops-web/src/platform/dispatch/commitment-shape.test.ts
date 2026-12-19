@@ -174,15 +174,48 @@ describe('the history of an order’s promises', () => {
     ).toBeUndefined();
   });
 
-  // Break caught: a runaway answer drawn in full (a timeline of any length), for want of a bound on what one order's history can be.
-  it('refuses a history longer than any order can have', () => {
-    const many = Array.from({ length: 1001 }, (_, index) =>
+  /**
+   * A whole history of this many promises, oldest first, the last in force: what the API gives, whatever its length (the contract has no ceiling on it). **Each has an identifier of its own that is one**
+   * (`promiseId` is for the first nine), so that a long history is refused for its length and for nothing else.
+   */
+  const history = (length: number): Record<string, unknown>[] =>
+    Array.from({ length }, (_, index) =>
       promise({
+        id: `c0000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`,
         sequence: index + 1,
-        superseded_at: index === 1000 ? null : '2026-12-16T09:30:00.000Z',
+        superseded_at: index === length - 1 ? null : '2026-12-16T09:30:00.000Z',
       }),
     );
-    expect(parseCommitmentList(listBody(many))).toBeUndefined();
+
+  // Break caught: a ceiling the API does not have (B10-06): the list is whole by the contract's own rule (`next_page_token` is null), and a judge that refuses the 1,001st promise refuses what the API gave, which the
+  // officer then reads as a page that cannot be loaded.
+  it('reads a whole history of any length the API gives: 1,000 and 1,001 promises alike', () => {
+    expect(parseCommitmentList(listBody(history(1000)))?.items).toHaveLength(1000);
+    expect(parseCommitmentList(listBody(history(1001)))?.items).toHaveLength(1001);
+    expect(parseCommitmentList(listBody(history(2500)))?.items).toHaveLength(2500);
+  });
+
+  // Break caught: the removal of the ceiling taken for the removal of the judging: a malformed promise among a thousand and one is still a history that is not the API's, and so is a second promise in force.
+  it('still judges every promise of a long history, and still holds exactly one in force, the last', () => {
+    const many = history(1001);
+    const broken = [...many];
+    broken[500] = { ...many[500], committed_date: '2026-02-30' };
+    expect(parseCommitmentList(listBody(broken))).toBeUndefined();
+    const lacking = [...many];
+    lacking[1000] = without(many[1000] ?? {}, 'superseded_at');
+    expect(parseCommitmentList(listBody(lacking))).toBeUndefined();
+    // Two in force: an earlier one is not replaced.
+    const two = [...many];
+    two[999] = { ...many[999], superseded_at: null };
+    expect(parseCommitmentList(listBody(two))).toBeUndefined();
+    // None in force: the last one is replaced.
+    const none = [...many];
+    none[1000] = { ...many[1000], superseded_at: '2026-12-17T09:00:00.000Z' };
+    expect(parseCommitmentList(listBody(none))).toBeUndefined();
+    // An order out of order, deep in the list.
+    const unordered = [...many];
+    unordered[700] = { ...many[700], sequence: 3 };
+    expect(parseCommitmentList(listBody(unordered))).toBeUndefined();
   });
 
   it('holds the two lists of the revision to the three the contract names for it', () => {
@@ -239,15 +272,61 @@ describe('what a revision answers', () => {
     expect(parseRevised(null)).toBeUndefined();
   });
 
-  // Break caught: a revision answered with a promise that is itself already replaced, or the first promise, which a revision never writes.
-  it('refuses a new promise that is replaced already, or is the first', () => {
+  // Break caught: the answer of a revision that is the one in force read as one that is not (or the reverse), so that a page tells the officer a day is the order's now which a later move has replaced (B10-04).
+  it('says whether the promise it made is still the one in force: the recorded result is not the current promise', () => {
+    expect(parseRevised(revisedBody())?.in_force).toBe(true);
+    const replaced = parseRevised(
+      revisedBody({
+        commitment: promise({
+          sequence: 2,
+          committed_date: '2026-12-21',
+          change_reason_code: 'CUSTOMER_DEFERRED',
+          requested_by_party: 'RECIPIENT',
+          superseded_at: '2026-12-17T09:00:00.000Z',
+        }),
+        previous_committed_date: '2026-12-18',
+        original_committed_date: '2026-12-18',
+      }),
+    );
+    expect(replaced).toMatchObject({
+      in_force: false,
+      commitment: {
+        sequence: 2,
+        committed_date: '2026-12-21',
+        superseded_at: '2026-12-17T09:00:00.000Z',
+      },
+      previous_committed_date: '2026-12-18',
+      original_committed_date: '2026-12-18',
+    });
+  });
+
+  // Break caught: a retry of a move that was done, answered as the API answers it (the promise as it stands now: replaced by a later move), read as an answer that is not the API's, which leaves the officer with
+  // a command whose outcome is never known (B10-04, reproduced at this judge).
+  it('reads the replay of a move that a later move has replaced, which the API answers with the promise as it stands now', () => {
+    const replay = parseRevised(
+      revisedBody({
+        commitment: promise({ sequence: 3, superseded_at: '2026-12-17T09:00:00.000Z' }),
+      }),
+    );
+    expect(replay).toBeDefined();
+    expect(replay?.in_force).toBe(false);
+  });
+
+  // Break caught: a revision answered with the first promise, which a revision never writes, or with a replacement that is not an instant, taken for a recorded result.
+  it('still refuses the first promise as the result of a revision, and a replacement that is not an instant', () => {
+    expect(parseRevised(revisedBody({ commitment: promise({ sequence: 1 }) }))).toBeUndefined();
     expect(
       parseRevised(
         revisedBody({
-          commitment: promise({ sequence: 3, superseded_at: '2026-12-17T09:00:00.000Z' }),
+          commitment: promise({ sequence: 1, superseded_at: '2026-12-17T09:00:00.000Z' }),
         }),
       ),
     ).toBeUndefined();
-    expect(parseRevised(revisedBody({ commitment: promise({ sequence: 1 }) }))).toBeUndefined();
+    expect(
+      parseRevised(revisedBody({ commitment: promise({ sequence: 3, superseded_at: 'later' }) })),
+    ).toBeUndefined();
+    expect(
+      parseRevised(revisedBody({ commitment: promise({ sequence: 3, superseded_at: 7 }) })),
+    ).toBeUndefined();
   });
 });

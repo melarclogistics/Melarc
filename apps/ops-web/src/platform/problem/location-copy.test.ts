@@ -206,7 +206,33 @@ describe('the words of the screen of a changed place', () => {
     expect(LOCATION_WORDS.agreement.routeSaid.notSaid).not.toBe(
       LOCATION_WORDS.agreement.routeSaid.yes,
     );
-    expect(LOCATION_WORDS.agreement.appliedSaid.yes).toMatch(/nobody is rung again/);
-    expect(LOCATION_WORDS.agreement.appliedSaid.no).not.toMatch(/nobody is rung again/);
+    expect(LOCATION_WORDS.agreement.appliedSaid.yes).toBe(
+      'The agreed place was applied. No repeat call is needed to confirm this change.',
+    );
+    expect(LOCATION_WORDS.agreement.appliedSaid.no).not.toMatch(/repeat call/);
+  });
+
+  // Break caught (B10-07, the rider's call): "nobody is rung again" told of a place the call applied, which is false of a place applied by Ops alone while the rider still owes the call of the delivery day
+  // (`place-agreement.db.test.ts`). The words say that no repeat call is needed to confirm THIS change, and that the rider's own call is a separate requirement, which they never tell as done or as not needed.
+  it('never say that nobody is rung again, nor that the rider’s call is done or not needed', () => {
+    const everyText = [
+      ...Object.values(LOCATION_WORDS.agreement.appliedSaid),
+      LOCATION_WORDS.accept.consequence,
+      LOCATION_WORDS.agreement.riderCall.label,
+      LOCATION_WORDS.agreement.riderCall.text,
+      LOCATION_WORDS.agreement.riderCall.link,
+    ];
+    for (const text of everyText) {
+      expect(text, text).not.toMatch(/nobody is rung|no one is rung|rung again/i);
+      expect(text, text).not.toMatch(
+        /rider’s (own )?call (is|was) (done|made|not needed|no longer needed)/i,
+      );
+      expect(text, text).not.toMatch(/rider (has|will) not (call|ring)/i);
+    }
+    expect(LOCATION_WORDS.accept.consequence).toMatch(
+      /no repeat call is needed to confirm this change/,
+    );
+    expect(LOCATION_WORDS.agreement.riderCall.text).toMatch(/separate requirement/);
+    expect(LOCATION_WORDS.agreement.riderCall.text).toMatch(/does not show/);
   });
 });
