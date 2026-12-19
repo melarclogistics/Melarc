@@ -68,10 +68,13 @@ export function ConfirmationRecordBody({
     ]);
     changed();
   };
+  // A call can change what the sender is told (a place applied, a day moved, a notice decided) and who the parcel's contacts are (a receiver named on the call): both are read again with the queue, and the
+  // record is the answer the call gave, written and not read.
   const recorded = (next: ConfirmationRecordView): void => {
     void writeAnswer(client, confirmationRecordKey(orderId), next);
     void client.invalidateQueries({ queryKey: confirmationQueueKey });
     void contacts.refetch();
+    if (canReadException) void exception.refetch();
     changed();
   };
 

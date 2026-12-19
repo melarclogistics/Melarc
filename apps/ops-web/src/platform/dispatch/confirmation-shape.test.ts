@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   attempt,
   exception,
+  fullCard,
   heldParcel,
   maskedCard,
   queueItem,
@@ -138,6 +139,40 @@ describe('the record', () => {
     expect(parseRecord(record({ card: maskedCard() }))).toBeUndefined();
   });
 
+  describe('the history of its calls (B9-06)', () => {
+    const idOf = (index: number): string =>
+      `a1a2a3a4-b1b2-4c1c-8d1d-${index.toString(16).padStart(12, '0')}`;
+    const calls = (count: number) =>
+      Array.from({ length: count }, (_, index) =>
+        attempt({
+          attempt_id: idOf(index),
+          attempted_at: new Date(Date.UTC(2026, 11, 1, 8, 0, index)).toISOString(),
+          note: `Call ${String(index + 1)}`,
+        }),
+      );
+
+    // Break caught (B9-06): a record that holds more than 100 calls refused whole, so that a parcel called many times cannot be opened to be called again, and the API's history (which has no limit) is hidden.
+    it.each([0, 1, 100, 101, 250])('keeps every call of a history of %i', (count) => {
+      const view = parseRecord(record({ confirmation_attempts: calls(count) }));
+      expect(view?.confirmation_attempts).toHaveLength(count);
+      expect(view?.confirmation_attempts.at(-1)?.note ?? null).toBe(
+        count === 0 ? null : `Call ${String(count)}`,
+      );
+    });
+
+    // Break caught (B9-06): the cap taken away and the check of each call taken away with it, so that a malformed call past the hundredth is believed.
+    it.each([
+      ['the first', 0, 101],
+      ['the hundredth', 99, 101],
+      ['the hundred and first', 100, 101],
+      ['the last of 250', 249, 250],
+    ])('still refuses the whole record for a malformed call, %s', (_place, at, count) => {
+      const list = calls(count);
+      list[at] = attempt({ attempt_id: idOf(at), outcome: 'made_up' });
+      expect(parseRecord(record({ confirmation_attempts: list }))).toBeUndefined();
+    });
+  });
+
   it('reads every state of the morning text, and refuses a state that is not one', () => {
     for (const state of [
       'QUEUED',
@@ -157,6 +192,181 @@ describe('the record', () => {
     expect(parseMorningNotice({ state: 'SENT' })).toBeUndefined();
     expect(parseMorningNotice(null)).toBeNull();
   });
+});
+
+/**
+ * A number typed into the words of a parcel (B9-07). **A staff list draws no number in full, and a number is as much a number typed into a name or an address as it is a field of its own**: the free text
+ * of every list the judges read (the queue, the held and escalated parcels, the search) is masked by the platform's one rule (`mask-numbers.ts`, held equal to the API's), and the authorised record of one
+ * parcel's call, which is where a number is dialled from, is not.
+ */
+describe('a number typed into the words of a parcel', () => {
+  const NAME = 'Ama Mensah 024/412/3456';
+  const ADDRESS = 'Plot 4, Spintex Road, call 024    412     3456 first';
+  const LANDMARK = 'Opposite the mosque, +233 24 412 3456';
+  const NOTE = 'Leave it with Kofi 0201234567';
+  const MASKED_NAME = 'Ama Mensah *******456';
+  const MASKED_ADDRESS = 'Plot 4, Spintex Road, call *******456 first';
+  const MASKED_LANDMARK = 'Opposite the mosque, *********456';
+  const MASKED_NOTE = 'Leave it with Kofi *******567';
+  const typedCard = {
+    recipient_name: NAME,
+    sender_name: 'Demo Fabrics 024/412/3456',
+    destination: { address: ADDRESS, landmark: LANDMARK },
+    refined_location_note: NOTE,
+  };
+
+  // Break caught (B9-07): a number typed into a name, an address or a note read off the queue, off the label of a control or off a row's card, because only the field made for a number was kept from the list.
+  it('is masked in the words of a parcel of the queue', () => {
+    const item = parseConfirmationItem(
+      queueItem({
+        card: maskedCard(typedCard),
+        last_reason_label: 'Went to voicemail, rang 0244123456',
+        queue: {
+          views: ['NEEDS_OPS'],
+          record_version: 'v1',
+          sender_follow_up: false,
+          disputed: false,
+          released: false,
+          rider: { id: '8a1d2c3e-4f50-4a6b-8c7d-9e0f1a2b3c4d', name: 'Kwame 0244123456' },
+        },
+      }),
+    );
+    expect(item?.card.recipient_name).toBe(MASKED_NAME);
+    expect(item?.card.sender_name).toBe('Demo Fabrics *******456');
+    expect(item?.card.destination).toEqual({ address: MASKED_ADDRESS, landmark: MASKED_LANDMARK });
+    expect(item?.card.refined_location_note).toBe(MASKED_NOTE);
+    expect(item?.last_reason_label).toBe('Went to voicemail, rang *******456');
+    expect(item?.queue?.rider?.name).toBe('Kwame *******456');
+    expect(JSON.stringify(item)).not.toMatch(
+      /0244123456|024\/412|\+233 24 412|0201234567|412 {2,}/,
+    );
+  });
+
+  // Break caught (B9-07): the rule so wide on a list that the order code, the zone, the day, the price or an ordinary address is changed.
+  it('leaves the order code, the zone, the day, the price, a house number and an ordinary note of a list as they were', () => {
+    // Digits a place has that are no number: a shop, a year in a name, a zone, a gate, a plot, a bus stop, an amount, a time and a day.
+    const ordinary = {
+      recipient_name: 'Ama Mensah (Shop 12)',
+      sender_name: 'Demo Fabrics 2020 Ltd',
+      zone_name: 'Spintex Zone 4',
+      refined_location_note: 'Gate 3, behind block 7, GHS 35.00 due at 10:30 on 2026-12-19',
+      destination: {
+        address: 'House 12, Oxford Street, Osu',
+        landmark: 'Plot 4 Block 7, near the 37 bus stop',
+      },
+    };
+    const item = parseConfirmationItem(queueItem({ card: maskedCard(ordinary) }));
+    expect(item?.card).toEqual({ ...parseMaskedCardOfFixture(), ...ordinary });
+    expect(item?.card.order_code).toBe('ACC-OR-7KQ2MZ');
+    expect(item?.card.committed_date).toBe('2026-12-19');
+    expect(item?.card.amount_due_minor).toBe(3500);
+    expect(item?.card.recipient_phone_hint).toBe('+233 ***** 567');
+  });
+
+  // Break caught (B9-07): text the API has already masked masked again into something else (a star run read as a number, or a hint made longer).
+  it('is the same when the server has masked it already', () => {
+    const once = parseConfirmationItem(queueItem({ card: maskedCard(typedCard) }));
+    const twice = parseConfirmationItem(
+      queueItem({
+        card: maskedCard({
+          recipient_name: MASKED_NAME,
+          sender_name: 'Demo Fabrics *******456',
+          destination: { address: MASKED_ADDRESS, landmark: MASKED_LANDMARK },
+          refined_location_note: MASKED_NOTE,
+        }),
+      }),
+    );
+    expect(twice?.card).toEqual(once?.card);
+  });
+
+  // Break caught (B9-07): the authorised record masked like a list, so that the number a person typed into the address is lost to the officer who has to dial it, or the number to dial itself is starred.
+  it('is not masked on the authorised record of one parcel’s call, which is where a number is dialled from', () => {
+    const view = parseRecord(
+      record({
+        card: fullCard({
+          recipient_name: NAME,
+          destination: { address: ADDRESS, landmark: LANDMARK },
+          refined_location_note: NOTE,
+        }),
+        refined_location_note: NOTE,
+        confirmation_attempts: [attempt({ note: NOTE })],
+      }),
+    );
+    expect(view?.card.recipient_phone).toBe('+233240123567');
+    expect(view?.card.recipient_name).toBe(NAME);
+    expect(view?.card.destination).toEqual({ address: ADDRESS, landmark: LANDMARK });
+    expect(view?.card.refined_location_note).toBe(NOTE);
+    expect(view?.refined_location_note).toBe(NOTE);
+    expect(view?.confirmation_attempts[0]?.note).toBe(NOTE);
+  });
+
+  // Break caught (B9-07): the held and the escalated lists keeping the number a person typed into the name or into the note of a follow-up.
+  it('is masked in a held or an escalated parcel’s name, reason, follow-up note and step', () => {
+    const held = parseHeldParcel(
+      heldParcel({
+        recipient_name: NAME,
+        category: 'ESCALATED',
+        last_reason: 'Rang 0244123456 twice',
+        next_step: 'Call 0201234567',
+        follow_up: { purpose: 'FOLLOW_UP', follow_up_date: '2026-12-22', note: NOTE },
+        instruction: {
+          source: 'WHATSAPP',
+          type: 'Number 0244123456',
+          recorded_at: '2026-12-18T09:00:00.000Z',
+        },
+      }),
+    );
+    expect(held?.recipient_name).toBe(MASKED_NAME);
+    expect(held?.last_reason).toBe('Rang *******456 twice');
+    expect(held?.next_step).toBe('Call *******567');
+    expect(held?.follow_up?.note).toBe(MASKED_NOTE);
+    expect(held?.instruction?.type).toBe('Number *******456');
+    const page = parseHeldPage({
+      items: [heldParcel({ recipient_name: NAME })],
+      next_page_token: null,
+    });
+    expect(page?.items[0]?.recipient_name).toBe(MASKED_NAME);
+    expect(parseHeldParcel(heldParcel())?.recipient_name).toBe('Ama Mensah');
+  });
+
+  // Break caught (B9-07): a result of the search drawn with the number typed into its title.
+  it('is masked in the title and the hub of a result of the search', () => {
+    const found = parseRecipientSearch({
+      items: [
+        {
+          kind: 'RECIPIENT_CONFIRMATION',
+          id: '1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d',
+          code: 'ACC-OR-7KQ2MZ',
+          title: NAME,
+          phone_hint: '+233 ***** 567',
+          hub: { id: '5b6c7d8e-9f01-4a2b-8c3d-4e5f6a7b8c9d', display_name: 'Accra 0244123456' },
+        },
+      ],
+    });
+    expect(found?.results[0]?.title).toBe(MASKED_NAME);
+    expect(found?.results[0]?.hub?.display_name).toBe('Accra *******456');
+    expect(found?.results[0]?.code).toBe('ACC-OR-7KQ2MZ');
+    expect(found?.results[0]?.phone_hint).toBe('+233 ***** 567');
+  });
+
+  /** The card of the fixture as it parses with nothing typed into it: what a list must leave as it is. */
+  function parseMaskedCardOfFixture() {
+    const card = maskedCard();
+    return {
+      order_id: card.order_id,
+      order_code: card.order_code,
+      sender_name: card.sender_name,
+      recipient_name: card.recipient_name,
+      recipient_phone_hint: card.recipient_phone_hint,
+      destination: card.destination,
+      refined_location_note: card.refined_location_note,
+      zone_name: card.zone_name,
+      committed_date: card.committed_date,
+      payer: card.payer,
+      amount_due_minor: card.amount_due_minor,
+      payment_state: card.payment_state,
+    };
+  }
 });
 
 describe('the held parcels', () => {

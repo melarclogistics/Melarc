@@ -1,5 +1,6 @@
 import { calendarDateOf, parseLocation, type LocationView } from '../pickup/pickup-shape';
 import { instantOf, isOneOf, isRecord, lineOf, uuidOf } from '../staff/staff-shape';
+import { maskPhoneNumbers } from './mask-numbers';
 
 /**
  * What the recipient-confirmation screens (SLICE-002, E2: R1 the queue, R2 the record, R3 the held parcels, R4 the senior queue) believe of an answer, judged field by field before anything is drawn,
@@ -9,7 +10,9 @@ import { instantOf, isOneOf, isRecord, lineOf, uuidOf } from '../staff/staff-sha
  * **Two rules the judges hold, not the pages.** A staff list shows **no full number**: a list item whose card carries `recipient_phone` is refused whole (the contract's `MaskedDeliveryCard` has a
  * hint and nothing else), so no page can draw one by mistake. The number to dial is the authorised record's alone (`parseRecord`), and the lists, the search and the held list never carry it.
  * **No person is named here that the API did not name:** the current caller is an actor type, an identifier, whether it is the caller's own and times (`RecipientCurrentCaller`), and a view has no
- * field for a name it was not given.
+ * field for a name it was not given. **A number typed into the words of a parcel is a number too** (B9-07): the free text of every staff list (the queue's cards, the held and escalated parcels, the
+ * search) is masked by the platform's rule (`mask-numbers.ts`) as it is judged, so that a name or an address with a number in it is never read off a list or the label of a control. The authorised record
+ * of one parcel's call is the one place a number is dialled from, and its words are as the server gave them.
  */
 export const CONFIRMATION_STATES = [
   'AWAITING_ATTEMPT',
@@ -120,8 +123,8 @@ export const CONTACT_PURPOSES = [
 ] as const;
 export const CONTACT_SOURCES = ['RECIPIENT', 'VENDOR', 'INDIVIDUAL_SENDER', 'OPS'] as const;
 
+/** The most items of one page of a list (the API's own page is at most 100); a page past it is not the API's. **A call's history has no such ceiling**: the API gives every call, and so does `parseRecord`. */
 const MAX_ROWS = 200;
-const MAX_ATTEMPTS = 100;
 const MAX_NOTE = 2000;
 
 const noteOf = (value: unknown): string | null | undefined => {
@@ -138,6 +141,50 @@ const wholeMinor = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 const count = (value: unknown): number | undefined =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+
+/**
+ * **The words of a staff list**: the same lines and notes, with a telephone number typed into them masked (`maskPhoneNumbers`, B9-07), so that a name, an address, a landmark or a note read off a list,
+ * a card or the label of a control never holds one. An answer the server has masked already is the same masked again. A reason's label, a status or an order's code is left as it is: it is never a
+ * person's words, and the rule keeps a record's code and a day whatever digits they hold.
+ */
+const listLine = (value: unknown): string | undefined => {
+  const line = lineOf(value);
+  return line === undefined ? undefined : maskPhoneNumbers(line);
+};
+const nullableListLine = (value: unknown): string | null | undefined =>
+  value === undefined || value === null ? null : listLine(value);
+const listNoteOf = (value: unknown): string | null | undefined => {
+  const note = noteOf(value);
+  return note === null || note === undefined ? note : maskPhoneNumbers(note);
+};
+const listLocation = (value: unknown): LocationView | undefined => {
+  const place = parseLocation(value);
+  if (place === undefined) return undefined;
+  return {
+    address: maskPhoneNumbers(place.address),
+    ...(place.landmark === undefined ? {} : { landmark: maskPhoneNumbers(place.landmark) }),
+  };
+};
+
+/** How the words of a card are judged: as a list draws them (a number in them masked) or as the authorised record has them. */
+interface CardWords {
+  readonly line: (value: unknown) => string | undefined;
+  readonly nullableLine: (value: unknown) => string | null | undefined;
+  readonly note: (value: unknown) => string | null | undefined;
+  readonly location: (value: unknown) => LocationView | undefined;
+}
+const LIST_WORDS: CardWords = {
+  line: listLine,
+  nullableLine: nullableListLine,
+  note: listNoteOf,
+  location: listLocation,
+};
+const RECORD_WORDS: CardWords = {
+  line: lineOf,
+  nullableLine,
+  note: noteOf,
+  location: parseLocation,
+};
 
 /** A parcel's card as a staff list draws it: the masked number (a hint that holds no whole number) and the place, and nothing of the full number. */
 export interface MaskedCardView {
@@ -168,14 +215,15 @@ const isHint = (value: unknown): value is string =>
 
 function parseCardCommon(
   body: Record<string, unknown>,
+  words: CardWords,
 ): Omit<MaskedCardView, 'recipient_phone_hint'> | undefined {
   const order_id = uuidOf(body.order_id);
   const order_code = lineOf(body.order_code);
-  const recipient_name = lineOf(body.recipient_name);
-  const sender_name = nullableLine(body.sender_name);
-  const destination = parseLocation(body.destination);
-  const refined = noteOf(body.refined_location_note);
-  const zone_name = lineOf(body.zone_name);
+  const recipient_name = words.line(body.recipient_name);
+  const sender_name = words.nullableLine(body.sender_name);
+  const destination = words.location(body.destination);
+  const refined = words.note(body.refined_location_note);
+  const zone_name = words.line(body.zone_name);
   const committed_date = calendarDateOf(body.committed_date);
   if (
     order_id === undefined ||
@@ -207,18 +255,21 @@ function parseCardCommon(
   };
 }
 
-/** A card of a staff list: refused whole when it carries a number in full (the contract's masked card has none). */
+/**
+ * A card of a staff list: refused whole when it carries a number in full (the contract's masked card has none), and **its name, its address, its landmark and its notes are masked of any number typed
+ * into them**.
+ */
 export function parseMaskedCard(body: unknown): MaskedCardView | undefined {
   if (!isRecord(body) || 'recipient_phone' in body) return undefined;
-  const common = parseCardCommon(body);
+  const common = parseCardCommon(body, LIST_WORDS);
   if (common === undefined || !isHint(body.recipient_phone_hint)) return undefined;
   return { ...common, recipient_phone_hint: body.recipient_phone_hint };
 }
 
-/** The card of the authorised record, with the number to dial. */
+/** The card of the authorised record, with the number to dial: its words are the server's, as the officer who calls has to read them. */
 export function parseFullCard(body: unknown): FullCardView | undefined {
   if (!isRecord(body)) return undefined;
-  const common = parseCardCommon(body);
+  const common = parseCardCommon(body, RECORD_WORDS);
   const phone = lineOf(body.recipient_phone);
   if (common === undefined || phone === undefined) return undefined;
   return { ...common, recipient_phone: phone };
@@ -351,7 +402,7 @@ function parseQueueEntry(body: unknown): QueueEntryView | null | undefined {
   ) {
     return undefined;
   }
-  const text = (value: unknown): string | null | undefined => nullableLine(value);
+  const text = (value: unknown): string | null | undefined => nullableListLine(value);
   const category = text(body.category);
   const next = text(body.next_step);
   const custody = text(body.custody);
@@ -372,7 +423,7 @@ function parseQueueEntry(body: unknown): QueueEntryView | null | undefined {
   if (body.rider !== undefined && body.rider !== null) {
     if (!isRecord(body.rider)) return undefined;
     const id = uuidOf(body.rider.id);
-    const name = lineOf(body.rider.name);
+    const name = listLine(body.rider.name);
     if (id === undefined || name === undefined) return undefined;
     rider = { id, name };
   }
@@ -418,7 +469,7 @@ export function parseConfirmationItem(body: unknown): ConfirmationItemView | und
   const contact = uuidOf(body.contact_version);
   const escalated = nullableInstant(body.escalated_at);
   const attempted = nullableInstant(body.last_attempted_at);
-  const label = nullableLine(body.last_reason_label);
+  const label = nullableListLine(body.last_reason_label);
   const run =
     body.delivery_run_id === undefined || body.delivery_run_id === null
       ? null
@@ -604,11 +655,11 @@ export function parseRecord(body: unknown): ConfirmationRecordView | undefined {
     escalated === undefined ||
     day === undefined ||
     caller === undefined ||
-    !Array.isArray(list) ||
-    list.length > MAX_ATTEMPTS
+    !Array.isArray(list)
   ) {
     return undefined;
   }
+  // The whole history, however long: a parcel called many times is the one an officer most needs to open, and every call is judged, so that one that is not the API's refuses the record.
   const attempts: AttemptView[] = [];
   for (const entry of list as unknown[]) {
     const attempt = parseAttempt(entry);
@@ -687,7 +738,7 @@ export function parseRecipientSearch(body: unknown): RecipientSearchView | undef
     // The other kinds (a pickup request, a vendor, a rider, a staff member) belong to the palette; a recipient's call is the kind this queue answers.
     if (entry.kind !== 'RECIPIENT_CONFIRMATION') continue;
     const id = uuidOf(entry.id);
-    const title = lineOf(entry.title);
+    const title = listLine(entry.title);
     const code = nullableLine(entry.code);
     const state = nullableLine(entry.state);
     const hint =
@@ -701,7 +752,7 @@ export function parseRecipientSearch(body: unknown): RecipientSearchView | undef
     if (entry.hub !== undefined && entry.hub !== null) {
       if (!isRecord(entry.hub)) return undefined;
       const hubId = uuidOf(entry.hub.id);
-      const name = lineOf(entry.hub.display_name);
+      const name = listLine(entry.hub.display_name);
       if (hubId === undefined || name === undefined) return undefined;
       hub = { id: hubId, display_name: name };
     }
@@ -720,7 +771,7 @@ export function parseRecipientSearch(body: unknown): RecipientSearchView | undef
   return { results, truncated: body.recipient_calls_truncated === true };
 }
 
-/** A held parcel (R3, R4) as the list says it: never a number in full, the name and the follow-up note as the server masked them. */
+/** A held parcel (R3, R4) as the list says it: never a number in full, **a number typed into its name, its reason, its next step or the note of its follow-up masked** (B9-07). */
 export interface HeldParcelView {
   readonly order_id: string;
   readonly order_code: string;
@@ -759,14 +810,14 @@ export function parseHeldParcel(body: unknown): HeldParcelView | undefined {
   const order_id = uuidOf(body.order_id);
   const code = lineOf(body.order_code);
   const hub = uuidOf(body.hub_id);
-  const name = lineOf(body.recipient_name);
+  const name = listLine(body.recipient_name);
   const since = nullableInstant(body.held_since);
   const committed = nullableDay(body.committed_date);
-  const reason = nullableLine(body.last_reason);
+  const reason = nullableListLine(body.last_reason);
   const expires = nullableDay(body.extension_expires_on);
   const limit = nullableDay(body.extension_date_limit);
   const review = nullableDay(body.review_on);
-  const next = lineOf(body.next_step);
+  const next = listLine(body.next_step);
   const age = body.age_days === null || body.age_days === undefined ? null : count(body.age_days);
   const failed = count(body.failed_days);
   const owner = body.contact_owner ?? null;
@@ -799,7 +850,10 @@ export function parseHeldParcel(body: unknown): HeldParcelView | undefined {
     const raw = body.follow_up;
     if (!isRecord(raw)) return undefined;
     const day = nullableDay(raw.follow_up_date);
-    const note = typeof raw.note === 'string' && raw.note.length <= MAX_NOTE ? raw.note : undefined;
+    const note =
+      typeof raw.note === 'string' && raw.note.length <= MAX_NOTE
+        ? maskPhoneNumbers(raw.note)
+        : undefined;
     if (!isOneOf(FOLLOW_UP_PURPOSES, raw.purpose) || day === undefined || note === undefined)
       return undefined;
     follow_up = { purpose: raw.purpose, follow_up_date: day, note };
@@ -817,7 +871,7 @@ export function parseHeldParcel(body: unknown): HeldParcelView | undefined {
     const raw = body.instruction;
     if (!isRecord(raw)) return undefined;
     const recorded = instantOf(raw.recorded_at);
-    const type = lineOf(raw.type);
+    const type = listLine(raw.type);
     if (!isOneOf(INSTRUCTION_SOURCES, raw.source) || type === undefined || recorded === undefined)
       return undefined;
     instruction = { source: raw.source, type, recorded_at: recorded };

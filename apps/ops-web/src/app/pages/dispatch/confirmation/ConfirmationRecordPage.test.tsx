@@ -13,6 +13,7 @@ import {
   contactsList,
   deliveryDay,
   exception,
+  fullCard,
   reasonsAnswer,
   record,
 } from '../../../../test-support/confirmation-fixture';
@@ -230,13 +231,22 @@ describe('the call of a parcel', () => {
     );
   });
 
-  // Break caught: a call about facts that changed lost with what the officer typed, or recorded again without a look at the new details.
-  it('keeps what was typed when the details changed, says so, and calls again about the new version only after a read', async () => {
+  // Break caught: a call the server kept as history left in the form (B9-02), to be sent again as a new call about details it was not about, or a new call recorded without a look at the new details.
+  // (This test said the opposite until Batch 10: that the form kept what was typed after the refusal. A call the server has recorded as history is answered, so it is cleared; `CallSection.test.tsx` holds the rest.)
+  it('clears a call the server kept as history, says so, and calls again about the new version only after a read', async () => {
     let versions = 0;
     const { user } = open(WORK_KEYS, {
       [RECORD]: () => {
         versions += 1;
-        return json(200, record({ contact_version: versions === 1 ? VERSION_A : VERSION_B }));
+        return json(
+          200,
+          versions === 1
+            ? record({ contact_version: VERSION_A })
+            : record({
+                contact_version: VERSION_B,
+                card: fullCard({ recipient_phone: '+233244999888' }),
+              }),
+        );
       },
       [ATTEMPT]: () => refusal(409, 'STATE_CONFLICT', { rule: 'contact_superseded' }),
     });
@@ -248,28 +258,24 @@ describe('the call of a parcel', () => {
     );
     await user.click(screen.getByRole('button', { name: 'Record the call' }));
     await alertSaying(/The details changed while you were calling. This call was kept as history/);
-    expect(screen.getByRole('textbox', { name: /^Note/ })).toHaveValue(
-      'The recipient confirmed by voice',
+    // It was answered: nothing of it is left to be sent again.
+    expect(screen.queryByRole('textbox', { name: /^Note/ })).toBeNull();
+    expect(screen.getAllByRole('radio').some((each) => (each as HTMLInputElement).checked)).toBe(
+      false,
     );
     await user.click(screen.getByRole('button', { name: 'Read the record again' }));
-    await waitFor(() => {
-      expect(versions).toBeGreaterThan(1);
-    });
-    expect(screen.getByRole('textbox', { name: /^Note/ })).toHaveValue(
-      'The recipient confirmed by voice',
-    );
+    expect(await screen.findByText('+233244999888')).toBeVisible();
     api.on(ATTEMPT, () => json(201, record({ contact_version: VERSION_B })));
+    await user.click(screen.getByRole('radio', { name: 'Confirmed' }));
     await user.click(screen.getByRole('button', { name: 'Record the call' }));
     await waitFor(() => {
       expect(sent(ATTEMPT)).toHaveLength(2);
     });
-    expect(((await bodyOf(ATTEMPT)) as { contact_version: string }).contact_version).toBe(
-      VERSION_B,
-    );
+    expect(await bodyOf(ATTEMPT)).toEqual({ contact_version: VERSION_B, outcome: 'confirmed' });
   });
 
-  // Break caught: an agreement the recipient made in one call sent as a second confirmation, a received time promised, or an amount worked out by the page.
-  it('records what was agreed in one call: the receiver, the place and the amount, and no time', async () => {
+  // Break caught: an agreement the recipient made in one call sent as a second confirmation, a received time promised, an amount worked out by the page, or a route told reached for a place the call did not change.
+  it('records what was agreed in one call: the receiver, the place it may be left and the amount, and no time and no route', async () => {
     const { user } = open(WORK_KEYS, {
       [ATTEMPT]: () => json(201, record({ state: 'CONFIRMED' })),
     });
@@ -285,7 +291,10 @@ describe('the call of a parcel', () => {
       screen.getByRole('textbox', { name: /amount the recipient was told/i }),
       '35.5',
     );
-    await user.click(screen.getByRole('checkbox', { name: /can be reached on the day’s route/ }));
+    // A confirmed call has no changed place, so it has no route to say is reached.
+    expect(
+      screen.queryByRole('checkbox', { name: /can be reached on the day’s route/ }),
+    ).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Record the call' }));
     await waitFor(() => {
       expect(sent(ATTEMPT)).toHaveLength(1);
@@ -297,7 +306,6 @@ describe('the call of a parcel', () => {
       agreement: {
         agreed_by: 'RECIPIENT',
         receiver: { name: 'Esi Owusu', phone: '0244000111' },
-        route_workable: true,
         amount_due_minor: 3550,
       },
     });

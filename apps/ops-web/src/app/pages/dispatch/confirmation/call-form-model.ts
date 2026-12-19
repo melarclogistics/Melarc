@@ -1,12 +1,16 @@
 import type { ConfirmationAttemptBody } from '../../../../platform/dispatch/confirmation-commands';
-import type { AttemptOutcome } from '../../../../platform/dispatch/confirmation-shape';
+import type {
+  AttemptOutcome,
+  ConfirmationRecordView,
+} from '../../../../platform/dispatch/confirmation-shape';
 import type { ReasonChoice } from '../../../../platform/reasons/reason-definitions';
 
 /**
  * What the call form of the record holds and sends (SLICE-002, E2; R2). **A form model is the page's own and decides nothing**: the outcome, the reason, the day and the place are what the officer
  * said the recipient said, the contract's rules (a reason exactly where the call did not get through, a note where the reason asks for one, a corrected address only with an address correction or
- * a new day, no time slot) are the server's, and this only keeps the fields apart and builds the one body the contract takes. Four outcomes, none first: a call that does not get through is a routine
- * outcome of a routine call.
+ * a new day, an agreement on every outcome but a call that did not get through, no time slot) are the server's, and whether an agreement settles a change of place is the server's too. This only keeps
+ * the fields apart and builds the one body the contract takes, **reading each outcome's own fields and no others**, so that what an officer typed under an outcome they then left is never sent.
+ * Four outcomes, none first: a call that does not get through is a routine outcome of a routine call.
  */
 export interface CallForm {
   readonly outcome: AttemptOutcome | null;
@@ -16,14 +20,14 @@ export interface CallForm {
   readonly requestedDate: string | null;
   readonly addressText: string;
   readonly landmark: string;
-  /** Where the parcel may be left or who receives it, as agreed in this call: kept as the parcel's refined place. */
+  /** Where the parcel may be left or who receives it, as agreed in a confirmed call: kept as the parcel's refined place. */
   readonly refinedPlace: string;
-  /** Someone else will receive it, named on the call: a name and a number. */
+  /** Someone else will receive it, named on the call by the recipient: a name and a number, kept as a designated receiver and never as the recipient's own number. */
   readonly receiverName: string;
   readonly receiverPhone: string;
   /** The amount the recipient was told, in cedis as typed (`35.50`); sent in whole pesewas and never worked out. */
   readonly amountTold: string;
-  /** The recipient said the agreed place can be reached on the day's route. */
+  /** The recipient said the place they gave can be reached on the day's route: asked only where a place was given, and sent only with it. */
   readonly routeWorkable: boolean;
 }
 
@@ -40,6 +44,13 @@ export const EMPTY_CALL_FORM: CallForm = {
   amountTold: '',
   routeWorkable: false,
 };
+
+/** Whether nothing was chosen and nothing typed: a form with no call begun in it. */
+export function isEmptyCallForm(form: CallForm): boolean {
+  return (Object.keys(EMPTY_CALL_FORM) as (keyof CallForm)[]).every(
+    (key) => form[key] === EMPTY_CALL_FORM[key],
+  );
+}
 
 /** The fields a message may mark: the same names the contract's violations use (`/reason_code`, `/note`, `/requested_date`, `/corrected_address/address`). */
 export type CallField =
@@ -77,9 +88,52 @@ export const CALL_FORM_WORDS = {
   amountTold: 'Enter the amount as a figure, for example 35.50.',
 } as const satisfies Record<CallField, string>;
 
+type Agreement = NonNullable<ConfirmationAttemptBody['agreement']>;
+type Place = NonNullable<ConfirmationAttemptBody['corrected_address']>;
+
+/** The place the recipient gave, when an address was typed: the address with its landmark. Nothing else of a place is asked for or sent. */
+function placeOf(form: CallForm): Place | undefined {
+  const address = form.addressText.trim();
+  if (address === '') return undefined;
+  const landmark = form.landmark.trim();
+  return { address, ...(landmark === '' ? {} : { landmark }) };
+}
+
 /**
- * The body of the call, or what is wrong with the form. `contactVersion` is the version of the facts **as the page read them**: a call names it, and a call about facts that have since changed is
- * kept by the server as history and refused, so this never sends a version the officer did not see. Nothing here sends a time window: Melarc offers none.
+ * What the recipient settled on the call: **who agreed is always the recipient** on this form, a receiver they named (a name and a number, both or neither), whether the place they gave can be reached
+ * on the day's route (only where a place was given, and only when the officer ticks it) and the amount they were told. **Nothing is inferred**: an address alone is no agreement, so none is sent unless
+ * the officer filled one of the three. The receiver is the parcel's designated receiver, never the recipient's number, which no call replaces. It names no time.
+ */
+function agreementOf(
+  form: CallForm,
+  withPlace: boolean,
+  errors: CallErrors,
+): Agreement | undefined {
+  const name = form.receiverName.trim();
+  const phone = form.receiverPhone.trim();
+  const told = form.amountTold.trim();
+  const amount = told === '' ? undefined : pesewasOf(told);
+  if (told !== '' && amount === undefined) errors.amountTold = CALL_FORM_WORDS.amountTold;
+  if (name !== '' || phone !== '') {
+    if (name === '') errors.receiverName = CALL_FORM_WORDS.receiverName;
+    if (phone === '' || !PHONE.test(phone)) errors.receiverPhone = CALL_FORM_WORDS.receiverPhone;
+  }
+  const receiver = name !== '' && phone !== '' ? { name, phone } : undefined;
+  const route = withPlace && form.routeWorkable;
+  if (receiver === undefined && amount === undefined && !route) return undefined;
+  return {
+    agreed_by: 'RECIPIENT',
+    ...(receiver === undefined ? {} : { receiver }),
+    ...(route ? { route_workable: true } : {}),
+    ...(amount === undefined ? {} : { amount_due_minor: amount }),
+  };
+}
+
+/**
+ * The body of the call, or what is wrong with the form. `contactVersion` is the version of the facts **the call began about**, never the newest one the page has read since: a call names it, and a call
+ * about facts that have since changed is kept by the server as history and refused, so a draft is never relabelled with a version the officer did not call about (`CallSection` binds a draft to it).
+ * Each outcome reads its own fields: a reason only where the call did not get through; the day only with a new day; the place with an address correction and, if one was given, with a new day, **with the
+ * agreement about it**; the place it may be left only with a confirmed call. Nothing here sends a time window: Melarc offers none.
  */
 export function buildAttempt(
   form: CallForm,
@@ -105,40 +159,89 @@ export function buildAttempt(
     }
   }
 
+  if (outcome === 'confirmed') {
+    const place = form.refinedPlace.trim();
+    if (place !== '') body.refined_location_note = place;
+    // A confirmed call has no changed place: whatever a different place was typed under another outcome stays there.
+    const agreement = agreementOf(form, false, errors);
+    if (agreement !== undefined) body.agreement = agreement;
+  }
+
   if (outcome === 'reschedule') {
     if (form.requestedDate === null) errors.requestedDate = CALL_FORM_WORDS.requestedDate;
     else body.requested_date = form.requestedDate;
   }
 
-  const address = form.addressText.trim();
-  if (outcome === 'address_correction' && address === '') errors.address = CALL_FORM_WORDS.address;
-  // A new day may come with a new place; an address correction must.
-  if ((outcome === 'address_correction' || outcome === 'reschedule') && address !== '') {
-    const landmark = form.landmark.trim();
-    body.corrected_address = { address, ...(landmark === '' ? {} : { landmark }) };
-  }
-
-  if (outcome === 'confirmed') {
-    const place = form.refinedPlace.trim();
-    if (place !== '') body.refined_location_note = place;
-    const name = form.receiverName.trim();
-    const phone = form.receiverPhone.trim();
-    const told = form.amountTold.trim();
-    const amount = told === '' ? undefined : pesewasOf(told);
-    if (told !== '' && amount === undefined) errors.amountTold = CALL_FORM_WORDS.amountTold;
-    if (name !== '' || phone !== '') {
-      if (name === '') errors.receiverName = CALL_FORM_WORDS.receiverName;
-      if (phone === '' || !PHONE.test(phone)) errors.receiverPhone = CALL_FORM_WORDS.receiverPhone;
+  if (outcome === 'address_correction' || outcome === 'reschedule') {
+    // An address correction must give the place; a new day may come with one, and then the agreement is about it.
+    const place = placeOf(form);
+    if (place === undefined && outcome === 'address_correction') {
+      errors.address = CALL_FORM_WORDS.address;
     }
-    if (name !== '' || phone !== '' || amount !== undefined || form.routeWorkable) {
-      body.agreement = {
-        agreed_by: 'RECIPIENT',
-        ...(name !== '' && phone !== '' ? { receiver: { name, phone } } : {}),
-        ...(form.routeWorkable ? { route_workable: true } : {}),
-        ...(amount === undefined ? {} : { amount_due_minor: amount }),
-      };
-    }
+    if (place !== undefined) body.corrected_address = place;
+    const agreement = agreementOf(form, place !== undefined, errors);
+    if (agreement !== undefined) body.agreement = agreement;
   }
 
   return Object.keys(errors).length > 0 ? { errors } : { body };
+}
+
+/** What a call was about, as the officer could see it: the number as the authorised record shows it, the place the parcel goes to and the day it is promised for. */
+export interface CallAbout {
+  readonly phone: string;
+  readonly place: string;
+  readonly day: string;
+}
+
+/**
+ * What a call was begun about: **the version of the facts** the call is sent under, and what the officer could see of them then. A draft is bound to it from its first change, so that an answer about
+ * one number is never sent as an answer about another that the record has taken since.
+ */
+export interface CallBasis {
+  readonly version: string;
+  readonly about: CallAbout;
+}
+
+const aboutOf = (record: ConfirmationRecordView): CallAbout => ({
+  phone: record.card.recipient_phone,
+  place: [record.card.destination.address, record.card.destination.landmark]
+    .filter((part): part is string => part !== undefined && part !== '')
+    .join(', '),
+  day: record.card.committed_date,
+});
+
+export const callBasisOf = (record: ConfirmationRecordView): CallBasis => ({
+  version: record.contact_version,
+  about: aboutOf(record),
+});
+
+/** Whether the record has moved to another version of the facts since the draft began: the draft is then about details that are no longer the parcel's. */
+export const draftIsStale = (
+  basis: CallBasis | undefined,
+  record: ConfirmationRecordView,
+): boolean => basis !== undefined && basis.version !== record.contact_version;
+
+export interface DetailChange {
+  readonly what: 'number' | 'place' | 'day';
+  readonly then: string;
+  readonly now: string;
+}
+
+/** What changed between the details a call began about and the record as it reads now: the number, the place and the day, each only if it differs. A version can move for another reason (who pays), and then this is empty. */
+export function detailsChangedSince(
+  basis: CallBasis,
+  record: ConfirmationRecordView,
+): readonly DetailChange[] {
+  const now = aboutOf(record);
+  const changes: DetailChange[] = [];
+  if (basis.about.phone !== now.phone) {
+    changes.push({ what: 'number', then: basis.about.phone, now: now.phone });
+  }
+  if (basis.about.place !== now.place) {
+    changes.push({ what: 'place', then: basis.about.place, now: now.place });
+  }
+  if (basis.about.day !== now.day) {
+    changes.push({ what: 'day', then: basis.about.day, now: now.day });
+  }
+  return changes;
 }
