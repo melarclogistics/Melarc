@@ -399,6 +399,32 @@ describe('a sender’s side of a held parcel (AC-SLICE-002-71)', () => {
   });
 
   // Break caught: a follow-up that moves a state or a date, or an agreed day ahead shown as an unresolved hold.
+  // Break caught (F1 of the Batch 8 review): a number typed into a held parcel's name or follow-up note, spaced out as pasted columns are, shown whole in the holding list; or the record's own name masked.
+  it('shows no number typed into a held parcel’s words, however it is spaced, and keeps the record whole', async () => {
+    const written = 'Ama 024      123      4567';
+    const order = await held({ name: written });
+    expect((await call(officer, order, noAnswer)).status).toBe(201);
+    const flagged = await post(officer, `/orders/${order}/hold-follow-up`, {
+      purpose: 'DISPATCH_REVIEW',
+      note: 'Call 024        412        3456 after six',
+    });
+    expect(flagged.status, flagged.text).toBe(201);
+    const listing = await officer.client.get(`${API}/held-parcels?page_size=100`);
+    expect(listing.status, listing.text).toBe(200);
+    const item = (
+      listing.json() as {
+        items: { order_id: string; recipient_name: string; follow_up: { note: string } | null }[];
+      }
+    ).items.find((each) => each.order_id === order);
+    expect(item?.recipient_name).toBe('Ama *******567');
+    expect(item?.follow_up?.note).toBe('Call *******456 after six');
+    // The record is the authorised detail: the name as it was written.
+    const record = await officer.client.get(`${API}/orders/${order}/confirmation`);
+    expect((record.json() as { card: { recipient_name: string } }).card.recipient_name).toBe(
+      written,
+    );
+  });
+
   it('keeps a follow-up as a note beside the hold, and shows an agreed day ahead apart, with no age', async () => {
     const order = await held();
     expect((await call(officer, order, noAnswer)).status).toBe(201);

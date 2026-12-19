@@ -129,6 +129,12 @@ describe('the numbers of a staff list', () => {
     ['030 276 1234', '234'],
     ['1234567', '567'],
     ['24,123,4567', '567'],
+    // A gap of any width: pasted columns, a tab, a no-break or an ideographic space (a run of white space reads as one).
+    ['024      123      4567', '567'],
+    ['024' + ' '.repeat(40) + '123' + ' '.repeat(40) + '4567', '567'],
+    ['024\t \t \t \t 123 \t\t \t \t  4567', '567'],
+    ['024 \u00a0\u00a0\u00a0 / \u3000\u3000 123      4567', '567'],
+    ['+233' + ' '.repeat(12) + '24 123 4567', '567'],
   ])('masks %s', (written, last) => {
     const masked = maskNumbers(`Ama ${written} at the gate`);
     expect(masked.replaceAll(/\D/g, '')).toBe(last);
@@ -149,6 +155,10 @@ describe('the numbers of a staff list', () => {
     'GHS 1,250,000.00 paid',
     'order ACC-OR-234567 2nd floor',
     'Plots 12, 14, 16, 18',
+    // A gap of any width does not make a number of what is not one, and a valid address beside it stays.
+    '12 Palm Road,       GA-543-0125',
+    'GHS       1,250,000.00 paid',
+    'Block       3456       Plot       12',
   ])('keeps %s', (words) => {
     expect(maskNumbers(words)).toBe(words);
   });

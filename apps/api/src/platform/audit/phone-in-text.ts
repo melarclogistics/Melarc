@@ -87,18 +87,34 @@ const KEPT_IN_WORDS: readonly RegExp[] = [
   /\b[A-Z]{3}-(?:PR|MF|IN|OR|DR)-[2-9A-HJ-NP-Z]{6}\b/g,
 ];
 
-/** The words with other scripts' digits and dashes made plain, and for each character of them the place in the text it came from. */
+/**
+ * The words with other scripts' digits and dashes made plain, and for each character of them the place in the text it came from. **A run of white space, of any width, is one space**: a reader takes
+ * pasted columns, tabs and no-break spaces between the groups of a number as one gap, and the separators a number may have (below) are counted after that. The place of that space is the whole run.
+ */
 function foldedWithPlaces(text: string, shownAsNothing: '' | ' ') {
   let folded = '';
   const places: { from: number; to: number }[] = [];
   let at = 0;
+  let inGap = false;
   for (const char of text) {
     const to = at + char.length;
     const read = /[\p{Cf}\p{Default_Ignorable_Code_Point}\p{M}]/u.test(char)
       ? shownAsNothing
       : asciiDigits(char.normalize('NFKC')).replaceAll(/[\p{Pd}\u2212]/gu, '-');
-    places.push(...Array.from({ length: read.length }, () => ({ from: at, to })));
-    folded += read;
+    if (/^\s+$/u.test(read)) {
+      const last = places.at(-1);
+      if (inGap && last !== undefined) {
+        last.to = to;
+      } else {
+        places.push({ from: at, to });
+        folded += ' ';
+        inGap = true;
+      }
+    } else if (read !== '') {
+      places.push(...Array.from({ length: read.length }, () => ({ from: at, to })));
+      folded += read;
+      inGap = false;
+    }
     at = to;
   }
   return { folded, places };

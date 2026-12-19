@@ -1,5 +1,6 @@
 import { sql, type SQL } from 'drizzle-orm';
 
+import { maskPhoneNumbers } from '../platform/audit/phone-in-text.js';
 import type { AuditWriter } from '../platform/auth/ports/audit-writer.port.js';
 import type { IdempotencyStore } from '../platform/auth/ports/idempotency-store.port.js';
 import type { TransactionHandle } from '../platform/auth/ports/unit-of-work.port.js';
@@ -278,7 +279,8 @@ export class HoldingArea {
           order_id: row.order_id,
           order_code: row.order_code,
           hub_id: row.hub_id,
-          recipient_name: row.recipient_name,
+          // A list shows no number, however it was typed into a name or a note (the record is the authorised detail).
+          recipient_name: maskPhoneNumbers(row.recipient_name),
           category: row.category,
           confirmation_state: row.confirmation_state,
           fulfilment_state: row.fulfilment_state,
@@ -294,7 +296,7 @@ export class HoldingArea {
               : {
                   purpose: row.follow_up_purpose,
                   follow_up_date: day(row.follow_up_date),
-                  note: row.follow_up_note ?? '',
+                  note: maskPhoneNumbers(row.follow_up_note ?? ''),
                 },
           extension_expires_on: day(row.extension_expires_on),
           extension_date_limit: day(row.extension_date_limit),
