@@ -92,6 +92,30 @@ describe('an order whose price is fixed', () => {
     expect(screen.queryByText(DIAGNOSTIC)).toBeNull();
   });
 
+  // Break caught (E5): the order's page with no way to the screens of its place and its day, or a link drawn for a session that may not read them, or for an order whose price is not fixed (it has no
+  // promised day and no place to change yet).
+  it('links to the requests to change the place and to the days promised, each to a session that may read it and only once the price is fixed', async () => {
+    open(orderOf('frozen'), [...OFFICER, 'dispatch.read', 'delivery.read']);
+    expect(await screen.findByRole('heading', { level: 1, name: ORDER_CODE })).toBeVisible();
+    const order = orderOf('frozen') as { id: string };
+    expect(screen.getByRole('link', { name: 'Requests to change the place' })).toHaveAttribute(
+      'href',
+      `/orders/${order.id}/delivery-location-change`,
+    );
+    expect(
+      screen.getByRole('link', { name: 'The days promised, and moving the day' }),
+    ).toHaveAttribute('href', `/orders/${order.id}/delivery-commitment`);
+  });
+
+  it('offers neither link to a session that holds neither key', async () => {
+    open(orderOf('frozen'));
+    expect(await screen.findByRole('heading', { level: 1, name: ORDER_CODE })).toBeVisible();
+    expect(screen.queryByRole('link', { name: 'Requests to change the place' })).toBeNull();
+    expect(
+      screen.queryByRole('link', { name: 'The days promised, and moving the day' }),
+    ).toBeNull();
+  });
+
   // Break caught: a take-back that does not say that no more orders can be made for the vendor until a senior officer decides (an officer finds out when the form refuses).
   it('says in the take-back that no more orders can be made for the vendor until a senior officer decides', async () => {
     const { user } = open(orderOf('frozen'), SENIOR);

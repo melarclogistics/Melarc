@@ -321,6 +321,29 @@ describe('the call of a parcel', () => {
     expect(sent(ATTEMPT)).toHaveLength(0);
   });
 
+  // Break caught (E5): the way to the two screens of the parcel's place and day missing from the call, or drawn for a session that may not open them (the screen would refuse it, and the link would
+  // promise what the session cannot do).
+  it('links to the requests to change the place and to the days promised', async () => {
+    open(SENDER_KEYS, { [EXCEPTION]: () => json(200, exception()) });
+    await page();
+    expect(screen.getByRole('link', { name: 'Requests to change the place' })).toHaveAttribute(
+      'href',
+      `/orders/${ORDER_A}/delivery-location-change`,
+    );
+    expect(
+      screen.getByRole('link', { name: 'The days promised, and moving the day' }),
+    ).toHaveAttribute('href', `/orders/${ORDER_A}/delivery-commitment`);
+  });
+
+  it('offers the days promised only to a session that holds the key to read them', async () => {
+    open(WORK_KEYS);
+    await page();
+    expect(screen.getByRole('link', { name: 'Requests to change the place' })).toBeVisible();
+    expect(
+      screen.queryByRole('link', { name: 'The days promised, and moving the day' }),
+    ).toBeNull();
+  });
+
   it('is a reading only for an officer without the key of the calls', async () => {
     open(['dispatch.read']);
     await page();

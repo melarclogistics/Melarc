@@ -5,6 +5,7 @@ import { Button } from '../../../../components/ui/button/Button';
 import { ConfirmationDialog } from '../../../../components/ui/confirmation/ConfirmationDialog';
 import { DescriptionList } from '../../../../components/ui/description-list/DescriptionList';
 import { Field } from '../../../../components/ui/field/Field';
+import { Link } from '../../../../components/ui/link/Link';
 import { Section } from './Section';
 import { Select } from '../../../../components/ui/select/Select';
 import { StatusBadge } from '../../../../components/ui/status-badge/StatusBadge';
@@ -22,8 +23,10 @@ import {
   type ConfirmationRecordView,
   type MorningNoticeView,
 } from '../../../../platform/dispatch/confirmation-shape';
+import { useSignedInSession } from '../../../../platform/session/use-permissions';
 import { formatInstant } from '../../../../platform/time/format-time';
 import { ActDialog } from '../../manifests/ManifestActDialogs';
+import { deliveryCommitmentPath, deliveryLocationChangePath } from '../order-day/order-day-paths';
 import {
   MORNING_NOTICE_MAP,
   morningNextStep,
@@ -36,6 +39,7 @@ import {
 /** The parcel and where it goes: **the number to dial is here and in no list**. The label of the card is the read's own; no original is claimed that no read gives. */
 export function ParcelFacts({ record }: { readonly record: ConfirmationRecordView }) {
   const { card } = record;
+  const me = useSignedInSession();
   const place = [card.destination.address, card.destination.landmark].filter(Boolean).join(', ');
   return (
     <Section title="The parcel">
@@ -49,6 +53,31 @@ export function ParcelFacts({ record }: { readonly record: ConfirmationRecordVie
             : [{ label: 'Agreed place', value: card.refined_location_note }]),
           { label: 'Area', value: card.zone_name },
           { label: 'Promised for', value: card.committed_date },
+          // The two screens of the order's place and day (E5): each is offered to a session that may open it, and the screen says what that session may do there.
+          ...(me?.holds('dispatch.read') === true
+            ? [
+                {
+                  label: 'A different place',
+                  value: (
+                    <Link to={deliveryLocationChangePath(card.order_id)}>
+                      Requests to change the place
+                    </Link>
+                  ),
+                },
+              ]
+            : []),
+          ...(me?.holds('delivery.read') === true
+            ? [
+                {
+                  label: 'The day',
+                  value: (
+                    <Link to={deliveryCommitmentPath(card.order_id)}>
+                      The days promised, and moving the day
+                    </Link>
+                  ),
+                },
+              ]
+            : []),
           {
             label: 'Who pays',
             value:

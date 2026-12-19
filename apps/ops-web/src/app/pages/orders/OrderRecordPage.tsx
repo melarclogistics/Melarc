@@ -34,6 +34,10 @@ import { ORDERS_WORDS as WORDS } from '../../../platform/problem/orders-copy';
 import { copyFor, problemOf } from '../../../platform/problem/problem-copy';
 import { useSignedInSession } from '../../../platform/session/use-permissions';
 import { formatInstant } from '../../../platform/time/format-time';
+import {
+  deliveryCommitmentPath,
+  deliveryLocationChangePath,
+} from '../dispatch/order-day/order-day-paths';
 import { serviceDateText } from '../pickup/pickup-presentation';
 import { UUID } from '../staff/WithProfile';
 import { Cedis } from './Cedis';
@@ -456,6 +460,29 @@ function RecordBody({
           { label: '', value: WORDS.terms.onOrder.changes(inForce.changes) },
         ]),
     ...(commercial === undefined ? [] : [{ label: R.facts.payment, value: commercial }]),
+    // Where the order goes and the day it is promised for have a screen each (SLICE-002, E5): a link for a session that may read it, never for one that may not.
+    ...(me.holds('dispatch.read') && frozen
+      ? [
+          {
+            label: 'A different place',
+            value: (
+              <Link to={deliveryLocationChangePath(order.id)}>Requests to change the place</Link>
+            ),
+          },
+        ]
+      : []),
+    ...(me.holds('delivery.read') && frozen
+      ? [
+          {
+            label: 'The day',
+            value: (
+              <Link to={deliveryCommitmentPath(order.id)}>
+                The days promised, and moving the day
+              </Link>
+            ),
+          },
+        ]
+      : []),
     ...(order.pickup_intake_id === null
       ? []
       : [
