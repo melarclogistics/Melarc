@@ -4,6 +4,7 @@ import type { ForbiddenKind } from '../../components/ui/forbidden-state/Forbidde
 import { OperationFailure, type Violation } from '../api/api-response';
 import { StaleSessionError } from '../session/session-boundary';
 import { refusalText } from './capability-words';
+import { DISPATCH_COPY } from './dispatch-copy';
 import { HUB_INTAKE_COPY } from './hub-intake-copy';
 import { RECEIVING_COPY } from './receiving-copy';
 import { SENDER_BLOCK_COPY } from './sender-block-copy';
@@ -358,6 +359,7 @@ export const PROBLEM_COPY: readonly CopyRule[] = [
   ...RECEIVING_COPY,
   ...ORDERS_COPY,
   ...NOTIFICATION_COPY,
+  ...DISPATCH_COPY,
 ];
 
 const DEFAULT_MESSAGE: Readonly<Record<Exclude<ProblemKind, 'forbidden'>, string>> = {

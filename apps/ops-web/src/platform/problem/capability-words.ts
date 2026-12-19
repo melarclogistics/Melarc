@@ -94,6 +94,9 @@ const CAPABILITY = {
   'vendor.security_hold.manage': 'open or clear a security hold',
   'vendor.credential.recover': 'start a vendor’s recovery',
   'dispatch.read': 'see riders',
+  // The delivery side of the day (SLICE-002, E2): the calls to recipients and the sender's exception, each behind its own key. The words are drafts for the Product Owner (OQ-048).
+  'dispatch.recipient_confirmation.work': 'work the calls to recipients',
+  'delivery.read': 'see what became of a sender’s notices',
 } as const satisfies Readonly<Record<string, string>>;
 
 /**
@@ -104,6 +107,9 @@ const CAPABILITY = {
 const READ_WITH_THE_SAME_KEY = [
   'see pickup runs',
   'see collection disputes',
+  'see the calls to recipients',
+  'see held parcels',
+  'apply a corrected number to an order',
   'see vendor applications',
   'decide a vendor’s application',
   'manage a vendor’s saved locations',

@@ -42,6 +42,7 @@ import {
   Moon,
   Motorbike,
   Package,
+  PhoneCall,
   PackagePlus,
   Plus,
   ReceiptText,
@@ -105,6 +106,8 @@ export const ICONS = {
   // The changes of address of confirmed orders (S1.39g): where an order is sent now.
   'address-changes': MapPinned,
   'closed-vendors': Archive,
+  // The calls to recipients before dispatch (SLICE-002, E2): the queue's entry.
+  'recipient-confirmation': PhoneCall,
   messages: MessageSquareText,
   staff: Users,
   'add-staff': UserPlus,

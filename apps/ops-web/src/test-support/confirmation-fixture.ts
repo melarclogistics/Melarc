@@ -1,0 +1,226 @@
+import { errorResponse, json, type Handler } from './fake-api';
+import { sessionWith, staffApi } from './staff-api';
+
+/**
+ * The answers the recipient-confirmation screens (SLICE-002, E2) are tested against: **synthetic, in the shape the contract gives** (`RecipientConfirmationItem`, `RecipientConfirmation`, `HeldParcel`, the
+ * contacts and the sender's exception), with a masked hint in every list and the number to dial only in a record. A number here is a made-up one that no person holds.
+ */
+export const CONFIRMATION_HUB_ID = '5b6c7d8e-9f01-4a2b-8c3d-4e5f6a7b8c9d';
+export const ORDER_A = '1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d';
+export const ORDER_B = '2b3c4d5e-6f70-4b8c-9d0e-1f2a3b4c5d6e';
+export const ORDER_C = '3c4d5e6f-7081-4c9d-8e1f-2a3b4c5d6e7f';
+export const VERSION_A = '4d5e6f70-8192-4d0e-9f2a-3b4c5d6e7f80';
+export const VERSION_B = '5e6f7081-92a3-4e1f-8a3b-4c5d6e7f8091';
+export const RUN_ID = '6f708192-a3b4-4f20-8b4c-5d6e7f8091a2';
+export const STOP_ID = '708192a3-b4c5-4031-8c5d-6e7f8091a2b3';
+export const TODAY_RUN_CODE = 'ACC-DR-4HM7QP';
+
+/** The keys of an officer who works the calls and reads the sender's exception, and of one who may also apply a corrected number. */
+export const WORK_KEYS = [
+  'dispatch.read',
+  'dispatch.recipient_confirmation.work',
+  'settings.reason.read',
+] as const;
+export const SENDER_KEYS = [...WORK_KEYS, 'delivery.read'] as const;
+export const APPLY_KEYS = [...SENDER_KEYS, 'pricing.read', 'hub.intake.itemize'] as const;
+
+export const location = (address = '12 Palm Road, Accra') => ({
+  address,
+  landmark: 'Opposite the pharmacy',
+});
+
+export function maskedCard(overrides: Record<string, unknown> = {}) {
+  return {
+    order_id: ORDER_A,
+    order_code: 'ACC-OR-7KQ2MZ',
+    sender_name: 'Demo Fabrics Ltd',
+    recipient_name: 'Ama Mensah',
+    recipient_phone_hint: '+233 ***** 567',
+    destination: location(),
+    refined_location_note: null,
+    zone_name: 'Osu',
+    committed_date: '2026-12-19',
+    payer: 'RECIPIENT',
+    amount_due_minor: 3500,
+    payment_state: 'DUE_AT_DOOR',
+    size_class: 'SMALL',
+    handling_flags: [],
+    parcel_photo_evidence_id: null,
+    ...overrides,
+  };
+}
+
+export function fullCard(overrides: Record<string, unknown> = {}) {
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- the hint is left out: a record carries the whole number.
+  const { recipient_phone_hint, ...rest } = maskedCard();
+  return { ...rest, recipient_phone: '+233240123567', ...overrides };
+}
+
+export const queueEntry = (overrides: Record<string, unknown> = {}) => ({
+  views: ['NEEDS_OPS', 'ALL'],
+  record_version: 'v1',
+  sender_follow_up: false,
+  disputed: false,
+  released: false,
+  ...overrides,
+});
+
+export function queueItem(overrides: Record<string, unknown> = {}) {
+  const orderId = (overrides.order_id as string | undefined) ?? ORDER_A;
+  return {
+    order_id: orderId,
+    state: 'AWAITING_ATTEMPT',
+    contact_version: VERSION_A,
+    escalated_at: null,
+    last_outcome: null,
+    last_attempted_at: null,
+    last_attempted_by: null,
+    last_reason_code: null,
+    last_reason_label: null,
+    delivery_run_id: null,
+    delivery_stop_id: null,
+    card: maskedCard({ order_id: orderId }),
+    queue: queueEntry(),
+    ...overrides,
+  };
+}
+
+export const countsByView = (overrides: Record<string, number> = {}) => ({
+  needs_ops: 2,
+  on_hold: 1,
+  rider_calls: 3,
+  confirmed: 4,
+  all: 9,
+  ...overrides,
+});
+
+export const queuePage = (
+  items: readonly unknown[],
+  extras: Record<string, unknown> = {},
+  next: string | null = null,
+) =>
+  json(200, {
+    items,
+    next_page_token: next,
+    counts_by_view: countsByView(),
+    read_at: '2026-12-19T08:30:00.000Z',
+    ...extras,
+  });
+
+export const deliveryDay = (overrides: Record<string, unknown> = {}) => ({
+  date: '2026-12-19',
+  call_required: true,
+  confirmed_by_rider: false,
+  confirmed_by_ops: false,
+  carry_paths: [],
+  carry_holds: [],
+  qualifying_attempt_ids: [],
+  ...overrides,
+});
+
+export const attempt = (overrides: Record<string, unknown> = {}) => ({
+  attempted_at: '2026-12-19T07:50:00.000Z',
+  actor_id: '8a1d2c3e-4f50-4a6b-8c7d-9e0f1a2b3c4d',
+  performed_by_actor_type: 'OPS',
+  outcome: 'unreachable',
+  reason_code: 'NO_ANSWER',
+  reason_label: 'No answer',
+  attempt_id: 'a1a2a3a4-b1b2-4c1c-8d1d-e1e2e3e4e5e6',
+  delivery_run_id: null,
+  takeover: false,
+  requested_date: null,
+  superseded: false,
+  ...overrides,
+});
+
+export function record(overrides: Record<string, unknown> = {}) {
+  const orderId = (overrides.order_id as string | undefined) ?? ORDER_A;
+  return {
+    order_id: orderId,
+    card: fullCard({ order_id: orderId }),
+    contact_version: VERSION_A,
+    state: 'ATTEMPTED_NO_ANSWER',
+    confirmation_attempts: [attempt()],
+    refined_location_note: null,
+    escalated_at: null,
+    morning_notice: { service_date: '2026-12-19', state: 'DUE' },
+    delivery_day: deliveryDay(),
+    ...overrides,
+  };
+}
+
+export const heldParcel = (overrides: Record<string, unknown> = {}) => ({
+  order_id: ORDER_A,
+  order_code: 'ACC-OR-7KQ2MZ',
+  hub_id: CONFIRMATION_HUB_ID,
+  recipient_name: 'Ama Mensah',
+  category: 'CONTACT',
+  confirmation_state: 'ATTEMPTED_NO_ANSWER',
+  fulfilment_state: 'AWAITING_RECIPIENT_CONFIRMATION',
+  held_since: '2026-12-15T09:00:00.000Z',
+  age_days: 4,
+  failed_days: 2,
+  contact_owner: 'OPS',
+  committed_date: '2026-12-19',
+  last_reason: 'NO_ANSWER',
+  follow_up: null,
+  extension_expires_on: null,
+  extension_date_limit: '2027-01-02',
+  review_on: '2026-12-29',
+  issue: null,
+  senior_review: null,
+  next_step: 'CALL_AGAIN',
+  custody: 'HUB',
+  instruction: null,
+  ...overrides,
+});
+
+export const heldPage = (items: readonly unknown[], next: string | null = null) =>
+  json(200, { items, next_page_token: next });
+
+export const exception = (overrides: Record<string, unknown> = {}) => ({
+  order_id: ORDER_A,
+  hold: null,
+  instructions: [],
+  hold_instructions: [],
+  notices: [],
+  ...overrides,
+});
+
+export const contactsList = (items: readonly unknown[] = [], date = '2026-12-19') =>
+  json(200, { items, delivery_date: date });
+
+export const reasonsAnswer = () =>
+  json(200, [
+    { code: 'NO_ANSWER', label: 'No answer', active: true, requiresNote: false },
+    { code: 'NUMBER_INCORRECT', label: 'Number incorrect', active: true, requiresNote: false },
+    {
+      code: 'THIRD_PARTY_ANSWERED',
+      label: 'Someone else answered',
+      active: true,
+      requiresNote: true,
+    },
+  ]);
+
+/** The empty list of runs of the day the queue's run filter reads. */
+export const noRuns = () => json(200, { items: [], next_page_token: null });
+export const oneRun = () =>
+  json(200, {
+    items: [{ id: RUN_ID, code: TODAY_RUN_CODE, state: 'DRAFT', assigned_rider_id: null }],
+    next_page_token: null,
+  });
+
+/** The API of a browser where an officer holding `keys` is signed in at one hub, with the handlers a test adds; the run filter's read is answered with no run unless a test gives its own. */
+export function confirmationApi(keys: readonly string[], handlers: Record<string, Handler> = {}) {
+  return staffApi(
+    sessionWith(keys, {
+      authorized_hubs: [{ id: CONFIRMATION_HUB_ID, display_name: 'Accra Central' }],
+    }),
+    {
+      'GET /delivery-runs': noRuns,
+      ...handlers,
+    },
+  );
+}
+
+export { errorResponse };

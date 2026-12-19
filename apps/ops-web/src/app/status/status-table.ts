@@ -8,6 +8,7 @@ import {
   MANIFEST_STATE_MAP,
   STOP_STATUS_MAP,
 } from '../pages/manifests/manifest-presentation';
+import { HELD_CATEGORY_MAP, MORNING_NOTICE_MAP } from '../pages/dispatch/dispatch-presentation';
 import {
   CONDITION_MAP,
   INTAKE_STATE_MAP,
@@ -77,6 +78,9 @@ export const STATUS_TABLE = {
   PAYER_CORRECTION: CORRECTION_STATE_MAP,
   // A parcel's call before dispatch (SLICE-002, B10), as the search of records shows it.
   RECIPIENT_CONFIRMATION: CALL_STATE_MAP,
+  // The recipient-confirmation screens (SLICE-002, E2): where the delivery-morning text stands, and under which heading a held parcel is listed.
+  MORNING_TEXT: MORNING_NOTICE_MAP,
+  HELD_PARCEL: HELD_CATEGORY_MAP,
 } as const satisfies Readonly<Record<string, StatusMap<string>>>;
 
 export type StatusDomain = keyof typeof STATUS_TABLE;

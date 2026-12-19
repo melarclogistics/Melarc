@@ -246,6 +246,23 @@ export const QUEUE_NEUTRAL_CALLS: readonly QueueNeutralCall[] = [
       ['POST', '/pickup-requests/{id}/cancellation-charge/waiver', 'waiveCancellationCharge'],
     ],
   ),
+  // SLICE-002, E2: the calls to recipients and the holding area. The queue summary counts the six queues of the pickup family and none of these (the recipient queue's own counts are in its list, `counts_by_view`).
+  ...neutral(
+    'Works the call of a parcel before dispatch (a claim, a call, the early text, the contacts, the sender’s answer, a word of a refusal, an escalation, the follow-up and the extension of a hold), which none of the six queues counts: the queue of the calls reads its own counts with its list.',
+    [
+      ['POST', '/orders/{id}/confirmation/claim', 'claimRecipientCall'],
+      ['POST', '/orders/{id}/confirmation/attempts', 'recordConfirmationAttempt'],
+      ['POST', '/orders/{id}/pre-delivery-sms', 'sendPreDeliverySms'],
+      ['POST', '/orders/{id}/contacts', 'addOrderContact'],
+      ['POST', '/orders/{id}/contacts/{contact_id}/confirm', 'confirmOrderContact'],
+      ['POST', '/orders/{id}/contacts/{contact_id}/end', 'endOrderContact'],
+      ['POST', '/orders/{id}/contact-instructions', 'recordContactInstruction'],
+      ['POST', '/orders/{id}/confirmation/escalate', 'escalateRecipientConfirmation'],
+      ['POST', '/orders/{id}/confirmation/reinstate', 'reinstateRefusedConfirmation'],
+      ['POST', '/orders/{id}/hold-follow-up', 'recordHoldFollowUp'],
+      ['POST', '/orders/{id}/hold-extension', 'decideHoldExtension'],
+    ],
+  ),
   ...neutral('Changes the order or the custody of a run, and no queue counts either.', [
     ['PUT', '/pickup-manifests/{id}/stops', 'setManifestStopOrder'],
     ['POST', '/pickup-manifests/{id}/custody-handover', 'initiateRunCustodyHandover'],

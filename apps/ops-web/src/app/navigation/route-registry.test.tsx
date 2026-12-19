@@ -86,6 +86,7 @@ describe('the real registry', () => {
             'Changes of address',
           ],
         ],
+        ['Dispatch', ['Recipient confirmation']],
         ['People and access', ['Staff', 'Riders', 'Vendors', 'Sessions']],
         ['System', ['Message log']],
       ],
@@ -100,15 +101,16 @@ describe('the real registry', () => {
     });
   });
 
-  // Break caught: a group drawn for a part of the product that is not built: Dispatch and Money have no page, so a person holding every key
-  // is shown five of the seven groups.
-  it('has five of the seven groups, because two have no page yet', () => {
+  // Break caught: a group drawn for a part of the product that is not built: Money has no page, so a person holding every key
+  // is shown six of the seven groups.
+  it('has six of the seven groups, because Money has no page yet', () => {
     const everyKey = [...Object.values(BUNDLE_KEY_SETS).flat(), ...PICKUP_KEYS];
 
     expect(navigationFor(everyKey, SIGNED_IN_ROUTES).groups.map((group) => group.id)).toEqual([
       'today',
       'pickups',
       'hub',
+      'dispatch',
       'people',
       'system',
     ]);
@@ -303,6 +305,7 @@ describe('the real registry', () => {
             'Hub',
             ['Receiving', 'Missing parcels', 'Orders to make', 'Who pays', 'Changes of address'],
           ],
+          ['Dispatch', ['Recipient confirmation']],
           ['People and access', ['Riders', 'Vendors']],
           ['System', ['Message log']],
         ],
@@ -336,6 +339,7 @@ describe('the real registry', () => {
               'Changes of address',
             ],
           ],
+          ['Dispatch', ['Recipient confirmation']],
           ['People and access', ['Staff', 'Riders', 'Vendors', 'Sessions']],
           ['System', ['Message log']],
         ],
@@ -369,6 +373,7 @@ describe('the real registry', () => {
               'Changes of address',
             ],
           ],
+          ['Dispatch', ['Recipient confirmation']],
           ['People and access', ['Staff', 'Riders', 'Vendors', 'Sessions']],
           ['System', ['Message log']],
         ],

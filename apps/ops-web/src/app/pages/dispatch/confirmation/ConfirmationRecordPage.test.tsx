@@ -1,0 +1,620 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+
+import {
+  APPLY_KEYS,
+  ORDER_A,
+  SENDER_KEYS,
+  VERSION_A,
+  VERSION_B,
+  WORK_KEYS,
+  attempt,
+  confirmationApi,
+  contactsList,
+  deliveryDay,
+  exception,
+  reasonsAnswer,
+  record,
+} from '../../../../test-support/confirmation-fixture';
+import {
+  installFakeApi,
+  json,
+  type FakeApi,
+  type Handler,
+} from '../../../../test-support/fake-api';
+import { renderApp } from '../../../../test-support/render-app';
+import { etag, refusal } from '../../../../test-support/staff-api';
+
+/**
+ * `/pre-dispatch-confirmation/{orderId}` (`getRecipientConfirmation` and its acts; SLICE-002, E2, R2 with R6 inside it). The authorised record of one parcel's call: the number to dial, the caller and
+ * the takeover as the read gives them, the four outcomes none first, a call that names the version it was about, the morning text with no blind resend, the sender's answer and the corrected number applied
+ * only by the officer who may change the order, and each act offered only to the session that holds its key.
+ */
+const RECORD = `GET /orders/${ORDER_A}/confirmation`;
+const CONTACTS = `GET /orders/${ORDER_A}/contacts`;
+const EXCEPTION = `GET /orders/${ORDER_A}/contact-exceptions`;
+const REASONS = 'GET /reason-definitions';
+const ATTEMPT = `POST /orders/${ORDER_A}/confirmation/attempts`;
+const CLAIM = `POST /orders/${ORDER_A}/confirmation/claim`;
+const SMS = `POST /orders/${ORDER_A}/pre-delivery-sms`;
+const ORDER = `GET /orders/${ORDER_A}`;
+const CORRECT = `POST /orders/${ORDER_A}/recipient-correction`;
+const INSTRUCTION = `POST /orders/${ORDER_A}/contact-instructions`;
+const KEY = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const INSTRUCTION_ID = 'c1c2c3c4-d1d2-4e1e-8f1f-a1a2a3a4a5a6';
+
+let api: FakeApi;
+afterEach(() => {
+  expect(api.unhandled).toEqual([]);
+  api.restore();
+});
+
+function open(
+  keys: readonly string[] = WORK_KEYS,
+  handlers: Record<string, Handler> = {},
+  state: Record<string, unknown> = {},
+) {
+  api = installFakeApi(
+    confirmationApi(keys, {
+      [RECORD]: () => json(200, record(state)),
+      [CONTACTS]: () => contactsList(),
+      [REASONS]: reasonsAnswer,
+      ...handlers,
+    }),
+  );
+  return renderApp(`/pre-dispatch-confirmation/${ORDER_A}`);
+}
+
+const sent = (route: string) =>
+  api.requests.filter(
+    (request) =>
+      `${request.method} ${new URL(request.url).pathname.replace(/^\/api\/v1/, '')}` === route,
+  );
+const bodyOf = async (route: string, index = -1): Promise<unknown> =>
+  (await sent(route).at(index)?.clone().json()) as unknown;
+const page = async (): Promise<void> => {
+  await screen.findByRole('heading', { level: 1, name: 'ACC-OR-7KQ2MZ' });
+};
+const alertSaying = async (text: string | RegExp): Promise<void> => {
+  await waitFor(() => {
+    expect(
+      screen
+        .getAllByRole('alert')
+        .map((each) => each.textContent)
+        .join(' '),
+    ).toMatch(text);
+  });
+};
+
+describe('the call of a parcel', () => {
+  // Break caught: a call opened from a delivery run that has no way back to the run, so that the officer loses the blockers they were working down.
+  it('goes back to the delivery run it was opened from, and to the queue', async () => {
+    api = installFakeApi(
+      confirmationApi(WORK_KEYS, {
+        [RECORD]: () => json(200, record()),
+        [CONTACTS]: () => contactsList(),
+        [REASONS]: reasonsAnswer,
+      }),
+    );
+    renderApp(`/pre-dispatch-confirmation/${ORDER_A}?run=6f708192-a3b4-4f20-8b4c-5d6e7f8091a2`);
+    await page();
+    expect(screen.getByRole('link', { name: 'Back to the delivery run' })).toHaveAttribute(
+      'href',
+      '/delivery-runs/6f708192-a3b4-4f20-8b4c-5d6e7f8091a2',
+    );
+    expect(screen.getByRole('link', { name: 'Back to recipient confirmation' })).toHaveAttribute(
+      'href',
+      '/pre-dispatch-confirmation',
+    );
+  });
+
+  it('shows the number to dial on this record only, the facts of the day, and every call kept', async () => {
+    open(
+      WORK_KEYS,
+      {},
+      {
+        state: 'ATTEMPTED_NO_ANSWER',
+        confirmation_attempts: [
+          attempt(),
+          attempt({
+            attempt_id: 'b1b2b3b4-c1c2-4d1d-8e1e-f1f2f3f4f5f6',
+            performed_by_actor_type: 'RIDER',
+            superseded: true,
+            attempted_at: '2026-12-19T07:10:00.000Z',
+            reason_label: 'Went to voicemail',
+            reason_code: 'WENT_TO_VOICEMAIL',
+          }),
+        ],
+        delivery_day: deliveryDay({ call_required: true, carry_paths: ['REACHED_BY_OPS'] }),
+      },
+    );
+    await page();
+    expect(await screen.findByText('+233240123567')).toBeVisible();
+    expect(screen.getByText('The rider still has to call on the delivery day.')).toBeVisible();
+    expect(screen.getByText(/A carry is offered: The office reached the recipient/)).toBeVisible();
+    // A call about earlier details is kept and said, and counts for nothing.
+    expect(
+      screen.getByText(/This call was about earlier details, so it counts for nothing now/),
+    ).toBeVisible();
+    expect(screen.getByText('Not reached: No answer')).toBeVisible();
+  });
+
+  // Break caught: a takeover shown as the rider's call, a person's name made up, or the assigned rider taken for the caller.
+  it('says who is calling as the read gives it, and takes the call over only when the officer says so', async () => {
+    const { user } = open(
+      WORK_KEYS,
+      {
+        [CLAIM]: () =>
+          json(200, {
+            order_ids: [ORDER_A],
+            actor_type: 'OPS',
+            claimed_at: '2026-12-19T08:40:00.000Z',
+            expires_at: '2026-12-19T08:50:00.000Z',
+            takeover: true,
+          }),
+      },
+      {
+        current_caller: {
+          actor_type: 'RIDER',
+          actor_id: 'd1d2d3d4-e1e2-4f1f-8a1a-b1b2b3b4b5b6',
+          mine: false,
+          claimed_at: '2026-12-19T08:30:00.000Z',
+          expires_at: '2026-12-19T08:40:00.000Z',
+          takeover: false,
+        },
+      },
+    );
+    await page();
+    expect(await screen.findByText('The rider is calling.')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Take the call over' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Take this call over?' });
+    expect(
+      within(dialog).getByText(/does not replace the rider’s call on the delivery day/),
+    ).toBeVisible();
+    expect(sent(CLAIM)).toHaveLength(0);
+    await user.click(within(dialog).getByRole('button', { name: 'Take the call over' }));
+    await waitFor(() => {
+      expect(sent(CLAIM)).toHaveLength(1);
+    });
+    expect(await bodyOf(CLAIM)).toEqual({ takeover: true });
+    // No key: a claim says the same when asked twice.
+    expect(sent(CLAIM)[0]?.headers.get('Idempotency-Key')).toBeNull();
+  });
+
+  // Break caught: the four outcomes ranked, a reason list written in the page, a delivery time offered, or the call sent without the version it was about.
+  it('records a call that did not get through with a reason from the catalogue, under a key, about the version it read', async () => {
+    const { user } = open(WORK_KEYS, {
+      [ATTEMPT]: () =>
+        json(201, record({ state: 'ATTEMPTED_NO_ANSWER', contact_version: VERSION_A })),
+    });
+    await page();
+    const outcomes = within(
+      screen.getByRole('group', { name: /How did the call go/ }),
+    ).getAllByRole('radio');
+    expect(outcomes.map((each) => (each as HTMLInputElement).labels?.[0]?.textContent)).toEqual([
+      'Confirmed',
+      'Asked for another day',
+      'Gave another address',
+      'Not reached',
+    ]);
+    // Nothing is chosen for the officer and there is no place to offer a time.
+    expect(outcomes.some((each) => (each as HTMLInputElement).checked)).toBe(false);
+    expect(screen.queryByLabelText(/time/i)).toBeNull();
+    await user.click(screen.getByRole('radio', { name: 'Not reached' }));
+    await user.click(screen.getByRole('button', { name: 'Record the call' }));
+    expect(await screen.findByText('Choose why the call did not get through.')).toBeVisible();
+    expect(sent(ATTEMPT)).toHaveLength(0);
+    await user.selectOptions(
+      await screen.findByLabelText(/Why it did not get through/),
+      'NO_ANSWER',
+    );
+    await user.click(screen.getByRole('button', { name: 'Record the call' }));
+    await waitFor(() => {
+      expect(sent(ATTEMPT)).toHaveLength(1);
+    });
+    expect(await bodyOf(ATTEMPT)).toEqual({
+      contact_version: VERSION_A,
+      outcome: 'unreachable',
+      reason_code: 'NO_ANSWER',
+    });
+    expect(sent(ATTEMPT)[0]?.headers.get('Idempotency-Key') ?? '').toMatch(KEY);
+    expect(await screen.findByText(/The call is recorded/)).toBeVisible();
+    // The reasons were asked of the catalogue for this checkpoint, in one read.
+    const asked = sent(REASONS);
+    expect(asked).toHaveLength(1);
+    expect(new URL(asked[0]?.url ?? 'http://x/').searchParams.get('checkpoint')).toBe(
+      'PRE_DISPATCH',
+    );
+    expect(new URL(asked[0]?.url ?? 'http://x/').searchParams.get('domain')).toBe(
+      'RECIPIENT_CONTACT',
+    );
+  });
+
+  // Break caught: a call about facts that changed lost with what the officer typed, or recorded again without a look at the new details.
+  it('keeps what was typed when the details changed, says so, and calls again about the new version only after a read', async () => {
+    let versions = 0;
+    const { user } = open(WORK_KEYS, {
+      [RECORD]: () => {
+        versions += 1;
+        return json(200, record({ contact_version: versions === 1 ? VERSION_A : VERSION_B }));
+      },
+      [ATTEMPT]: () => refusal(409, 'STATE_CONFLICT', { rule: 'contact_superseded' }),
+    });
+    await page();
+    await user.click(screen.getByRole('radio', { name: 'Confirmed' }));
+    await user.type(
+      screen.getByRole('textbox', { name: /^Note/ }),
+      'The recipient confirmed by voice',
+    );
+    await user.click(screen.getByRole('button', { name: 'Record the call' }));
+    await alertSaying(/The details changed while you were calling. This call was kept as history/);
+    expect(screen.getByRole('textbox', { name: /^Note/ })).toHaveValue(
+      'The recipient confirmed by voice',
+    );
+    await user.click(screen.getByRole('button', { name: 'Read the record again' }));
+    await waitFor(() => {
+      expect(versions).toBeGreaterThan(1);
+    });
+    expect(screen.getByRole('textbox', { name: /^Note/ })).toHaveValue(
+      'The recipient confirmed by voice',
+    );
+    api.on(ATTEMPT, () => json(201, record({ contact_version: VERSION_B })));
+    await user.click(screen.getByRole('button', { name: 'Record the call' }));
+    await waitFor(() => {
+      expect(sent(ATTEMPT)).toHaveLength(2);
+    });
+    expect(((await bodyOf(ATTEMPT)) as { contact_version: string }).contact_version).toBe(
+      VERSION_B,
+    );
+  });
+
+  // Break caught: an agreement the recipient made in one call sent as a second confirmation, a received time promised, or an amount worked out by the page.
+  it('records what was agreed in one call: the receiver, the place and the amount, and no time', async () => {
+    const { user } = open(WORK_KEYS, {
+      [ATTEMPT]: () => json(201, record({ state: 'CONFIRMED' })),
+    });
+    await page();
+    await user.click(screen.getByRole('radio', { name: 'Confirmed' }));
+    await user.type(
+      screen.getByRole('textbox', { name: /Where it may be left/ }),
+      'Reception of the office',
+    );
+    await user.type(screen.getByRole('textbox', { name: /name$/ }), 'Esi Owusu');
+    await user.type(screen.getByRole('textbox', { name: /number$/ }), '0244000111');
+    await user.type(
+      screen.getByRole('textbox', { name: /amount the recipient was told/i }),
+      '35.5',
+    );
+    await user.click(screen.getByRole('checkbox', { name: /can be reached on the day’s route/ }));
+    await user.click(screen.getByRole('button', { name: 'Record the call' }));
+    await waitFor(() => {
+      expect(sent(ATTEMPT)).toHaveLength(1);
+    });
+    expect(await bodyOf(ATTEMPT)).toEqual({
+      contact_version: VERSION_A,
+      outcome: 'confirmed',
+      refined_location_note: 'Reception of the office',
+      agreement: {
+        agreed_by: 'RECIPIENT',
+        receiver: { name: 'Esi Owusu', phone: '0244000111' },
+        route_workable: true,
+        amount_due_minor: 3550,
+      },
+    });
+  });
+
+  it('asks for a day and no time when the recipient asks for another day', async () => {
+    const { user } = open(WORK_KEYS);
+    await page();
+    await user.click(screen.getByRole('radio', { name: 'Asked for another day' }));
+    expect(screen.getByText('A day, not a time: Melarc offers no delivery time.')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Record the call' }));
+    expect(await screen.findByText('Enter the day the recipient asked for.')).toBeVisible();
+    expect(sent(ATTEMPT)).toHaveLength(0);
+  });
+
+  it('is a reading only for an officer without the key of the calls', async () => {
+    open(['dispatch.read']);
+    await page();
+    expect(await screen.findByText('+233240123567')).toBeVisible();
+    expect(screen.getByText(/Your account can’t work the calls to recipients/)).toBeVisible();
+    expect(screen.queryByRole('radio', { name: 'Confirmed' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Send the text now' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Add a contact' })).toBeNull();
+  });
+});
+
+describe('the delivery text on the record', () => {
+  // Break caught: a missed text told as waiting, a blind resend, or an early send that says it arrived.
+  it('tells what the text is and sends it early once, never again', async () => {
+    const { user } = open(WORK_KEYS, {
+      [SMS]: () => json(200, { service_date: '2026-12-19', state: 'QUEUED' }),
+    });
+    await page();
+    expect(await screen.findByText('Due: it goes at the next check')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Send the text now' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Send the delivery text now?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Send the text' }));
+    await waitFor(() => {
+      expect(sent(SMS)).toHaveLength(1);
+    });
+    expect(sent(SMS)[0]?.headers.get('Idempotency-Key') ?? '').toMatch(KEY);
+  });
+
+  it('offers no send for a text already decided, and says what to do for a missed one', async () => {
+    open(WORK_KEYS, {}, { morning_notice: { service_date: '2026-12-19', state: 'MISSED' } });
+    await page();
+    expect(await screen.findByText('Missed: no text went')).toBeVisible();
+    expect(
+      screen.getByText('Tell the recipient yourself on the call: no text reached them.'),
+    ).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Send the text now' })).toBeNull();
+  });
+
+  it('says what an early send was refused for and what comes next', async () => {
+    const { user } = open(WORK_KEYS, {
+      [SMS]: () => refusal(409, 'STATE_CONFLICT', { rule: 'not_on_a_run' }),
+    });
+    await page();
+    await user.click(await screen.findByRole('button', { name: 'Send the text now' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Send the delivery text now?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Send the text' }));
+    expect(
+      await within(dialog).findByText(
+        'The parcel is not on a run for today, so no text can go. Put it on a run first.',
+      ),
+    ).toBeVisible();
+  });
+});
+
+describe('the sender’s answer and a corrected number', () => {
+  const notice = {
+    id: 'e1e2e3e4-f1f2-4a1a-8b1b-c1c2c3c4c5c6',
+    kind: 'REFUSAL_NOTICE',
+    channels: ['PORTAL', 'SMS'],
+    service_date: null,
+    decided_at: '2026-12-18T10:00:00.000Z',
+    current: true,
+    deliveries: [
+      { channel: 'PORTAL', outcome: 'IN_PORTAL', suppression_reason: null },
+      { channel: 'SMS', outcome: 'ACCEPTED_BY_PROVIDER', suppression_reason: null },
+    ],
+    portal_access: 'AVAILABLE',
+    next_action: 'WAIT',
+    entry: { title: 'The recipient refused the parcel', text: 'Sender notice' },
+  };
+  const unapplied = {
+    id: INSTRUCTION_ID,
+    source: 'WHATSAPP',
+    kind: 'CORRECTED_NUMBER',
+    contact_number: '+233244555666',
+    contact_name: null,
+    note: null,
+    recorded_at: '2026-12-19T08:00:00.000Z',
+    from_name: 'Kofi (the shop)',
+  };
+
+  // Break caught: a notice told as arrived when it was only accepted, a retry offered that no operation has, or a sender's number applied without the officer's review.
+  it('tells what each notice did on each channel and what to do next, with no resend', async () => {
+    open(SENDER_KEYS, { [EXCEPTION]: () => json(200, exception({ notices: [notice] })) });
+    await page();
+    expect(await screen.findByText('The recipient refused the parcel')).toBeVisible();
+    expect(screen.getByText('Portal: In the sender’s portal')).toBeVisible();
+    expect(screen.getByText('Text: Sent; not known if it arrived')).toBeVisible();
+    expect(screen.getByText('Wait: it is on its way.')).toBeVisible();
+    expect(screen.queryByRole('button', { name: /resend|send again|retry/i })).toBeNull();
+  });
+
+  // Break caught: a corrected number applied on a click, with the order's version not read, or a cancel that leaves the record changed.
+  it('applies a corrected number only after review, with the order’s version, a key and a note; a cancel changes nothing', async () => {
+    const { user } = open(APPLY_KEYS, {
+      [EXCEPTION]: () => json(200, exception({ instructions: [unapplied] })),
+      [ORDER]: () =>
+        json(
+          200,
+          {
+            id: ORDER_A,
+            code: 'ACC-OR-7KQ2MZ',
+            recipient: { name: 'Ama Mensah', phone: '+233240123567' },
+          },
+          etag('v7'),
+        ),
+      [CORRECT]: () => json(200, { id: ORDER_A, code: 'ACC-OR-7KQ2MZ' }),
+    });
+    await page();
+    await user.click(await screen.findByRole('button', { name: 'Review and apply the number' }));
+    let dialog = await screen.findByRole('alertdialog', { name: 'Apply the corrected number?' });
+    expect(
+      within(dialog).getByText(/The recipient is then called again on the new number/),
+    ).toBeVisible();
+    expect(within(dialog).getByText('+233244555666')).toBeVisible();
+    // Cancelled: nothing was sent.
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(sent(CORRECT)).toHaveLength(0);
+    expect(await screen.findByText('+233240123567')).toBeVisible();
+    // Applied: the version read is the If-Match, the key is fresh, and the answer it came from is named.
+    await user.click(screen.getByRole('button', { name: 'Review and apply the number' }));
+    dialog = await screen.findByRole('alertdialog', { name: 'Apply the corrected number?' });
+    await user.type(
+      within(dialog).getByRole('textbox', { name: /Why the number is changed/ }),
+      'The sender corrected it',
+    );
+    await user.click(within(dialog).getByRole('button', { name: 'Apply the number' }));
+    await waitFor(() => {
+      expect(sent(CORRECT)).toHaveLength(1);
+    });
+    expect(sent(CORRECT)[0]?.headers.get('If-Match')).toBe('"v7"');
+    expect(sent(CORRECT)[0]?.headers.get('Idempotency-Key') ?? '').toMatch(KEY);
+    expect(await bodyOf(CORRECT)).toEqual({
+      note: 'The sender corrected it',
+      instruction_id: INSTRUCTION_ID,
+      recipient: { phone: '+233244555666' },
+    });
+  });
+
+  // Break caught: the apply offered to an officer who holds the calls' key alone, or the answer hidden from one who may not apply it.
+  it('lets an officer with the calls’ key record the sender’s answer and tells them applying it is not theirs', async () => {
+    const { user } = open(SENDER_KEYS, {
+      [EXCEPTION]: () => json(200, exception()),
+      [INSTRUCTION]: () => json(201, { instruction_id: INSTRUCTION_ID }),
+    });
+    await page();
+    await user.click(await screen.findByRole('button', { name: 'Record the sender’s answer' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Record what the sender said?' });
+    await user.selectOptions(within(dialog).getByLabelText(/How they answered/), 'WHATSAPP');
+    await user.selectOptions(within(dialog).getByLabelText(/What they said/), 'CORRECTED_NUMBER');
+    await user.type(within(dialog).getByLabelText(/Who gave the answer/), 'Kofi');
+    await user.type(within(dialog).getByLabelText(/The number they gave/), '+233244555666');
+    await user.click(within(dialog).getByRole('button', { name: 'Record the answer' }));
+    await waitFor(() => {
+      expect(sent(INSTRUCTION)).toHaveLength(1);
+    });
+    expect(await bodyOf(INSTRUCTION)).toEqual({
+      source: 'WHATSAPP',
+      kind: 'CORRECTED_NUMBER',
+      from_name: 'Kofi',
+      contact_number: '+233244555666',
+    });
+    expect(sent(INSTRUCTION)[0]?.headers.get('Idempotency-Key') ?? '').toMatch(KEY);
+    expect(
+      await screen.findByText(/Your account can’t apply a corrected number to an order/),
+    ).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Review and apply the number' })).toBeNull();
+    // Nothing was read of the order and nothing was applied.
+    expect(sent(ORDER)).toHaveLength(0);
+    expect(sent(CORRECT)).toHaveLength(0);
+  });
+
+  it('keeps the answer and the calls for an officer who may not read the sender’s notices', async () => {
+    open(WORK_KEYS);
+    await page();
+    expect(
+      await screen.findByText(/Your account can’t see what became of a sender’s notices/),
+    ).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Record the sender’s answer' })).toBeVisible();
+    expect(
+      api.requests.some((request) => new URL(request.url).pathname.endsWith('/contact-exceptions')),
+    ).toBe(false);
+  });
+});
+
+describe('the other contacts and the senior decision', () => {
+  const ADD = `POST /orders/${ORDER_A}/contacts`;
+  const ESCALATE = `POST /orders/${ORDER_A}/confirmation/escalate`;
+
+  // Break caught: a contact added in place of the recipient's own number, or sent with no key.
+  it('adds another contact under a key and keeps the recipient’s own number as it is', async () => {
+    const { user } = open(WORK_KEYS, {
+      [ADD]: () =>
+        json(201, {
+          created: true,
+          reconfirmed_only: false,
+          contact: {
+            id: INSTRUCTION_ID,
+            purpose: 'DESIGNATED_RECEIVER',
+            name: 'Esi Owusu',
+            phone: '+233244000111',
+            source: 'RECIPIENT',
+            recorded_by_type: 'STAFF',
+            recorded_at: '2026-12-19T08:00:00.000Z',
+            state: 'ACTIVE',
+            ended_at: null,
+            reconfirmed_for_date: false,
+          },
+        }),
+    });
+    await page();
+    await user.click(await screen.findByRole('button', { name: 'Add a contact' }));
+    const dialog = await screen.findByRole('alertdialog', {
+      name: 'Add a contact for this parcel?',
+    });
+    await user.click(within(dialog).getByRole('button', { name: 'Add the contact' }));
+    expect(await within(dialog).findByText('Choose what this contact is for.')).toBeVisible();
+    expect(sent(ADD)).toHaveLength(0);
+    await user.selectOptions(
+      within(dialog).getByLabelText(/What it is for/),
+      'DESIGNATED_RECEIVER',
+    );
+    await user.selectOptions(within(dialog).getByLabelText(/Who gave it/), 'RECIPIENT');
+    await user.type(within(dialog).getByRole('textbox', { name: 'Name' }), 'Esi Owusu');
+    await user.type(within(dialog).getByRole('textbox', { name: /^Number/ }), '+233244000111');
+    await user.click(within(dialog).getByRole('button', { name: 'Add the contact' }));
+    await waitFor(() => {
+      expect(sent(ADD)).toHaveLength(1);
+    });
+    expect(await bodyOf(ADD)).toEqual({
+      purpose: 'DESIGNATED_RECEIVER',
+      source: 'RECIPIENT',
+      phone: '+233244000111',
+      name: 'Esi Owusu',
+    });
+    expect(sent(ADD)[0]?.headers.get('Idempotency-Key') ?? '').toMatch(KEY);
+    expect(screen.getByText('+233240123567')).toBeVisible();
+  });
+
+  it('sends a parcel for a senior decision with a reason and a note, under a key', async () => {
+    const { user } = open(WORK_KEYS, {
+      [ESCALATE]: () =>
+        json(200, { order_id: ORDER_A, state: 'ESCALATED', reason_code: 'ADDRESS_UNRESOLVED' }),
+    });
+    await page();
+    await user.click(await screen.findByRole('button', { name: 'Send for a senior decision' }));
+    const dialog = await screen.findByRole('alertdialog', {
+      name: 'Send this parcel for a senior decision?',
+    });
+    await user.click(within(dialog).getByRole('button', { name: 'Send for a decision' }));
+    expect(await within(dialog).findByText('Choose a reason.')).toBeVisible();
+    await user.selectOptions(within(dialog).getByLabelText(/Why/), 'ADDRESS_UNRESOLVED');
+    await user.type(within(dialog).getByRole('textbox', { name: /Note/ }), 'No street name given');
+    await user.click(within(dialog).getByRole('button', { name: 'Send for a decision' }));
+    await waitFor(() => {
+      expect(sent(ESCALATE)).toHaveLength(1);
+    });
+    expect(await bodyOf(ESCALATE)).toEqual({
+      reason_code: 'ADDRESS_UNRESOLVED',
+      note: 'No street name given',
+    });
+    expect(sent(ESCALATE)[0]?.headers.get('Idempotency-Key') ?? '').toMatch(KEY);
+  });
+});
+
+describe('a refused parcel', () => {
+  it('needs both words, each recorded on its own, and offers no new call', async () => {
+    const { user } = open(
+      WORK_KEYS,
+      {
+        [`POST /orders/${ORDER_A}/confirmation/reinstate`]: () =>
+          json(200, {
+            order_id: ORDER_A,
+            reinstated: false,
+            recipient_recorded: true,
+            vendor_recorded: false,
+          }),
+      },
+      { state: 'REFUSED' },
+    );
+    await page();
+    expect(
+      await screen.findByText(
+        /Refused: it needs the recipient’s agreement and the sender’s confirmation/,
+      ),
+    ).toBeVisible();
+    expect(screen.queryByRole('radio', { name: 'Confirmed' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Record the recipient’s agreement' }));
+    const dialog = await screen.findByRole('alertdialog', {
+      name: 'Record the recipient’s agreement?',
+    });
+    await user.type(
+      within(dialog).getByRole('textbox', { name: /What the recipient said/ }),
+      'Wants it after all',
+    );
+    await user.click(within(dialog).getByRole('button', { name: 'Record the agreement' }));
+    const route = `POST /orders/${ORDER_A}/confirmation/reinstate`;
+    await waitFor(() => {
+      expect(sent(route)).toHaveLength(1);
+    });
+    expect(await bodyOf(route)).toEqual({ party: 'RECIPIENT', note: 'Wants it after all' });
+    expect(sent(route)[0]?.headers.get('Idempotency-Key') ?? '').toMatch(KEY);
+    expect(await screen.findByText('Recorded. The other word is still needed.')).toBeVisible();
+  });
+});

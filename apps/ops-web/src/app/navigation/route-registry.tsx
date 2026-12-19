@@ -37,6 +37,10 @@ import { DisputesPage } from '../pages/pickup-work/DisputesPage';
 import { FailedPickupsPage } from '../pages/pickup-work/FailedPickupsPage';
 import { HandshakesPage } from '../pages/pickup-work/HandshakesPage';
 import { ShortfallsPage } from '../pages/pickup-work/ShortfallsPage';
+import { ConfirmationQueuePage } from '../pages/dispatch/confirmation/ConfirmationQueuePage';
+import { ConfirmationRecordPage } from '../pages/dispatch/confirmation/ConfirmationRecordPage';
+import { EscalationsPage } from '../pages/dispatch/confirmation/EscalationsPage';
+import { HeldParcelsPage } from '../pages/dispatch/confirmation/HeldParcelsPage';
 import { SessionsPage } from '../pages/staff/SessionsPage';
 import { StaffCreatePage } from '../pages/staff/StaffCreatePage';
 import { StaffDetailPage } from '../pages/staff/StaffDetailPage';
@@ -610,6 +614,41 @@ export const SIGNED_IN_ROUTES: readonly SignedInRoute[] = [
     path: '/admin/riders/:id/device',
     element: <RiderDevicePage />,
     access: { permission: 'staff.device.revoke' },
+    menu: null,
+  },
+  // @dispatch-e2-routes (SLICE-002, E2: the calls to recipients and the holding area; entries are added after this line and it stays)
+  // The calls to recipients before dispatch (SLICE-002, E2): the queue (R1), one parcel's call (R2), the held parcels (R3, reached from the queue's On hold view, no entry of its own) and the senior decisions
+  // (R4, reached from the queue). Each is read under `dispatch.read`; the acts of the record are the calls' own key and are the page's to offer.
+  {
+    path: '/pre-dispatch-confirmation',
+    element: <ConfirmationQueuePage />,
+    access: { permission: 'dispatch.read', capability: 'see the calls to recipients' },
+    menu: {
+      place: 'sidebar',
+      group: 'dispatch',
+      label: 'Recipient confirmation',
+      icon: 'recipient-confirmation',
+      order: 1,
+      description:
+        'Call the recipients of the day’s parcels and see which parcels need the office.',
+    },
+  },
+  {
+    path: '/pre-dispatch-confirmation/:orderId',
+    element: <ConfirmationRecordPage />,
+    access: { permission: 'dispatch.read', capability: 'see the calls to recipients' },
+    menu: null,
+  },
+  {
+    path: '/held-parcels',
+    element: <HeldParcelsPage />,
+    access: { permission: 'dispatch.read', capability: 'see held parcels' },
+    menu: null,
+  },
+  {
+    path: '/escalations',
+    element: <EscalationsPage />,
+    access: { permission: 'dispatch.read', capability: 'see held parcels' },
     menu: null,
   },
   // The signed-in person's own (staff-authentication.md section 5.8): any signed-in staff session, and no permission, because the server shows

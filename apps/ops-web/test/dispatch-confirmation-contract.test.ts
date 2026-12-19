@@ -1,0 +1,167 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+import { parse } from 'yaml';
+import { describe, expect, it } from 'vitest';
+
+import {
+  ACTOR_TYPES,
+  ATTEMPT_OUTCOMES,
+  CARRY_PATHS,
+  CONFIRMATION_STATES,
+  CONFIRMATION_VIEWS,
+  CONTACT_PURPOSES,
+  CONTACT_SOURCES,
+  DELIVERY_OUTCOMES,
+  ESCALATION_REASONS,
+  FOLLOW_UP_PURPOSES,
+  HELD_CATEGORIES,
+  HELD_CUSTODY,
+  HELD_ISSUES,
+  HOLD_INSTRUCTION_TYPES,
+  INSTRUCTION_KINDS,
+  INSTRUCTION_SOURCES,
+  MORNING_NOTICE_STATES,
+  NOTICE_NEXT_ACTIONS,
+  PAYERS,
+  PAYMENT_STATES,
+  PORTAL_ACCESS,
+  REVIEW_REASONS,
+} from '../src/platform/dispatch/confirmation-shape';
+
+/**
+ * The judges of the recipient-confirmation screens (`confirmation-shape.ts`) are a runtime check and not a second description of the wire: this reads the contract and holds each enumeration the judges
+ * recognise to the one the contract has, both ways (a value the contract adds has to be decided on, here, before any screen can draw it), and the headers of each act to the operation that declares them.
+ */
+const CONTRACT = resolve(import.meta.dirname, '../../../contracts/openapi.yaml');
+
+interface Schema {
+  readonly enum?: readonly (string | null)[];
+  readonly properties?: Record<string, Schema>;
+  readonly items?: Schema;
+  readonly $ref?: string;
+  readonly allOf?: readonly Schema[];
+  readonly oneOf?: readonly Schema[];
+}
+interface Operation {
+  readonly operationId?: string;
+  readonly 'x-permission'?: string;
+  readonly parameters?: readonly (
+    { readonly $ref?: string; readonly name?: string; readonly in?: string } | undefined
+  )[];
+}
+const document = parse(readFileSync(CONTRACT, 'utf8')) as {
+  components: { schemas: Record<string, Schema> };
+  paths: Record<string, Record<string, Operation>>;
+};
+
+const schema = (name: string): Schema => {
+  const found = document.components.schemas[name];
+  if (found === undefined) throw new Error(`The contract has no schema ${name}.`);
+  return found;
+};
+const at = (name: string, ...path: string[]): Schema => {
+  let node: Schema = schema(name);
+  for (const step of path) {
+    const next: Schema | undefined = step === '[]' ? node.items : node.properties?.[step];
+    if (next === undefined) throw new Error(`No ${path.join('.')} in ${name}.`);
+    node = next;
+  }
+  return node;
+};
+const values = (node: Schema): readonly string[] =>
+  (node.enum ?? []).filter((value): value is string => value !== null).toSorted();
+const sameAs = (listed: readonly string[], node: Schema): void => {
+  expect([...listed].toSorted()).toEqual(values(node));
+};
+
+describe('the enumerations of the confirmation screens', () => {
+  it('are the contract’s, both ways', () => {
+    sameAs(CONFIRMATION_STATES, at('RecipientConfirmation', 'state'));
+    sameAs(CONFIRMATION_VIEWS, at('QueueEntry', 'views', '[]'));
+    sameAs(ATTEMPT_OUTCOMES, at('RecipientConfirmationItem', 'last_outcome'));
+    sameAs(ACTOR_TYPES, at('RecipientCurrentCaller', 'actor_type'));
+    sameAs(PAYERS, at('MaskedDeliveryCard', 'payer'));
+    sameAs(PAYMENT_STATES, at('MaskedDeliveryCard', 'payment_state'));
+    sameAs(CARRY_PATHS, at('RecipientDeliveryDay', 'carry_paths', '[]'));
+    sameAs(MORNING_NOTICE_STATES, at('MorningNotice', 'state'));
+    sameAs(HELD_CATEGORIES, at('HeldParcel', 'category'));
+    sameAs(HELD_ISSUES, at('HeldParcel', 'issue'));
+    sameAs(HELD_CUSTODY, at('HeldParcel', 'custody'));
+    sameAs(REVIEW_REASONS, at('HeldParcel', 'senior_review', 'reason_code'));
+    sameAs(FOLLOW_UP_PURPOSES, at('HeldParcel', 'follow_up', 'purpose'));
+    sameAs(INSTRUCTION_SOURCES, at('HeldParcel', 'instruction', 'source'));
+    sameAs(ESCALATION_REASONS, at('RecipientConfirmationEscalation', 'reason_code'));
+    sameAs(CONTACT_PURPOSES, at('OrderContact', 'purpose'));
+    sameAs(CONTACT_SOURCES, at('OrderContact', 'source'));
+    sameAs(INSTRUCTION_KINDS, at('OrderContactException', 'instructions', '[]', 'kind'));
+    sameAs(HOLD_INSTRUCTION_TYPES, at('OrderContactException', 'hold_instructions', '[]', 'type'));
+    sameAs(
+      DELIVERY_OUTCOMES,
+      at('OrderContactException', 'notices', '[]', 'deliveries', '[]', 'outcome'),
+    );
+    sameAs(PORTAL_ACCESS, at('OrderContactException', 'notices', '[]', 'portal_access'));
+    sameAs(NOTICE_NEXT_ACTIONS, at('OrderContactException', 'notices', '[]', 'next_action'));
+  });
+});
+
+describe('the headers and keys of each act', () => {
+  const operation = (id: string): { readonly path: string; readonly op: Operation } => {
+    for (const [path, item] of Object.entries(document.paths)) {
+      for (const op of Object.values(item)) {
+        if (typeof op === 'object' && op.operationId === id) return { path, op };
+      }
+    }
+    throw new Error(`The contract has no operation ${id}.`);
+  };
+  const headers = (id: string): string[] =>
+    (operation(id).op.parameters ?? [])
+      .flatMap((parameter) =>
+        parameter?.$ref === undefined ? [] : [parameter.$ref.split('/').pop() ?? ''],
+      )
+      .filter((name) => /Idempotency|IfMatch/.test(name))
+      .toSorted();
+
+  // Break caught: a header sent that the operation does not declare (a key on a claim), or one the operation needs left out (a version on a correction).
+  it('send a key where the operation declares one and a version only where it declares one', () => {
+    const withKey = [
+      'recordConfirmationAttempt',
+      'sendPreDeliverySms',
+      'addOrderContact',
+      'recordContactInstruction',
+      'recordHoldFollowUp',
+      'decideHoldExtension',
+      'reinstateRefusedConfirmation',
+      'escalateRecipientConfirmation',
+    ];
+    for (const id of withKey) expect(headers(id), id).toEqual(['IdempotencyKey']);
+    for (const id of ['claimRecipientCall', 'confirmOrderContact', 'endOrderContact', 'getOrder'])
+      expect(headers(id), id).toEqual([]);
+    expect(headers('correctOrderRecipient')).toEqual(['IdempotencyKey', 'IfMatch']);
+  });
+
+  // Break caught: a screen offering an act under the wrong key, which hides what the officer may do or shows what they may not.
+  it('are behind the keys the pages ask for', () => {
+    const permission = (id: string): string | undefined => operation(id).op['x-permission'];
+    expect(permission('listRecipientConfirmations')).toBe('dispatch.read');
+    expect(permission('listHeldParcels')).toBe('dispatch.read');
+    expect(permission('getOrderContactException')).toBe('delivery.read');
+    expect(permission('getOrder')).toBe('pricing.read');
+    expect(permission('correctOrderRecipient')).toBe('hub.intake.itemize');
+    for (const id of [
+      'recordConfirmationAttempt',
+      'claimRecipientCall',
+      'sendPreDeliverySms',
+      'addOrderContact',
+      'confirmOrderContact',
+      'endOrderContact',
+      'recordContactInstruction',
+      'recordHoldFollowUp',
+      'decideHoldExtension',
+      'reinstateRefusedConfirmation',
+      'escalateRecipientConfirmation',
+    ]) {
+      expect(permission(id), id).toBe('dispatch.recipient_confirmation.work');
+    }
+  });
+});

@@ -1,0 +1,272 @@
+import type { CopyRule } from './problem-copy';
+
+/**
+ * The words of the recipient-confirmation screens (SLICE-002, E2), keyed by operation, context and code like the rest of the table, and proposed for the Product Owner to review with the composed
+ * screens. A refusal that declares a `details.rule` is worded by it (`problemOf` reads the rule as the context when the page gave none), and a rule with no words falls back to the operation's own.
+ * No wording names a role, a key, the number of a recipient, a price or a count the page worked out; a refusal says what to do next, because a dead end misrepresents the policy.
+ */
+const CHANGED =
+  'This parcel changed after you opened it: someone else may have acted on it. Read it again to see where it stands.';
+const OTHER_HUB = 'This parcel belongs to a hub your account does not work in.';
+const NOT_FOUND = 'This parcel could not be found.';
+const NOTE_REFUSED =
+  'Check the note marked below: it was not accepted as written. Keep it to one line, and leave out email addresses and telephone numbers.';
+
+/**
+ * A rule's words for the codes it can come with: a conflict is `STATE_CONFLICT`, a refusal of what was typed is `VALIDATION_FAILED` or `REASON_REQUIRED`, and any other refusal needs no code. The table
+ * keeps a conflict, a missing record and an invalid request from being worded as the operation's general failure, so each says which it is.
+ */
+const CODES = ['STATE_CONFLICT', 'VALIDATION_FAILED', 'REASON_REQUIRED'] as const;
+const ruled = (operation: string, context: string, text: string): readonly CopyRule[] => [
+  { operation, context, text },
+  ...CODES.map((code) => ({ operation, context, code, text })),
+];
+
+export const DISPATCH_COPY: readonly CopyRule[] = [
+  // The reads of the queue and the record.
+  {
+    operation: 'listRecipientConfirmations',
+    text: 'The parcels waiting for a call could not be loaded.',
+  },
+  {
+    operation: 'listRecipientConfirmations',
+    code: 'VALIDATION_FAILED',
+    text: 'That filter was not accepted. Choose one of the views and one of the runs listed.',
+  },
+  {
+    operation: 'listRecipientConfirmations',
+    context: 'cursor',
+    code: 'VALIDATION_FAILED',
+    text: 'That page of the list could not be opened: its place in the list was not accepted. Go back to the first page to start again.',
+  },
+  { operation: 'getRecipientConfirmation', text: 'The call of this parcel could not be loaded.' },
+  { operation: 'getRecipientConfirmation', code: 'NOT_FOUND', text: NOT_FOUND },
+  { operation: 'getRecipientConfirmation', code: 'HUB_SCOPE_VIOLATION', text: OTHER_HUB },
+  {
+    operation: 'lookupRecords',
+    context: 'recipients',
+    text: 'The search could not be finished. Try again.',
+  },
+  {
+    operation: 'lookupRecords',
+    context: 'recipients',
+    code: 'VALIDATION_FAILED',
+    text: 'Type at least two characters, and at most 64, to search.',
+  },
+  {
+    operation: 'listOrderContacts',
+    text: 'The other contacts of this parcel could not be loaded.',
+  },
+  {
+    operation: 'getOrderContactException',
+    text: 'What happened to the sender’s notices could not be loaded.',
+  },
+  { operation: 'listHeldParcels', text: 'The held parcels could not be loaded.' },
+  {
+    operation: 'listHeldParcels',
+    code: 'VALIDATION_FAILED',
+    text: 'That filter was not accepted. Choose one of the headings listed.',
+  },
+  ...ruled(
+    'listReasonDefinitions',
+    'call',
+    'The reasons for a call that did not get through could not be loaded, so a call that did not get through cannot be recorded yet. Try again.',
+  ),
+
+  // The acts of a call.
+  { operation: 'claimRecipientCall', text: 'The call could not be started. Try again.' },
+  {
+    operation: 'claimRecipientCall',
+    code: 'STATE_CONFLICT',
+    text: 'Someone else is calling this recipient. Take the call over only if that is what you mean.',
+  },
+  {
+    operation: 'recordConfirmationAttempt',
+    text: 'The call could not be recorded. Nothing was saved: try again.',
+  },
+  {
+    operation: 'recordConfirmationAttempt',
+    code: 'STATE_CONFLICT',
+    text: 'The details changed while you were calling. Check them and call again.',
+  },
+  ...ruled(
+    'recordConfirmationAttempt',
+    'contact_superseded',
+    'The details changed while you were calling. This call was kept as history. Check the new details and call again.',
+  ),
+  ...ruled(
+    'recordConfirmationAttempt',
+    'refusal_needs_reinstatement',
+    'This parcel was refused. It needs the recipient’s agreement and the sender’s confirmation before it can be called again.',
+  ),
+  ...ruled(
+    'recordConfirmationAttempt',
+    'reason_required',
+    'Choose why the call did not get through.',
+  ),
+  ...ruled(
+    'recordConfirmationAttempt',
+    'reason_checkpoint',
+    'That reason is not one for a call before dispatch. Choose another.',
+  ),
+  ...ruled(
+    'recordConfirmationAttempt',
+    'reason_not_carried',
+    'A reason is only given when the call did not get through.',
+  ),
+  ...ruled(
+    'recordConfirmationAttempt',
+    'note_required',
+    'This reason needs a note. Write what was said.',
+  ),
+  ...ruled(
+    'recordConfirmationAttempt',
+    'time_slot_not_offered',
+    'Melarc offers no delivery time. Record the day, the place or the receiver that was agreed.',
+  ),
+  ...ruled(
+    'recordConfirmationAttempt',
+    'corrected_address_required',
+    'An address correction needs the address the recipient gave.',
+  ),
+  ...ruled(
+    'recordConfirmationAttempt',
+    'requested_date_past',
+    'That day has passed. Choose a day from today.',
+  ),
+  {
+    operation: 'recordConfirmationAttempt',
+    code: 'VALIDATION_FAILED',
+    text: 'Some of what was entered was not accepted. Check the fields marked below.',
+  },
+  {
+    operation: 'escalateRecipientConfirmation',
+    text: 'The parcel could not be sent for a senior decision. Nothing was saved: try again.',
+  },
+  { operation: 'escalateRecipientConfirmation', code: 'STATE_CONFLICT', text: CHANGED },
+  {
+    operation: 'reinstateRefusedConfirmation',
+    text: 'That word could not be recorded. Nothing was saved: try again.',
+  },
+  { operation: 'reinstateRefusedConfirmation', code: 'STATE_CONFLICT', text: CHANGED },
+  ...ruled(
+    'reinstateRefusedConfirmation',
+    'already_recorded',
+    'That word is recorded already. The other one is still needed.',
+  ),
+  ...ruled('reinstateRefusedConfirmation', 'not_refused', 'This parcel has no refusal to answer.'),
+
+  // The morning text sent early: each refusal says what comes next.
+  {
+    operation: 'sendPreDeliverySms',
+    text: 'The delivery text could not be sent. Nothing was sent: it goes at the next check.',
+  },
+  ...ruled(
+    'sendPreDeliverySms',
+    'not_on_a_run',
+    'The parcel is not on a run for today, so no text can go. Put it on a run first.',
+  ),
+  ...ruled(
+    'sendPreDeliverySms',
+    'not_promised_today',
+    'This parcel is not promised for today, so no text can go.',
+  ),
+  ...ruled(
+    'sendPreDeliverySms',
+    'held',
+    'This parcel is held, so no text can go. Resolve what holds it first.',
+  ),
+  ...ruled(
+    'sendPreDeliverySms',
+    'amount_unresolved',
+    'The amount the recipient owes is not settled, so no text can go. Settle who pays first.',
+  ),
+  ...ruled(
+    'sendPreDeliverySms',
+    'no_number',
+    'The parcel has no usable number for the recipient, so no text can go.',
+  ),
+  ...ruled('sendPreDeliverySms', 'day_ended', 'The delivery day has ended, so no text can go.'),
+
+  // The other contacts of a parcel.
+  {
+    operation: 'addOrderContact',
+    text: 'The contact could not be added. Nothing was saved: try again.',
+  },
+  {
+    operation: 'addOrderContact',
+    code: 'VALIDATION_FAILED',
+    text: 'The contact was not accepted. Check the number and the name marked below.',
+  },
+  { operation: 'confirmOrderContact', text: 'The contact could not be confirmed. Try again.' },
+  { operation: 'endOrderContact', text: 'The contact could not be ended. Try again.' },
+
+  // The sender's answer and its application.
+  {
+    operation: 'recordContactInstruction',
+    text: 'The sender’s answer could not be recorded. Nothing was saved: try again.',
+  },
+  {
+    operation: 'recordContactInstruction',
+    code: 'VALIDATION_FAILED',
+    context: 'note',
+    text: NOTE_REFUSED,
+  },
+  {
+    operation: 'recordContactInstruction',
+    code: 'VALIDATION_FAILED',
+    text: 'The sender’s answer was not accepted. Check the fields marked below.',
+  },
+  ...ruled(
+    'getOrder',
+    'correction',
+    'The order could not be read, so the corrected number cannot be applied yet. Try again.',
+  ),
+  // Applying the corrected number is `correctOrderRecipient`, which the order screens already word (orders-copy.ts): its refusals are theirs.
+
+  // The holding area.
+  {
+    operation: 'recordHoldFollowUp',
+    text: 'The follow-up could not be recorded. Nothing was saved: try again.',
+  },
+  {
+    operation: 'recordHoldFollowUp',
+    code: 'VALIDATION_FAILED',
+    context: 'note',
+    text: NOTE_REFUSED,
+  },
+  {
+    operation: 'recordHoldFollowUp',
+    code: 'VALIDATION_FAILED',
+    text: 'The follow-up was not accepted. Check the date and the note marked below.',
+  },
+  {
+    operation: 'decideHoldExtension',
+    text: 'The extension could not be granted. Nothing was saved: try again.',
+  },
+  ...ruled(
+    'decideHoldExtension',
+    'extension_used',
+    'This parcel has had its extension already. A parcel has one.',
+  ),
+  ...ruled(
+    'decideHoldExtension',
+    'extension_deadline_passed',
+    'The time for an extension has passed for this parcel.',
+  ),
+  ...ruled(
+    'decideHoldExtension',
+    'dispute_open',
+    'An extension does not settle a dispute. Settle the dispute first.',
+  ),
+  ...ruled(
+    'decideHoldExtension',
+    'recipient_refused',
+    'An extension does not answer a refusal. The refusal needs the recipient’s agreement and the sender’s confirmation.',
+  ),
+  {
+    operation: 'decideHoldExtension',
+    code: 'VALIDATION_FAILED',
+    text: 'The extension was not accepted. Check the reason and the sender’s agreement marked below.',
+  },
+];

@@ -2238,6 +2238,24 @@ The status of a record in words (§18 is the pattern; this is its look and its t
 | `RECIPIENT_CONFIRMATION` | `REFUSED` | danger | Refused |
 | `RECIPIENT_CONFIRMATION` | `ESCALATED` | waiting | Waiting for a decision |
 | `RECIPIENT_CONFIRMATION` | `MAX_ATTEMPTS_REACHED` | waiting | No more attempts |
+| `MORNING_TEXT` | `NOT_DUE` | neutral | Not due yet |
+| `MORNING_TEXT` | `DUE` | neutral | Due: it goes at the next check |
+| `MORNING_TEXT` | `QUEUED` | info | Waiting to be sent |
+| `MORNING_TEXT` | `ACCEPTED` | success | Sent |
+| `MORNING_TEXT` | `DELIVERED` | success | Delivered |
+| `MORNING_TEXT` | `SUPPRESSED` | waiting | Held back |
+| `MORNING_TEXT` | `FAILED` | danger | Failed |
+| `MORNING_TEXT` | `UNCERTAIN` | waiting | Not known if it arrived |
+| `MORNING_TEXT` | `BLOCKED` | waiting | Cannot go yet |
+| `MORNING_TEXT` | `NOT_CONFIGURED` | waiting | No time is set for the hub |
+| `MORNING_TEXT` | `MISSED` | danger | Missed: no text went |
+| `HELD_PARCEL` | `PHYSICAL` | danger | Physical hold |
+| `HELD_PARCEL` | `REFUSAL` | danger | Refused |
+| `HELD_PARCEL` | `DISPUTE` | waiting | Disputed |
+| `HELD_PARCEL` | `ESCALATED` | waiting | For a senior decision |
+| `HELD_PARCEL` | `ARRANGEMENT` | waiting | Arrangement to decide |
+| `HELD_PARCEL` | `CONTACT` | waiting | Not reached |
+| `HELD_PARCEL` | `SCHEDULED` | info | Agreed for a later day |
 
 
 The same state name in two domains (`PENDING`, `ACTIVE`, `CANCELLED`) is two different states of two different records. The words are sentence case and plain, with no raw value and no full stop.
