@@ -620,6 +620,15 @@ function parseAttempt(body: unknown): AttemptView | undefined {
   };
 }
 
+/**
+ * **A call that reached the recipient and agreed nothing** is the contract's `reschedule` that names no day: the recipient answered, and no day, place or receiver was agreed (the API holds the parcel for
+ * the office, moves no day and counts no missed call). The record gives each call's day or none, and a reschedule with none is not "asked for another day". The call form says it with its own choice;
+ * this is how the record's history reads it back. A call that named a place and no day is told the same: the record's calls carry no place, so the history cannot tell them apart.
+ */
+export const reachedWithNoArrangement = (
+  call: Pick<AttemptView, 'outcome' | 'requested_date'>,
+): boolean => call.outcome === 'reschedule' && call.requested_date === null;
+
 /** The authorised record of one parcel's call (R2): the number to dial, the attempts and the version the next call names. */
 export interface ConfirmationRecordView {
   readonly order_id: string;

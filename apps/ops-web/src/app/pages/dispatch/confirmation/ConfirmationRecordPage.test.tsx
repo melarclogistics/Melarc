@@ -25,6 +25,7 @@ import {
 } from '../../../../test-support/fake-api';
 import { renderApp } from '../../../../test-support/render-app';
 import { etag, refusal } from '../../../../test-support/staff-api';
+import { CALL_WORDS } from '../../../../platform/problem/dispatch-copy';
 
 /**
  * `/pre-dispatch-confirmation/{orderId}` (`getRecipientConfirmation` and its acts; SLICE-002, E2, R2 with R6 inside it). The authorised record of one parcel's call: the number to dial, the caller and
@@ -196,6 +197,7 @@ describe('the call of a parcel', () => {
       'Confirmed',
       'Asked for another day',
       'Gave another address',
+      'No arrangement agreed',
       'Not reached',
     ]);
     // Nothing is chosen for the officer and there is no place to offer a time.
@@ -647,5 +649,147 @@ describe('a refused parcel', () => {
     expect(await bodyOf(route)).toEqual({ party: 'RECIPIENT', note: 'Wants it after all' });
     expect(sent(route)[0]?.headers.get('Idempotency-Key') ?? '').toMatch(KEY);
     expect(await screen.findByText('Recorded. The other word is still needed.')).toBeVisible();
+  });
+});
+
+const ATTEMPT_A = 'a1a2a3a4-b1b2-4c1c-8d1d-e1e2e3e4e5e1';
+const ATTEMPT_B = 'a1a2a3a4-b1b2-4c1c-8d1d-e1e2e3e4e5e2';
+const ATTEMPT_C = 'a1a2a3a4-b1b2-4c1c-8d1d-e1e2e3e4e5e3';
+const reached = (more: Record<string, unknown>) =>
+  attempt({ outcome: 'reschedule', reason_code: null, reason_label: null, ...more });
+
+/**
+ * **A call that reached the recipient and agreed nothing is told as that** (Batch 11, finding 01). The API records it as a reschedule that names no day, and the record gives each call's day or none: a reschedule
+ * with no day is not "asked for another day", and it is never a missed call, a refusal or a charge. The words are drafts for the Product Owner (`CALL_WORDS`).
+ */
+describe('a call that reached the recipient and agreed nothing, as the record tells it', () => {
+  const calls = () => within(screen.getByRole('list', { name: 'Calls to this recipient' }));
+
+  // Break caught (finding 01): a reschedule that names no day told as one that asked for another day, or as a missed call, a refusal or a fee.
+  it('is told in the calls so far as no arrangement agreed, and a reschedule that names a day as asking for it', async () => {
+    open(
+      WORK_KEYS,
+      {},
+      {
+        state: 'DETAILS_CORRECTION_REQUIRED',
+        confirmation_attempts: [
+          reached({
+            attempt_id: ATTEMPT_A,
+            attempted_at: '2026-12-19T07:00:00.000Z',
+            requested_date: '2026-12-21',
+            note: 'Asked for Monday',
+          }),
+          reached({
+            attempt_id: ATTEMPT_B,
+            attempted_at: '2026-12-19T08:00:00.000Z',
+            requested_date: null,
+            note: 'Leaves the office at 2 pm',
+          }),
+        ],
+      },
+    );
+    await page();
+    const [newest, older] = calls().getAllByRole('listitem');
+    expect(newest).toHaveTextContent(CALL_WORDS.noArrangement.history);
+    expect(newest).toHaveTextContent(CALL_WORDS.noArrangement.historyDetail);
+    expect(newest).toHaveTextContent(CALL_WORDS.noArrangement.historyHeld);
+    expect(newest).toHaveTextContent('Leaves the office at 2 pm');
+    expect(newest).not.toHaveTextContent('Asked for another day');
+    expect(newest).not.toHaveTextContent(/asked for \d{4}/i);
+    expect(newest?.textContent ?? '').not.toMatch(/missed|refus|fee|charge|penalt/i);
+    // The one that named a day is told as before.
+    expect(older).toHaveTextContent('Asked for another day');
+    expect(older).toHaveTextContent('Asked for 2026-12-21.');
+    expect(older).not.toHaveTextContent(CALL_WORDS.noArrangement.history);
+  });
+
+  // Break caught (finding 01): a call that agreed nothing but was about earlier details (kept as history, counting for nothing) told as one that left the parcel held, which it did not.
+  it('does not say a call kept as history left the parcel held', async () => {
+    open(
+      WORK_KEYS,
+      {},
+      {
+        state: 'AWAITING_ATTEMPT',
+        confirmation_attempts: [
+          reached({ attempt_id: ATTEMPT_A, requested_date: null, superseded: true }),
+        ],
+      },
+    );
+    await page();
+    const [only] = calls().getAllByRole('listitem');
+    expect(only).toHaveTextContent(CALL_WORDS.noArrangement.history);
+    expect(only).toHaveTextContent(CALL_WORDS.noArrangement.historyDetail);
+    expect(only).toHaveTextContent(
+      'This call was about earlier details, so it counts for nothing now.',
+    );
+    expect(only).not.toHaveTextContent(CALL_WORDS.noArrangement.historyHeld);
+  });
+
+  // Break caught (finding 01): a held parcel still told that its details need correcting, under a call that has just said nothing needs correcting but a decision.
+  it('says in the sentence of the record that the recipient was reached and the parcel is held for the office', async () => {
+    open(
+      WORK_KEYS,
+      {},
+      {
+        state: 'DETAILS_CORRECTION_REQUIRED',
+        confirmation_attempts: [reached({ attempt_id: ATTEMPT_A, requested_date: null })],
+      },
+    );
+    await page();
+    expect(
+      await screen.findByText(`Ama Mensah. ${CALL_WORDS.noArrangement.sentence}`),
+    ).toBeVisible();
+  });
+
+  // Break caught (finding 01): the sentence given to every held parcel, so that a place or a day asked for is told as no arrangement; or one given to a call that counts for nothing.
+  it('keeps the sentence of a held parcel for a hold that came of anything else, and of a call kept as history', async () => {
+    open(
+      WORK_KEYS,
+      {},
+      {
+        state: 'DETAILS_CORRECTION_REQUIRED',
+        confirmation_attempts: [
+          reached({
+            attempt_id: ATTEMPT_A,
+            attempted_at: '2026-12-19T07:00:00.000Z',
+            requested_date: null,
+          }),
+          attempt({
+            attempt_id: ATTEMPT_B,
+            attempted_at: '2026-12-19T08:00:00.000Z',
+            outcome: 'address_correction',
+            reason_code: null,
+            reason_label: null,
+          }),
+          reached({
+            attempt_id: ATTEMPT_C,
+            attempted_at: '2026-12-19T09:00:00.000Z',
+            requested_date: null,
+            superseded: true,
+          }),
+        ],
+      },
+    );
+    await page();
+    // The last call that counts is the address, and the one after it was about earlier details.
+    expect(
+      await screen.findByText('Ama Mensah. The details need correcting before the next call.'),
+    ).toBeVisible();
+    expect(screen.queryByText(`Ama Mensah. ${CALL_WORDS.noArrangement.sentence}`)).toBeNull();
+  });
+
+  // Break caught (finding 01): "held for the office" said of a parcel that is no longer held (the office decided it since), because the call in its history agreed nothing.
+  it('says it only while the parcel is held: a parcel the office has since confirmed is told as confirmed', async () => {
+    open(
+      WORK_KEYS,
+      {},
+      {
+        state: 'CONFIRMED',
+        confirmation_attempts: [reached({ attempt_id: ATTEMPT_A, requested_date: null })],
+      },
+    );
+    await page();
+    expect(await screen.findByText('Ama Mensah. Confirmed.')).toBeVisible();
+    expect(screen.queryByText(`Ama Mensah. ${CALL_WORDS.noArrangement.sentence}`)).toBeNull();
   });
 });

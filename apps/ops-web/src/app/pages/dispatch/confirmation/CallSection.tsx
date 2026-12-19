@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { Alert } from '../../../../components/ui/alert/Alert';
 import { Button } from '../../../../components/ui/button/Button';
@@ -19,23 +19,24 @@ import {
   recordConfirmationAttempt,
   type ConfirmationAttemptBody,
 } from '../../../../platform/dispatch/confirmation-commands';
-import {
-  ATTEMPT_OUTCOMES,
-  type AttemptOutcome,
-  type ConfirmationRecordView,
-} from '../../../../platform/dispatch/confirmation-shape';
+import type { ConfirmationRecordView } from '../../../../platform/dispatch/confirmation-shape';
 import { cannotText } from '../../../../platform/problem/capability-words';
+import { CALL_WORDS } from '../../../../platform/problem/dispatch-copy';
 import { problemOf } from '../../../../platform/problem/problem-copy';
 import type { ReasonChoice } from '../../../../platform/reasons/reason-definitions';
 import { todayText } from '../../../../platform/time/format-time';
 import {
   buildAttempt,
+  CALL_CHOICES,
   callBasisOf,
+  changeCallForm,
   detailsChangedSince,
   draftIsStale,
   EMPTY_CALL_FORM,
   isEmptyCallForm,
+  reviewCallEvidence,
   type CallBasis,
+  type CallChoice,
   type CallErrors,
   type CallField,
   type CallForm,
@@ -56,8 +57,9 @@ export interface CallReasons {
 }
 
 /**
- * What the officer has typed, and **the details it was typed about**: the version of the record the call began under, taken at the first thing chosen or typed. A form with nothing in it has no basis,
- * and the next first change takes the version the record has then. The call is sent under the basis and never under a newer version the page has read since.
+ * What the officer has typed, and **the details it was typed about**: the version of the record the call began under. **A call is bound when it is started or taken over**, with nothing typed yet
+ * (an empty form of a call that began is not the empty form of no call: it goes out of date when the record moves), and, for a call nobody started, at the first thing chosen or typed. A form of no
+ * call has no basis, and the next first change takes the version the record has then. The call is sent under the basis and never under a newer version the page has read since.
  */
 interface Draft {
   readonly form: CallForm;
@@ -97,15 +99,41 @@ function AgreedFields({
   errors,
   withRoute,
   change,
+  onReview,
 }: {
   readonly form: CallForm;
   readonly errors: CallErrors;
   /** The route can be told reached only where a place was given. */
   readonly withRoute: boolean;
   readonly change: (patch: Partial<CallForm>) => void;
+  /** The officer says the amount and the receiver they entered still apply. */
+  readonly onReview: () => void;
 }) {
+  const routeRemoved = withRoute && form.routeCleared;
+  const held = form.amountUnreviewed || form.receiverUnreviewed;
   return (
     <>
+      {routeRemoved || held ? (
+        // What the officer entered was about the place, the day and the answer as they were: said plainly, and the one thing to do about what is held is on it.
+        <Alert
+          variant="danger"
+          title={CALL_WORDS.review.title}
+          announce
+          {...(held
+            ? {
+                action: (
+                  <Button type="button" variant="secondary" onClick={onReview}>
+                    {CALL_WORDS.review.stillApplies}
+                  </Button>
+                ),
+              }
+            : {})}
+        >
+          {routeRemoved ? <p>{CALL_WORDS.review.routeRemoved}</p> : null}
+          {form.amountUnreviewed ? <p>{CALL_WORDS.review.amountHeld}</p> : null}
+          {form.receiverUnreviewed ? <p>{CALL_WORDS.review.receiverHeld}</p> : null}
+        </Alert>
+      ) : null}
       <Field label="A receiver named on the call: name" {...errorOf(errors, 'receiverName')}>
         <Input
           name="receiver-name"
@@ -154,13 +182,15 @@ function AgreedFields({
 }
 
 /**
- * The call of the record (SLICE-002, E2; R2): who is calling, the delivery day's own requirement, and the form that records the call. **Four outcomes, none first.** A call names the version of the facts it
- * began about (`contact_version`): **a draft is bound to it at its first change** and is sent under it whatever the page reads afterwards, so that an answer about one number is never sent as an answer
- * about another. When the record has moved to another version under a draft, the form says what changed, **keeps what was typed** and offers two acts and no other way to send it: a new call about the
- * details as they are (nothing typed is carried over), or the draft recorded as a call about the earlier details (the server keeps it as history and refuses it, and the draft is then cleared). The call
- * is sent once under one key, and a lost answer is sent again under the same key and unchanged, and never made twice. A change of place the recipient settled goes in the one call with its agreement, and
- * whether the agreement settles it is the server's. **Nothing here offers a delivery time:** what is recorded is the day, the place or the receiver that was agreed, and a parcel for which no
- * arrangement works stays held, which is neither a refusal nor a missed call.
+ * The call of the record (SLICE-002, E2; R2): who is calling, the delivery day's own requirement, and the form that records the call. **Four outcomes and a call that agreed nothing, none first.** A call
+ * names the version of the facts it began about (`contact_version`): **a draft is bound to it when the call is started or taken over** (even with nothing typed yet), and at its first change for a call
+ * nobody started, and is sent under it whatever the page reads afterwards, so that an answer about one number is never sent as an answer about another. When the record has moved to another version under a
+ * draft, the form says what changed, **keeps what was typed** and offers two acts and no other way to send it (one, when nothing was typed): a new call about the details as they are (nothing typed is carried
+ * over), or the draft recorded as a call about the earlier details (the server keeps it as history and refuses it, and the draft is then cleared). The call is sent once under one key, and a lost answer is
+ * sent again under the same key and unchanged, and never made twice. A change of place the recipient settled goes in the one call with its agreement, and whether the agreement settles it is the server's;
+ * **what the recipient settled is about the place, the day and the answer it was said for**, so a change of any of them takes the route tick away and holds the amount and the receiver as typed until
+ * the officer has looked at them (`changeCallForm`). **Nothing here offers a delivery time:** what is recorded is the day, the place or the receiver that was agreed, and a parcel for which no
+ * arrangement works stays held (the choice *No arrangement agreed*), which is neither a refusal nor a missed call.
  */
 export function CallSection({
   record,
@@ -177,8 +207,18 @@ export function CallSection({
   readonly onReload: () => unknown;
 }) {
   const client = useApiClient();
-  const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
+  // A call the officer already holds when the page opens (begun on another page) is a call that began: it is bound to the details this page opened on.
+  const [draft, setDraft] = useState<Draft>(() =>
+    record.current_caller?.mine === true
+      ? { form: EMPTY_CALL_FORM, basis: callBasisOf(record) }
+      : EMPTY_DRAFT,
+  );
   const { form, basis } = draft;
+  // The record as the officer sees it now, for what is answered after the render it was asked in: a claim is about the details on the page when it is answered.
+  const latestRecord = useRef(record);
+  useLayoutEffect(() => {
+    latestRecord.current = record;
+  });
   const [errors, setErrors] = useState<CallErrors>({});
   const [done, setDone] = useState(false);
   const [claiming, setClaiming] = useState<'idle' | 'sending' | 'failed'>('idle');
@@ -242,6 +282,8 @@ export function CallSection({
   const needsReasons = outcome === 'unreachable';
   /** The record has moved to another version since the draft began: what was typed is about details that are no longer the parcel's. */
   const stale = draftIsStale(basis, record);
+  /** Something was chosen or typed: a call that began with nothing in it has nothing to record as a call about the earlier details. */
+  const typed = !isEmptyCallForm(form);
   const changes = basis !== undefined && stale ? detailsChangedSince(basis, record) : [];
   /** The two acts of the warning: not while a call is on its way or its answer is in doubt, and not before a conflict has been read again. */
   const canChoose = stale && !command.locked && command.phase !== 'conflict';
@@ -254,11 +296,27 @@ export function CallSection({
     setDone(false);
     setErrors({});
     setDraft((current) => {
-      const next = { ...current.form, ...patch };
-      if (isEmptyCallForm(next)) return EMPTY_DRAFT;
-      // The first change binds the draft to the details of the record as it reads now; a later change keeps the binding it has.
+      const next = changeCallForm(current.form, patch);
+      // A call nobody started is bound at its first change to the details of the record as it reads now; a call that began, or has changed, keeps the binding it has.
       return { form: next, basis: current.basis ?? callBasisOf(record) };
     });
+  }
+
+  /** The officer says what they entered for the amount and the receiver still applies to the place, the day and the answer as they are now. */
+  function reviewEvidence(): void {
+    setErrors({});
+    setDraft((current) => ({ ...current, form: reviewCallEvidence(current.form) }));
+  }
+
+  /**
+   * **The call began** (it was started, or taken over): it is about the details on the page when the answer arrived, not the ones the record may have by the time the page reads it again, and it is bound to
+   * them before anything is typed. A call with something typed in it is already bound and is left as it is, and a call that nobody started binds at its first change instead.
+   */
+  function begin(): void {
+    const basis = callBasisOf(latestRecord.current);
+    setDraft((current) =>
+      isEmptyCallForm(current.form) ? { form: EMPTY_CALL_FORM, basis } : current,
+    );
   }
 
   /** The draft as it stands, under the version it began about: **the one place a call is built**, so that nothing sends a draft under another. */
@@ -273,7 +331,8 @@ export function CallSection({
   }
 
   function startNewCall(): void {
-    setDraft(EMPTY_DRAFT);
+    // A new call is a call that began, about the details as they are now.
+    setDraft({ form: EMPTY_CALL_FORM, basis: callBasisOf(record) });
     setErrors({});
     setDone(false);
     command.dismiss();
@@ -286,6 +345,7 @@ export function CallSection({
     try {
       await claimRecipientCall(client, record.order_id, false);
       setClaiming('idle');
+      begin();
       await onReload();
     } catch (error) {
       setClaiming('failed');
@@ -362,15 +422,21 @@ export function CallSection({
                           <Button type="button" onClick={startNewCall}>
                             {NEW_CALL}
                           </Button>
-                          <Button type="button" variant="secondary" onClick={send}>
-                            {EARLIER_CALL}
-                          </Button>
+                          {typed ? (
+                            <Button type="button" variant="secondary" onClick={send}>
+                              {EARLIER_CALL}
+                            </Button>
+                          ) : null}
                         </div>
                       ),
                     }
                   : {})}
               >
-                <p>What you typed is about the earlier details, not the ones on the record now.</p>
+                <p>
+                  {typed
+                    ? 'What you typed is about the earlier details, not the ones on the record now.'
+                    : CALL_WORDS.begun.about}
+                </p>
                 {changes.length === 0 ? (
                   <p>Another detail of the parcel changed.</p>
                 ) : (
@@ -382,8 +448,9 @@ export function CallSection({
                 )}
                 {canChoose ? (
                   <p>
-                    A new call clears what you typed. Recorded as a call about the earlier details,
-                    it is kept as history and counts for nothing.
+                    {typed
+                      ? 'A new call clears what you typed. Recorded as a call about the earlier details, it is kept as history and counts for nothing.'
+                      : CALL_WORDS.begun.newCall}
                   </p>
                 ) : null}
               </Alert>
@@ -406,12 +473,17 @@ export function CallSection({
                 value={form.outcome}
                 disabled={command.locked || mustReadFirst}
                 onChange={(value) => {
-                  change({ outcome: value as AttemptOutcome });
+                  change({ outcome: value as CallChoice });
                 }}
-                options={ATTEMPT_OUTCOMES.map((each) => ({
-                  value: each,
-                  label: OUTCOME_WORDS[each],
-                }))}
+                options={CALL_CHOICES.map((each) =>
+                  each === 'no_arrangement'
+                    ? {
+                        value: each,
+                        label: CALL_WORDS.noArrangement.label,
+                        help: CALL_WORDS.noArrangement.help,
+                      }
+                    : { value: each, label: OUTCOME_WORDS[each] },
+                )}
                 {...errorOf(errors, 'outcome')}
               />
 
@@ -524,6 +596,7 @@ export function CallSection({
                       errors={errors}
                       withRoute={outcome === 'address_correction' || hasPlace}
                       change={change}
+                      onReview={reviewEvidence}
                     />
                   </fieldset>
                 </>
@@ -550,7 +623,13 @@ export function CallSection({
                       }}
                     />
                   </Field>
-                  <AgreedFields form={form} errors={errors} withRoute={false} change={change} />
+                  <AgreedFields
+                    form={form}
+                    errors={errors}
+                    withRoute={false}
+                    change={change}
+                    onReview={reviewEvidence}
+                  />
                 </fieldset>
               ) : null}
 
@@ -558,6 +637,7 @@ export function CallSection({
                 <Field
                   label={needsReasons ? 'Note (some reasons need one)' : 'Note'}
                   help="Leave out email addresses and telephone numbers."
+                  required={outcome === 'no_arrangement'}
                   {...errorOf(errors, 'note')}
                 >
                   <Textarea
@@ -637,6 +717,7 @@ export function CallSection({
           }}
           onDone={() => {
             setTakingOver(false);
+            begin();
             void onReload();
           }}
           onCancel={() => {

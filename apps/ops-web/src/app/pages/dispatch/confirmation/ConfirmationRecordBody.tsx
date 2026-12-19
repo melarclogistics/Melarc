@@ -18,10 +18,15 @@ import { useRefreshQueueSummary } from '../../../../platform/queue-summary/use-q
 import { useSignedInSession } from '../../../../platform/session/use-permissions';
 import { CALL_STATE_MAP } from '../../orders/orders-presentation';
 import '../dispatch-pages.css';
-import { CALL_SENTENCE } from '../dispatch-presentation';
 import { CallSection } from './CallSection';
 import { ContactsSection } from './ContactsSection';
-import { AttemptsList, HoldSection, MorningTextSection, ParcelFacts } from './RecordSections';
+import {
+  AttemptsList,
+  callSentenceOf,
+  HoldSection,
+  MorningTextSection,
+  ParcelFacts,
+} from './RecordSections';
 import { SenderSection } from './SenderSection';
 
 /**
@@ -93,7 +98,7 @@ export function ConfirmationRecordBody({
           header={{
             code: view.card.order_code,
             status: <StatusBadge status={view.state} map={CALL_STATE_MAP} />,
-            sentence: `${view.card.recipient_name}. ${CALL_SENTENCE[view.state] ?? ''}`.trim(),
+            sentence: `${view.card.recipient_name}. ${callSentenceOf(view)}`.trim(),
           }}
           acts={{
             secondary: (

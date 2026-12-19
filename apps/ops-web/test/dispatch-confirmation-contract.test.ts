@@ -36,6 +36,8 @@ import {
 const CONTRACT = resolve(import.meta.dirname, '../../../contracts/openapi.yaml');
 
 interface Schema {
+  readonly type?: string | readonly string[];
+  readonly required?: readonly string[];
   readonly enum?: readonly (string | null)[];
   readonly properties?: Record<string, Schema>;
   readonly items?: Schema;
@@ -163,5 +165,36 @@ describe('the headers and keys of each act', () => {
     ]) {
       expect(permission(id), id).toBe('dispatch.recipient_confirmation.work');
     }
+  });
+});
+
+/**
+ * **A call that reached the recipient and agreed nothing** (Batch 11, finding 01) is the contract's `reschedule` that names no day: the form sends the version, the outcome and the note, and the
+ * record tells each call's day as a day or as none. This holds the screen's request and its reading of the history to the contract, so that a contract that began to require the day, or to drop it from the
+ * record, fails here and not on an officer's screen.
+ */
+describe('the call that agreed nothing', () => {
+  // Break caught: the contract requiring more of a call than the form sends (a day, a reason, an agreement), which would refuse every call that agreed nothing.
+  it('is a call the contract takes: the version and the outcome are all it requires, and a day is carried on a reschedule alone', () => {
+    expect([...(schema('ConfirmationAttempt').required ?? [])].toSorted()).toEqual([
+      'contact_version',
+      'outcome',
+    ]);
+    const attempt = schema('ConfirmationAttempt').properties ?? {};
+    expect(Object.keys(attempt)).toEqual(
+      expect.arrayContaining(['contact_version', 'outcome', 'note', 'requested_date']),
+    );
+    expect(values(at('ConfirmationAttempt', 'outcome'))).toContain('reschedule');
+  });
+
+  // Break caught: the record's day of a call becoming required or dropped, so that "a reschedule with no day" could no longer be read from it.
+  it('is read from the record by its outcome and by a day that can be none', () => {
+    const calls = at('RecipientConfirmation', 'confirmation_attempts', '[]');
+    expect(calls.required ?? []).not.toContain('requested_date');
+    const day = calls.properties?.requested_date;
+    expect(day?.type).toEqual(['string', 'null']);
+    expect(values(at('RecipientConfirmation', 'confirmation_attempts', '[]', 'outcome'))).toContain(
+      'reschedule',
+    );
   });
 });

@@ -1,12 +1,14 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { CALL_WORDS } from '../../../../platform/problem/dispatch-copy';
 import {
   ORDER_A,
   SENDER_KEYS,
   VERSION_A,
   VERSION_B,
   WORK_KEYS,
+  attempt,
   confirmationApi,
   contactsList,
   exception,
@@ -34,6 +36,7 @@ const CONTACTS = `GET /orders/${ORDER_A}/contacts`;
 const EXCEPTION = `GET /orders/${ORDER_A}/contact-exceptions`;
 const REASONS = 'GET /reason-definitions';
 const ATTEMPT = `POST /orders/${ORDER_A}/confirmation/attempts`;
+const CLAIM = `POST /orders/${ORDER_A}/confirmation/claim`;
 const KEY = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const NUMBER_A = '+233240123567';
 const NUMBER_B = '+233244999888';
@@ -826,5 +829,597 @@ describe('after a call is recorded', () => {
       expect(sent(CONTACTS)).toHaveLength(2);
     });
     expect(sent(EXCEPTION)).toHaveLength(0);
+  });
+});
+
+/**
+ * **A call that reached the recipient and agreed nothing** (Batch 11, finding 01 of the independent review of Batch 10). The recipient answered and nothing workable was agreed (they leave the office at
+ * 2 pm, which the route cannot do; no other place, person or day). The officer must be able to say exactly that: the contract takes it as a reschedule that names no day, and the API holds the parcel for the
+ * office, leaves the day where it was, records no missed call and no refusal (`place-agreement.db.test.ts`: "insists on a time and agrees no alternative"). The form sends the version, the outcome and the
+ * note, and nothing else.
+ */
+describe('a call that reached the recipient and agreed nothing', () => {
+  const NOTE = 'Leaves the office at 2 pm; the route cannot do that';
+  const heldAnswer = () =>
+    json(
+      201,
+      record({
+        state: 'DETAILS_CORRECTION_REQUIRED',
+        confirmation_attempts: [
+          attempt({
+            outcome: 'reschedule',
+            reason_code: null,
+            reason_label: null,
+            note: NOTE,
+            requested_date: null,
+          }),
+        ],
+      }),
+    );
+
+  // Break caught (finding 01): no way to say it (the form insisted on a day, so the officer chose an outcome that misrepresents the conversation), or a day, a place or an agreement sent that nobody agreed.
+  it('is one request: the version, the outcome and the note, under one key, with nothing asked of a day, a place or a receiver', async () => {
+    const { user } = open(WORK_KEYS, { [ATTEMPT]: heldAnswer });
+    await page();
+    await choose(user, 'No arrangement agreed');
+    // The choice says what it means, and nothing of a day, a place, an agreement or a time is asked for.
+    expect(screen.getByText(CALL_WORDS.noArrangement.help)).toBeVisible();
+    expect(screen.queryByRole('group', { name: /The day they asked for/ })).toBeNull();
+    expect(
+      screen.queryByRole('textbox', { name: /The address they gave|The new place/ }),
+    ).toBeNull();
+    expect(screen.queryByRole('textbox', { name: 'A landmark' })).toBeNull();
+    expect(screen.queryByRole('textbox', { name: /A receiver named/ })).toBeNull();
+    expect(screen.queryByRole('textbox', { name: /amount the recipient was told/i })).toBeNull();
+    expect(routeTick()).toBeNull();
+    expect(screen.queryByLabelText(/time/i)).toBeNull();
+    await user.type(noteField(), NOTE);
+    await recordTheCall(user);
+    await waitFor(() => {
+      expect(sent(ATTEMPT)).toHaveLength(1);
+    });
+    const body = await bodyOf();
+    expect(body).toEqual({ contact_version: VERSION_A, outcome: 'reschedule', note: NOTE });
+    expect(Object.keys(body).toSorted()).toEqual(['contact_version', 'note', 'outcome']);
+    expect(sent(ATTEMPT)[0]?.headers.get('Idempotency-Key') ?? '').toMatch(KEY);
+    // What the page then says is what the server answered, in the words of a reached call: held for the office, never a missed or a refused one.
+    expect(await screen.findByText(/The call is recorded/)).toBeVisible();
+    expect(
+      await screen.findByText(`Ama Mensah. ${CALL_WORDS.noArrangement.sentence}`),
+    ).toBeVisible();
+  });
+
+  // Break caught (finding 01): a parcel held with no word of why, or the note left optional for the one choice whose note is all the office will read.
+  it('asks for the note before anything is sent', async () => {
+    const { user } = open(WORK_KEYS, { [ATTEMPT]: heldAnswer });
+    await page();
+    // Another outcome takes a note if the officer has one; this one is the only explanation the held parcel will have.
+    await choose(user, 'Confirmed');
+    expect(noteField()).not.toBeRequired();
+    await choose(user, 'No arrangement agreed');
+    expect(noteField()).toBeRequired();
+    await recordTheCall(user);
+    expect(await screen.findByText(CALL_WORDS.noArrangement.noteNeeded)).toBeVisible();
+    expect(sent(ATTEMPT)).toHaveLength(0);
+    await user.type(noteField(), NOTE);
+    await recordTheCall(user);
+    await waitFor(() => {
+      expect(sent(ATTEMPT)).toHaveLength(1);
+    });
+  });
+
+  // Break caught (finding 01): the day, the place, the agreement or the reason typed under another outcome and left behind, sent with a call that agreed none of them.
+  it('sends nothing that was typed under another outcome', async () => {
+    const { user } = open(WORK_KEYS, { [ATTEMPT]: heldAnswer });
+    await page();
+    await choose(user, 'Asked for another day');
+    await typeDay(user, '21122026');
+    await user.type(
+      screen.getByRole('textbox', { name: /The new place, if they gave one/ }),
+      'Office Tower, fourth floor',
+    );
+    await tickRoute(user);
+    await user.type(amountField(), '35');
+    await user.type(receiverName(), 'Esi Owusu');
+    await user.type(receiverNumber(), '0244000111');
+    await choose(user, 'No arrangement agreed');
+    await user.type(noteField(), NOTE);
+    await recordTheCall(user);
+    await waitFor(() => {
+      expect(sent(ATTEMPT)).toHaveLength(1);
+    });
+    expect(await bodyOf()).toEqual({
+      contact_version: VERSION_A,
+      outcome: 'reschedule',
+      note: NOTE,
+    });
+  });
+
+  // Break caught (finding 01): the day made optional for every reschedule, so that a dated reschedule is recorded with no day.
+  it('leaves the other outcome that names a day asking for its day', async () => {
+    const { user } = open(WORK_KEYS, { [ATTEMPT]: heldAnswer });
+    await page();
+    await choose(user, 'Asked for another day');
+    await user.type(noteField(), NOTE);
+    await recordTheCall(user);
+    expect(await screen.findByText('Enter the day the recipient asked for.')).toBeVisible();
+    expect(sent(ATTEMPT)).toHaveLength(0);
+  });
+});
+
+const OFFICER_CALLING = {
+  actor_type: 'OPS',
+  actor_id: 'd1d2d3d4-e1e2-4f1f-8a1a-b1b2b3b4b5b6',
+  mine: true,
+  claimed_at: '2026-12-19T08:40:00.000Z',
+  expires_at: '2026-12-19T08:50:00.000Z',
+  takeover: false,
+};
+const RIDER_CALLING = { ...OFFICER_CALLING, actor_type: 'RIDER', mine: false };
+
+/** The record as the officer sees it before the call, the claim that answers, and the moment the number is another one: by the time the page reads the record again the details are B's. */
+function startable(who: 'nobody' | 'rider' | 'me' = 'nobody') {
+  let version: 'A' | 'B' = 'A';
+  let caller: Record<string, unknown> | undefined =
+    who === 'rider' ? RIDER_CALLING : who === 'me' ? OFFICER_CALLING : undefined;
+  return {
+    record: () => {
+      const more = caller === undefined ? {} : { current_caller: caller };
+      return json(200, version === 'A' ? record(more) : movedRecord(more));
+    },
+    /** The claim is answered, and the details have moved by the time the record is read again. */
+    claim: () => {
+      version = 'B';
+      caller = OFFICER_CALLING;
+      return json(200, {
+        order_ids: [ORDER_A],
+        actor_type: 'OPS',
+        claimed_at: OFFICER_CALLING.claimed_at,
+        expires_at: OFFICER_CALLING.expires_at,
+        takeover: who === 'rider',
+      });
+    },
+    move: () => {
+      version = 'B';
+    },
+  };
+}
+const SUPERSEDED = () => refusal(409, 'STATE_CONFLICT', { rule: 'contact_superseded' });
+
+/**
+ * **A call is about the details it was started about** (Batch 11, finding 03). The version a call names was bound at the first thing chosen, so a call started about A and first answered after B appeared
+ * would have been recorded as a call about B. It is bound when the call is started or taken over (a form with nothing in it is still an active call, and goes stale when the record moves), and at the first
+ * answer only for a call nobody started.
+ */
+describe('a call is bound to the details it was started about', () => {
+  // Break caught (finding 03): a call started about the number shown, the record read again before the first answer is typed, and the call then recorded under the new number's version.
+  it('is bound when it is started: the record moving before anything is typed is told, and the call goes under the version it was started about', async () => {
+    const world = startable();
+    const { user } = open(WORK_KEYS, {
+      [RECORD]: world.record,
+      [CLAIM]: world.claim,
+      [ATTEMPT]: SUPERSEDED,
+    });
+    await page();
+    await user.click(screen.getByRole('button', { name: 'Start the call' }));
+    // The details changed while the call was being started, and nothing was typed: the warning is there already.
+    expect(
+      await screen.findByText(`The number was ${NUMBER_A} and is now ${NUMBER_B}.`),
+    ).toBeVisible();
+    expect(screen.getByText(CALL_WORDS.begun.about)).toBeVisible();
+    // With nothing typed there is nothing to record as a call about the earlier details: only a new call is offered.
+    expect(screen.queryByRole('button', { name: EARLIER })).toBeNull();
+    expect(screen.getByRole('button', { name: NEW_CALL })).toBeVisible();
+    // The officer spoke to the number they were shown, and says how it went.
+    await choose(user, 'Confirmed');
+    await user.type(noteField(), 'The recipient confirmed by voice');
+    expect(screen.queryByRole('button', { name: 'Record the call' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: EARLIER }));
+    await waitFor(() => {
+      expect(sent(ATTEMPT)).toHaveLength(1);
+    });
+    expect(await bodyOf()).toEqual({
+      contact_version: VERSION_A,
+      outcome: 'confirmed',
+      note: 'The recipient confirmed by voice',
+    });
+  });
+
+  // Break caught (finding 03): the same for a call taken over from someone else, which is another way a call is started.
+  it('is bound when it is taken over, in the same way', async () => {
+    const world = startable('rider');
+    const { user } = open(WORK_KEYS, {
+      [RECORD]: world.record,
+      [CLAIM]: world.claim,
+      [ATTEMPT]: SUPERSEDED,
+    });
+    await page();
+    await user.click(await screen.findByRole('button', { name: 'Take the call over' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Take this call over?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Take the call over' }));
+    expect(
+      await screen.findByText(`The number was ${NUMBER_A} and is now ${NUMBER_B}.`),
+    ).toBeVisible();
+    expect(screen.getByText(CALL_WORDS.begun.about)).toBeVisible();
+    await choose(user, 'Confirmed');
+    await user.click(screen.getByRole('button', { name: EARLIER }));
+    await waitFor(() => {
+      expect(sent(ATTEMPT)).toHaveLength(1);
+    });
+    expect(await bodyOf()).toEqual({ contact_version: VERSION_A, outcome: 'confirmed' });
+  });
+
+  // Break caught (finding 03): a call bound to the page as it was when the officer pressed the button, and not as it was when the call was answered: the details they had in front of them while it was
+  // answered (the record read again meanwhile) taken for a change made after the call began.
+  it('is about the details on the page when the claim is answered, not the ones it was asked on', async () => {
+    const world = startable();
+    let answered: (answer: Response) => void = () => undefined;
+    const { user } = open(WORK_KEYS, {
+      [RECORD]: world.record,
+      [CLAIM]: () =>
+        new Promise<Response>((resolve) => {
+          answered = resolve;
+        }),
+      [ATTEMPT]: () => json(201, movedRecord({ state: 'CONFIRMED' })),
+    });
+    await page();
+    await user.click(screen.getByRole('button', { name: 'Start the call' }));
+    await waitFor(() => {
+      expect(sent(CLAIM)).toHaveLength(1);
+    });
+    // While the claim is on its way the record is read again, and the officer is looking at the other number.
+    world.move();
+    await user.click(screen.getByRole('button', { name: 'Read again' }));
+    await waitFor(() => {
+      expect(screen.getByText(NUMBER_B)).toBeVisible();
+    });
+    answered(
+      json(200, {
+        order_ids: [ORDER_A],
+        actor_type: 'OPS',
+        claimed_at: OFFICER_CALLING.claimed_at,
+        expires_at: OFFICER_CALLING.expires_at,
+        takeover: false,
+      }),
+    );
+    // The call began when the claim was answered; the record is read once more after it.
+    await waitFor(() => {
+      expect(sent(RECORD).length).toBeGreaterThanOrEqual(3);
+    });
+    expect(screen.queryByText(/The details changed after you began this call/)).toBeNull();
+    await choose(user, 'Confirmed');
+    await recordTheCall(user);
+    await waitFor(() => {
+      expect(sent(ATTEMPT)).toHaveLength(1);
+    });
+    expect((await bodyOf()).contact_version).toBe(VERSION_B);
+  });
+
+  // Break caught (finding 03): a call the officer already held when the page opened (begun on another page) first answered after the record moved, recorded under the number it was not about.
+  it('is bound to the details the page opened on when the officer already held the call', async () => {
+    const world = startable('me');
+    const { user } = open(WORK_KEYS, { [RECORD]: world.record, [ATTEMPT]: SUPERSEDED });
+    await page();
+    expect(screen.queryByRole('button', { name: 'Start the call' })).toBeNull();
+    world.move();
+    await user.click(screen.getByRole('button', { name: 'Read again' }));
+    expect(
+      await screen.findByText(`The number was ${NUMBER_A} and is now ${NUMBER_B}.`),
+    ).toBeVisible();
+    await choose(user, 'Confirmed');
+    await user.click(screen.getByRole('button', { name: EARLIER }));
+    await waitFor(() => {
+      expect(sent(ATTEMPT)).toHaveLength(1);
+    });
+    expect((await bodyOf()).contact_version).toBe(VERSION_A);
+  });
+
+  // Break caught (finding 03): a call that was never started (the claim refused) bound all the same, so that it goes stale for details the officer never began a call about.
+  it('binds nothing when the call could not be started, and binds at the first answer as before', async () => {
+    const world = startable();
+    const { user } = open(WORK_KEYS, {
+      [RECORD]: world.record,
+      [CLAIM]: () => refusal(409, 'STATE_CONFLICT', { rule: 'claimed' }),
+      [ATTEMPT]: () => json(201, movedRecord({ state: 'CONFIRMED' })),
+    });
+    await page();
+    await user.click(screen.getByRole('button', { name: 'Start the call' }));
+    expect(await screen.findByText(/Someone else is calling this recipient/)).toBeVisible();
+    world.move();
+    await user.click(screen.getByRole('button', { name: 'Read again' }));
+    await waitFor(() => {
+      expect(screen.getByText(NUMBER_B)).toBeVisible();
+    });
+    expect(screen.queryByText(/The details changed after you began this call/)).toBeNull();
+    await choose(user, 'Confirmed');
+    await recordTheCall(user);
+    await waitFor(() => {
+      expect(sent(ATTEMPT)).toHaveLength(1);
+    });
+    expect((await bodyOf()).contact_version).toBe(VERSION_B);
+  });
+
+  // Break caught (finding 03): a new call begun from the warning of a call with nothing typed that still names the old version, or that leaves the warning on.
+  it('can be begun again about the details as they are now, with nothing typed to clear', async () => {
+    const world = startable();
+    const { user } = open(WORK_KEYS, {
+      [RECORD]: world.record,
+      [CLAIM]: world.claim,
+      [ATTEMPT]: () => json(201, movedRecord({ state: 'CONFIRMED' })),
+    });
+    await page();
+    await user.click(screen.getByRole('button', { name: 'Start the call' }));
+    await user.click(await screen.findByRole('button', { name: NEW_CALL }));
+    expect(screen.queryByText(/The details changed after you began this call/)).toBeNull();
+    expect(screen.getAllByRole('radio')[0]).toHaveFocus();
+    await choose(user, 'Confirmed');
+    await recordTheCall(user);
+    await waitFor(() => {
+      expect(sent(ATTEMPT)).toHaveLength(1);
+    });
+    expect(await bodyOf()).toEqual({ contact_version: VERSION_B, outcome: 'confirmed' });
+  });
+
+  // Break caught (finding 03): a call begun and then moved on (the record unchanged) warned about for nothing.
+  it('says nothing when the call was started and the record has not moved', async () => {
+    const { user } = open(WORK_KEYS, {
+      [CLAIM]: () =>
+        json(200, {
+          order_ids: [ORDER_A],
+          actor_type: 'OPS',
+          claimed_at: OFFICER_CALLING.claimed_at,
+          expires_at: OFFICER_CALLING.expires_at,
+          takeover: false,
+        }),
+    });
+    await page();
+    await user.click(screen.getByRole('button', { name: 'Start the call' }));
+    await waitFor(() => {
+      expect(sent(CLAIM)).toHaveLength(1);
+    });
+    await waitFor(() => {
+      expect(sent(RECORD).length).toBeGreaterThan(1);
+    });
+    expect(screen.queryByText(/The details changed after you began this call/)).toBeNull();
+    expect(screen.getByRole('radio', { name: 'Confirmed' })).toBeEnabled();
+  });
+});
+
+/**
+ * **What a call settled is about the place, the day and the answer it was said for** (Batch 11, finding 03). The route tick, the amount told and the receiver named were typed about a place; the API may apply an
+ * agreed place by itself, so the tick of the first place must never confirm a second one. A change of the place, the day or the answer takes the tick away and holds the amount and the receiver: what was
+ * typed stays on the form and is not sent until the officer says it still applies, changes it or clears it.
+ */
+describe('what a call settled is about the place and the day it was said for', () => {
+  const STILL_APPLIES = CALL_WORDS.review.stillApplies;
+  const stillApplies = () => screen.getByRole('button', { name: STILL_APPLIES });
+  const replaceAddress = async (user: User, text: string) => {
+    await user.clear(addressField());
+    await user.type(addressField(), text);
+  };
+
+  // Break caught (finding 03), reproduced by the review: a change from First to Second that still sent the tick of the first place and GHS 35, which the API may apply by itself as a place nobody agreed to.
+  it('does not send the tick or the amount of the first place with the second, and says so', async () => {
+    const { user } = open(WORK_KEYS, { [ATTEMPT]: () => json(201, record()) });
+    await page();
+    await choose(user, 'Gave another address');
+    await user.type(addressField(), 'First');
+    await user.type(amountField(), '35.00');
+    await tickRoute(user);
+    expect(routeTick()).toBeChecked();
+    await replaceAddress(user, 'Second');
+    // The tick is gone and the officer is told so; what they typed for the amount is kept on the form.
+    expect(routeTick()).not.toBeChecked();
+    expect(screen.getByText(CALL_WORDS.review.routeRemoved)).toBeVisible();
+    expect(amountField()).toHaveValue('35.00');
+    expect(screen.getByText(CALL_WORDS.review.amountHeld)).toBeVisible();
+    // The held amount is not sent, and the call is not made behind the officer's back.
+    await recordTheCall(user);
+    expect(await screen.findByText(CALL_WORDS.review.amountNeedsCheck)).toBeVisible();
+    expect(sent(ATTEMPT)).toHaveLength(0);
+    // The officer says the amount still applies: it goes, with the second place and no tick.
+    await user.click(stillApplies());
+    await recordTheCall(user);
+    await waitFor(() => {
+      expect(sent(ATTEMPT)).toHaveLength(1);
+    });
+    const body = await bodyOf();
+    expect(body).toEqual({
+      contact_version: VERSION_A,
+      outcome: 'address_correction',
+      corrected_address: { address: 'Second' },
+      agreement: { agreed_by: 'RECIPIENT', amount_due_minor: 3500 },
+    });
+    expect(JSON.stringify(body)).not.toContain('route_workable');
+  });
+
+  // Break caught (finding 03): the old tick restored by clearing the address and typing it again.
+  it('does not give the tick back when the address is cleared and the same one is typed again', async () => {
+    const { user } = open(WORK_KEYS, { [ATTEMPT]: () => json(201, record()) });
+    await page();
+    await choose(user, 'Gave another address');
+    await user.type(addressField(), 'Office Tower');
+    await tickRoute(user);
+    await user.clear(addressField());
+    await user.type(addressField(), 'Office Tower');
+    expect(addressField()).toHaveValue('Office Tower');
+    expect(routeTick()).not.toBeChecked();
+    await recordTheCall(user);
+    await waitFor(() => {
+      expect(sent(ATTEMPT)).toHaveLength(1);
+    });
+    expect(await bodyOf()).toEqual({
+      contact_version: VERSION_A,
+      outcome: 'address_correction',
+      corrected_address: { address: 'Office Tower' },
+    });
+  });
+
+  // Break caught (finding 03): the old tick and amount restored by choosing another answer and coming back.
+  it('does not give the tick back, or release the amount, when another answer is chosen and then the first again', async () => {
+    const { user } = open(WORK_KEYS, { [ATTEMPT]: () => json(201, record()) });
+    await page();
+    await choose(user, 'Gave another address');
+    await user.type(addressField(), 'Office Tower');
+    await user.type(amountField(), '35');
+    await tickRoute(user);
+    await choose(user, 'Confirmed');
+    await choose(user, 'Gave another address');
+    expect(addressField()).toHaveValue('Office Tower');
+    expect(amountField()).toHaveValue('35');
+    expect(routeTick()).not.toBeChecked();
+    await recordTheCall(user);
+    expect(await screen.findByText(CALL_WORDS.review.amountNeedsCheck)).toBeVisible();
+    expect(sent(ATTEMPT)).toHaveLength(0);
+  });
+
+  // Break caught (finding 03): a day chosen after the tick of a place (the first day, too) leaving the tick of the route of another day on.
+  it('takes the tick away when the day is chosen after it', async () => {
+    const { user } = open(WORK_KEYS, { [ATTEMPT]: () => json(201, record()) });
+    await page();
+    await choose(user, 'Asked for another day');
+    await user.type(
+      screen.getByRole('textbox', { name: /The new place, if they gave one/ }),
+      'Office Tower',
+    );
+    await tickRoute(user);
+    await typeDay(user, '21122026');
+    expect(routeTick()).not.toBeChecked();
+    expect(screen.getByText(CALL_WORDS.review.routeRemoved)).toBeVisible();
+    await recordTheCall(user);
+    await waitFor(() => {
+      expect(sent(ATTEMPT)).toHaveLength(1);
+    });
+    expect(await bodyOf()).toEqual({
+      contact_version: VERSION_A,
+      outcome: 'reschedule',
+      requested_date: '2026-12-21',
+      corrected_address: { address: 'Office Tower' },
+    });
+  });
+
+  // Break caught (finding 03): a receiver named for the first place sent with the second, or a hold the officer cannot answer by typing.
+  it('holds a receiver named for the first place until the officer types it again or says it still applies', async () => {
+    const { user } = open(WORK_KEYS, { [ATTEMPT]: () => json(201, record()) });
+    await page();
+    await choose(user, 'Gave another address');
+    await user.type(addressField(), 'First');
+    await user.type(receiverName(), 'Esi Owusu');
+    await user.type(receiverNumber(), '0244000111');
+    await replaceAddress(user, 'Second');
+    expect(screen.getByText(CALL_WORDS.review.receiverHeld)).toBeVisible();
+    await recordTheCall(user);
+    expect(await screen.findByText(CALL_WORDS.review.receiverNeedsCheck)).toBeVisible();
+    expect(sent(ATTEMPT)).toHaveLength(0);
+    // Typing in the field is the officer's word for it: the hold is down.
+    await user.type(receiverNumber(), '5');
+    expect(screen.queryByText(CALL_WORDS.review.receiverHeld)).toBeNull();
+    await recordTheCall(user);
+    await waitFor(() => {
+      expect(sent(ATTEMPT)).toHaveLength(1);
+    });
+    expect(await bodyOf()).toEqual({
+      contact_version: VERSION_A,
+      outcome: 'address_correction',
+      corrected_address: { address: 'Second' },
+      agreement: {
+        agreed_by: 'RECIPIENT',
+        receiver: { name: 'Esi Owusu', phone: '02440001115' },
+      },
+    });
+  });
+
+  // Break caught (finding 03): the officer who clears what was held made to say it still applies, or the cleared amount sent anyway.
+  it('sends the call with no agreement when the officer clears the amount that was held', async () => {
+    const { user } = open(WORK_KEYS, { [ATTEMPT]: () => json(201, record()) });
+    await page();
+    await choose(user, 'Gave another address');
+    await user.type(addressField(), 'First');
+    await user.type(amountField(), '35');
+    await tickRoute(user);
+    await replaceAddress(user, 'Second');
+    await user.clear(amountField());
+    expect(screen.queryByText(CALL_WORDS.review.amountHeld)).toBeNull();
+    await recordTheCall(user);
+    await waitFor(() => {
+      expect(sent(ATTEMPT)).toHaveLength(1);
+    });
+    expect(await bodyOf()).toEqual({
+      contact_version: VERSION_A,
+      outcome: 'address_correction',
+      corrected_address: { address: 'Second' },
+    });
+  });
+
+  // Break caught (finding 03): the tick taken away when the place is only spaced differently, or the amount held for nothing.
+  it('keeps the tick and the amount when the place is only spaced differently', async () => {
+    const { user } = open(WORK_KEYS, { [ATTEMPT]: () => json(201, record()) });
+    await page();
+    await choose(user, 'Gave another address');
+    await user.type(addressField(), 'Office Tower');
+    await user.type(amountField(), '35');
+    await tickRoute(user);
+    await user.type(addressField(), '  ');
+    expect(routeTick()).toBeChecked();
+    expect(screen.queryByText(CALL_WORDS.review.amountHeld)).toBeNull();
+    await recordTheCall(user);
+    await waitFor(() => {
+      expect(sent(ATTEMPT)).toHaveLength(1);
+    });
+    expect(await bodyOf()).toEqual({
+      contact_version: VERSION_A,
+      outcome: 'address_correction',
+      corrected_address: { address: 'Office Tower' },
+      agreement: { agreed_by: 'RECIPIENT', route_workable: true, amount_due_minor: 3500 },
+    });
+  });
+});
+
+/**
+ * **An uncertain retry repeats the call exactly** (Batch 11, finding 03, the third requirement): a lost answer is sent again with the same body and under the same key, and nothing the officer or the
+ * record does meanwhile (the details moving, the evidence of the form being reviewed) can change what is retried.
+ */
+describe('a call whose answer was lost', () => {
+  // Break caught (finding 03): the retry built again from the form (which has since taken the tick away for a moved place), so that the same key carries another body.
+  it('is sent again with the same body, the same tick and the same key, however the record moved meanwhile', async () => {
+    const world = startable();
+    let calls = 0;
+    const { user } = open(WORK_KEYS, {
+      [RECORD]: world.record,
+      [ATTEMPT]: () => {
+        calls += 1;
+        return calls === 1
+          ? Promise.reject(new TypeError('Failed to fetch'))
+          : Promise.resolve(json(201, movedRecord({ state: 'CONFIRMED' })));
+      },
+    });
+    await page();
+    await choose(user, 'Gave another address');
+    await user.type(addressField(), 'Office Tower');
+    await user.type(amountField(), '35.00');
+    await tickRoute(user);
+    await recordTheCall(user);
+    await alertSaying(/We could not confirm whether this was done/);
+    // The record moves and is read again; the form is held as it was sent, and typing into it changes nothing.
+    world.move();
+    await user.click(screen.getByRole('button', { name: 'Read again' }));
+    await screen.findByText(`The number was ${NUMBER_A} and is now ${NUMBER_B}.`);
+    expect(addressField()).toBeDisabled();
+    await user.type(addressField(), ' Annex');
+    expect(addressField()).toHaveValue('Office Tower');
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => {
+      expect(sent(ATTEMPT)).toHaveLength(2);
+    });
+    expect(await bodyOf(ATTEMPT, 1)).toEqual({
+      contact_version: VERSION_A,
+      outcome: 'address_correction',
+      corrected_address: { address: 'Office Tower' },
+      agreement: { agreed_by: 'RECIPIENT', route_workable: true, amount_due_minor: 3500 },
+    });
+    expect(await bodyOf(ATTEMPT, 1)).toEqual(await bodyOf(ATTEMPT, 0));
+    expect(sent(ATTEMPT)[1]?.headers.get('Idempotency-Key')).toBe(
+      sent(ATTEMPT)[0]?.headers.get('Idempotency-Key'),
+    );
   });
 });

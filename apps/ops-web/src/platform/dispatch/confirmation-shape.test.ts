@@ -19,6 +19,7 @@ import {
   parseRecipientSearch,
   parseRecord,
   parseRunOptions,
+  reachedWithNoArrangement,
 } from './confirmation-shape';
 
 /**
@@ -137,6 +138,53 @@ describe('the record', () => {
 
   it('refuses a record with no number to dial', () => {
     expect(parseRecord(record({ card: maskedCard() }))).toBeUndefined();
+  });
+
+  describe('a call that reached the recipient and agreed nothing (Batch 11, finding 01)', () => {
+    const calls = (...more: Record<string, unknown>[]) =>
+      parseRecord(
+        record({
+          confirmation_attempts: more.map((each, index) =>
+            attempt({
+              attempt_id: `a1a2a3a4-b1b2-4c1c-8d1d-${index.toString(16).padStart(12, '0')}`,
+              ...each,
+            }),
+          ),
+        }),
+      )?.confirmation_attempts ?? [];
+
+    // Break caught (finding 01): a call told as one that agreed nothing because it carried no day (a call that did not get through, a confirmed one, an address given), or one that named a day told as none.
+    it('is a reschedule that names no day, and no other call', () => {
+      const [nothing, dated, confirmed, address, missed] = calls(
+        { outcome: 'reschedule', reason_code: null, reason_label: null, requested_date: null },
+        {
+          outcome: 'reschedule',
+          reason_code: null,
+          reason_label: null,
+          requested_date: '2026-12-21',
+        },
+        { outcome: 'confirmed', reason_code: null, reason_label: null, requested_date: null },
+        { outcome: 'address_correction', reason_code: null, reason_label: null },
+        {},
+      );
+      expect(
+        [nothing, dated, confirmed, address, missed].map((each) =>
+          each === undefined ? undefined : reachedWithNoArrangement(each),
+        ),
+      ).toEqual([true, false, false, false, false]);
+    });
+
+    // Break caught (finding 01): a call whose day the record leaves out (the contract's field is optional) taken for one that named a day.
+    it('is read from a record that leaves the day out, as one that names none', () => {
+      const [call] = calls({
+        outcome: 'reschedule',
+        reason_code: null,
+        reason_label: null,
+        requested_date: undefined,
+      });
+      expect(call?.requested_date).toBeNull();
+      expect(call !== undefined && reachedWithNoArrangement(call)).toBe(true);
+    });
   });
 
   describe('the history of its calls (B9-06)', () => {

@@ -94,6 +94,27 @@ export const DISPATCH_COPY: readonly CopyRule[] = [
     'contact_superseded',
     'The details changed while you were calling. This call was kept as history. Check the new details and call again.',
   ),
+  // The four refusals of a call that is not asked for: each says what is true of the parcel, never that the details changed.
+  ...ruled(
+    'recordConfirmationAttempt',
+    'awaits_ops',
+    'This parcel is waiting for the office to settle what the recipient asked. Another call can be recorded once that is settled.',
+  ),
+  ...ruled(
+    'recordConfirmationAttempt',
+    'already_confirmed',
+    'The rider has already confirmed this parcel for its delivery day, so it needs no further call.',
+  ),
+  ...ruled(
+    'recordConfirmationAttempt',
+    'checkpoint_closed',
+    'The run this parcel is on has left, so a call can no longer be recorded here.',
+  ),
+  ...ruled(
+    'recordConfirmationAttempt',
+    'order_not_awaiting',
+    'This parcel no longer waits for a call from its recipient. Read it again to see where it stands.',
+  ),
   ...ruled(
     'recordConfirmationAttempt',
     'refusal_needs_reinstatement',
@@ -270,3 +291,47 @@ export const DISPATCH_COPY: readonly CopyRule[] = [
     text: 'The extension was not accepted. Check the reason and the sender’s agreement marked below.',
   },
 ];
+
+/**
+ * The words of the call form that are not a refusal (SLICE-002, Batch 11): **drafts for the Product Owner**, in the one file the call's words are in, held by `dispatch-copy.test.ts`.
+ *
+ * `noArrangement` is the choice of a call that **reached the recipient and agreed nothing** (the recipient leaves the office at 2 pm, which the route cannot do; no other place, person or day), and how
+ * the record tells it. It is told as a reached call that left the parcel held for the office, **never as a missed call, a refusal, a charge, a delivery time or an arrangement nobody made**.
+ * `review` is what the form says when the place, the day or how the call went changed under what the officer had entered: the tick for the route is taken away, and the amount and the receiver are
+ * kept as typed but held, never sent for the new place by what was said about the old. `begun` is the warning of a call that was begun and has nothing typed yet when the details change.
+ */
+export const CALL_WORDS = {
+  noArrangement: {
+    /** The choice, as the officer reads it among how the call went. */
+    label: 'No arrangement agreed',
+    help: 'The recipient answered, but nothing workable was agreed: no other day, place or receiver. The parcel stays held for the office.',
+    /** The note is required for this choice: it is the only explanation the held parcel will have. */
+    noteNeeded: 'Write what was said. It is what the office reads about this parcel.',
+    /** How a call that named no day is told in the calls so far. */
+    history: 'No arrangement agreed',
+    historyDetail: 'The recipient was reached. No day, place or receiver was agreed.',
+    /** Said of a call that counts: a call kept as history held nothing. */
+    historyHeld: 'The parcel stays held for the office.',
+    /** The sentence under the code of a held parcel whose last call that counts was this one. */
+    sentence:
+      'The recipient was reached and nothing workable was agreed. The parcel is held for the office.',
+  },
+  review: {
+    title: 'The place, the day or how the call went changed',
+    routeRemoved:
+      'The tick for the route was removed. Tick it again only if the recipient said this place can be reached on the day’s route.',
+    amountHeld:
+      'The amount was entered before the change. It is kept here and is not sent until you say it still applies, change it or clear it.',
+    receiverHeld:
+      'The receiver was entered before the change. It is kept here and is not sent until you say it still applies, change it or clear it.',
+    stillApplies: 'This still applies',
+    amountNeedsCheck:
+      'Check the amount: it was entered before the change. Say it still applies, change it or clear it.',
+    receiverNeedsCheck:
+      'Check the receiver: it was entered before the change. Say it still applies, change it or clear it.',
+  },
+  begun: {
+    about: 'You began this call about the earlier details, not the ones on the record now.',
+    newCall: 'A new call is about the details as they are now.',
+  },
+} as const;

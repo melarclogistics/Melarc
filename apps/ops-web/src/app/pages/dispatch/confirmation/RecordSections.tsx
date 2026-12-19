@@ -19,15 +19,18 @@ import {
 } from '../../../../platform/dispatch/confirmation-commands';
 import {
   ESCALATION_REASONS,
+  reachedWithNoArrangement,
   type AttemptView,
   type ConfirmationRecordView,
   type MorningNoticeView,
 } from '../../../../platform/dispatch/confirmation-shape';
+import { CALL_WORDS } from '../../../../platform/problem/dispatch-copy';
 import { useSignedInSession } from '../../../../platform/session/use-permissions';
 import { formatInstant } from '../../../../platform/time/format-time';
 import { ActDialog } from '../../manifests/ManifestActDialogs';
 import { deliveryCommitmentPath, deliveryLocationChangePath } from '../order-day/order-day-paths';
 import {
+  CALL_SENTENCE,
   MORNING_NOTICE_MAP,
   morningNextStep,
   NOTICE_BLOCKER_WORDS,
@@ -92,9 +95,27 @@ export function ParcelFacts({ record }: { readonly record: ConfirmationRecordVie
   );
 }
 
+/**
+ * What the call's state means for the officer, in one sentence under the code of the record. **A hold that came of a call which reached the recipient and agreed nothing says so**: the details do not
+ * need correcting, the office has an arrangement to decide. It is the last call that counts (one kept as history counts for nothing) that says it; any other hold keeps the state's own sentence.
+ */
+export function callSentenceOf(record: ConfirmationRecordView): string {
+  if (record.state === 'DETAILS_CORRECTION_REQUIRED') {
+    const last = record.confirmation_attempts.findLast((attempt) => !attempt.superseded);
+    if (last !== undefined && reachedWithNoArrangement(last)) {
+      return CALL_WORDS.noArrangement.sentence;
+    }
+  }
+  return CALL_SENTENCE[record.state] ?? '';
+}
+
 function attemptEntry(attempt: AttemptView): TimelineEntry {
   const when = formatInstant(attempt.attempted_at) ?? attempt.attempted_at;
-  const title = `${OUTCOME_WORDS[attempt.outcome]}${attempt.reason_label === null ? '' : `: ${attempt.reason_label}`}`;
+  // A reschedule that names no day is a reached call with no arrangement agreed: not "asked for another day", and never a missed call, a refusal or a charge.
+  const none = reachedWithNoArrangement(attempt);
+  const title = none
+    ? CALL_WORDS.noArrangement.history
+    : `${OUTCOME_WORDS[attempt.outcome]}${attempt.reason_label === null ? '' : `: ${attempt.reason_label}`}`;
   return {
     key: attempt.attempt_id ?? attempt.attempted_at,
     title,
@@ -104,6 +125,8 @@ function attemptEntry(attempt: AttemptView): TimelineEntry {
           {ACTOR_WORDS[attempt.performed_by_actor_type]}, {when}
           {attempt.takeover ? ', taken over' : ''}
         </span>
+        {none ? <span> {CALL_WORDS.noArrangement.historyDetail}</span> : null}
+        {none && !attempt.superseded ? <span> {CALL_WORDS.noArrangement.historyHeld}</span> : null}
         {attempt.requested_date === null ? null : <span> Asked for {attempt.requested_date}.</span>}
         {attempt.note === null || attempt.note === '' ? null : <span> {attempt.note}</span>}
         {attempt.superseded ? (

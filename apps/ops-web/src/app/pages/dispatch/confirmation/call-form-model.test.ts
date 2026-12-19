@@ -1,16 +1,20 @@
 import { describe, expect, it } from 'vitest';
 
-import { parseRecord } from '../../../../platform/dispatch/confirmation-shape';
+import { ATTEMPT_OUTCOMES, parseRecord } from '../../../../platform/dispatch/confirmation-shape';
+import { CALL_WORDS } from '../../../../platform/problem/dispatch-copy';
 import { fullCard, location, record } from '../../../../test-support/confirmation-fixture';
 import {
   buildAttempt,
+  CALL_CHOICES,
   CALL_FORM_WORDS,
   callBasisOf,
+  changeCallForm,
   detailsChangedSince,
   draftIsStale,
   EMPTY_CALL_FORM,
   isEmptyCallForm,
   pesewasOf,
+  reviewCallEvidence,
   type CallForm,
 } from './call-form-model';
 
@@ -536,5 +540,276 @@ describe('an amount in cedis', () => {
     expect(pesewasOf('1e3')).toBeUndefined();
     expect(pesewasOf('3 5')).toBeUndefined();
     expect(pesewasOf('')).toBeUndefined();
+  });
+});
+
+/**
+ * **A call that reached the recipient and agreed nothing** (Batch 11, finding 01 of the independent review of Batch 10). The recipient answered, and the route cannot do what they ask (they leave the
+ * office at 2 pm): no other day, place or person is agreed. None of the other outcomes is true of that conversation, and the form used to insist on a day. The contract takes it as a `reschedule` that
+ * names no day (the API holds the parcel for Ops, moves no day and records no missed call: `place-agreement.db.test.ts`, "insists on a time and agrees no alternative"); the form says it as its own choice.
+ */
+describe('a call that reached the recipient and agreed nothing', () => {
+  // Break caught (finding 01): the choice sent as a day nobody asked for, a refusal, a failed call or an address nobody gave, or with the note left out.
+  it('is the contract’s reschedule with no day: the version, the outcome and the note, and nothing else', () => {
+    const built = buildAttempt(
+      form({ outcome: 'no_arrangement', note: ' Leaves the office at 2 pm ' }),
+      VERSION,
+      REASONS,
+    );
+    expect(built).toEqual({
+      body: { contact_version: VERSION, outcome: 'reschedule', note: 'Leaves the office at 2 pm' },
+    });
+    expect(JSON.stringify(built)).not.toMatch(
+      /requested_date|requested_window|window|slot|corrected_address|agreement|reason_code|refined_location_note|route_workable|amount/,
+    );
+  });
+
+  // Break caught (finding 01): a parcel held with no word about why, or a note of whitespace taken for one.
+  it('asks for the note, because it is all the held parcel will say of the call', () => {
+    const wanted = { errors: { note: CALL_WORDS.noArrangement.noteNeeded } };
+    expect(buildAttempt(form({ outcome: 'no_arrangement' }), VERSION, REASONS)).toEqual(wanted);
+    expect(
+      buildAttempt(form({ outcome: 'no_arrangement', note: '   ' }), VERSION, REASONS),
+    ).toEqual(wanted);
+  });
+
+  // Break caught (finding 01): the day, the place, the agreement, the reason or the place it may be left of another outcome carried into a call that agreed none of them.
+  it('reads none of the fields of the other outcomes, whatever the form still holds of them', () => {
+    expect(
+      bodyOf(buildAttempt(form({ ...EVERYTHING, outcome: 'no_arrangement' }), VERSION, REASONS)),
+    ).toEqual({ contact_version: VERSION, outcome: 'reschedule', note: 'Spoke to her' });
+  });
+
+  // Break caught (finding 01): the day made optional for every reschedule, so that an officer who meant a day records none.
+  it('leaves a reschedule that names a day to ask for it, whatever the note says', () => {
+    expect(
+      buildAttempt(form({ outcome: 'reschedule', note: 'Only after 2 pm' }), VERSION, REASONS),
+    ).toEqual({ errors: { requestedDate: CALL_FORM_WORDS.requestedDate } });
+    expect(
+      bodyOf(
+        buildAttempt(
+          form({ outcome: 'reschedule', requestedDate: '2026-12-21', note: 'Only after 2 pm' }),
+          VERSION,
+          REASONS,
+        ),
+      ),
+    ).toEqual({
+      contact_version: VERSION,
+      outcome: 'reschedule',
+      requested_date: '2026-12-21',
+      note: 'Only after 2 pm',
+    });
+  });
+
+  // Break caught (finding 01): a fifth outcome invented for the API, or the choice added to the contract's own list, or one of the four office outcomes lost.
+  it('is a choice of the form beside the four outcomes of the contract, and none is chosen for the officer', () => {
+    expect(CALL_CHOICES).toEqual([
+      'confirmed',
+      'reschedule',
+      'address_correction',
+      'no_arrangement',
+      'unreachable',
+    ]);
+    for (const outcome of ATTEMPT_OUTCOMES) expect(CALL_CHOICES).toContain(outcome);
+    expect(ATTEMPT_OUTCOMES).not.toContain('no_arrangement');
+    expect(EMPTY_CALL_FORM.outcome).toBeNull();
+  });
+});
+
+/**
+ * **What a call settled is about the place, the day and the answer it was said for** (Batch 11, finding 03). The route tick, the amount told and the receiver named are the recipient's word *about a
+ * place*; the API may apply an agreed place by itself, so a tick given for the first place must never confirm a second one nobody agreed to. A change of the place (address or landmark, compared as
+ * words), of the day or of the answer takes the tick away, and holds the amount and the receiver: what was typed stays on the form and is not sent until the officer says it still applies.
+ */
+describe('what the evidence of a call was said for', () => {
+  const agreed = (more: Partial<CallForm> = {}): CallForm =>
+    form({
+      outcome: 'address_correction',
+      addressText: '9 Palm Close',
+      landmark: 'By the school',
+      routeWorkable: true,
+      amountTold: '35.00',
+      receiverName: 'Esi Owusu',
+      receiverPhone: '0244000111',
+      ...more,
+    });
+  /** The form after the officer gave another place: the tick gone, the amount and the receiver held. */
+  const held = (): CallForm => changeCallForm(agreed(), { addressText: '10 Palm Close' });
+
+  // Break caught (finding 03): the tick of the first place sent with the second (the review's First to Second, which still sent the tick and GHS 35).
+  it.each([
+    ['another address', { addressText: '10 Palm Close' }],
+    ['the address taken out', { addressText: '' }],
+    ['another landmark', { landmark: 'By the church' }],
+    ['the landmark taken out', { landmark: '' }],
+  ] as const)('takes the route tick away when the place changes: %s', (_what, patch) => {
+    const changed = changeCallForm(agreed(), patch);
+    expect(changed.routeWorkable).toBe(false);
+    expect(changed.routeCleared).toBe(true);
+  });
+
+  // Break caught (finding 03): a tick lost for a space typed after the address, so that the officer must tick again for nothing.
+  it('keeps the tick when the place is only spaced differently', () => {
+    for (const patch of [{ addressText: '  9   Palm Close ' }, { landmark: 'By   the school  ' }]) {
+      const changed = changeCallForm(agreed(), patch);
+      expect(changed.routeWorkable, JSON.stringify(patch)).toBe(true);
+      expect(changed.routeCleared).toBe(false);
+      expect(changed.amountUnreviewed).toBe(false);
+      expect(changed.receiverUnreviewed).toBe(false);
+    }
+  });
+
+  // Break caught (finding 03): the first day chosen, or another day, taking nothing back: a route that reached the place on one day is not told reached on another.
+  it('takes the route tick away when the day changes, the first day chosen included', () => {
+    const noDay = agreed({ outcome: 'reschedule' });
+    expect(changeCallForm(noDay, { requestedDate: '2026-12-21' }).routeWorkable).toBe(false);
+    const day = agreed({ outcome: 'reschedule', requestedDate: '2026-12-21' });
+    expect(changeCallForm(day, { requestedDate: '2026-12-22' }).routeWorkable).toBe(false);
+    expect(changeCallForm(day, { requestedDate: '2026-12-21' }).routeWorkable).toBe(true);
+  });
+
+  // Break caught (finding 03): the answer changed (a call that gave a place becoming one that gave a day) with the evidence of the first still on it.
+  it('takes the route tick away when the answer changes', () => {
+    const changed = changeCallForm(agreed(), { outcome: 'reschedule' });
+    expect(changed.routeWorkable).toBe(false);
+    expect(changed.amountUnreviewed).toBe(true);
+    expect(changed.receiverUnreviewed).toBe(true);
+  });
+
+  // Break caught (finding 03): the old tick restored by clearing the address and typing the same one again, or by choosing the first answer again: the old evidence confirming the replacement by itself.
+  it('never gives the tick back: not for the same address typed again, not for the same answer chosen again', () => {
+    const cleared = changeCallForm(agreed(), { addressText: '' });
+    const typedAgain = changeCallForm(cleared, { addressText: '9 Palm Close' });
+    expect(typedAgain.addressText).toBe('9 Palm Close');
+    expect(typedAgain.routeWorkable).toBe(false);
+
+    const away = changeCallForm(agreed(), { outcome: 'confirmed' });
+    const back = changeCallForm(away, { outcome: 'address_correction' });
+    expect(back.addressText).toBe('9 Palm Close');
+    expect(back.routeWorkable).toBe(false);
+    expect(back.amountUnreviewed).toBe(true);
+  });
+
+  // Break caught (finding 03): what the officer typed thrown away by the change (the draft's useful text lost), or kept and quietly sent.
+  it('keeps the amount and the receiver as typed and holds them until the officer has looked', () => {
+    const changed = held();
+    expect(changed).toMatchObject({
+      amountTold: '35.00',
+      receiverName: 'Esi Owusu',
+      receiverPhone: '0244000111',
+      amountUnreviewed: true,
+      receiverUnreviewed: true,
+    });
+  });
+
+  // Break caught (finding 03): an amount or a receiver nobody typed marked as held, so that an empty field asks to be checked.
+  it('holds nothing that was not typed', () => {
+    const changed = changeCallForm(
+      form({ outcome: 'address_correction', addressText: '9 Palm Close', routeWorkable: true }),
+      { addressText: '10 Palm Close' },
+    );
+    expect(changed.amountUnreviewed).toBe(false);
+    expect(changed.receiverUnreviewed).toBe(false);
+    expect(changed.routeCleared).toBe(true);
+  });
+
+  // Break caught (finding 03): an edit of one thing releasing the other, or an edit that does not release the thing edited (the officer stuck with a hold they have already answered by typing).
+  it('takes an edit of the amount as the officer’s word for the amount alone, and the same of the receiver', () => {
+    const amountEdited = changeCallForm(held(), { amountTold: '40' });
+    expect(amountEdited.amountUnreviewed).toBe(false);
+    expect(amountEdited.receiverUnreviewed).toBe(true);
+    for (const patch of [{ receiverName: 'Esi Mensah' }, { receiverPhone: '0244000222' }]) {
+      const receiverEdited = changeCallForm(held(), patch);
+      expect(receiverEdited.receiverUnreviewed, JSON.stringify(patch)).toBe(false);
+      expect(receiverEdited.amountUnreviewed).toBe(true);
+    }
+  });
+
+  // Break caught (finding 03): a hold left on a field that was cleared, so that nothing can be sent for a field that says nothing.
+  it('puts a hold down when the field it holds is cleared', () => {
+    expect(changeCallForm(held(), { amountTold: '' }).amountUnreviewed).toBe(false);
+    const receiver = changeCallForm(changeCallForm(held(), { receiverName: '' }), {
+      receiverPhone: '',
+    });
+    expect(receiver.receiverUnreviewed).toBe(false);
+  });
+
+  // Break caught (finding 03): "still applies" that also gives the tick back, or that leaves a hold on.
+  it('puts both holds down when the officer says they still apply, and gives no tick back', () => {
+    const reviewed = reviewCallEvidence(held());
+    expect(reviewed.amountUnreviewed).toBe(false);
+    expect(reviewed.receiverUnreviewed).toBe(false);
+    expect(reviewed.routeWorkable).toBe(false);
+    expect(reviewed.amountTold).toBe('35.00');
+  });
+
+  // Break caught (finding 03): an edit that is nothing to do with the place, the day or the answer (a note, an amount) taking the tick away.
+  it('takes nothing back for an edit that is not about the place, the day or the answer', () => {
+    for (const patch of [{ note: 'Spoke to her' }, { amountTold: '40' }, { refinedPlace: 'x' }]) {
+      const changed = changeCallForm(agreed(), patch);
+      expect(changed.routeWorkable, JSON.stringify(patch)).toBe(true);
+      expect(changed.routeCleared).toBe(false);
+    }
+  });
+
+  // Break caught (finding 03): the first answer chosen on a form with nothing on it marked as a change of an answer.
+  it('treats the first answer chosen as nothing to take back', () => {
+    expect(changeCallForm(EMPTY_CALL_FORM, { outcome: 'confirmed' })).toEqual({
+      ...EMPTY_CALL_FORM,
+      outcome: 'confirmed',
+    });
+  });
+
+  // Break caught (finding 03): a held amount or receiver sent with the call, or sent in silence.
+  it('does not send a held amount or a held receiver, and says which needs a look', () => {
+    expect(buildAttempt(held(), VERSION, REASONS)).toEqual({
+      errors: {
+        amountTold: CALL_WORDS.review.amountNeedsCheck,
+        receiverName: CALL_WORDS.review.receiverNeedsCheck,
+      },
+    });
+  });
+
+  // Break caught (finding 03): a review that does not release what it reviewed, or one that sends the tick of the first place with it.
+  it('sends what the officer says still applies, and never the tick', () => {
+    const body = bodyOf(buildAttempt(reviewCallEvidence(held()), VERSION, REASONS));
+    expect(body).toEqual({
+      contact_version: VERSION,
+      outcome: 'address_correction',
+      corrected_address: { address: '10 Palm Close', landmark: 'By the school' },
+      agreement: {
+        agreed_by: 'RECIPIENT',
+        receiver: { name: 'Esi Owusu', phone: '0244000111' },
+        amount_due_minor: 3500,
+      },
+    });
+    expect(JSON.stringify(body)).not.toContain('route_workable');
+  });
+
+  // Break caught (finding 03): the call that took the place with nothing agreed about it refused for words the officer cleared.
+  it('sends the call with no agreement when the officer has cleared what was held', () => {
+    const cleared = changeCallForm(
+      changeCallForm(changeCallForm(held(), { amountTold: '' }), { receiverName: '' }),
+      { receiverPhone: '' },
+    );
+    expect(bodyOf(buildAttempt(cleared, VERSION, REASONS))).toEqual({
+      contact_version: VERSION,
+      outcome: 'address_correction',
+      corrected_address: { address: '10 Palm Close', landmark: 'By the school' },
+    });
+  });
+
+  // Break caught (finding 03): a hold that stops a call which carries no agreement at all.
+  it('is no hindrance to a call that carries no agreement', () => {
+    expect(
+      bodyOf(
+        buildAttempt({ ...held(), outcome: 'unreachable', reason: 'NO_ANSWER' }, VERSION, REASONS),
+      ),
+    ).toEqual({ contact_version: VERSION, outcome: 'unreachable', reason_code: 'NO_ANSWER' });
+    expect(
+      bodyOf(
+        buildAttempt({ ...held(), outcome: 'no_arrangement', note: 'Not today' }, VERSION, REASONS),
+      ),
+    ).toEqual({ contact_version: VERSION, outcome: 'reschedule', note: 'Not today' });
   });
 });
