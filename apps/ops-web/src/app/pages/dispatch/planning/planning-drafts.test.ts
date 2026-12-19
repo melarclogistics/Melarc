@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
 import { parsePoolPage, type PoolOrderView } from '../../../../platform/dispatch/planning-shape';
-import { orderId, poolItem, poolPage, ZONE_OSU } from '../../../../test-support/planning-fixture';
+import {
+  orderId,
+  poolItem,
+  poolPage,
+  ZONE_LABONE,
+  ZONE_OSU,
+} from '../../../../test-support/planning-fixture';
 import {
   isComplete,
   orderIdsOf,
@@ -11,6 +17,7 @@ import {
   type Draft,
   type PickedVisit,
 } from './planning-drafts';
+import { changedVisitsOf, type PoolRead } from './visit-changes';
 
 /**
  * The store of the runs an officer is building (SLICE-002, E3; Batch 10, B9-05): what it keeps of a visit chosen whole when the pool is read again. **A visit that was chosen is changed only by the
@@ -177,5 +184,171 @@ describe('what the draft keeps of a parcel', () => {
     expect(parcel?.recipient_name).toBe('Ama *******456');
     expect(parcel?.address).toBe('Plot 4, *******456 Oxford Street');
     expect(JSON.stringify(parcel)).not.toMatch(/4123456|0244123456/);
+  });
+});
+
+/**
+ * **What the draft remembers of what the pool said (Batch 11, finding 05).** A draft keeps, for each parcel of each visit chosen, the facts the officer saw when they chose it, and, for each parcel it cares
+ * about, what the pool last said of it. Both are the judged words of the pool, in which a number typed into a name, an address, a landmark or a note is masked: **the draft holds no number in full**. What a
+ * read says is kept with the draft it was read for, and a read that does not speak of a parcel neither adds to nor takes from it.
+ */
+describe('what the draft keeps of the facts of a parcel', () => {
+  const FULL: PoolRead = { complete: true, zoneId: undefined, locality: undefined };
+  const NONE_TAKEN: ReadonlyMap<string, string> = new Map();
+  const SPLIT = rowsOf(item('p', 'p', 1), item('q', 'q', 1));
+  const stateOf = (drafts: PlanningDrafts, rows: readonly PoolOrderView[], read: PoolRead) =>
+    changedVisitsOf(visitsOf(drafts), {
+      rows,
+      read,
+      taken: NONE_TAKEN,
+      seen: draftOf(drafts).seen,
+    });
+
+  // Break caught: a parcel chosen with an address and nothing else of what the pool carried of its place, so that nothing could say it changed.
+  it('remembers each parcel with the facts the officer saw when they chose it', () => {
+    const [row] = rowsOf(
+      poolItem({
+        letter: 'p',
+        zone: OSU,
+        address: 'Office 4, Ring Road Central',
+        landmark: 'Opposite the mosque',
+        note: 'Ring the bell twice',
+        committed: '2026-12-22',
+        size: 'LARGE',
+        handling: ['HIGH_VALUE'],
+      }),
+    );
+    expect(row === undefined ? undefined : parcelOf(row)).toMatchObject({
+      recipient_name: 'Recipient P',
+      address: 'Office 4, Ring Road Central',
+      landmark: 'Opposite the mosque',
+      note: 'Ring the bell twice',
+      zone_id: ZONE_OSU,
+      zone_name: 'Osu',
+      committed_date: '2026-12-22',
+      size_class: 'LARGE',
+      handling_flags: ['HIGH_VALUE'],
+    });
+  });
+
+  // Break caught: the draft keeping a number typed into the landmark or the note, or into what the pool said of a parcel since, in full: it names the recipient and is nobody's to keep.
+  it('holds no number in full, in what it remembers of the facts or of what the pool said', () => {
+    const typed = poolItem({
+      letter: 'p',
+      name: 'Ama 024/412/3456',
+      address: 'Plot 4, 024    412   3456 Oxford Street',
+      landmark: 'Opposite the mosque, 024/412/3456',
+      note: 'Call 024    412   3456 at the gate',
+    });
+    const drafts = storeWith(visitFrom(typed));
+    drafts.noteRead(KEY, rowsOf(typed), FULL);
+    const kept = JSON.stringify([draftOf(drafts).visits, [...draftOf(drafts).seen]]);
+    expect(kept).not.toMatch(/4123456|0244123456|024\/412\/3456|024 {2,}412 {2,}3456/);
+    expect(kept).toContain('*******456');
+  });
+
+  // Break caught (finding 05): what was known of a split lost when the pool is read for something else, so that the save opened on a visit the officer was told had changed.
+  it('keeps what the pool said of a visit through a read that does not speak of it', () => {
+    const drafts = storeWith(visitFrom(item('p', 'p', 2), item('q', 'p', 2)));
+
+    drafts.noteRead(KEY, SPLIT, FULL);
+    const known = draftOf(drafts).seen;
+    expect(stateOf(drafts, [], { ...FULL, zoneId: ZONE_LABONE }).size).toBe(1);
+
+    // A read of another zone, and a page not read: the memory is the same memory.
+    drafts.noteRead(KEY, rowsOf(item('f', 'f', 1)), { ...FULL, zoneId: ZONE_LABONE });
+    drafts.noteRead(KEY, [], { complete: false, zoneId: undefined, locality: undefined });
+    expect(draftOf(drafts).seen).toBe(known);
+  });
+
+  // Break caught: what one draft was told of its visits told to another, or the read of the draft that is open set on the first draft, so that the visits of the draft the officer is working on are judged by another's.
+  it('keeps what the pool said for the draft it was read for, and for no other', () => {
+    const drafts = storeWith(visitFrom(item('p', 'p', 2), item('q', 'p', 2)));
+    drafts.newDraft(KEY);
+    // The second draft is the open one, and holds another visit.
+    drafts.pickVisit(KEY, visitFrom(item('d', 'd', 1)));
+
+    drafts.noteRead(
+      KEY,
+      rowsOf(
+        ...SPLIT,
+        poolItem({
+          letter: 'd',
+          zone: OSU,
+          name: 'Recipient D',
+          address: 'House 12, Palm Street',
+        }),
+      ),
+      FULL,
+    );
+
+    const [first, second] = drafts.get(KEY).drafts;
+    // The first draft is as the officer left it: the read is for the one that is open.
+    expect(first?.seen.get(orderId('q'))).toMatchObject({
+      kind: 'listed',
+      key: orderId('p'),
+      size: 2,
+    });
+    expect([...(second?.seen.keys() ?? [])]).toEqual([orderId('d')]);
+    expect(second?.seen.get(orderId('d'))).toMatchObject({
+      facts: { address: 'House 12, Palm Street' },
+    });
+  });
+
+  // Break caught: a visit chosen again that keeps being told as changed (what the pool said of it before the officer chose it as it is now), or one that is chosen with the memory of the one it replaced.
+  it('starts what it remembers again with a visit chosen again, and lets go of it with a visit taken out', () => {
+    const changed = visitFrom(item('p', 'p', 2), item('q', 'p', 2));
+    const drafts = storeWith(changed, visitFrom(item('d', 'd', 1)));
+    drafts.noteRead(KEY, rowsOf(...SPLIT, item('d', 'd', 1)), FULL);
+    expect(stateOf(drafts, rowsOf(...SPLIT, item('d', 'd', 1)), FULL).size).toBe(1);
+
+    drafts.replaceVisit(KEY, changed.key, visitFrom(item('p', 'p', 1)));
+
+    expect(stateOf(drafts, rowsOf(item('p', 'p', 1), item('d', 'd', 1)), FULL).size).toBe(0);
+    expect([...draftOf(drafts).seen.keys()].toSorted()).toEqual(
+      [orderId('d'), orderId('p')].toSorted(),
+    );
+
+    drafts.dropVisit(KEY, orderId('p'));
+    expect([...draftOf(drafts).seen.keys()]).toEqual([orderId('d')]);
+  });
+
+  // Break caught: a parcel that joined a visit the officer chose again still told as joined, because what the pool said of it before is not forgotten when the visit is chosen as it is now.
+  it('forgets a parcel that is no longer of the visit when the visit is chosen again', () => {
+    const changed = visitFrom(item('p', 'p', 2), item('q', 'p', 2));
+    const drafts = storeWith(changed);
+    drafts.noteRead(KEY, rowsOf(item('p', 'p', 3), item('q', 'p', 3), item('r', 'p', 3)), FULL);
+    expect(draftOf(drafts).seen.has(orderId('r'))).toBe(true);
+
+    drafts.replaceVisit(KEY, changed.key, visitFrom(item('p', 'p', 1)));
+
+    expect(draftOf(drafts).seen.has(orderId('r'))).toBe(false);
+    expect(draftOf(drafts).seen.has(orderId('q'))).toBe(false);
+  });
+});
+
+describe('a visit that is told as changed takes in nothing', () => {
+  // Break caught (finding 05): a visit already told as changed, that grew with the rows of a read that does not speak of the change, so that the parcel the officer was told about is saved with the rest.
+  it('when a later page arrives, whatever the rows of that page say', () => {
+    const FULL: PoolRead = { complete: true, zoneId: undefined, locality: undefined };
+    const drafts = storeWith(visitFrom(item('p', 'p', 3)));
+    drafts.noteRead(
+      KEY,
+      rowsOf(
+        poolItem({
+          letter: 'p',
+          visit: 'p',
+          visitSize: 3,
+          zone: OSU,
+          address: 'House 12, Palm Street',
+          name: 'Recipient P',
+        }),
+      ),
+      FULL,
+    );
+
+    drafts.addMembers(KEY, rowsOf(item('q', 'p', 3)));
+
+    expect(visitsOf(drafts)[0]?.parcels.map((parcel) => parcel.order_id)).toEqual([orderId('p')]);
   });
 });

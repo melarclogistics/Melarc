@@ -16,7 +16,8 @@ import { useApiClient } from '../../../../platform/api/api-client';
 import { setDeliveryStopOrder, type ReopenedRun } from '../../../../platform/dispatch/run-commands';
 import type { NotRestoredView, RunRecord, RunView } from '../../../../platform/dispatch/run-shape';
 import { runListKey } from '../../../../platform/dispatch/use-planning-queries';
-import { readinessKey, runKey, runReadKey } from '../../../../platform/dispatch/use-run-queries';
+import { readinessKey, runReadKey } from '../../../../platform/dispatch/use-run-queries';
+import { MOVE_WORDS } from '../../../../platform/problem/run-copy';
 import { writeAnswer } from '../../../../platform/query/write-answer';
 import { useRiderName } from '../../../../platform/rider/use-rider-queries';
 import { useSignedInSession } from '../../../../platform/session/use-permissions';
@@ -36,9 +37,11 @@ import {
   ReopenRunDialog,
   TakeOffDialog,
 } from './RunPlanningDialogs';
+import { MovedRunsStatus } from './MovedRunsStatus';
 import { RunReadiness, useRunRiderReadiness } from './RunReadiness';
 import { RefusalPanel, RunApprovalPanel, RunBlockers, type LastRefusal } from './RunReview';
 import { RunStops } from './RunStops';
+import { useMovedRuns } from './use-moved-runs';
 import { WithRun } from './WithRun';
 import {
   CHECKS_UNREAD_WORDS,
@@ -216,6 +219,8 @@ function RunBody({
   const riderName = useRiderName(run.assigned_rider_id ?? '', run.assigned_rider_id !== null);
   const { verdict } = useRunRiderReadiness(run);
   const hubs = me?.session.authorized_hubs ?? [];
+  // What follows a move to another draft: the run they went to is read, and what each read answered is what is said (`use-moved-runs.ts`).
+  const movedRuns = useMovedRuns();
 
   useEffect(() => {
     if (notice !== undefined) noticeBox.current?.focus();
@@ -256,15 +261,31 @@ function RunBody({
     }
   }, [run, etag]);
 
-  const reload = () => query.refetch();
+  const reload = async () => {
+    const again = await query.refetch();
+    // A read of this run that came back says what blocks its approval: what said, after a move, that it could not be read is mended.
+    if (!again.isError) movedRuns.checksRead();
+    return again;
+  };
   /**
    * An act was done. Its answer is the new truth for the stops and the version, and goes into the run's read through the one door; **most acts answer the run without the checks** (what blocks an approval,
    * and the token it is asked with), so the run is read again at once and that read replaces the answer: the checks are never carried over from an earlier read into a later load, and until the read has
-   * told, they are unread and the page says so. What shows the runs beside this page (the day's list, the riders' readiness) is read again too, and so is every other run the act touched.
+   * told, they are unread and the page says so. What shows the runs beside this page (the day's list, the riders' readiness) is read again too. **A move also reads the run the parcels went to, and the page
+   * says that a run was read again only once its read has answered** (`use-moved-runs.ts`): a cache told to read again is no evidence that anything was read.
    */
-  const answered = (next: RunRecord, text?: ReactNode, alsoRead: readonly string[] = []) => {
-    void writeAnswer(queryClient, runReadKey(run.id), next).then(() => {
-      if (next.run.blockers === null) void query.refetch();
+  const answered = (
+    next: RunRecord,
+    text?: ReactNode,
+    onRead?: (outcome: 'read' | 'failed') => void,
+  ) => {
+    void writeAnswer(queryClient, runReadKey(run.id), next).then(async () => {
+      if (onRead === undefined) {
+        if (next.run.blockers === null) void query.refetch();
+        return;
+      }
+      // An act that tells what it read is told whether the read answered: a run read again is a run whose read came back, not a run a cache was told to read.
+      const again = await query.refetch();
+      onRead(again.isError ? 'failed' : 'read');
     });
     setDialog(undefined);
     setSelected([]);
@@ -274,7 +295,6 @@ function RunBody({
     if (text !== undefined) setNotice(text);
     void queryClient.invalidateQueries({ queryKey: readinessKey });
     void queryClient.invalidateQueries({ queryKey: runListKey });
-    for (const other of alsoRead) void queryClient.invalidateQueries({ queryKey: runKey(other) });
   };
   const notRestored = (rows: readonly NotRestoredView[]): ReactNode =>
     rows.length === 0 ? null : (
@@ -628,9 +648,15 @@ function RunBody({
         acts={actions}
         notice={
           notice === undefined ? undefined : (
-            <div ref={noticeBox} tabIndex={-1}>
-              <Alert variant="success">{notice}</Alert>
-            </div>
+            <>
+              <div ref={noticeBox} tabIndex={-1}>
+                <Alert variant="success">{notice}</Alert>
+              </div>
+              {/* What follows a move is told while its notice is the one on the page: another act's notice takes it away. */}
+              {notice === MOVE_WORDS.moved && movedRuns.moved !== undefined ? (
+                <MovedRunsStatus moved={movedRuns.moved} onReadOther={movedRuns.readOtherAgain} />
+              ) : null}
+            </>
           )
         }
         main={main}
@@ -702,9 +728,12 @@ function RunBody({
           etag={etag}
           stopIds={dialog.stopIds}
           onDone={(moved) => {
-            answered(moved.record, 'The parcels were moved. Both runs were read again.', [
-              moved.targetId,
-            ]);
+            // Only what the answer shows is said now: the parcels were moved. This run's read (its answer carries no checks) and the run they went to are read, and each is told once it has answered.
+            let turn = 0;
+            answered(moved.record, MOVE_WORDS.moved, (outcome) => {
+              movedRuns.thisRunRead(turn, outcome);
+            });
+            turn = movedRuns.begin({ id: moved.targetId, code: moved.targetCode });
           }}
           onCancel={() => {
             setDialog(undefined);

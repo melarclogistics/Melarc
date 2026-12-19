@@ -803,9 +803,9 @@ describe('the parcels moved to another draft, and the order they are worked in',
     });
     expect(within(question).getByRole('checkbox', { name: new RegExp(CODE.a) })).toBeChecked();
     await user.click(within(question).getByRole('button', { name: 'Move the parcels' }));
-    expect(
-      await screen.findByText('The parcels were moved. Both runs were read again.'),
-    ).toBeVisible();
+    // What the answer shows (the parcels were moved) and what the reads showed (both runs were read again) are told apart, the second only once both reads answered.
+    expect(await screen.findByText('The parcels were moved.')).toBeVisible();
+    expect(await screen.findByText('Both runs were read again.')).toBeVisible();
     expect(sent(`POST /delivery-runs/${RUN_ID}/transfer-stops`)).toHaveLength(2);
 
     // Neither run, nor the day's list that shows them, is left as it was read: the run the parcels left (its answer does not carry the checks) and the run they went to, and the list of drafts the move was
@@ -868,6 +868,297 @@ describe('the parcels moved to another draft, and the order they are worked in',
     const second = sent(`PUT /delivery-runs/${RUN_ID}/stops`)[1];
     expect(second?.headers.get('If-Match')).toBe('"v2"');
     expect(await second?.clone().json()).toEqual({ ordered_stop_ids: [STOP.b, STOP.a, STOP.c] });
+  });
+});
+
+/**
+ * **What the page says after parcels were moved to another draft (Batch 11, finding 07).** The answer of the move is the evidence that the parcels were moved, and the page says so first and says no more: that
+ * both runs were read again is said only when each read has answered, a read that failed is told as a refresh that failed (the move stands and is never sent again), and a run whose checks were not read
+ * offers no decision. A cache told to read again is no evidence that anything was read.
+ */
+describe('after parcels were moved to another draft', () => {
+  const OFFICER = [...PLANNER, 'dispatch.run.dispatch'];
+  const MOVE = `POST /delivery-runs/${RUN_ID}/transfer-stops`;
+  const OTHER = `GET /delivery-runs/${OTHER_RUN_ID}`;
+  const OTHER_CODE = 'ACC-DR-9XM4TQ';
+  const otherRun = (stops: readonly unknown[]) =>
+    runFixture({ id: OTHER_RUN_ID, code: OTHER_CODE, assigned_rider_id: null, stops });
+  const BOTH_READ = 'Both runs were read again.';
+  const OTHER_NOT_READ = new RegExp(
+    `The run the parcels went to \\(${OTHER_CODE}\\) could not be read again just now, so this page cannot say what it holds`,
+  );
+
+  interface Reads {
+    /** What the reads of this run after the move answer, the first read after the move being read 1. */
+    readonly source?: (read: number) => Response | Promise<Response>;
+    /** The same for the run the parcels went to. */
+    readonly target?: (read: number) => Response | Promise<Response>;
+  }
+
+  /** A run to move a parcel out of, and a draft to move it to: every read after the move is answered as `reads` says. */
+  function openForMove(reads: Reads = {}, released = false, extra: Record<string, Handler> = {}) {
+    let moved = false;
+    let sourceReads = 0;
+    let targetReads = 0;
+    const run = (stops: readonly unknown[], overrides: Record<string, unknown> = {}) =>
+      runFixture({
+        ...(released ? { released_for_confirmation_at: RELEASED } : {}),
+        stops,
+        ...overrides,
+      });
+    return open(
+      () => {
+        if (!moved) return answer(run([stopFixture('a'), stopFixture('b')]));
+        sourceReads += 1;
+        return (
+          reads.source?.(sourceReads) ??
+          answer(run([stopFixture('b')], { review_token: 'token-2' }), 'v2')
+        );
+      },
+      released ? OFFICER : PLANNER,
+      {
+        'GET /delivery-runs': () =>
+          json(200, {
+            items: [
+              {
+                id: RUN_ID,
+                code: 'ACC-DR-7KQ2MZ',
+                state: 'DRAFT',
+                service_date: DAY,
+                responsible_hub_id: RUN_HUB_ID,
+                assigned_rider_id: RIDER_ID,
+                released_for_confirmation_at: null,
+                parcel_count: 2,
+              },
+              {
+                id: OTHER_RUN_ID,
+                code: OTHER_CODE,
+                state: 'DRAFT',
+                service_date: DAY,
+                responsible_hub_id: RUN_HUB_ID,
+                assigned_rider_id: null,
+                released_for_confirmation_at: null,
+                parcel_count: 1,
+              },
+            ],
+            next_page_token: null,
+          }),
+        [OTHER]: () => {
+          if (!moved) return answer(otherRun([stopFixture('c')]), 'o1');
+          targetReads += 1;
+          return (
+            reads.target?.(targetReads) ??
+            answer(otherRun([stopFixture('c'), stopFixture('a')]), 'o2')
+          );
+        },
+        [MOVE]: () => {
+          moved = true;
+          return answer(editAnswerOf(run([stopFixture('b')])), 'v2');
+        },
+        ...extra,
+      },
+    );
+  }
+
+  /** Chooses the first parcel, the other draft, and moves it. */
+  async function moveAParcel(user: ReturnType<typeof open>['user']) {
+    await table();
+    await user.click(screen.getByRole('checkbox', { name: `Select ${CODE.a}` }));
+    await user.click(screen.getByRole('button', { name: 'Move 1 to another run' }));
+    const question = await screen.findByRole('alertdialog', {
+      name: 'Move this parcel to another run?',
+    });
+    await user.selectOptions(
+      await within(question).findByRole('combobox', { name: /Move to/ }),
+      OTHER_RUN_ID,
+    );
+    await waitFor(() => {
+      expect(sent(OTHER)).toHaveLength(1);
+    });
+    await user.click(within(question).getByRole('button', { name: 'Move the parcels' }));
+  }
+
+  // Break caught (finding 07): "both runs were read again" announced off a cache told to read again, before either read had answered.
+  it('says only that the parcels were moved while the runs are being read, and that they were read once they have been', async () => {
+    let answerTheRead: (response: Response) => void = () => undefined;
+    const held = new Promise<Response>((resolve) => {
+      answerTheRead = resolve;
+    });
+    const { user } = openForMove({ target: () => held });
+    await moveAParcel(user);
+
+    expect(await screen.findByText(/The parcels were moved/)).toBeVisible();
+    // The run they went to has not answered: nothing says it was read.
+    expect(screen.queryByText(/Both runs were read again/)).toBeNull();
+    expect(await screen.findByText('Reading the runs again…')).toBeVisible();
+    await waitFor(() => {
+      expect(sent(OTHER)).toHaveLength(2);
+    });
+
+    answerTheRead(answer(otherRun([stopFixture('c'), stopFixture('a')]), 'o2'));
+
+    expect(await screen.findByText(BOTH_READ)).toBeVisible();
+    expect(screen.queryByText('Reading the runs again…')).toBeNull();
+    expect(sent(MOVE)).toHaveLength(1);
+  });
+
+  // Break caught (finding 07): the read of the run the parcels went to that failed told as read, or as a failure of the move, or the move sent again to mend it.
+  it('tells a failed read of the run they went to as a refresh that failed and not as a move that failed, never sends the move again, and reads that run again when asked', async () => {
+    const { user } = openForMove({
+      target: (read) =>
+        read === 1
+          ? refusal(500, 'INTERNAL_ERROR')
+          : answer(otherRun([stopFixture('c'), stopFixture('a')]), 'o2'),
+    });
+    await moveAParcel(user);
+
+    expect(await screen.findByText(/The parcels were moved/)).toBeVisible();
+    expect(screen.queryByText(/Both runs were read again/)).toBeNull();
+    expect(await screen.findByText(OTHER_NOT_READ)).toBeVisible();
+    expect(
+      screen.getByText(/The move itself is done, and nothing was moved a second time/),
+    ).toBeVisible();
+    // What went wrong with the read is told in the table's words, never the server's.
+    expect(screen.getByText('This delivery run could not be loaded.')).toBeVisible();
+    expect(screen.queryByText(DIAGNOSTIC)).toBeNull();
+    expect(screen.queryByText('Reading the runs again…')).toBeNull();
+    expect(sent(MOVE)).toHaveLength(1);
+
+    // The retry is a read of that run and nothing else: no second move, no read of this run.
+    const readsOfThisRun = sent(READ).length;
+    await user.click(screen.getByRole('button', { name: 'Read the other run again' }));
+
+    expect(await screen.findByText(BOTH_READ)).toBeVisible();
+    expect(screen.queryByText(OTHER_NOT_READ)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Read the other run again' })).toBeNull();
+    expect(sent(OTHER)).toHaveLength(3);
+    expect(sent(READ)).toHaveLength(readsOfThisRun);
+    expect(sent(MOVE)).toHaveLength(1);
+  });
+
+  // Break caught: a retry that is told as done while its read failed again, or one that drops the failure it was asked for.
+  it('keeps the failure and the way to read the run again when the read fails again', async () => {
+    const { user } = openForMove({ target: () => refusal(500, 'INTERNAL_ERROR') });
+    await moveAParcel(user);
+    await screen.findByText(OTHER_NOT_READ);
+
+    await user.click(screen.getByRole('button', { name: 'Read the other run again' }));
+
+    await waitFor(() => {
+      expect(sent(OTHER)).toHaveLength(3);
+    });
+    expect(await screen.findByText(OTHER_NOT_READ)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Read the other run again' })).toBeEnabled();
+    expect(screen.queryByText(/Both runs were read again/)).toBeNull();
+    expect(sent(MOVE)).toHaveLength(1);
+  });
+
+  // Break caught (finding 07): a run whose own read failed after the move told as read, with its approval on offer on checks nobody has read.
+  it('tells a failed read of this run as a refresh that failed, keeps its decisions off, and is told as read once its checks are read', async () => {
+    const { user } = openForMove(
+      {
+        source: (read) =>
+          read === 1
+            ? refusal(500, 'INTERNAL_ERROR')
+            : answer(
+                runFixture({
+                  released_for_confirmation_at: RELEASED,
+                  stops: [stopFixture('b')],
+                  blockers: [],
+                  review_token: 'token-2',
+                }),
+                'v2',
+              ),
+      },
+      true,
+    );
+    await moveAParcel(user);
+
+    expect(await screen.findByText(/The parcels were moved/)).toBeVisible();
+    expect(await screen.findByText(/Your change was saved\./)).toBeVisible();
+    expect(screen.queryByText(/Both runs were read again/)).toBeNull();
+    expect(
+      screen.getByText(
+        'This run could not be read again after the move, so what keeps its load from being approved is not known yet.',
+      ),
+    ).toBeVisible();
+    // What was not read is not nothing: no decision rests on it.
+    expect(screen.getByRole('button', { name: 'Approve the load' })).toBeDisabled();
+    expect(sent(MOVE)).toHaveLength(1);
+
+    await user.click(screen.getByRole('button', { name: 'Read the checks' }));
+
+    expect(await screen.findByText(BOTH_READ)).toBeVisible();
+    expect(screen.queryByText(/could not be read again after the move/)).toBeNull();
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Approve the load' })).toBeEnabled();
+    });
+    expect(sent(MOVE)).toHaveLength(1);
+  });
+
+  // Break caught (finding 07): a read of this run's checks that failed again told as read, so that the page says it knows what keeps the load from being approved.
+  it('keeps what was told of this run when the officer’s own read of its checks fails again', async () => {
+    const { user } = openForMove(
+      {
+        source: (read) =>
+          read <= 2
+            ? refusal(500, 'INTERNAL_ERROR')
+            : answer(
+                runFixture({
+                  released_for_confirmation_at: RELEASED,
+                  stops: [stopFixture('b')],
+                  blockers: [],
+                  review_token: 'token-2',
+                }),
+                'v2',
+              ),
+      },
+      true,
+    );
+    await moveAParcel(user);
+    await screen.findByText(/Your change was saved\./);
+
+    await user.click(screen.getByRole('button', { name: 'Read the checks' }));
+
+    // The page's read before the move, the read after it that failed, and the officer's own that failed again.
+    await waitFor(() => {
+      expect(sent(READ)).toHaveLength(3);
+    });
+    expect(
+      screen.getByText(
+        'This run could not be read again after the move, so what keeps its load from being approved is not known yet.',
+      ),
+    ).toBeVisible();
+    expect(screen.queryByText(/Both runs were read again/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Approve the load' })).toBeDisabled();
+    expect(sent(MOVE)).toHaveLength(1);
+  });
+
+  // Break caught: what was told of a move that stays on the page beside another act's notice, as if it were about that.
+  it('is no longer told once another act has its own notice', async () => {
+    const { user } = openForMove({}, false, {
+      [`POST /delivery-runs/${RUN_ID}/release`]: () =>
+        answer(
+          editAnswerOf(
+            runFixture({ released_for_confirmation_at: RELEASED, stops: [stopFixture('b')] }),
+          ),
+          'v3',
+        ),
+    });
+    await moveAParcel(user);
+    expect(await screen.findByText(BOTH_READ)).toBeVisible();
+
+    await user.click(await screen.findByRole('button', { name: 'Release for calls' }));
+    const question = await screen.findByRole('alertdialog', {
+      name: 'Release this run for calls?',
+    });
+    await user.click(within(question).getByRole('button', { name: 'Release for calls' }));
+
+    expect(
+      await screen.findByText(/The run is released: the rider can now call these recipients/),
+    ).toBeVisible();
+    expect(screen.queryByText(BOTH_READ)).toBeNull();
+    expect(screen.queryByText(/The parcels were moved/)).toBeNull();
   });
 });
 

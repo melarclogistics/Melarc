@@ -4,7 +4,18 @@ import type {
   PoolConfirmationState,
   PoolOrderView,
 } from '../../../../platform/dispatch/planning-shape';
-import { growthOf } from './visit-changes';
+import {
+  factsOf,
+  growthOf,
+  NO_SIGHTINGS,
+  sightingsAfter,
+  sightingsAfterChoosing,
+  sightingsKept,
+  sightingsWith,
+  type ParcelFacts,
+  type PoolRead,
+  type Sightings,
+} from './visit-changes';
 
 /**
  * The runs an officer is building and has not saved (SLICE-002, E3; Round 6 §6.1): **in the application's memory and nowhere else**: not the address, not a storage, not the server, so a reload, another tab and
@@ -13,14 +24,14 @@ import { growthOf } from './visit-changes';
  * only a save does (`createDeliveryRun`).
  */
 
-/** What is kept of a parcel once it is chosen: enough to name it in the load and to send it, and nothing of the recipient's number. */
-export interface PickedParcel {
+/**
+ * What is kept of a parcel once it is chosen: enough to name it in the load and to send it, **and the facts the officer saw when they chose it** (`ParcelFacts`: who it is for, where it goes, the day, its size
+ * and its handling), which a later read of the pool is compared with. All of it is the judged words of the pool, in which a number typed into a name, an address, a landmark or a note is masked, and nothing
+ * of the recipient's number.
+ */
+export interface PickedParcel extends ParcelFacts {
   readonly order_id: string;
   readonly order_code: string;
-  readonly recipient_name: string;
-  readonly address: string;
-  readonly zone_id: string;
-  readonly zone_name: string;
   readonly priority_level: number;
   readonly confirmation_state: PoolConfirmationState;
   /** A routing port's suggestion, where one suggested. */
@@ -46,6 +57,11 @@ export interface Draft {
   readonly locality: string | undefined;
   /** What the officer said of leaving a higher-priority parcel of a zone in the pool. */
   readonly reason: string;
+  /**
+   * **What the pool last said of the parcels of this draft's visits, kept with the draft** (Batch 11, finding 05): a read of the pool changes what is known of the parcels it speaks for and leaves the rest as
+   * it was, so that a visit told as changed stays told through a read for another zone, a page not read or a search, until a read that speaks for it says otherwise or the officer chooses it again or takes it out.
+   */
+  readonly seen: Sightings;
 }
 
 /** What one hub and day hold: the drafts, which is open, and what the pool read so far has shown of its zones. */
@@ -67,6 +83,7 @@ const newDraftOf = (number: number): Draft => ({
   zoneId: undefined,
   locality: undefined,
   reason: '',
+  seen: NO_SIGHTINGS,
 });
 
 const initialScope = (): ScopeState => ({
@@ -81,10 +98,7 @@ const initialScope = (): ScopeState => ({
 export const parcelOf = (order: PoolOrderView): PickedParcel => ({
   order_id: order.order_id,
   order_code: order.card.order_code,
-  recipient_name: order.card.recipient_name,
-  address: order.card.destination.address,
-  zone_id: order.zone.id,
-  zone_name: order.zone.name,
+  ...factsOf(order),
   priority_level: order.priority.level,
   confirmation_state: order.confirmation_state,
   suggested_position: order.suggested_position ?? null,
@@ -203,7 +217,12 @@ export class PlanningDrafts {
     this.#updateActive(key, (draft) =>
       draft.visits.some((each) => each.key === visit.key)
         ? draft
-        : { ...draft, visits: [...draft.visits, visit] },
+        : {
+            ...draft,
+            visits: [...draft.visits, visit],
+            // What the draft knows of the visit starts with what the officer saw of it.
+            seen: sightingsWith(draft.seen, visit),
+          },
     );
   }
 
@@ -217,7 +236,7 @@ export class PlanningDrafts {
     const draft = scope.drafts.find((each) => each.id === scope.activeId);
     if (draft === undefined || draft.visits.length === 0) return;
     const visits = draft.visits.map((visit) => {
-      const more = growthOf(visit, orders, scope.taken);
+      const more = growthOf(visit, orders, scope.taken, draft.seen);
       return more.length === 0
         ? visit
         : { ...visit, parcels: [...visit.parcels, ...more.map(parcelOf)] };
@@ -229,7 +248,8 @@ export class PlanningDrafts {
 
   /**
    * The officer chose a changed visit again as the pool has it now: it takes the place of the held one (the order of the stops and the rest of the draft, its reason among it, stay as they are). A visit
-   * chosen already under the new key (the held one was regrouped into it) is not chosen twice: the new one takes the held one's place and the other goes.
+   * chosen already under the new key (the held one was regrouped into it) is not chosen twice: the new one takes the held one's place and the other goes. **This is the act that reconciles a visit**: what
+   * the draft remembers of its parcels (the facts the officer saw) and what it knows of what the pool said are both the pool's as it is now, and what was told of the visit before goes with it.
    */
   replaceVisit(key: string, heldKey: string, visit: PickedVisit): void {
     this.#updateActive(key, (draft) => {
@@ -238,15 +258,28 @@ export class PlanningDrafts {
         if (each.key === heldKey) return [visit];
         return each.key === visit.key ? [] : [each];
       });
-      return { ...draft, visits };
+      return { ...draft, visits, seen: sightingsAfterChoosing(visits, draft.seen, visit) };
     });
   }
 
   dropVisit(key: string, visitKey: string): void {
-    this.#updateActive(key, (draft) => ({
-      ...draft,
-      visits: draft.visits.filter((visit) => visit.key !== visitKey),
-    }));
+    this.#updateActive(key, (draft) => {
+      const visits = draft.visits.filter((visit) => visit.key !== visitKey);
+      return { ...draft, visits, seen: sightingsKept(visits, draft.seen) };
+    });
+  }
+
+  /**
+   * What the pool said when it was read, for the open draft: **it changes what the draft knows of the parcels the read speaks for and leaves the rest as it was** (`sightingsAfter`): a read for another zone,
+   * a page not read or a place does not take back what was told of a visit, and a read whole of the zone says a parcel is gone. Nothing is set, and nobody is told, when nothing changed.
+   */
+  noteRead(key: string, rows: readonly PoolOrderView[], read: PoolRead): void {
+    const scope = this.get(key);
+    const draft = scope.drafts.find((each) => each.id === scope.activeId);
+    if (draft === undefined) return;
+    const seen = sightingsAfter(draft.visits, { rows, read, seen: draft.seen });
+    if (seen === draft.seen) return;
+    this.#updateActive(key, (current) => ({ ...current, seen }));
   }
 
   /** Moves a visit one place earlier (`-1`) or later (`1`) in the order the stops will take. */

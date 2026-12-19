@@ -798,3 +798,230 @@ describe('a number typed into the words of a parcel', () => {
     expect(JSON.stringify(await bodyOf())).not.toMatch(FULL_NUMBER);
   });
 });
+
+/**
+ * The pool as the server pages it for the unfiltered question, one read after another (the last is given again), and **a fixed answer for each zone the read is narrowed to**: what an officer who narrows
+ * the pool to another zone, and comes back, is told.
+ */
+function poolsByZone(
+  reads: readonly (readonly unknown[])[],
+  narrowed: Readonly<Record<string, readonly unknown[]>>,
+) {
+  let calls = 0;
+  return (request: Request): Response => {
+    const zone = new URL(request.url).searchParams.get('zone');
+    const fixed = zone === null ? undefined : narrowed[zone];
+    if (fixed !== undefined) return json(200, poolPage(fixed));
+    const read = reads[Math.min(calls, reads.length - 1)] ?? [];
+    calls += 1;
+    return json(200, poolPage(read));
+  };
+}
+
+/**
+ * **A parcel corrected after its visit was chosen (Batch 11, finding 05).** The server's key of a visit is the lowest order of its parcels, so a visit of one parcel keeps its key and its size whatever is
+ * corrected of the parcel: from the office to the home, to another zone, to another landmark. The pool says the facts a run is planned on beside the key, and a visit chosen is told as changed when they are
+ * not the facts it was chosen with, **whatever its key and its size say**. What the officer was told stays told until they choose the visit again as it is now, or the pool says it is as they chose it, and a
+ * read that does not speak of the visit (another zone, a page not read yet) neither says nor unsays anything of it.
+ */
+describe('a parcel corrected after its visit was chosen', () => {
+  const OFFICE = poolItem({ letter: 'a', zone: OSU, address: 'Office 4, Ring Road Central' });
+  const HOME = poolItem({ letter: 'a', zone: OSU, address: 'House 12, Palm Street' });
+  const ADDRESS_TOLD =
+    /The address of ACC-OR-AAA222 changed: it was “Office 4, Ring Road Central”, it is “House 12, Palm Street” now\./;
+  const CHANGED = /A visit you chose has changed since you chose it/;
+  const headings = () =>
+    within(load())
+      .getAllByRole('heading', { level: 3 })
+      .map((h) => h.textContent);
+
+  // Break caught (finding 05): a visit of one parcel whose address was corrected after it was chosen, read as the visit it was because its key and its size are the same, and saved with the old address in the
+  // officer's view; the server rechecks eligibility and cannot know which address the officer reviewed.
+  it('is flagged when its address was corrected though its key and its size are the same, with the old address beside the new one, and neither way of saving goes through', async () => {
+    const view = open({ 'GET /ready-pool': pools([OFFICE, D], [HOME, D]) });
+    await choose(view, 'Recipient A');
+    expect(await chosenText('1 visit and 1 parcel chosen (proposed, not saved)')).toBeVisible();
+    await refresh(view);
+
+    expect(await within(load()).findByText(ADDRESS_TOLD)).toBeVisible();
+    // The row of the pool says it where it is drawn, and the parcel says which one it is.
+    expect(within(poolTable()).getByText(ADDRESS_TOLD)).toBeVisible();
+    expect(
+      within(load()).getByText(
+        'Changed since you chose it: the address. It is shown here as you chose it.',
+      ),
+    ).toBeVisible();
+    expect(within(load()).getByText('Office 4, Ring Road Central, Osu')).toBeVisible();
+    // Both ways to save are shut: the button, and the form's own submit (Enter in a field, a button that was forced).
+    expect(saveButton()).toBeDisabled();
+    // The words that hold the save back name the visit and say what changed of it, beside the button and again when the save is tried.
+    const NAMED =
+      /the visit of Recipient A\. The address of ACC-OR-AAA222 changed: it was “Office 4, Ring Road Central”, it is “House 12, Palm Street” now\. Choose it again as it is now, or take it out of the run, then save\./;
+    expect(screen.getByText(CHANGED)).toHaveTextContent(NAMED);
+    submitForm();
+    expect(await alertSaying(CHANGED)).toHaveTextContent(NAMED);
+    expect(within(load()).getByRole('button', { name: againName('Recipient A') })).toHaveFocus();
+    expect(saves()).toHaveLength(0);
+  });
+
+  // Break caught (finding 05): a parcel that went to another zone, with the same address text, key and size, read as the parcel that was chosen.
+  it('is flagged when its zone changed though its address, its key and its size are the same', async () => {
+    const before = poolItem({ letter: 'a', zone: OSU, address: 'A Demo Street' });
+    const after = poolItem({ letter: 'a', zone: LABONE, address: 'A Demo Street' });
+    const view = open({ 'GET /ready-pool': pools([before, D], [after, D]) });
+    await choose(view, 'Recipient A');
+    await refresh(view);
+
+    expect(
+      await within(load()).findByText(
+        'The zone of ACC-OR-AAA222 changed: it was Osu, it is Labone now.',
+      ),
+    ).toBeVisible();
+    expect(within(load()).queryByText(/The address of/)).toBeNull();
+    expect(saveButton()).toBeDisabled();
+    submitForm();
+    await alertSaying(CHANGED);
+    expect(saves()).toHaveLength(0);
+  });
+
+  // Break caught (finding 05): a known split whose warning goes when the evidence is replaced by an unrelated filtered result (the read of another zone), so that the save opens on a visit the officer was told had
+  // changed; and a warning that is not there when the officer comes back to the draft.
+  it('stays told when the read is replaced by an unrelated filtered one, shuts both ways of saving there, and is still told when the officer comes back', async () => {
+    const view = open({
+      'GET /ready-pool': poolsByZone(
+        [
+          [P, Q, F],
+          [...SPLIT, F],
+        ],
+        { [ZONE_LABONE]: [F] },
+      ),
+    });
+    await choose(view, 'Recipient P');
+    await refresh(view);
+    await within(load()).findByText('A parcel of this visit moved to another visit.');
+
+    // An unrelated read: the pool of another zone, which does not speak of the visit.
+    await view.user.selectOptions(screen.getByRole('combobox', { name: 'Zone' }), 'Labone');
+    await screen.findByRole('checkbox', { name: 'Choose the visit of Recipient F' });
+    expect(screen.queryByRole('checkbox', { name: 'Choose the visit of Recipient P' })).toBeNull();
+    expect(
+      await within(load()).findByText('A parcel of this visit moved to another visit.'),
+    ).toBeVisible();
+    expect(
+      within(load()).getByText('This visit now has 1 parcel, you chose it with 2.'),
+    ).toBeVisible();
+    // It cannot be chosen again from a read that does not show it, and the officer is told why and what to do.
+    expect(within(load()).queryByRole('button', { name: againName('Recipient P') })).toBeNull();
+    expect(
+      within(load()).getByText(
+        'This visit is not in what is shown now, so it cannot be chosen again from here. Show every zone and every place to see it, or take it out of the run.',
+      ),
+    ).toBeVisible();
+    expect(saveButton()).toBeDisabled();
+    submitForm();
+    await alertSaying(CHANGED);
+    expect(saves()).toHaveLength(0);
+
+    // The officer comes back to the pool of every zone: the visit is as the pool said it was, and it can be chosen again.
+    await view.user.selectOptions(screen.getByRole('combobox', { name: 'Zone' }), 'All zones');
+    await within(load()).findByRole('button', { name: againName('Recipient P') });
+    expect(
+      within(load()).getByText('A parcel of this visit moved to another visit.'),
+    ).toBeVisible();
+    expect(saveButton()).toBeDisabled();
+    await view.user.click(within(load()).getByRole('button', { name: againName('Recipient P') }));
+    expect(await chosenText('1 visit and 1 parcel chosen (proposed, not saved)')).toBeVisible();
+    await waitFor(() => {
+      expect(saveButton()).toBeEnabled();
+    });
+  });
+
+  // Break caught (finding 05): a visit corrected and then a read that did not list its parcel (the first page of a pool whose second page has not been read) taken for a read that found it as it was chosen.
+  it('stays told when a later read has not reached the parcel (a page not read)', async () => {
+    const view = open({
+      'GET /ready-pool': (() => {
+        let calls = 0;
+        return () => {
+          calls += 1;
+          if (calls === 1) return json(200, poolPage([OFFICE, D]));
+          if (calls === 2) return json(200, poolPage([HOME, D]));
+          return json(200, poolPage([D], 'second'));
+        };
+      })(),
+    });
+    await choose(view, 'Recipient A');
+    await refresh(view);
+    await within(load()).findByText(ADDRESS_TOLD);
+
+    await refresh(view);
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('checkbox', { name: 'Choose the visit of Recipient A' }),
+      ).toBeNull();
+    });
+
+    expect(within(load()).getByText(ADDRESS_TOLD)).toBeVisible();
+    expect(saveButton()).toBeDisabled();
+    submitForm();
+    await alertSaying(CHANGED);
+    expect(saves()).toHaveLength(0);
+  });
+
+  // Break caught: a flag that nothing can lift, so that a parcel corrected and then put back (or corrected by mistake) could never be saved; the pool is the one that says the parcel is as it was chosen.
+  it('is told no more when a read of the visit says it is as the officer chose it again', async () => {
+    const view = open({ 'GET /ready-pool': pools([OFFICE, D], [HOME, D], [OFFICE, D]) });
+    await choose(view, 'Recipient A');
+    await refresh(view);
+    await within(load()).findByText(ADDRESS_TOLD);
+    expect(saveButton()).toBeDisabled();
+
+    await refresh(view);
+
+    await waitFor(() => {
+      expect(saveButton()).toBeEnabled();
+    });
+    expect(screen.queryByText(/The address of/)).toBeNull();
+    expect(screen.queryByText(CHANGED)).toBeNull();
+  });
+
+  // Break caught (finding 05): a visit chosen again that keeps the address it was chosen with, or that moves, loses or changes a visit the officer did not touch (their place, their order, the reason they wrote).
+  it('is chosen again as it is now: the new address is the one that is saved with and shown, and the visits that did not change stay as they were', async () => {
+    const view = open({
+      'GET /ready-pool': pools([OFFICE, D, E], [HOME, D, E]),
+      'POST /delivery-runs': () =>
+        json(201, createdRun([orderId('a'), orderId('d')], 'n', todayText())),
+    });
+    await choose(view, 'Recipient A');
+    await choose(view, 'Recipient D');
+    await view.user.click(
+      screen.getByRole('button', { name: 'Move the visit of Recipient D earlier' }),
+    );
+    expect(headings()).toEqual(['1. Recipient D', '2. Recipient A']);
+    await refresh(view);
+    await within(load()).findByText(ADDRESS_TOLD);
+    // Only the visit that changed is told (in the load, in the pool and in the words that hold the save back), and the other is as it was.
+    expect(within(load()).getAllByText(ADDRESS_TOLD)).toHaveLength(1);
+    expect(within(poolTable()).getAllByText(ADDRESS_TOLD)).toHaveLength(1);
+    expect(screen.getAllByText(/The address of/)).toHaveLength(3);
+    expect(screen.getByText(/A visit you chose has changed since you chose it/)).toBeVisible();
+
+    await view.user.click(within(load()).getByRole('button', { name: againName('Recipient A') }));
+
+    expect(await chosenText('2 visits and 2 parcels chosen (proposed, not saved)')).toBeVisible();
+    expect(screen.queryByText(/The address of/)).toBeNull();
+    expect(within(load()).getByText('House 12, Palm Street, Osu')).toBeVisible();
+    expect(within(load()).queryByText('Office 4, Ring Road Central, Osu')).toBeNull();
+    expect(headings()).toEqual(['1. Recipient D', '2. Recipient A']);
+    await waitFor(() => {
+      expect(saveButton()).toBeEnabled();
+    });
+    await view.user.click(saveButton());
+    await waitFor(() => {
+      expect(saves()).toHaveLength(1);
+    });
+    expect(await bodyOf()).toEqual({
+      order_ids: [orderId('d'), orderId('a')],
+      service_date: todayText(),
+    });
+  });
+});

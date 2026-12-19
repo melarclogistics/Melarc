@@ -35,7 +35,8 @@ export interface LoadListHandle {
  * saved**: nothing here is reserved until the run is saved.
  *
  * **A visit that changed after it was chosen is flagged where it is drawn** (B9-05): what changed, in words, and the two ways forward (choose it again as the pool has it now, or take it out). It is never merged
- * with what the pool says now: the visit stays as the officer chose it until the officer chooses it again.
+ * with what the pool says now: the visit stays as the officer chose it until the officer chooses it again, and what is drawn of its parcels is what they were chosen as (a parcel corrected since says which of
+ * its facts changed, Batch 11 finding 05). A visit the read in hand does not show cannot be chosen again from it, and says so.
  */
 export function LoadList({
   ref,
@@ -231,7 +232,11 @@ export function LoadList({
                     {PLANNING_WORDS.changed.again}
                   </Button>
                 ) : (
-                  <span className="planning-support">{PLANNING_WORDS.changed.nothingLeft}</span>
+                  <span className="planning-support">
+                    {changed.complete
+                      ? PLANNING_WORDS.changed.nothingLeft
+                      : PLANNING_WORDS.changed.notShown}
+                  </span>
                 )}
               </div>
             )}

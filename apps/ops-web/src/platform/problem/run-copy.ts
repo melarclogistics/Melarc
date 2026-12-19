@@ -22,6 +22,28 @@ const ruled = (operation: string, context: string, text: string): readonly CopyR
   ...CODES.map((code) => ({ operation, context, code, text })),
 ];
 
+/**
+ * What the run's page says after parcels were moved to another draft (SLICE-002, Batch 11, finding 07), in the order the evidence comes: **first only what the answer of the move shows** (the parcels were
+ * moved), then what each read of the two runs showed once it has answered. "Read again" is never said of a run whose read has not answered, and a read that failed is told as a refresh that failed: the move
+ * stands, and nothing is moved a second time. Drafts for the Product Owner.
+ */
+export const MOVE_WORDS = {
+  /** From the answer of the move: nothing is said of any read. */
+  moved: 'The parcels were moved.',
+  /** While a read of either run has not answered. */
+  reading: 'Reading the runs again…',
+  /** Only once the read of this run and the read of the run the parcels went to have both answered. */
+  bothRead: 'Both runs were read again.',
+  /** This run's read after the move failed: its checks are not known, and its decisions stay off until they are read. */
+  thisRunNotRead:
+    'This run could not be read again after the move, so what keeps its load from being approved is not known yet.',
+  /** The read of the run the parcels went to failed: the move is not in doubt, the refresh is. */
+  otherRunNotRead: (code: string | undefined): string =>
+    `The run the parcels went to${code === undefined ? '' : ` (${code})`} could not be read again just now, so this page cannot say what it holds. The move itself is done, and nothing was moved a second time.`,
+  /** The retry of that read, which reads and does nothing else. */
+  readOtherAgain: 'Read the other run again',
+} as const;
+
 export const RUN_COPY: readonly CopyRule[] = [
   // The reads.
   { operation: 'getDeliveryRun', text: 'This delivery run could not be loaded.' },

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { OperationFailure } from '../api/api-response';
 import { problemOf, PROBLEM_COPY } from './problem-copy';
-import { RUN_COPY } from './run-copy';
+import { MOVE_WORDS, RUN_COPY } from './run-copy';
 
 /**
  * The words of the run's page and the review of its load (SLICE-002, E3 R12 and E4 R13), in the one table the Ops Portal keeps, keyed by operation, context and code. Proposed for the Product Owner to
@@ -139,5 +139,54 @@ describe('the words of the run’s pages', () => {
     }).message;
     expect(message).not.toContain('The API answered');
     expect(message).not.toContain('DISPATCH_NOT_CLEARED');
+  });
+});
+
+/**
+ * What the run's page says after parcels were moved to another draft (Batch 11, finding 07): **first only what the answer of the move shows**, then what each read showed once it answered. The words say a
+ * failed refresh is no failed move, and that nothing was moved a second time.
+ */
+describe('the words of what follows a move to another draft', () => {
+  const ALL = [
+    MOVE_WORDS.moved,
+    MOVE_WORDS.reading,
+    MOVE_WORDS.bothRead,
+    MOVE_WORDS.thisRunNotRead,
+    MOVE_WORDS.otherRunNotRead('ACC-DR-9XM4TQ'),
+    MOVE_WORDS.otherRunNotRead(undefined),
+    MOVE_WORDS.readOtherAgain,
+  ];
+
+  // Break caught (finding 07): the words said the moment the move is answered claiming a read, so that "read again" is said before anything was read.
+  it('say nothing of a read in what the answer of the move shows, and say a read only for what answered', () => {
+    expect(MOVE_WORDS.moved).toBe('The parcels were moved.');
+    expect(MOVE_WORDS.moved).not.toMatch(/read/i);
+    expect(MOVE_WORDS.reading).toBe('Reading the runs again…');
+    expect(MOVE_WORDS.bothRead).toBe('Both runs were read again.');
+  });
+
+  // Break caught (finding 07): a read that failed told as if the move had, so that an officer moves the parcels a second time; or told without the run it is of.
+  it('tell a failed refresh as one: the move is done, nothing is moved a second time, and the run is named where it is known', () => {
+    const named = MOVE_WORDS.otherRunNotRead('ACC-DR-9XM4TQ');
+    expect(named).toBe(
+      'The run the parcels went to (ACC-DR-9XM4TQ) could not be read again just now, so this page cannot say what it holds. The move itself is done, and nothing was moved a second time.',
+    );
+    expect(MOVE_WORDS.otherRunNotRead(undefined)).toBe(
+      'The run the parcels went to could not be read again just now, so this page cannot say what it holds. The move itself is done, and nothing was moved a second time.',
+    );
+    expect(MOVE_WORDS.thisRunNotRead).toMatch(/not known yet/);
+    expect(MOVE_WORDS.readOtherAgain).toBe('Read the other run again');
+  });
+
+  // Break caught: a role, a key, an engineer's word or a delivery time in the words an officer reads.
+  it('name no role, key, token, server, price or delivery time', () => {
+    for (const text of ALL) {
+      expect(text, text).not.toMatch(
+        /\b(Platform Admin|Senior Ops|Ops Staff|administrator role)\b/,
+      );
+      expect(text, text).not.toMatch(/\b(dispatch|delivery|pricing|hub|settings)\.[a-z_]+/);
+      expect(text, text).not.toMatch(/\b(the server|token|idempotency|etag|If-Match)\b/i);
+      expect(text, text).not.toMatch(/\bGHS\s?\d|\d{1,2}:\d{2}/);
+    }
   });
 });

@@ -7,6 +7,7 @@ import {
   poolPage,
   ZONE_LABONE,
   ZONE_OSU,
+  type PoolItemOptions,
 } from '../../../../test-support/planning-fixture';
 import { visitOf, type PickedVisit } from './planning-drafts';
 import {
@@ -14,9 +15,11 @@ import {
   currentRowsOf,
   growthOf,
   provesAbsence,
+  sightingsAfter,
   visitChangesOf,
   type PoolEvidence,
   type PoolRead,
+  type Sightings,
 } from './visit-changes';
 
 /**
@@ -289,6 +292,325 @@ describe('the changed visits of a draft', () => {
     expect(changed.get(gone.key)).toEqual({
       changes: [{ kind: 'gone', orderIds: [orderId('e')] }],
       canChooseAgain: false,
+      // The read was whole and narrowed by nothing: it speaks for the parcel (it proves it gone), so nothing of the visit is left to choose again.
+      complete: true,
     });
+  });
+});
+
+/**
+ * **The facts a run is planned on (Batch 11, finding 05).** The server's key of a visit is the lowest order of its parcels and its size is how many they are, so a visit of one parcel keeps both whatever is
+ * corrected of the parcel. A visit chosen is therefore also judged by the facts of each of its parcels that the pool carries and the officer saw when they chose it: who it is for, where it goes (address,
+ * landmark, the note taken on a call, zone) and the day, how large it is and how it is handled. The rest of the pool's item (the priority, where the call stands, the sender, a routing port's suggestion) is
+ * not a fact a run is planned on, and a change of it is not a change of the visit.
+ */
+describe('the facts a run is planned on', () => {
+  const BASE: PoolItemOptions = {
+    letter: 'a',
+    zone: OSU,
+    address: 'Office 4, Ring Road Central',
+    landmark: 'Opposite the mosque',
+    note: 'Ring the bell twice',
+    committed: '2026-12-21',
+    size: 'SMALL',
+    handling: [],
+  };
+  const CODE = 'ACC-OR-AAA222';
+  const chosen = chosenOf(poolItem(BASE));
+  const told = (change: Partial<PoolItemOptions>) =>
+    visitChangesOf(chosen, evidence(rowsOf(poolItem({ ...BASE, ...change })), PARTIAL));
+  const factsOfParcel = (...changes: readonly unknown[]) => [
+    { kind: 'facts', parcels: [{ orderId: orderId('a'), code: CODE, changes }] },
+  ];
+
+  const MATERIAL: readonly (readonly [string, Partial<PoolItemOptions>, unknown])[] = [
+    [
+      'the recipient’s name',
+      { name: 'Recipient Z' },
+      { fact: 'recipient', was: 'Recipient A', now: 'Recipient Z' },
+    ],
+    [
+      'the address',
+      { address: 'House 12, Palm Street' },
+      { fact: 'address', was: 'Office 4, Ring Road Central', now: 'House 12, Palm Street' },
+    ],
+    [
+      'the landmark',
+      { landmark: 'Behind the clinic' },
+      { fact: 'landmark', was: 'Opposite the mosque', now: 'Behind the clinic' },
+    ],
+    [
+      'the note taken on a call',
+      { note: 'Gate code is on the door' },
+      { fact: 'note', was: 'Ring the bell twice', now: 'Gate code is on the door' },
+    ],
+    ['the zone', { zone: LABONE }, { fact: 'zone', was: 'Osu', now: 'Labone' }],
+    ['the day', { committed: '2026-12-22' }, { fact: 'day', was: '2026-12-21', now: '2026-12-22' }],
+    ['the size', { size: 'LARGE' }, { fact: 'size', was: 'SMALL', now: 'LARGE' }],
+    [
+      'the handling',
+      { handling: ['HIGH_VALUE'] },
+      { fact: 'handling', was: [], now: ['HIGH_VALUE'] },
+    ],
+  ];
+
+  // Break caught (finding 05): a fact of the parcel left out of the comparison, so that a parcel corrected in that one is saved as the parcel that was chosen.
+  it.each(MATERIAL)(
+    'is changed when %s of a parcel changed, though its key and its size did not',
+    (_label, change, fact) => {
+      expect(told(change)).toEqual(factsOfParcel(fact));
+    },
+  );
+
+  // Break caught: the changes of one parcel told as one, or only the first told, so that the officer who corrects one fact is told of another and not of both.
+  it('says every fact that changed of a parcel, and of every parcel that changed', () => {
+    const two = chosenOf(
+      poolItem({ ...BASE, visit: 'a', visitSize: 2 }),
+      poolItem({ ...BASE, letter: 'b', visit: 'a', visitSize: 2 }),
+    );
+    const rows = rowsOf(
+      poolItem({
+        ...BASE,
+        visit: 'a',
+        visitSize: 2,
+        address: 'House 12, Palm Street',
+        size: 'LARGE',
+      }),
+      poolItem({ ...BASE, letter: 'b', visit: 'a', visitSize: 2, landmark: 'Behind the clinic' }),
+    );
+    expect(visitChangesOf(two, evidence(rows, PARTIAL))).toEqual([
+      {
+        kind: 'facts',
+        parcels: [
+          {
+            orderId: orderId('a'),
+            code: CODE,
+            changes: [
+              { fact: 'address', was: 'Office 4, Ring Road Central', now: 'House 12, Palm Street' },
+              { fact: 'size', was: 'SMALL', now: 'LARGE' },
+            ],
+          },
+          {
+            orderId: orderId('b'),
+            code: 'ACC-OR-BBB222',
+            changes: [{ fact: 'landmark', was: 'Opposite the mosque', now: 'Behind the clinic' }],
+          },
+        ],
+      },
+    ]);
+  });
+
+  // Break caught: the same handling marks listed in another order told as a change of the parcel, which nobody has done.
+  it('is not changed when the pool lists the same handling marks in another order', () => {
+    const marked = chosenOf(poolItem({ ...BASE, handling: ['HIGH_VALUE', 'SERIALIZED_GOODS'] }));
+    const again = rowsOf(poolItem({ ...BASE, handling: ['SERIALIZED_GOODS', 'HIGH_VALUE'] }));
+    expect(visitChangesOf(marked, evidence(again, PARTIAL))).toEqual([]);
+  });
+
+  // Break caught: a landmark given or taken away, or a note, read as nothing because the other side is empty.
+  it('is changed when a landmark or a note was given where there was none, and when it was taken away', () => {
+    const bare: PoolItemOptions = { letter: 'a', zone: OSU, address: BASE.address ?? '' };
+    const barely = chosenOf(poolItem(bare));
+    expect(
+      visitChangesOf(
+        barely,
+        evidence(rowsOf(poolItem({ ...bare, landmark: 'Behind the clinic' })), PARTIAL),
+      ),
+    ).toEqual(factsOfParcel({ fact: 'landmark', was: null, now: 'Behind the clinic' }));
+    expect(
+      visitChangesOf(
+        barely,
+        evidence(rowsOf(poolItem({ ...bare, note: 'Gate code is on the door' })), PARTIAL),
+      ),
+    ).toEqual(factsOfParcel({ fact: 'note', was: null, now: 'Gate code is on the door' }));
+    // The other way: the landmark and the note the visit was chosen with are not there any more.
+    const stripped = rowsOf(
+      poolItem({
+        letter: 'a',
+        zone: OSU,
+        address: BASE.address ?? '',
+        committed: '2026-12-21',
+        size: 'SMALL',
+        handling: [],
+      }),
+    );
+    expect(visitChangesOf(chosen, evidence(stripped, PARTIAL))).toEqual(
+      factsOfParcel(
+        { fact: 'landmark', was: 'Opposite the mosque', now: null },
+        { fact: 'note', was: 'Ring the bell twice', now: null },
+      ),
+    );
+  });
+
+  // Break caught: a fact that is no fact a run is planned on (the call, the sender, a recommendation, a routing port's suggestion), or a re-capitalised or re-spaced address, flagged as a change the officer can do nothing about.
+  const NOT_MATERIAL: readonly (readonly [string, Partial<PoolItemOptions>])[] = [
+    ['its priority', { level: 3, facts: ['premium'] }],
+    ['where its call stands', { confirmation: 'CONFIRMED' }],
+    ['the name of its sender', { sender: 'Another Sender Ltd' }],
+    ['the place a routing port suggests for it', { suggested: 2 }],
+    ['the case and the spaces of its address', { address: '  OFFICE 4,   ring road   central ' }],
+    ['the case and the spaces of its name', { name: '  recipient   a ' }],
+  ];
+  it.each(NOT_MATERIAL)('is not changed by %s', (_label, change) => {
+    expect(told(change)).toEqual([]);
+  });
+});
+
+/**
+ * **What a read says of a parcel, and what it leaves as it was (Batch 11, finding 05).** The pool is read again for many reasons (a refresh, another zone, another place, a page at a time), and each read
+ * says something of **some** parcels only. A read **speaks for a parcel** when it lists it (the pool says what it is now), or when it was whole and narrowed by nothing that could hide the parcel (it proves
+ * it gone). It is **complete for a visit** when it speaks for every parcel the visit holds. What a read does not speak for it neither invents nor erases: the draft keeps what the pool last said of each parcel
+ * (`sightingsAfter`), and a visit's changes are judged on that, so that a known change goes only when a read that speaks for the parcels says the visit is as it was chosen.
+ */
+describe('what a read says of a parcel, and what it leaves as it was', () => {
+  const SPLIT_ROWS = rowsOf(item('p', 'p', 1), item('q', 'q', 1));
+  const OTHER_ZONE = rowsOf(item('f', 'f', 1, LABONE));
+  const IN_LABONE: PoolRead = { ...FULL, zoneId: ZONE_LABONE };
+  const after = (
+    rows: readonly PoolOrderView[],
+    read: PoolRead,
+    seen?: Sightings,
+    visits: readonly PickedVisit[] = [held],
+  ): Sightings => sightingsAfter(visits, { rows, read, ...(seen === undefined ? {} : { seen }) });
+  const kinds = (rows: readonly PoolOrderView[], read: PoolRead, seen?: Sightings) =>
+    changedVisitsOf([held], {
+      rows,
+      read,
+      taken: NONE_TAKEN,
+      ...(seen === undefined ? {} : { seen }),
+    })
+      .get(held.key)
+      ?.changes.map((change) => change.kind);
+
+  // Break caught (finding 05): what was known of a split lost with the read it came from, so that the visit read as it was chosen as soon as the pool was read for another zone.
+  it('keeps what it knew of a visit through a read that does not speak for it', () => {
+    const known = after(SPLIT_ROWS, FULL);
+    expect(kinds(SPLIT_ROWS, FULL)).toEqual(['moved', 'resized']);
+
+    // Another zone's read lists none of its parcels and proves none gone: it says nothing of the visit.
+    expect(kinds(OTHER_ZONE, IN_LABONE)).toBeUndefined();
+    expect(kinds(OTHER_ZONE, IN_LABONE, known)).toEqual(['moved', 'resized']);
+    expect(after(OTHER_ZONE, IN_LABONE, known)).toBe(known);
+    // A page that was not read, and a read of a place, say nothing of it either.
+    expect(kinds([], PARTIAL, known)).toEqual(['moved', 'resized']);
+    expect(kinds([], { ...FULL, locality: 'Osu' }, known)).toEqual(['moved', 'resized']);
+  });
+
+  // Break caught: a read that lists one parcel of a visit taken for a read that says everything of it: what the other parcel was told to be is erased, or what the listed one says is not heard.
+  it('changes only what it knew of the parcels a read speaks for', () => {
+    const known = after(SPLIT_ROWS, FULL);
+    // P is listed as a visit of two again: its size is no longer in question. Q is not listed: it is still in another visit.
+    const [p] = rowsOf(item('p', 'p', 2));
+    expect(p).toBeDefined();
+    const half = p === undefined ? [] : [p];
+    const next = after(half, PARTIAL, known);
+    expect(kinds(half, PARTIAL, next)).toEqual(['moved']);
+    // Q is listed in the visit again, and the visit is as it was chosen.
+    const whole = rowsOf(P, Q);
+    expect(kinds(whole, PARTIAL, after(whole, PARTIAL, next))).toBeUndefined();
+  });
+
+  // Break caught: a parcel proved gone by a whole read that is told as present again by a read that does not list it, or a parcel listed again that stays gone.
+  it('keeps a parcel gone through a read that does not speak for it, and lists it again when a read does', () => {
+    const gone = rowsOf(item('p', 'p', 2));
+    const known = after(gone, FULL);
+    expect(kinds(gone, FULL, known)).toEqual(['gone']);
+    expect(kinds(OTHER_ZONE, IN_LABONE, after(OTHER_ZONE, IN_LABONE, known))).toEqual(['gone']);
+    const back = rowsOf(P, Q);
+    expect(kinds(back, PARTIAL, after(back, PARTIAL, known))).toBeUndefined();
+  });
+
+  // Break caught: a parcel that went to another zone proved gone by a read of the zone it left, which it can no longer be in.
+  it('does not prove a parcel gone from the zone it left, when it was last seen in another', () => {
+    const moved = rowsOf(
+      poolItem({ letter: 'p', visit: 'p', visitSize: 2, zone: OSU, name: 'Recipient P' }),
+      poolItem({ letter: 'q', visit: 'p', visitSize: 2, zone: LABONE, name: 'Recipient P' }),
+    );
+    const known = after(moved, PARTIAL);
+    const inOsu = after(rowsOf(P), { ...FULL, zoneId: ZONE_OSU }, known);
+    expect(kinds(rowsOf(P), { ...FULL, zoneId: ZONE_OSU }, inOsu)).toEqual(['facts']);
+  });
+
+  // Break caught: the draft keeping the pool, or the draft growing with every row of every read: what is kept is what the draft's own visits are judged on.
+  it('keeps nothing of a parcel that is not of a visit of the draft', () => {
+    const known = after(rowsOf(P, Q, item('d', 'd', 1)), PARTIAL);
+    expect([...known.keys()]).toEqual([orderId('p'), orderId('q')]);
+    expect([...after(rowsOf(P, Q), PARTIAL, known, []).keys()]).toEqual([]);
+  });
+
+  // Break caught: a read complete for a visit told as one that is not, so that the officer is told to show every zone for a visit the pool has said is gone; and the reverse.
+  it('is complete for a visit when it speaks for every parcel of it, and for no visit it leaves a parcel of unspoken', () => {
+    const complete = (rows: readonly PoolOrderView[], read: PoolRead, taken = NONE_TAKEN) =>
+      changedVisitsOf([held], { rows, read, taken }).get(held.key)?.complete;
+    const split = rowsOf(item('p', 'p', 1), item('q', 'q', 1));
+    expect(complete(split, PARTIAL)).toBe(true);
+    // One parcel listed, the other neither listed nor proved gone (the read is not whole): the read is not complete for the visit.
+    expect(complete(rowsOf(item('p', 'p', 1)), PARTIAL)).toBe(false);
+    // Both gone from a whole read of every zone: complete, and nothing of the visit is left to choose again.
+    expect(complete([], FULL)).toBe(true);
+    // A read of another zone speaks for none of it, unless a run this session saved holds it: that is known without any read.
+    expect(complete(OTHER_ZONE, IN_LABONE)).toBeUndefined();
+    expect(
+      complete(
+        OTHER_ZONE,
+        IN_LABONE,
+        new Map([
+          [orderId('p'), 'ACC-DR-NNN333'],
+          [orderId('q'), 'ACC-DR-NNN333'],
+        ]),
+      ),
+    ).toBe(true);
+  });
+});
+
+/**
+ * **A parcel that joined a visit, and what became of it (Batch 11, finding 05).** What the draft knew of a parcel it did not choose, found under the key of a visit it holds, is kept like the rest and goes
+ * like the rest: when the pool lists the parcel under another key, or a whole read proves it gone.
+ */
+describe('a parcel that joined a visit the officer chose', () => {
+  const kindsAfter = (...reads: readonly (readonly [readonly PoolOrderView[], PoolRead])[]) => {
+    let seen: Sightings | undefined;
+    for (const [rows, read] of reads)
+      seen = sightingsAfter([held], { rows, read, ...(seen === undefined ? {} : { seen }) });
+    const [rows, read] = reads.at(-1) ?? [[], PARTIAL];
+    return changedVisitsOf([held], {
+      rows,
+      read,
+      taken: NONE_TAKEN,
+      ...(seen === undefined ? {} : { seen }),
+    })
+      .get(held.key)
+      ?.changes.map((change) => change.kind);
+  };
+  const JOINED = rowsOf(item('p', 'p', 3), item('q', 'p', 3), item('r', 'p', 3));
+
+  // Break caught: a parcel that joined and was told, forgotten by a read that does not list it (another zone), so that the visit is saved as two when the pool says three.
+  it('is still told after a read that does not speak for it', () => {
+    expect(
+      kindsAfter(
+        [JOINED, FULL],
+        [rowsOf(item('f', 'f', 1, LABONE)), { ...FULL, zoneId: ZONE_LABONE }],
+      ),
+    ).toEqual(['resized']);
+  });
+
+  // Break caught: a parcel that went to another visit again still told as joined this one, because the row that said so was never replaced.
+  it('is told no more once the pool lists it under another visit', () => {
+    expect(kindsAfter([JOINED, PARTIAL], [rowsOf(item('r', 'r', 1)), PARTIAL])).toEqual([
+      'resized',
+    ]);
+    expect(
+      kindsAfter(
+        [JOINED, PARTIAL],
+        [rowsOf(item('p', 'p', 2), item('q', 'p', 2), item('r', 'r', 1)), PARTIAL],
+      ),
+    ).toBeUndefined();
+  });
+
+  // Break caught: a parcel that left the pool altogether still told as joined, which no officer could ever clear.
+  it('is told no more once a read that speaks for it says it is gone', () => {
+    expect(
+      kindsAfter([JOINED, PARTIAL], [rowsOf(item('p', 'p', 2), item('q', 'p', 2)), FULL]),
+    ).toBeUndefined();
   });
 });

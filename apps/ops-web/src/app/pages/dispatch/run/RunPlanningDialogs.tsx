@@ -462,10 +462,11 @@ export function TakeOffDialog({
 
 /* ---------------------------------------------------------------------------- moving parcels to a draft */
 
-/** The run the parcels left, as the move answered it, and **the run they went to**: the answer is the first's alone, so the page is told the second to read it again too. */
+/** The run the parcels left, as the move answered it, and **the run they went to** (and its code): the answer is the first's alone, so the page is told the second to read it too. */
 export interface MovedParcels {
   readonly record: RunRecord;
   readonly targetId: string;
+  readonly targetCode: string | undefined;
 }
 
 export function MoveParcelsDialog({
@@ -499,6 +500,7 @@ export function MoveParcelsDialog({
       Versioned & {
         readonly ids: readonly string[];
         readonly targetId: string;
+        readonly targetCode: string | undefined;
         readonly targetVersion: string;
       },
       MovedParcels
@@ -528,7 +530,13 @@ export function MoveParcelsDialog({
           setError('Choose the run the parcels go to, and wait until it has been read.');
           return undefined;
         }
-        return { ids: moving, targetId: target, targetVersion: targetRun.data.etag, version: etag };
+        return {
+          ids: moving,
+          targetId: target,
+          targetCode: candidates.find((other) => other.id === target)?.code,
+          targetVersion: targetRun.data.etag,
+          version: etag,
+        };
       }}
       send={async (command, key) => ({
         record: await transferDeliveryStops(
@@ -544,6 +552,7 @@ export function MoveParcelsDialog({
         ),
         // The run they went to is the command's, never the field's now: the officer may have touched it while the answer was on its way.
         targetId: command.targetId,
+        targetCode: command.targetCode,
       })}
       onDone={onDone}
       onCancel={onCancel}

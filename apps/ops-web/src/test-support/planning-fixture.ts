@@ -39,6 +39,10 @@ export interface PoolItemOptions {
   readonly landmark?: string;
   readonly note?: string;
   readonly sender?: string;
+  /** The day the commitment in force names (`YYYY-MM-DD`), the size and the handling marks of the parcel: facts a run is planned on (Batch 11). */
+  readonly committed?: string;
+  readonly size?: PoolOrderBody['card']['size_class'];
+  readonly handling?: PoolOrderBody['card']['handling_flags'];
 }
 
 /** One parcel of the ready pool. `visit` names the parcel whose key the visit has (the lowest of its parcels), as the server's `visit_key`. */
@@ -62,12 +66,12 @@ export function poolItem(options: PoolItemOptions): PoolOrderBody {
       },
       refined_location_note: options.note ?? null,
       zone_name: zone.name,
-      committed_date: '2026-12-21',
+      committed_date: options.committed ?? '2026-12-21',
       payer: 'RECIPIENT',
       amount_due_minor: 3500,
       payment_state: 'DUE_AT_DOOR',
-      size_class: 'SMALL',
-      handling_flags: [],
+      size_class: options.size ?? 'SMALL',
+      handling_flags: options.handling ?? [],
       parcel_photo_evidence_id: null,
     },
     zone: { id: zone.id, name: zone.name, service_area: 'Accra', locality: zone.locality ?? null },
