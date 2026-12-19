@@ -2,8 +2,8 @@
  * GENERATED FILE - DO NOT EDIT.
  *
  * Wire types for the Melarc API, generated from contracts/openapi.yaml:
- *   Melarc Platform API 5.188.0
- *   SHA-256 887dc99a7a872d839706c024bb5a0670fac64bf4f031e9be0b6ecfb625738e54 (of the contract, line endings normalized to LF)
+ *   Melarc Platform API 5.189.0
+ *   SHA-256 47b35eaadb7f7506506cb03d97a21f9419961554300e17738883f0fd83d560aa (of the contract, line endings normalized to LF)
  * Generator: openapi-typescript 7.13.0
  * Regenerate with: pnpm run api-client:generate
  */
@@ -9054,8 +9054,9 @@ export interface paths {
          *     that has passed), not the day already promised, not a parcel held by a refusal, a dispute or a restriction, not past dispatch, standing on no run that is not a draft, **no change of
          *     price** (a date that adds or removes the corridor's off-day fee is never revised here: it goes through the order-terms change, the controlled repricing) and **inside the hub's window of
          *     days from the original scheduled date** (`delivery_reschedule_window_days`, unset until the owner sets it: `STATE_CONFLICT` with the rule `window_unset`; beyond it, `beyond_window`,
-         *     which waits for the Vendor's agreement and the Senior Ops extension). Each refusal names its rule in `details.rule`. A live approval of the parcel's load ends; a parcel on a draft of another
-         *     day stays on it until Ops removes it (`date_mismatch` holds the approval).
+         *     which waits for the Vendor's agreement and the Senior Ops extension). Each refusal names its rule in `details.rule`. A live approval of the parcel's load ends. **A parcel that stands on a draft planned for another
+         *     day is taken off it in the same change**, its stop kept as history with the system's reason `RESCHEDULED`; nobody puts it on another run by itself (Ops adds it to a draft of its
+         *     new day), and a parcel that is on a draft of another day by any other way still holds the approval (`date_mismatch`).
          *
          *     **A rider does not hold this key.** An instruction given at a door is recorded and passed to Ops. Ops Staff and Senior Ops hold the key at their own hub and the Platform Admin at every hub
          *     (permissions.md; the owner, 16 December 2026).

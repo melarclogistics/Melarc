@@ -95,6 +95,7 @@
 #   5.186.0 R    SLICE-002, Batch 8 A4: `MorningNotice.state` gains `DUE`: its time has come and the day's next check decides it. `MISSED` is told where a check could not decide it, or the day ended or the load was received with no text, and no queued text goes after the receipt. **A response value is added**: a reader of the state handles it. No operation or member changes
 #   5.187.0 R    SLICE-002, Batch 8 A5: **a refusal nobody has answered reads `REFUSED` wherever a call is told** (the queue, the record, the rider's list, the run's stops, the holding area), whatever was recorded over it before `0230`; such a parcel is carried on no path, and once both words lift the refusal a confirmation recorded before them does not count, so the call is due again. `escalated` is described as it has always acted: the contact's own escalation, not a senior review. **Values change for such a record**; no operation or member changes
 #   5.188.0 A    SLICE-002, Batch 8 A6: every parcel of a shared number can be reached. `lookupRecords` takes `hub_id` (the calls are searched within that hub of the grant; other kinds ignore it) and says `recipient_calls_truncated` where more parcels share the number than its fifty; the staff list of `listRecipientConfirmations` takes `same_number_as` (an order of the grant: the parcels of its number, every view unless one is asked, on the queue's pages). Added members and a parameter; no number is in an address or a token
+#   5.189.0 R    SLICE-002, Batch 10 B9-09: the description of `reviseDeliveryCommitment` says what the database does (migration 0220, the latest writer of a later promise): a parcel that stands on a draft planned for another day is taken off it in the same change, its stop kept as history with the system's reason `RESCHEDULED`, where it said the parcel stayed on that draft until Ops removed it. No behaviour, member, parameter or answer changes
 # Owns:   the authoritative FE–BE contract for the pickup → hub receiving → itemization thread
 # Governed by: PROJECT_MASTER_SPECIFICATION.md §39.1, §42; contracts/* for every referenced code
 #
@@ -105,7 +106,7 @@ openapi: 3.1.0
 
 info:
   title: Melarc Platform API
-  version: 5.188.0
+  version: 5.189.0
   summary: Pickup request through hub itemization.
   description: |
     Authoritative FE–BE contract per §39.1. Neither frontend nor backend may independently
@@ -14051,8 +14052,9 @@ paths:
         that has passed), not the day already promised, not a parcel held by a refusal, a dispute or a restriction, not past dispatch, standing on no run that is not a draft, **no change of
         price** (a date that adds or removes the corridor's off-day fee is never revised here: it goes through the order-terms change, the controlled repricing) and **inside the hub's window of
         days from the original scheduled date** (`delivery_reschedule_window_days`, unset until the owner sets it: `STATE_CONFLICT` with the rule `window_unset`; beyond it, `beyond_window`,
-        which waits for the Vendor's agreement and the Senior Ops extension). Each refusal names its rule in `details.rule`. A live approval of the parcel's load ends; a parcel on a draft of another
-        day stays on it until Ops removes it (`date_mismatch` holds the approval).
+        which waits for the Vendor's agreement and the Senior Ops extension). Each refusal names its rule in `details.rule`. A live approval of the parcel's load ends. **A parcel that stands on a draft planned for another
+        day is taken off it in the same change**, its stop kept as history with the system's reason `RESCHEDULED`; nobody puts it on another run by itself (Ops adds it to a draft of its
+        new day), and a parcel that is on a draft of another day by any other way still holds the approval (`date_mismatch`).
 
         **A rider does not hold this key.** An instruction given at a door is recorded and passed to Ops. Ops Staff and Senior Ops hold the key at their own hub and the Platform Admin at every hub
         (permissions.md; the owner, 16 December 2026).
