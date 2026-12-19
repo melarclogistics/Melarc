@@ -375,6 +375,7 @@ export const SPEC_AREAS: Readonly<Record<string, readonly string[]>> = {
     'apps/ops-web/src/app/pages/pre-sign-in/',
   ],
   'pickup.spec.ts': ['apps/ops-web/src/app/pages/pickup/'],
+  'dispatch.spec.ts': ['apps/ops-web/src/app/pages/dispatch/'],
   // The manifest screens reuse the pickup screens' note dialog and words, so a change to those reruns this spec too.
   'manifests.spec.ts': [
     'apps/ops-web/src/app/pages/manifests/',

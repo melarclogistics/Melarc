@@ -136,6 +136,8 @@ const WEBKIT_HEADED_RUN = WEBKIT_HEADED && REQUESTED_ENGINES.includes('webkit');
  *               headers), the photo sent and drawn with the store's origin named by the policy, and an unapproved origin and a wrong CORS rule refused, against the production build.
  *   messages    the message log (S1.12e), the same two ways, with a stand-in for the API that plants a number, a text and a code in
  *               answers that never carry them.
+ *   dispatch    the dispatch screens (SLICE-002, E2 to E4): the queue of the calls and one parcel's call, the held parcels, the ready pool, the day's runs and a run's page, the same two ways,
+ *               with a stand-in for the reads that carries each recipient's number in full in answers a screen must not draw it from.
  *   queue-summary the counts of the queues (task C1), the same two ways: the sidebar's counts, My work's cards, a failed read and the read again on
  *               a change of page, with a stand-in for the API that answers the summary the test gives it.
  *   top-bar     the top bar of the shell (redesign step R4), the same two ways: the hub switcher, the New menu, the account menu, the theme with its
@@ -364,6 +366,18 @@ export default defineConfig({
       // The same file against the development server (strict mode runs every effect twice).
       name: `messages-dev-${engine}`,
       testMatch: 'messages.spec.ts',
+      use: { ...ENGINES[engine], baseURL: DEV_ORIGIN },
+    },
+    {
+      // The dispatch screens (SLICE-002, E2 to E4) against the production build, with a stand-in for the reads they make: the layout at the verified widths with axe, no number in full, no start control.
+      name: `dispatch-${engine}`,
+      testMatch: 'dispatch.spec.ts',
+      use: { ...ENGINES[engine], baseURL: PREVIEW_ORIGIN },
+    },
+    {
+      // The same file against the development server (strict mode runs every effect twice, and these screens read from effects).
+      name: `dispatch-dev-${engine}`,
+      testMatch: 'dispatch.spec.ts',
       use: { ...ENGINES[engine], baseURL: DEV_ORIGIN },
     },
     {
