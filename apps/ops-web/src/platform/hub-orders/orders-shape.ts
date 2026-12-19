@@ -1767,6 +1767,8 @@ export interface TermsChangeView {
   readonly order_code: string;
   readonly kind: TermsKind;
   readonly state: CorrectionState;
+  /** The day the change moves the order's delivery to, as the API said it (`2026-12-28`); null when the day does not move. **A checker who approves a change that moves the day sees it** (B9-08). */
+  readonly new_committed_date: string | null;
   readonly requested_by: string;
   readonly requested_by_name: string | null;
   readonly approved_by: string | null;
@@ -1840,6 +1842,9 @@ export function parseTermsChange(body: unknown): TermsChangeView | undefined {
   const previous = parseTermsSide(body.previous);
   const proposed = parseTermsSide(body.proposed);
   const delta = isRecord(body.proposed) ? parseSignedMoney(body.proposed.price_delta) : undefined;
+  // The member is required of every change (a null says the day does not move): a body that leaves it out is not read as one that keeps the day.
+  const newDay =
+    'new_committed_date' in body ? optional(body.new_committed_date, dayOf) : undefined;
   const reviewed = tokenOf(body.reviewed_terms);
   const notices = parseNotices(body.notices);
   const resulting = optional(body.resulting_allocation, parseAllocation);
@@ -1860,6 +1865,7 @@ export function parseTermsChange(body: unknown): TermsChangeView | undefined {
     previous === undefined ||
     proposed === undefined ||
     delta === undefined ||
+    newDay === undefined ||
     reviewed === undefined ||
     typeof body.notice_required !== 'boolean' ||
     resulting === undefined ||
@@ -1875,6 +1881,8 @@ export function parseTermsChange(body: unknown): TermsChangeView | undefined {
   }
   // A route that keeps the price moves no money, and the notice is for a price that moves: the answer says one thing.
   if (body.kind === 'ROUTE_ONLY' && delta !== 0) return undefined;
+  // A change that moves the day is a repricing for the day (the database classifies it so), never a route that keeps the price.
+  if (body.kind === 'ROUTE_ONLY' && newDay !== null) return undefined;
   if (body.notice_required !== (delta !== 0)) return undefined;
   if (body.state === 'REQUESTED' && (decidedAt !== null || resulting !== null)) return undefined;
   if (body.state === 'APPROVED' && resulting === null) return undefined;
@@ -1884,6 +1892,7 @@ export function parseTermsChange(body: unknown): TermsChangeView | undefined {
     order_code: orderCode,
     kind: body.kind,
     state: body.state,
+    new_committed_date: newDay,
     requested_by: requestedBy,
     requested_by_name: requestedByName,
     approved_by: approvedBy,

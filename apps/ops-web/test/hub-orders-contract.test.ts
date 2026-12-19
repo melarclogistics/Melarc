@@ -330,6 +330,8 @@ describe('the answers the tests are made of are the contract’s', () => {
         'terms-change-reprice-decided',
         'terms-change-reprice-held',
         'terms-change-reprice-sent',
+        // A change that moves the day (B9-08): `new_committed_date` is a date here, where it is null in every answer above.
+        'terms-change-reprice-moves-day',
       ],
     ],
     ['OrderTermsChangePage', ['terms-changes-list']],
@@ -366,6 +368,21 @@ describe('the answers the tests are made of are the contract’s', () => {
       });
     }
   }
+
+  // Break caught (B9-08): a page whose own members are right and whose items lack a member the contract requires of each. The list of terms changes was captured without `new_committed_date` in its item
+  // and the loop above passed it, because it holds a page to the page's members only.
+  it('terms-changes-list: every item has every member of OrderTermsChange that the contract requires, and none it does not name', () => {
+    const page = captured('terms-changes-list') as { items: Record<string, unknown>[] };
+    expect(page.items.length).toBeGreaterThan(0);
+    const schema = resolved(schemaNamed('OrderTermsChange'));
+    const members = Object.keys(schema.properties ?? {});
+    for (const [index, item] of page.items.entries()) {
+      for (const required of schema.required ?? [])
+        expect(Object.keys(item), `items[${String(index)}].${required}`).toContain(required);
+      for (const member of Object.keys(item))
+        expect(members, `items[${String(index)}].${member}`).toContain(member);
+    }
+  });
 });
 
 describe('who pays adds up to the price in every answer the tests are made of', () => {

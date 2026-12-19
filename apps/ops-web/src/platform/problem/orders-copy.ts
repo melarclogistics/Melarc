@@ -854,12 +854,15 @@ export const ORDERS_WORDS = {
       // On a corridor's batch day a move into the corridor keeps the price, so the words never promise that it changes (the Product Owner, 6 December 2026, D-08-15).
       REPRICE: 'The new address is in another service area, so the price is worked out again.',
     },
+    /** A change that moves the delivery day (B9-08): the address may be the same, so the words never say it is in another service area. */
+    dayHelp: 'The delivery day changes, so the price for the new day is worked out again.',
     state: { REQUESTED: 'Waiting for a decision', APPROVED: 'Approved', REJECTED: 'Rejected' },
     facts: {
       order: 'Order',
       kind: 'What changes',
       goesNow: 'Goes now to',
       goesAfter: 'Would go to',
+      newDay: 'Would be delivered on',
       priceNow: 'Price now',
       priceAfter: 'Price after',
       difference: 'Difference',

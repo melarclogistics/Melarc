@@ -1,0 +1,70 @@
+{
+  "id": "01a124d3-7400-7c98-a17d-279f809e87a3",
+  "order_id": "01a124d3-7400-73cf-8015-7020a41e680d",
+  "order_code": "ACC-OR-8483BN",
+  "kind": "REPRICE",
+  "state": "REQUESTED",
+  "new_committed_date": "2026-12-28",
+  "requested_by": "b7161786-6ecb-498f-a862-55413010567d",
+  "requested_by_name": "Ama Mensah",
+  "approved_by": null,
+  "approved_by_name": null,
+  "previous": {
+    "destination_zone_snapshot": {
+      "alias": "kasoa",
+      "scope": "SERVICE_AREA",
+      "zone_id": "5eed0101-0000-4000-8000-000000000007",
+      "zone_code": "KASOA_CORRIDOR",
+      "zone_name": "Kasoa Corridor",
+      "service_area": "KASOA_CORRIDOR"
+    },
+    "location": {
+      "address": "7 Kasoa Main Road, near the junction"
+    },
+    "price": {
+      "amount_minor": 3500,
+      "currency": "GHS"
+    },
+    "payer_allocation": {
+      "sender_minor": 0,
+      "recipient_minor": 3500
+    },
+    "commercial_state": "NO_VENDOR_CHARGE"
+  },
+  "proposed": {
+    "destination_zone_snapshot": {
+      "alias": "kasoa",
+      "scope": "SERVICE_AREA",
+      "zone_id": "5eed0101-0000-4000-8000-000000000007",
+      "zone_code": "KASOA_CORRIDOR",
+      "zone_name": "Kasoa Corridor",
+      "service_area": "KASOA_CORRIDOR"
+    },
+    "location": {
+      "address": "7 Kasoa Main Road, near the junction"
+    },
+    "price": {
+      "amount_minor": 8000,
+      "currency": "GHS"
+    },
+    "price_delta": {
+      "amount_minor": 4500,
+      "currency": "GHS"
+    },
+    "payer_allocation": {
+      "sender_minor": 0,
+      "recipient_minor": 8000
+    },
+    "commercial_state": "NO_VENDOR_CHARGE"
+  },
+  "reviewed_terms": "46035a5861fc88afc98b9f9328663670ca2258044fafce6401a6aa40737503a3",
+  "notice_required": true,
+  "notices": [],
+  "resulting_allocation": null,
+  "resulting_commercial_state": null,
+  "sequence": null,
+  "note": "The recipient asked for another day of the week",
+  "decision_note": null,
+  "created_at": "2026-12-19T11:23:15.314Z",
+  "decided_at": null
+}

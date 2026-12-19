@@ -45,6 +45,7 @@ import { copyFor, type Problem } from '../../../platform/problem/problem-copy';
 import { useSignedInSession } from '../../../platform/session/use-permissions';
 import { formatInstant } from '../../../platform/time/format-time';
 import { ActDialog } from '../manifests/ManifestActDialogs';
+import { serviceDateText } from '../pickup/pickup-presentation';
 import { UUID } from '../staff/WithProfile';
 import { WorkList, type PanelTools, type WorkView } from '../pickup-work/WorkList';
 import { Cedis } from './Cedis';
@@ -346,9 +347,15 @@ function Body({
             label: K.facts.order,
             value: <Link to={orderPath(change.order_id)}>{change.order_code}</Link>,
           },
-          { label: K.facts.kind, value: `${K.kinds[change.kind]}. ${K.kindHelp[change.kind]}` },
+          {
+            label: K.facts.kind,
+            value: `${K.kinds[change.kind]}. ${change.new_committed_date === null ? K.kindHelp[change.kind] : K.dayHelp}`,
+          },
           { label: K.facts.goesNow, value: placeOf(change.previous) },
           { label: K.facts.goesAfter, value: placeOf(change.proposed) },
+          ...(change.new_committed_date === null
+            ? []
+            : [{ label: K.facts.newDay, value: serviceDateText(change.new_committed_date) }]),
           { label: K.facts.priceNow, value: <Cedis money={change.previous.price} /> },
           { label: K.facts.priceAfter, value: <Cedis money={change.proposed.price} /> },
           { label: K.facts.difference, value: differenceText(change.price_delta_minor) },

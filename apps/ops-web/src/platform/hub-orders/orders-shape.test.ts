@@ -792,6 +792,32 @@ describe('a change of where a confirmed order goes (S1.39g)', () => {
     });
   });
 
+  // Break caught (B9-08): the day a change moves the order to dropped by the judge, so that a checker approves a change of day and price without seeing the day; a body that leaves the member out read as
+  // one that keeps the day; a route that keeps the price said to move the day; a date that is not a date. The answers are the API's own, captured on a disposable database: null where the day stays, a date
+  // where the change moves it.
+  it('reads the day a change moves the order to, and null where the day does not move', () => {
+    expect(parseTermsChange(route())?.new_committed_date).toBeNull();
+    expect(parseTermsChange(reprice())?.new_committed_date).toBeNull();
+    const moves = structuredClone(captured('terms-change-reprice-moves-day'));
+    expect(parseTermsChange(moves)).toMatchObject({
+      kind: 'REPRICE',
+      new_committed_date: '2026-12-28',
+      price_delta_minor: 4500,
+    });
+
+    const silent = structuredClone(moves);
+    delete silent.new_committed_date;
+    expect(parseTermsChange(silent)).toBeUndefined();
+    const keepsThePrice = route();
+    keepsThePrice.new_committed_date = '2026-12-28';
+    expect(parseTermsChange(keepsThePrice)).toBeUndefined();
+    for (const bad of ['28/12/2026', '2026-02-30', 20261228, true]) {
+      const broken = structuredClone(moves);
+      broken.new_committed_date = bad;
+      expect(parseTermsChange(broken), String(bad)).toBeUndefined();
+    }
+  });
+
   // Break caught: an answer that contradicts itself drawn as true: a route that keeps the price with a difference, a notice that does not follow the difference, or a decision that is not one.
   it('refuses an answer that says one thing twice', () => {
     const moved = route();

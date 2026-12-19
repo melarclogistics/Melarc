@@ -341,6 +341,40 @@ describe('what became of the notices of an approved change (Run K)', () => {
   });
 });
 
+describe('a change that moves the delivery day (B9-08)', () => {
+  const MOVES = captured('terms-change-reprice-moves-day');
+
+  // Break caught: a checker who approves a change of day and price without being shown the day (the member was dropped by the judge and no page drew it), or words that say the address is in another
+  // service area when only the day moves.
+  it('shows the day the order would be delivered on, beside where it goes and the price', async () => {
+    open(
+      {
+        [`GET /order-terms-changes/${MOVES.id as string}`]: () =>
+          json(200, MOVES, { ETag: '"m1"' }),
+      },
+      CHECKER,
+      `/order-terms-changes/${MOVES.id as string}`,
+    );
+    expect(await screen.findByText('Would be delivered on')).toBeVisible();
+    expect(factOf('Would be delivered on')).toHaveTextContent('Mon 28 Dec 2026');
+    expect(factOf('What changes')).toHaveTextContent(
+      'New price. The delivery day changes, so the price for the new day is worked out again.',
+    );
+    expect(factOf('Price now')).toHaveTextContent('GH₵35.00');
+    expect(factOf('Price after')).toHaveTextContent('GH₵80.00');
+    expect(factOf('Difference')).toHaveTextContent('GH₵45.00 more');
+    expect(screen.getByRole('button', { name: 'Approve' })).toBeVisible();
+  });
+
+  // Break caught: a day drawn for a change that does not move it.
+  it('shows no day for a change that keeps it', async () => {
+    const { user } = open();
+    await openFirst(user);
+    expect(await screen.findByText('Goes now to')).toBeVisible();
+    expect(screen.queryByText('Would be delivered on')).toBeNull();
+  });
+});
+
 describe('a change on a page of its own', () => {
   it('is read by its own address, for a link followed from an order', async () => {
     open({}, CHECKER, `/order-terms-changes/${ID}`);

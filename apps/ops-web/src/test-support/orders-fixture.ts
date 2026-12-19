@@ -5,7 +5,8 @@ import { arrivedParcel, parcelFixture, KENTE_INTAKE_ID, uuid } from './receiving
 
 /**
  * What the tests of the order screens (S1.40) are made of: **answers the real API sent**, captured on 22 November 2026 from the API running on a disposable PostgreSQL database
- * (`test/fixtures/orders/*.json`), copied and changed by the test that needs another figure, never written from the contract by hand. A test that needs a vendor, a parcel or an order of
+ * (`test/fixtures/orders/*.json`; the `terms-change*` answers again on 19 December 2026, by `apps/api/test/database/terms-change-fixtures.db.test.ts`, which asserts them against the contract on every run and writes
+ * them only when `MELARC_CAPTURE_TERMS_CHANGE_FIXTURES` names this folder), copied and changed by the test that needs another figure, never written from the contract by hand. A test that needs a vendor, a parcel or an order of
  * its own builds it from these, so that what a screen is shown in a test is what the API gives.
  */
 const FIXTURES = resolve(import.meta.dirname, '../../test/fixtures/orders');
