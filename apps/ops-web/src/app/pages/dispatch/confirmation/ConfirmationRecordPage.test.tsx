@@ -25,7 +25,7 @@ import {
 } from '../../../../test-support/fake-api';
 import { renderApp } from '../../../../test-support/render-app';
 import { etag, refusal } from '../../../../test-support/staff-api';
-import { CALL_WORDS } from '../../../../platform/problem/dispatch-copy';
+import { CALL_WORDS, MORNING_WORDS } from '../../../../platform/problem/dispatch-copy';
 
 /**
  * `/pre-dispatch-confirmation/{orderId}` (`getRecipientConfirmation` and its acts; SLICE-002, E2, R2 with R6 inside it). The authorised record of one parcel's call: the number to dial, the caller and
@@ -397,6 +397,138 @@ describe('the delivery text on the record', () => {
         'The parcel is not on a run for today, so no text can go. Put it on a run first.',
       ),
     ).toBeVisible();
+  });
+});
+
+/**
+ * **The delivery text of a hub that has set no time** (`NOT_CONFIGURED`; SLICE-002, Batch 12, finding F3). Nothing is sent by itself while no time is set, and an officer may still ask for the text
+ * (settings: `delivery_morning_sms_time`): the request does not look at the hub's time, only at what holds the parcel back (migration 0237, `request_morning_notice`). The record tells the hub's time before it
+ * judges what holds the parcel back, so it does not say that the text can go: **the page offers the request in words that claim nothing, sends the same request as for any text that waits, and tells what the
+ * answer says in the refusal's own words.** It promises no scheduled send, and the one text a parcel has for a day is the server's.
+ */
+describe('the delivery text of a hub that has set no time', () => {
+  const NOT_CONFIGURED = { service_date: '2026-12-19', state: 'NOT_CONFIGURED' };
+  const DUE = { service_date: '2026-12-19', state: 'DUE' };
+  const QUEUED = { service_date: '2026-12-19', state: 'QUEUED' };
+  const ask = async (user: ReturnType<typeof open>['user']): Promise<HTMLElement> => {
+    await user.click(await screen.findByRole('button', { name: 'Send the text now' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Send the delivery text now?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Send the text' }));
+    return dialog;
+  };
+  const shapeOf = async (request: Request | undefined) => ({
+    method: request?.method,
+    path: request === undefined ? undefined : new URL(request.url).pathname,
+    key: request?.headers.get('Idempotency-Key') ?? '',
+    body: request === undefined ? undefined : await request.clone().text(),
+  });
+
+  // Break caught (finding F3): a hub with no time offered no early send at all, so that "an officer may still send one early" could not be done from the portal; or one offered with a promise of a scheduled send.
+  it('offers the early send, says that nothing goes by itself, and keeps the words it had', async () => {
+    const { user } = open(
+      WORK_KEYS,
+      { [SMS]: () => json(200, QUEUED) },
+      { morning_notice: NOT_CONFIGURED },
+    );
+    await page();
+    // The words that were there stay: the state, and what to do about the hub's time.
+    expect(await screen.findByText('No time is set for the hub')).toBeVisible();
+    expect(screen.getByText('Ask for the hub’s time to be set.')).toBeVisible();
+    // What is new: nothing goes by itself, and the officer may ask. It claims nothing of this parcel.
+    expect(screen.getByText(MORNING_WORDS.notConfigured.nothingByItself)).toBeVisible();
+    expect(screen.getByText(MORNING_WORDS.notConfigured.mayAsk)).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Send the text now' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Send the delivery text now?' });
+    // The question says that it goes once, and promises no check: with no time set there is none to send it.
+    expect(within(dialog).getByText(MORNING_WORDS.notConfigured.consequence)).toBeVisible();
+    expect(dialog).not.toHaveTextContent(/next check/);
+    await user.click(within(dialog).getByRole('button', { name: 'Send the text' }));
+    await waitFor(() => {
+      expect(sent(SMS)).toHaveLength(1);
+    });
+    expect(document.body.textContent).not.toMatch(
+      /\b(next check|at the next|by the schedule|automatically)\b/i,
+    );
+  });
+
+  // Break caught (finding F3): the request of a hub with no time made differently from the one of a hub that has one (a body, a version, another key), so that the server's one text for the day and its guards are not the same.
+  it.each([
+    ['has set no time', NOT_CONFIGURED],
+    ['has set a time and the text is due', DUE],
+  ])('asks for the text in one way when the hub %s', async (_name, notice) => {
+    const { user } = open(
+      WORK_KEYS,
+      { [SMS]: () => json(200, QUEUED) },
+      { morning_notice: notice },
+    );
+    await page();
+    await ask(user);
+    await waitFor(() => {
+      expect(sent(SMS)).toHaveLength(1);
+    });
+    expect(await shapeOf(sent(SMS)[0])).toEqual({
+      method: 'POST',
+      path: `/api/v1/orders/${ORDER_A}/pre-delivery-sms`,
+      key: expect.stringMatching(KEY) as unknown,
+      body: '',
+    });
+  });
+
+  // Break caught (finding F3): a refusal of the early send worded as a promise, as the general conflict, or not at all, for a hub with no time.
+  it.each([
+    [
+      'not_on_a_run',
+      'The parcel is not on a run for today, so no text can go. Put it on a run first.',
+    ],
+    ['not_doorstep', 'This parcel is not for a doorstep delivery, so no text can go.'],
+    [
+      'awaits_ops',
+      'The call needs the office, so no text can go. Settle what the recipient asked first.',
+    ],
+  ])('tells the refusal %s in its own words', async (rule, words) => {
+    const { user } = open(
+      WORK_KEYS,
+      { [SMS]: () => refusal(409, 'STATE_CONFLICT', { rule }) },
+      { morning_notice: NOT_CONFIGURED },
+    );
+    await page();
+    const dialog = await ask(user);
+    expect(await within(dialog).findByText(words)).toBeVisible();
+    // Nothing was sent, and nothing is said to go later: the offer stays for the next ask.
+    expect(dialog).not.toHaveTextContent(/next check|changed after you opened it/);
+    expect(screen.getByRole('button', { name: 'Send the text now' })).toBeVisible();
+  });
+
+  // Break caught (finding F3): the early send offered to an officer who does not hold the key of the calls, or the fact that nothing goes by itself kept from the officer who may only read.
+  it('offers no send to an officer without the key of the calls, and still says that nothing goes by itself', async () => {
+    open(['dispatch.read'], {}, { morning_notice: NOT_CONFIGURED });
+    await page();
+    expect(await screen.findByText(MORNING_WORDS.notConfigured.nothingByItself)).toBeVisible();
+    expect(screen.queryByText(MORNING_WORDS.notConfigured.mayAsk)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Send the text now' })).toBeNull();
+  });
+
+  // Break caught (finding F3): a text asked for early that does not stand for the day: the send offered again once the notice exists (a second text), or the notice told as it was before the request.
+  it('is one text for the day: once it is asked for, the page tells the notice as it stands and offers the send no more', async () => {
+    let asked = false;
+    const { user } = open(WORK_KEYS, {
+      [RECORD]: () => json(200, record({ morning_notice: asked ? QUEUED : NOT_CONFIGURED })),
+      [SMS]: () => {
+        asked = true;
+        return json(200, QUEUED);
+      },
+    });
+    await page();
+    await ask(user);
+    await waitFor(() => {
+      expect(sent(SMS)).toHaveLength(1);
+    });
+    expect(await screen.findByText('Waiting to be sent')).toBeVisible();
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'Send the text now' })).toBeNull();
+    });
+    expect(screen.queryByText(MORNING_WORDS.notConfigured.nothingByItself)).toBeNull();
+    expect(sent(SMS)).toHaveLength(1);
   });
 });
 

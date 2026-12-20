@@ -982,9 +982,41 @@ function startable(who: 'nobody' | 'rider' | 'me' = 'nobody') {
     move: () => {
       version = 'B';
     },
+    /** The claim stands: the record says the officer is calling, on whatever version it has. */
+    callerIsMe: () => {
+      caller = OFFICER_CALLING;
+    },
   };
 }
 const SUPERSEDED = () => refusal(409, 'STATE_CONFLICT', { rule: 'contact_superseded' });
+
+/** What a claim answers when it is made: the officer is calling now. */
+const claimedAnswer = (takeover = false): Response =>
+  json(200, {
+    order_ids: [ORDER_A],
+    actor_type: 'OPS',
+    claimed_at: OFFICER_CALLING.claimed_at,
+    expires_at: OFFICER_CALLING.expires_at,
+    takeover,
+  });
+
+/**
+ * Answers that wait for the test: a request is held until `release` gives it what to answer, in the order they were asked for. What the page reads while an act of the officer is on its way, and in
+ * what order, is then the test's to arrange (a controlled rerender at a moment the test chooses).
+ */
+function gate() {
+  const waiting: ((response: Response) => void)[] = [];
+  return {
+    handler: (): Promise<Response> =>
+      new Promise<Response>((resolve) => {
+        waiting.push(resolve);
+      }),
+    pending: (): number => waiting.length,
+    release: (response: Response): void => {
+      waiting.shift()?.(response);
+    },
+  };
+}
 
 /**
  * **A call is about the details it was started about** (Batch 11, finding 03). The version a call names was bound at the first thing chosen, so a call started about A and first answered after B appeared
@@ -1049,51 +1081,8 @@ describe('a call is bound to the details it was started about', () => {
     expect(await bodyOf()).toEqual({ contact_version: VERSION_A, outcome: 'confirmed' });
   });
 
-  // Break caught (finding 03): a call bound to the page as it was when the officer pressed the button, and not as it was when the call was answered: the details they had in front of them while it was
-  // answered (the record read again meanwhile) taken for a change made after the call began.
-  it('is about the details on the page when the claim is answered, not the ones it was asked on', async () => {
-    const world = startable();
-    let answered: (answer: Response) => void = () => undefined;
-    const { user } = open(WORK_KEYS, {
-      [RECORD]: world.record,
-      [CLAIM]: () =>
-        new Promise<Response>((resolve) => {
-          answered = resolve;
-        }),
-      [ATTEMPT]: () => json(201, movedRecord({ state: 'CONFIRMED' })),
-    });
-    await page();
-    await user.click(screen.getByRole('button', { name: 'Start the call' }));
-    await waitFor(() => {
-      expect(sent(CLAIM)).toHaveLength(1);
-    });
-    // While the claim is on its way the record is read again, and the officer is looking at the other number.
-    world.move();
-    await user.click(screen.getByRole('button', { name: 'Read again' }));
-    await waitFor(() => {
-      expect(screen.getByText(NUMBER_B)).toBeVisible();
-    });
-    answered(
-      json(200, {
-        order_ids: [ORDER_A],
-        actor_type: 'OPS',
-        claimed_at: OFFICER_CALLING.claimed_at,
-        expires_at: OFFICER_CALLING.expires_at,
-        takeover: false,
-      }),
-    );
-    // The call began when the claim was answered; the record is read once more after it.
-    await waitFor(() => {
-      expect(sent(RECORD).length).toBeGreaterThanOrEqual(3);
-    });
-    expect(screen.queryByText(/The details changed after you began this call/)).toBeNull();
-    await choose(user, 'Confirmed');
-    await recordTheCall(user);
-    await waitFor(() => {
-      expect(sent(ATTEMPT)).toHaveLength(1);
-    });
-    expect((await bodyOf()).contact_version).toBe(VERSION_B);
-  });
+  // The test that stood here held the opposite of finding C of the independent review of Batch 11 (a call bound to the page as it reads when the claim is ANSWERED): it is replaced by
+  // 'a call is about the details the officer saw when they pressed the act that started it', below.
 
   // Break caught (finding 03): a call the officer already held when the page opened (begun on another page) first answered after the record moved, recorded under the number it was not about.
   it('is bound to the details the page opened on when the officer already held the call', async () => {
@@ -1182,6 +1171,413 @@ describe('a call is bound to the details it was started about', () => {
     });
     expect(screen.queryByText(/The details changed after you began this call/)).toBeNull();
     expect(screen.getByRole('radio', { name: 'Confirmed' })).toBeEnabled();
+  });
+});
+
+/**
+ * **A call is about the details the officer saw when they pressed the act that started it** (Batch 12, finding C of the independent review of Batch 11). A start or a takeover is asked about one version
+ * of the facts and answered some time later. If the record is read again and shows another version before the answer, the call is still the one the officer decided on when they pressed: the draft is bound to
+ * those details, the page says what changed, and **nothing a later read shows is adopted without the officer's own act** (a new call about the details as they are now). A call that could not be started binds
+ * nothing; a start pressed again is a new act with its own details; a takeover is the question that was asked, so its retry repeats it and keeps its details. Each test holds the answer back and lets the
+ * record be read again at a moment it chooses (`gate`). This replaces the Batch 11 rule that bound the call to the page as it read when the claim was answered.
+ */
+describe('a call is about the details the officer saw when they pressed the act that started it', () => {
+  /** The officer presses *Start the call* on number A; the claim is held back; the record is read again and shows number B; then the claim is answered. */
+  async function startedOnAReadAsB(
+    user: User,
+    world: ReturnType<typeof startable>,
+    claim: ReturnType<typeof gate>,
+  ): Promise<void> {
+    await page();
+    await user.click(screen.getByRole('button', { name: 'Start the call' }));
+    await waitFor(() => {
+      expect(claim.pending()).toBe(1);
+    });
+    world.move();
+    await user.click(screen.getByRole('button', { name: 'Read again' }));
+    await waitFor(() => {
+      expect(screen.getByText(NUMBER_B)).toBeVisible();
+    });
+    // The call has not begun: nothing is said of it yet.
+    expect(screen.queryByText(/The details changed after you began this call/)).toBeNull();
+    world.callerIsMe();
+    claim.release(claimedAnswer());
+  }
+
+  // Break caught (finding C): a call bound to the record as it reads when the claim is ANSWERED, so that an empty draft started on number A is bound to number B, and a call to A is recorded as a call about B.
+  it('is bound to the page as it was when Start the call was pressed, not as it reads when the claim is answered', async () => {
+    const world = startable();
+    const claim = gate();
+    const { user } = open(WORK_KEYS, {
+      [RECORD]: world.record,
+      [CLAIM]: claim.handler,
+      [ATTEMPT]: SUPERSEDED,
+    });
+    await startedOnAReadAsB(user, world, claim);
+    // The call began on number A: the warning is there as soon as the claim is answered, nothing is typed, and the one way on is a new call about the details as they are now.
+    expect(
+      await screen.findByText(`The number was ${NUMBER_A} and is now ${NUMBER_B}.`),
+    ).toBeVisible();
+    expect(screen.getByText(CALL_WORDS.begun.about)).toBeVisible();
+    expect(screen.getByRole('button', { name: NEW_CALL })).toBeVisible();
+    expect(screen.queryByRole('button', { name: EARLIER })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Record the call' })).toBeNull();
+    // What the officer says of the call is about number A: it goes under A's version, as a call about the earlier details, which the server keeps as history.
+    await choose(user, 'Confirmed');
+    await user.type(noteField(), 'The recipient confirmed by voice');
+    expect(screen.queryByRole('button', { name: 'Record the call' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: EARLIER }));
+    await waitFor(() => {
+      expect(sent(ATTEMPT)).toHaveLength(1);
+    });
+    expect(await bodyOf()).toEqual({
+      contact_version: VERSION_A,
+      outcome: 'confirmed',
+      note: 'The recipient confirmed by voice',
+    });
+    await alertSaying(/The details changed while you were calling. This call was kept as history/);
+  });
+
+  // Break caught (finding C): the details a later read shows adopted by the draft on their own (a read, or typing), so that the warning goes and the call is sent about details the officer never called about.
+  it('adopts the details the page shows now only when the officer starts a new call', async () => {
+    const world = startable();
+    const claim = gate();
+    const { user } = open(WORK_KEYS, {
+      [RECORD]: world.record,
+      [CLAIM]: claim.handler,
+      [ATTEMPT]: () => json(201, movedRecord({ state: 'CONFIRMED' })),
+    });
+    await startedOnAReadAsB(user, world, claim);
+    await screen.findByText(`The number was ${NUMBER_A} and is now ${NUMBER_B}.`);
+    // Another read of the same version, and an answer typed, change nothing: the call is still about number A.
+    const reads = sent(RECORD).length;
+    await user.click(screen.getByRole('button', { name: 'Read again' }));
+    await waitFor(() => {
+      expect(sent(RECORD).length).toBeGreaterThan(reads);
+    });
+    await choose(user, 'Confirmed');
+    expect(screen.getByText(/The details changed after you began this call/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Record the call' })).toBeNull();
+    expect(sent(ATTEMPT)).toHaveLength(0);
+    // The officer's own act: a new call about the details as they are now, which names number B's version.
+    await user.click(screen.getByRole('button', { name: NEW_CALL }));
+    expect(screen.queryByText(/The details changed after you began this call/)).toBeNull();
+    await choose(user, 'Confirmed');
+    await recordTheCall(user);
+    await waitFor(() => {
+      expect(sent(ATTEMPT)).toHaveLength(1);
+    });
+    expect(await bodyOf()).toEqual({ contact_version: VERSION_B, outcome: 'confirmed' });
+  });
+
+  // Break caught (finding C): a call bound when the button is pressed, before the claim has been answered, so that a claim that fails leaves a call bound to details the officer never called about.
+  it('binds nothing when the claim is refused, whatever the page read while it was on its way', async () => {
+    const world = startable();
+    const claim = gate();
+    const { user } = open(WORK_KEYS, {
+      [RECORD]: world.record,
+      [CLAIM]: claim.handler,
+      [ATTEMPT]: () => json(201, movedRecord({ state: 'CONFIRMED' })),
+    });
+    await page();
+    await user.click(screen.getByRole('button', { name: 'Start the call' }));
+    await waitFor(() => {
+      expect(claim.pending()).toBe(1);
+    });
+    world.move();
+    await user.click(screen.getByRole('button', { name: 'Read again' }));
+    await waitFor(() => {
+      expect(screen.getByText(NUMBER_B)).toBeVisible();
+    });
+    claim.release(refusal(409, 'STATE_CONFLICT', { rule: 'claimed' }));
+    expect(await screen.findByText(/Someone else is calling this recipient/)).toBeVisible();
+    // No call began: nothing was recorded, nothing is said of changed details, and an answer given now is about the page as it reads, as for a call nobody started.
+    expect(sent(ATTEMPT)).toHaveLength(0);
+    expect(screen.queryByText(/The details changed after you began this call/)).toBeNull();
+    await choose(user, 'Confirmed');
+    await recordTheCall(user);
+    await waitFor(() => {
+      expect(sent(ATTEMPT)).toHaveLength(1);
+    });
+    expect((await bodyOf()).contact_version).toBe(VERSION_B);
+  });
+
+  // Break caught (finding C): the details of the first press kept for the second, so that a start pressed again on the page as it reads now is bound to details the officer no longer has in front of them.
+  it('is about the page as it is when Start the call is pressed again after a refusal', async () => {
+    const world = startable();
+    let claims = 0;
+    const { user } = open(WORK_KEYS, {
+      [RECORD]: world.record,
+      [CLAIM]: () => {
+        claims += 1;
+        if (claims === 1) return refusal(409, 'STATE_CONFLICT', { rule: 'claimed' });
+        world.callerIsMe();
+        return claimedAnswer();
+      },
+      [ATTEMPT]: () => json(201, movedRecord({ state: 'CONFIRMED' })),
+    });
+    await page();
+    await user.click(screen.getByRole('button', { name: 'Start the call' }));
+    expect(await screen.findByText(/Someone else is calling this recipient/)).toBeVisible();
+    // The officer reads the record again and sees number B, then presses the button again: that press is the act, and it is about number B.
+    world.move();
+    await user.click(screen.getByRole('button', { name: 'Read again' }));
+    await waitFor(() => {
+      expect(screen.getByText(NUMBER_B)).toBeVisible();
+    });
+    await user.click(screen.getByRole('button', { name: 'Start the call' }));
+    await waitFor(() => {
+      expect(sent(CLAIM)).toHaveLength(2);
+    });
+    // The record says the officer is calling now; the call began on number B, which is the page as it still reads.
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'Start the call' })).toBeNull();
+    });
+    expect(screen.queryByText(/The details changed after you began this call/)).toBeNull();
+    await choose(user, 'Confirmed');
+    await recordTheCall(user);
+    await waitFor(() => {
+      expect(sent(ATTEMPT)).toHaveLength(1);
+    });
+    expect(await bodyOf()).toEqual({ contact_version: VERSION_B, outcome: 'confirmed' });
+  });
+
+  // Break caught (finding C): a start that makes a fuss when nothing changed (a warning on a call whose record is the one it began on), or loses the version the call names.
+  it('is about the details as they are, with no warning, when nothing moved while the claim was on its way', async () => {
+    const world = startable();
+    const claim = gate();
+    const { user } = open(WORK_KEYS, {
+      [RECORD]: world.record,
+      [CLAIM]: claim.handler,
+      [ATTEMPT]: () => json(201, record({ state: 'CONFIRMED' })),
+    });
+    await page();
+    await user.click(screen.getByRole('button', { name: 'Start the call' }));
+    await waitFor(() => {
+      expect(claim.pending()).toBe(1);
+    });
+    // The record is read again while the claim is on its way, and is the version it was.
+    const reads = sent(RECORD).length;
+    await user.click(screen.getByRole('button', { name: 'Read again' }));
+    await waitFor(() => {
+      expect(sent(RECORD).length).toBeGreaterThan(reads);
+    });
+    world.callerIsMe();
+    claim.release(claimedAnswer());
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'Start the call' })).toBeNull();
+    });
+    expect(screen.queryByText(/The details changed after you began this call/)).toBeNull();
+    expect(screen.getByRole('radio', { name: 'Confirmed' })).toBeEnabled();
+    await choose(user, 'Confirmed');
+    await recordTheCall(user);
+    await waitFor(() => {
+      expect(sent(ATTEMPT)).toHaveLength(1);
+    });
+    expect(await bodyOf()).toEqual({ contact_version: VERSION_A, outcome: 'confirmed' });
+  });
+
+  /**
+   * A takeover is asked in two steps (the button, then the question), and **the details are those of the page when the officer asked to take the call over**: a read that lands behind the question, or while
+   * the claim is on its way, is a later read. The record is read once more by a press made before the question was opened, so that the read lands at the moment the test chooses.
+   */
+  describe('and a takeover', () => {
+    /** The page of a call the rider holds: its second read is held back until the test lets it land, and every other read answers at once. */
+    function riderCalling() {
+      const world = startable('rider');
+      const late = gate();
+      let reads = 0;
+      return {
+        world,
+        late,
+        record: (): Response | Promise<Response> => {
+          reads += 1;
+          return reads === 2 ? late.handler() : world.record();
+        },
+        /** The record moves to number B and the read held back lands. */
+        land: (): void => {
+          world.move();
+          late.release(world.record());
+        },
+      };
+    }
+    const askToTakeOver = async (user: User): Promise<HTMLElement> => {
+      await user.click(await screen.findByRole('button', { name: 'Take the call over' }));
+      return screen.findByRole('alertdialog', { name: 'Take this call over?' });
+    };
+    const confirmIn = (user: User, dialog: HTMLElement) =>
+      user.click(within(dialog).getByRole('button', { name: 'Take the call over' }));
+    /** The officer presses *Read again* (the read is held back), then asks to take the call over while the page still shows number A. */
+    async function readingThenAsking(user: User, scene: ReturnType<typeof riderCalling>) {
+      await page();
+      await user.click(screen.getByRole('button', { name: 'Read again' }));
+      await waitFor(() => {
+        expect(scene.late.pending()).toBe(1);
+      });
+      return askToTakeOver(user);
+    }
+
+    // Break caught (finding C): the takeover bound to the record as it reads when the claim is answered, so that a call taken over on number A is recorded as a call about number B.
+    it('is bound to the page as it was when the takeover was asked, not as it reads when the claim is answered', async () => {
+      const scene = riderCalling();
+      const claim = gate();
+      const { user } = open(WORK_KEYS, {
+        [RECORD]: scene.record,
+        [CLAIM]: claim.handler,
+        [ATTEMPT]: SUPERSEDED,
+      });
+      const dialog = await readingThenAsking(user, scene);
+      await confirmIn(user, dialog);
+      await waitFor(() => {
+        expect(claim.pending()).toBe(1);
+      });
+      // The read lands while the claim is on its way: the page shows number B, and the claim is not answered yet.
+      scene.land();
+      await waitFor(() => {
+        expect(screen.getByText(NUMBER_B)).toBeVisible();
+      });
+      scene.world.callerIsMe();
+      claim.release(claimedAnswer(true));
+      expect(
+        await screen.findByText(`The number was ${NUMBER_A} and is now ${NUMBER_B}.`),
+      ).toBeVisible();
+      expect(screen.getByText(CALL_WORDS.begun.about)).toBeVisible();
+      expect(screen.getByRole('button', { name: NEW_CALL })).toBeVisible();
+      expect(screen.queryByRole('button', { name: 'Record the call' })).toBeNull();
+      await choose(user, 'Confirmed');
+      await user.click(screen.getByRole('button', { name: EARLIER }));
+      await waitFor(() => {
+        expect(sent(ATTEMPT)).toHaveLength(1);
+      });
+      expect(await bodyOf()).toEqual({ contact_version: VERSION_A, outcome: 'confirmed' });
+    });
+
+    // Break caught (finding C): the details taken when the question is confirmed, so that a read that landed behind the open question is taken for what the officer saw when they asked.
+    it('is bound to the page as it was when the officer asked to take the call over, though a read lands while the question is open', async () => {
+      const scene = riderCalling();
+      const { user } = open(WORK_KEYS, {
+        [RECORD]: scene.record,
+        [CLAIM]: () => {
+          scene.world.callerIsMe();
+          return claimedAnswer(true);
+        },
+        [ATTEMPT]: SUPERSEDED,
+      });
+      const dialog = await readingThenAsking(user, scene);
+      scene.land();
+      await waitFor(() => {
+        expect(screen.getByText(NUMBER_B)).toBeVisible();
+      });
+      await confirmIn(user, dialog);
+      expect(
+        await screen.findByText(`The number was ${NUMBER_A} and is now ${NUMBER_B}.`),
+      ).toBeVisible();
+      expect(screen.getByRole('button', { name: NEW_CALL })).toBeVisible();
+      await choose(user, 'Confirmed');
+      await user.click(screen.getByRole('button', { name: EARLIER }));
+      await waitFor(() => {
+        expect(sent(ATTEMPT)).toHaveLength(1);
+      });
+      expect((await bodyOf()).contact_version).toBe(VERSION_A);
+    });
+
+    // Break caught (finding C): a takeover that is refused leaving a call bound all the same.
+    it('binds nothing when the takeover is refused', async () => {
+      const scene = riderCalling();
+      const { user } = open(WORK_KEYS, {
+        [RECORD]: scene.record,
+        [CLAIM]: () => refusal(403, 'PERMISSION_DENIED'),
+        [ATTEMPT]: () => json(201, movedRecord({ state: 'CONFIRMED' })),
+      });
+      const dialog = await readingThenAsking(user, scene);
+      await confirmIn(user, dialog);
+      await waitFor(() => {
+        expect(sent(CLAIM)).toHaveLength(1);
+      });
+      expect(await within(dialog).findByRole('alert')).toBeVisible();
+      // The officer leaves the question, and the page reads number B: nothing began, so nothing is said of changed details, and an answer given now is about the page as it reads.
+      await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      scene.land();
+      await waitFor(() => {
+        expect(screen.getByText(NUMBER_B)).toBeVisible();
+      });
+      expect(sent(ATTEMPT)).toHaveLength(0);
+      expect(screen.queryByText(/The details changed after you began this call/)).toBeNull();
+      await choose(user, 'Confirmed');
+      await recordTheCall(user);
+      await waitFor(() => {
+        expect(sent(ATTEMPT)).toHaveLength(1);
+      });
+      expect((await bodyOf()).contact_version).toBe(VERSION_B);
+    });
+
+    // Break caught (finding C): a lost answer tried again as a new act, bound to the page as it reads at the retry: the act the officer repeats is the one they asked for.
+    it('keeps the details it was asked about when a lost answer is tried again', async () => {
+      const scene = riderCalling();
+      let claims = 0;
+      const { user } = open(WORK_KEYS, {
+        [RECORD]: scene.record,
+        [CLAIM]: () => {
+          claims += 1;
+          if (claims === 1) return Promise.reject(new TypeError('Failed to fetch'));
+          scene.world.callerIsMe();
+          return Promise.resolve(claimedAnswer(true));
+        },
+        [ATTEMPT]: SUPERSEDED,
+      });
+      const dialog = await readingThenAsking(user, scene);
+      await confirmIn(user, dialog);
+      await within(dialog).findByText(/We could not confirm whether this was done/);
+      // The read lands while the answer is in doubt: the page shows number B behind the question, which is still open.
+      scene.land();
+      await waitFor(() => {
+        expect(screen.getByText(NUMBER_B)).toBeVisible();
+      });
+      await user.click(within(dialog).getByRole('button', { name: 'Try again' }));
+      expect(
+        await screen.findByText(`The number was ${NUMBER_A} and is now ${NUMBER_B}.`),
+      ).toBeVisible();
+      expect(sent(CLAIM)).toHaveLength(2);
+      await choose(user, 'Confirmed');
+      await user.click(screen.getByRole('button', { name: EARLIER }));
+      await waitFor(() => {
+        expect(sent(ATTEMPT)).toHaveLength(1);
+      });
+      expect((await bodyOf()).contact_version).toBe(VERSION_A);
+    });
+
+    // Break caught (finding C): a takeover that warns when nothing changed, or loses the version the call names.
+    it('is about the details as they are, with no warning, when nothing moved while it was on its way', async () => {
+      const scene = riderCalling();
+      const claim = gate();
+      const { user } = open(WORK_KEYS, {
+        [RECORD]: scene.record,
+        [CLAIM]: claim.handler,
+        [ATTEMPT]: () => json(201, record({ state: 'CONFIRMED' })),
+      });
+      const dialog = await readingThenAsking(user, scene);
+      await confirmIn(user, dialog);
+      await waitFor(() => {
+        expect(claim.pending()).toBe(1);
+      });
+      // The read that was held back lands on the same version, and then the claim is answered.
+      scene.late.release(scene.world.record());
+      scene.world.callerIsMe();
+      claim.release(claimedAnswer(true));
+      await waitFor(() => {
+        expect(screen.queryByRole('alertdialog')).toBeNull();
+      });
+      await waitFor(() => {
+        expect(screen.getByRole('radio', { name: 'Confirmed' })).toBeEnabled();
+      });
+      expect(screen.queryByText(/The details changed after you began this call/)).toBeNull();
+      await choose(user, 'Confirmed');
+      await recordTheCall(user);
+      await waitFor(() => {
+        expect(sent(ATTEMPT)).toHaveLength(1);
+      });
+      expect(await bodyOf()).toEqual({ contact_version: VERSION_A, outcome: 'confirmed' });
+    });
   });
 });
 

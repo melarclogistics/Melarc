@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { Alert } from '../../../../components/ui/alert/Alert';
 import { Button } from '../../../../components/ui/button/Button';
@@ -43,6 +43,7 @@ import {
   type DetailChange,
 } from './call-form-model';
 import { callerText, CARRY_PATH_WORDS, OUTCOME_WORDS } from '../dispatch-presentation';
+import { callOfferOf } from './record-offers';
 
 interface AttemptCommand {
   readonly body: ConfirmationAttemptBody;
@@ -214,16 +215,12 @@ export function CallSection({
       : EMPTY_DRAFT,
   );
   const { form, basis } = draft;
-  // The record as the officer sees it now, for what is answered after the render it was asked in: a claim is about the details on the page when it is answered.
-  const latestRecord = useRef(record);
-  useLayoutEffect(() => {
-    latestRecord.current = record;
-  });
   const [errors, setErrors] = useState<CallErrors>({});
   const [done, setDone] = useState(false);
   const [claiming, setClaiming] = useState<'idle' | 'sending' | 'failed'>('idle');
   const [claimWords, setClaimWords] = useState<string | undefined>(undefined);
-  const [takingOver, setTakingOver] = useState(false);
+  /** The question of a takeover is open, and **the details the officer saw when they asked to take the call over**: what the call is about once it is taken, whatever the page reads meanwhile. */
+  const [takingOver, setTakingOver] = useState<CallBasis | undefined>(undefined);
   const [freshCalls, setFreshCalls] = useState(0);
   const formElement = useRef<HTMLFormElement>(null);
 
@@ -274,6 +271,8 @@ export function CallSection({
     }
   }, [freshCalls]);
 
+  /** What the section offers this session: a reading only, the words of a refusal, or the call (`record-offers.ts`: the one place it is decided). */
+  const offer = callOfferOf(record, canWork);
   const caller = record.current_caller;
   const holdsIt = caller?.mine === true;
   const heldByAnother = caller !== null && !caller.mine;
@@ -309,13 +308,14 @@ export function CallSection({
   }
 
   /**
-   * **The call began** (it was started, or taken over): it is about the details on the page when the answer arrived, not the ones the record may have by the time the page reads it again, and it is bound to
-   * them before anything is typed. A call with something typed in it is already bound and is left as it is, and a call that nobody started binds at its first change instead.
+   * **The call began** (it was started, or taken over): it is about **the details the officer saw when they pressed the act that started it** (`seen`, taken in that press), never the ones the record
+   * reads when the answer arrives, which a read made meanwhile may have changed: the officer decided to call about the first, and an answer about one number is never recorded as one about another. It is
+   * bound to them before anything is typed, and when the record now reads otherwise the page says what changed and offers a new call about the details as they are now (`draftIsStale`). A call with
+   * something typed in it is already bound and is left as it is, and a call that nobody started binds at its first change instead.
    */
-  function begin(): void {
-    const basis = callBasisOf(latestRecord.current);
+  function begin(seen: CallBasis): void {
     setDraft((current) =>
-      isEmptyCallForm(current.form) ? { form: EMPTY_CALL_FORM, basis } : current,
+      isEmptyCallForm(current.form) ? { form: EMPTY_CALL_FORM, basis: seen } : current,
     );
   }
 
@@ -340,12 +340,14 @@ export function CallSection({
   }
 
   async function claim(): Promise<void> {
+    // The details on the page as the officer presses: taken before anything is awaited. A claim that fails binds nothing, and a start pressed again is a new act with its own details.
+    const seen = callBasisOf(record);
     setClaiming('sending');
     setClaimWords(undefined);
     try {
       await claimRecipientCall(client, record.order_id, false);
       setClaiming('idle');
-      begin();
+      begin(seen);
       await onReload();
     } catch (error) {
       setClaiming('failed');
@@ -385,9 +387,9 @@ export function CallSection({
           </Alert>
         ) : null}
 
-        {!canWork ? (
+        {offer === 'read-only' ? (
           <p>{cannotText('dispatch.recipient_confirmation.work')} You can read this record.</p>
-        ) : record.state === 'REFUSED' ? null : (
+        ) : offer === 'refused' ? null : (
           <>
             <div className="dispatch-call__claim">
               {holdsIt ? null : (
@@ -396,7 +398,8 @@ export function CallSection({
                   variant="secondary"
                   loading={claiming === 'sending'}
                   onClick={() => {
-                    if (heldByAnother) setTakingOver(true);
+                    // Asking to take the call over is the officer's act: the details they are looking at now are the ones the call will be about.
+                    if (heldByAnother) setTakingOver(callBasisOf(record));
                     else void claim();
                   }}
                 >
@@ -698,7 +701,7 @@ export function CallSection({
           </>
         )}
       </div>
-      {takingOver ? (
+      {takingOver === undefined ? null : (
         <ConfirmationDialog<void>
           open
           title="Take this call over?"
@@ -716,16 +719,17 @@ export function CallSection({
             await claimRecipientCall(client, record.order_id, true);
           }}
           onDone={() => {
-            setTakingOver(false);
-            begin();
+            // The details of the press that asked, kept with the question while it is open: a retry of a lost answer repeats the same act, and a read that landed behind the question is a later read.
+            setTakingOver(undefined);
+            begin(takingOver);
             void onReload();
           }}
           onCancel={() => {
-            setTakingOver(false);
+            setTakingOver(undefined);
           }}
           onReload={onReload}
         />
-      ) : null}
+      )}
     </Section>
   );
 }

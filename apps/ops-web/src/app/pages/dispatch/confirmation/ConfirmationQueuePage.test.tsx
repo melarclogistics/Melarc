@@ -475,3 +475,37 @@ describeInterfaceStates('the queue of the calls to recipients', {
     },
   },
 });
+
+/**
+ * **The last call of a parcel in the queue** (SLICE-002, Batch 12, the queue's wording of finding A of the independent review of Batch 11). A queue item carries the outcome and no day, so a reschedule is
+ * told in words that are true of a call that asked for another day and of one that reached the recipient and agreed nothing; the other outcomes are told as they were, with who made the call.
+ */
+describe('the last call in the queue', () => {
+  // Break caught: a reschedule told as "Asked for another day" for a call that may have agreed nothing, which claims a day nobody asked for.
+  it.each([
+    ['reschedule', 'OPS', 'Arrangement discussed (office)'],
+    ['reschedule', 'RIDER', 'Arrangement discussed (rider)'],
+    ['unreachable', 'OPS', 'Not reached (office)'],
+    ['confirmed', 'RIDER', 'Confirmed (rider)'],
+    ['address_correction', 'OPS', 'Gave another address (office)'],
+  ])('tells a %s by %s as "%s"', async (outcome, by, words) => {
+    open(() =>
+      queuePage([
+        queueItem({
+          state: 'DETAILS_CORRECTION_REQUIRED',
+          last_outcome: outcome,
+          last_attempted_by: by,
+        }),
+      ]),
+    );
+    const rows = await table();
+    expect(within(rows).getByText(words)).toBeVisible();
+    expect(within(rows).queryByText(/another day/i)).toBeNull();
+  });
+
+  it('says nothing of the last call for a parcel that has had none', async () => {
+    open(() => queuePage([queueItem()]));
+    const rows = await table();
+    expect(within(rows).queryByText(/\((office|rider)\)/)).toBeNull();
+  });
+});

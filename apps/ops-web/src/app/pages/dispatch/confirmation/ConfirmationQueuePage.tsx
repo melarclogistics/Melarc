@@ -54,14 +54,10 @@ import { formatInstant, todayText } from '../../../../platform/time/format-time'
 import { useViewport } from '../../../../platform/viewport/use-viewport';
 import { requestOfClick, restoreQueuePlace } from '../../pickup/queue-return';
 import { CALL_STATE_MAP } from '../../orders/orders-presentation';
-import {
-  callerText,
-  MORNING_NOTICE_MAP,
-  nextStepText,
-  OUTCOME_WORDS,
-} from '../dispatch-presentation';
+import { callerText, MORNING_NOTICE_MAP, nextStepText } from '../dispatch-presentation';
 import '../dispatch-pages.css';
 import { ConfirmationRecordBody } from './ConfirmationRecordBody';
+import { lastCallText } from './last-call-words';
 
 const QUEUE = '/pre-dispatch-confirmation';
 
@@ -469,7 +465,7 @@ export function ConfirmationQueuePage() {
           second={
             item.last_outcome === null
               ? undefined
-              : `${OUTCOME_WORDS[item.last_outcome]}${item.last_attempted_by === null ? '' : item.last_attempted_by === 'RIDER' ? ' (rider)' : ' (office)'}`
+              : lastCallText(item.last_outcome, item.last_attempted_by)
           }
         />
       ),

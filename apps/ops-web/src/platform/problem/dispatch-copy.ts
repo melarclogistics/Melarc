@@ -208,6 +208,22 @@ export const DISPATCH_COPY: readonly CopyRule[] = [
     'The parcel has no usable number for the recipient, so no text can go.',
   ),
   ...ruled('sendPreDeliverySms', 'day_ended', 'The delivery day has ended, so no text can go.'),
+  // The three rules of the contract's nine that had no words (a hub that has set no time is asked for the early send like any other, and a rule with no words is told as "this record changed").
+  ...ruled(
+    'sendPreDeliverySms',
+    'not_doorstep',
+    'This parcel is not for a doorstep delivery, so no text can go.',
+  ),
+  ...ruled(
+    'sendPreDeliverySms',
+    'not_cleared',
+    'The delivery is not paid for or reserved yet, so no text can go. Settle that first.',
+  ),
+  ...ruled(
+    'sendPreDeliverySms',
+    'awaits_ops',
+    'The call needs the office, so no text can go. Settle what the recipient asked first.',
+  ),
 
   // The other contacts of a parcel.
   {
@@ -333,5 +349,29 @@ export const CALL_WORDS = {
   begun: {
     about: 'You began this call about the earlier details, not the ones on the record now.',
     newCall: 'A new call is about the details as they are now.',
+  },
+  /**
+   * How the queue tells a reschedule as the last call of a parcel (Batch 12): **a queue item carries the outcome and no day**, so the last call may have asked for another day or reached the recipient and
+   * agreed nothing. The words are true of both; the record, which carries each call's day, tells which.
+   */
+  lastCall: {
+    reschedule: 'Arrangement discussed',
+  },
+} as const;
+
+/**
+ * The words of the delivery text on the record that are not a refusal (SLICE-002, Batch 12, finding F3): **drafts for the Product Owner**, held by `dispatch-copy.test.ts`.
+ *
+ * `notConfigured` is a hub that has set no time (settings: `delivery_morning_sms_time`, unset: nothing is sent by the schedule, and an officer may still ask for the text). The words say that nothing goes by
+ * itself and that the officer may ask; **they never promise a scheduled send and never say that the text can go now**, because the record tells the hub's time before it judges what holds the parcel back,
+ * and the answer to the request says what does, in a refusal's own words. `consequence` is what the question of the early send says of it: the text goes once, and nothing else sends it.
+ */
+export const MORNING_WORDS = {
+  notConfigured: {
+    nothingByItself: 'No time is set for this hub, so nothing is sent by itself.',
+    mayAsk:
+      'You can ask for it to be sent now. If something holds this parcel back, you are told what.',
+    consequence:
+      'The recipient is told the parcel comes today and what they owe. It goes once, and nothing else sends it.',
   },
 } as const;

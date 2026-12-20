@@ -24,7 +24,7 @@ import {
   type ConfirmationRecordView,
   type MorningNoticeView,
 } from '../../../../platform/dispatch/confirmation-shape';
-import { CALL_WORDS } from '../../../../platform/problem/dispatch-copy';
+import { CALL_WORDS, MORNING_WORDS } from '../../../../platform/problem/dispatch-copy';
 import { useSignedInSession } from '../../../../platform/session/use-permissions';
 import { formatInstant } from '../../../../platform/time/format-time';
 import { ActDialog } from '../../manifests/ManifestActDialogs';
@@ -38,6 +38,7 @@ import {
   ACTOR_WORDS,
   REVIEW_REASON_WORDS,
 } from '../dispatch-presentation';
+import { earlySendOffered } from './record-offers';
 
 /** The parcel and where it goes: **the number to dial is here and in no list**. The label of the card is the read's own; no original is claimed that no read gives. */
 export function ParcelFacts({ record }: { readonly record: ConfirmationRecordView }) {
@@ -178,7 +179,9 @@ export function MorningTextSection({
     );
   }
   const next = morningNextStep(notice.state);
-  const offered = canWork && (notice.state === 'NOT_DUE' || notice.state === 'DUE');
+  const offered = earlySendOffered(notice.state, canWork);
+  // The hub has set no time: nothing is sent by itself, and the officer may ask (the record does not say that nothing holds the parcel back, so no word claims that the text can go).
+  const unset = notice.state === 'NOT_CONFIGURED';
   return (
     <Section title="Delivery text">
       <p>
@@ -188,6 +191,8 @@ export function MorningTextSection({
         <p>{NOTICE_BLOCKER_WORDS[notice.reason] ?? 'It is held back.'}</p>
       )}
       {next === undefined ? null : <p>{next}</p>}
+      {unset ? <p>{MORNING_WORDS.notConfigured.nothingByItself}</p> : null}
+      {unset && offered ? <p>{MORNING_WORDS.notConfigured.mayAsk}</p> : null}
       {notice.at === undefined ? null : <p>As of {formatInstant(notice.at) ?? notice.at}.</p>}
       {offered ? (
         <Button
@@ -205,10 +210,14 @@ export function MorningTextSection({
           open
           title="Send the delivery text now?"
           consequence={
-            <p>
-              The recipient is told the parcel comes today and what they owe. It goes once: the next
-              check will not send it again.
-            </p>
+            unset ? (
+              <p>{MORNING_WORDS.notConfigured.consequence}</p>
+            ) : (
+              <p>
+                The recipient is told the parcel comes today and what they owe. It goes once: the
+                next check will not send it again.
+              </p>
+            )
           }
           confirmLabel="Send the text"
           operation="sendPreDeliverySms"
