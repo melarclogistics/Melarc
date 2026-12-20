@@ -14,14 +14,15 @@ import { RecordPage } from '../../../../components/ui/templates/RecordPage';
 import type { TimelineEntry } from '../../../../components/ui/timeline/Timeline';
 import { useApiClient } from '../../../../platform/api/api-client';
 import { setDeliveryStopOrder, type ReopenedRun } from '../../../../platform/dispatch/run-commands';
+import { releaseOfferOf } from '../../../../platform/dispatch/run-release';
 import type { NotRestoredView, RunRecord, RunView } from '../../../../platform/dispatch/run-shape';
 import { runListKey } from '../../../../platform/dispatch/use-planning-queries';
 import { readinessKey, runReadKey } from '../../../../platform/dispatch/use-run-queries';
-import { MOVE_WORDS } from '../../../../platform/problem/run-copy';
+import { MOVE_WORDS, RELEASE_WORDS } from '../../../../platform/problem/run-copy';
 import { writeAnswer } from '../../../../platform/query/write-answer';
 import { useRiderName } from '../../../../platform/rider/use-rider-queries';
 import { useSignedInSession } from '../../../../platform/session/use-permissions';
-import { formatInstant } from '../../../../platform/time/format-time';
+import { formatInstant, todayText } from '../../../../platform/time/format-time';
 import { serviceDateText } from '../../pickup/pickup-presentation';
 import { hubNameOf } from '../../staff/staff-presentation';
 import { ActDialog } from '../../manifests/ManifestActDialogs';
@@ -38,6 +39,7 @@ import {
   TakeOffDialog,
 } from './RunPlanningDialogs';
 import { MovedRunsStatus } from './MovedRunsStatus';
+import { ReleaseControl, type ReleaseAct } from './ReleaseControl';
 import { RunReadiness, useRunRiderReadiness } from './RunReadiness';
 import { RefusalPanel, RunApprovalPanel, RunBlockers, type LastRefusal } from './RunReview';
 import { RunStops } from './RunStops';
@@ -211,6 +213,8 @@ function RunBody({
   const [refusal, setRefusal] = useState<LastRefusal | undefined>(undefined);
   const [order, setOrder] = useState<readonly string[] | undefined>(undefined);
   const [reorderStale, setReorderStale] = useState(false);
+  /** The release is on its way: told by its question (`ReleaseRunDialog`), and drawn on both controls that open it. */
+  const [releasing, setReleasing] = useState(false);
   const [changed, setChanged] = useState<readonly string[]>([]);
   const noticeBox = useRef<HTMLDivElement>(null);
   const previous = useRef<ReadonlyMap<string, string> | undefined>(undefined);
@@ -313,10 +317,23 @@ function RunBody({
   const draft = run.state === 'DRAFT';
   const pending = pendingStops(run).filter((stop) => stop.state === 'PENDING');
   const needsRider = draft && run.assigned_rider_id === null;
-  const needsRelease =
-    draft && run.assigned_rider_id !== null && run.released_for_confirmation_at === null;
-  // The release is offered while the readiness read has not said the rider is unfit: the server's own verdict, never the page's, and a rider the read did not list is left to the server to judge.
-  const notReady = verdict !== undefined && !verdict.ready;
+  // **One answer for both controls that release the run** (Batch 12, finding F): the one at the head of the page and the one beside the blocker *The run has not been released for calls* are drawn from it, with
+  // the same words when it is held. It is made from the run, the day it is in Accra, the rider's readiness as the server gave it and whether the release is on its way, and the server judges every release.
+  const releaseOffer = releaseOfferOf({ run, today: todayText(), verdict, sending: releasing });
+  const releaseWords =
+    releaseOffer.kind === 'held'
+      ? RELEASE_WORDS.held(releaseOffer.hold, serviceDateText(run.service_date))
+      : undefined;
+  // Only a session that holds the key of the release is offered either control.
+  const releaseAct: ReleaseAct | undefined = canAssign
+    ? {
+        offer: releaseOffer,
+        words: releaseWords,
+        onRelease: () => {
+          setDialog({ kind: 'release' });
+        },
+      }
+    : undefined;
 
   const primary =
     run.state === 'CANCELLED' && canEdit ? (
@@ -337,16 +354,9 @@ function RunBody({
       >
         Assign a rider
       </Button>
-    ) : needsRelease && canAssign ? (
-      <Button
-        type="button"
-        disabled={notReady}
-        onClick={() => {
-          setDialog({ kind: 'release' });
-        }}
-      >
-        Release for calls
-      </Button>
+    ) : releaseAct !== undefined && releaseAct.offer.kind !== 'none' ? (
+      // Its reason, when it is held, is the line under the acts (`note`): the record page's own place for it.
+      <ReleaseControl act={releaseAct} variant="primary" />
     ) : undefined;
   const secondary = draft ? (
     <>
@@ -402,12 +412,12 @@ function RunBody({
           ],
         }
       : undefined;
+  // The words of a release that is held are the same where the blocker says them (`releaseWords`); otherwise the line says what saving or releasing does not do.
   const note =
-    needsRelease && notReady
-      ? 'The rider is not ready yet: what is missing is listed under the rider.'
-      : draft
-        ? 'Saving or releasing a run sends nothing to any customer and moves no parcel.'
-        : undefined;
+    releaseWords ??
+    (draft
+      ? 'Saving or releasing a run sends nothing to any customer and moves no parcel.'
+      : undefined);
 
   const stagesFor = stagesOf(run);
   const rows = (
@@ -504,9 +514,7 @@ function RunBody({
           onTakeOff: (ids) => {
             setDialog({ kind: 'take-off', stopIds: ids });
           },
-          onRelease: () => {
-            setDialog({ kind: 'release' });
-          },
+          ...(releaseAct === undefined ? {} : { release: releaseAct }),
           onAssign: () => {
             setDialog({ kind: 'assign' });
           },
@@ -693,6 +701,7 @@ function RunBody({
           onRefused={() => {
             void queryClient.invalidateQueries({ queryKey: readinessKey });
           }}
+          onSending={setReleasing}
         />
       ) : null}
       {dialog?.kind === 'add' ? (

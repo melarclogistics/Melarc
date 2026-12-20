@@ -13,7 +13,10 @@ import {
 } from '../../../../test-support/interface-states';
 import { narrowRoom, restoreRoom } from '../../../../test-support/narrow-room';
 import {
+  dayInDays,
+  OTHER_HUB_ID,
   PLANNING_HUB_ID,
+  PLANNING_HUBS,
   orderId,
   runId,
   runItem,
@@ -302,7 +305,7 @@ describe('the delivery runs: who may do what', () => {
     open();
     expect(await screen.findByRole('link', { name: 'Build a delivery run' })).toHaveAttribute(
       'href',
-      '/delivery-runs/new',
+      `/delivery-runs/new?date=${todayText()}`,
     );
   });
 
@@ -310,6 +313,66 @@ describe('the delivery runs: who may do what', () => {
     open({}, '/delivery-runs', ['dispatch.read']);
     await table();
     expect(screen.queryByRole('link', { name: 'Build a delivery run' })).toBeNull();
+  });
+});
+
+/**
+ * **The ways on to the pool and the builder name the day and the hub the list is showing** (SLICE-002, Batch 12, finding F): a list of another day that leads to a builder which opens on today is the same
+ * lost context as the pool's own link. A list of every day names no day, and the page that opens decides its own.
+ */
+describe('the delivery runs: the ways on to the pool and the builder carry the list’s day and hub', () => {
+  const ANOTHER_DAY = dayInDays(2);
+
+  // Break caught: the builder reached from the list of another day opening on today.
+  it('name the day the list shows, and no hub for a session that has one hub and no choice', async () => {
+    open({}, `/delivery-runs?date=${ANOTHER_DAY}`);
+    await table();
+    expect(screen.getByRole('link', { name: 'Build a delivery run' })).toHaveAttribute(
+      'href',
+      `/delivery-runs/new?date=${ANOTHER_DAY}`,
+    );
+    expect(screen.getByRole('link', { name: 'Open the ready pool' })).toHaveAttribute(
+      'href',
+      `/ready-pool?date=${ANOTHER_DAY}`,
+    );
+  });
+
+  // Break caught: the hub the switcher chose left out of the way on, so that the builder asks again for a hub the officer had already narrowed the screens to.
+  it('name the hub the switcher chose', async () => {
+    const view = open({ hubs: PLANNING_HUBS }, `/delivery-runs?date=${ANOTHER_DAY}`);
+    await table();
+    expect(screen.getByRole('link', { name: 'Build a delivery run' })).toHaveAttribute(
+      'href',
+      `/delivery-runs/new?date=${ANOTHER_DAY}`,
+    );
+    await view.user.click(
+      within(screen.getByRole('banner')).getByRole('button', { name: 'Hub: All hubs' }),
+    );
+    await view.user.click(await screen.findByRole('menuitemradio', { name: 'Kumasi Hub' }));
+    await table();
+
+    expect(screen.getByRole('link', { name: 'Build a delivery run' })).toHaveAttribute(
+      'href',
+      `/delivery-runs/new?date=${ANOTHER_DAY}&hub=${OTHER_HUB_ID}`,
+    );
+    expect(screen.getByRole('link', { name: 'Open the ready pool' })).toHaveAttribute(
+      'href',
+      `/ready-pool?date=${ANOTHER_DAY}&hub=${OTHER_HUB_ID}`,
+    );
+  });
+
+  // Break caught: a day made up for a list of every day, so that the builder opens on a day nobody chose.
+  it('name no day for a list of every day', async () => {
+    open({}, '/delivery-runs?date=any');
+    await table();
+    expect(screen.getByRole('link', { name: 'Build a delivery run' })).toHaveAttribute(
+      'href',
+      '/delivery-runs/new',
+    );
+    expect(screen.getByRole('link', { name: 'Open the ready pool' })).toHaveAttribute(
+      'href',
+      '/ready-pool',
+    );
   });
 });
 

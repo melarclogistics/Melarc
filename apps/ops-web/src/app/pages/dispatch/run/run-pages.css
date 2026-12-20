@@ -30,7 +30,8 @@
   margin: 0;
 }
 
-.dispatch-run-issues__next {
+.dispatch-run-issues__next,
+.dispatch-run-hold {
   color: var(--color-text-secondary);
 }
 

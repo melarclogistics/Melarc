@@ -8,9 +8,13 @@ import {
 } from '../../../../test-support/interface-states';
 import { narrowRoom, restoreRoom } from '../../../../test-support/narrow-room';
 import {
+  dayInDays,
+  digitsOfDay,
   NUMBER_IN_THE_ANSWER,
   orderId,
+  OTHER_HUB_ID,
   PLANNING_HUB_ID,
+  PLANNING_HUBS,
   poolItem,
   poolPage,
   ZONE_LABONE,
@@ -64,8 +68,8 @@ afterEach(() => {
   Reflect.deleteProperty(window, 'scrollY');
 });
 
-const open = (handlers: Parameters<typeof openPlanning>[1] = {}) => {
-  const world = openPlanning('/ready-pool', {
+const open = (handlers: Parameters<typeof openPlanning>[1] = {}, path = '/ready-pool') => {
+  const world = openPlanning(path, {
     ...handlers,
     handlers: { 'GET /ready-pool': pool, ...handlers.handlers },
   });
@@ -344,6 +348,108 @@ describe('the ready pool: who may do what', () => {
   });
 });
 
+/** The officer types another day into the service date field, whole and day first, as the field's own keyboard takes it. */
+async function typeDay(view: ReturnType<typeof renderApp>, day: string): Promise<void> {
+  const field = within(screen.getByRole('group', { name: /Service date/ })).getByRole('textbox');
+  await view.user.clear(field);
+  await view.user.type(field, digitsOfDay(day));
+}
+const reviewLink = () => screen.findByRole('link', { name: 'Review and save this run' });
+const poolReads = () =>
+  api.requests
+    .filter((request) => new URL(request.url).pathname === '/api/v1/ready-pool')
+    .map((request) => new URL(request.url).searchParams);
+
+describe('the ready pool: the way on to the builder carries the pool’s day and hub', () => {
+  const ANOTHER_DAY = dayInDays(3);
+
+  // Break caught (the first contact with the real API, 20 December 2026): the link carried nothing, so the builder opened on today and an officer who had planned another day saw an empty builder until they chose the day again.
+  it('names the day the pool was read for, so that the builder opens on it', async () => {
+    const view = open();
+    await table();
+    await typeDay(view, ANOTHER_DAY);
+    await choose(view, 'Recipient A');
+
+    expect(await reviewLink()).toHaveAttribute(
+      'href',
+      `/delivery-runs/new?date=${ANOTHER_DAY}&hub=${PLANNING_HUB_ID}`,
+    );
+    // What the link names is what the pool was read for: the last read was of that day.
+    expect(poolReads().at(-1)?.get('service_date')).toBe(ANOTHER_DAY);
+  });
+
+  // Break caught: a day left out when it is today's, so that a pool read before midnight opened a builder after it on another day.
+  it('names today when the pool is today’s, so that the builder opens on the day the pool showed', async () => {
+    const view = open();
+    await table();
+    await choose(view, 'Recipient A');
+
+    expect(await reviewLink()).toHaveAttribute(
+      'href',
+      `/delivery-runs/new?date=${todayText()}&hub=${PLANNING_HUB_ID}`,
+    );
+  });
+
+  // Break caught: the hub the officer named in the page lost on the way (it is the page's own state when the switcher is on all hubs), so that the builder asked for a hub again.
+  it('names the hub the officer named when the switcher is on all hubs', async () => {
+    const view = open({ hubs: PLANNING_HUBS });
+    expect(await screen.findByText(/Planning is for one hub at a time/)).toBeVisible();
+    await view.user.selectOptions(
+      screen.getByRole('combobox', { name: /Hub of the run/ }),
+      'Kumasi Hub',
+    );
+    await table();
+    await choose(view, 'Recipient A');
+
+    expect(await reviewLink()).toHaveAttribute(
+      'href',
+      `/delivery-runs/new?date=${todayText()}&hub=${OTHER_HUB_ID}`,
+    );
+  });
+
+  // Break caught: the hub of the switcher left out of the link, so that a builder reached by it depends on the switcher alone.
+  it('names the hub the switcher chose', async () => {
+    const view = open({ hubs: PLANNING_HUBS });
+    await screen.findByText(/Planning is for one hub at a time/);
+    await view.user.click(
+      within(screen.getByRole('banner')).getByRole('button', { name: 'Hub: All hubs' }),
+    );
+    await view.user.click(await screen.findByRole('menuitemradio', { name: 'Kumasi Hub' }));
+    await table();
+    await choose(view, 'Recipient A');
+
+    expect(await reviewLink()).toHaveAttribute(
+      'href',
+      `/delivery-runs/new?date=${todayText()}&hub=${OTHER_HUB_ID}`,
+    );
+  });
+
+  // Break caught: the pool that reads its own address for nothing, so that the way back from the builder (which names the day and hub) opened on today with no hub.
+  it('opens on the day and the hub of its own address, with no read for any other', async () => {
+    const view = open(
+      { hubs: PLANNING_HUBS },
+      `/ready-pool?date=${ANOTHER_DAY}&hub=${OTHER_HUB_ID}`,
+    );
+    await table();
+    await choose(view, 'Recipient A');
+
+    const field = within(screen.getByRole('group', { name: /Service date/ })).getByRole('textbox');
+    expect(field).toHaveValue(
+      `${ANOTHER_DAY.slice(8)}/${ANOTHER_DAY.slice(5, 7)}/${ANOTHER_DAY.slice(0, 4)}`,
+    );
+    expect(screen.getByRole('combobox', { name: /Hub of the run/ })).toHaveValue(OTHER_HUB_ID);
+    expect(poolReads().length).toBeGreaterThan(0);
+    for (const read of poolReads()) {
+      expect(read.get('service_date')).toBe(ANOTHER_DAY);
+      expect(read.get('hub_id')).toBe(OTHER_HUB_ID);
+    }
+    expect(await reviewLink()).toHaveAttribute(
+      'href',
+      `/delivery-runs/new?date=${ANOTHER_DAY}&hub=${OTHER_HUB_ID}`,
+    );
+  });
+});
+
 describe('the ready pool: a narrow room', () => {
   // Break caught: a load that cannot be reached from the pool on a phone, or a choice lost when the panes stack.
   it('draws each visit as a card with its box, and gives a way to the load', async () => {
@@ -447,7 +553,7 @@ describeInterfaceStates('the ready pool', {
       expect(await chosenText('1 visit and 1 parcel chosen (proposed, not saved)')).toBeVisible();
       expect(screen.getByRole('link', { name: 'Review and save this run' })).toHaveAttribute(
         'href',
-        '/delivery-runs/new',
+        `/delivery-runs/new?date=${todayText()}&hub=${PLANNING_HUB_ID}`,
       );
     },
   },

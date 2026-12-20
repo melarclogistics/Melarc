@@ -13,7 +13,12 @@ import {
 } from '../../../../test-support/interface-states';
 import {
   createdRun,
+  dayInDays,
+  FOREIGN_HUB_ID,
   orderId,
+  OTHER_HUB_ID,
+  PLANNING_HUB_ID,
+  PLANNING_HUBS,
   poolItem,
   poolPage,
   runId,
@@ -394,6 +399,157 @@ describe('the builder: what is kept apart', () => {
     );
     expect(await screen.findByText('Nothing was found for that search.')).toBeVisible();
     expect(saves()).toHaveLength(0);
+  });
+});
+
+/** The query each read of the pool carried. */
+const poolReads = () =>
+  api.requests
+    .filter((request) => new URL(request.url).pathname === '/api/v1/ready-pool')
+    .map((request) => new URL(request.url).searchParams);
+/** A day as the date field draws it. */
+const shown = (day: string) => `${day.slice(8)}/${day.slice(5, 7)}/${day.slice(0, 4)}`;
+const dayField = () =>
+  within(screen.getByRole('group', { name: /Service date/ })).getByRole('textbox');
+
+/**
+ * **The builder opens on what the pool was read for** (SLICE-002, Batch 12, finding F). The pool's day and hub were the pool page's own state, so the link that led to the builder carried neither and the
+ * builder opened on today: an officer who had planned another day saw an empty builder until they chose it again. The address now carries them (`planning-address.ts`), the builder reads them strictly on its
+ * first render, and a value that is not exactly a whole, real day or a hub the session may use is no value: the page's own default stands, and the page says nothing about it.
+ */
+describe('the builder opens on the day and the hub it was sent for', () => {
+  const DAY = dayInDays(3);
+  const pool = () => json(200, poolPage([A, D]));
+
+  // Break caught: the builder opened on today for an officer who planned another day: the pool of today was read first and the day had to be chosen again.
+  it('reads the pool of the day in the address from its first read, and never the pool of today', async () => {
+    const world = openPlanning(`/delivery-runs/new?date=${DAY}`, {
+      handlers: { 'GET /ready-pool': pool },
+    });
+    api = world.api;
+    expect(
+      await screen.findByRole('checkbox', { name: 'Choose the visit of Recipient A' }),
+    ).toBeVisible();
+
+    expect(dayField()).toHaveValue(shown(DAY));
+    expect(poolReads().length).toBeGreaterThan(0);
+    for (const read of poolReads()) expect(read.get('service_date')).toBe(DAY);
+    expect(screen.queryByText('Choose a whole day.')).toBeNull();
+  });
+
+  // Break caught: the day of the pool lost between the pool and the save, so that a run chosen for another day was saved for today.
+  it('saves the run for the day it opened on', async () => {
+    const world = openPlanning(`/delivery-runs/new?date=${DAY}`, {
+      handlers: {
+        'GET /ready-pool': pool,
+        'POST /delivery-runs': () => json(201, createdRun([orderId('a')], 'n', DAY)),
+      },
+    });
+    api = world.api;
+    await choose(world.view, 'Recipient A');
+    await save(world.view);
+    await waitFor(() => {
+      expect(saves()).toHaveLength(1);
+    });
+    expect(await bodyOf()).toEqual({ order_ids: [orderId('a')], service_date: DAY });
+  });
+
+  // Break caught: the hub the officer named in the pool page lost on the way (it is the page's own state when the switcher is on all hubs), so that the builder asked for a hub again and read nothing.
+  it('opens on the hub in the address when the switcher is on all hubs, with no read for another', async () => {
+    const world = openPlanning(`/delivery-runs/new?date=${DAY}&hub=${OTHER_HUB_ID}`, {
+      hubs: PLANNING_HUBS,
+      handlers: { 'GET /ready-pool': pool },
+    });
+    api = world.api;
+    expect(
+      await screen.findByRole('checkbox', { name: 'Choose the visit of Recipient A' }),
+    ).toBeVisible();
+
+    expect(screen.getByRole('combobox', { name: /Hub of the run/ })).toHaveValue(OTHER_HUB_ID);
+    expect(screen.queryByText(/Planning is for one hub at a time/)).toBeNull();
+    expect(poolReads().length).toBeGreaterThan(0);
+    for (const read of poolReads()) {
+      expect(read.get('hub_id')).toBe(OTHER_HUB_ID);
+      expect(read.get('service_date')).toBe(DAY);
+    }
+  });
+
+  // Break caught: a day that only looks like one taken for the day, so that the page says it shows a day it does not (or reads a pool for text the server must refuse).
+  it.each([
+    ['a day its month does not have', '2026-02-30'],
+    ['a month that does not exist', '2026-13-01'],
+    ['a word', 'tomorrow'],
+    ['a day with one digit', '2026-12-2'],
+    ['the form the field is typed in', '22/12/2026'],
+    ['nothing', ''],
+    ['a date with a time', '2026-12-22T00:00:00Z'],
+  ])(
+    'takes %s for no day: it opens on today and says nothing about the address',
+    async (_label, bad) => {
+      const world = openPlanning(`/delivery-runs/new?date=${encodeURIComponent(bad)}`, {
+        handlers: { 'GET /ready-pool': pool },
+      });
+      api = world.api;
+      expect(
+        await screen.findByRole('checkbox', { name: 'Choose the visit of Recipient A' }),
+      ).toBeVisible();
+
+      expect(dayField()).toHaveValue(shown(todayText()));
+      for (const read of poolReads()) expect(read.get('service_date')).toBe(todayText());
+      expect(screen.queryByText('Choose a whole day.')).toBeNull();
+      if (bad !== '') expect(document.body.textContent).not.toContain(bad);
+    },
+  );
+
+  // Break caught: a hub the session may not use, or text that is no identifier, taken for the hub of the pool: it would be sent to the server as a hub, and the page would say it is that hub's pool.
+  it.each([
+    ['a hub the session does not list', FOREIGN_HUB_ID],
+    ['a word', 'all'],
+    ['a wildcard', '*'],
+    ['an identifier with a character too many', `${OTHER_HUB_ID}0`],
+    ['nothing', ''],
+  ])(
+    'takes %s for no hub when the switcher is on all hubs: the officer is asked for one and nothing is read',
+    async (_label, bad) => {
+      const world = openPlanning(`/delivery-runs/new?date=${DAY}&hub=${encodeURIComponent(bad)}`, {
+        hubs: PLANNING_HUBS,
+        handlers: { 'GET /ready-pool': pool },
+      });
+      api = world.api;
+
+      expect(await screen.findByText(/Planning is for one hub at a time/)).toBeVisible();
+      expect(screen.getByRole('combobox', { name: /Hub of the run/ })).toHaveValue('');
+      expect(poolReads()).toEqual([]);
+      // Nothing of the address is drawn as if it were the page's own: a hub the session does not list is named nowhere.
+      expect(document.body.innerHTML).not.toContain(FOREIGN_HUB_ID);
+      if (bad.length > 8) expect(document.body.innerHTML).not.toContain(bad);
+    },
+  );
+
+  // Break caught: a hub of the address that is not the session's sent as the hub of the pool by a session that has only one hub.
+  it('uses the one hub of a session that has one, whatever hub the address names', async () => {
+    const world = openPlanning(`/delivery-runs/new?date=${DAY}&hub=${FOREIGN_HUB_ID}`, {
+      handlers: { 'GET /ready-pool': pool },
+    });
+    api = world.api;
+    expect(
+      await screen.findByRole('checkbox', { name: 'Choose the visit of Recipient A' }),
+    ).toBeVisible();
+
+    expect(poolReads().length).toBeGreaterThan(0);
+    for (const read of poolReads()) expect(read.get('hub_id')).toBe(PLANNING_HUB_ID);
+    expect(api.requests.map((request) => request.url).join(' ')).not.toContain(FOREIGN_HUB_ID);
+  });
+
+  // Break caught: the way back to the pool that forgets what the builder shows, so that the officer comes back to today's pool with the hub to name again.
+  it('gives the way back to the pool the day and the hub it shows', async () => {
+    const world = openPlanning(`/delivery-runs/new?date=${DAY}&hub=${OTHER_HUB_ID}`, {
+      hubs: PLANNING_HUBS,
+      handlers: { 'GET /ready-pool': pool },
+    });
+    api = world.api;
+    const back = await screen.findByRole('link', { name: 'Back to the ready pool' });
+    expect(back).toHaveAttribute('href', `/ready-pool?date=${DAY}&hub=${OTHER_HUB_ID}`);
   });
 });
 

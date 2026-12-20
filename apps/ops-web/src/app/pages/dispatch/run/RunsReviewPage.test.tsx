@@ -25,6 +25,7 @@ import {
   roundSixRun01,
   roundSixRun02,
   runApi,
+  runFixture,
   RUN_ID,
   STOP,
 } from '../../../../test-support/run-fixture';
@@ -333,6 +334,38 @@ describe('two runs reviewed together', () => {
       ).toBeNull();
     }
     expect(screen.getByText('0 approved. 1 needs attention.')).toBeVisible();
+  });
+
+  // Break caught (Batch 12, finding F): the release for calls drawn in a review of several runs, where nothing is acted on (the officer is sent to the run's own page): a third place that could say what the other two do not.
+  it('draws the blocker that names the release and offers no release: the run’s own page does that', async () => {
+    open(
+      {
+        [READ_01]: () =>
+          answer(
+            runFixture({
+              blockers: [
+                blockerFixture({
+                  code: 'STATE_CONFLICT',
+                  rule: 'not_released',
+                  stop_id: null,
+                  order_id: null,
+                  carry_paths: [],
+                  next_action: 'RELEASE_FOR_CALLS',
+                }),
+              ],
+            }),
+          ),
+      },
+      ['dispatch.read', 'dispatch.run.assign', 'dispatch.run.dispatch'],
+    );
+    const one = await card(RUN_01);
+
+    expect(within(one).getByText(/The run has not been released for calls\./)).toBeVisible();
+    expect(within(one).queryByRole('button', { name: 'Release for calls' })).toBeNull();
+    expect(within(one).getByRole('link', { name: 'Open the run to act on these' })).toHaveAttribute(
+      'href',
+      `/delivery-runs/${RUN_ID}`,
+    );
   });
 
   // Break caught: a run that cannot be read taking the others with it, or its failure told with nothing to do about it.

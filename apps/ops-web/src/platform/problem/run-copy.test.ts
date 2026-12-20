@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { OperationFailure } from '../api/api-response';
 import { problemOf, PROBLEM_COPY } from './problem-copy';
-import { MOVE_WORDS, RUN_COPY } from './run-copy';
+import { MOVE_WORDS, RELEASE_WORDS, RUN_COPY } from './run-copy';
 
 /**
  * The words of the run's page and the review of its load (SLICE-002, E3 R12 and E4 R13), in the one table the Ops Portal keeps, keyed by operation, context and code. Proposed for the Product Owner to
@@ -180,6 +180,44 @@ describe('the words of what follows a move to another draft', () => {
 
   // Break caught: a role, a key, an engineer's word or a delivery time in the words an officer reads.
   it('name no role, key, token, server, price or delivery time', () => {
+    for (const text of ALL) {
+      expect(text, text).not.toMatch(
+        /\b(Platform Admin|Senior Ops|Ops Staff|administrator role)\b/,
+      );
+      expect(text, text).not.toMatch(/\b(dispatch|delivery|pricing|hub|settings)\.[a-z_]+/);
+      expect(text, text).not.toMatch(/\b(the server|token|idempotency|etag|If-Match)\b/i);
+      expect(text, text).not.toMatch(/\bGHS\s?\d|\d{1,2}:\d{2}/);
+    }
+  });
+});
+
+/**
+ * What the two controls that release a run for calls say when they cannot be pressed (Batch 12, finding F): one table for both places, drafts for the Product Owner. The words say why and name the day where the
+ * day is the reason, and they never name a role, a key or a time.
+ */
+describe('the words of a release that cannot be pressed', () => {
+  const DAY = 'Sat 19 Dec 2026';
+  const ALL = [
+    RELEASE_WORDS.held('day_to_come', DAY),
+    RELEASE_WORDS.held('day_passed', DAY),
+    RELEASE_WORDS.held('rider_not_ready', DAY),
+  ];
+
+  // Break caught: a run of another day told with the rider's readiness (which cannot be mended for a day that is not today), or the two kinds of other day told as one.
+  it('say a day to come, a day that has passed and a rider who is not ready, each in its own words and the day by its name', () => {
+    expect(ALL[0]).toBe(
+      'This run is for Sat 19 Dec 2026. A run is released for calls on its own day.',
+    );
+    expect(ALL[1]).toBe(
+      'This run was for Sat 19 Dec 2026. A run is released for calls on its own day only, and that day has passed.',
+    );
+    expect(ALL[2]).toBe('The rider is not ready yet: what is missing is listed under the rider.');
+    expect(new Set(ALL).size).toBe(3);
+    expect(ALL[2]).not.toContain(DAY);
+  });
+
+  // Break caught: a role, a key, an engineer's word or a time in the words an officer reads.
+  it('name no role, key, token, server, price or time', () => {
     for (const text of ALL) {
       expect(text, text).not.toMatch(
         /\b(Platform Admin|Senior Ops|Ops Staff|administrator role)\b/,

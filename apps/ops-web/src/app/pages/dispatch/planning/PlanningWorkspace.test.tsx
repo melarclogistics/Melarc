@@ -5,7 +5,12 @@ import { errorResponse, json, type FakeApi } from '../../../../test-support/fake
 import { narrowRoom, restoreRoom } from '../../../../test-support/narrow-room';
 import {
   createdRun,
+  dayInDays,
+  digitsOfDay,
   orderId,
+  OTHER_HUB_ID,
+  PLANNING_HUB_ID,
+  PLANNING_HUBS,
   poolItem,
   poolPage,
   ZONE_LABONE,
@@ -639,7 +644,7 @@ describe('the pool, and a visit that changed', () => {
     expect(within(load()).getByRole('button', { name: againName('Recipient P') })).toBeEnabled();
     expect(screen.getByRole('link', { name: 'Review and save this run' })).toHaveAttribute(
       'href',
-      '/delivery-runs/new',
+      `/delivery-runs/new?date=${todayText()}&hub=${PLANNING_HUB_ID}`,
     );
   });
 
@@ -1023,5 +1028,100 @@ describe('a parcel corrected after its visit was chosen', () => {
       order_ids: [orderId('d'), orderId('a')],
       service_date: todayText(),
     });
+  });
+});
+
+/**
+ * **The pool's day, hub and draft arrive with the builder's first render** (SLICE-002, Batch 12, finding F). The day and the hub the officer named in the pool were the pool page's own state: the link to the
+ * builder carried neither, so the builder opened on today and the officer chose the day again before the draft they had made was in front of them. The link names both, and the builder is drawn on them from
+ * its first render.
+ */
+describe('the pool’s day and hub on the way to the builder', () => {
+  const DAY = dayInDays(3);
+
+  // Break caught (the first contact with the real API, 20 December 2026): a builder that opened on today, and an empty one, until the day was chosen again.
+  it('are on the builder’s first drawing with the visits already chosen, before its own pool has been read, and the run is saved for that day', async () => {
+    let held = false;
+    let answerHeld: (response: Response) => void = () => undefined;
+    const waiting = new Promise<Response>((resolve) => {
+      answerHeld = resolve;
+    });
+    const world = openPlanning('/ready-pool', {
+      hubs: PLANNING_HUBS,
+      handlers: {
+        'GET /ready-pool': () => (held ? waiting : json(200, poolPage([A, D, E]))),
+        'POST /delivery-runs': () => json(201, createdRun([orderId('a')], 'n', DAY)),
+      },
+    });
+    api = world.api;
+    const view = world.view;
+    // The officer plans another day for the second hub, and chooses a visit.
+    await view.user.selectOptions(
+      await screen.findByRole('combobox', { name: /Hub of the run/ }),
+      'Kumasi Hub',
+    );
+    const field = within(screen.getByRole('group', { name: /Service date/ })).getByRole('textbox');
+    await view.user.clear(field);
+    await view.user.type(field, digitsOfDay(DAY));
+    await choose(view, 'Recipient A');
+    expect(await chosenText('1 visit and 1 parcel chosen (proposed, not saved)')).toBeVisible();
+
+    // The builder's own read is held: what is on the screen now is what the first render drew.
+    held = true;
+    const asked = api.requests.length;
+    await view.user.click(screen.getByRole('link', { name: 'Review and save this run' }));
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Build a delivery run' }),
+    ).toBeVisible();
+
+    expect(
+      within(screen.getByRole('group', { name: /Service date/ })).getByRole('textbox'),
+    ).toHaveValue(`${DAY.slice(8)}/${DAY.slice(5, 7)}/${DAY.slice(0, 4)}`);
+    expect(screen.getByRole('combobox', { name: /Hub of the run/ })).toHaveValue(OTHER_HUB_ID);
+    expect(await chosenText('1 visit and 1 parcel chosen (proposed, not saved)')).toBeVisible();
+    expect(within(load()).getByRole('button', { name: outName('Recipient A') })).toBeEnabled();
+    // Nothing was read for today or for the other hub on the way: every read of the builder is of the day and the hub it was sent for.
+    const builderReads = api.requests
+      .slice(asked)
+      .filter((request) => new URL(request.url).pathname === '/api/v1/ready-pool')
+      .map((request) => new URL(request.url).searchParams);
+    expect(builderReads.length).toBeGreaterThan(0);
+    for (const read of builderReads) {
+      expect(read.get('service_date')).toBe(DAY);
+      expect(read.get('hub_id')).toBe(OTHER_HUB_ID);
+    }
+
+    // The read answers, and the run is saved for the day the pool was read for.
+    answerHeld(json(200, poolPage([A, D, E])));
+    await waitFor(() => {
+      expect(saveButton()).toBeEnabled();
+    });
+    await view.user.click(saveButton());
+    await waitFor(() => {
+      expect(saves()).toHaveLength(1);
+    });
+    expect(await bodyOf()).toEqual({ order_ids: [orderId('a')], service_date: DAY });
+  });
+
+  // Break caught: the draft chosen for one day shown on the builder of another, or lost, when the way back to the pool forgets the day.
+  it('go back with the officer: the way back to the pool names them, and the pool opens on them with the draft', async () => {
+    const world = openPlanning(`/delivery-runs/new?date=${DAY}&hub=${PLANNING_HUB_ID}`, {
+      handlers: { 'GET /ready-pool': () => json(200, poolPage([A, D, E])) },
+    });
+    api = world.api;
+    const view = world.view;
+    await choose(view, 'Recipient A');
+    expect(await chosenText('1 visit and 1 parcel chosen (proposed, not saved)')).toBeVisible();
+
+    await view.user.click(await screen.findByRole('link', { name: 'Back to the ready pool' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Ready pool' })).toBeVisible();
+
+    expect(await chosenText('1 visit and 1 parcel chosen (proposed, not saved)')).toBeVisible();
+    expect(view.router.state.location.pathname).toBe('/ready-pool');
+    expect(view.router.state.location.search).toBe(`?date=${DAY}&hub=${PLANNING_HUB_ID}`);
+    const reads = api.requests
+      .filter((request) => new URL(request.url).pathname === '/api/v1/ready-pool')
+      .map((request) => new URL(request.url).searchParams.get('service_date'));
+    expect(new Set(reads)).toEqual(new Set([DAY]));
   });
 });

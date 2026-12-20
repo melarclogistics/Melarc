@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router';
+import { useNavigate, useSearchParams } from 'react-router';
 
 import { Button } from '../../../../components/ui/button/Button';
 import { ButtonLink } from '../../../../components/ui/button/ButtonLink';
@@ -18,6 +18,11 @@ import { CommandOutcomeNotice } from '../../../../components/ui/reason-confirmat
 import { useApiClient } from '../../../../platform/api/api-client';
 import { useConfirmedCommand } from '../../../../platform/api/use-confirmed-command';
 import {
+  isWholeDay,
+  planningAddressOf,
+  planningPathOf,
+} from '../../../../platform/dispatch/planning-address';
+import {
   createDeliveryRun,
   RunCreationFailure,
   type NewDeliveryRun,
@@ -34,7 +39,6 @@ import { cannotText } from '../../../../platform/problem/capability-words';
 import { problemOf } from '../../../../platform/problem/problem-copy';
 import { useSignedInSession } from '../../../../platform/session/use-permissions';
 import { formatInstant, todayText } from '../../../../platform/time/format-time';
-import { calendarDateOf } from '../../../../platform/pickup/pickup-shape';
 import { HeldPanel } from './HeldPanel';
 import { LoadList, type LoadListHandle, type ParcelMark } from './LoadList';
 import { PoolSearch } from './PoolSearch';
@@ -61,13 +65,6 @@ import { changedVisitsOf, currentRowsOf } from './visit-changes';
 import './planning-pages.css';
 
 const NO_HUBS: readonly { readonly id: string; readonly display_name: string }[] = [];
-
-/**
- * Whether a date the date field gave is one a person has finished typing. The field gives each whole date on the way to the one meant (the year 2, then 20, then 202, then 2026); a year of fewer than
- * four figures is one still being typed, and is not asked of the server.
- */
-const isFinishedDate = (date: string | null): date is string =>
-  date !== null && calendarDateOf(date) !== undefined && Number(date.slice(0, 4)) >= 1000;
 
 /** The browser's own warning for a reload or a closed tab while a choice that was not saved is held: the drafts live in the application's memory, which a reload empties. */
 function useWarnBeforeUnload(unsaved: boolean): void {
@@ -110,18 +107,23 @@ export function PlanningWorkspace({ mode }: { readonly mode: 'pool' | 'build' })
   const client = useApiClient();
   const me = useSignedInSession();
   const navigate = useNavigate();
+  const [params] = useSearchParams();
   const hubs = me?.session.authorized_hubs ?? NO_HUBS;
   const switcherHubId = useActiveHub();
   const onlyHubId = hubs.length === 1 ? hubs[0]?.id : undefined;
-  const [pickedHub, setPickedHub] = useState<string | undefined>(undefined);
-  // A run is for one hub: the switcher's, the only hub of the session, or the one the officer names here when the switcher is on *All hubs* and the session reaches several.
+  // **What the page that led here was looking at** (Batch 12, finding F): the pool's day, and the hub the officer named in it, are in the address, read strictly once, when this page is first drawn
+  // (`planning-address.ts`), and they are the first values of the page's own choices below. The page's own default stands where the address says nothing it can use, and it never says what the address held.
+  const [sentFor] = useState(() => planningAddressOf(params));
+  const [pickedHub, setPickedHub] = useState<string | undefined>(sentFor.hubId);
+  // A run is for one hub: the switcher's, the only hub of the session, or the one the officer names here when the switcher is on *All hubs* and the session reaches several (**a hub the session does not
+  // list is no hub**, wherever it came from).
   const hubId =
     switcherHubId ??
     onlyHubId ??
     (hubs.some((hub) => hub.id === pickedHub) ? pickedHub : undefined);
   const hubName = hubs.find((hub) => hub.id === hubId)?.display_name;
-  const [dayInput, setDayInput] = useState<string | null>(() => todayText());
-  const day = isFinishedDate(dayInput) ? dayInput : undefined;
+  const [dayInput, setDayInput] = useState<string | null>(() => sentFor.day ?? todayText());
+  const day = isWholeDay(dayInput) ? dayInput : undefined;
   const canBuild = me?.holds('dispatch.run.create') === true;
 
   const key = scopeKeyOf(hubId, day ?? '');
@@ -836,7 +838,10 @@ export function PlanningWorkspace({ mode }: { readonly mode: 'pool' | 'build' })
                   >
                     Save as a draft run
                   </Button>
-                  <ButtonLink to="/ready-pool" variant="secondary">
+                  <ButtonLink
+                    to={planningPathOf('/ready-pool', { day, hubId })}
+                    variant="secondary"
+                  >
                     Back to the ready pool
                   </ButtonLink>
                 </>
@@ -844,7 +849,10 @@ export function PlanningWorkspace({ mode }: { readonly mode: 'pool' | 'build' })
                 active.visits.length === 0 ? (
                   <span className="planning-support">Choose visits to review and save a run.</span>
                 ) : (
-                  <ButtonLink to="/delivery-runs/new">Review and save this run</ButtonLink>
+                  // The day and the hub the pool was read for go with the officer (`planning-address.ts`), so that the builder opens on them and the draft of that day is the first thing in it.
+                  <ButtonLink to={planningPathOf('/delivery-runs/new', { day, hubId })}>
+                    Review and save this run
+                  </ButtonLink>
                 )
               ) : (
                 <span className="planning-support">{cannotText('dispatch.run.create')}</span>

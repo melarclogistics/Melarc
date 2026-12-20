@@ -1,5 +1,5 @@
 import { screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   installFakeApi,
@@ -57,7 +57,14 @@ const PLANNER = [
 ];
 
 let api: FakeApi;
+// **The run's day is today** (Batch 12, finding F): the page judges the day of a draft against the day it is in Accra before it offers the release, so these tests are held at a morning of the day the sample
+// runs are for, and a test of another day says so. Only the date is the test's: the timers stay real, so that the screen's own waits (and the user's keystrokes) run as they do.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(`${DAY}T10:00:00.000Z`));
+});
 afterEach(() => {
+  vi.useRealTimers();
   expect(api.unhandled).toEqual([]);
   api.restore();
   restoreRoom();
@@ -276,6 +283,217 @@ describe('the release of a run for calls', () => {
     const clear = sent(`POST /motorcycle-reports/${String(openReportFixture().id)}/clear`)[0];
     expect(clear?.headers.get('If-Match')).toBe('"report-1"');
     expect(clear?.headers.get('Idempotency-Key')).toBeNull();
+  });
+});
+
+/**
+ * **One rule for the two controls that release a run for calls** (SLICE-002, Batch 12, finding F). A draft whose rider has been given has *Release for calls* at the head of the page and, while the run has not
+ * been released, again beside the blocker that says so. At the first contact with the real API (20 December 2026) the rider was not ready: the one at the head was disabled and the one beside the blocker was
+ * enabled, and the API refused it (`not_service_day`). Both are now drawn from one answer to *may this run be released now, and is a release on its way* (`run-release.ts`), by one component, with the same
+ * words when it cannot be pressed. **The server still decides**: a release that is offered and refused is told as it always was.
+ */
+describe('the two controls that release a run for calls follow one rule', () => {
+  const BLOCKS = 'What keeps the load from being approved';
+  const RELEASE = `POST /delivery-runs/${RUN_ID}/release`;
+  /** What the API gives a draft that has not been released: the run is not released, and the next act is the release. */
+  const NOT_RELEASED = blockerFixture({
+    code: 'STATE_CONFLICT',
+    rule: 'not_released',
+    stop_id: null,
+    order_id: null,
+    carry_paths: [],
+    next_action: 'RELEASE_FOR_CALLS',
+  });
+  const draft = (overrides: Record<string, unknown> = {}) =>
+    runFixture({ blockers: [NOT_RELEASED], ...overrides });
+  const NOT_READY = readinessFixture({
+    ready: false,
+    failures: ['not_checked_in'],
+    status: null,
+    motorcycle: null,
+  });
+  const DAY_TEXT = 'Sat 19 Dec 2026';
+  const NOT_READY_WORDS = 'The rider is not ready yet: what is missing is listed under the rider.';
+  const DAY_TO_COME = `This run is for ${DAY_TEXT}. A run is released for calls on its own day.`;
+  const DAY_PASSED = `This run was for ${DAY_TEXT}. A run is released for calls on its own day only, and that day has passed.`;
+
+  /**
+   * The two controls the page draws for the release: the one at the head of the page and the one beside the blocker. The question that a press opens has a button of the same name, which is neither.
+   */
+  const controls = () => {
+    const list = screen.queryByRole('list', { name: BLOCKS });
+    const found = screen
+      .queryAllByRole('button', { name: 'Release for calls' })
+      .filter((button) => button.closest('dialog') === null);
+    return {
+      row: found.find((button) => list?.contains(button) === true),
+      head: found.find((button) => list?.contains(button) !== true),
+    };
+  };
+  /** A control the test presses: it fails by name when the page did not draw it. */
+  const drawn = (button: HTMLElement | undefined): HTMLElement => {
+    if (button === undefined) throw new Error('The page did not draw this control.');
+    return button;
+  };
+  const waitForTheBlocker = () => screen.findByRole('list', { name: BLOCKS });
+
+  // Break caught: a control that is open at the head and shut beside the blocker (or the other way about) for a run that can be released.
+  it('are both open for a run of today whose rider is ready, and either opens the one question', async () => {
+    const { user } = open(() => answer(draft()), PLANNER, {
+      'GET /rider-readiness': () => json(200, readinessPage()),
+    });
+    await waitForTheBlocker();
+    const { head, row } = controls();
+    expect(head).toBeEnabled();
+    expect(row).toBeEnabled();
+    expect(row).not.toHaveAttribute('aria-busy');
+
+    await user.click(drawn(row));
+    const question = await screen.findByRole('alertdialog', {
+      name: 'Release this run for calls?',
+    });
+    expect(within(question).getByText(/No message goes to any customer/)).toBeVisible();
+    // The question is one: the control at the head of the page opens the same one, and no second is drawn.
+    await user.click(within(question).getByRole('button', { name: 'Cancel' }));
+    await user.click(drawn(head));
+    expect(await screen.findAllByRole('alertdialog')).toHaveLength(1);
+  });
+
+  // Break caught (the first contact with the real API, 20 December 2026): the control beside the blocker open for a rider who is not ready, which the API then refused.
+  it('are both shut, with the same words, while the rider is not ready', async () => {
+    open(() => answer(draft()), PLANNER, {
+      'GET /rider-readiness': () => json(200, readinessPage([NOT_READY])),
+    });
+    await waitForTheBlocker();
+    await screen.findAllByText(NOT_READY_WORDS);
+
+    const { head, row } = controls();
+    expect(head).toBeDisabled();
+    expect(row).toBeDisabled();
+    // The same sentence at the head of the page and beside the blocker, and no other reason.
+    expect(screen.getAllByText(NOT_READY_WORDS)).toHaveLength(2);
+    expect(screen.queryByText(DAY_TO_COME)).toBeNull();
+    expect(screen.queryByText(DAY_PASSED)).toBeNull();
+  });
+
+  // Break caught: a run of another day released from the control that does not look at the day, which the API refuses (`not_service_day`).
+  it.each([
+    ['a day to come', '2026-12-18T10:00:00.000Z', DAY_TO_COME],
+    ['a day that has passed', '2026-12-20T10:00:00.000Z', DAY_PASSED],
+  ])('are both shut, with the same words, for a run of %s', async (_label, now, words) => {
+    vi.setSystemTime(new Date(now));
+    open(() => answer(draft()), PLANNER, {
+      // The rider's readiness for another day says nothing the officer can mend today (a check-in is for today only), so it is not what the page says.
+      'GET /rider-readiness': () => json(200, readinessPage([NOT_READY])),
+    });
+    await waitForTheBlocker();
+    await screen.findAllByText(words);
+
+    const { head, row } = controls();
+    expect(head).toBeDisabled();
+    expect(row).toBeDisabled();
+    expect(screen.getAllByText(words)).toHaveLength(2);
+    expect(screen.queryByText(NOT_READY_WORDS)).toBeNull();
+  });
+
+  // Break caught: a control beside the blocker of a run that has been released already (a read that is a little behind the act), so that a press asks the API to release it again.
+  it('are neither drawn for a run that has been released', async () => {
+    open(() => answer(draft({ released_for_confirmation_at: RELEASED })), PLANNER);
+    await waitForTheBlocker();
+
+    expect(controls()).toEqual({ head: undefined, row: undefined });
+  });
+
+  // Break caught: the control beside the blocker open for a run that has no rider, which the API refuses (`no_rider`): the rider comes first, and the page's one act is to assign one.
+  it('are neither drawn for a run that has no rider, and the one act is to give it one', async () => {
+    open(() => answer(draft({ assigned_rider_id: null })), PLANNER);
+    await waitForTheBlocker();
+
+    expect(controls()).toEqual({ head: undefined, row: undefined });
+    expect(screen.getByRole('button', { name: 'Assign a rider' })).toBeEnabled();
+  });
+
+  // Break caught: a control drawn for a session that may not release a run, because the blocker names the act.
+  it('are neither drawn for a session that may not release a run, and the words of the rider’s state stay', async () => {
+    open(
+      () => answer(draft()),
+      PLANNER.filter((key) => key !== 'dispatch.run.assign'),
+      { 'GET /rider-readiness': () => json(200, readinessPage([NOT_READY])) },
+    );
+    await waitForTheBlocker();
+    await screen.findByText(NOT_READY_WORDS);
+
+    expect(controls()).toEqual({ head: undefined, row: undefined });
+  });
+
+  // Break caught: a release that is on its way drawn as one that can be pressed again at one of the two places, so that a second press is a second question about an act that was already asked.
+  it('both say the release is on its way while it is, ignore a press, and are gone once it is done', async () => {
+    let released = false;
+    let answerRelease: (response: Response) => void = () => undefined;
+    const waiting = new Promise<Response>((resolve) => {
+      answerRelease = resolve;
+    });
+    const { user } = open(
+      () =>
+        released
+          ? answer(runFixture({ released_for_confirmation_at: RELEASED }), 'v2')
+          : answer(draft()),
+      PLANNER,
+      {
+        'GET /rider-readiness': () => json(200, readinessPage()),
+        [RELEASE]: () => waiting,
+      },
+    );
+    await waitForTheBlocker();
+    await user.click(drawn(controls().row));
+    const question = await screen.findByRole('alertdialog', {
+      name: 'Release this run for calls?',
+    });
+    await user.click(within(question).getByRole('button', { name: 'Release for calls' }));
+    await waitFor(() => {
+      expect(sent(RELEASE)).toHaveLength(1);
+    });
+
+    // On its way: both controls say so, and neither does anything when it is pressed.
+    await waitFor(() => {
+      expect(controls().head).toHaveAttribute('aria-busy', 'true');
+    });
+    expect(controls().row).toHaveAttribute('aria-busy', 'true');
+    await user.click(drawn(controls().head));
+    await user.click(drawn(controls().row));
+    expect(screen.getAllByRole('alertdialog')).toHaveLength(1);
+    expect(sent(RELEASE)).toHaveLength(1);
+
+    // The answer comes: the run is released, and neither control is drawn.
+    released = true;
+    answerRelease(
+      answer(editAnswerOf(runFixture({ released_for_confirmation_at: RELEASED })), 'v2'),
+    );
+    expect(
+      await screen.findByText(/The run is released: the rider can now call these recipients/),
+    ).toBeVisible();
+    await waitFor(() => {
+      expect(controls()).toEqual({ head: undefined, row: undefined });
+    });
+  });
+
+  // Break caught: the server's last word taken away from it. The page knows the calendar day and not the hub's own end of it, so it can offer a release that the API refuses (`not_service_day`): that is told in the API's words, as it always was.
+  it('still tell a release that the API refuses for the day in its own words', async () => {
+    const { user } = open(() => answer(draft()), PLANNER, {
+      'GET /rider-readiness': () => json(200, readinessPage()),
+      [RELEASE]: () => refusal(409, 'STATE_CONFLICT', { rule: 'not_service_day' }),
+    });
+    await waitForTheBlocker();
+    await user.click(drawn(controls().head));
+    const question = await screen.findByRole('alertdialog', {
+      name: 'Release this run for calls?',
+    });
+    await user.click(within(question).getByRole('button', { name: 'Release for calls' }));
+
+    expect(
+      await within(question).findByText('A run is released on its own day only.'),
+    ).toBeVisible();
+    expect(screen.queryByText(DIAGNOSTIC)).toBeNull();
   });
 });
 

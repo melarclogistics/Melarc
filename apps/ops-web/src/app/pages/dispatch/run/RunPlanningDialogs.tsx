@@ -113,7 +113,15 @@ export function ReleaseRunDialog({
   onCancel,
   onReload,
   onRefused,
-}: ActProps & { readonly onRefused?: () => void }) {
+  onSending,
+}: ActProps & {
+  readonly onRefused?: () => void;
+  /**
+   * The act is on its way (true) or has come back, whatever it came back with (false): the page draws the two controls that open this question as busy while it is (`run-release.ts`), so that neither
+   * can ask the same question again about an act that was already asked.
+   */
+  readonly onSending?: (sending: boolean) => void;
+}) {
   const client = useApiClient();
   return (
     <ActDialog<Versioned, RunRecord>
@@ -129,9 +137,14 @@ export function ReleaseRunDialog({
       operation="releaseDeliveryRunForConfirmation"
       retryable
       build={() => ({ version: etag })}
-      send={(command, key) =>
-        releaseDeliveryRunForConfirmation(client, run.id, command.version, key)
-      }
+      send={async (command, key) => {
+        onSending?.(true);
+        try {
+          return await releaseDeliveryRunForConfirmation(client, run.id, command.version, key);
+        } finally {
+          onSending?.(false);
+        }
+      }}
       onDone={onDone}
       onCancel={onCancel}
       onReload={onReload}

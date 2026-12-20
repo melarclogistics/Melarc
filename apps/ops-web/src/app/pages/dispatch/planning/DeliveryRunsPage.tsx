@@ -25,6 +25,7 @@ import {
   type QueueWorkspaceHandle,
 } from '../../../../components/ui/templates/QueueWorkspace';
 import { OperationFailure } from '../../../../platform/api/api-response';
+import { planningPathOf } from '../../../../platform/dispatch/planning-address';
 import {
   RUN_LIST_STATES,
   type RunListState,
@@ -435,7 +436,13 @@ export function DeliveryRunsPage() {
               },
             },
             ...(me.holds('dispatch.run.create')
-              ? { actions: <ButtonLink to="/delivery-runs/new">Build a delivery run</ButtonLink> }
+              ? {
+                  actions: (
+                    <ButtonLink to={planningPathOf('/delivery-runs/new', { day: date, hubId })}>
+                      Build a delivery run
+                    </ButtonLink>
+                  ),
+                }
               : {}),
           }}
           views={{
@@ -495,7 +502,10 @@ export function DeliveryRunsPage() {
           notice={
             <>
               <p className="planning-note">
-                {PLANNING_WORDS.runs.approvalNote} <Link to="/ready-pool">Open the ready pool</Link>
+                {PLANNING_WORDS.runs.approvalNote}{' '}
+                <Link to={planningPathOf('/ready-pool', { day: date, hubId })}>
+                  Open the ready pool
+                </Link>
               </p>
               {reviewRefusal === undefined ? null : (
                 <Alert variant="danger" announce>

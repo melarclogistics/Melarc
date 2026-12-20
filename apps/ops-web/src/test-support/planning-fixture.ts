@@ -1,5 +1,6 @@
 import type { components } from '@melarc/api-client';
 
+import { todayText } from '../platform/time/format-time';
 import { PICKUP_HUB_ID } from './pickup-fixture';
 
 /**
@@ -12,6 +13,23 @@ type RunBody = components['schemas']['DeliveryRun'];
 
 export { PICKUP_HUB_ID as PLANNING_HUB_ID };
 export const OTHER_HUB_ID = '6c7d8e9f-0a12-4b3c-8d4e-5f6a7b8c9d0e';
+/** A hub the session of a test does not list: a value in an address that names it is a hub the officer may not use. */
+export const FOREIGN_HUB_ID = '7d8e9f0a-1b23-4c4d-9e5f-6a7b8c9d0e1f';
+/** The two hubs of a session that reaches several: the switcher starts on *All hubs*, and a run is for one of them. */
+export const PLANNING_HUBS = [
+  { id: PICKUP_HUB_ID, display_name: 'Accra Central' },
+  { id: OTHER_HUB_ID, display_name: 'Kumasi Hub' },
+] as const;
+
+/**
+ * The day `days` after today in Accra, as the date field and the API write it (`YYYY-MM-DD`): a test that needs a day other than today's takes it from the clock it runs on, so that it never meets
+ * the day the pool opens on by chance.
+ */
+export const dayInDays = (days: number): string =>
+  new Date(Date.parse(`${todayText()}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+
+/** The digits an officer types into the date field for a day (`DDMMYYYY`; the field puts the slashes in). */
+export const digitsOfDay = (day: string): string => day.split('-').toReversed().join('');
 export const ZONE_OSU = 'a1a1a1a1-0000-4000-8000-000000000001';
 export const ZONE_LABONE = 'a1a1a1a1-0000-4000-8000-000000000002';
 export const ZONE_TEMA = 'a1a1a1a1-0000-4000-8000-000000000003';

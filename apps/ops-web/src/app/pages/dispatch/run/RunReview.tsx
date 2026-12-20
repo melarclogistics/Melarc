@@ -25,6 +25,7 @@ import type {
 import { problemOf } from '../../../../platform/problem/problem-copy';
 import { formatInstant } from '../../../../platform/time/format-time';
 import { LoadActDialog } from './LoadActDialog';
+import { ReleaseControl, type ReleaseAct } from './ReleaseControl';
 import { callPathOf } from './RunStops';
 import {
   APPROVAL_STATE_MAP,
@@ -75,7 +76,11 @@ export interface BlockerActs {
   readonly canEdit: boolean;
   readonly canAssign: boolean;
   readonly onTakeOff?: (stopIds: readonly string[]) => void;
-  readonly onRelease?: () => void;
+  /**
+   * **The release for calls, as the page decided it** (Batch 12, finding F): the same offer, the same words and the same act as the control at the head of the page, so that the two cannot disagree. A
+   * session that may not release is given none.
+   */
+  readonly release?: ReleaseAct;
   readonly onAssign?: () => void;
   readonly onAdd?: () => void;
 }
@@ -113,11 +118,10 @@ function BlockerAction({
         </Button>
       ) : null;
     case 'RELEASE_FOR_CALLS':
-      return acts?.canAssign === true && acts.onRelease !== undefined ? (
-        <Button type="button" variant="secondary" onClick={acts.onRelease}>
-          Release for calls
-        </Button>
-      ) : null;
+      // Whether the run may be released now is the page's one answer (`releaseOfferOf`), drawn here as it is at the head of the page: never worked out from the blocker alone.
+      return acts?.release === undefined ? null : (
+        <ReleaseControl act={acts.release} variant="secondary" showWords />
+      );
     case 'ASSIGN_RIDER':
     case 'CHANGE_MOTORCYCLE_OR_RIDER':
       return acts?.canAssign === true && acts.onAssign !== undefined ? (

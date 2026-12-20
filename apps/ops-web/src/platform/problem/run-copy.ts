@@ -1,3 +1,4 @@
+import type { ReleaseHold } from '../dispatch/run-release';
 import type { CopyRule } from './problem-copy';
 
 /**
@@ -42,6 +43,24 @@ export const MOVE_WORDS = {
     `The run the parcels went to${code === undefined ? '' : ` (${code})`} could not be read again just now, so this page cannot say what it holds. The move itself is done, and nothing was moved a second time.`,
   /** The retry of that read, which reads and does nothing else. */
   readOtherAgain: 'Read the other run again',
+} as const;
+
+/**
+ * What the two controls that release a run for calls say when they are drawn and cannot be pressed (SLICE-002, Batch 12, finding F): **one table**, so that the control at the head of the page and the one beside
+ * the blocker say the same thing (`ReleaseControl`). The first two are the API's own rule told before it is asked (`not_service_day`: a run is released on its own day), the third is the server's verdict on the
+ * rider as the readiness read gave it. Drafts for the Product Owner, which no one has approved.
+ */
+export const RELEASE_WORDS = {
+  held: (hold: ReleaseHold, day: string): string => {
+    switch (hold) {
+      case 'day_to_come':
+        return `This run is for ${day}. A run is released for calls on its own day.`;
+      case 'day_passed':
+        return `This run was for ${day}. A run is released for calls on its own day only, and that day has passed.`;
+      case 'rider_not_ready':
+        return 'The rider is not ready yet: what is missing is listed under the rider.';
+    }
+  },
 } as const;
 
 export const RUN_COPY: readonly CopyRule[] = [
