@@ -83,6 +83,20 @@ export const QUEUE_CHANGING_ACTS: readonly QueueChangingAct[] = [
   },
   {
     method: 'POST',
+    path: '/pickup-manifests/{id}/add-stops',
+    operation: 'addPickupStops',
+    queues: ['PICKUP_UNMANIFESTED_POOL'],
+    why: 'The requests added to a draft leave the pool.',
+  },
+  {
+    method: 'POST',
+    path: '/pickup-manifests/{id}/remove-stop',
+    operation: 'removePickupStop',
+    queues: ['PICKUP_UNMANIFESTED_POOL'],
+    why: 'The request of a stop taken off a draft is released: if it is still confirmed it returns to the pool.',
+  },
+  {
+    method: 'POST',
     path: '/pickup-manifests/{id}/assign-rider',
     operation: 'assignRider',
     queues: [],

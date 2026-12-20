@@ -27,17 +27,20 @@ import { manifestKey } from '../../../platform/manifest/use-manifest-queries';
 import { writeAnswer } from '../../../platform/query/write-answer';
 import { useRiderName } from '../../../platform/rider/use-rider-queries';
 import { subjectLogPath } from '../../../platform/notifications/notification-shape';
+import { usePickupRequest } from '../../../platform/pickup/use-pickup-queries';
 import { lackedText } from '../../../platform/problem/capability-words';
+import { STOPS_WORDS } from '../../../platform/problem/manifest-copy';
 import { useSignedInSession } from '../../../platform/session/use-permissions';
 import { formatInstant } from '../../../platform/time/format-time';
 import { NoteActDialog } from '../pickup/PickupActDialogs';
 import { serviceDateText } from '../pickup/pickup-presentation';
 import { hubNameOf } from '../staff/staff-presentation';
 import { ClosedInHubsName, CustodySection, RiderName } from './CustodySection';
+import { AddStopsSection } from './AddStopsSection';
 import { AssignRiderDialog, DispatchDialog } from './ManifestActDialogs';
 import { MANIFEST_STATE_MAP, MANIFEST_STATE_SENTENCES, stopsText } from './manifest-presentation';
 import type { SkippedState } from './StopSkipPage';
-import { StopsSection } from './StopsSection';
+import { StopsSection, type RemovedStop } from './StopsSection';
 import { useFocusFallenToHeading, WithManifest } from './WithManifest';
 import '../pickup/pickup-pages.css';
 import './manifests-pages.css';
@@ -134,6 +137,38 @@ function historyOf(manifest: ManifestView): readonly TimelineEntry[] {
   }));
 }
 
+/**
+ * The news of a stop taken off, in the order the evidence comes: **first only what the answer shows** (the stop is off and kept as history, with the note), then, once a read of the request **made after
+ * the act** has answered, what it shows of the request (never what the page read when it opened, and never before the read has answered). A request that is confirmed and that no rider is committed to is back
+ * in the pool; one cancelled in the meantime keeps its status and the charge decision made on it; anything else, and a read that failed, says nothing more, and promises nothing.
+ */
+function RemovedNotice({
+  removed,
+  withRider,
+}: {
+  readonly removed: RemovedStop;
+  /** The answer names a rider: the commitment the removal ends. */
+  readonly withRider: boolean;
+}) {
+  const me = useSignedInSession();
+  const read = usePickupRequest(removed.stop.pickup_request_id, me?.holds('pickup.read') === true);
+  const request = read.data?.request;
+  const fate =
+    request === undefined
+      ? undefined
+      : request.state === 'CANCELLED'
+        ? STOPS_WORDS.remove.cancelled
+        : request.state === 'CONFIRMED' && request.rider_assigned !== true
+          ? STOPS_WORDS.remove.backInPool(withRider && request.rider_assigned === false)
+          : undefined;
+  return (
+    <>
+      {STOPS_WORDS.remove.done(removed.stop.sequence, removed.code)}{' '}
+      <span aria-live="polite">{fate}</span>
+    </>
+  );
+}
+
 function Manifest({
   record,
   query,
@@ -147,7 +182,7 @@ function Manifest({
   const location = useLocation();
   const arrival = location.state as (CreatedState & SkippedState) | null;
   const [open, setOpen] = useState<Act | undefined>(undefined);
-  const [notice, setNotice] = useState<string | undefined>(
+  const [notice, setNotice] = useState<ReactNode>(
     arrival?.created === true
       ? 'The pickup run is made. It is a draft: order its stops, give it a rider and dispatch it.'
       : arrival?.skipped === true
@@ -156,6 +191,8 @@ function Manifest({
   );
   // The stops a refused dispatch named, until the pickup run is read again.
   const [flagged, setFlagged] = useState<ReadonlySet<string>>(new Set());
+  // Whether the order of the stops is being changed, which the stops section tells: nothing is added under an order that is not saved.
+  const [ordering, setOrdering] = useState(false);
   const noticeBox = useRef<HTMLDivElement>(null);
   // Focus goes to the news of an act the person has just done, here; the news of an arrival (the run was just made, a stop was just
   // skipped) is read in its place, because the arrival has put focus on the heading of the page, where a person starts.
@@ -187,7 +224,7 @@ function Manifest({
    * the answer), which is written into the page's read; the run was read again after every act, and the request counts of a journey showed it (the review of f6cf02b). An act whose
    * answer is not the run (a custody act, which may have completed it) reads the run again.
    */
-  function done(text: string, answer?: ManifestRecord): void {
+  function done(text: ReactNode, answer?: ManifestRecord): void {
     focusNotice.current = true;
     setOpen(undefined);
     setFlagged(new Set());
@@ -198,10 +235,15 @@ function Manifest({
       void writeAnswer<ManifestRecord>(queryClient, manifestKey(id), answer);
     }
   }
+  /** The pool is read again where the page shows it: what an act put in it or took out of it is what the pool is now. */
+  function refreshPool(): void {
+    void queryClient.invalidateQueries({ queryKey: ['pickup-requests', 'list'] });
+  }
   function reload(): Promise<unknown> {
     setOpen(undefined);
     setNotice(undefined);
     setFlagged(new Set());
+    refreshPool();
     return query.refetch();
   }
   /** Stops by their place in the order, which is how an officer reads a run: "stops 2 and 4". */
@@ -218,6 +260,12 @@ function Manifest({
   const holdsAssign = me.holds('pickup.manifest.assign');
   const holdsDispatch = me.holds('pickup.manifest.dispatch');
   const holdsCancel = me.holds('pickup.manifest.create');
+  // Adding requests and taking a stop off are the draft's own acts, behind the same key as its cancellation and the order of its stops.
+  const holdsEdit = holdsCancel;
+  // The stops taken off stay in the run as history: told beside the stops it lists, for the officer who counts them.
+  const takenOff = manifest.stops.filter(
+    (stop) => stop.skipped?.reason_code === 'STOP_REMOVED',
+  ).length;
   const actButton = (act: Act, primary: boolean): ReactNode => (
     <Button
       key={act}
@@ -331,7 +379,10 @@ function Manifest({
       label: 'Rider',
       value: riderId === undefined ? 'No rider assigned yet' : <RiderName id={riderId} />,
     },
-    { label: 'Stops', value: stopsText(manifest.stops.length) },
+    {
+      label: 'Stops',
+      value: `${stopsText(manifest.stops.length)}${takenOff === 0 ? '' : `, ${STOPS_WORDS.taken(takenOff)}`}`,
+    },
     // Who holds the parcels of a run in progress, and who closed a completed one (D-CL4): stated to staff by the API, and drawn only where it says them.
     ...(manifest.custody === undefined
       ? []
@@ -403,7 +454,35 @@ function Manifest({
                 done('The order of the stops is saved.', answer);
               }}
               onReload={reload}
+              onOrdering={setOrdering}
+              onRemoved={(answer, removed) => {
+                refreshPool();
+                done(
+                  <RemovedNotice
+                    removed={removed}
+                    withRider={answer.manifest.assigned_rider_id !== undefined}
+                  />,
+                  answer,
+                );
+              }}
             />
+            {draft && holdsEdit ? (
+              <AddStopsSection
+                record={record}
+                ordering={ordering}
+                onReload={reload}
+                onAdded={(answer, added) => {
+                  refreshPool();
+                  done(
+                    STOPS_WORDS.add.added(
+                      added.length,
+                      answer.manifest.assigned_rider_id !== undefined,
+                    ),
+                    answer,
+                  );
+                }}
+              />
+            ) : null}
             {inProgress ? <CustodySection record={record} onDone={done} onReload={reload} /> : null}
           </>
         }

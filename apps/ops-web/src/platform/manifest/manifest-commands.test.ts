@@ -9,6 +9,7 @@ import {
   MANIFEST_HUB_ID,
   MANIFEST_ID,
   REQUEST_ONE_ID,
+  REQUEST_THREE_ID,
   REQUEST_TWO_ID,
   STOP_ONE_ID,
   STOP_THREE_ID,
@@ -18,12 +19,14 @@ import {
 import { ApiError } from '@melarc/api-client/browser';
 import {
   acceptRunCustodyHandover,
+  addPickupStops,
   assignRider,
   cancelPickupManifest,
   createPickupManifest,
   dispatchManifest,
   failRunCustodyHandover,
   initiateRunCustodyHandover,
+  removePickupStop,
   setManifestStopOrder,
   skipPickupStop,
 } from './manifest-commands';
@@ -155,6 +158,163 @@ describe('setManifestStopOrder', () => {
         [STOP_THREE_ID, STOP_TWO_ID, STOP_ONE_ID],
         KEY,
       ),
+    ).rejects.toBeInstanceOf(ApiError);
+  });
+});
+
+describe('addPickupStops (AC-SLICE-002-30)', () => {
+  const ADD = `POST /pickup-manifests/${MANIFEST_ID}/add-stops`;
+  const withThird = (overrides: Parameters<typeof manifestFixture>[0] = {}) =>
+    manifestFixture({
+      stops: [
+        stopFixture(),
+        stopFixture({ id: STOP_TWO_ID, pickup_request_id: REQUEST_TWO_ID, sequence: 2 }),
+        stopFixture({ id: STOP_THREE_ID, pickup_request_id: REQUEST_THREE_ID, sequence: 3 }),
+      ],
+      ...overrides,
+    });
+
+  it('posts the requests in the order chosen and the reason of each carried-over one, under a key and the version', async () => {
+    api = installFakeApi({ [ADD]: () => json(200, withThird(), etag('"v9"')) });
+
+    const record = await addPickupStops(
+      client(),
+      MANIFEST_ID,
+      VERSION,
+      {
+        pickup_request_ids: [REQUEST_THREE_ID],
+        carryover: [
+          { pickup_request_id: REQUEST_THREE_ID, reason_code: 'DEMO_LATE', note: 'Gate' },
+        ],
+      },
+      KEY,
+    );
+
+    expect(last().method).toBe('POST');
+    expect(new URL(last().url).pathname).toBe(`/api/v1/pickup-manifests/${MANIFEST_ID}/add-stops`);
+    expect(last().headers.get('If-Match')).toBe(VERSION);
+    expect(last().headers.get('Idempotency-Key')).toBe(KEY);
+    expect(await bodyOf()).toEqual({
+      pickup_request_ids: [REQUEST_THREE_ID],
+      carryover: [{ pickup_request_id: REQUEST_THREE_ID, reason_code: 'DEMO_LATE', note: 'Gate' }],
+    });
+    expect(record.etag).toBe('"v9"');
+    expect(record.manifest.stops).toHaveLength(3);
+  });
+
+  it('sends no carry-over when there is none', async () => {
+    api = installFakeApi({ [ADD]: () => json(200, withThird(), etag('"v9"')) });
+
+    await addPickupStops(
+      client(),
+      MANIFEST_ID,
+      VERSION,
+      { pickup_request_ids: [REQUEST_THREE_ID] },
+      KEY,
+    );
+
+    expect(await bodyOf()).toEqual({ pickup_request_ids: [REQUEST_THREE_ID] });
+  });
+
+  // Break caught: an addition taken as done when the answer is not the draft with a stop for each request, or has no version to act on.
+  it.each([
+    [
+      'a manifest that is not a draft',
+      () => json(200, withThird({ state: 'DISPATCHED' }), etag('"v9"')),
+    ],
+    [
+      'a draft that holds no stop for the request',
+      () => json(200, manifestFixture({ stops: [stopFixture()] }), etag('"v9"')),
+    ],
+    ['another manifest', () => json(200, withThird({ id: STOP_ONE_ID }), etag('"v9"'))],
+    ['a draft with no version', () => json(200, withThird())],
+  ])('reads %s as an answer that is not the API’s', async (_name, answer) => {
+    api = installFakeApi({ [ADD]: answer });
+
+    await expect(
+      addPickupStops(
+        client(),
+        MANIFEST_ID,
+        VERSION,
+        { pickup_request_ids: [REQUEST_THREE_ID] },
+        KEY,
+      ),
+    ).rejects.toBeInstanceOf(ApiError);
+  });
+});
+
+describe('removePickupStop (AC-SLICE-002-31)', () => {
+  const REMOVE = `POST /pickup-manifests/${MANIFEST_ID}/remove-stop`;
+  const NOTE = 'The shop asked for another day';
+  const taken = (overrides: Parameters<typeof stopFixture>[0] = {}) =>
+    manifestFixture({
+      stops: [
+        stopFixture(),
+        stopFixture({
+          id: STOP_TWO_ID,
+          pickup_request_id: REQUEST_TWO_ID,
+          sequence: 2,
+          state: 'SKIPPED',
+          skipped: { reason_code: 'STOP_REMOVED', note: NOTE, skipped_at: '2026-11-03T09:00:00Z' },
+          claim_released: true,
+          ...overrides,
+        }),
+      ],
+    });
+
+  it('posts the stop and the note under a key and the version, and keeps the stop as history', async () => {
+    api = installFakeApi({ [REMOVE]: () => json(200, taken(), etag('"v10"')) });
+
+    const record = await removePickupStop(client(), MANIFEST_ID, VERSION, STOP_TWO_ID, NOTE, KEY);
+
+    expect(last().method).toBe('POST');
+    expect(new URL(last().url).pathname).toBe(
+      `/api/v1/pickup-manifests/${MANIFEST_ID}/remove-stop`,
+    );
+    expect(last().headers.get('If-Match')).toBe(VERSION);
+    expect(last().headers.get('Idempotency-Key')).toBe(KEY);
+    expect(await bodyOf()).toEqual({ stop_id: STOP_TWO_ID, note: NOTE });
+    expect(record.etag).toBe('"v10"');
+    expect(record.manifest.stops).toHaveLength(2);
+    expect(record.manifest.stops[1]).toMatchObject({
+      state: 'SKIPPED',
+      skipped: { reason_code: 'STOP_REMOVED', note: NOTE },
+      claim_released: true,
+    });
+  });
+
+  // Break caught: a removal taken as done when the answer does not keep the stop as taken off with its note and its claim released, is not a draft, or has no version.
+  it.each([
+    [
+      'a stop still pending',
+      () =>
+        json(200, taken({ state: 'PENDING', skipped: null, claim_released: false }), etag('"v10"')),
+    ],
+    [
+      'a stop skipped for another reason',
+      () =>
+        json(
+          200,
+          taken({
+            skipped: { reason_code: 'REQUEST_CANCELLED', skipped_at: '2026-11-03T09:00:00Z' },
+          }),
+          etag('"v10"'),
+        ),
+    ],
+    [
+      'a stop whose claim is not released',
+      () => json(200, taken({ claim_released: false }), etag('"v10"')),
+    ],
+    [
+      'a manifest that is not a draft',
+      () => json(200, { ...taken(), state: 'DISPATCHED' }, etag('"v10"')),
+    ],
+    ['a manifest with no version', () => json(200, taken())],
+  ])('reads %s as an answer that is not the API’s', async (_name, answer) => {
+    api = installFakeApi({ [REMOVE]: answer });
+
+    await expect(
+      removePickupStop(client(), MANIFEST_ID, VERSION, STOP_TWO_ID, NOTE, KEY),
     ).rejects.toBeInstanceOf(ApiError);
   });
 });

@@ -8,7 +8,8 @@ import { answerQueueSummary } from './queue-summary';
  * use. A manifest is made from the pool of confirmed requests under a key, with the reason of each overdue request; its stops are ordered whole
  * on the version read; a rider is assigned to a draft and the manifest is dispatched as a separate act; a cancellation needs a note; a stop is
  * skipped with a reason of the catalogue (a note where the reason says so) on the version of the stop, and the run is completed by System when
- * the last stop to be worked is skipped with nothing collected and no custody handover took parcels (D-CL2). The custody handover is **written from the contract** (S1.24) and answered by
+ * the last stop to be worked is skipped with nothing collected and no custody handover took parcels (D-CL2). A draft gains requests (`add-stops`: judged as at creation, appended after the last stop, one refused list adds
+ * nothing) and loses a stop (`remove-stop`: a note, the stop kept as history with its claim released, its request back in the pool; R14). The custody handover is **written from the contract** (S1.24) and answered by
  * this stand-in, not by the API (the operations of S1.24 are in the contract, and no run here reached them), so what these tests prove is the screens against
  * the contract and nothing of the server. Every request is recorded as the browser sent it, and any other request to `/api` is a failure of the
  * test: it is answered with a network error and listed in `unexpected`, which a test asserts is empty.
@@ -75,6 +76,8 @@ export interface WorldStop {
   sequence: number;
   state: 'PENDING' | 'ARRIVED' | 'COLLECTED' | 'SKIPPED';
   skipped?: { reason_code: string; note?: string };
+  /** The stop's claim on its request was released: a stop taken off a draft. */
+  released?: boolean;
   version: number;
 }
 
@@ -283,6 +286,8 @@ function stopWire(w: World, m: WorldManifest, s: WorldStop) {
     failure_category: null,
     failure: null,
     skipped: s.skipped === undefined ? null : { ...s.skipped, skipped_at: '2026-11-04T09:00:00Z' },
+    // Staff are told when a stop's claim is released (a stop taken off a draft); the stand-in says it of those alone.
+    ...(s.released === true ? { claim_released: true } : {}),
     ...(sent && row !== undefined
       ? {
           pickup_summary: {
@@ -665,6 +670,107 @@ function answer(route: Route, state: ManifestApi, call: Call): Promise<void> {
         const s = found.stops.find((candidate) => candidate.id === id);
         return s === undefined ? [] : [{ ...s, sequence: index + 1 }];
       });
+      found.version += 1;
+      return route.fulfill(ok(manifestWire(w, found), etagOf(found.version, 'm')));
+    }
+    if (method === 'POST' && act === 'add-stops') {
+      if (call.idempotencyKey === undefined) return route.fulfill(error(400, 'VALIDATION_FAILED'));
+      if (stale || found.state !== 'DRAFT') return route.fulfill(error(409, 'STATE_CONFLICT'));
+      if (found.service_date < TODAY) {
+        return route.fulfill(error(409, 'STATE_CONFLICT', { rule: 'past_day' }));
+      }
+      const ids = (body.pickup_request_ids ?? []) as string[];
+      const carry = (body.carryover ?? []) as {
+        pickup_request_id: string;
+        reason_code: string;
+        note?: string;
+      }[];
+      // Judged as at creation, and every refusal of the list told together, at the place of its request.
+      const refused = ids.flatMap((id, position) => {
+        const row = requestOf(w, id);
+        const rule =
+          ids.indexOf(id) !== position
+            ? 'duplicate'
+            : row === undefined
+              ? 'not_available'
+              : row.scheduled_service_date > found.service_date
+                ? 'before_scheduled_day'
+                : undefined;
+        return rule === undefined
+          ? []
+          : [{ in: 'body', pointer: `/pickup_request_ids/${String(position)}`, rule }];
+      });
+      if (found.stops.filter((s) => s.released !== true).length + ids.length > 64) {
+        refused.push({ in: 'body', pointer: '/pickup_request_ids', rule: 'capacity' });
+      }
+      if (refused.length > 0)
+        return route.fulfill(error(400, 'VALIDATION_FAILED', { violations: refused }));
+      const claimed = ids.flatMap((id, position) =>
+        requestOf(w, id)?.manifested === true
+          ? [
+              {
+                in: 'body',
+                pointer: `/pickup_request_ids/${String(position)}`,
+                rule: 'already_manifested',
+              },
+            ]
+          : [],
+      );
+      if (claimed.length > 0)
+        return route.fulfill(error(422, 'ALREADY_MANIFESTED', { violations: claimed }));
+      const unexplained = ids.flatMap((id, position) => {
+        const row = requestOf(w, id);
+        const entry = carry.find((candidate) => candidate.pickup_request_id === id);
+        const reason = w.carryReasons.find((candidate) => candidate.code === entry?.reason_code);
+        const overdue = row !== undefined && row.scheduled_service_date < found.service_date;
+        const missing = reason === undefined || (reason.requiresNote && !written(entry?.note));
+        return overdue && missing
+          ? [
+              {
+                in: 'body',
+                pointer: `/pickup_request_ids/${String(position)}`,
+                rule: 'carryover_reason_required',
+              },
+            ]
+          : [];
+      });
+      if (unexplained.length > 0)
+        return route.fulfill(error(422, 'REASON_REQUIRED', { violations: unexplained }));
+      // Added after the last stop, in the order listed; a stop taken off keeps its place, so the new ones follow every stop there is.
+      const last = Math.max(0, ...found.stops.map((s) => s.sequence));
+      ids.forEach((id, position) => {
+        found.stops.push(
+          stop({
+            id: `a3000000-0000-4000-8000-${String(found.stops.length + 1).padStart(12, '0')}`,
+            requestId: id,
+            sequence: last + position + 1,
+          }),
+        );
+        const row = requestOf(w, id);
+        if (row !== undefined) row.manifested = true;
+      });
+      found.version += 1;
+      return route.fulfill(ok(manifestWire(w, found), etagOf(found.version, 'm')));
+    }
+    if (method === 'POST' && act === 'remove-stop') {
+      if (call.idempotencyKey === undefined) return route.fulfill(error(400, 'VALIDATION_FAILED'));
+      if (!written(body.note)) return route.fulfill(error(422, 'REASON_REQUIRED'));
+      if (stale || found.state !== 'DRAFT') return route.fulfill(error(409, 'STATE_CONFLICT'));
+      const target = found.stops.find((s) => s.id === body.stop_id);
+      if (target === undefined) {
+        return route.fulfill(
+          error(400, 'VALIDATION_FAILED', {
+            violations: [{ in: 'body', pointer: '/stop_id', rule: 'not_on_manifest' }],
+          }),
+        );
+      }
+      if (target.state !== 'PENDING') return route.fulfill(error(409, 'STATE_CONFLICT'));
+      // Never deleted: skipped as taken off, with the note, its claim released so that its request is in the pool again.
+      target.state = 'SKIPPED';
+      target.skipped = { reason_code: 'STOP_REMOVED', note: String(body.note) };
+      target.released = true;
+      const row = requestOf(w, target.requestId);
+      if (row !== undefined) row.manifested = false;
       found.version += 1;
       return route.fulfill(ok(manifestWire(w, found), etagOf(found.version, 'm')));
     }

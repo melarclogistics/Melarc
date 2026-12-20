@@ -9,7 +9,8 @@ import type {
   StopView,
   SystemSkipReason,
 } from '../../../platform/manifest/manifest-shape';
-import { SYSTEM_SKIP_REASONS } from '../../../platform/manifest/manifest-shape';
+import { MAX_STOPS, SYSTEM_SKIP_REASONS } from '../../../platform/manifest/manifest-shape';
+import { STOPS_WORDS } from '../../../platform/problem/manifest-copy';
 
 /**
  * How the manifest screens say things (S1.25): what a state is called, and the sentences a record's facts are told in. The words belong to the
@@ -206,6 +207,10 @@ export const CREATION_RULE_WORDS: Readonly<Record<string, string>> = {
   format: 'Choose a day that exists.',
   operating_day: 'The hub does not run on that day. Runs go from Monday to Saturday.',
   past_day: 'That day has passed. Choose today or a later day.',
+  // Adding requests to a draft (R14): the whole list, and the entries of the carried-over ones.
+  capacity: STOPS_WORDS.add.capacity(MAX_STOPS),
+  not_carried_over: 'Not promised for an earlier day than this run’s, so it needs no reason.',
+  not_listed: 'Not one of the requests to add.',
 };
 
 export const creationRuleWords = (rule: string): string =>

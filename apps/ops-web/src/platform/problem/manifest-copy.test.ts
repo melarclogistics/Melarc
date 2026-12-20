@@ -2,7 +2,7 @@ import { ApiError } from '@melarc/api-client/browser';
 import { describe, expect, it } from 'vitest';
 
 import { OperationFailure } from '../api/api-response';
-import { MANIFEST_COPY } from './manifest-copy';
+import { MANIFEST_COPY, STOPS_WORDS } from './manifest-copy';
 import { PICKUP_COPY } from './pickup-copy';
 import { problemOf, PROBLEM_COPY } from './problem-copy';
 
@@ -33,6 +33,8 @@ const OPERATIONS = [
   'getRunCustodyHandover',
   'createPickupManifest',
   'setManifestStopOrder',
+  'addPickupStops',
+  'removePickupStop',
   'assignRider',
   'dispatchManifest',
   'cancelPickupManifest',
@@ -72,6 +74,8 @@ describe('the words of the refusals of authority', () => {
   it.each([
     ['createPickupManifest', 'pickup.manifest.create'],
     ['setManifestStopOrder', 'pickup.manifest.create'],
+    ['addPickupStops', 'pickup.manifest.create'],
+    ['removePickupStop', 'pickup.manifest.create'],
     ['assignRider', 'pickup.manifest.assign'],
     ['dispatchManifest', 'pickup.manifest.dispatch'],
     ['cancelPickupManifest', 'pickup.manifest.create'],
@@ -105,6 +109,8 @@ describe('the words of the refusals of authority', () => {
     for (const operation of [
       'getPickupManifest',
       'setManifestStopOrder',
+      'addPickupStops',
+      'removePickupStop',
       'assignRider',
       'dispatchManifest',
       'cancelPickupManifest',
@@ -293,6 +299,155 @@ describe('the words of the rules', () => {
     });
 
     expect(problem.message).toMatch(/not made twice/);
+  });
+});
+
+/**
+ * The words of adding requests to a draft and of taking a stop off it (SLICE-002, R14; `AC-SLICE-002-30`, `-31`): drafts for the Product Owner, in the one table. A refusal that declares its rule is worded by the
+ * rule, a refused list says that **none** was added and that the choice is kept, and a removal says only what the answer shows.
+ */
+describe('the words of adding requests and taking a stop off (R14)', () => {
+  const failure = (
+    code: string,
+    status: number,
+    rule?: string,
+    violations: { in: string; pointer: string; rule: string }[] = [],
+  ) => new OperationFailure(refused(code, status), violations, rule === undefined ? {} : { rule });
+
+  // Break caught: a draft whose day has passed told as "this changed, reload", which sends the officer to reload what cannot work.
+  it('tells an addition refused for the day as a day that has passed, and what to do next', () => {
+    const problem = problemOf(failure('STATE_CONFLICT', 409, 'past_day'), {
+      operation: 'addPickupStops',
+    });
+
+    expect(problem.rule).toBe('past_day');
+    expect(problem.message).toMatch(/day of this pickup run has passed/);
+    expect(problem.message).toMatch(/none was added|nothing was added/i);
+    expect(problem.message).not.toContain('past_day');
+  });
+
+  // Break caught: a stale or dispatched draft told in the words of a day that has passed, or with no word that the choice is kept.
+  it('tells a changed draft as that, says nothing was added and that the choice is kept', () => {
+    const problem = problemOf(failure('STATE_CONFLICT', 409), { operation: 'addPickupStops' });
+
+    expect(problem.message).toMatch(/changed after you opened it/);
+    expect(problem.message).toMatch(/nothing was added/i);
+    expect(problem.message).toMatch(/choice is kept/);
+    expect(problem.message).not.toMatch(/day of this pickup run has passed/);
+  });
+
+  // Break caught: a refused list told as a general failure, or as a partial success.
+  it.each([
+    ['ALREADY_MANIFESTED', 422, /already on a pickup run/],
+    ['VALIDATION_FAILED', 400, /marked below/],
+    ['REASON_REQUIRED', 422, /needs a reason/],
+    ['REASON_NOT_ACTIVE', 422, /can no longer be used/],
+  ])(
+    'tells an addition refused with %s at the requests it names, and that none was added',
+    (code, status, words) => {
+      const message = problemOf(failure(code, status), { operation: 'addPickupStops' }).message;
+
+      expect(message).toMatch(words);
+      expect(message).toMatch(/none was added|nothing was added/i);
+      expect(message).not.toBe(
+        problemOf(failure('INTERNAL_ERROR', 500), { operation: 'addPickupStops' }).message,
+      );
+    },
+  );
+
+  it('says what a lost answer may mean, and that a retry adds nothing twice', () => {
+    const problem = problemOf(new TypeError('Failed to fetch'), {
+      operation: 'addPickupStops',
+      context: 'unknown-outcome',
+    });
+
+    expect(problem.message).toMatch(/could not confirm whether the requests were added/);
+    expect(problem.message).toMatch(/not added twice/);
+  });
+
+  // Break caught: a removal told as done in the words of a failure, or a stale one told as "reload" with no word that a request may have been cancelled meanwhile.
+  it('tells a stop that was not taken off in the officer’s words, by its code', () => {
+    const conflict = problemOf(failure('STATE_CONFLICT', 409), { operation: 'removePickupStop' });
+    expect(conflict.message).toMatch(/changed after you opened it/);
+    expect(conflict.message).toMatch(/cancelled/);
+    expect(
+      problemOf(failure('REASON_REQUIRED', 422), { operation: 'removePickupStop' }).message,
+    ).toBe('Write a note saying why.');
+    expect(
+      problemOf(failure('VALIDATION_FAILED', 400), { operation: 'removePickupStop' }).message,
+    ).toMatch(/note was not accepted|no longer on this pickup run/);
+    expect(
+      problemOf(failure('INTERNAL_ERROR', 500), { operation: 'removePickupStop' }).message,
+    ).toBe('The stop was not taken off.');
+  });
+
+  // Break caught: a role, a key, a count of money or an engineer's word in what an officer reads.
+  it('names no role, key, token, server or claim, and no money', () => {
+    const texts = [
+      STOPS_WORDS.add.title,
+      STOPS_WORDS.add.pool('Accra Central'),
+      STOPS_WORDS.add.room(2, 64),
+      STOPS_WORDS.add.room(63, 64),
+      STOPS_WORDS.add.full(64),
+      STOPS_WORDS.add.pastDay,
+      STOPS_WORDS.add.ordering,
+      STOPS_WORDS.add.chooseSome,
+      STOPS_WORDS.add.listLabel,
+      STOPS_WORDS.add.noneChosen,
+      STOPS_WORDS.add.chosen(1),
+      STOPS_WORDS.add.chosen(3),
+      STOPS_WORDS.add.emptyList,
+      STOPS_WORDS.add.withRider,
+      STOPS_WORDS.add.button,
+      STOPS_WORDS.add.checkRun,
+      STOPS_WORDS.add.reloadRun,
+      STOPS_WORDS.add.onTheRun,
+      STOPS_WORDS.add.removeOnTheRun,
+      STOPS_WORDS.add.capacity(64),
+      STOPS_WORDS.add.truncated(32),
+      STOPS_WORDS.add.laterDay,
+      STOPS_WORDS.add.choiceFull(1),
+      STOPS_WORDS.add.refreshWaits,
+      STOPS_WORDS.add.noReasons,
+      STOPS_WORDS.add.added(1, false),
+      STOPS_WORDS.add.added(3, true),
+      STOPS_WORDS.remove.button,
+      STOPS_WORDS.remove.label(2, 'ACC-PR-7KQ2MZ'),
+      STOPS_WORDS.remove.label(2, undefined),
+      STOPS_WORDS.remove.title(2),
+      STOPS_WORDS.remove.consequence(false),
+      STOPS_WORDS.remove.consequence(true),
+      STOPS_WORDS.remove.noteLabel,
+      STOPS_WORDS.remove.noteHelp,
+      STOPS_WORDS.remove.confirm,
+      STOPS_WORDS.remove.done(2, 'ACC-PR-7KQ2MZ'),
+      STOPS_WORDS.remove.done(2, undefined),
+      STOPS_WORDS.remove.backInPool(false),
+      STOPS_WORDS.remove.backInPool(true),
+      STOPS_WORDS.remove.cancelled,
+      STOPS_WORDS.taken(1),
+    ];
+    for (const text of texts) {
+      expect(text, text).not.toMatch(/\b(Platform Admin|Senior Ops|Ops Staff|Finance)\b/);
+      expect(text, text).not.toMatch(/\b(pickup|dispatch|settings|fleet)\.[a-z_]+/);
+      expect(text, text).not.toMatch(
+        /\b(the server|token|idempotency|etag|If-Match|intake|itemis|claim)\b/i,
+      );
+      expect(text, text).not.toMatch(/GH₵|cedi|\bGHS\s?\d|\bprice\b|\btotal\b/i);
+    }
+  });
+
+  // Break caught: a word about telling the rider, which is the Rider project's (SLICE-016) and is said nowhere here.
+  it('says nothing of telling the rider of changed work', () => {
+    const everything = JSON.stringify([
+      STOPS_WORDS.add.withRider,
+      STOPS_WORDS.add.added(2, true),
+      STOPS_WORDS.remove.consequence(true),
+      STOPS_WORDS.remove.backInPool(true),
+    ]);
+    expect(everything).not.toMatch(
+      /notif|told of|will be told|is told|sent to the rider|sees the change/i,
+    );
   });
 });
 
