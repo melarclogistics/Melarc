@@ -14,24 +14,33 @@ import {
 import { DescriptionList } from '../../../components/ui/description-list/DescriptionList';
 import { Field } from '../../../components/ui/field/Field';
 import { HubFloor } from '../../../components/ui/hub-floor/HubFloor';
+import { Input } from '../../../components/ui/input/Input';
 import { Link } from '../../../components/ui/link/Link';
 import { formatMinor } from '../../../components/ui/money/money-value';
 import { PageHeader } from '../../../components/ui/page-header/PageHeader';
+import { Panel } from '../../../components/ui/panel/Panel';
+import { RadioGroup } from '../../../components/ui/radio/RadioGroup';
 import { ReadState } from '../../../components/ui/read-state/ReadState';
 import { Skeleton } from '../../../components/ui/skeleton/Skeleton';
 import { StatusBadge } from '../../../components/ui/status-badge/StatusBadge';
 import { Textarea } from '../../../components/ui/textarea/Textarea';
 import { useApiClient } from '../../../platform/api/api-client';
+import { maskPhoneNumbers } from '../../../platform/dispatch/mask-numbers';
 import {
   decideOrderTermsChange,
   type TermsChangeWithVersion,
 } from '../../../platform/hub-orders/orders-commands';
 import {
+  CONSENT_CHANNELS,
+  shareMovesOf,
   TERMS_VIEWS,
   type AllocationView,
+  type ConsentChannel,
+  type ShareMove,
   type TermsChangeView,
   type TermsFilter,
   type TermsSideView,
+  type VendorConsentBody,
 } from '../../../platform/hub-orders/orders-shape';
 import {
   useTermsChange,
@@ -275,15 +284,233 @@ export function TermsChangePage() {
   );
 }
 
+/**
+ * What a decision is, everything that makes the request what it is, **held with the command** so that a retry after an outcome that is not known sends this request again, byte for byte: the digest of the terms
+ * that were read and the version of the change they were read at travel with it, and so does the consent, which belongs to exactly those terms and goes in the request that names them.
+ */
 interface DecisionCommand {
   readonly decision: 'APPROVE' | 'REJECT';
   readonly note?: string;
+  readonly reviewedTerms: string;
+  readonly version: string;
+  readonly consent?: VendorConsentBody;
+}
+
+// ---- What a rise needs: the sender's consent, entered by the checker for the terms on the page (the review of Batch 11, finding D; AC-SLICE-002-46) ----------------------------------------------------------
+
+/** What the officer entered for the sender's consent: how it was given and who gave it. Nothing is chosen for the officer and nothing is filled in. */
+interface ConsentEntry {
+  readonly channel: ConsentChannel | '';
+  readonly givenBy: string;
+}
+const NO_ENTRY: ConsentEntry = { channel: '', givenBy: '' };
+const hasContent = (entry: ConsentEntry): boolean =>
+  entry.channel !== '' || entry.givenBy.trim() !== '';
+
+interface ConsentErrors {
+  readonly channel?: string;
+  readonly who?: string;
+}
+
+/**
+ * The entry and **the terms it was entered for**: the version of the change that was read and the digest of its terms. A consent belongs to those terms and to no others, so an entry whose terms are not the
+ * ones on the page is not an entry any more (`boundTo`): the page that was read again shows nothing of it and sends nothing of it.
+ */
+interface Typed {
+  readonly forTerms: string;
+  readonly entry: ConsentEntry;
+  /** The API said the consent is needed (`vendor_consent_required`): it is asked for from then on, whatever the figures say, until the terms change. */
+  readonly asked: boolean;
+  /** What was entered was for terms that are not the ones on the page, or the API said they moved: it is gone, and the officer is told so until they enter it again. */
+  readonly cleared: boolean;
+}
+
+const termsKey = (record: TermsChangeRecordView): string =>
+  `${record.etag}|${record.change.reviewed_terms}`;
+const freshFor = (forTerms: string, cleared = false): Typed => ({
+  forTerms,
+  entry: NO_ENTRY,
+  asked: false,
+  cleared,
+});
+/** The entry as it stands for these terms: when it was entered for others, it is gone (and the officer is told so if there was something in it). */
+const boundTo = (typed: Typed, forTerms: string): Typed =>
+  typed.forTerms === forTerms
+    ? typed
+    : freshFor(forTerms, typed.cleared || hasContent(typed.entry));
+
+/** The rules with which the API says the terms the checker holds are not the terms in force: what was entered for them is cleared, and the officer enters it again for the terms that are on the page. */
+const MOVED_RULES: ReadonlySet<string> = new Set([
+  'stale',
+  'already_decided',
+  'terms_changed',
+  'terms_not_reviewed',
+  'configuration_moved',
+]);
+
+/** What is wrong with an entry that is to be sent, or nothing: both parts are asked for, and the name is a name (a telephone number typed into it is refused, as the rest of the free text of these screens is read). */
+function problemsOf(entry: ConsentEntry): ConsentErrors | undefined {
+  const who = entry.givenBy.trim();
+  const found: ConsentErrors = {
+    ...(entry.channel === '' ? { channel: K.consent.channelRequired } : {}),
+    ...(who === ''
+      ? { who: K.consent.whoRequired }
+      : maskPhoneNumbers(who) === who
+        ? {}
+        : { who: K.consent.whoNumber }),
+  };
+  return found.channel === undefined && found.who === undefined ? undefined : found;
+}
+
+/** How a payer's own share goes, in the two figures the API gave and the direction they compare in; and, before a decision, whether that payer is told. Nothing is worked out. */
+function shareText(
+  change: TermsChangeView,
+  payer: 'sender' | 'recipient',
+  move: ShareMove,
+): string {
+  const before = formatMinor(change.previous.payer_allocation[`${payer}_minor`], 'GHS');
+  const after = formatMinor(change.proposed.payer_allocation[`${payer}_minor`], 'GHS');
+  const said =
+    move === 'rises'
+      ? K.shares.rises(before, after)
+      : move === 'falls'
+        ? K.shares.falls(before, after)
+        : K.shares.stays(after);
+  if (change.state !== 'REQUESTED') return said;
+  return `${said} ${move === 'stays' ? K.shares.notTold : K.shares.willBeTold}`;
+}
+
+/** What an approval needs before a share goes up, said beside a change that waits: from the two figures the API gave. */
+function Needs({ change }: { readonly change: TermsChangeView }) {
+  const moves = shareMovesOf(change);
+  return (
+    <>
+      {moves.sender === 'rises' ? <p className="orders-note">{K.needs.sender}</p> : null}
+      {moves.recipient === 'rises' ? <p className="orders-note">{K.needs.recipient}</p> : null}
+    </>
+  );
+}
+
+/** The part of a change that decides what an approval is of, as the checker read it: the figures, the day and the place. The earlier terms are shown with the same words as the terms now. */
+function termsFacts(change: TermsChangeView) {
+  return [
+    { label: K.facts.goesAfter, value: placeOf(change.proposed) },
+    ...(change.new_committed_date === null
+      ? []
+      : [{ label: K.facts.newDay, value: serviceDateText(change.new_committed_date) }]),
+    { label: K.facts.priceAfter, value: <Cedis money={change.proposed.price} /> },
+    { label: K.facts.payAfter, value: <Amounts allocation={change.proposed.payer_allocation} /> },
+  ];
+}
+
+/** Whether two reads of a change are of other terms: another digest, or other figures, day or place (a change that was only decided meanwhile keeps its terms). */
+function termsDiffer(a: TermsChangeView, b: TermsChangeView): boolean {
+  const figures = (change: TermsChangeView): string =>
+    JSON.stringify([
+      change.new_committed_date,
+      change.previous.price,
+      change.previous.payer_allocation,
+      change.proposed.price,
+      change.proposed.payer_allocation,
+      change.proposed.address,
+      change.proposed.landmark,
+    ]);
+  return a.reviewed_terms !== b.reviewed_terms || figures(a) !== figures(b);
+}
+
+/**
+ * The entry of the sender's consent, in the approval of a change that raises the sender's own share (and in the one that follows a refusal that says it is needed). **Nothing is chosen and nothing is filled in** for
+ * the officer, and the name is a name: it is the officer's own record of something said outside this page, kept with the decision, and it changes nothing by itself.
+ */
+function ConsentFields({
+  change,
+  entry,
+  errors,
+  cleared,
+  onChange,
+}: {
+  readonly change: TermsChangeView;
+  readonly entry: ConsentEntry;
+  readonly errors: ConsentErrors;
+  readonly cleared: boolean;
+  readonly onChange: (entry: ConsentEntry) => void;
+}) {
+  return (
+    <div className="orders-review__block">
+      <h3 className="orders-review__heading">{K.consent.title}</h3>
+      <p>
+        {K.consent.lead(
+          formatMinor(change.previous.payer_allocation.sender_minor, 'GHS'),
+          formatMinor(change.proposed.payer_allocation.sender_minor, 'GHS'),
+        )}
+      </p>
+      {cleared ? <p className="orders-note">{K.consent.cleared}</p> : null}
+      <RadioGroup
+        legend={K.consent.channelLegend}
+        name="consent-channel"
+        required
+        size="lg"
+        help={K.consent.channelHelp}
+        options={CONSENT_CHANNELS.map((channel) => ({
+          value: channel,
+          label: K.consent.channels[channel],
+        }))}
+        value={entry.channel === '' ? null : entry.channel}
+        onChange={(value) => {
+          const channel = CONSENT_CHANNELS.find((each) => each === value);
+          if (channel !== undefined) onChange({ ...entry, channel });
+        }}
+        {...(errors.channel === undefined ? {} : { error: errors.channel })}
+      />
+      <Field
+        label={K.consent.whoLabel}
+        help={K.consent.whoHelp}
+        required
+        {...(errors.who === undefined ? {} : { error: errors.who })}
+      >
+        <Input
+          name="given_by"
+          autoComplete="off"
+          maxLength={120}
+          value={entry.givenBy}
+          onChange={(event) => {
+            onChange({ ...entry, givenBy: event.target.value });
+          }}
+        />
+      </Field>
+    </div>
+  );
+}
+
+/** Where the recipient's own agreement is recorded, for a session that may open it: a link to the order's call, and never to a page the session cannot open. */
+function CallLink({
+  change,
+  problem,
+}: {
+  readonly change: TermsChangeView;
+  readonly problem: Problem;
+}) {
+  const me = useSignedInSession();
+  if (problem.rule !== 'recipient_agreement_required' || me?.holds('dispatch.read') !== true) {
+    return null;
+  }
+  return (
+    <p>
+      <Link to={`/pre-dispatch-confirmation/${change.order_id}`}>{K.agreement.open}</Link>
+    </p>
+  );
 }
 
 /**
  * One change of address, read with its version (`getOrderTermsChange`, `pricing.correction.create`), so that a checker opens it from the queue, after a reload or on another device and sees **where the order goes now
  * and where it would go, the price now and after, the difference, how it is paid, who is told, who asked and why**, all as the server gave them. A checker (`pricing.correction.approve`, and the key of repricing
  * for a change of price: the server says when it is not so) approves **the terms on the page, as read** or rejects, on the version read and under a key. The page works nothing out.
+ *
+ * **A price that raises a share** (the review of Batch 11, finding D; AC-SLICE-002-46): each payer's share is told, payer by payer, from the two figures the API gave (which way it goes, and who is told when the change
+ * is approved). **Where the sender's own share goes up, the approval asks the checker for the sender's consent**: how it was given and who gave it, nothing chosen and nothing filled in, and the approval is not
+ * sent without both; it is sent in the request that names the terms it was entered for (`reviewed_terms`), and what was entered is cleared when the change is read again with other terms or when the API says they moved,
+ * so that a consent entered for one set of terms is never sent with another. **The recipient's own agreement is a record of a call**: this page says it is needed, gives no way to record it and links the call where
+ * the session may open it. A proposed share is never worded as agreed to or charged before the decision.
  */
 export function TermsChangeDetail({
   changeId,
@@ -339,6 +566,28 @@ function Body({
   const [deciding, setDeciding] = useState<'APPROVE' | 'REJECT' | undefined>(undefined);
   const [note, setNote] = useState('');
   const waiting = change.state === 'REQUESTED';
+  const moves = shareMovesOf(change);
+
+  // The consent the officer enters belongs to the terms on the page: the version of the change that was read and the digest of its terms. When the change is read again with other terms, what was entered is not
+  // an entry any more (`boundTo`), and nothing of it can be sent with the terms that are there now.
+  const key = termsKey(record);
+  const [typed, setTyped] = useState<Typed>(() => freshFor(key));
+  const entered = boundTo(typed, key);
+  const [errors, setErrors] = useState<ConsentErrors>({});
+  const enter = (patch: (current: Typed) => Typed): void => {
+    setTyped((previous) => patch(boundTo(previous, key)));
+  };
+  // The consent is asked for where the sender's own share goes up, and, once the API has said it is needed, whatever the figures say.
+  const consentAsked = waiting && (moves.sender === 'rises' || entered.asked);
+
+  // The terms were read again and are not the ones that were opened: the earlier ones are kept beside the ones now, so that the checker sees what moved.
+  const [seen, setSeen] = useState<TermsChangeRecordView>(record);
+  const [earlier, setEarlier] = useState<TermsChangeView | undefined>(undefined);
+  if (seen !== record && termsKey(seen) !== key) {
+    setEarlier(termsDiffer(seen.change, change) ? seen.change : undefined);
+    setSeen(record);
+  }
+
   return (
     <>
       <DescriptionList
@@ -367,6 +616,9 @@ function Body({
             label: K.facts.payAfter,
             value: <Amounts allocation={change.proposed.payer_allocation} />,
           },
+          // Payer by payer: the two figures the API gave, which way each moves and, before a decision, who is told (finding D).
+          { label: K.shares.sender, value: shareText(change, 'sender', moves.sender) },
+          { label: K.shares.recipient, value: shareText(change, 'recipient', moves.recipient) },
           { label: K.facts.afterState, value: GATE_WORDS[change.proposed.commercial_state] },
           { label: K.facts.notice, value: <NoticesTold change={change} /> },
           { label: K.facts.requestedBy, value: change.requested_by_name ?? K.state.REQUESTED },
@@ -397,6 +649,13 @@ function Body({
               ]),
         ]}
       />
+      {waiting ? <Needs change={change} /> : null}
+      {earlier === undefined ? null : (
+        <Panel title={K.earlier.title} headingLevel={3}>
+          <p className="orders-note">{K.earlier.lead}</p>
+          <DescriptionList items={termsFacts(earlier)} />
+        </Panel>
+      )}
       {waiting && !mayDecide ? <p className="orders-note">{K.mayNotDecide}</p> : null}
       {waiting && mayDecide ? (
         <div className="orders-saved__acts orders-saved__acts--after">
@@ -428,7 +687,7 @@ function Body({
           consequence={
             <p>
               {deciding === 'APPROVE'
-                ? `${K.decide.approveBody[change.kind]} ${K.decide.reviewed}`
+                ? `${change.new_committed_date === null ? K.decide.approveBody[change.kind] : K.decide.approveBodyDay} ${K.decide.reviewed}`
                 : K.decide.rejectBody}
             </p>
           }
@@ -438,33 +697,87 @@ function Body({
           size="lg"
           operation="decideOrderTermsChange"
           retryable
-          build={() => ({
-            decision: deciding,
-            ...(note.trim() === '' ? {} : { note: note.trim() }),
-          })}
-          send={(command, key) =>
+          // The request is built once, when the officer confirms, and it is held as built: the digest of the terms on the page, the version they were read at, and (only for an approval that asks for it) the
+          // consent the officer entered for these terms. A retry after an outcome that is not known is this request again. An approval that asks for the consent is not sent without both its parts.
+          build={() => {
+            const asks = deciding === 'APPROVE' && consentAsked;
+            if (asks) {
+              const found = problemsOf(entered.entry);
+              if (found !== undefined) {
+                setErrors(found);
+                return undefined;
+              }
+            }
+            return {
+              decision: deciding,
+              ...(note.trim() === '' ? {} : { note: note.trim() }),
+              reviewedTerms: change.reviewed_terms,
+              version: record.etag,
+              ...(asks && entered.entry.channel !== ''
+                ? {
+                    consent: {
+                      channel: entered.entry.channel,
+                      given_by: entered.entry.givenBy.trim(),
+                    },
+                  }
+                : {}),
+            };
+          }}
+          send={(command, idempotencyKey) =>
             decideOrderTermsChange(
               client,
               change.id,
               command.decision,
-              change.reviewed_terms,
+              command.reviewedTerms,
               command.note,
-              record.etag,
-              key,
+              command.version,
+              idempotencyKey,
+              command.consent,
             )
           }
           onDone={(done) => {
             setDeciding(undefined);
+            setTyped(freshFor(key));
+            setErrors({});
             onDecided(done, deciding);
           }}
           onCancel={() => {
             setDeciding(undefined);
+            setErrors({});
           }}
           onReload={() => {
             setDeciding(undefined);
+            setErrors({});
             return reload();
           }}
+          onRefused={(problem) => {
+            // The API says the sender's consent is needed: it is asked for from now on. The API says the terms the officer holds are not the terms in force: what was entered for them is cleared, and asked for again.
+            if (problem.rule === 'vendor_consent_required') {
+              enter((current) => ({ ...current, asked: true }));
+            } else if (problem.rule !== undefined && MOVED_RULES.has(problem.rule)) {
+              enter((current) =>
+                freshFor(current.forTerms, current.cleared || hasContent(current.entry)),
+              );
+              setErrors({});
+            }
+          }}
+          aside={(problem) => <CallLink change={change} problem={problem} />}
         >
+          {deciding === 'APPROVE' && consentAsked ? (
+            <ConsentFields
+              change={change}
+              entry={entered.entry}
+              errors={errors}
+              cleared={entered.cleared}
+              onChange={(entry) => {
+                setErrors({});
+                enter((current) => ({ ...current, entry, cleared: false }));
+              }}
+            />
+          ) : null}
+          {deciding === 'APPROVE' && waiting && moves.recipient === 'rises' ? (
+            <p className="orders-note">{K.needs.recipient}</p>
+          ) : null}
           <Field label={K.decide.noteLabel} help={K.decide.noteHelp}>
             <Textarea
               name="note"

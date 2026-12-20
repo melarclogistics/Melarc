@@ -7,6 +7,7 @@ import {
   addressOfferOf,
   amendOrder,
   closeIntake,
+  decideOrderTermsChange,
   decidePayerCorrection,
   itemizeOrder,
   previewOrder,
@@ -378,6 +379,170 @@ describe('requestOrderDayChange: a day that changes the price, asked for as a ch
       note: 'A reason',
     });
   });
+});
+
+describe('decideOrderTermsChange: the sender’s consent, never inferred (review of Batch 11, finding D)', () => {
+  const CHANGE = captured('terms-change-reprice-requested') as {
+    id: string;
+    reviewed_terms: string;
+  };
+  const PATH = `POST /order-terms-changes/${CHANGE.id}/decision`;
+  const CONSENT = { channel: 'PHONE', given_by: 'The shop owner' } as const;
+  const decided = () =>
+    json(
+      200,
+      {
+        ...CHANGE,
+        state: 'APPROVED',
+        resulting_allocation: { sender_minor: 0, recipient_minor: 8000 },
+      },
+      { ETag: '"c-2"' },
+    );
+
+  // Break caught: a consent sent under another name or shape, as more than the channel and who gave it, or an approval that drops the consent the officer gave (the sender's share grows with nothing recorded).
+  it('sends the consent exactly as the contract names it with an approval, beside the digest that was read, under the version and a key', async () => {
+    api = installFakeApi({ [PATH]: decided });
+    await decideOrderTermsChange(
+      client(),
+      CHANGE.id,
+      'APPROVE',
+      CHANGE.reviewed_terms,
+      'Agreed with the shop',
+      '"c-1"',
+      KEY,
+      CONSENT,
+    );
+    expect(last().method).toBe('POST');
+    expect(last().headers.get('Idempotency-Key')).toBe(KEY);
+    expect(last().headers.get('If-Match')).toBe('"c-1"');
+    expect(await bodyOf()).toEqual({
+      decision: 'APPROVE',
+      reviewed_terms: CHANGE.reviewed_terms,
+      note: 'Agreed with the shop',
+      vendor_consent: { channel: 'PHONE', given_by: 'The shop owner' },
+    });
+  });
+
+  // Break caught: a consent invented for an approval that was given none (a default channel, the officer's own name), so that a share that grows is recorded as agreed when nobody said so.
+  it('sends no consent unless one was given', async () => {
+    api = installFakeApi({ [PATH]: decided });
+    await decideOrderTermsChange(
+      client(),
+      CHANGE.id,
+      'APPROVE',
+      CHANGE.reviewed_terms,
+      undefined,
+      '"c-1"',
+      KEY,
+    );
+    expect(await bodyOf()).toEqual({ decision: 'APPROVE', reviewed_terms: CHANGE.reviewed_terms });
+    expect(await bodyOf()).not.toHaveProperty('vendor_consent');
+  });
+
+  // Break caught: the consent of an approval carried onto a rejection (the server ignores it, but a page that sends it says it recorded one), or a digest named to reject.
+  it('sends no consent with a rejection, whatever it is given, and names no terms to reject', async () => {
+    api = installFakeApi({
+      [PATH]: () => json(200, { ...CHANGE, state: 'REJECTED' }, { ETag: '"c-2"' }),
+    });
+    await decideOrderTermsChange(
+      client(),
+      CHANGE.id,
+      'REJECT',
+      CHANGE.reviewed_terms,
+      undefined,
+      '"c-1"',
+      KEY,
+      CONSENT,
+    );
+    expect(await bodyOf()).toEqual({ decision: 'REJECT' });
+  });
+
+  // Break caught: a retry that is a second act (another key, another version, or a body that lost the consent): sent again with the same arguments it is the same request, byte for byte.
+  it('is the same request when it is sent again with the same arguments: the same key, the same version and the same body', async () => {
+    const bodies: unknown[] = [];
+    api = installFakeApi({
+      [PATH]: async (request) => {
+        bodies.push(await request.clone().json());
+        return decided();
+      },
+    });
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      await decideOrderTermsChange(
+        client(),
+        CHANGE.id,
+        'APPROVE',
+        CHANGE.reviewed_terms,
+        'Agreed',
+        '"c-1"',
+        KEY,
+        CONSENT,
+      );
+    }
+    expect(bodies).toHaveLength(2);
+    expect(bodies[1]).toEqual(bodies[0]);
+    const [first, second] = api.requests;
+    expect(second?.headers.get('Idempotency-Key')).toBe(first?.headers.get('Idempotency-Key'));
+    expect(second?.headers.get('If-Match')).toBe(first?.headers.get('If-Match'));
+  });
+
+  // Break caught: the decision of another change taken as this one's, which a page would then tell as done.
+  it('reads the answer of another change, or one with no version, as an answer that is not the API’s', async () => {
+    api = installFakeApi({
+      [PATH]: () => json(200, { ...CHANGE, id: OTHER_ID }, { ETag: '"c-2"' }),
+    });
+    await expect(
+      decideOrderTermsChange(
+        client(),
+        CHANGE.id,
+        'APPROVE',
+        CHANGE.reviewed_terms,
+        undefined,
+        '"c-1"',
+        KEY,
+        CONSENT,
+      ),
+    ).rejects.toMatchObject({ kind: 'unexpected-response' });
+    api = installFakeApi({ [PATH]: () => json(200, CHANGE) });
+    await expect(
+      decideOrderTermsChange(
+        client(),
+        CHANGE.id,
+        'APPROVE',
+        CHANGE.reviewed_terms,
+        undefined,
+        '"c-1"',
+        KEY,
+        CONSENT,
+      ),
+    ).rejects.toMatchObject({ kind: 'unexpected-response' });
+  });
+
+  // Break caught: the two refusals of what a rise needs read as the answer of a faulty page, or as a result: they are the rules the API declares (`vendor_consent_required`, `recipient_agreement_required`), and they fail the
+  // act with their rule, which the page words and acts on.
+  it.each(['vendor_consent_required', 'recipient_agreement_required'])(
+    'fails with the refusal of the rule %s and its rule, as the API names it',
+    async (rule) => {
+      api = installFakeApi({
+        [PATH]: () =>
+          json(409, {
+            code: 'STATE_CONFLICT',
+            message: 'Diagnostic text that must never reach a screen.',
+            details: { rule },
+          }),
+      });
+      await expect(
+        decideOrderTermsChange(
+          client(),
+          CHANGE.id,
+          'APPROVE',
+          CHANGE.reviewed_terms,
+          undefined,
+          '"c-1"',
+          KEY,
+        ),
+      ).rejects.toMatchObject({ status: 409, code: 'STATE_CONFLICT', rule });
+    },
+  );
 });
 
 describe('readDestinationZones (Run G1, D-S7-5)', () => {

@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { preCountFixture } from '../../test-support/hub-intake-fixture';
-import { captured } from '../../test-support/orders-fixture';
+import { captured, termsChangeWithShares } from '../../test-support/orders-fixture';
 import { checkInFixture, parcelFixture } from '../../test-support/receiving-fixture';
 import { parseIntakeListPage } from './intake-list-shape';
 import {
@@ -23,6 +23,8 @@ import {
   parseTermsChange,
   parseTermsChangePage,
   parseWorklist,
+  shareMove,
+  shareMovesOf,
   workItemKey,
 } from './orders-shape';
 
@@ -993,5 +995,80 @@ describe('a change of where a confirmed order goes (S1.39g)', () => {
     const needless = order();
     needless.terms_in_force.adjustments_next_page_token = 'earlier';
     expect(parseOrder(needless)).toBeUndefined();
+  });
+});
+
+describe('how each payer’s own share moves in a change of terms (review of Batch 11, finding D)', () => {
+  const reprice = (): Record<string, unknown> => captured('terms-change-reprice-requested');
+  const read = (
+    previous: { sender_minor: number; recipient_minor: number },
+    proposed: { sender_minor: number; recipient_minor: number },
+  ) => {
+    const change = parseTermsChange(termsChangeWithShares(reprice(), previous, proposed));
+    if (change === undefined) throw new Error('the judge reads a change the fixture makes');
+    return change;
+  };
+
+  // Break caught: a rise of the sender's own share read as the recipient's (the two portions swapped), a share that does not move said to move, or a fall said to be a rise.
+  it('says, for each payer, whether the share rises, falls or stays, by comparing the two figures the API gave', () => {
+    expect(
+      shareMovesOf(
+        read(
+          { sender_minor: 3500, recipient_minor: 0 },
+          { sender_minor: 8000, recipient_minor: 0 },
+        ),
+      ),
+    ).toEqual({ sender: 'rises', recipient: 'stays' });
+    // The captured answer as the API gave it: the recipient pays, and the sender pays nothing before or after.
+    const asCaptured = parseTermsChange(reprice());
+    if (asCaptured === undefined) throw new Error('the judge reads the captured change');
+    expect(shareMovesOf(asCaptured)).toEqual({ sender: 'stays', recipient: 'rises' });
+    expect(
+      shareMovesOf(
+        read(
+          { sender_minor: 8000, recipient_minor: 0 },
+          { sender_minor: 3500, recipient_minor: 0 },
+        ),
+      ),
+    ).toEqual({ sender: 'falls', recipient: 'stays' });
+    expect(
+      shareMovesOf(
+        read(
+          { sender_minor: 1000, recipient_minor: 2500 },
+          { sender_minor: 3000, recipient_minor: 5000 },
+        ),
+      ),
+    ).toEqual({ sender: 'rises', recipient: 'rises' });
+    // A share that goes down while the other goes up: each is its own.
+    expect(
+      shareMovesOf(
+        read(
+          { sender_minor: 3000, recipient_minor: 500 },
+          { sender_minor: 1000, recipient_minor: 7000 },
+        ),
+      ),
+    ).toEqual({ sender: 'falls', recipient: 'rises' });
+  });
+
+  // Break caught: a comparison of two numbers that is not strict (a share that stays said to rise), or one that reads a difference of the total for the share.
+  it('compares whole pesewas strictly, and a total that moves with no share of this payer moving is no move of it', () => {
+    expect(shareMove(0, 0)).toBe('stays');
+    expect(shareMove(3500, 3500)).toBe('stays');
+    expect(shareMove(3500, 3501)).toBe('rises');
+    expect(shareMove(3501, 3500)).toBe('falls');
+    const dearer = read(
+      { sender_minor: 0, recipient_minor: 3500 },
+      { sender_minor: 0, recipient_minor: 8000 },
+    );
+    expect(dearer.price_delta_minor).toBe(4500);
+    expect(shareMovesOf(dearer).sender).toBe('stays');
+  });
+
+  // Break caught: the answer of a route that keeps the price drawn as one that moves a share.
+  it('says every share of a route that keeps the price stays', () => {
+    const route = parseTermsChange(captured('terms-change-route-requested'));
+    expect(route).toBeDefined();
+    if (route === undefined) return;
+    expect(shareMovesOf(route)).toEqual({ sender: 'stays', recipient: 'stays' });
   });
 });

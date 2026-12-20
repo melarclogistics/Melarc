@@ -18,6 +18,7 @@ import {
   type CorrectionView,
   type ReversalView,
   type TermsView,
+  type VendorConsentBody,
   type ZoneCandidateView,
 } from './orders-shape';
 
@@ -616,7 +617,14 @@ export async function requestOrderDayChange(
   return made;
 }
 
-/** `decideOrderTermsChange`: a checker approves (naming the terms they read) or rejects, on the version of the change that was read and under a key. */
+/**
+ * `decideOrderTermsChange`: a checker approves (naming the terms they read) or rejects, on the version of the change that was read and under a key.
+ *
+ * **The sender's consent** (the review of Batch 11, finding D; `vendor_consent`) is carried **only by an approval and only when the officer gave one**: how it was given and who gave it, as the contract names them
+ * and nothing else. It is the officer's own entry, so this act never makes one up, never defaults one and never sends one with a rejection (the API records a consent only with an approval, and a page that
+ * sent one with a rejection would say it had recorded something it had not). A consent belongs to the terms it was given for: it travels in the same request as the digest of those terms (`reviewedTerms`), and the
+ * caller builds the request once (so that a retry after an outcome that is not known is this request again, byte for byte, under the same key and the same version).
+ */
 export async function decideOrderTermsChange(
   client: ApiClient,
   changeId: string,
@@ -625,6 +633,7 @@ export async function decideOrderTermsChange(
   note: string | undefined,
   version: string,
   idempotencyKey: string,
+  consent?: VendorConsentBody,
 ): Promise<TermsChangeWithVersion> {
   const answer = answerOf(
     await client.POST('/order-terms-changes/{id}/decision', {
@@ -636,6 +645,9 @@ export async function decideOrderTermsChange(
         decision,
         ...(decision === 'APPROVE' ? { reviewed_terms: reviewedTerms } : {}),
         ...(note === undefined ? {} : { note }),
+        ...(decision === 'APPROVE' && consent !== undefined
+          ? { vendor_consent: { channel: consent.channel, given_by: consent.given_by } }
+          : {}),
       },
     }),
   );

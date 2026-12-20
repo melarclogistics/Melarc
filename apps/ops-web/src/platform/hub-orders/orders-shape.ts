@@ -1933,3 +1933,50 @@ export function parseTermsChangePage(body: unknown): WorkListPageView<TermsChang
   }
   return { items, nextPageToken: next };
 }
+
+// ---- What a payer's own share does in a change, and the consent a rise needs (the review of Batch 11, finding D) -------------------------------------
+
+/**
+ * Which way a payer's own share goes between the terms in force and the terms proposed. It is said **by comparing the two whole numbers of pesewas the API gave for that payer** and never by working an
+ * amount out: the difference of the price is the API's (`price_delta_minor`), the share of each payer is the API's, and what the page may do is word the one against the other (and offer, on a rise, what the
+ * rise needs).
+ */
+export type ShareMove = 'rises' | 'falls' | 'stays';
+
+export function shareMove(before: number, after: number): ShareMove {
+  return after > before ? 'rises' : after < before ? 'falls' : 'stays';
+}
+
+/** How the share of each payer moves in a change, from the two sides the API gave. */
+export function shareMovesOf(change: Pick<TermsChangeView, 'previous' | 'proposed'>): {
+  readonly sender: ShareMove;
+  readonly recipient: ShareMove;
+} {
+  return {
+    sender: shareMove(
+      change.previous.payer_allocation.sender_minor,
+      change.proposed.payer_allocation.sender_minor,
+    ),
+    recipient: shareMove(
+      change.previous.payer_allocation.recipient_minor,
+      change.proposed.payer_allocation.recipient_minor,
+    ),
+  };
+}
+
+/** The consent of the sender to a share that grows, as a decision carries it (`OrderTermsChangeDecision.vendor_consent`): how it was given and who gave it, both the officer's own entry and never a default. */
+export type VendorConsentBody = NonNullable<
+  ContractSchemas['OrderTermsChangeDecision']['vendor_consent']
+>;
+
+/**
+ * The channels a consent can be given over, in the contract's own words (`PORTAL`, `PHONE`, `WHATSAPP`, `SMS`): the type is the generated client's, so that a channel the contract adds is a compile error where
+ * the words for it are written (`CONSENT_CHANNEL_WORDS`, a `Record` of the type), and a channel it takes away is one too.
+ */
+export type ConsentChannel = VendorConsentBody['channel'];
+export const CONSENT_CHANNELS = [
+  'PORTAL',
+  'PHONE',
+  'WHATSAPP',
+  'SMS',
+] as const satisfies readonly ConsentChannel[];

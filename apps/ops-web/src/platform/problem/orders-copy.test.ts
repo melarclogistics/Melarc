@@ -220,8 +220,43 @@ describe('the words of the conflicts', () => {
     ['correctOrderRecipient', 'order_reversed', /taken back, so its recipient cannot be corrected/],
     ['correctOrderRecipient', 'order_progressed', /paid for or reserved/],
     ['correctOrderRecipient', 'order_dispatched', /gone out for delivery/],
+    // The decision of a change of terms (finding D of the review of Batch 11): what a rise needs, and what a change of terms that moved asks of the checker.
+    [
+      'decideOrderTermsChange',
+      'vendor_consent_required',
+      /sender’s consent is needed before the sender’s share goes up, so nothing was changed\. Close this, record how it was given and who gave it, then approve again\./,
+    ],
+    [
+      'decideOrderTermsChange',
+      'recipient_agreement_required',
+      /recipient’s own agreement to the new amount is not recorded yet, so nothing was changed\. An officer records it on a call with the recipient; it cannot be given from this page\./,
+    ],
+    [
+      'decideOrderTermsChange',
+      'terms_changed',
+      /changed after the request was made, so nothing was saved\. Reject this request and ask for it again/,
+    ],
+    [
+      'decideOrderTermsChange',
+      'configuration_moved',
+      /changed while this was being decided, so nothing was saved\. Reload and approve again\. If it is refused again, reject this request and ask for it again/,
+    ],
+    ['decideOrderTermsChange', 'stale', /decided or changed after you opened it/],
+    ['decideOrderTermsChange', 'already_decided', /decided or changed after you opened it/],
+    ['decideOrderTermsChange', 'terms_not_reviewed', /decided or changed after you opened it/],
   ])('words %s by the rule %s', (operation, rule, words) => {
     expect(problemOf(conflict(rule), { operation }).message).toMatch(words);
+  });
+
+  // Break caught (finding D): the refusal of a rise that needs the sender's consent, or the recipient's own agreement, told as a stale record ("reload"), so that the checker reloads and meets it again with no word of what is
+  // missing; or told in the words of a key, a role or an administrator.
+  it('tells what a rise needs as what is missing and who records it, never as a record that changed', () => {
+    for (const rule of ['vendor_consent_required', 'recipient_agreement_required']) {
+      const text = problemOf(conflict(rule), { operation: 'decideOrderTermsChange' }).message;
+      expect(text, rule).toMatch(/so nothing was changed/);
+      expect(text, rule).not.toMatch(/Reload|changed after you opened/);
+      expect(text, rule).not.toMatch(/administrator|permission|role/i);
+    }
   });
 
   // Break caught: a refusal about one field of an order told as a banner that never names what to change, or a rule of the API shown as it is.
@@ -379,6 +414,51 @@ describe('the voice of the floor', () => {
     expect(ORDERS_WORDS.closedExceptions.stillCount(1)).toBe('1 parcel');
     expect(ORDERS_WORDS.summary.title(undefined)).toBe('Summary');
     expect(ORDERS_WORDS.summary.title('Kente Crafts')).toBe('Summary for Kente Crafts');
+  });
+
+  // Break caught (finding D): a proposed share worded as if it were agreed to or already charged, so that a sender or a recipient is told, before any decision, that they agree to or owe what was only asked for.
+  it('words a proposed share as proposed: nobody agrees to it, and nobody is charged it, before the decision', () => {
+    const K = ORDERS_WORDS.terms;
+    const said = [
+      K.shares.sender,
+      K.shares.recipient,
+      K.shares.rises('GH₵35.00', 'GH₵80.00'),
+      K.shares.falls('GH₵80.00', 'GH₵35.00'),
+      K.shares.stays('GH₵35.00'),
+      K.shares.willBeTold,
+      K.shares.notTold,
+      K.needs.sender,
+      K.needs.recipient,
+      K.consent.title,
+      K.consent.lead('GH₵35.00', 'GH₵80.00'),
+      K.consent.channelLegend,
+      K.consent.channelHelp,
+      ...Object.values(K.consent.channels),
+      K.consent.whoLabel,
+      K.consent.whoHelp,
+      K.consent.channelRequired,
+      K.consent.whoRequired,
+      K.consent.whoNumber,
+      K.consent.cleared,
+      K.agreement.open,
+      K.earlier.title,
+      K.earlier.lead,
+      K.decide.approveBody.REPRICE,
+      K.decide.approveBodyDay,
+    ];
+    for (const text of said) {
+      expect(text, text).not.toMatch(/\bagrees?\b|\bis charged\b|\bwill be charged\b|\bowes?\b/i);
+    }
+    expect(K.shares.rises('GH₵35.00', 'GH₵80.00')).toBe('Goes up, from GH₵35.00 to GH₵80.00.');
+    expect(K.shares.falls('GH₵80.00', 'GH₵35.00')).toBe('Goes down, from GH₵80.00 to GH₵35.00.');
+    expect(K.shares.stays('GH₵35.00')).toBe('Stays at GH₵35.00.');
+    // One way of giving a consent for each channel the contract names, and no other.
+    expect(Object.keys(K.consent.channels).toSorted()).toEqual([
+      'PHONE',
+      'PORTAL',
+      'SMS',
+      'WHATSAPP',
+    ]);
   });
 
   // Break caught: a message of the log named in the system's word on the summary, which draws it.

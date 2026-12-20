@@ -15,7 +15,7 @@ import {
   type OrderDayRequest,
   type TermsChangeWithVersion,
 } from '../../../../platform/hub-orders/orders-commands';
-import type { TermsChangeView } from '../../../../platform/hub-orders/orders-shape';
+import { shareMovesOf, type TermsChangeView } from '../../../../platform/hub-orders/orders-shape';
 import { useOrder } from '../../../../platform/hub-orders/use-orders-queries';
 import {
   COMMITMENT_WORDS,
@@ -216,12 +216,14 @@ const differenceOf = (deltaMinor: number): string =>
 /**
  * What a request that was made tells (SLICE-002, B10-02): **the day it would move the order to, the price now and after, the difference, who pays and whether anybody is told**, each as the answer gave it (the
  * page works out nothing), and where a senior officer finds it. **It moves nothing**: the order keeps its day and its price until a decision, and the history above is as it was. The checker's page is a link
- * for a session that may open it, and the words of where it is found for one that may not.
+ * for a session that may open it, and the words of where it is found for one that may not. **What the senior officer will need is told from the two figures of the answer** (the review of Batch 11, finding D): the
+ * sender's consent where the sender's own share goes up, and the recipient's own agreement, which is a record of a call, where theirs does; neither is given here, and nothing more is said than the figures say.
  */
 export function PriceRequested({ change }: { readonly change: TermsChangeView }) {
   const me = useSignedInSession();
   const ASKED = WORDS.asked;
   const mayOpen = me?.holds('pricing.correction.create') === true;
+  const moves = shareMovesOf(change);
   return (
     <Alert variant="success" announce>
       <p className="commitment-note">{ASKED.lead}</p>
@@ -263,6 +265,9 @@ export function PriceRequested({ change }: { readonly change: TermsChangeView })
           { label: ASKED.facts.told, value: change.notice_required ? K.noticeWill : K.noNotice },
         ]}
       />
+      {/* What the senior officer who decides will need, from the two figures the answer carries (the review of Batch 11, finding D): the sender's consent where the sender's own share goes up, and the recipient's own recorded agreement where theirs does. Neither is given or recorded here. */}
+      {moves.sender === 'rises' ? <p className="commitment-note">{K.needs.sender}</p> : null}
+      {moves.recipient === 'rises' ? <p className="commitment-note">{K.needs.recipient}</p> : null}
       <p className="commitment-note">
         {mayOpen ? <Link to={termsChangePath(change.id)}>{ASKED.open}</Link> : ASKED.findIt}
       </p>

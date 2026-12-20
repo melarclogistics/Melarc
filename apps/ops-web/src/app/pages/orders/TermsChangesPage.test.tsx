@@ -1,13 +1,22 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  screen,
+  waitFor,
+  within,
+  type BoundFunctions,
+  type queries,
+} from '@testing-library/react';
+import type { UserEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { ORDERS_WORDS } from '../../../platform/problem/orders-copy';
 import { installFakeApi, json, type FakeApi, type Handler } from '../../../test-support/fake-api';
 import { INTAKE_HUB_ID } from '../../../test-support/hub-intake-fixture';
 import {
   describeInterfaceStates,
   OFFLINE_NOT_APPLICABLE,
 } from '../../../test-support/interface-states';
-import { captured } from '../../../test-support/orders-fixture';
+import { captured, termsChangeWithShares } from '../../../test-support/orders-fixture';
 import { renderApp } from '../../../test-support/render-app';
 import { refusal, sessionWith, staffApi } from '../../../test-support/staff-api';
 
@@ -392,6 +401,656 @@ describe('a change on a page of its own', () => {
   it('is told as not found when the change is not there, or the address is not a change’s', async () => {
     open({ [READ]: () => refusal(404, 'NOT_FOUND') }, CHECKER, `/order-terms-changes/${ID}`);
     expect(await screen.findByRole('alert')).toHaveTextContent('This change could not be found.');
+  });
+});
+
+/**
+ * **A price that raises a share, completed for the checker** (the review of Batch 11, finding D; AC-SLICE-002-46): the change shows, before anything is approved, what each payer pays now and after, which way it
+ * goes and who is told; **the sender's consent is asked for only where the sender's own share goes up**, nothing chosen and nothing filled in, and an approval that needs it is not sent without both its parts; **the
+ * consent is sent in the request of the terms it was typed for and never with other terms**; a lost answer is sent again as it was; and **the recipient's own agreement is a record of a call that this page neither gives
+ * nor takes for granted**. A proposed share is never worded as agreed to or charged before the decision. The answers are the ones the API gave (`test/fixtures/orders`), with another split of the same price where a
+ * test needs the sender's share to move (`termsChangeWithShares`): the shape is the API's and the judge reads them as it reads the API's.
+ */
+describe('a price that raises a share (review of Batch 11, finding D)', () => {
+  const K = ORDERS_WORDS.terms;
+  /** The captured repricing: the recipient pays, and its share goes up from GH₵35.00 to GH₵80.00; the sender pays nothing before or after. */
+  const RECIPIENT_RISE = captured('terms-change-reprice-requested');
+  const none = { sender_minor: 0, recipient_minor: 0 };
+  const SENDER_RISE = termsChangeWithShares(
+    RECIPIENT_RISE,
+    { ...none, sender_minor: 3500 },
+    { ...none, sender_minor: 8000 },
+  );
+  const SENDER_FALLS = termsChangeWithShares(
+    RECIPIENT_RISE,
+    { ...none, sender_minor: 8000 },
+    { ...none, sender_minor: 3500 },
+  );
+  const BOTH_RISE = termsChangeWithShares(
+    RECIPIENT_RISE,
+    { sender_minor: 1000, recipient_minor: 2500 },
+    { sender_minor: 3000, recipient_minor: 5000 },
+  );
+  /** A change of the day (B9-08) that raises the sender's share. */
+  const SENDER_RISE_DAY = termsChangeWithShares(
+    captured('terms-change-reprice-moves-day'),
+    { ...none, sender_minor: 3500 },
+    { ...none, sender_minor: 8000 },
+  );
+  const idOf = (change: Record<string, unknown>): string => change.id as string;
+  const readOf = (change: Record<string, unknown>): string =>
+    `GET /order-terms-changes/${idOf(change)}`;
+  const decisionOf = (change: Record<string, unknown>): string =>
+    `POST /order-terms-changes/${idOf(change)}/decision`;
+  /** The change as the API answers once it is approved: the portions the proposal gave are the result. */
+  const approvedOf = (change: Record<string, unknown>): Record<string, unknown> => {
+    const decided = captured('terms-change-reprice-decided');
+    const proposed = change.proposed as { payer_allocation: unknown; commercial_state: string };
+    return {
+      ...change,
+      state: 'APPROVED',
+      approved_by: decided.approved_by,
+      approved_by_name: decided.approved_by_name,
+      resulting_allocation: proposed.payer_allocation,
+      resulting_commercial_state: proposed.commercial_state,
+      sequence: decided.sequence,
+      decided_at: decided.decided_at,
+    };
+  };
+  /** What `within` gives: the queries of one element, here a dialog. */
+  type Within = BoundFunctions<typeof queries>;
+  const SHARE_FORBIDDEN = /\bagrees?\b|\bis charged\b|\bwill be charged\b/i;
+
+  /** A change on a page of its own, read at the version `etag`. */
+  function openChange(
+    change: Record<string, unknown>,
+    handlers: Record<string, Handler> = {},
+    keys: readonly string[] = CHECKER,
+    etag = '"s1"',
+  ) {
+    return open(
+      { [readOf(change)]: () => json(200, change, { ETag: etag }), ...handlers },
+      keys,
+      `/order-terms-changes/${idOf(change)}`,
+    );
+  }
+  async function approving(user: UserEvent) {
+    await user.click(await screen.findByRole('button', { name: 'Approve' }));
+    return within(await screen.findByRole('alertdialog'));
+  }
+  const consentGroup = (dialog: Within) =>
+    dialog.queryByRole('group', { name: /How the consent was given/ });
+  const whoField = (dialog: Within) => dialog.getByLabelText(/Who gave it/);
+  const confirm = (user: UserEvent, dialog: Within) =>
+    user.click(dialog.getByRole('button', { name: 'Yes, approve' }));
+  /** The officer gives the consent: how, and who. */
+  async function givesConsent(
+    user: UserEvent,
+    dialog: Within,
+    how = 'On a phone call',
+    who = 'The shop owner',
+  ) {
+    await user.click(dialog.getByRole('radio', { name: how }));
+    await user.type(whoField(dialog), who);
+  }
+
+  describe('who pays what, payer by payer, before anyone decides', () => {
+    // Break caught: a payer's share left unsaid (only a sentence of both amounts), a rise told as a fall, a payer said to be told whose share does not move, or a difference worked out by the page.
+    it('says, for the sender and for the recipient, the amount now, the amount after, which way it goes and who is told', async () => {
+      openChange(SENDER_RISE);
+      expect(await screen.findByText('Goes now to')).toBeVisible();
+      expect(factOf(K.shares.sender)).toHaveTextContent(
+        'Goes up, from GH₵35.00 to GH₵80.00. Told when this is approved.',
+      );
+      expect(factOf(K.shares.recipient)).toHaveTextContent(
+        'Stays at GH₵0.00. Not told: this share does not change.',
+      );
+      // The total is still the API's own difference.
+      expect(factOf('Difference')).toHaveTextContent('GH₵45.00 more');
+    });
+
+    it('says the recipient’s share goes up and the sender’s stays, for the answer the API gave', async () => {
+      openChange(RECIPIENT_RISE);
+      expect(await screen.findByText('Goes now to')).toBeVisible();
+      expect(factOf(K.shares.sender)).toHaveTextContent(
+        'Stays at GH₵0.00. Not told: this share does not change.',
+      );
+      expect(factOf(K.shares.recipient)).toHaveTextContent(
+        'Goes up, from GH₵35.00 to GH₵80.00. Told when this is approved.',
+      );
+    });
+
+    it('says a share goes down, and that both are told when both move', async () => {
+      openChange(SENDER_FALLS);
+      expect(await screen.findByText('Goes now to')).toBeVisible();
+      expect(factOf(K.shares.sender)).toHaveTextContent(
+        'Goes down, from GH₵80.00 to GH₵35.00. Told when this is approved.',
+      );
+      expect(factOf('Difference')).toHaveTextContent('GH₵45.00 less');
+    });
+
+    it('says each share of a change that moves both', async () => {
+      openChange(BOTH_RISE);
+      expect(await screen.findByText('Goes now to')).toBeVisible();
+      expect(factOf(K.shares.sender)).toHaveTextContent(
+        'Goes up, from GH₵10.00 to GH₵30.00. Told when this is approved.',
+      );
+      expect(factOf(K.shares.recipient)).toHaveTextContent(
+        'Goes up, from GH₵25.00 to GH₵50.00. Told when this is approved.',
+      );
+    });
+
+    // Break caught: a route that keeps the price drawn as one that moves a share, or a payer of it said to be told.
+    it('says every share of a route that keeps the price stays, and that nobody is told', async () => {
+      openChange(ROUTE);
+      expect(await screen.findByText('Goes now to')).toBeVisible();
+      expect(factOf(K.shares.sender)).toHaveTextContent(
+        'Stays at GH₵0.00. Not told: this share does not change.',
+      );
+      expect(factOf(K.shares.recipient)).toHaveTextContent(
+        'Stays at GH₵35.00. Not told: this share does not change.',
+      );
+    });
+
+    // Break caught: "told when this is approved" said of a change that has been decided, where what became of the notices is told by its own fact.
+    it('says nothing of who will be told once a change is decided, and keeps the share it moved', async () => {
+      const decided = approvedOf(SENDER_RISE);
+      openChange(decided, {}, CHECKER, '"s2"');
+      expect(await screen.findByText('What the approval did')).toBeVisible();
+      expect(factOf(K.shares.sender)).toHaveTextContent('Goes up, from GH₵35.00 to GH₵80.00.');
+      expect(factOf(K.shares.sender)).not.toHaveTextContent(/Told when this is approved/);
+      expect(screen.queryByText(K.needs.sender)).toBeNull();
+    });
+
+    // Break caught: a proposed share worded as agreed to or charged before the decision.
+    it('words a proposed share as proposed: nobody agrees to it and nobody is charged it before the decision', async () => {
+      const { user } = openChange(SENDER_RISE);
+      const dialog = await approving(user);
+      expect(document.body.textContent).not.toMatch(SHARE_FORBIDDEN);
+      expect(document.body.textContent).not.toMatch(FORBIDDEN);
+      expect(dialog.getByText(K.decide.approveBody.REPRICE, { exact: false })).toBeVisible();
+    });
+  });
+
+  describe('what a rise needs, said beside the change', () => {
+    // Break caught: a rise of the sender's share that does not say the consent it needs, or a share that does not move said to need it.
+    it.each([
+      ['a rise of the sender’s share', SENDER_RISE, [K.needs.sender], [K.needs.recipient]],
+      ['a rise of the recipient’s share', RECIPIENT_RISE, [K.needs.recipient], [K.needs.sender]],
+      ['a rise of both shares', BOTH_RISE, [K.needs.sender, K.needs.recipient], []],
+      ['a fall of the sender’s share', SENDER_FALLS, [], [K.needs.sender, K.needs.recipient]],
+      ['a route that keeps the price', ROUTE, [], [K.needs.sender, K.needs.recipient]],
+    ] as const)(
+      'says what is needed for %s, and nothing for a share that does not go up',
+      async (_why, change, said, notSaid) => {
+        openChange(change);
+        expect(await screen.findByText('Goes now to')).toBeVisible();
+        for (const text of said) expect(screen.getByText(text)).toBeVisible();
+        for (const text of notSaid) expect(screen.queryByText(text)).toBeNull();
+      },
+    );
+  });
+
+  describe('the sender’s consent, asked for only where the sender’s own share goes up', () => {
+    // Break caught: a consent entry that is not asked for where the sender's share goes up, one with a channel or a name chosen for the officer (a default, the officer's own name), or one a browser fills in.
+    it('asks for how it was given and who gave it, with nothing chosen and nothing filled in', async () => {
+      const { user } = openChange(SENDER_RISE);
+      const dialog = await approving(user);
+      expect(await dialog.findByText(K.consent.title)).toBeVisible();
+      expect(dialog.getByText(K.consent.lead('GH₵35.00', 'GH₵80.00'))).toBeVisible();
+      const radios = dialog.getAllByRole<HTMLInputElement>('radio');
+      expect(radios.map((radio) => radio.value)).toEqual(['PORTAL', 'PHONE', 'WHATSAPP', 'SMS']);
+      expect(radios.map((radio) => radio.labels?.[0]?.textContent)).toEqual([
+        'In the vendor’s app',
+        'On a phone call',
+        'On WhatsApp',
+        'By text message',
+      ]);
+      expect(radios.some((radio) => radio.checked)).toBe(false);
+      expect(whoField(dialog)).toHaveValue('');
+      expect(whoField(dialog)).toHaveAttribute('autocomplete', 'off');
+      expect(whoField(dialog)).toHaveAttribute('maxlength', '120');
+      expect(sent(decisionOf(SENDER_RISE))).toHaveLength(0);
+    });
+
+    // Break caught: an approval sent with no consent, with half of one, or with a name of blanks: a share that grows recorded as agreed when nobody said how or who.
+    it('does not send an approval until both parts are given, and says which is missing', async () => {
+      const { user } = openChange(SENDER_RISE, {
+        [decisionOf(SENDER_RISE)]: () => json(200, approvedOf(SENDER_RISE), { ETag: '"s2"' }),
+      });
+      const dialog = await approving(user);
+      await confirm(user, dialog);
+      expect(await dialog.findByText(K.consent.channelRequired)).toBeVisible();
+      expect(dialog.getByText(K.consent.whoRequired)).toBeVisible();
+      expect(sent(decisionOf(SENDER_RISE))).toHaveLength(0);
+
+      // How, and no name: the name is still asked for.
+      await user.click(dialog.getByRole('radio', { name: 'On WhatsApp' }));
+      await confirm(user, dialog);
+      expect(dialog.queryByText(K.consent.channelRequired)).toBeNull();
+      expect(dialog.getByText(K.consent.whoRequired)).toBeVisible();
+      expect(sent(decisionOf(SENDER_RISE))).toHaveLength(0);
+
+      // A name of blanks is no name.
+      await user.type(whoField(dialog), '   ');
+      await confirm(user, dialog);
+      expect(dialog.getByText(K.consent.whoRequired)).toBeVisible();
+      expect(sent(decisionOf(SENDER_RISE))).toHaveLength(0);
+    });
+
+    // Break caught: a name asked for as a name and kept as a phone number (a number typed into who gave it is stored with the decision), or a refusal that repeats what was typed.
+    it('refuses a telephone number written where the name of the person goes, and sends nothing', async () => {
+      const { user } = openChange(SENDER_RISE);
+      const dialog = await approving(user);
+      await user.click(dialog.getByRole('radio', { name: 'On a phone call' }));
+      await user.type(whoField(dialog), 'Kofi 024 123 4567');
+      await confirm(user, dialog);
+      expect(await dialog.findByText(K.consent.whoNumber)).toBeVisible();
+      expect(sent(decisionOf(SENDER_RISE))).toHaveLength(0);
+      expect(dialog.queryByText(/4567/)).toBeNull();
+    });
+
+    // Break caught: the consent sent as another member or in another shape, with the digest of other terms than the ones read, with a name that kept its blanks, or without the version the change was read at.
+    it('sends the consent exactly as the contract names it, with the terms that were read, under the version and a key', async () => {
+      const { user } = openChange(SENDER_RISE, {
+        [decisionOf(SENDER_RISE)]: () => json(200, approvedOf(SENDER_RISE), { ETag: '"s2"' }),
+      });
+      const dialog = await approving(user);
+      await givesConsent(user, dialog, 'On a phone call', '  The shop owner  ');
+      await confirm(user, dialog);
+      expect(await screen.findByText('The change of address was approved.')).toBeVisible();
+      const request = sent(decisionOf(SENDER_RISE))[0];
+      expect(request?.headers.get('If-Match')).toBe('"s1"');
+      expect(request?.headers.get('Idempotency-Key')).toMatch(/^[0-9a-f-]{36}$/);
+      expect(await bodyOf(request)).toEqual({
+        decision: 'APPROVE',
+        reviewed_terms: SENDER_RISE.reviewed_terms,
+        vendor_consent: { channel: 'PHONE', given_by: 'The shop owner' },
+      });
+    });
+
+    // Break caught: a consent entry on a change of the day too (the entry is not for the address only), or a day that is told as an address in the question.
+    it('asks for it for a change of the day, and tells the day in the question and not an address', async () => {
+      const { user } = openChange(SENDER_RISE_DAY);
+      const dialog = await approving(user);
+      expect(consentGroup(dialog)).not.toBeNull();
+      expect(dialog.getByText(new RegExp(K.decide.approveBodyDay.slice(0, 40)))).toBeVisible();
+      expect(dialog.queryByText(/The order goes to the new address/)).toBeNull();
+    });
+
+    // Break caught: an entry asked for where the sender's share does not go up (the recipient's rise, a fall, a route), or a consent sent with such an approval.
+    it.each([
+      ['a rise of the recipient’s share only', RECIPIENT_RISE],
+      ['a fall of the sender’s share', SENDER_FALLS],
+      ['a route that keeps the price', ROUTE],
+    ] as const)('asks for no consent for %s, and sends none', async (_why, change) => {
+      const { user } = openChange(change, {
+        [decisionOf(change)]: () => json(200, approvedOf(change), { ETag: '"s2"' }),
+      });
+      const dialog = await approving(user);
+      expect(consentGroup(dialog)).toBeNull();
+      expect(dialog.queryByLabelText(/Who gave it/)).toBeNull();
+      await confirm(user, dialog);
+      expect(await screen.findByText('The change of address was approved.')).toBeVisible();
+      const body = await bodyOf(sent(decisionOf(change))[0]);
+      expect(body).toEqual({ decision: 'APPROVE', reviewed_terms: change.reviewed_terms });
+      expect(body).not.toHaveProperty('vendor_consent');
+    });
+
+    // Break caught: a consent asked for to reject a change, or sent with a rejection that the officer had begun to approve.
+    it('asks for no consent to reject, and sends none even after one was typed and the approval was left', async () => {
+      const { user } = openChange(SENDER_RISE, {
+        [decisionOf(SENDER_RISE)]: () =>
+          json(200, { ...SENDER_RISE, state: 'REJECTED' }, { ETag: '"s2"' }),
+      });
+      const approve = await approving(user);
+      await givesConsent(user, approve);
+      await user.click(approve.getByRole('button', { name: 'Cancel' }));
+      await user.click(await screen.findByRole('button', { name: 'Reject' }));
+      const reject = within(await screen.findByRole('alertdialog'));
+      expect(consentGroup(reject)).toBeNull();
+      await user.click(reject.getByRole('button', { name: 'Yes, reject' }));
+      expect(await screen.findByText('The change of address was rejected.')).toBeVisible();
+      expect(await bodyOf(sent(decisionOf(SENDER_RISE))[0])).toEqual({ decision: 'REJECT' });
+    });
+
+    // Break caught: a rejection held back until the sender's consent is entered (the consent is asked for to approve, and a change that cannot be approved must still be rejected), or sent with one.
+    it('rejects a change that raises the sender’s share without asking for anything, and sends nothing but the decision', async () => {
+      const { user } = openChange(SENDER_RISE, {
+        [decisionOf(SENDER_RISE)]: () =>
+          json(200, { ...SENDER_RISE, state: 'REJECTED' }, { ETag: '"s2"' }),
+      });
+      await user.click(await screen.findByRole('button', { name: 'Reject' }));
+      const reject = within(await screen.findByRole('alertdialog'));
+      await user.click(reject.getByRole('button', { name: 'Yes, reject' }));
+      expect(await screen.findByText('The change of address was rejected.')).toBeVisible();
+      expect(sent(decisionOf(SENDER_RISE))).toHaveLength(1);
+      expect(await bodyOf(sent(decisionOf(SENDER_RISE))[0])).toEqual({ decision: 'REJECT' });
+    });
+
+    // Break caught: a consent kept when the officer thought better of it (the entry lost on Cancel and asked again from nothing is fine; one that is sent without being seen is not).
+    it('keeps what was entered while the same terms are on the page, so that leaving the question and coming back loses nothing', async () => {
+      const { user } = openChange(SENDER_RISE);
+      const first = await approving(user);
+      await givesConsent(user, first, 'By text message', 'Ama Boateng');
+      await user.click(first.getByRole('button', { name: 'Cancel' }));
+      const again = await approving(user);
+      expect(again.getByRole('radio', { name: 'By text message' })).toBeChecked();
+      expect(whoField(again)).toHaveValue('Ama Boateng');
+    });
+  });
+
+  describe('a refusal that says what is missing', () => {
+    // Break caught: a refusal for the sender's consent told as a stale record ("reload"), the entry not offered afterwards, or a consent sent that nobody typed.
+    it('offers the entry after the API says the sender’s consent is needed, and says so in plain words', async () => {
+      let posts = 0;
+      const { user } = openChange(RECIPIENT_RISE, {
+        [decisionOf(RECIPIENT_RISE)]: () => {
+          posts += 1;
+          return posts === 1
+            ? refusal(409, 'STATE_CONFLICT', { rule: 'vendor_consent_required' })
+            : json(200, approvedOf(RECIPIENT_RISE), { ETag: '"s2"' });
+        },
+      });
+      const dialog = await approving(user);
+      // The change does not raise the sender's share, so nothing is asked for yet.
+      expect(consentGroup(dialog)).toBeNull();
+      await confirm(user, dialog);
+      expect(
+        await dialog.findByText(
+          'The sender’s consent is needed before the sender’s share goes up, so nothing was changed. Close this, record how it was given and who gave it, then approve again.',
+        ),
+      ).toBeVisible();
+      expect(document.body.textContent).not.toMatch(/Diagnostic text/);
+      await user.click(dialog.getByRole('button', { name: 'Cancel' }));
+      // From now on the entry is on the approval, and nothing in it was chosen for the officer.
+      const again = await approving(user);
+      expect(consentGroup(again)).not.toBeNull();
+      expect(again.getAllByRole('radio').some((radio) => (radio as HTMLInputElement).checked)).toBe(
+        false,
+      );
+      await confirm(user, again);
+      expect(await again.findByText(K.consent.channelRequired)).toBeVisible();
+      expect(sent(decisionOf(RECIPIENT_RISE))).toHaveLength(1);
+      await givesConsent(user, again, 'In the vendor’s app', 'Mr Owusu');
+      await confirm(user, again);
+      expect(await screen.findByText('The change of address was approved.')).toBeVisible();
+      const [first, second] = sent(decisionOf(RECIPIENT_RISE));
+      expect(await bodyOf(first)).not.toHaveProperty('vendor_consent');
+      expect(await bodyOf(second)).toEqual({
+        decision: 'APPROVE',
+        reviewed_terms: RECIPIENT_RISE.reviewed_terms,
+        vendor_consent: { channel: 'PORTAL', given_by: 'Mr Owusu' },
+      });
+    });
+
+    // Break caught: the recipient's agreement given or taken for granted by this page (an entry for it, a button that records it), words that say a role or a key, or a link to a call page the session may not open.
+    it('says the recipient’s own agreement is recorded on a call, gives no way to record it here, and links the call only to a session that may open it', async () => {
+      const AGREEMENT =
+        'The recipient’s own agreement to the new amount is not recorded yet, so nothing was changed. An officer records it on a call with the recipient; it cannot be given from this page. Approve again once it is recorded.';
+      const view = openChange(
+        RECIPIENT_RISE,
+        {
+          [decisionOf(RECIPIENT_RISE)]: () =>
+            refusal(409, 'STATE_CONFLICT', { rule: 'recipient_agreement_required' }),
+        },
+        [...CHECKER, 'dispatch.read'],
+      );
+      const dialog = await approving(view.user);
+      await confirm(view.user, dialog);
+      expect(await dialog.findByText(AGREEMENT)).toBeVisible();
+      const link = dialog.getByRole('link', { name: K.agreement.open });
+      expect(link).toHaveAttribute(
+        'href',
+        `/pre-dispatch-confirmation/${RECIPIENT_RISE.order_id as string}`,
+      );
+      // Nothing here records it: no entry, no field, no button.
+      expect(consentGroup(dialog)).toBeNull();
+      expect(dialog.queryByRole('textbox', { name: /agree/i })).toBeNull();
+      expect(sent(decisionOf(RECIPIENT_RISE))).toHaveLength(1);
+      expect(document.body.textContent).not.toMatch(FORBIDDEN);
+    });
+
+    it('shows no link to the call to a session that may not open it', async () => {
+      const { user } = openChange(RECIPIENT_RISE, {
+        [decisionOf(RECIPIENT_RISE)]: () =>
+          refusal(409, 'STATE_CONFLICT', { rule: 'recipient_agreement_required' }),
+      });
+      const dialog = await approving(user);
+      await confirm(user, dialog);
+      expect(
+        await dialog.findByText(/recipient’s own agreement to the new amount is not recorded yet/),
+      ).toBeVisible();
+      expect(dialog.queryByRole('link', { name: K.agreement.open })).toBeNull();
+    });
+
+    // Break caught: an approval drawn as done, or a role or a key named, when the maker of a change is its checker.
+    it('tells in plain words of the capability that a different officer decides a change the account asked for, and keeps the entry', async () => {
+      const { user } = openChange(SENDER_RISE, {
+        [decisionOf(SENDER_RISE)]: () => refusal(422, 'SELF_APPROVAL_FORBIDDEN'),
+      });
+      const dialog = await approving(user);
+      await givesConsent(user, dialog);
+      await confirm(user, dialog);
+      expect(
+        await dialog.findByText('A different officer decides a change you asked for.'),
+      ).toBeVisible();
+      expect(screen.queryByText('The change of address was approved.')).toBeNull();
+      expect(document.body.textContent).not.toMatch(FORBIDDEN);
+      expect(document.body.textContent).not.toMatch(/Platform Admin|Senior Ops|pricing\./);
+      // It was sent as the officer entered it: the page does not decide who the maker is.
+      expect(await bodyOf(sent(decisionOf(SENDER_RISE))[0])).toMatchObject({
+        vendor_consent: { channel: 'PHONE', given_by: 'The shop owner' },
+      });
+    });
+  });
+
+  describe('a lost answer', () => {
+    // Break caught: a retry that is a second act (another key, another version, a body that lost the consent or the digest), or a lost answer that cannot be settled.
+    it('is sent again as it was: the same key, the same version and the same body, consent included', async () => {
+      let posts = 0;
+      const { user } = openChange(SENDER_RISE, {
+        [decisionOf(SENDER_RISE)]: () => {
+          posts += 1;
+          return posts === 1
+            ? Promise.reject(new TypeError('Failed to fetch'))
+            : json(200, approvedOf(SENDER_RISE), { ETag: '"s2"' });
+        },
+      });
+      const dialog = await approving(user);
+      await givesConsent(user, dialog);
+      await confirm(user, dialog);
+      expect(await dialog.findByText(/We could not confirm whether this was done/)).toBeVisible();
+      // The form cannot be changed while the outcome is in doubt.
+      await user.click(dialog.getByRole('button', { name: 'Try again' }));
+      expect(await screen.findByText('The change of address was approved.')).toBeVisible();
+      const [first, second] = sent(decisionOf(SENDER_RISE));
+      expect(sent(decisionOf(SENDER_RISE))).toHaveLength(2);
+      expect(second?.headers.get('Idempotency-Key')).toBe(first?.headers.get('Idempotency-Key'));
+      expect(second?.headers.get('If-Match')).toBe(first?.headers.get('If-Match'));
+      expect(await bodyOf(second)).toEqual(await bodyOf(first));
+      expect(await bodyOf(second)).toEqual({
+        decision: 'APPROVE',
+        reviewed_terms: SENDER_RISE.reviewed_terms,
+        vendor_consent: { channel: 'PHONE', given_by: 'The shop owner' },
+      });
+    });
+  });
+
+  describe('a consent belongs to the terms it was given for', () => {
+    /** The same change read again with other terms: the sender's share goes up further, so its digest and its version are other ones. */
+    const OTHER_TERMS = termsChangeWithShares(
+      RECIPIENT_RISE,
+      { ...none, sender_minor: 3500 },
+      { ...none, sender_minor: 9000 },
+    );
+
+    // Break caught: a consent typed for one set of terms and sent with the digest of another (the sender is recorded as having agreed to an amount nobody told them), or the new terms not shown beside the earlier ones.
+    it('is cleared when the change is read again with other terms, which are shown beside the earlier ones, and asked for again', async () => {
+      let reads = 0;
+      let posts = 0;
+      const { user } = open(
+        {
+          [readOf(SENDER_RISE)]: () => {
+            reads += 1;
+            return reads === 1
+              ? json(200, SENDER_RISE, { ETag: '"s1"' })
+              : json(200, { ...OTHER_TERMS, id: idOf(SENDER_RISE) }, { ETag: '"s2"' });
+          },
+          [decisionOf(SENDER_RISE)]: () => {
+            posts += 1;
+            return posts === 1
+              ? refusal(409, 'STATE_CONFLICT', { rule: 'stale' })
+              : json(200, approvedOf({ ...OTHER_TERMS, id: idOf(SENDER_RISE) }), { ETag: '"s3"' });
+          },
+        },
+        CHECKER,
+        `/order-terms-changes/${idOf(SENDER_RISE)}`,
+      );
+      const dialog = await approving(user);
+      await givesConsent(user, dialog, 'On a phone call', 'The shop owner');
+      await confirm(user, dialog);
+      expect(await dialog.findByText(/decided or changed after you opened it/)).toBeVisible();
+      await user.click(dialog.getByRole('button', { name: 'Reload the record' }));
+
+      // The terms now, and the earlier ones beside them.
+      await waitFor(() => {
+        expect(factOf('Price after')).toHaveTextContent('GH₵90.00');
+      });
+      expect(factOf(K.shares.sender)).toHaveTextContent('Goes up, from GH₵35.00 to GH₵90.00.');
+      const earlier = screen.getByRole('heading', { name: K.earlier.title });
+      expect(earlier).toBeVisible();
+      expect(screen.getByText(K.earlier.lead)).toBeVisible();
+      // The earlier terms are the ones that were read first (GH₵80.00 after), beside the ones now (GH₵90.00).
+      const panel = earlier.closest<HTMLElement>('[data-variant]');
+      if (panel === null) throw new Error('The earlier terms are in a panel');
+      const before = within(panel);
+      expect(before.getByText('Price after').nextElementSibling).toHaveTextContent('GH₵80.00');
+      expect(factOf('Price after')).toHaveTextContent('GH₵90.00');
+
+      // What was entered for the earlier terms is gone, and is asked for again.
+      const again = await approving(user);
+      expect(await again.findByText(K.consent.cleared)).toBeVisible();
+      expect(again.getAllByRole('radio').some((radio) => (radio as HTMLInputElement).checked)).toBe(
+        false,
+      );
+      expect(whoField(again)).toHaveValue('');
+      await confirm(user, again);
+      expect(sent(decisionOf(SENDER_RISE))).toHaveLength(1);
+
+      // The consent of the new terms goes with the new terms: the digest and the version of the read that was made last.
+      await givesConsent(user, again, 'On WhatsApp', 'Mrs Addo');
+      await confirm(user, again);
+      expect(await screen.findByText('The change of address was approved.')).toBeVisible();
+      const second = sent(decisionOf(SENDER_RISE))[1];
+      expect(second?.headers.get('If-Match')).toBe('"s2"');
+      expect(await bodyOf(second)).toEqual({
+        decision: 'APPROVE',
+        reviewed_terms: OTHER_TERMS.reviewed_terms,
+        vendor_consent: { channel: 'WHATSAPP', given_by: 'Mrs Addo' },
+      });
+      expect(OTHER_TERMS.reviewed_terms).not.toBe(SENDER_RISE.reviewed_terms);
+    });
+
+    // Break caught: a change read again under an open question that leaves the consent typed for the earlier terms in the question, to be sent with the new ones.
+    it('is cleared in an open question when the change is read again under it, and is never sent with the new terms', async () => {
+      let reads = 0;
+      const { user, queryClient } = open(
+        {
+          [readOf(SENDER_RISE)]: () => {
+            reads += 1;
+            return reads === 1
+              ? json(200, SENDER_RISE, { ETag: '"s1"' })
+              : json(200, { ...OTHER_TERMS, id: idOf(SENDER_RISE) }, { ETag: '"s2"' });
+          },
+          [decisionOf(SENDER_RISE)]: () =>
+            json(200, approvedOf({ ...OTHER_TERMS, id: idOf(SENDER_RISE) }), { ETag: '"s3"' }),
+        },
+        CHECKER,
+        `/order-terms-changes/${idOf(SENDER_RISE)}`,
+      );
+      const dialog = await approving(user);
+      await givesConsent(user, dialog, 'On a phone call', 'The shop owner');
+      await act(async () => {
+        await queryClient.refetchQueries({
+          queryKey: ['hub-orders', 'terms-change', idOf(SENDER_RISE)],
+        });
+      });
+      // The terms moved under the question: what was typed for the earlier ones is no longer there, and cannot be sent.
+      expect(await dialog.findByText(K.consent.cleared)).toBeVisible();
+      expect(whoField(dialog)).toHaveValue('');
+      await confirm(user, dialog);
+      expect(sent(decisionOf(SENDER_RISE))).toHaveLength(0);
+      expect(await dialog.findByText(K.consent.channelRequired)).toBeVisible();
+      await givesConsent(user, dialog, 'By text message', 'Kwabena');
+      await confirm(user, dialog);
+      expect(await screen.findByText('The change of address was approved.')).toBeVisible();
+      expect(await bodyOf(sent(decisionOf(SENDER_RISE))[0])).toEqual({
+        decision: 'APPROVE',
+        reviewed_terms: OTHER_TERMS.reviewed_terms,
+        vendor_consent: { channel: 'SMS', given_by: 'Kwabena' },
+      });
+    });
+
+    // Break caught: a change whose terms moved that tells the officer to reload (which shows the same request) and keeps the consent for it; the rule that says the request is out of date clears it and says to ask again.
+    it.each([
+      [
+        'terms_changed',
+        /Reject this request and ask for it again, so that the new terms are looked at\./,
+      ],
+      [
+        'configuration_moved',
+        /Reload and approve again\. If it is refused again, reject this request/,
+      ],
+    ])(
+      'clears the consent when the API says the terms moved (%s), says so, and asks for it again',
+      async (rule, words) => {
+        const { user } = openChange(SENDER_RISE, {
+          [decisionOf(SENDER_RISE)]: () => refusal(409, 'STATE_CONFLICT', { rule }),
+        });
+        const dialog = await approving(user);
+        await givesConsent(user, dialog);
+        await confirm(user, dialog);
+        expect(await dialog.findByText(words)).toBeVisible();
+        expect(await dialog.findByText(K.consent.cleared)).toBeVisible();
+        expect(whoField(dialog)).toHaveValue('');
+        await user.click(dialog.getByRole('button', { name: 'Cancel' }));
+        const again = await approving(user);
+        expect(
+          again.getAllByRole('radio').some((radio) => (radio as HTMLInputElement).checked),
+        ).toBe(false);
+        expect(whoField(again)).toHaveValue('');
+        await confirm(user, again);
+        expect(sent(decisionOf(SENDER_RISE))).toHaveLength(1);
+      },
+    );
+
+    // Break caught: a change decided by someone else offered for a decision again with the consent of the one that was typed.
+    it('is gone when another officer decided the change meanwhile: it is shown as decided, with no act', async () => {
+      let reads = 0;
+      const { user } = open(
+        {
+          [readOf(SENDER_RISE)]: () => {
+            reads += 1;
+            return reads === 1
+              ? json(200, SENDER_RISE, { ETag: '"s1"' })
+              : json(200, approvedOf(SENDER_RISE), { ETag: '"s2"' });
+          },
+          [decisionOf(SENDER_RISE)]: () =>
+            refusal(409, 'STATE_CONFLICT', { rule: 'already_decided' }),
+        },
+        CHECKER,
+        `/order-terms-changes/${idOf(SENDER_RISE)}`,
+      );
+      const dialog = await approving(user);
+      await givesConsent(user, dialog);
+      await confirm(user, dialog);
+      expect(await dialog.findByText(/decided or changed after you opened it/)).toBeVisible();
+      await user.click(dialog.getByRole('button', { name: 'Reload the record' }));
+      expect(await screen.findByText('What the approval did')).toBeVisible();
+      expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
+      expect(sent(decisionOf(SENDER_RISE))).toHaveLength(1);
+    });
   });
 });
 

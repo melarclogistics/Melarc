@@ -25,6 +25,7 @@ import {
   SIMILAR_ORDER,
   SIMILAR_ORDER_CODE,
   termsChangeAnswer,
+  termsChangeBody,
 } from '../../../../test-support/commitment-fixture';
 import {
   installFakeApi,
@@ -32,6 +33,7 @@ import {
   type FakeApi,
   type Handler,
 } from '../../../../test-support/fake-api';
+import { termsChangeWithShares } from '../../../../test-support/orders-fixture';
 import { renderApp } from '../../../../test-support/render-app';
 import { etag, refusal } from '../../../../test-support/staff-api';
 import { commitmentKey } from '../../../../platform/dispatch/use-commitment-queries';
@@ -49,6 +51,7 @@ import {
   DAY_PRICE_RULES,
 } from '../../../../platform/problem/commitment-copy';
 import { cannotText } from '../../../../platform/problem/capability-words';
+import { ORDERS_WORDS } from '../../../../platform/problem/orders-copy';
 
 /**
  * Moving the day of an order on a request (`reviseDeliveryCommitment`; SLICE-002, E5, R8): the form (a day, who asked, why: a reason only of the one who asked, nothing chosen for the officer), the
@@ -1542,6 +1545,92 @@ describe('a day that changes the price, asked for as a change of price', () => {
         ),
       ),
     ).toBeVisible();
+  });
+
+  // The review of Batch 11, finding D: the officer who asks for a day that raises a payer's share is told, once the request is made, what the senior officer who decides will need, from the two figures of the
+  // answer. The sender's consent is entered by the one who decides, and the recipient's own agreement is a record of a call: this page records neither and works out nothing.
+  describe('what the senior officer will need (finding D)', () => {
+    const NEEDS = ORDERS_WORDS.terms.needs;
+    const answerWith = (
+      previous: { sender_minor: number; recipient_minor: number },
+      proposed: { sender_minor: number; recipient_minor: number },
+    ) => ({
+      [TERMS]: () =>
+        json(
+          201,
+          termsChangeWithShares(
+            termsChangeBody(COMMITMENT_ORDER, '2026-12-22'),
+            previous,
+            proposed,
+          ),
+          { ETag: '"t1"' },
+        ),
+    });
+    async function asks(user: UserEvent): Promise<void> {
+      const dialog = await toTheReview(user);
+      await user.type(noteField(dialog), 'The recipient will be away on Monday');
+      await askForIt(user, dialog);
+      expect(await screen.findByText(ASK.asked.lead)).toBeVisible();
+    }
+
+    // Break caught: a request that raises the sender's share made without a word of the consent the senior officer will ask for, so that the officer meets the refusal at the other end of the queue.
+    it('says the sender’s consent is needed when the answer says the sender’s own share goes up', async () => {
+      const { user } = openToAsk(
+        answerWith(
+          { sender_minor: 3500, recipient_minor: 0 },
+          { sender_minor: 8000, recipient_minor: 0 },
+        ),
+      );
+      await asks(user);
+      expect(screen.getByText(NEEDS.sender)).toBeVisible();
+      expect(screen.queryByText(NEEDS.recipient)).toBeNull();
+    });
+
+    // Break caught: the recipient's agreement left unsaid (it is the one a senior officer cannot give), or said to be recorded by the officer who asks.
+    it('says the recipient’s own agreement is needed when the answer says the recipient’s share goes up, as the answer of the API says it', async () => {
+      const { user } = openToAsk();
+      await asks(user);
+      expect(screen.getByText(NEEDS.recipient)).toBeVisible();
+      expect(screen.queryByText(NEEDS.sender)).toBeNull();
+      // This page only says it: nothing here records it, and the way to the call that does is the checker's refusal's and not this answer's.
+      expect(screen.queryByRole('link', { name: ORDERS_WORDS.terms.agreement.open })).toBeNull();
+    });
+
+    it('says both when both shares go up', async () => {
+      const { user } = openToAsk(
+        answerWith(
+          { sender_minor: 1000, recipient_minor: 2500 },
+          { sender_minor: 3000, recipient_minor: 5000 },
+        ),
+      );
+      await asks(user);
+      expect(screen.getByText(NEEDS.sender)).toBeVisible();
+      expect(screen.getByText(NEEDS.recipient)).toBeVisible();
+    });
+
+    // Break caught: a credit (a share that goes down) told as needing a consent or an agreement.
+    it('says nothing is needed when no share goes up', async () => {
+      const { user } = openToAsk({
+        [TERMS]: () => json(201, creditBody(COMMITMENT_ORDER, '2026-12-22'), { ETag: '"t2"' }),
+      });
+      await asks(user);
+      expect(screen.queryByText(NEEDS.sender)).toBeNull();
+      expect(screen.queryByText(NEEDS.recipient)).toBeNull();
+    });
+
+    // Break caught: the proposed share worded as agreed to or charged, to the officer who asked.
+    it('words the share as proposed, and never as agreed to or charged', async () => {
+      const { user } = openToAsk(
+        answerWith(
+          { sender_minor: 3500, recipient_minor: 0 },
+          { sender_minor: 8000, recipient_minor: 0 },
+        ),
+      );
+      await asks(user);
+      expect(document.body.textContent).not.toMatch(
+        /\bagrees?\b|\bis charged\b|\bwill be charged\b/i,
+      );
+    });
   });
 });
 
