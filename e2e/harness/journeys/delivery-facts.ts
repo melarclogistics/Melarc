@@ -4,6 +4,11 @@
  * match: a journey asserts `toEqual([])`, and the unit test shows that a wrong amount, a missing or doubled expectation, a swapped landmark and a text that says too much are each found.
  *
  * Nothing here imports Playwright, so that it can be tested in the harness's own unit tests, which need neither a browser nor a database.
+ *
+ * **Batch 12 (the review of Batch 11, finding G): a check that can pass with the wrong evidence is no check.** The delivery-morning text is judged by its structure, derived from the draft words the template holds
+ * (`MORNING_TEXT_DRAFT`, one mirrored copy whose test reads the template): the parcel once, one amount and it the recipient's own written whole, the call to expect, no telephone number in any format, no link, code or
+ * payment method. The promise of an order is **the commitment in force** (`listDeliveryCommitments`: the row with no `superseded_at`), compared with the day the arranged custody independently makes it
+ * (`firstServedDayAfter`), with a day asked for held apart from the standard day, and never read from the order's `derived_delivery_date`, which is only the standard day.
  */
 
 /** The money of a figure written `GH₵85.00`, in pesewas. */
@@ -32,27 +37,151 @@ export function e164Of(entered: string): string {
 }
 
 /**
- * What a delivery-morning text must not say (AC-SLICE-002-48, -72): **the parcel and the recipient's own exact fee, and a call to expect; no number, no code to give, no link, no payment method.** The words
- * are drafts the owner has not approved, so this judges the rule and never the sentence. It returns what is wrong with the text (an empty list is a text that keeps the rule).
+ * What may stand between the digits of a telephone number a person writes: blanks, dots, hyphens and the other dashes, slashes, brackets and a middle dot or an underscore. At most three of them between two digits, so
+ * that `024 - 000 - 0000` is one number and `ACC-OR-7KQ2MZ for Nana, 12 parcels` is not.
+ */
+const BETWEEN_DIGITS = String.raw`[\s.\-\u2010-\u2015\u2212/\\()·_]`;
+const A_TELEPHONE_NUMBER = new RegExp(String.raw`\+?\d(?:${BETWEEN_DIGITS}{0,3}\d){6,}`, 'g');
+
+/**
+ * The telephone numbers a text carries, **in any way a person writes one**: with or without the country code, with blanks, dots, hyphens, slashes or brackets between the digits (`024 000 0000`, `024/000/0000`,
+ * `(024)000-0000`, `024.000.0000`, `+233 24 000 0000`, `0240000000`). A number is seven or more digits that follow one another with at most three of those characters between any two. A caller that holds digits
+ * of its own in the text (an order's code, a fee) takes them out first.
+ */
+export function telephoneNumbersIn(text: string): string[] {
+  return [...text.matchAll(A_TELEPHONE_NUMBER)].map((found) => found[0]);
+}
+
+/** A text with every telephone number it carries put out of the way (`<number>`), for a line that is told in a report: a number of a person is never printed. */
+export function withNumbersMasked(text: string): string {
+  return text.replaceAll(A_TELEPHONE_NUMBER, '<number>');
+}
+
+/**
+ * **The draft words of the delivery-morning text, as `DELIVERY_MORNING_RECIPIENT` of `apps/api/src/platform/notifications/templates.ts` holds them** (the wording, and the two phrases its fee is said with): the one place
+ * the harness mirrors them, so that the check below is derived from the template and not from a sentence of its own. The words are drafts the owner has not approved; when they change, this copy changes with them, and
+ * `delivery-facts.test.ts` reads the template and fails until it does (the harness never imports the application's code).
+ */
+export const MORNING_TEXT_DRAFT = {
+  wording:
+    'Melarc Logistics plans to deliver parcel {order} today. {fee} Please expect a call from your rider.',
+  feeDue: 'Delivery fee due from you is',
+  feeNone: 'No delivery fee is due.',
+} as const;
+
+/** What the wording says after the fee: **that the recipient is to expect a call from the rider** (AC-SLICE-002-48), taken from the wording and not written again. */
+export const RIDER_CALL_NOTICE: string = MORNING_TEXT_DRAFT.wording
+  .slice(MORNING_TEXT_DRAFT.wording.indexOf('{fee}') + '{fee}'.length)
+  .trim();
+
+/** The fee as the text says it: the phrase that binds it to the recipient, the amount spoken as the template speaks it and a full stop, or that none is due. */
+export function feeSentenceOf(amountMinor: number): string {
+  return amountMinor === 0
+    ? MORNING_TEXT_DRAFT.feeNone
+    : `${MORNING_TEXT_DRAFT.feeDue} ${spokenOf(amountMinor)}.`;
+}
+
+/** The text the draft words make for a parcel and the recipient's own amount: what a message of the capture sink is expected to be, and the example the tests start from. */
+export function morningTextOf(code: string, amountMinor: number): string {
+  return MORNING_TEXT_DRAFT.wording
+    .replace('{order}', code)
+    .replace('{fee}', feeSentenceOf(amountMinor));
+}
+
+/** The figures of a text that read as money: a figure beside `GHS`, `GH₵`, `GHC`, `₵`, `cedis` or `pesewas`, and any figure with decimals. Whole, with its separators: `GHS 35.005` is one figure and not `GHS 35.00`. */
+const A_MONEY_FIGURE =
+  /(?:GHS|GH₵|GHC|₵|cedis?|pesewas?)\s*\d[\d,]*(?:\.\d+)*|\d[\d,]*(?:\.\d+)*\s*(?:GHS|GHC|cedis?|pesewas?)(?![A-Za-z])|\d[\d,]*\.\d+(?:\.\d+)*/gi;
+
+const AN_ORDER_CODE = /(?<![A-Z0-9-])ACC-[A-Z]{2}-[A-Z0-9]+(?![A-Z0-9])/g;
+
+/** How many times a code stands in a text as a whole: not as the beginning or the end of a longer one (`ACC-OR-TEST` is not in `ACC-OR-TEST9`). */
+function timesCodeStands(text: string, code: string): number {
+  return [...text.matchAll(AN_ORDER_CODE)].filter((found) => found[0] === code).length;
+}
+
+/**
+ * What a delivery-morning text must keep (AC-SLICE-002-48, -72): **the parcel once, the recipient's own exact fee once and no other amount, and a call to expect from the rider; no number, no code to give, no
+ * link, no payment method.** The structure is derived from the draft words (`MORNING_TEXT_DRAFT`), and a sentence the owner has not approved is never required beyond what it binds: the parcel, the phrase that binds the
+ * fee to the recipient, the amount spoken as the template speaks it, and the call the recipient is to expect. It returns what is wrong with the text (an empty list is a text that keeps the rule); **a problem names
+ * the rule and, at most, the parcel's code and an amount, and never repeats the text.**
  */
 export function morningTextProblems(
   text: string,
   parcel: { readonly code: string; readonly amountMinor: number },
 ): string[] {
   const problems: string[] = [];
+
+  // The parcel: its own code, once, and no other parcel's.
+  const named = timesCodeStands(text, parcel.code);
+  if (named === 0) problems.push('it does not name the parcel');
+  if (named > 1) problems.push('it names the parcel more than once');
+  const others = new Set(
+    [...text.matchAll(AN_ORDER_CODE)]
+      .map((found) => found[0])
+      .filter((code) => code !== parcel.code),
+  );
+  for (const other of others) problems.push(`it names another parcel, ${other}`);
+  const aside = text.replaceAll(AN_ORDER_CODE, '\u0001');
+
+  // The fee: exactly one figure that reads as money and it is the recipient's own, written whole.
   const amount = spokenOf(parcel.amountMinor);
-  if (!text.includes(parcel.code)) problems.push('it does not name the parcel');
-  if (!text.includes(amount)) problems.push(`it does not say the recipient's own fee, ${amount}`);
-  if (/https?:|www\.|\.com\b|\.gh\b|\.app\b/i.test(text)) problems.push('it carries a link');
+  // A figure with no currency beside it that is long enough to be a telephone number written with dots (`024.000.0000`) is that number, found below, and no amount.
+  const figures = [...aside.matchAll(A_MONEY_FIGURE)]
+    .map((found) => found[0])
+    .filter((figure) => /[A-Za-z₵]/.test(figure) || telephoneNumbersIn(figure).length === 0);
+  let amountsAreRight = true;
+  if (parcel.amountMinor === 0) {
+    for (const figure of new Set(figures)) {
+      problems.push(`it says an amount where none is due, ${figure}`);
+      amountsAreRight = false;
+    }
+  } else {
+    const right = figures.filter((figure) => figure === amount).length;
+    if (right === 0) {
+      problems.push(`it does not say the recipient's own fee, ${amount}`);
+      amountsAreRight = false;
+    }
+    if (right > 1) {
+      problems.push('it says the fee more than once');
+      amountsAreRight = false;
+    }
+    for (const other of new Set(figures.filter((figure) => figure !== amount))) {
+      problems.push(`it says another amount, ${other}`);
+      amountsAreRight = false;
+    }
+  }
+  // How the draft words bind it to the recipient: told only when the amounts themselves are right, so that one fault is not told twice.
+  if (amountsAreRight && !text.includes(feeSentenceOf(parcel.amountMinor))) {
+    problems.push(
+      `it does not say the fee as the draft words do: "${feeSentenceOf(parcel.amountMinor)}"`,
+    );
+  }
+
+  // The call to expect.
+  if (!text.includes(RIDER_CALL_NOTICE)) {
+    problems.push('it does not tell the recipient to expect a call from the rider');
+  }
+
+  if (
+    /https?:|ftp:|www\.|\b[a-z0-9-]+\.(?:com|net|org|gh|app|io|link|ly|me|co|dev|xyz|invalid|example|test|local)\b/i.test(
+      text,
+    )
+  ) {
+    problems.push('it carries a link');
+  }
   if (/\b(otp|one[- ]time|passcode|verification code|pin)\b/i.test(text)) {
     problems.push('it carries or names a code to give');
   }
   if (/\b(momo|mobile money|visa|mastercard|cash|card|bank|transfer)\b/i.test(text)) {
     problems.push('it names a payment method');
   }
-  // The parcel's code and the amount are the digits it is meant to hold; any other run of digits is a number.
-  const rest = text.replaceAll(parcel.code, '').replaceAll(amount, '');
-  if (/\+?\d[\d\s-]{5,}\d/.test(rest)) problems.push('it carries a number');
+
+  // The parcel's code and the amounts told above are the digits it is meant to hold; with them put out of the way, a telephone number in any form is found, and any other digit is a figure the draft words do not hold.
+  let rest = aside;
+  for (const figure of new Set(figures)) rest = rest.replaceAll(figure, '\u0001');
+  if (telephoneNumbersIn(rest).length > 0) problems.push('it carries a number');
+  rest = rest.replaceAll(A_TELEPHONE_NUMBER, '\u0001');
+  if (/\d/.test(rest)) problems.push('it carries a figure the draft words do not hold');
   return problems;
 }
 
@@ -214,14 +343,63 @@ function noonOf(day: string): Date {
   return noon;
 }
 
+/** The days of the week as the hub's settings write them. */
+export type ServiceDay = 'MON' | 'TUE' | 'WED' | 'THU' | 'FRI' | 'SAT' | 'SUN';
+const SERVICE_DAY_OF_WEEKDAY: readonly ServiceDay[] = [
+  'SUN',
+  'MON',
+  'TUE',
+  'WED',
+  'THU',
+  'FRI',
+  'SAT',
+];
+
+/** The days the hub serves: Monday to Saturday (MSC-DEC-149), every day an order of Accra & Tema can be promised for. A corridor is served on its batch days only, and says so to `firstServedDayAfter`. */
+export const HUB_SERVICE_DAYS: readonly ServiceDay[] = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+
+/** The weekday of a calendar day, in the hub's own words for it. */
+export function serviceDayOf(day: string): ServiceDay {
+  return SERVICE_DAY_OF_WEEKDAY[noonOf(day).getUTCDay()] ?? 'SUN';
+}
+
+/** A calendar day some days after another (or, for a negative number, before it). */
+export function shiftDay(day: string, days: number): string {
+  const noon = noonOf(day);
+  noon.setUTCDate(noon.getUTCDate() + days);
+  return noon.toISOString().slice(0, 10);
+}
+
+/** More days than any week of service days could need: a destination that is served on no day fails here and not in a loop (the API's own bound). */
+const HORIZON_DAYS = 14;
+
+/**
+ * **The first day after a custody day on which the orders are served: the standard promise of an order** (`delivery-date.ts` of the API: "the first day after the custody day, on the hub's clock, on which the
+ * destination is served"; the real itemization promises each order this day unless one was asked for). It is a pure function of the day custody passed and the days served, **written once and independent of any answer
+ * of the stack**: the hub serves Monday to Saturday, so a Saturday's custody is promised the Monday and a Sunday's custody the Monday as well; a corridor names its batch days.
+ */
+export function firstServedDayAfter(
+  custodyDay: string,
+  served: readonly ServiceDay[] = HUB_SERVICE_DAYS,
+): string {
+  for (let ahead = 1; ahead <= HORIZON_DAYS; ahead += 1) {
+    const candidate = shiftDay(custodyDay, ahead);
+    if (served.includes(serviceDayOf(candidate))) return candidate;
+  }
+  throw new Error(`No day within ${String(HORIZON_DAYS)} days of ${custodyDay} is a day served.`);
+}
+
 /**
  * The first day the hub works on or after a calendar day: the day itself from Monday to Saturday and the Monday after a Sunday (MSC-DEC-149). It is the day the real itemization promises an order whose custody was
  * dated the day before: **today on a working day, and the Monday on a Sunday**.
  */
 export function firstServedDayOnOrAfter(day: string): string {
-  const noon = noonOf(day);
-  if (noon.getUTCDay() === 0) noon.setUTCDate(noon.getUTCDate() + 1);
-  return noon.toISOString().slice(0, 10);
+  return firstServedDayAfter(shiftDay(day, -1));
+}
+
+/** The day the arrangement dates the custody of the collection it leaves (`add-collected-delivery`): noon of the hub's previous day, so that the orders made from it are promised the first served day after it. */
+export function arrangedCustodyDay(today: string): string {
+  return shiftDay(today, -1);
 }
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
@@ -247,21 +425,116 @@ export function describeDay(day: string): string {
 }
 
 /**
- * **What the committed days of the orders of one walk must be**: every order has one, it is the same for all of them, it is a day the hub works, and it has not passed. An empty list is a mistake of the journey.
- * What day it is, today or the next working day, is the calendar's and is judged beside this.
+ * One commitment of an order as `listDeliveryCommitments` gives it, as far as the comparison reads it. **The promise in force is the row with no `superseded_at`** (`DeliveryCommitment`); the order's own
+ * `derived_delivery_date` is only the standard day (the `default_date` of the first commitment, migration 0217), and a day that was asked for is the `requested_date` of the row that carries it.
  */
-export function committedDayProblems(days: readonly (string | null)[], today: string): string[] {
-  if (days.length === 0) return ['no order was read'];
-  const problems: string[] = [];
-  if (days.some((day) => day === null)) problems.push('an order has no committed day');
-  const known = [...new Set(days.filter((day): day is string => day !== null))];
-  if (known.length > 1)
-    problems.push(`the orders are promised for different days: ${known.join(', ')}`);
-  for (const day of known) {
-    if (firstServedDayOnOrAfter(day) !== day) {
-      problems.push(`${day} is a Sunday, and the hub does not work it`);
+export interface CommitmentRead {
+  readonly sequence: number;
+  readonly default_date: string;
+  readonly requested_date: string | null;
+  readonly committed_date: string;
+  readonly superseded_at: string | null;
+}
+
+/** What a journey knows of the promise of the orders it made **without reading it from the stack**: the day the arrangement dated their custody, the days they are served, and a day it asked for on purpose. */
+export interface PromiseExpectation {
+  /** The day custody passed (`arrangedCustodyDay`): the standard promise is counted from it. */
+  readonly custodyDay: string;
+  /** The weekdays the orders' destination is served (the hub's Monday to Saturday unless a corridor names its batch days). */
+  readonly served?: readonly ServiceDay[];
+  /**
+   * **A future service day the journey asked for** (the order form's own field): the promise in force is then that day and the standard day stays the first served day after custody, so that the two are asserted
+   * apart. It is a Monday to Saturday day no earlier than the first working day after custody (Version 1 has no express service); one that is not is a mistake of the journey, and says so.
+   */
+  readonly requestedDay?: string;
+}
+
+/** The three days an expectation holds apart: the standard promise, the day asked for (none when nobody asked) and the day promised. */
+export interface ExpectedPromise {
+  readonly standardDay: string;
+  readonly requestedDay: string | null;
+  readonly promisedDay: string;
+}
+
+/** The promise an order made from the arranged custody must carry, **determined independently of the answer**: the first served day after custody, or the day asked for. */
+export function expectedPromise(expectation: PromiseExpectation): ExpectedPromise {
+  const standardDay = firstServedDayAfter(expectation.custodyDay, expectation.served);
+  const requestedDay = expectation.requestedDay ?? null;
+  if (requestedDay !== null) {
+    if (serviceDayOf(requestedDay) === 'SUN') {
+      throw new Error(
+        `${describeDay(requestedDay)} is a Sunday: no delivery is promised for it, so a journey cannot ask for it.`,
+      );
     }
-    if (day < today) problems.push(`${day} has passed, and today is ${today}`);
+    const earliest = firstServedDayAfter(expectation.custodyDay);
+    if (requestedDay < earliest) {
+      throw new Error(
+        `${describeDay(requestedDay)} is before ${describeDay(earliest)}, the first working day after the custody of ${describeDay(expectation.custodyDay)}: Version 1 has no express service.`,
+      );
+    }
+  }
+  return { standardDay, requestedDay, promisedDay: requestedDay ?? standardDay };
+}
+
+/**
+ * **The promise in force of each order is the day the arrangement makes it, and not the day the stack happens to say** (the review of Batch 11, finding G): of each order's history **the one commitment with no
+ * `superseded_at` is read, and it is the only one**; its `committed_date` is compared with the independently determined promise (`expectedPromise`: the first served day after the arranged custody, or the day asked
+ * for), its `default_date` with the standard day beside it, and its `requested_date` with the day asked for, so that **a day asked for is asserted apart from the standard day** and a standard day cannot pass for a day
+ * asked for or the other way round. It holds after a revision too, with the revised day as the day asked for. An empty list is a mistake of the journey. A problem names the order by its code and the days by the
+ * names a person gives them, and holds nothing else.
+ */
+export function committedDayProblems(
+  orders: readonly { readonly code: string; readonly history: readonly CommitmentRead[] }[],
+  expectation: PromiseExpectation,
+): string[] {
+  if (orders.length === 0) return ['no order was read'];
+  const wanted = expectedPromise(expectation);
+  const after = `the first served day after the custody of ${describeDay(expectation.custodyDay)}`;
+  const problems: string[] = [];
+  for (const { code, history } of orders) {
+    const inForce = history.filter((each) => each.superseded_at === null);
+    const [now] = inForce;
+    if (inForce.length !== 1 || now === undefined) {
+      problems.push(`${code} has ${String(inForce.length)} commitments in force, not one`);
+      continue;
+    }
+    if (history.some((each) => each.sequence > now.sequence)) {
+      problems.push(`the commitment in force of ${code} is not its latest`);
+    }
+    const promiseIsWrong = now.committed_date !== wanted.promisedDay;
+    const standardIsWrong = now.default_date !== wanted.standardDay;
+    if (
+      promiseIsWrong &&
+      standardIsWrong &&
+      wanted.requestedDay === null &&
+      now.default_date === now.committed_date
+    ) {
+      problems.push(
+        `${code} is promised for ${describeDay(now.committed_date)}, and ${after} is ${describeDay(wanted.standardDay)}`,
+      );
+    } else {
+      if (promiseIsWrong) {
+        problems.push(
+          `the promise in force of ${code} is ${describeDay(now.committed_date)}, and it should be ${describeDay(wanted.promisedDay)} (${wanted.requestedDay === null ? after : 'the day asked for'})`,
+        );
+      }
+      if (standardIsWrong) {
+        problems.push(
+          `the standard day of ${code} is ${describeDay(now.default_date)}, and ${after} is ${describeDay(wanted.standardDay)}`,
+        );
+      }
+    }
+    if (now.requested_date !== wanted.requestedDay) {
+      const says =
+        now.requested_date === null
+          ? 'says no day was asked for'
+          : `says it was asked for ${describeDay(now.requested_date)}`;
+      problems.push(
+        wanted.requestedDay === null
+          ? `${code} ${says}, and nobody asked for a day`
+          : `${code} was asked for ${describeDay(wanted.requestedDay)}, and ${says}`,
+      );
+    }
   }
   return problems;
 }

@@ -6,17 +6,29 @@ import { addRiderFixture, addVendorFixture, arrange } from '../database.ts';
 import { readTexts } from '../messages.ts';
 import { signInAs } from './actions.ts';
 import {
+  answerWords,
+  failureHeadline,
+  hubDayDeferral,
+  pathWords,
+  poolWords,
+  safeLine,
+  walkFailureWords,
+} from './delivery-diagnostics.ts';
+import {
+  arrangedCustodyDay,
   canonicalRegistration,
   committedDayProblems,
   describeDay,
   e164Of,
+  expectedPromise,
   firstServedDayOnOrAfter,
   minorOf,
   orderOfStops,
   pause,
   timelineLines,
+  type CommitmentRead,
 } from './delivery-facts.ts';
-import { hubRunsOn, hubToday, msToWaitForADay, msUntilHubMidnight } from './hub-calendar.ts';
+import { hubRunsOn, hubToday, msUntilHubMidnight } from './hub-calendar.ts';
 import { registerRider } from './manifest-journeys.ts';
 import { clearBrowser, expectHeading, fromPage } from './pages.ts';
 import type { HandsetAnswer } from './rider-handset.ts';
@@ -110,12 +122,15 @@ interface Steps {
   readonly step: Step;
   /** The step the journey is at. */
   readonly at: () => string;
+  /** How long the walk has been at that step, and in all (what tells a timeout from a wrong answer). */
+  readonly elapsed: () => { readonly stepMilliseconds: number; readonly walkMilliseconds: number };
   /** The seconds of each step, as the lines of a report. */
   readonly report: () => string;
 }
 
 function keepSteps(): Steps {
   const timeline: { label: string; milliseconds: number }[] = [];
+  const began = performance.now();
   let open: { label: string; startedAt: number } | undefined;
   let at = 'before the first step';
   const close = (): void => {
@@ -130,6 +145,10 @@ function keepSteps(): Steps {
       open = { label, startedAt: performance.now() };
     },
     at: () => at,
+    elapsed: () => ({
+      stepMilliseconds: open === undefined ? 0 : performance.now() - open.startedAt,
+      walkMilliseconds: performance.now() - began,
+    }),
     report: () => {
       close();
       return timelineLines(timeline).join('\n');
@@ -140,15 +159,15 @@ function keepSteps(): Steps {
 /** What a delivery journey needs of the hub's day. */
 export interface HubDay {
   /**
-   * The minutes of the hub's day from its first request to its last, with a margin: a journey begun with fewer waits for the next day. A walk run without the journey that makes the prelude (E6.0) makes the world
-   * itself, and is given two minutes more.
+   * The minutes of the hub's day from its first request to its last, with a margin: **a journey begun with fewer is deferred before it makes anything** (`hubDayDeferral`: skipped with its reason, never waited for).
+   * A walk run without the journey that makes the prelude (E6.0) makes the world itself, and is given two minutes more.
    */
   readonly minutes: number;
   /** The second half of a walk goes on the day the first half began on, **so it never waits for another**: a new day is a new walk, and a first half that left it too little time is the first half's to ask for (`minutes`). */
   readonly continues?: boolean;
   /**
    * **The planning half of a walk, which stands on the orders' own day and not on today**: it runs on a day the hub does not work too (the real itemization promises an order the first working day after its custody, which
-   * is the Monday on a Sunday), and never skips for the calendar. It still waits for the next day when the day has fewer than `minutes` left, so that a walk begun late is the next day's whole.
+   * is the Monday on a Sunday), and never skips for the calendar. It is still deferred when the day has fewer than `minutes` left, so that a walk begun late is the next day's whole.
    */
   readonly anyDay?: boolean;
   /**
@@ -172,27 +191,19 @@ export function itCannotBeWalkedToday(today: string, committed: string | undefin
 }
 
 /**
- * The journey on the hub's day, with what the page said and the step it was at added to a failure (the recorders are off, as the secret specs' are, so the words of the page are the only picture of where it
- * stopped), and with the seconds of each step printed when it ends. It waits for a day long enough (`msToWaitForADay`), and **skips, with its reason, on a Sunday**: the hub works Monday to Saturday, no order made
- * today is promised for a day it does not work, and a run starts only on its own day, so there is nothing to walk. That is a skip, never a pass. `needs.anyDay` is the planning half, which never skips for the
- * calendar; `needs.fromTheRelease` is the half that needs the orders' own day.
+ * The journey on the hub's day, with the step it was at, how long it had been there and the page it was on added to a failure, and with the seconds of each step printed when it ends (the recorders are off, as the
+ * secret specs' are: **what a page said and what an answer held is never repeated**, `walkFailureWords`). It **skips, with its reason, on a Sunday**: the hub works Monday to Saturday, no order made today is promised
+ * for a day it does not work, and a run starts only on its own day, so there is nothing to walk. And **it is deferred, before it makes anything, when the hub's day has not the minutes it needs** (`hubDayDeferral`):
+ * it does not wait for midnight and it does not lengthen its own timeout to do so (Batch 12, the review's finding H; a wait that lengthens a timeout is a limit raised). Both are skips, never passes.
+ * `needs.anyDay` is the planning half, which never skips for the calendar; `needs.fromTheRelease` is the half that needs the orders' own day.
  */
 export async function onTheHubDay(
   journey: JourneyContext,
   walk: (day: string, step: Step) => Promise<void>,
   needs: HubDay = { minutes: A_DAY_FOR_A_DELIVERY_JOURNEY_MINUTES },
 ): Promise<void> {
-  if (needs.continues !== true) {
-    const minutes =
-      needs.minutes + (DELIVERY_WORLDS.has(journey.stack.database.name) ? 0 : THE_PRELUDE_MINUTES);
-    const wait = msToWaitForADay(minutes * 60 * 1000);
-    if (wait > 0) {
-      // The wait is not the journey's own time: the test's timeout is lengthened by it.
-      test.setTimeout(test.info().timeout + wait + 5000);
-      await pause(wait);
-    }
-  }
   const today = hubToday();
+  // The calendar first: a day the journey cannot be walked on is a skip whatever the time of it.
   if (needs.fromTheRelease !== undefined) {
     const committed = needs.fromTheRelease();
     test.skip(
@@ -212,21 +223,30 @@ export async function onTheHubDay(
       msUntilHubMidnight(),
       `the second half of a walk needs ${String(needs.minutes)} minutes of the hub's day, and the first half left fewer`,
     ).toBeGreaterThan(needs.minutes * 60 * 1000);
+  } else {
+    // The time next, before anything is arranged or asked: a day without the minutes the walk needs defers it (a skip with the minutes needed, the minutes left and the next eligible day). It never waits, and no timeout is touched.
+    const minutes =
+      needs.minutes + (DELIVERY_WORLDS.has(journey.stack.database.name) ? 0 : THE_PRELUDE_MINUTES);
+    const deferral = hubDayDeferral(new Date(), {
+      minutes,
+      needsAServedDay: needs.anyDay !== true,
+    });
+    test.skip(deferral !== undefined, deferral);
   }
   const steps = keepSteps();
   try {
     await walk(today, steps.step);
   } catch (error) {
-    const said = await journey.page
-      .locator('main')
-      .innerText({ timeout: 2000 })
-      .catch(() => '(the page could not be read)');
-    const reason = error instanceof Error ? error.message : String(error);
+    // What is told is where the walk was, for how long and on which page, and the headline of the failure: never what the page said or an answer held (the error itself stays as the cause).
+    const { stepMilliseconds, walkMilliseconds } = steps.elapsed();
     throw new Error(
-      `${reason}
-
-The walk was at: ${steps.at()}
-The page said: ${said.slice(0, 2500)}`,
+      walkFailureWords({
+        headline: failureHeadline(error),
+        step: steps.at(),
+        stepMilliseconds,
+        walkMilliseconds,
+        page: pathWords(journey.page.url()),
+      }),
       { cause: error },
     );
   } finally {
@@ -309,7 +329,11 @@ async function readVendorIdentifier(page: Page): Promise<string> {
   const accountLink = page.getByRole('table', { name: 'Vendor accounts' }).getByRole('link');
   await expect(accountLink).toHaveCount(1);
   const identifier = (await accountLink.innerText()).trim();
-  expect(identifier).toMatch(/^[2-9A-HJKMNP-Z]{8}$/);
+  // A boolean, so that a failure never repeats what the link said.
+  expect(
+    /^[2-9A-HJKMNP-Z]{8}$/.test(identifier),
+    'the vendor account’s link says its identifier',
+  ).toBe(true);
   return identifier;
 }
 
@@ -570,7 +594,7 @@ export async function riderChecksIn(
   });
   expect(
     answer.status,
-    `the rider's check-in answered ${JSON.stringify(answer.body).slice(0, 300)}`,
+    `the rider's check-in answered ${answerWords(answer.status, answer.body)}`,
   ).toBe(200);
   const verdict = answer.body as unknown as Verdict;
   expect(verdict.rider_id, 'the check-in is the rider’s own').toBe(rider.id);
@@ -623,7 +647,7 @@ export async function riderHandsOver(
     },
     headers: { 'if-match': read.etag ?? '', 'idempotency-key': randomUUID() },
   });
-  expect(handed.status, `the hand-over answered ${JSON.stringify(handed.body).slice(0, 300)}`).toBe(
+  expect(handed.status, `the hand-over answered ${answerWords(handed.status, handed.body)}`).toBe(
     201,
   );
   const intakes = handed.body as unknown as { id: string; code: string }[];
@@ -695,9 +719,11 @@ export async function checkInAndOrder(
       .find((candidate) => candidate?.recipient_name === spec.name);
     const made = saved[at];
     if (order === undefined || order === null || made === undefined) {
-      throw new Error(`The order of ${spec.name} is not in the intake's list.`);
+      throw new Error(`The order of parcel ${String(at + 1)} is not in the intake's list.`);
     }
-    expect(order.code, `the order the screen said it saved for ${spec.name}`).toBe(made.code);
+    expect(order.code, `the order the screen said it saved for parcel ${String(at + 1)}`).toBe(
+      made.code,
+    );
     return {
       ...spec,
       orderId: order.id,
@@ -742,7 +768,7 @@ async function makeTheOrder(
   };
   expect(
     response.status(),
-    `the save of the order answered ${String(response.status())} after ${String(Date.now() - sentAt)} ms${response.status() === 201 ? '' : ` (${JSON.stringify({ code: body.code, rule: body.details?.rule })})`}`,
+    `the save of the order answered ${answerWords(response.status(), body)} after ${String(Date.now() - sentAt)} ms`,
   ).toBe(201);
   const saved = page.getByText(/^Order ACC-OR-[A-Z0-9]+ is saved\.$/);
   await expect(saved).toBeVisible();
@@ -816,11 +842,13 @@ export async function saveDraftRun(
       await expect(box.first()).toBeVisible();
     } catch (error) {
       // What the real API gave the pool, beside what the screen made of it: the point of walking the screens against the real API.
-      const pool = await fromPage(page, 'GET', `/api/v1/ready-pool?service_date=${day}`);
-      throw new Error(
-        `The pool did not draw the visit of ${parcel.name} (${parcel.code}) for ${day}. The API answered ${String(pool.status)}: ${JSON.stringify(pool.body).slice(0, 1800)}`,
-        { cause: error },
+      const pool = await fromPage(
+        page,
+        'GET',
+        `/api/v1/ready-pool?service_date=${day}&page_size=100`,
       );
+      // The parcel by its code, the day, the status and the states it carries: never the pool's parcels, nor a recipient (`poolWords`).
+      throw new Error(poolWords(day, parcel, pool), { cause: error });
     }
     await box.first().check();
   }
@@ -1040,9 +1068,9 @@ export async function riderCalls(
   expect(read.status, 'the rider reads the parcel’s call').toBe(200);
   const record = read.body as unknown as ConfirmationRead;
   const text = JSON.stringify(read.body);
-  // The call card shows what to collect and never what the delivery costs.
+  // The call card shows what to collect and never what the delivery costs. A boolean, so that a failure never repeats the card.
   for (const forbidden of ['payer_allocation', 'delivery_fee', 'sender_minor', 'locked_price']) {
-    expect(text, `the rider's call card does not carry ${forbidden}`).not.toContain(forbidden);
+    expect(text.includes(forbidden), `the rider's call card carries ${forbidden}`).toBe(false);
   }
   const made = await as.post(`/api/v1/orders/${parcel.orderId}/confirmation/attempts`, {
     body:
@@ -1059,7 +1087,7 @@ export async function riderCalls(
           },
     headers: { 'idempotency-key': randomUUID() },
   });
-  expect(made.status, `the call answered ${JSON.stringify(made.body).slice(0, 400)}`).toBe(201);
+  expect(made.status, `the call answered ${answerWords(made.status, made.body)}`).toBe(201);
   return { read: record, recorded: made.body as unknown as ConfirmationRead };
 }
 
@@ -1081,9 +1109,10 @@ export async function expectParcelsWaitInQueueAndPool(
     expect(order.commercial_state, 'a recipient-pays order with no vendor portion').toBe(
       'NO_VENDOR_CHARGE',
     );
+    // The order's own date is its standard service day (the default of the first commitment), no promise: what is promised is read from the commitment in force (`readTheCommittedDay`) and the pool's card below.
     expect(
       order.derived_delivery_date,
-      `${parcel.code} is promised for ${String(order.derived_delivery_date)}, and the walk plans for ${day}`,
+      `the standard service day of ${parcel.code} is ${String(order.derived_delivery_date)}, and the walk plans for ${day}, for which no day was asked`,
     ).toBe(day);
     expect(order.payer_allocation.sender_minor, 'the sender owes nothing').toBe(0);
     expect(
@@ -1102,10 +1131,11 @@ export async function expectParcelsWaitInQueueAndPool(
       page,
       `/api/v1/orders/${parcel.orderId}/confirmation`,
     );
+    // A count, so that a failure never repeats the attempts (they carry the call's words).
     expect(
-      record.body.confirmation_attempts,
-      'no call has been made, and none is needed to plan',
-    ).toEqual([]);
+      record.body.confirmation_attempts.length,
+      `no call has been made on ${parcel.code}, and none is needed to plan`,
+    ).toBe(0);
   }
   const pool = await readAs<{
     items: {
@@ -1264,33 +1294,30 @@ export async function collectTheParcels(
 }
 
 /**
- * **The day the orders are promised for, read from the orders** (`getOrder`: `derived_delivery_date`), never assumed to be today: the real itemization promises each order the first working day after its custody, which the
- * arrangement dates the day before, so **today on a working day and the Monday on a Sunday**. Every order has one, all the same, a day the hub works that has not passed. On a working day it must be today (the
- * arrangement's purpose, and what the walk from the release on needs); on a Sunday what the real itemization said is told as a finding when it is not the Monday.
+ * **The day the orders are promised for: the commitment in force of each order, against the day the arranged custody makes it** (the review of Batch 11, finding G). Each order's history is read (`listDeliveryCommitments`)
+ * and the one commitment with no `superseded_at` is compared with **the day determined without the stack**: the first served day after the custody the arrangement dated (`arrangedCustodyDay`), so **today on a working day and
+ * the Monday on a Sunday**, with the standard day and a day asked for held apart. A promise on any other day fails, on a Sunday as on any day (it was a finding that the walk went on with; it is an assertion now), and the
+ * order's own `derived_delivery_date` is not read as the promise: it is only the standard day. Returns the day promised, which every order carries.
  */
 export async function readTheCommittedDay(
   page: Page,
   parcels: readonly MadeParcel[],
   today: string,
 ): Promise<string> {
-  const days: (string | null)[] = [];
-  for (const parcel of parcels)
-    days.push((await orderOf(page, parcel.orderId)).derived_delivery_date);
-  expect(
-    committedDayProblems(days, today),
-    'the orders are promised for one day the hub works, which has not passed',
-  ).toEqual([]);
-  const day = days[0] ?? '';
-  if (hubRunsOn(today)) {
-    expect(day, 'on a working day the arranged custody makes every order promised for today').toBe(
-      today,
+  const orders: { code: string; history: readonly CommitmentRead[] }[] = [];
+  for (const parcel of parcels) {
+    const read = await readAs<{ items: CommitmentRead[] }>(
+      page,
+      `/api/v1/orders/${parcel.orderId}/delivery-commitments`,
     );
-  } else if (day !== firstServedDayOnOrAfter(today)) {
-    finding(
-      `orders made on ${describeDay(today)}, a Sunday, are promised for ${describeDay(day)}, and not for the first working day after it, ${describeDay(firstServedDayOnOrAfter(today))}`,
-    );
+    orders.push({ code: parcel.code, history: read.body.items });
   }
-  return day;
+  const expectation = { custodyDay: arrangedCustodyDay(today) };
+  expect(
+    committedDayProblems(orders, expectation),
+    'the commitment in force of each order is the first served day after the custody the arrangement dated',
+  ).toEqual([]);
+  return expectedPromise(expectation).promisedDay;
 }
 
 /**
@@ -1334,9 +1361,9 @@ export async function planTheDraft(
     `/api/v1/ready-pool?service_date=${day}&page_size=100`,
   );
   expect(
-    left.body.items.filter((each) => orderIds.includes(each.order_id)),
+    left.body.items.filter((each) => orderIds.includes(each.order_id)).length,
     'the first save reserved the parcels: none is in the pool now',
-  ).toEqual([]);
+  ).toBe(0);
   return run;
 }
 
@@ -1379,33 +1406,10 @@ export async function assignTheDraftsRider(
   expect(assigned.body.released_for_confirmation_at).toBeNull();
 }
 
-/** One line about an answer: its status, its code and the rule it names, the failures it lists and whether it says the rider is ready. */
-function wordsOfAnswer(status: number, body: unknown): string {
-  const answer = (body ?? {}) as {
-    code?: unknown;
-    details?: { rule?: unknown; failures?: unknown };
-    ready?: unknown;
-    failures?: unknown;
-  };
-  const parts = [String(status)];
-  if (typeof answer.code === 'string') parts.push(answer.code);
-  if (typeof answer.details?.rule === 'string') parts.push(`rule ${answer.details.rule}`);
-  const failures = answer.details?.failures ?? answer.failures;
-  if (Array.isArray(failures) && failures.length > 0) {
-    parts.push(
-      `failures ${failures.map((each) => (typeof each === 'string' ? each : JSON.stringify(each).slice(0, 80))).join(' ')}`,
-    );
-  }
-  if (typeof answer.ready === 'boolean') parts.push(`ready ${String(answer.ready)}`);
-  return parts.join(', ');
-}
-
-const oneLine = (text: string): string => text.replaceAll(/\s+/g, ' ').trim();
-/** What a page said, in one line and without the identifiers it carries (a request's reference is no part of what is told). */
-const saidOneLine = (text: string): string =>
-  oneLine(text).replaceAll(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, '<id>');
-const reasonOf = (error: unknown): string =>
-  oneLine(error instanceof Error ? error.message : String(error)).slice(0, 300);
+/** What the probe tells of the words of a page (the readiness panel, a control's name, a notice): on one line, with an identifier, an address of e-mail and a telephone number put out of the way, and cut short (`safeLine`). */
+const saidOneLine = (text: string): string => safeLine(text, 300);
+/** What the probe tells of a failure it could not get past: the first line of the error, made safe (`failureHeadline`). */
+const reasonOf = (error: unknown): string => failureHeadline(error);
 
 /**
  * **What the real stack answers on a day that is not the orders' day, asked and told, never asserted** (a probe of the calendar gate). The orders are planned for their own day and the rider is assigned; the next steps are
@@ -1437,11 +1441,11 @@ export async function probeTheCalendarGate(
     const count = await buttons.count();
     for (let at = 0; at < count; at += 1) {
       const button = buttons.nth(at);
-      const name = oneLine(await button.innerText());
+      const name = safeLine(await button.innerText(), 60);
       names.push(`${name}${(await button.isDisabled()) ? ' [disabled]' : ''}`);
     }
     finding(
-      `${where}: the run's page says "${oneLine(readiness)}" and offers these buttons: ${names.join(' | ')}`,
+      `${where}: the run's page says "${saidOneLine(readiness)}" and offers these buttons: ${names.join(' | ')}`,
     );
   } catch (error) {
     finding(`${where}: the run's page could not be read (${reasonOf(error)})`);
@@ -1459,7 +1463,7 @@ export async function probeTheCalendarGate(
         headers: { 'idempotency-key': randomUUID() },
       });
       finding(
-        `${where}: the rider's own check-in for ${describeDay(day)} (recordRiderReadiness) answered ${wordsOfAnswer(answer.status, answer.body)}`,
+        `${where}: the rider's own check-in for ${describeDay(day)} (recordRiderReadiness) answered ${answerWords(answer.status, answer.body)}`,
       );
     } catch (error) {
       finding(
@@ -1492,7 +1496,7 @@ export async function probeTheCalendarGate(
       headers: { 'idempotency-key': randomUUID() },
     });
     finding(
-      `${where}: an officer's record of the rider's check-in for ${describeDay(committed)} (recordRiderReadiness, as staff) answered ${wordsOfAnswer(answer.status, answer.body)}`,
+      `${where}: an officer's record of the rider's check-in for ${describeDay(committed)} (recordRiderReadiness, as staff) answered ${answerWords(answer.status, answer.body)}`,
     );
   } catch (error) {
     finding(`${where}: the officer's check-in could not be asked (${reasonOf(error)})`);
@@ -1518,7 +1522,7 @@ export async function probeTheCalendarGate(
         headers: { 'if-match': read.etag, 'idempotency-key': randomUUID() },
       });
       finding(
-        `${where}: no "Release for calls" is enabled on the page; asked of the API, releaseDeliveryRunForConfirmation answered ${wordsOfAnswer(answer.status, answer.body)}`,
+        `${where}: no "Release for calls" is enabled on the page; asked of the API, releaseDeliveryRunForConfirmation answered ${answerWords(answer.status, answer.body)}`,
       );
     } else {
       const answered = page.waitForResponse(
@@ -1543,7 +1547,7 @@ export async function probeTheCalendarGate(
         .then((texts) => saidOneLine(texts.join(' ')).slice(0, 300))
         .catch(() => '');
       finding(
-        `${where}: the enabled "Release for calls" (button ${String(enabled + 1)} of ${String(drawn)}) pressed on the page: releaseDeliveryRunForConfirmation answered ${wordsOfAnswer(response.status(), body)}; the page then says "${said}"`,
+        `${where}: the enabled "Release for calls" (button ${String(enabled + 1)} of ${String(drawn)}) pressed on the page: releaseDeliveryRunForConfirmation answered ${answerWords(response.status(), body)}; the page then says "${said}"`,
       );
       await page.keyboard.press('Escape');
     }

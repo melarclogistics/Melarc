@@ -4,8 +4,9 @@
  * sender left in the capture sink. The unit test shows that each wrong answer is found.
  *
  * Nothing here imports Playwright, so that it is tested in the harness's own unit tests, which need neither a browser nor a database. It is the exception journeys' own beside `delivery-facts.ts` (the smoke check's and the
- * normal path's), which it does not touch.
+ * normal path's), whose one detector of a telephone number it shares (Batch 12, the review's finding G).
  */
+import { telephoneNumbersIn } from './delivery-facts.ts';
 import { hubRunsOn } from './hub-calendar.ts';
 
 /* ------------------------------------------------------------------------------------------------------ the hub's days */
@@ -83,6 +84,15 @@ export function movedDayProblems(
     if (first.requested_by_party !== null || first.change_reason_code !== null) {
       problems.push('the first promise carries a party or a reason: nobody asked for it');
     }
+    // The first promise is the standard day and asked for nothing: the day asked for belongs to the revision alone (Batch 12, the review's finding G).
+    if (first.requested_date !== null) {
+      problems.push('the first promise says a day was asked for, and nobody asked for it');
+    }
+    if (first.default_date !== wanted.first) {
+      problems.push(
+        `the standard day of the first promise is ${first.default_date}, and the day the order was made for is ${wanted.first}`,
+      );
+    }
   }
   if (second !== undefined) {
     if (second.sequence !== 2)
@@ -103,6 +113,12 @@ export function movedDayProblems(
       );
     }
     if (second.superseded_at !== null) problems.push('the second promise is already replaced');
+    // The revised day is the day the recipient asked for, kept as such beside the standard day it did not move.
+    if (second.requested_date !== wanted.second) {
+      problems.push(
+        `the second promise keeps ${second.requested_date ?? 'no day'} as the day asked for, and the recipient asked for ${wanted.second}`,
+      );
+    }
     if (first !== undefined && second.default_date !== first.default_date) {
       problems.push(
         'the standard service day changed with the move: it is the first promise’s, kept',
@@ -396,11 +412,11 @@ export function digitsOf(text: string): string {
 }
 
 /**
- * The runs of seven or more digits a text carries, however they are spaced (`+233 24 410 2501`, `024-410-2501`, `(024) 4102501`): **a number**. An order's code (`ACC-OR-7KQ2MZ`: digits among letters, six
- * characters) and a masked hint (`+233******111`) are not.
+ * The runs of seven or more digits a text carries, however they are spaced or divided (`+233 24 410 2501`, `024-410-2501`, `(024) 4102501`, `024/410/2501`, `024.410.2501`): **a number**. An order's code
+ * (`ACC-OR-7KQ2MZ`: digits among letters, six characters) and a masked hint (`+233******111`) are not. It is the one detector the delivery-morning text is judged by too (`telephoneNumbersIn`, Batch 12).
  */
 export function numbersIn(text: string): string[] {
-  return [...text.matchAll(/\+?\d(?:[\s().-]{0,2}\d){6,}/g)].map((found) => found[0]);
+  return telephoneNumbersIn(text);
 }
 
 /** Whether a text carries a telephone number's own digits (its nine after the country code or the trunk 0), in whatever way it is written. */

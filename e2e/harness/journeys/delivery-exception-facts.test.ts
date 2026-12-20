@@ -115,6 +115,24 @@ describe('the promises of an order after a day was moved', () => {
     ]);
   });
 
+  // Break caught (the review of Batch 11, finding G): the revised day compared only as `committed_date`, so that a day moved by an officer that the stack did not keep as the day the recipient asked for, a first promise
+  // that already carried a request, and a standard day that moved with the revision all passed. The revised day is asserted apart from the standard day.
+  it('holds the day asked for apart from the standard day: the first promise asked for nothing and its standard day is its promise, the second keeps the standard day and the day asked for', () => {
+    expect(movedDayProblems([{ ...first, requested_date: '2026-12-19' }, second], wanted)).toEqual([
+      'the first promise says a day was asked for, and nobody asked for it',
+    ]);
+    expect(movedDayProblems([{ ...first, default_date: '2026-12-18' }, second], wanted)).toEqual([
+      'the standard day of the first promise is 2026-12-18, and the day the order was made for is 2026-12-19',
+      'the standard service day changed with the move: it is the first promise’s, kept',
+    ]);
+    expect(movedDayProblems([first, { ...second, requested_date: null }], wanted)).toEqual([
+      'the second promise keeps no day as the day asked for, and the recipient asked for 2026-12-21',
+    ]);
+    expect(movedDayProblems([first, { ...second, requested_date: '2026-12-22' }], wanted)).toEqual([
+      'the second promise keeps 2026-12-22 as the day asked for, and the recipient asked for 2026-12-21',
+    ]);
+  });
+
   // Break caught: a cause accepted that no trigger of the revision writes, which would let a withdrawal by an officer pass for the move's own end.
   it('accepts as the end of the approval the four causes the revision’s transaction can write, and not the officer’s own', () => {
     expect([...CAUSES_OF_A_MOVED_DAY].toSorted()).toEqual([
@@ -315,6 +333,13 @@ describe('what a notice to the sender may carry', () => {
     expect(numbersIn('order ACC-OR-7KQ2MZ for Nana, +233******111, 12 parcels')).toEqual([]);
   });
 
+  // Break caught (the review of Batch 11, finding G): a number written with slashes, with dots or with spaced dashes passed the sender's notice as it passed the morning text.
+  it('finds a number written with slashes, dots, brackets or spaced dashes as well', () => {
+    for (const written of ['024/000/0000', '024.000.0000', '(024)000-0000', '024 - 000 - 0000']) {
+      expect(numbersIn(`Ring ${written} now`), written).toHaveLength(1);
+    }
+  });
+
   // Break caught: a recipient's number left in a text in the other form (the trunk 0 where the E.164 was looked for), which a plain substring of the E.164 would never find.
   it('finds a recipient’s own digits in any of their forms', () => {
     expect(carriesNumberOf('ring 0244102501 please', '+233244102501')).toBe(true);
@@ -355,6 +380,10 @@ describe('what a notice to the sender may carry', () => {
     ).toEqual(
       expect.arrayContaining(['a text carries a recipient’s number', 'a text carries a number']),
     );
+    // A number divided by slashes is a number too (the review of Batch 11, finding G).
+    expect(
+      noticeProblems([{ ...notice, text: `${notice.text} Ring 024/000/0000.` }], expected),
+    ).toEqual(['a text carries a number']);
     expect(
       noticeProblems(
         [{ ...notice, text: `${notice.text} See https://example.invalid/x` }],

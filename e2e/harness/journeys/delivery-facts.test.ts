@@ -1,24 +1,43 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
 import { describe, expect, it } from 'vitest';
 
 import {
+  arrangedCustodyDay,
   canonicalRegistration,
   committedDayProblems,
   describeDay,
   destinationsOf,
   e164Of,
   expectationProblems,
+  expectedPromise,
+  feeSentenceOf,
+  firstServedDayAfter,
   firstServedDayOnOrAfter,
   landmarkProblems,
   landmarksAreDistinct,
+  MORNING_TEXT_DRAFT,
   minorOf,
+  morningTextOf,
   morningTextProblems,
   orderOfStops,
+  RIDER_CALL_NOTICE,
+  shiftDay,
   spokenOf,
+  telephoneNumbersIn,
   textsSince,
   timelineLines,
+  withNumbersMasked,
+  type CommitmentRead,
   type ExpectationRead,
   type StopRead,
 } from './delivery-facts.ts';
+
+/** The repository's root, from this file (`e2e/harness/journeys/`). */
+const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
+const read = (file: string): string =>
+  readFileSync(`${ROOT}${file}`, 'utf8').replaceAll('\r\n', '\n');
 
 describe('money, as a screen writes it and a text says it', () => {
   // Break caught: a price read off the save button with its thousands separator or its cedi sign taken for part of the number (the amount an expectation is compared with would then be wrong by a factor or not a number).
@@ -72,23 +91,216 @@ describe('the days of a walk', () => {
     expect(describeDay('2027-01-01')).toBe('Fri 1 Jan 2027');
   });
 
-  // Break caught: orders of one walk promised for different days, a Sunday or a day that has passed accepted as a day to plan (the draft would be refused for a reason the journey did not name).
-  it('finds orders that are not promised for one working day that has not passed', () => {
-    expect(committedDayProblems(['2026-12-21', '2026-12-21'], '2026-12-20')).toEqual([]);
-    expect(committedDayProblems(['2026-12-19', '2026-12-19'], '2026-12-19')).toEqual([]);
-    expect(committedDayProblems([], '2026-12-19')).toEqual(['no order was read']);
-    expect(committedDayProblems(['2026-12-21', null], '2026-12-20')).toEqual([
-      'an order has no committed day',
+  // Break caught: a day moved with the machine's zone or across a month's end badly.
+  it('moves a day forwards and backwards across a month and a year', () => {
+    expect(shiftDay('2026-12-20', 1)).toBe('2026-12-21');
+    expect(shiftDay('2026-12-31', 1)).toBe('2027-01-01');
+    expect(shiftDay('2026-03-01', -1)).toBe('2026-02-28');
+    expect(shiftDay('2026-12-20', 0)).toBe('2026-12-20');
+  });
+});
+
+describe('the standard promise, determined without asking the stack (finding G)', () => {
+  // Break caught: the first served day counted from the custody day itself instead of after it, or a Sunday taken for a day the hub serves: Sunday and Saturday custody both promise the Monday, a Monday's the Tuesday.
+  it('is the first day after the custody day that the hub serves, Monday to Saturday', () => {
+    expect(firstServedDayAfter('2026-12-20')).toBe('2026-12-21'); // custody on a Sunday
+    expect(firstServedDayAfter('2026-12-19')).toBe('2026-12-21'); // custody on a Saturday: Sunday is skipped
+    expect(firstServedDayAfter('2026-12-21')).toBe('2026-12-22'); // custody on a Monday
+    expect(firstServedDayAfter('2026-12-25')).toBe('2026-12-26'); // a Friday's custody: the Saturday
+    expect(firstServedDayAfter('2026-12-31')).toBe('2027-01-01');
+  });
+
+  // Break caught: a corridor that is served on its batch day alone promised the next day of the week, or one served on no day looped for ever.
+  it('is the first batch day after custody for a destination served on some days only, and says when none is served', () => {
+    expect(firstServedDayAfter('2026-12-21', ['FRI'])).toBe('2026-12-25');
+    expect(firstServedDayAfter('2026-12-25', ['FRI'])).toBe('2027-01-01');
+    expect(() => firstServedDayAfter('2026-12-21', [])).toThrow(/No day within 14 days/);
+  });
+
+  // Break caught: the arranged custody read as today's date, which would promise a Sunday's orders the Sunday itself.
+  it('counts the arranged custody from the hub’s previous day, so that today is promised on a working day and the Monday on a Sunday', () => {
+    expect(arrangedCustodyDay('2026-12-20')).toBe('2026-12-19');
+    const promisedOn = (today: string): string =>
+      expectedPromise({ custodyDay: arrangedCustodyDay(today) }).promisedDay;
+    expect(promisedOn('2026-12-20')).toBe('2026-12-21'); // Sunday: the Monday
+    expect(promisedOn('2026-12-21')).toBe('2026-12-21'); // Monday: custody was on the Sunday, promised the Monday itself
+    expect(promisedOn('2026-12-26')).toBe('2026-12-26'); // Saturday: today
+    expect(promisedOn('2026-12-27')).toBe('2026-12-28'); // Sunday again
+  });
+
+  // Break caught: an explicitly asked-for day taken for the standard day (or the other way round), or an impossible request accepted as an expectation (a Sunday, a day before the first working day after custody).
+  it('holds the day asked for apart from the standard day, and refuses to expect what Version 1 would refuse', () => {
+    expect(expectedPromise({ custodyDay: '2026-12-19', requestedDay: '2026-12-22' })).toEqual({
+      standardDay: '2026-12-21',
+      requestedDay: '2026-12-22',
+      promisedDay: '2026-12-22',
+    });
+    expect(expectedPromise({ custodyDay: '2026-12-19' })).toEqual({
+      standardDay: '2026-12-21',
+      requestedDay: null,
+      promisedDay: '2026-12-21',
+    });
+    expect(() => expectedPromise({ custodyDay: '2026-12-19', requestedDay: '2026-12-27' })).toThrow(
+      /Sun 27 Dec 2026 is a Sunday/,
+    );
+    expect(() => expectedPromise({ custodyDay: '2026-12-21', requestedDay: '2026-12-21' })).toThrow(
+      /before Tue 22 Dec 2026/,
+    );
+  });
+});
+
+describe('the promise in force of the orders of a walk (the review of Batch 11, finding G)', () => {
+  const commitment = (over: Partial<CommitmentRead> = {}): CommitmentRead => ({
+    sequence: 1,
+    default_date: '2026-12-21',
+    requested_date: null,
+    committed_date: '2026-12-21',
+    superseded_at: null,
+    ...over,
+  });
+  const orders = (history: readonly CommitmentRead[]) => [
+    { code: 'ACC-OR-A1B2C3', history },
+    { code: 'ACC-OR-D4E5F6', history },
+  ];
+  // Sunday 20 December 2026: the arrangement dated the custody the Saturday, so the standard promise is the Monday.
+  const onSunday = { custodyDay: arrangedCustodyDay('2026-12-20') };
+
+  // Break caught: the valid case itself found wrong (a fixture of the real answer: one commitment, in force, promised the Monday, nobody asked for a day).
+  it('finds nothing wrong with orders promised the Monday on a Sunday, and the day itself on a working day', () => {
+    expect(committedDayProblems(orders([commitment()]), onSunday)).toEqual([]);
+    expect(
+      committedDayProblems(
+        orders([commitment({ default_date: '2026-12-26', committed_date: '2026-12-26' })]),
+        { custodyDay: arrangedCustodyDay('2026-12-26') },
+      ),
+    ).toEqual([]);
+  });
+
+  // Break caught: the review's own case: two orders promised the Tuesday 22 December on Sunday 20 December passed, when the arranged custody promises the Monday 21 December.
+  it('1. finds two orders promised for the Tuesday on a Sunday that promises the Monday, one line for each order', () => {
+    const tuesday = commitment({ default_date: '2026-12-22', committed_date: '2026-12-22' });
+    expect(committedDayProblems(orders([tuesday]), onSunday)).toEqual([
+      'ACC-OR-A1B2C3 is promised for Tue 22 Dec 2026, and the first served day after the custody of Sat 19 Dec 2026 is Mon 21 Dec 2026',
+      'ACC-OR-D4E5F6 is promised for Tue 22 Dec 2026, and the first served day after the custody of Sat 19 Dec 2026 is Mon 21 Dec 2026',
     ]);
-    expect(committedDayProblems(['2026-12-21', '2026-12-22'], '2026-12-20')).toEqual([
-      'the orders are promised for different days: 2026-12-21, 2026-12-22',
+  });
+
+  // Break caught: a promise the day before the standard day or a day that has passed accepted because it is "a day the hub works".
+  it('finds a promise on a day that is not the one the custody makes, whichever way it is wrong', () => {
+    const early = commitment({ default_date: '2026-12-19', committed_date: '2026-12-19' });
+    expect(committedDayProblems([{ code: 'ACC-OR-A1B2C3', history: [early] }], onSunday)).toEqual([
+      'ACC-OR-A1B2C3 is promised for Sat 19 Dec 2026, and the first served day after the custody of Sat 19 Dec 2026 is Mon 21 Dec 2026',
     ]);
-    expect(committedDayProblems(['2026-12-20', '2026-12-20'], '2026-12-19')).toEqual([
-      '2026-12-20 is a Sunday, and the hub does not work it',
+    // The promise right and the standard day wrong are told apart from the promise wrong and the standard day right.
+    expect(
+      committedDayProblems(
+        [{ code: 'ACC-OR-A1B2C3', history: [commitment({ default_date: '2026-12-22' })] }],
+        onSunday,
+      ),
+    ).toEqual([
+      'the standard day of ACC-OR-A1B2C3 is Tue 22 Dec 2026, and the first served day after the custody of Sat 19 Dec 2026 is Mon 21 Dec 2026',
     ]);
-    expect(committedDayProblems(['2026-12-18', '2026-12-18'], '2026-12-19')).toEqual([
-      '2026-12-18 has passed, and today is 2026-12-19',
+    expect(
+      committedDayProblems(
+        [{ code: 'ACC-OR-A1B2C3', history: [commitment({ committed_date: '2026-12-22' })] }],
+        onSunday,
+      ),
+    ).toEqual([
+      'the promise in force of ACC-OR-A1B2C3 is Tue 22 Dec 2026, and it should be Mon 21 Dec 2026 (the first served day after the custody of Sat 19 Dec 2026)',
     ]);
+  });
+
+  // Break caught: a day asked for taken for the standard day: the Tuesday the journey asked for passes as such, and a Tuesday nobody asked for does not.
+  it('2. passes a deliberately different day that was asked for, and finds the same day when nobody asked for it', () => {
+    const asked = commitment({ requested_date: '2026-12-22', committed_date: '2026-12-22' });
+    expect(
+      committedDayProblems(orders([asked]), { ...onSunday, requestedDay: '2026-12-22' }),
+    ).toEqual([]);
+    // The same history against an expectation that asked for no day: the promise is the Tuesday and the Monday was expected, and a day is said to have been asked for.
+    expect(committedDayProblems([{ code: 'ACC-OR-A1B2C3', history: [asked] }], onSunday)).toEqual([
+      'the promise in force of ACC-OR-A1B2C3 is Tue 22 Dec 2026, and it should be Mon 21 Dec 2026 (the first served day after the custody of Sat 19 Dec 2026)',
+      'ACC-OR-A1B2C3 says it was asked for Tue 22 Dec 2026, and nobody asked for a day',
+    ]);
+  });
+
+  // Break caught: a day the journey asked for that the stack did not record as asked for (the standard day promised, or another day), each told on its own.
+  it('finds a day asked for that was not kept as the day asked for, apart from the standard day', () => {
+    const wanted = { ...onSunday, requestedDay: '2026-12-22' };
+    expect(
+      committedDayProblems([{ code: 'ACC-OR-A1B2C3', history: [commitment()] }], wanted),
+    ).toEqual([
+      'the promise in force of ACC-OR-A1B2C3 is Mon 21 Dec 2026, and it should be Tue 22 Dec 2026 (the day asked for)',
+      'ACC-OR-A1B2C3 was asked for Tue 22 Dec 2026, and says no day was asked for',
+    ]);
+    expect(
+      committedDayProblems(
+        [
+          {
+            code: 'ACC-OR-A1B2C3',
+            history: [commitment({ requested_date: '2026-12-23', committed_date: '2026-12-22' })],
+          },
+        ],
+        wanted,
+      ),
+    ).toEqual([
+      'ACC-OR-A1B2C3 was asked for Tue 22 Dec 2026, and says it was asked for Wed 23 Dec 2026',
+    ]);
+  });
+
+  // Break caught: the promise read from a row that a revision had replaced, or from the order's own standard day: after a revision the row in force carries the revised day and the standard day stays the first one's.
+  it('3. reads the promise in force after a revision, with the revised day as the day asked for', () => {
+    const first = commitment({ superseded_at: '2026-12-21T09:00:00Z' });
+    const revised = commitment({
+      sequence: 2,
+      requested_date: '2026-12-23',
+      committed_date: '2026-12-23',
+    });
+    const wanted = { ...onSunday, requestedDay: '2026-12-23' };
+    expect(committedDayProblems(orders([first, revised]), wanted)).toEqual([]);
+    // The row that was replaced is not the promise: read as if it stood, the order would be promised the Monday.
+    expect(committedDayProblems(orders([first, revised]), onSunday)).toEqual([
+      'the promise in force of ACC-OR-A1B2C3 is Wed 23 Dec 2026, and it should be Mon 21 Dec 2026 (the first served day after the custody of Sat 19 Dec 2026)',
+      'ACC-OR-A1B2C3 says it was asked for Wed 23 Dec 2026, and nobody asked for a day',
+      'the promise in force of ACC-OR-D4E5F6 is Wed 23 Dec 2026, and it should be Mon 21 Dec 2026 (the first served day after the custody of Sat 19 Dec 2026)',
+      'ACC-OR-D4E5F6 says it was asked for Wed 23 Dec 2026, and nobody asked for a day',
+    ]);
+  });
+
+  // Break caught: no row in force, two rows in force and a row in force that is not the last one taken for the promise.
+  it('finds an order with no commitment in force, one with two, and a commitment in force that is not the latest', () => {
+    const replaced = commitment({ superseded_at: '2026-12-21T09:00:00Z' });
+    expect(
+      committedDayProblems([{ code: 'ACC-OR-A1B2C3', history: [replaced] }], onSunday),
+    ).toEqual(['ACC-OR-A1B2C3 has 0 commitments in force, not one']);
+    expect(
+      committedDayProblems(
+        [{ code: 'ACC-OR-A1B2C3', history: [commitment(), commitment({ sequence: 2 })] }],
+        onSunday,
+      ),
+    ).toEqual(['ACC-OR-A1B2C3 has 2 commitments in force, not one']);
+    expect(
+      committedDayProblems(
+        [
+          {
+            code: 'ACC-OR-A1B2C3',
+            history: [
+              commitment(),
+              commitment({ sequence: 2, superseded_at: '2026-12-21T10:00:00Z' }),
+            ],
+          },
+        ],
+        onSunday,
+      ),
+    ).toEqual(['the commitment in force of ACC-OR-A1B2C3 is not its latest']);
+  });
+
+  it('says so when no order was read, and keeps every line to one line that holds only codes and days', () => {
+    expect(committedDayProblems([], onSunday)).toEqual(['no order was read']);
+    const tuesday = commitment({ default_date: '2026-12-22', committed_date: '2026-12-22' });
+    for (const line of committedDayProblems(orders([tuesday]), onSunday)) {
+      expect(line).not.toContain('\n');
+      expect(line.length).toBeLessThan(200);
+    }
   });
 });
 
@@ -131,46 +343,282 @@ describe('a number, as the order form takes it and as a text is sent to it', () 
   });
 });
 
+describe('the telephone numbers a text carries, in any way they are written', () => {
+  // Break caught: a number written with slashes, dots, brackets, dashes or a middle dot that a pattern of blanks and hyphens alone does not see (the review's `024/000/0000` passed).
+  it('finds a number in each common format, with the country code and without', () => {
+    for (const written of [
+      '024 000 0000',
+      '024/000/0000',
+      '0240000000',
+      '+233 24 000 0000',
+      '+233240000000',
+      '(024)000-0000',
+      '(024) 000 0000',
+      '024.000.0000',
+      '024 - 000 - 0000',
+      '024‑000‑0000', // a non-breaking hyphen
+      '024·000·0000',
+      '+233 (0) 24 000 0000',
+    ]) {
+      expect(telephoneNumbersIn(`Call ${written} now`), written).toHaveLength(1);
+    }
+  });
+
+  // Break caught: an order's code, a masked hint or a handful of parcels taken for a number (a text would fail for the digits it is meant to hold).
+  it('does not take an order’s code, a masked hint, a short figure or words for a number', () => {
+    expect(telephoneNumbersIn('order ACC-OR-7KQ2MZ for Nana, +233******111, 12 parcels')).toEqual(
+      [],
+    );
+    expect(telephoneNumbersIn('Delivery fee due from you is GHS 35.00.')).toEqual([]);
+    expect(telephoneNumbersIn('from 9 to 5, 3 or 4 times')).toEqual([]);
+    // The digits of a fee of seven are digits of a number to a reader that does not know it is a fee: a caller that holds digits of its own takes them out first (`morningTextProblems` does).
+    expect(telephoneNumbersIn('GHS 12345.00')).toHaveLength(1);
+  });
+
+  // Break caught: a number printed in a report (the diagnostics must never carry one).
+  it('puts every number out of the way of a line that is told', () => {
+    expect(withNumbersMasked('Call 024/000/0000 or +233 24 410 2501 about ACC-OR-7KQ2MZ')).toBe(
+      'Call <number> or <number> about ACC-OR-7KQ2MZ',
+    );
+  });
+});
+
 describe('the delivery-morning text keeps its rule (AC-SLICE-002-48, -72)', () => {
   const parcel = { code: 'ACC-OR-7KQ2MZ', amountMinor: 3500 } as const;
-  // The words of `pre-delivery-sms.db.test.ts`: a draft of the owner's, so the helper judges the rule and the test keeps one sentence of it as an example.
-  const good = `Melarc Logistics plans to deliver parcel ${parcel.code} today. Delivery fee due from you is GHS 35.00. Please expect a call from your rider.`;
+  // The words of `pre-delivery-sms.db.test.ts`: a draft of the owner's, so the helper judges the structure the draft words give it and the test keeps one sentence of it as an example.
+  const databaseTestWords = `Melarc Logistics plans to deliver parcel ${parcel.code} today. Delivery fee due from you is GHS 35.00. Please expect a call from your rider.`;
+  const good = morningTextOf(parcel.code, parcel.amountMinor);
 
-  it('finds nothing wrong with the draft words of the database test', () => {
-    expect(morningTextProblems(good, parcel)).toEqual([]);
+  // Break caught: the example drifting from what the draft words make (the one valid message every negative case below starts from).
+  it('finds nothing wrong with the draft words of the database test, and they are what the mirrored words make', () => {
+    expect(good).toBe(databaseTestWords);
+    expect(morningTextProblems(databaseTestWords, parcel)).toEqual([]);
+  });
+
+  // Break caught: a fee spoken in the wrong shape, a zero fee told as an amount, and the digits of a fee or of a numeric code taken for a number.
+  it('finds nothing wrong with the text of any fee, a fee of none and a code of digits', () => {
+    for (const amountMinor of [3500, 5505, 5, 123_450, 1_234_500]) {
+      expect(
+        morningTextProblems(morningTextOf(parcel.code, amountMinor), { ...parcel, amountMinor }),
+        String(amountMinor),
+      ).toEqual([]);
+    }
+    expect(
+      morningTextProblems(morningTextOf(parcel.code, 0), { ...parcel, amountMinor: 0 }),
+    ).toEqual([]);
+    const numeric = { code: 'ACC-OR-123456', amountMinor: 3500 } as const;
+    expect(morningTextProblems(morningTextOf(numeric.code, 3500), numeric)).toEqual([]);
   });
 
   // Break caught: a text that names another parcel, or another amount (the recipient's share of a split, the whole fee, the sender's): each is found on its own.
   it('finds a text that does not name the parcel or does not say the recipient’s own fee', () => {
     expect(morningTextProblems(good.replace(parcel.code, 'ACC-OR-OTHER1'), parcel)).toEqual([
       'it does not name the parcel',
+      'it names another parcel, ACC-OR-OTHER1',
     ]);
     expect(morningTextProblems(good.replace('GHS 35.00', 'GHS 55.00'), parcel)).toEqual([
+      "it does not say the recipient's own fee, GHS 35.00",
+      'it says another amount, GHS 55.00',
+    ]);
+  });
+
+  // Break caught: the review's four texts, each passed by a helper that looked for `GHS 35.00` and the code as substrings. Each is named, and each fails now for its own reason (finding G).
+  it('1. finds a text that tells the recipient nothing of a rider’s call (the review’s `ACC-OR-TEST GHS 35.00`)', () => {
+    expect(
+      morningTextProblems('ACC-OR-TEST GHS 35.00', { code: 'ACC-OR-TEST', amountMinor: 3500 }),
+    ).toEqual([
+      'it does not say the fee as the draft words do: "Delivery fee due from you is GHS 35.00."',
+      'it does not tell the recipient to expect a call from the rider',
+    ]);
+    expect(morningTextProblems(good.replace(` ${RIDER_CALL_NOTICE}`, ''), parcel)).toEqual([
+      'it does not tell the recipient to expect a call from the rider',
+    ]);
+  });
+
+  it('2. finds a second amount beside the right one (the review’s `GHS 35.00 also GHS 99.00`), and an amount that is only partly the right one', () => {
+    expect(
+      morningTextProblems('ACC-OR-TEST GHS 35.00 also GHS 99.00. Please expect a call.', {
+        code: 'ACC-OR-TEST',
+        amountMinor: 3500,
+      }),
+    ).toEqual([
+      'it says another amount, GHS 99.00',
+      'it does not tell the recipient to expect a call from the rider',
+    ]);
+    // The same message with the one fault alone: the extra amount.
+    expect(morningTextProblems(`${good} Also GHS 99.00.`, parcel)).toEqual([
+      'it says another amount, GHS 99.00',
+    ]);
+    expect(morningTextProblems(`${good} Or 99 cedis.`, parcel)).toEqual([
+      'it says another amount, 99 cedis',
+    ]);
+    // A partial match is no match: more digits after the right ones, more before them, fewer decimals, another case and a figure with no sign are each another amount.
+    for (const wrong of [
+      'GHS 35.005',
+      'GHS 135.00',
+      'GHS 335.00',
+      'GHS 35.0',
+      'GHS 35',
+      'ghs 35.00',
+      'GHS 3,500.00',
+      'GHS 35.00.5',
+    ]) {
+      const problems = morningTextProblems(good.replace('GHS 35.00', wrong), parcel);
+      expect(problems, wrong).toContain("it does not say the recipient's own fee, GHS 35.00");
+      expect(problems, wrong).toContain(`it says another amount, ${wrong}`);
+    }
+    expect(morningTextProblems(good.replace('GHS 35.00', '35.005'), parcel)).toContain(
+      'it says another amount, 35.005',
+    );
+    // The fee said twice is more than one amount.
+    expect(morningTextProblems(`${good} ${MORNING_TEXT_DRAFT.feeDue} GHS 35.00.`, parcel)).toEqual([
+      'it says the fee more than once',
+    ]);
+  });
+
+  // Break caught: the sender's share, or the whole fee, told to a recipient who owes a share of it (the payer's share is part of the rule: the amount is the recipient's own).
+  it('finds the wrong payer’s share: the whole fee or the sender’s part told where the recipient’s own is due', () => {
+    const split = { code: parcel.code, amountMinor: 2000 } as const; // the fee is GHS 55.00, the sender pays GHS 15.00 of it, the recipient GHS 20.00
+    const own = morningTextOf(split.code, 2000);
+    expect(morningTextProblems(own, split)).toEqual([]);
+    expect(morningTextProblems(morningTextOf(split.code, 5500), split)).toEqual([
+      "it does not say the recipient's own fee, GHS 20.00",
+      'it says another amount, GHS 55.00',
+    ]);
+    expect(morningTextProblems(morningTextOf(split.code, 1500), split)).toEqual([
+      "it does not say the recipient's own fee, GHS 20.00",
+      'it says another amount, GHS 15.00',
+    ]);
+    // An amount said where none is due, and none said where an amount is.
+    expect(
+      morningTextProblems(morningTextOf(parcel.code, 3500), { ...parcel, amountMinor: 0 }),
+    ).toEqual(['it says an amount where none is due, GHS 35.00']);
+    expect(morningTextProblems(morningTextOf(parcel.code, 0), parcel)).toEqual([
       "it does not say the recipient's own fee, GHS 35.00",
     ]);
   });
 
+  it('finds the fee when the amount is right and the words that bind it to the recipient are not the draft’s', () => {
+    expect(
+      morningTextProblems(
+        `Melarc Logistics plans to deliver parcel ${parcel.code} today. You owe GHS 35.00. ${RIDER_CALL_NOTICE}`,
+        parcel,
+      ),
+    ).toEqual([`it does not say the fee as the draft words do: "${feeSentenceOf(3500)}"`]);
+  });
+
+  // Break caught: a code that is another's longer or shorter (`ACC-OR-7KQ2MZ9`), the parcel told twice, and a second parcel's code in a text of the first.
+  it('finds a parcel named twice, a longer code that only begins with the parcel’s and another parcel as well', () => {
+    expect(morningTextProblems(`${good} Parcel ${parcel.code}.`, parcel)).toEqual([
+      'it names the parcel more than once',
+    ]);
+    expect(morningTextProblems(good.replace(parcel.code, `${parcel.code}9`), parcel)).toEqual([
+      'it does not name the parcel',
+      `it names another parcel, ${parcel.code}9`,
+    ]);
+    expect(morningTextProblems(`${good} Not ACC-OR-OTHER1.`, parcel)).toEqual([
+      'it names another parcel, ACC-OR-OTHER1',
+    ]);
+  });
+
   // Break caught: the four things the rule keeps out, each found where it stands and none missed for the others being absent.
-  it('finds a link, a code to give, a payment method and a number, each by itself', () => {
-    expect(morningTextProblems(`${good} Pay at https://pay.example/x`, parcel)).toContain(
+  it('finds a link, a code to give and a payment method, each by itself', () => {
+    expect(morningTextProblems(`${good} Pay at https://pay.example/x`, parcel)).toEqual([
+      'it carries a link',
+    ]);
+    expect(morningTextProblems(`${good} See www.melarc.example.`, parcel)).toContain(
       'it carries a link',
     );
-    expect(morningTextProblems(`${good} Your code is the OTP we sent.`, parcel)).toContain(
+    expect(morningTextProblems(`${good} Pay at melarc.com/x`, parcel)).toContain(
+      'it carries a link',
+    );
+    expect(morningTextProblems(`${good} Your code is the OTP we sent.`, parcel)).toEqual([
       'it carries or names a code to give',
-    );
-    expect(morningTextProblems(`${good} Pay by MoMo.`, parcel)).toContain(
-      'it names a payment method',
-    );
-    expect(morningTextProblems(`${good} Call 024 410 2201 if late.`, parcel)).toContain(
-      'it carries a number',
-    );
-    expect(morningTextProblems(`${good} Call +233244102201.`, parcel)).toContain(
-      'it carries a number',
-    );
-    // The digits of the parcel's code and of the amount are not a number.
-    expect(morningTextProblems(good, { code: 'ACC-OR-123456', amountMinor: 3500 })).toEqual([
-      'it does not name the parcel',
     ]);
+    expect(morningTextProblems(`${good} Pay by MoMo.`, parcel)).toEqual([
+      'it names a payment method',
+    ]);
+  });
+
+  // Break caught: a telephone number written in any of the common ways beside the expected code and the exact fee (the review's `Call 024/000/0000` passed); and a figure that is no number and no fee.
+  it('3. finds a telephone number in any common format while it allows the order code and the exact fee', () => {
+    expect(
+      morningTextProblems('ACC-OR-TEST GHS 35.00. Call 024/000/0000.', {
+        code: 'ACC-OR-TEST',
+        amountMinor: 3500,
+      }),
+    ).toContain('it carries a number');
+    for (const written of [
+      '024 000 0000',
+      '024/000/0000',
+      '0240000000',
+      '+233 24 000 0000',
+      '+233240000000',
+      '(024)000-0000',
+      '024.000.0000',
+      '024 - 000 - 0000',
+    ]) {
+      expect(morningTextProblems(`${good} Call ${written} if late.`, parcel), written).toEqual([
+        'it carries a number',
+      ]);
+    }
+    // Whatever a problem says, it never says the number (nor the text).
+    const told = morningTextProblems(`${good} Call 024/000/0000 if late.`, parcel).join(' ');
+    expect(told).not.toContain('024');
+    expect(told).not.toContain('Melarc Logistics');
+    // A digit that is neither the parcel's, the fee's nor a number is a figure the draft words do not hold.
+    expect(morningTextProblems(`${good} Within 30 minutes.`, parcel)).toEqual([
+      'it carries a figure the draft words do not hold',
+    ]);
+  });
+});
+
+describe('the draft words the text is judged by are the template’s own (finding G)', () => {
+  const template = read('apps/api/src/platform/notifications/templates.ts');
+  const words = read('apps/api/src/platform/notifications/recipient-words.ts');
+  const entry = template.slice(
+    template.indexOf("kind: 'DELIVERY_MORNING_RECIPIENT'"),
+    template.indexOf('approvedBy', template.indexOf("kind: 'DELIVERY_MORNING_RECIPIENT'")),
+  );
+  const quoted = (key: string): string | undefined => {
+    const found = new RegExp(String.raw`${key}:\s*(?:'([^']*)'|"([^"]*)")`).exec(entry);
+    return found?.[1] ?? found?.[2];
+  };
+
+  // Break caught: the owner's words changed in the template and not in the harness, so that a journey would judge a text by words that are no longer the product's (it fails here, before any journey runs).
+  it('mirrors the wording and the two fee phrases of DELIVERY_MORNING_RECIPIENT', () => {
+    expect(entry, 'the template of the delivery-morning text is where it was').not.toBe('');
+    expect(quoted('wording')).toBe(MORNING_TEXT_DRAFT.wording);
+    expect(quoted("'fee.DUE'")).toBe(MORNING_TEXT_DRAFT.feeDue);
+    expect(quoted("'fee.NONE'")).toBe(MORNING_TEXT_DRAFT.feeNone);
+  });
+
+  // Break caught: a placeholder added to the wording that the harness does not fill, which would leave a hole in every text it expects.
+  it('fills every placeholder the wording has, and no other', () => {
+    const placeholders = [...MORNING_TEXT_DRAFT.wording.matchAll(/\{([a-z_]+)\}/g)].map(
+      (found) => found[1],
+    );
+    expect(placeholders.toSorted()).toEqual(['fee', 'order']);
+    expect(entry).toContain("placeholders: ['order', 'fee']");
+    expect(morningTextOf('ACC-OR-7KQ2MZ', 3500)).not.toMatch(/[{}]/);
+  });
+
+  // Break caught: the amount said in another shape by the template (the cedi sign, no decimals), or the fee sentence put together another way, which the one figure the check expects would no longer be.
+  it('says an amount and a fee sentence as the template does', () => {
+    const spoken =
+      /export function spokenAmount\(minor: number\): string \{[\s\S]*?\n\}/.exec(template)?.[0] ??
+      '';
+    expect(spoken).toContain(
+      "return `GHS ${String(Math.trunc(minor / 100))}.${String(minor % 100).padStart(2, '0')}`;",
+    );
+    expect(words).toContain(
+      "if (amountMinor === 0) return needed(template.phrases?.['fee.NONE'], 'fee');",
+    );
+    expect(words).toContain(
+      "return `${needed(template.phrases?.['fee.DUE'], 'fee')} ${spokenAmount(amountMinor)}.`;",
+    );
+    expect(feeSentenceOf(3500)).toBe('Delivery fee due from you is GHS 35.00.');
+    expect(feeSentenceOf(0)).toBe('No delivery fee is due.');
   });
 });
 

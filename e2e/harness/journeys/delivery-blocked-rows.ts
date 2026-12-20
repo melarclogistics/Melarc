@@ -360,6 +360,469 @@ export const BLOCKED_ROWS: readonly BlockedRow[] = [
   },
 ];
 
+/* ------------------------------------------------------------------------------------------ the classification by walk ID */
+
+/**
+ * **What stops a walk ID** (Batch 12; the review of Batch 11 and the owner's instruction to reclassify E6.6 by walk ID: the 19 declarations above name 42 walk IDs, 49 references, and several IDs stand in more than one):
+ * nine classes, and **exactly one for each ID**. When an ID has more than one thing missing, its class is the one that stays after everything else has been walked (the thing the harness cannot remove under the owner's
+ * standing rules: the lane's pinned cadence, a catalogue the owner has not given, a later slice), and its other legs are told in its sentence and in the legs beside it.
+ *
+ * - `FEASIBLE_NOW`: an existing operation, arrangement and screen can make it; the legs say which, and which can be walked on a day the hub does not work.
+ * - `NEEDS_CHECKER_PATH`: the vendor-consent and checker flow of the order's change of terms, which a second officer decides (the Ops Portal's own task of this batch).
+ * - `NEEDS_FIXTURE`: a fixture or an actor is missing (a role, a sender, a session, an arrangement that moves an attempt's time); the sentence says whether a test-only one, labelled fixture authority, could serve.
+ * - `NEEDS_DECISION`: a policy or a catalogue the owner has not approved.
+ * - `NEEDS_SCHEDULER_OR_TIME`: the day-end lane's tick (15 minutes, the owner's pinned value), a day that must end, or days that must pass.
+ * - `NEEDS_CALENDAR`: only a real working day (the halves from the release on, which are walks and not rows of this list).
+ * - `NEEDS_FAILURE_MADE`: a provider or a lane failure must be made to happen, and the capture provider has no controlled entry for one.
+ * - `NEEDS_LATER_SLICE`: another slice's (or, for the races, a later task of this slice's) work: it is named.
+ * - `NEEDS_OPERATION`: an operation of the API does not exist: it is named.
+ */
+export const WALK_CLASSES = [
+  'FEASIBLE_NOW',
+  'NEEDS_CHECKER_PATH',
+  'NEEDS_FIXTURE',
+  'NEEDS_DECISION',
+  'NEEDS_SCHEDULER_OR_TIME',
+  'NEEDS_CALENDAR',
+  'NEEDS_FAILURE_MADE',
+  'NEEDS_LATER_SLICE',
+  'NEEDS_OPERATION',
+] as const;
+export type WalkClass = (typeof WALK_CLASSES)[number];
+
+/** One walk ID, its one class and what exactly is missing, with the legs that can be walked beside it (`none` where there is no leg). */
+export interface WalkClassification {
+  /** The row of the acceptance record (`X66`, `N3c`). */
+  readonly walk: string;
+  readonly class: WalkClass;
+  /** **One plain sentence**: what exactly is missing. */
+  readonly sentence: string;
+  /** The leg that can be walked on a day the hub does not work (the planning halves run on any day), or `none`. */
+  readonly nonWorkingDay: string;
+  /** The leg that can be walked on a working day, beside what the walk is missing, or `none`. */
+  readonly workingDay: string;
+}
+
+const THE_LANE_TICK =
+  'the day-end lane, which ticks every 15 minutes (the owner’s pinned value) and which no operation or arrangement can make tick';
+const THE_PAYMENT_SLICES = 'the payment slices (SLICE-004, SLICE-005, SLICE-007 and SLICE-013)';
+const THE_ATTEMPT_CLOCK =
+  'because no arrangement moves the time of an attempt (the database tests do) and a walk that waits is a delay the owner’s instruction excludes';
+const THE_RACE =
+  'a race is two real acts at the same instant in a chosen lock order, which a journey (one browser and one handset in turn) does not make, and the plan gives it to E7, a later task of this slice that the owner stops before, and to the database tests’ alone project';
+
+/** Every walk ID the declarations above name, with its one class (42 of them). */
+export const WALK_CLASSIFICATION: readonly WalkClassification[] = [
+  {
+    walk: 'N3c',
+    class: 'NEEDS_SCHEDULER_OR_TIME',
+    sentence: `The morning text sent by the schedule is decided by ${THE_LANE_TICK}.`,
+    nonWorkingDay: 'none: a text is for a parcel on a run of its own day',
+    workingDay:
+      'the early send by Ops on the parcel’s own page, read in the capture sink, and no text on the release (E6.2b)',
+  },
+  {
+    walk: 'X80',
+    class: 'NEEDS_SCHEDULER_OR_TIME',
+    sentence: `The scheduled morning text is decided by ${THE_LANE_TICK}, and no real provider may be reached for it (OQ-048).`,
+    nonWorkingDay:
+      'the ordinary against the future batch parcel: an ordinary parcel and a Kasoa corridor parcel promised for its batch day (`add-zone-alias`, `set-corridor-batch-day`), each in the pool of its own day and saved on a draft of it with no rider (the planning half runs on any day)',
+    workingDay: 'the early send and the exact amount it says, once for a parcel (E6.2b)',
+  },
+  {
+    walk: 'X81',
+    class: 'NEEDS_SCHEDULER_OR_TIME',
+    sentence: `What the scheduler does not send after an early text is seen only after a tick of ${THE_LANE_TICK}, and the split-fee and nothing-owed legs need a vendor share that clears no gate before SLICE-007.`,
+    nonWorkingDay: 'none',
+    workingDay:
+      'the early send and its record (E6.2b), and an unresolved amount (a payer correction waiting, `requestPayerCorrection`) refused to the early send as `amount_unresolved` through the real operations, not yet a journey',
+  },
+  {
+    walk: 'X82',
+    class: 'NEEDS_SCHEDULER_OR_TIME',
+    sentence: `The heads-up of a zone is decided by ${THE_LANE_TICK}, and the setting that enables a zone (\`heads_up_sms_zone\`) has no operation or arrangement.`,
+    nonWorkingDay:
+      'the future corridor parcel’s own step, apart from its scheduler: promised for its batch day, in the pool of that day only and saved on a draft of it with no rider',
+    workingDay: 'the ordinary parcel’s morning text by the early send (E6.2b)',
+  },
+  {
+    walk: 'X70',
+    class: 'NEEDS_SCHEDULER_OR_TIME',
+    sentence: `The status of a failed first day is decided by ${THE_LANE_TICK} once the eligible day ends unanswered, and no arrangement moves a parcel’s own history back.`,
+    nonWorkingDay: 'none',
+    workingDay:
+      'eight parcels made from one arranged collection, eight unanswered calls and six answered again, and no text to the Vendor meanwhile',
+  },
+  {
+    walk: 'X71',
+    class: 'NEEDS_SCHEDULER_OR_TIME',
+    sentence: `The request for assistance follows the second failed eligible day, which needs two days to pass and ${THE_LANE_TICK}.`,
+    nonWorkingDay: 'none',
+    workingDay: 'the first day’s missed calls only',
+  },
+  {
+    walk: 'X73',
+    class: 'NEEDS_SCHEDULER_OR_TIME',
+    sentence: `An individual sender’s text after the second failed day is decided by ${THE_LANE_TICK} after days that must pass, and its first step needs an ad hoc sender’s collected delivery that no arrangement makes.`,
+    nonWorkingDay: 'none',
+    workingDay: 'none',
+  },
+  {
+    walk: 'X72',
+    class: 'NEEDS_SCHEDULER_OR_TIME',
+    sentence: `The reminders of the days 2, 7 and 12 and the review of the day 14 are decided by ${THE_LANE_TICK} from the age of the hold, which needs days to pass.`,
+    nonWorkingDay: 'none',
+    workingDay:
+      'the notice told at once to the sender of a disputed fee (E6.5b); a refusal and an order denied are told the same way and are not yet walked',
+  },
+  {
+    walk: 'X31',
+    class: 'NEEDS_SCHEDULER_OR_TIME',
+    sentence: `The reminders and the day-14 review of an unanswered hold are decided by ${THE_LANE_TICK}, which needs fourteen days to pass.`,
+    nonWorkingDay: 'none',
+    workingDay: 'none',
+  },
+  {
+    walk: 'X74',
+    class: 'NEEDS_FAILURE_MADE',
+    sentence:
+      'The capture sender accepts every text and has no controlled failure entry (its one failure is a folder that cannot be written, which answers an uncertain send and not a refusal), so a provider failure cannot be made to happen.',
+    nonWorkingDay: 'none',
+    workingDay:
+      'the notice of a dispute reaches the sender’s number in the capture sink (E6.5b); its failure cannot be made',
+  },
+  {
+    walk: 'X111',
+    class: 'NEEDS_FAILURE_MADE',
+    sentence:
+      'A text that fails and is tried again needs a provider failure the capture sender cannot give (it accepts every text, and a folder that cannot be written answers an uncertain send).',
+    nonWorkingDay: 'none',
+    workingDay:
+      'the two channels of a notice are read apart on the order’s contact exceptions (E6.5b reads them); a failed send cannot be made',
+  },
+  {
+    walk: 'X119',
+    class: 'NEEDS_FIXTURE',
+    sentence:
+      'A notice to an individual sender with no usable number needs an ad hoc sender’s collected delivery that no arrangement makes, and the portal-only notice to a suspended Vendor is a status notice that only the day-end lane decides.',
+    nonWorkingDay: 'none',
+    workingDay:
+      'a registered Vendor whose portal is suspended (`suspendVendor`) shown as such beside the SMS of a dispute notice on the order’s contact exceptions, through the real operations and not yet walked',
+  },
+  {
+    walk: 'X77',
+    class: 'NEEDS_FIXTURE',
+    sentence:
+      'An individual sender’s telephone correction needs a collected delivery of an ad hoc sender, which `add-collected-delivery` cannot make because it joins a vendor account.',
+    nonWorkingDay: 'none',
+    workingDay:
+      'once the fixture exists, the instruction (`recordContactInstruction`) and its application (`correctOrderRecipient`) on the real screens need no time to pass',
+  },
+  {
+    walk: 'X66',
+    class: 'NEEDS_CHECKER_PATH',
+    sentence:
+      'A day that changes the price is decided by a second officer with the sender’s consent, and the checker’s page does not yet carry the vendor consent a price rise on the sender’s portion needs (the Ops Portal’s task of this batch).',
+    nonWorkingDay: 'none',
+    workingDay:
+      'the same-price day moved on the order’s days page (E6.4); the price-changing day needs a corridor order promised for the draft’s own day on a premium day, approved, and then the checker’s consent entry',
+  },
+  {
+    walk: 'X1',
+    class: 'NEEDS_LATER_SLICE',
+    sentence:
+      'A fully vendor-paid order cleared for dispatch needs the vendor’s credit and payment work of SLICE-007, before which the platform clears only a recipient-pays order with a zero vendor portion.',
+    nonWorkingDay: 'none',
+    workingDay:
+      'the refusal of the whole approval for a parcel not yet called, whoever pays, with a recipient-pays order (E6.2b)',
+  },
+  {
+    walk: 'X20',
+    class: 'NEEDS_LATER_SLICE',
+    sentence: `A station drop or an informal carrier cleared for dispatch needs ${THE_PAYMENT_SLICES}, before which the platform clears none.`,
+    nonWorkingDay: 'none',
+    workingDay: 'none',
+  },
+  {
+    walk: 'X112',
+    class: 'NEEDS_LATER_SLICE',
+    sentence: `A doorstep, a station-drop and an informal-carrier stop on one draft need orders of the other lanes cleared for dispatch, which wait for ${THE_PAYMENT_SLICES}.`,
+    nonWorkingDay: 'none',
+    workingDay: 'none',
+  },
+  {
+    walk: 'X113',
+    class: 'NEEDS_LATER_SLICE',
+    sentence: `A paid outbound order approved on a mixed run is owed to ${THE_PAYMENT_SLICES}.`,
+    nonWorkingDay: 'none',
+    workingDay: 'none',
+  },
+  {
+    walk: 'X2',
+    class: 'NEEDS_DECISION',
+    sentence:
+      'Taking a stop off a run needs a predefined reason of the catalogue `DELIVERY_STOP_REMOVAL`, which holds no code until the owner gives one (D-02-42).',
+    nonWorkingDay: 'none',
+    workingDay:
+      'every blocker told together and the whole approval refused for a parcel not called (E6.2b, E6.5a)',
+  },
+  {
+    walk: 'X6',
+    class: 'NEEDS_DECISION',
+    sentence:
+      'Cancelling a run needs a predefined reason of the catalogue `DELIVERY_RUN_CANCELLATION`, which holds no code until the owner gives one (D-02-42).',
+    nonWorkingDay: 'none',
+    workingDay: 'none',
+  },
+  {
+    walk: 'X44',
+    class: 'NEEDS_DECISION',
+    sentence:
+      'Cancelling a mixed load needs a reason of the cancellation catalogue, which holds no code until the owner gives one (D-02-42), before a parcel can be moved to another rider and the original run reopened.',
+    nonWorkingDay: 'none',
+    workingDay: 'the mixed load itself, a confirmed parcel and a carried one (E6.5)',
+  },
+  {
+    walk: 'X96',
+    class: 'NEEDS_DECISION',
+    sentence:
+      'Taking the disputed parcel off so that the rest of the run is approved needs a reason of the stop-removal catalogue, which holds no code until the owner gives one (D-02-42), and the act that records a dispute’s resolution is also unbuilt.',
+    nonWorkingDay: 'none',
+    workingDay:
+      'the new dispute that withdraws the approval and holds the parcel, listed as held (E6.5b)',
+  },
+  {
+    walk: 'X3',
+    class: 'NEEDS_FIXTURE',
+    sentence: `Two unsuccessful delivery-day attempts a quarter of an hour apart cannot be made ${THE_ATTEMPT_CLOCK}.`,
+    nonWorkingDay: 'none',
+    workingDay:
+      'the path of an officer who reached the recipient and a rider who then failed needs no time (an officer’s confirmation, the rider’s miss, the carry chosen with the officer’s own reason) and is not yet walked; the neighbour’s path is walked by E6.5',
+  },
+  {
+    walk: 'X25',
+    class: 'NEEDS_FIXTURE',
+    sentence: `Two qualifying failures a quarter of an hour apart cannot be made ${THE_ATTEMPT_CLOCK}, and taking the parcel off afterwards needs a removal reason that is not given (D-02-42).`,
+    nonWorkingDay: 'none',
+    workingDay: 'none',
+  },
+  {
+    walk: 'X92',
+    class: 'NEEDS_FIXTURE',
+    sentence: `Two unanswered rider calls twenty minutes apart cannot be made ${THE_ATTEMPT_CLOCK}.`,
+    nonWorkingDay: 'none',
+    workingDay: 'none',
+  },
+  {
+    walk: 'X97',
+    class: 'NEEDS_FIXTURE',
+    sentence: `Two unsuccessful rider calls twenty minutes apart cannot be made ${THE_ATTEMPT_CLOCK}.`,
+    nonWorkingDay: 'none',
+    workingDay:
+      'the carry as an explicit choice with the officer’s own reason, nothing preselected, on the neighbour’s path (E6.5)',
+  },
+  {
+    walk: 'X105',
+    class: 'NEEDS_FIXTURE',
+    sentence:
+      'Holding a parcel as not recovered is an act of Senior Ops’s tier of the dispatch key, and no arrangement makes such a role (a test-only role of Senior Ops’s grants and that key, labelled fixture authority as `add-dispatch-approver-bundle` is, would serve).',
+    nonWorkingDay: 'none',
+    workingDay: 'the recall in which every parcel is verified back (E6.5b)',
+  },
+  {
+    walk: 'X29',
+    class: 'FEASIBLE_NOW',
+    sentence:
+      'Nothing is missing: an officer’s calls record a refusal on one parcel and a disputed fee on another (`recordConfirmationAttempt`, `RECIPIENT_DECLINED` and `FEE_DISPUTED`), and the held parcels page (`listHeldParcels`) lists both with their reasons, and the walk is not yet written.',
+    nonWorkingDay:
+      'the intake, then an officer’s two calls on the order’s own page and the held parcels page showing both held with their reason, age and next step (no run or rider is needed)',
+    workingDay:
+      'the same with the rider’s own calls on a released run, and the sender told once for each (the capture sink), as E6.5b does for a disputed fee',
+  },
+  {
+    walk: 'X30',
+    class: 'NEEDS_FIXTURE',
+    sentence:
+      'The Vendor’s word that it covers the fee is the Vendor’s own act and needs a signed-in Vendor session, which the delivery journeys’ world does not make (the vendor’s browser exists only after the vendor journeys of a whole-list run), and the payer change it waits for needs a second officer.',
+    nonWorkingDay: 'none',
+    workingDay: 'the held parcel and the other order left unaffected (X29’s calls)',
+  },
+  {
+    walk: 'X62',
+    class: 'NEEDS_LATER_SLICE',
+    sentence:
+      'Additions to a run that has left, with a rider at the hub mid-run, are SLICE-003’s (the door and what follows the start).',
+    nonWorkingDay: 'none',
+    workingDay: 'none',
+  },
+  {
+    walk: 'X63',
+    class: 'NEEDS_LATER_SLICE',
+    sentence:
+      'The separate acknowledgement of a supplementary load and the receipt of pickups and returns at the hub are SLICE-003’s.',
+    nonWorkingDay: 'none',
+    workingDay: 'none',
+  },
+  {
+    walk: 'X101',
+    class: 'NEEDS_LATER_SLICE',
+    sentence:
+      'Three additions to a run that has left, approved, released and accepted by the rider, are SLICE-003’s.',
+    nonWorkingDay: 'none',
+    workingDay: 'none',
+  },
+  {
+    walk: 'X102',
+    class: 'NEEDS_LATER_SLICE',
+    sentence:
+      'A final return’s cash count, its declared cash and its pending MoMo are SLICE-003’s or SLICE-004’s.',
+    nonWorkingDay: 'none',
+    workingDay: 'none',
+  },
+  {
+    walk: 'X37',
+    class: 'NEEDS_LATER_SLICE',
+    sentence:
+      'The rider who skips NEXT-STOP and declares a return, with custody staying with the rider until the hub confirms, is SLICE-003’s.',
+    nonWorkingDay: 'none',
+    workingDay: 'none',
+  },
+  {
+    walk: 'X79',
+    class: 'NEEDS_LATER_SLICE',
+    sentence:
+      'A replacement number given after the run was received is handled at the door, which is SLICE-003’s.',
+    nonWorkingDay: 'none',
+    workingDay:
+      'after the receipt of E6.2b, the refusal of `correctOrderRecipient` (`order_dispatched`) and the instruction kept, not yet walked',
+  },
+  {
+    walk: 'X27',
+    class: 'NEEDS_LATER_SLICE',
+    sentence: `A callback, a cancellation and an approval close together are a race: ${THE_RACE}.`,
+    nonWorkingDay: 'none',
+    workingDay: 'none',
+  },
+  {
+    walk: 'X39',
+    class: 'NEEDS_LATER_SLICE',
+    sentence: `A new parcel arriving while the rider acknowledges an old list is a race: ${THE_RACE}.`,
+    nonWorkingDay: 'none',
+    workingDay: 'none',
+  },
+  {
+    walk: 'X43',
+    class: 'NEEDS_LATER_SLICE',
+    sentence: `A withdrawal racing the rider’s acknowledgement is a race: ${THE_RACE}.`,
+    nonWorkingDay: 'none',
+    workingDay: 'none',
+  },
+  {
+    walk: 'X54',
+    class: 'NEEDS_LATER_SLICE',
+    sentence: `Two officers approving at once, and a simultaneous retry under another key, are races: ${THE_RACE}.`,
+    nonWorkingDay: 'none',
+    workingDay:
+      'the receipt retried under the same key answering the same receipt (E6.1b, E6.2b), one at a time',
+  },
+  {
+    walk: 'X58',
+    class: 'NEEDS_LATER_SLICE',
+    sentence: `Two officers allocating the one spare motorcycle at once is a race: ${THE_RACE}.`,
+    nonWorkingDay: 'none',
+    workingDay: 'none',
+  },
+  {
+    walk: 'X100',
+    class: 'NEEDS_LATER_SLICE',
+    sentence: `The receipt repeated and an obsolete one arriving together are a race: ${THE_RACE}.`,
+    nonWorkingDay: 'none',
+    workingDay:
+      'the repeated receipt answering the same receipt and the stale receipt refused, one at a time (E6.1b, E6.2b)',
+  },
+  {
+    walk: 'X108',
+    class: 'NEEDS_LATER_SLICE',
+    sentence: `The start racing a recall is a race: ${THE_RACE}.`,
+    nonWorkingDay: 'none',
+    workingDay: 'none',
+  },
+];
+
+/** The walk IDs the declarations name, each once, in the order they first appear. */
+export function declaredWalks(rows: readonly BlockedRow[]): string[] {
+  return [...new Set(rows.flatMap((row) => row.rows))];
+}
+
+/**
+ * Whether a text is one plain sentence: one full stop, at its end, once what a code span and a bracket hold is put aside (an identifier like `E6.2b` or a rule in brackets has stops of its own that are no sentence's).
+ */
+export function isOneSentence(text: string): boolean {
+  const bare = text.replaceAll(/`[^`]*`/g, '').replaceAll(/\([^)]*\)/g, '');
+  const stops = bare.match(/[.!?](?=\s|$)/g) ?? [];
+  return stops.length === 1 && text.trim().endsWith('.');
+}
+
+/**
+ * **What is wrong with a classification** (an empty list is a classification that holds): every walk ID the declarations name has **a class, and exactly one**; no ID is classified that no declaration names; each class is
+ * one of the nine; each ID has **one plain sentence** that says what is missing; each has its two legs (`none` where there is no leg); and a `FEASIBLE_NOW` ID has a leg that can be walked.
+ */
+export function classificationProblems(
+  entries: readonly WalkClassification[],
+  declared: readonly string[],
+): string[] {
+  const problems: string[] = [];
+  for (const walk of declared) {
+    const mine = entries.filter((entry) => entry.walk === walk);
+    if (mine.length === 0) problems.push(`${walk} has no class`);
+    if (mine.length > 1) {
+      problems.push(
+        `${walk} has ${String(mine.length)} classes: ${mine.map((entry) => entry.class).join(', ')}`,
+      );
+    }
+  }
+  for (const entry of entries) {
+    if (!declared.includes(entry.walk)) {
+      problems.push(`${entry.walk} is classified and no walk declares it`);
+    }
+    if (!(WALK_CLASSES as readonly string[]).includes(entry.class)) {
+      problems.push(`${entry.walk} has the class "${entry.class}", which is none of the nine`);
+    }
+    if (
+      !isOneSentence(entry.sentence) ||
+      entry.sentence.trim().length < 30 ||
+      entry.sentence.length > 480
+    ) {
+      problems.push(
+        `${entry.walk} has no sentence of its own that says what is missing in one plain sentence`,
+      );
+    }
+    if (entry.nonWorkingDay.trim() === '' || entry.workingDay.trim() === '') {
+      problems.push(`${entry.walk} does not say its legs (\`none\` where it has none)`);
+    }
+    if (
+      entry.class === 'FEASIBLE_NOW' &&
+      entry.nonWorkingDay.trim().startsWith('none') &&
+      entry.workingDay.trim().startsWith('none')
+    ) {
+      problems.push(`${entry.walk} is feasible now and names no leg that can be walked`);
+    }
+  }
+  return problems;
+}
+
+/** The class of a walk ID. */
+export function classOf(walk: string): WalkClass | undefined {
+  return WALK_CLASSIFICATION.find((entry) => entry.walk === walk)?.class;
+}
+
+/** How many walk IDs each class holds, as the lines of a report (every class, the empty ones with 0). */
+export function classificationLines(entries: readonly WalkClassification[]): string[] {
+  return WALK_CLASSES.map(
+    (name) => `${name}: ${String(entries.filter((entry) => entry.class === name).length)}`,
+  );
+}
+
 /** A step's own words: the rows, the missing prerequisite, the criteria and the proof, as the report of the skipped step carries them. */
 export function describeBlockedRow(row: BlockedRow): string {
   const proof =
