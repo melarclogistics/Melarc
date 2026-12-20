@@ -27,7 +27,7 @@ import {
 } from './delivery-run-view.js';
 import { blockersOf, reviewTokenOf } from './delivery-run-approval-view.js';
 import type { DeliveryCardView } from './delivery-card.js';
-import { wordsMaskedCardOf } from './recipient-queue.js';
+import { maskedCardOf, type MaskedDeliveryCardView } from './recipient-queue.js';
 import { rankedPoolOf, type RankedPoolRow } from './ready-pool-reader.js';
 import { decodePoolToken, pageOfPool, visitsOf, type Priority, type Visit } from './ready-pool.js';
 import { revisionsOf } from './delivery-run-revision.js';
@@ -60,7 +60,8 @@ export interface ReadyPoolOrderView {
   readonly responsible_hub_id: string;
   readonly commercial_state: string;
   readonly confirmation_state: string;
-  readonly card: DeliveryCardView;
+  /** The card as staff are given it (the pool is staff's alone): the number as a hint, and no number in any words. */
+  readonly card: MaskedDeliveryCardView;
   readonly zone: {
     readonly id: string;
     readonly name: string;
@@ -244,8 +245,8 @@ export class DeliveryRunReads {
           responsible_hub_id: row.responsible_hub_id,
           commercial_state: row.commercial_state,
           confirmation_state: row.confirmation_state,
-          // Only staff read the pool: the words of the card have a telephone number in them masked (the visit, the zone and the suggestion above were made from the whole words); the card's own number is its own.
-          card: wordsMaskedCardOf(card),
+          // Only staff read the pool: the card is the staff form, the number as a hint and any number in its words masked (the visit, the zone and the suggestion above were made from the whole card).
+          card: maskedCardOf(card),
           zone: {
             id: row.zone_id ?? '',
             name: card.zone_name,

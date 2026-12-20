@@ -216,7 +216,8 @@ const MASKED_STOP_ORIGINAL = {
 
 /**
  * The card of a stop and of a parcel of the pool, in either form (openapi.yaml 5.193.0, the staged plan P1 and P2 of the staff payload review): the rider's full `DeliveryCard`, or the
- * `MaskedDeliveryCard` a staff queue already carries. Stage E1 widens the contract before any answer changes.
+ * `MaskedDeliveryCard` a staff queue already carries. Stage E1 widened the contract before any answer changed; since stage E2 (5.194.0) the API gives staff the masked form (the pool and the stops of a run) and the
+ * rider the full one, and the contract still accepts both of each until the Product Owner decides the breaking removal.
  */
 const EITHER_DELIVERY_CARD = {
   oneOf: [DELIVERY_CARD_SCHEMA, MASKED_DELIVERY_CARD_SCHEMA],

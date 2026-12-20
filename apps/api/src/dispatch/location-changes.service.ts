@@ -117,6 +117,21 @@ const maskedForStaff = (view: LocationChangeView): LocationChangeView => ({
   decision_note: view.decision_note === null ? null : maskPhoneNumbers(view.decision_note),
 });
 
+/** The answer of a decision (openapi.yaml `decideDeliveryLocationChange`). */
+export interface LocationDecisionAnswer {
+  readonly confirmation_state: string | null;
+  readonly request: LocationChangeView;
+}
+
+/**
+ * The answer of a decision as an officer is told it, **whether it is a first answer or a stored one given back to a retry**: the request shown as the list shows it to an officer (only an officer decides). An answer an
+ * earlier build stored holds the whole words, so the retry's door applies this too (Batch 12, finding E). Idempotent: the words of an answer already masked are masked again to the same.
+ */
+const toldToOfficer = (answer: LocationDecisionAnswer): LocationDecisionAnswer => ({
+  ...answer,
+  request: maskedForStaff(answer.request),
+});
+
 const instant = (value: string | Date): string =>
   (value instanceof Date ? value : new Date(value)).toISOString();
 const place = (value: Record<string, unknown> | string): Record<string, unknown> =>
@@ -167,7 +182,7 @@ export class LocationChanges {
       readonly idempotencyKey: string;
       readonly fingerprint: string;
     },
-  ): Promise<{ readonly confirmation_state: string | null; readonly request: LocationChangeView }> {
+  ): Promise<LocationDecisionAnswer> {
     const { runner, audit, idempotency, configuration } = this.#options;
     // A rider holds the call's key and not the standing: it records what was asked and agreed, and an officer decides.
     if (authorized.session.principalType !== 'STAFF') {
@@ -204,11 +219,13 @@ export class LocationChanges {
         operationId: DECIDE,
         key: request.idempotencyKey,
       } as const;
-      const replay = await beginCommand<{
-        readonly confirmation_state: string | null;
-        readonly request: LocationChangeView;
-      }>(idempotency, handle, scope, request.fingerprint);
-      if (replay !== undefined) return replay;
+      const replay = await beginCommand<LocationDecisionAnswer>(
+        idempotency,
+        handle,
+        scope,
+        request.fingerprint,
+      );
+      if (replay !== undefined) return toldToOfficer(replay);
       const current = await this.#read(handle, order, false);
       if (request.ifMatch !== current.etag) {
         throw ApiException.of(
@@ -253,7 +270,7 @@ export class LocationChanges {
         detail: { decision: body.decision === 'ACCEPT' ? 'ACCEPTED' : 'DECLINED' },
       });
       // The answer shows the request as the list shows it to an officer (only an officer decides); the zone was resolved from the stored words above.
-      const answer = { confirmation_state: decided.out_state, request: maskedForStaff(written) };
+      const answer = toldToOfficer({ confirmation_state: decided.out_state, request: written });
       await completeCommand(idempotency, handle, scope, 200, answer);
       return answer;
     });

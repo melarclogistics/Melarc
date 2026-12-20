@@ -44,16 +44,19 @@ export interface StopFacts {
   readonly id: string;
   readonly order_id: string;
   readonly state: string;
+  /** The rider's card carries the number to dial; the staff form (Batch 12, finding E) carries `recipient_phone_hint` and no number. */
   readonly card?: {
     amount_due_minor: number;
     recipient_name: string;
-    recipient_phone: string;
+    recipient_phone?: string;
+    recipient_phone_hint?: string;
     destination: { address: string };
   };
   readonly refined_location_note?: string | null;
+  /** What was written on the parcel: with the number for the rider, with no number for staff (the `differences` says where it differs). */
   readonly original?: {
     recipient_name: string;
-    recipient_phone: string;
+    recipient_phone?: string;
     destination: { address: string };
   };
   readonly differences?: string[];
@@ -97,9 +100,22 @@ export interface Read {
   readonly etag: string;
 }
 
+/**
+ * A staff answer that holds the stops of a run holds no number to dial (Batch 12, finding E): the card is the staff form and what was written on the parcel has no number. Every staff read and every staff command these
+ * helpers make is held to it, so that each test that uses one proves it for its own answers.
+ */
+function withoutANumberToDial(response: TestResponse): TestResponse {
+  if (response.status === 200) {
+    expect(response.text, 'a staff answer of a run holds no number to dial').not.toContain(
+      '"recipient_phone":',
+    );
+  }
+  return response;
+}
+
 /** The run as an officer reads it. */
 export async function staffReads(officer: Actor, runId: string): Promise<Read> {
-  const response = await officer.client.get(`${API}/delivery-runs/${runId}`);
+  const response = withoutANumberToDial(await officer.client.get(`${API}/delivery-runs/${runId}`));
   expect(response.status, response.text).toBe(200);
   return { run: response.json() as RunFacts, etag: response.header('etag') ?? '' };
 }
@@ -121,10 +137,12 @@ export async function approvedLoad(
   const shown = await staffReads(reader, ready.run.id);
   const token = shown.run.review_token ?? '';
   expect(token).not.toBe('');
-  const response = await approver.client.post(
-    `${API}/delivery-runs/${ready.run.id}/approve-load`,
-    { review_token: token, ...(kept.length === 0 ? {} : { kept }) },
-    { origin: OPS, headers: { 'If-Match': shown.etag, 'Idempotency-Key': randomUUID() } },
+  const response = withoutANumberToDial(
+    await approver.client.post(
+      `${API}/delivery-runs/${ready.run.id}/approve-load`,
+      { review_token: token, ...(kept.length === 0 ? {} : { kept }) },
+      { origin: OPS, headers: { 'If-Match': shown.etag, 'Idempotency-Key': randomUUID() } },
+    ),
   );
   expect(response.status, response.text).toBe(200);
   const approval = (response.json() as { approval: { id: string } | null }).approval?.id ?? '';
@@ -169,10 +187,12 @@ export async function records(
   options: { etag?: string; key?: string } = {},
 ): Promise<TestResponse> {
   const etag = options.etag ?? (await staffReads(officer, runId)).etag;
-  return officer.client.post(`${API}/delivery-runs/${runId}/record-receipt`, body, {
-    origin: OPS,
-    headers: { 'If-Match': etag, 'Idempotency-Key': options.key ?? randomUUID() },
-  });
+  return withoutANumberToDial(
+    await officer.client.post(`${API}/delivery-runs/${runId}/record-receipt`, body, {
+      origin: OPS,
+      headers: { 'If-Match': etag, 'Idempotency-Key': options.key ?? randomUUID() },
+    }),
+  );
 }
 
 /** A record of the receipt of the approved load as it stands, on the rider's word by telephone for a connectivity loss. */
@@ -379,10 +399,12 @@ export async function resolves(
   body: Record<string, unknown>,
   key: string = randomUUID(),
 ): Promise<TestResponse> {
-  return officer.client.post(
-    `${API}/delivery-runs/${runId}/load-discrepancies/${discrepancyId}/resolve`,
-    body,
-    { origin: OPS, headers: { 'Idempotency-Key': key } },
+  return withoutANumberToDial(
+    await officer.client.post(
+      `${API}/delivery-runs/${runId}/load-discrepancies/${discrepancyId}/resolve`,
+      body,
+      { origin: OPS, headers: { 'Idempotency-Key': key } },
+    ),
   );
 }
 
@@ -394,10 +416,12 @@ export async function recalls(
   etag?: string,
 ): Promise<TestResponse> {
   const ifMatch = etag ?? (await staffReads(officer, runId)).etag;
-  return officer.client.post(`${API}/delivery-runs/${runId}/recall-load`, body, {
-    origin: OPS,
-    headers: { 'If-Match': ifMatch },
-  });
+  return withoutANumberToDial(
+    await officer.client.post(`${API}/delivery-runs/${runId}/recall-load`, body, {
+      origin: OPS,
+      headers: { 'If-Match': ifMatch },
+    }),
+  );
 }
 
 /** The rider's start of its run, with the `ETag` of the rider's own read unless one is given. */

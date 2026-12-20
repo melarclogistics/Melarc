@@ -6,6 +6,7 @@
 import { maskPhoneNumbers } from '../platform/audit/phone-in-text.js';
 import { maskedPhone } from '../platform/lookup/lookup-query.js';
 import type { DeliveryCardView } from './delivery-card.js';
+import type { MaskedStopOriginalView, StopOriginalView } from './delivery-run-receipt-view.js';
 
 /** The views of the queue. An order may be in several: it can need Ops and be held. */
 export const QUEUE_VIEWS = ['NEEDS_OPS', 'ON_HOLD', 'RIDER_CALLS', 'CONFIRMED', 'ALL'] as const;
@@ -125,29 +126,44 @@ const placeOf = (destination: DeliveryCardView['destination']): DeliveryCardView
     ]),
   ) as DeliveryCardView['destination'];
 
-export function maskedCardOf(card: DeliveryCardView): MaskedDeliveryCardView {
-  const { recipient_phone: phone, destination, ...rest } = card;
-  return {
-    ...rest,
-    recipient_name: maskNumbers(rest.recipient_name),
-    sender_name: wordsOf(rest.sender_name),
-    refined_location_note: wordsOf(rest.refined_location_note),
-    destination: placeOf(destination),
-    recipient_phone_hint: maskedPhone(phone),
-  };
+/** The words of a card: the name of the recipient and of the sender, the refined note and every text of the place, with any number in them masked. */
+const maskedWordsOf = (
+  card: Pick<
+    DeliveryCardView,
+    'recipient_name' | 'sender_name' | 'refined_location_note' | 'destination'
+  >,
+) => ({
+  recipient_name: maskNumbers(card.recipient_name),
+  sender_name: wordsOf(card.sender_name),
+  refined_location_note: wordsOf(card.refined_location_note),
+  destination: placeOf(card.destination),
+});
+
+/**
+ * **The one projection of a card to staff** (Batch 12, finding E, the staged plan P1 and P2 of delivery/planning/SLICE-002-STAFF-PAYLOAD-REVIEW.md): the confirmation queue, the ready pool and the stops of a run give
+ * staff this card, with the recipient's number as a hint and no number in any of its words; the number to dial is the authorised record's and the rider's alone. **It takes the staff form as well as the full one and
+ * gives the same again**, so that the one function serves a first answer and an answer an earlier build stored, which a retry gives back (`staffAnswerOf`). A projection of the answer and nothing else: the visits, the
+ * zones and the suggestions are worked out from the whole card first.
+ */
+export function maskedCardOf(
+  card: DeliveryCardView | MaskedDeliveryCardView,
+): MaskedDeliveryCardView {
+  if ('recipient_phone' in card) {
+    const { recipient_phone: phone, ...rest } = card;
+    return { ...rest, ...maskedWordsOf(card), recipient_phone_hint: maskedPhone(phone) };
+  }
+  return { ...card, ...maskedWordsOf(card) };
 }
 
 /**
- * The card with the telephone numbers in its words masked and the recipient's own number kept (Batch 11, the review of Batch 10, finding 08): for a staff read that still gives the card's number (the ready pool,
- * which only staff read). The words are the name of the recipient and of the sender, the refined note and every text of the place; the number the card carries is the contracted `recipient_phone`, which this never touches
- * (taking it off a staff pool is a proposal of delivery/planning/SLICE-002-STAFF-PAYLOAD-REVIEW.md). A projection of the answer: the visits, the suggestions and the pool are worked out from the whole words.
+ * What was written on the parcel, as staff are given it (openapi.yaml `MaskedDeliveryStopOriginal`): the name and the place with any number in the words masked, and **no number of the recipient's**; the stop's
+ * `differences` still says where the label's number differs from the card's. It takes the full form as well as the staff form and gives the staff form (the same again for the latter).
  */
-export function wordsMaskedCardOf(card: DeliveryCardView): DeliveryCardView {
+export function maskedOriginalOf(
+  original: StopOriginalView | MaskedStopOriginalView,
+): MaskedStopOriginalView {
   return {
-    ...card,
-    recipient_name: maskNumbers(card.recipient_name),
-    sender_name: wordsOf(card.sender_name),
-    refined_location_note: wordsOf(card.refined_location_note),
-    destination: placeOf(card.destination),
+    recipient_name: maskNumbers(original.recipient_name),
+    destination: placeOf(original.destination),
   };
 }

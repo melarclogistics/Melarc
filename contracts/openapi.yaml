@@ -100,6 +100,7 @@
 #   5.191.0 A    SLICE-002, Batch 12 (the independent review of Batch 11, finding A; migration 0244): **a hold in which no arrangement was agreed is an officer's to call again.** `RecipientConfirmation` gains the optional `held_for_arrangement` (`true`, told to staff, and only when so): the record is `DETAILS_CORRECTION_REQUIRED` with nothing for Ops to decide (its last call that counts reached the recipient and asked for no day and no place, no request for a place waits, no refusal stands). `recordConfirmationAttempt` takes an officer's call on such a record, judged against the version it names, and it takes the state its own result gives exactly as from `AWAITING_ATTEMPT`; the Rider's call and every other held record are still `STATE_CONFLICT` `awaits_ops` (a state row proposed for the Product Owner's signature, state-machines.md 11). **Descriptions**: the window of `reviseDeliveryCommitment` is `delivery_reschedule_window_days`, 14 days at the Accra hub (set by the owner on 16 December 2026; the seed and migration 0225 give it), and only a hub with no value in force has none (`window_unset`): the sentence that said it was unset until the owner sets it is corrected. No operation, permission or error code changes.
 #   5.192.0 A    SLICE-002, Batch 12 (the independent review of Batch 11, finding F1; migration 0245): **a stale selection is reconciled by the server at the save.** `ReadyPoolOrder` gains the required `revision` (opaque: what a planner reviews of one order, as the read saw it), and `createDeliveryRun` and `addDeliveryStops` take the optional `reviewed` (`ReviewedParcel`: the order and the revision the planner reviewed, one for each order of the request, else `VALIDATION_FAILED` with the rule `reviewed_incomplete`, `reviewed_foreign` or `reviewed_duplicate`). Under the locks the operation already takes, a parcel whose revision is not the one sent refuses the whole save: `STATE_CONFLICT`, rule `parcel_changed`, each changed order named in `details.violations` (`/order_ids/N`), with nothing created and nothing added. A request without `reviewed` behaves as it did. No operation, permission or error code changes
 #   5.193.0 A    SLICE-002, Batch 12 (the independent review of Batch 11, finding E; the staged plan P1 and P2 of SLICE-002-STAFF-PAYLOAD-REVIEW.md, **stage E1, the consumer's step: the contract widens before any producer changes**): `ReadyPoolOrder.card` and `DeliveryStop.card` may be a `DeliveryCard` **or** the `MaskedDeliveryCard` a staff queue already carries (the number as a hint, no number in full), and `DeliveryStop.original` may be a `DeliveryStopOriginal` **or** the new `MaskedDeliveryStopOriginal` (the name and the place as written on the parcel, with no number: `differences` still says where the number differs). `DeliveryCard`, `MaskedDeliveryCard` and `DeliveryStopOriginal` are unchanged and the Rider's answers are as they were. **No answer changes yet**: the API still sends the full forms, and every reader must accept both before the API sends staff the masked ones. Removing the full card from the pool and from staff's run read is a later step that needs the Product Owner's decision. No operation, permission or error code changes
+#   5.194.0 R    SLICE-002, Batch 12 (the independent review of Batch 11, finding E; the staged plan P1 and P2 of SLICE-002-STAFF-PAYLOAD-REVIEW.md, **stage E2, the producer's step**): **staff are given the masked forms.** `listReadyPool` gives each item's `card` as the `MaskedDeliveryCard` (the recipient's number as `recipient_phone_hint`, no `recipient_phone`, no number in any of its words), and every answer of a staff session that holds the stops of a run (`getDeliveryRun` and each command that answers the run) gives a stop's `card` as the `MaskedDeliveryCard`, its `original` as the `MaskedDeliveryStopOriginal` (the name and the place, no number: `differences` still says where the number differs) and its `refined_location_note` with any number in it masked. **The Rider's answers are as they were** (the full `DeliveryCard` and the `DeliveryStopOriginal` with the number), and so are the authorised record of a call and a contact's own line. **A retry of a staff command whose answer an earlier build stored is given the staff form** (the stored answer, its status and its `ETag` are not changed), and so is a retry of `decideDeliveryLocationChange`. Both forms stay in the schemas of 5.193.0: taking the full card out of `ReadyPoolOrder` is the last step and needs the Product Owner's decision. **Values change for a staff reader**; no member, operation, permission or error code changes
 # Owns:   the authoritative FE–BE contract for the pickup → hub receiving → itemization thread
 # Governed by: PROJECT_MASTER_SPECIFICATION.md §39.1, §42; contracts/* for every referenced code
 #
@@ -110,7 +111,7 @@ openapi: 3.1.0
 
 info:
   title: Melarc Platform API
-  version: 5.193.0
+  version: 5.194.0
   summary: Pickup request through hub itemization.
   description: |
     Authoritative FE–BE contract per §39.1. Neither frontend nor backend may independently
@@ -7866,10 +7867,11 @@ paths:
         that exist (2 overdue recovery, 4 premium day, 5 corridor batch day, 6 postponed, 7 other), ordered by priority, then
         age. A search by a recipient's name or an order's reference is `lookupRecords`'s, never a query parameter here.
 
-        **The words of a card have any telephone number in them masked to its last three digits** (5.190.0: the recipient's
-        and the sender's name, the refined note, and the address and landmark of the place): the visits and the order of
-        the pool are worked out from the whole words. The card's `recipient_phone` is the recipient's own number and is as it
-        was.
+        **The card is the staff form** (`MaskedDeliveryCard`, 5.194.0): the recipient's number as `recipient_phone_hint` and
+        no `recipient_phone`, and any telephone number in the words of the card masked to its last three digits (5.190.0: the
+        recipient's and the sender's name, the refined note, and the address and landmark of the place). The visits and the
+        order of the pool are worked out from the whole card; the number to dial is the authorised record's
+        (`getRecipientConfirmation`).
 
         **Each item carries a `revision`** (5.192.0; the independent review of Batch 11, finding F1): an opaque digest of what a planner reviews of the order on its card and its visit (the recipient's name, the
         place in force and the note a call took of it, the zone, the committed day and the facts of the priority, who pays and the amount due at the door, the size, the handling and the contact version), read in
@@ -8707,7 +8709,9 @@ paths:
         Rider one assigned to it, its draft included as planning work (each stop with `planning`, the card without the
         number, until the run is released, then with `card`) and one dispatched to it. Each stop carries its visit and its card, read live from the order; staff are also
         told the parcel and visit counts, the possible collection (the recipients' balances of the stops not skipped) and
-        the assigned rider's pickups of the day, all computed by the server. The `ETag` digests the run and its stops. **Every open
+        the assigned rider's pickups of the day, all computed by the server. **A staff session is given each stop's card and label in the staff form** (5.194.0: the card as `MaskedDeliveryCard`, `original`
+        as `MaskedDeliveryStopOriginal` and the stop's note with any number masked; `differences` still says where the label's number differs from the card's), as in every staff answer that holds the stops of a
+        run; the rider that holds the run is given them whole. The `ETag` digests the run and its stops. **Every open
         report is reachable**: `discrepancies` lists the open ones first and then the closed ones, at most fifty, with `discrepancies_open_count`
         and a token that continues the list, so an old open report is never behind newer closed ones.
       responses:
@@ -15548,8 +15552,10 @@ paths:
         applied, on the same day, the call that was made confirms it and nobody is rung again. **The
         original destination survives, and the delivery code's destination never moves.** `If-Match` is the
         `ETag` of the list. The `request` of the answer is the request as the list shows it to an officer (a
-        telephone number written in its words is masked to its last three digits); the place that is applied is
-        the one that was stored, as it was written.
+        telephone number written in its words is masked to its last three digits), **and so is the answer of a
+        retry under the same key** whenever that answer was stored (5.194.0: the recorded outcome and its status are
+        told, and the stored answer is not changed); the place that is applied is the one that was stored, as it was
+        written.
       parameters:
         - { $ref: '#/components/parameters/IdempotencyKey' }
         - { $ref: '#/components/parameters/IfMatch' }
@@ -27842,7 +27848,8 @@ components:
         **What it never carries**: the price and how it was made (the locked price, its components, the
         sender's portion, the carrier cost), the declared value, and anything of another order. A Rider is
         served the card only for the stops of a run assigned to it (`listRecipientConfirmations`, and the run
-        once dispatched); Ops reads it for the orders of the hubs of its grant.
+        once dispatched); Ops is given it on the authorised record of a call (`getRecipientConfirmation`) for the orders
+        of the hubs of its grant, and the `MaskedDeliveryCard` on the pool, on the stops of a run (5.194.0) and in the confirmation queue.
 
     MaskedDeliveryCard:
       type: object
@@ -28064,8 +28071,8 @@ components:
             - { $ref: '#/components/schemas/MaskedDeliveryCard' }
           description: >-
             Either form (5.193.0), and a reader accepts both: the full `DeliveryCard`, or the `MaskedDeliveryCard` a staff queue already carries (the number as a hint, and no number in full). The pool is read by
-            staff alone, and a planner dials from the authorised record of a call, so the masked form is all it needs. The API sends the full card until the producer step of the staged change
-            (SLICE-002-STAFF-PAYLOAD-REVIEW.md, P1); taking the full card out of the contract for the pool is a later step that needs the Product Owner's decision.
+            staff alone, and a planner dials from the authorised record of a call, so the masked form is all it needs. **The API sends the masked form (5.194.0)**; taking the full card out of the contract for the
+            pool is the last step of the staged change (SLICE-002-STAFF-PAYLOAD-REVIEW.md, P1) and needs the Product Owner's decision.
         zone:
           type: object
           required: [id, name]
@@ -28293,8 +28300,8 @@ components:
           description: >-
             The rider's view of this delivery, the same as on the PRE_DISPATCH call. Served to the run's own
             rider once the run is dispatched, and to Ops. **Either form (5.193.0), and a reader accepts both**: the rider's is the full `DeliveryCard`
-            and is unchanged; the `MaskedDeliveryCard` (the number as a hint, and no number in full) is the form for staff. The API sends staff the full card until the producer step of the
-            staged change (SLICE-002-STAFF-PAYLOAD-REVIEW.md, P2); the Rider is never sent the masked one.
+            and is unchanged; the `MaskedDeliveryCard` (the number as a hint, and no number in full) is the form for staff, **which the API sends staff since 5.194.0** in every answer that holds the stops of a run
+            (SLICE-002-STAFF-PAYLOAD-REVIEW.md, P2); the Rider is never sent the masked one.
         arrived_at: { type: [string, 'null'], format: date-time }
         closed_at: { type: [string, 'null'], format: date-time }
         failure_reason_code:
@@ -28320,7 +28327,7 @@ components:
             The recipient's name, number and place as written on the parcel, beside the card's (R4 4.2: Ops corrects what the
             label says, and the rider sees both). Served where the card is. **Either form (5.193.0), and a reader accepts both**: the rider's is the
             `DeliveryStopOriginal`, with the number, and is unchanged; the `MaskedDeliveryStopOriginal` has no number and is the form for staff (`differences` still says where the number differs).
-            The API sends staff the form with the number until the producer step of the staged change (SLICE-002-STAFF-PAYLOAD-REVIEW.md, P2).
+            **The API sends staff the form with no number since 5.194.0** (SLICE-002-STAFF-PAYLOAD-REVIEW.md, P2); the rider that holds the run is given the form with the number.
         differences:
           type: array
           items: { type: string, enum: [RECIPIENT_NAME, RECIPIENT_PHONE, DESTINATION] }

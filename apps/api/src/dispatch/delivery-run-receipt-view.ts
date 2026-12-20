@@ -201,6 +201,15 @@ export interface StopOriginalView {
   readonly destination: CardLocation;
 }
 
+/**
+ * The same as staff are given it (openapi.yaml `MaskedDeliveryStopOriginal`, 5.193.0): the name and the place as written on the parcel, with any number typed into the words masked, and **no number of the
+ * recipient's** (the stop's `differences` says where the number differs). The rider is given `StopOriginalView`.
+ */
+export interface MaskedStopOriginalView {
+  readonly recipient_name: string;
+  readonly destination: CardLocation;
+}
+
 export const CARD_DIFFERENCES = ['RECIPIENT_NAME', 'RECIPIENT_PHONE', 'DESTINATION'] as const;
 export type CardDifference = (typeof CARD_DIFFERENCES)[number];
 

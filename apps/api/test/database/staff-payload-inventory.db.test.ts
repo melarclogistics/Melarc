@@ -10,6 +10,7 @@ import { BUNDLE_IDS } from '../../src/tools/seed/bundles.js';
 import { doorstepOrders } from './support/doorstep-orders.js';
 import { loadArrangements, type Ready } from './support/load-approvals.js';
 import { manifestDays, type ManifestDays } from './support/manifest-days.js';
+import { numberShapedPaths } from './support/number-shaped.js';
 import { seedHubConfiguration } from './support/seeded.js';
 import { API, HUB_A, OPS } from './support/staff-routes.js';
 import {
@@ -60,6 +61,7 @@ const SYNTHETIC = {
     landmark: 'Behind the church, 024-400-0113',
   },
   helper: '0244000105',
+  stopNote: 'Gate code, call 024 400 0150',
   correctedAddress: 'Office Tower, call 024 400 0106 at reception',
   correctedLandmark: 'Fourth floor, 0244 000 107',
   legacyNote: 'Call 024 400 0108 at the gate',
@@ -121,17 +123,20 @@ const EXPECTED: Record<string, Record<Role, Cell>> = {
     RIDER: found(...CARD),
     VENDOR: refused(403),
   },
-  // The pool is staff's alone: the words of its cards are masked (as a staff queue's are) and the recipient's own number is the card's, kept (its removal is a proposal of the review).
-  listReadyPool: {
-    ...staff(found('items[].card.recipient_phone')),
-    RIDER: refused(401),
-    VENDOR: refused(403),
-  },
+  // The pool is staff's alone, and its card is the masked form a staff queue has (Batch 12, finding E, P1): the words masked, the number as a hint, and no number to dial.
+  listReadyPool: { ...staff(NONE), RIDER: refused(401), VENDOR: refused(403) },
   listDeliveryRuns: { ...staff(NONE), RIDER: NONE, VENDOR: refused(403) },
-  // A run's stops: the card and what was written on the parcel, to staff as to the rider that holds the run (the one read of both, so that a staff projection of it is a proposal of the review).
+  // A run's stops: the rider that holds the run reads the card, what was written on the parcel and the note on the stop whole (it calls and it delivers; the stop's note is the card's); staff read the masked card, the original without the number and the note masked (Batch 12, finding E, P2).
   getDeliveryRun: {
-    ...staff(found(...under('stops[].', [...CARD, ...ORIGINAL]))),
-    RIDER: found(...under('stops[].', [...CARD, ...ORIGINAL])),
+    ...staff(NONE),
+    RIDER: found(
+      ...under('stops[].', [
+        ...CARD,
+        'card.refined_location_note',
+        ...ORIGINAL,
+        'refined_location_note',
+      ]),
+    ),
     VENDOR: refused(403),
   },
   listHeldParcels: { ...staff(NONE), RIDER: refused(401), VENDOR: refused(403) },
@@ -170,6 +175,8 @@ let vendor: ArrangedVendor;
 let ready: Ready;
 let mainOrder = '';
 let heldOrder = '';
+let dueOrder = '';
+let pooledOrder = '';
 let clients: Record<Role, TestClient>;
 let browserOrigin: Record<Role, string | undefined>;
 
@@ -178,6 +185,12 @@ beforeAll(async () => {
   await seedHubConfiguration(routes.database);
   days = await manifestDays(routes.admin);
   vendor = await routes.vendor();
+  // The fixture names its vendor `Vendor <the first eight characters of its id> Ltd` (and its rider the same way), which reads as a number when all eight are digits (about one id in forty): each is given a name of its own, so that
+  // the inventory finds the same paths every time. The vendor is named before its orders are made, because the sender's name is read from it.
+  await routes.admin.query(
+    `update vendor_organization set legal_name = 'Fixture Vendor Ltd' where id = $1`,
+    [vendor.row.organizationId],
+  );
   const officer = await routes.actor(BUNDLE_IDS.opsStaff, HUB_A);
   const senior = await routes.actor(BUNDLE_IDS.seniorOps, HUB_A);
   const admin = await routes.platformAdmin();
@@ -188,8 +201,21 @@ beforeAll(async () => {
     parcel({ ...SYNTHETIC.held }),
     parcel({ ...SYNTHETIC.due }),
   ]);
-  [mainOrder, heldOrder] = ready.orders as [string, string, string];
-  await doorstepOrders(routes, vendor, days, [parcel({ ...SYNTHETIC.pooled })]);
+  await routes.admin.query(`update rider_identity set full_name = 'Rider Fixture' where id = $1`, [
+    ready.rider.id,
+  ]);
+  [mainOrder, heldOrder, dueOrder] = ready.orders as [string, string, string];
+  // A note on a stop as an older writer left it (a call's notes are screened when they are written, so none written today holds a number): the rider reads it whole, an officer with the number masked.
+  await routes.admin.query('begin');
+  await routes.admin.query('set local session_replication_role = replica');
+  await routes.admin.query(
+    `update delivery_stop set refined_location_note = $3 where delivery_run_id = $1 and order_id = $2`,
+    [ready.run.id, dueOrder, SYNTHETIC.stopNote],
+  );
+  await routes.admin.query('commit');
+  [pooledOrder] = (await doorstepOrders(routes, vendor, days, [
+    parcel({ ...SYNTHETIC.pooled }),
+  ])) as [string];
 
   const versionOf = async (order: string): Promise<string> =>
     (
@@ -274,23 +300,6 @@ beforeAll(async () => {
 afterAll(async () => {
   await routes.stop();
 });
-
-/** An identifier or a digest is not a person's words (and a long run of its digits is not a number): it is never read. */
-const OPAQUE = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{32,})$/i;
-
-/** The paths of the strings of a JSON value that the portal's rule would change (`maskPhoneNumbers`): array positions are folded into `[]`. */
-function numberShapedPaths(value: unknown, path = '', found = new Set<string>()): Set<string> {
-  if (typeof value === 'string') {
-    if (!OPAQUE.test(value) && maskPhoneNumbers(value) !== value) found.add(path);
-  } else if (Array.isArray(value)) {
-    for (const item of value) numberShapedPaths(item, `${path}[]`, found);
-  } else if (value !== null && typeof value === 'object') {
-    for (const [key, inner] of Object.entries(value)) {
-      numberShapedPaths(inner, path === '' ? key : `${path}.${key}`, found);
-    }
-  }
-  return found;
-}
 
 interface Probe {
   /** The operation of the contract. */
@@ -480,9 +489,18 @@ describe('what the minimisation of the staff projections keeps', () => {
       expect((await record(role)).card.recipient_phone).toBe(SYNTHETIC.main.phone);
     }
     const run = (await clients.RIDER.get(`${API}/delivery-runs/${ready.run.id}`)).json() as {
-      stops: { order_id: string; card?: { recipient_phone: string; recipient_name: string } }[];
+      stops: {
+        order_id: string;
+        card?: { recipient_phone: string; recipient_name: string };
+        original?: { recipient_phone: string; recipient_name: string };
+      }[];
     };
     expect(run.stops.find((stop) => stop.order_id === mainOrder)?.card).toMatchObject({
+      recipient_phone: SYNTHETIC.main.phone,
+      recipient_name: SYNTHETIC.main.name,
+    });
+    // The rider is told what was written on the parcel whole as well: it sees both (Batch 12, finding E: the rider's stop is not the staff's).
+    expect(run.stops.find((stop) => stop.order_id === mainOrder)?.original).toMatchObject({
       recipient_phone: SYNTHETIC.main.phone,
       recipient_name: SYNTHETIC.main.name,
     });
@@ -497,6 +515,96 @@ describe('what the minimisation of the staff projections keeps', () => {
     const card = queue.items.find((item) => item.order_id === mainOrder)?.card;
     expect(card).toMatchObject({ recipient_phone_hint: '+233******101' });
     expect(card).not.toHaveProperty('recipient_phone');
+  });
+
+  // Break caught (Batch 12, finding E, P1 and P2): a dialable number given to staff on a pool card, on a stop's card or in what was written on the parcel; a staff card whose words still hold a number; the hint lost; the
+  // rider's own stop made masked; or the difference between the label and the card no longer told.
+  it('gives staff the masked card of a pool parcel and of a stop, and what was written on the parcel with no number, while the rider’s stop keeps both whole', async () => {
+    interface StaffCard {
+      readonly recipient_name: string;
+      readonly recipient_phone_hint?: string;
+      readonly destination: { readonly address: string; readonly landmark?: string };
+    }
+    interface StaffStop {
+      readonly order_id: string;
+      readonly card?: StaffCard;
+      readonly original?: Record<string, unknown>;
+      readonly differences?: readonly string[];
+      readonly refined_location_note?: string | null;
+    }
+    const dialable = [
+      SYNTHETIC.main.phone,
+      SYNTHETIC.held.phone,
+      SYNTHETIC.due.phone,
+      SYNTHETIC.pooled.phone,
+    ];
+    const riderRun = (
+      (await clients.RIDER.get(`${API}/delivery-runs/${ready.run.id}`)).json() as {
+        stops: StaffStop[];
+      }
+    ).stops;
+    expect(riderRun.find((stop) => stop.order_id === dueOrder)?.refined_location_note).toBe(
+      SYNTHETIC.stopNote,
+    );
+    for (const role of ['OPS_STAFF', 'SENIOR_OPS', 'PLATFORM_ADMIN'] as const) {
+      const pool = await clients[role].get(`${API}/ready-pool?service_date=${days.today}`);
+      expect(pool.status, pool.text).toBe(200);
+      const pooled = (
+        pool.json() as { items: { order_id: string; card: Record<string, unknown> }[] }
+      ).items.find((item) => item.order_id === pooledOrder);
+      expect(pooled?.card, role).toMatchObject({
+        recipient_phone_hint: '+233******130',
+        recipient_name: 'Esi Owusu (call *******111)',
+        destination: {
+          address: '12 Pool Road, call *******112',
+          landmark: 'Behind the church, *******113',
+        },
+      });
+      expect(pooled?.card, role).not.toHaveProperty('recipient_phone');
+
+      const read = await clients[role].get(`${API}/delivery-runs/${ready.run.id}`);
+      expect(read.status, read.text).toBe(200);
+      const stops = (read.json() as { stops: StaffStop[] }).stops;
+      expect(stops, role).toHaveLength(3);
+      for (const stop of stops) {
+        expect(stop.card, role).toBeDefined();
+        expect(stop.card, role).not.toHaveProperty('recipient_phone');
+        expect(stop.card?.recipient_phone_hint, role).toMatch(/^\+233\*{6}\d{3}$/);
+        // What was written on the parcel: the name and the place, and no number (the stop's `differences` says where the number differs).
+        expect(Object.keys(stop.original ?? {}).toSorted(), role).toEqual([
+          'destination',
+          'recipient_name',
+        ]);
+        // The same facts as the rider is told, without the number.
+        expect(stop.differences, role).toEqual(
+          riderRun.find((own) => own.order_id === stop.order_id)?.differences,
+        );
+      }
+      // The note on a stop is the rider's whole and the officer's with the number masked.
+      expect(stops.find((stop) => stop.order_id === dueOrder)?.refined_location_note, role).toBe(
+        'Gate code, call *******150',
+      );
+      const main = stops.find((stop) => stop.order_id === mainOrder);
+      expect(main?.card, role).toMatchObject({
+        recipient_phone_hint: '+233******101',
+        recipient_name: 'Ama Mensah (call *******102)',
+        destination: {
+          address: 'Plot 7 Load Street, call *******103 at the gate',
+          landmark: 'Opposite the shop, ask for *********104',
+        },
+      });
+      expect(main?.original, role).toEqual({
+        recipient_name: 'Ama Mensah (call *******102)',
+        destination: {
+          address: 'Plot 7 Load Street, call *******103 at the gate',
+          landmark: 'Opposite the shop, ask for *********104',
+        },
+      });
+      // Not one dialable number of the data, in either answer.
+      for (const text of [pool.text, read.text]) {
+        for (const phone of dialable) expect(text, role).not.toContain(phone.replace('+233', ''));
+      }
+    }
   });
 });
 

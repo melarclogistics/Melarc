@@ -4,9 +4,9 @@ import type { DeliveryCardView } from './delivery-card.js';
 import {
   countsOf,
   maskedCardOf,
+  maskedOriginalOf,
   maskNumbers,
   queueViewsOf,
-  wordsMaskedCardOf,
   type QueueFacts,
   type QueueSignals,
 } from './recipient-queue.js';
@@ -200,8 +200,8 @@ describe('the numbers of a staff list', () => {
     expect(maskNumbers('House 12, Block 3456, GHS 35.00')).toBe('House 12, Block 3456, GHS 35.00');
   });
 
-  // Break caught (Batch 11, finding 08): the recipient's own number masked on a card that is the contracted place of it (or taken off), or a number typed into the words of a staff pool's card left whole.
-  it('masks the words of a card and leaves the recipient’s own number as it is, for the staff read that still gives it', () => {
+  // Break caught (Batch 12, finding E): the staff projection applied twice (a stored answer told again, or a card that is already masked) changing the card: a hint made of a hint, a word changed again, a member lost.
+  it('gives the same card again when it is already the staff form, and takes the number off a full card once', () => {
     const card: DeliveryCardView = {
       order_id: '0',
       order_code: 'ACC-OR-ABC123',
@@ -216,20 +216,49 @@ describe('the numbers of a staff list', () => {
       amount_due_minor: 3500,
       payment_state: 'DUE_AT_DOOR',
       size_class: 'SMALL',
-      handling_flags: [],
+      handling_flags: ['HIGH_VALUE'],
       parcel_photo_evidence_id: null,
     };
-    const masked = wordsMaskedCardOf(card);
-    expect(masked.recipient_phone).toBe('+233241234567');
-    expect(masked).not.toHaveProperty('recipient_phone_hint');
-    expect(masked).toEqual({
-      ...card,
+    const staff = maskedCardOf(card);
+    expect(staff).toEqual({
+      order_id: '0',
+      order_code: 'ACC-OR-ABC123',
       sender_name: 'Shop *******567',
+      recipient_name: 'Ama Mensah (call *******566)',
+      recipient_phone_hint: '+233******567',
+      destination: { address: '12 Ring Road, call *******568', landmark: 'near *********569' },
+      refined_location_note: null,
+      zone_name: 'Accra Central',
+      committed_date: TODAY,
+      payer: 'RECIPIENT',
+      amount_due_minor: 3500,
+      payment_state: 'DUE_AT_DOOR',
+      size_class: 'SMALL',
+      handling_flags: ['HIGH_VALUE'],
+      parcel_photo_evidence_id: null,
+    });
+    expect(maskedCardOf(staff)).toEqual(staff);
+    expect(maskedCardOf(maskedCardOf(staff))).toEqual(staff);
+    // The card it was made from is not changed.
+    expect(card.recipient_phone).toBe('+233241234567');
+    expect(card.destination.address).toBe('12 Ring Road, call 0241234568');
+  });
+
+  // Break caught (Batch 12, finding E): a number of the recipient's left in what was written on the parcel for staff, a number typed into its words left whole, or a name or place that does not come through.
+  it('gives staff what was written on the parcel with no number of the recipient’s and any number in the words masked', () => {
+    const original = {
+      recipient_name: 'Ama Mensah (call 0241234566)',
+      recipient_phone: '+233241234567',
+      destination: { address: '12 Ring Road, call 0241234568', landmark: 'near +233-24-123-4569' },
+    };
+    const staff = maskedOriginalOf(original);
+    expect(staff).toEqual({
       recipient_name: 'Ama Mensah (call *******566)',
       destination: { address: '12 Ring Road, call *******568', landmark: 'near *********569' },
     });
-    // The card it was made from is not changed, and every member keeps its place and its type.
-    expect(card.destination.address).toBe('12 Ring Road, call 0241234568');
-    expect(Object.keys(masked)).toEqual(Object.keys(card));
+    expect(staff).not.toHaveProperty('recipient_phone');
+    expect(maskedOriginalOf(staff)).toEqual(staff);
+    expect(original.recipient_phone).toBe('+233241234567');
+    expect(original.destination.address).toBe('12 Ring Road, call 0241234568');
   });
 });

@@ -26,11 +26,18 @@ import {
   type ApprovedLoadView,
   type ReceiptView,
   type RunReceipts,
+  type MaskedStopOriginalView,
   type StopOriginalView,
   type CardDifference,
 } from './delivery-run-receipt-view.js';
 import type { BlockerView } from './load-approval.js';
 import { visitsOf, type VisitSubject } from './ready-pool.js';
+import {
+  maskedCardOf,
+  maskedOriginalOf,
+  maskNumbers,
+  type MaskedDeliveryCardView,
+} from './recipient-queue.js';
 
 /**
  * A delivery run as it is read (openapi.yaml `DeliveryRun` and `DeliveryStop`; SLICE-002, task C1), and its `ETag`. Row-level security decides
@@ -83,11 +90,12 @@ export interface DeliveryStopView {
   readonly visit_key?: string;
   readonly new_since_release?: boolean;
   readonly confirmation_state?: string | null;
-  readonly card?: DeliveryCardView;
+  /** The rider is given the full card; **staff are given the masked one** (the number as a hint, and no number in any words): `staffStopOf`. */
+  readonly card?: DeliveryCardView | MaskedDeliveryCardView;
   /** A rider's unreleased draft: the card without the number. */
   readonly planning?: DeliveryPlanningCardView;
-  /** The recipient's details as written on the parcel, beside the card's (task D2; R4 §4.2 Q1, Q2), with what differs marked. */
-  readonly original?: StopOriginalView;
+  /** The recipient's details as written on the parcel, beside the card's (task D2; R4 §4.2 Q1, Q2), with what differs marked. The rider is given the number; staff are not (`staffStopOf`). */
+  readonly original?: StopOriginalView | MaskedStopOriginalView;
   readonly differences?: readonly CardDifference[];
   /** How many of the run's parcels go to this recipient's visit, this one included (a stop taken off is none). */
   readonly recipient_parcel_count?: number;
@@ -146,6 +154,37 @@ export interface ReadRun {
   readonly row: DeliveryRunRow;
   readonly view: DeliveryRunView;
   readonly etag: string;
+}
+
+/**
+ * **A stop as staff are told it** (Batch 12, finding E, the staged plan P2 of delivery/planning/SLICE-002-STAFF-PAYLOAD-REVIEW.md): the card in the staff form (the number as a hint, no number in any of its words), what was
+ * written on the parcel with no number of the recipient's (the stop's `differences` still says where the number differs) and the stop's own note with any number in it masked (the note a call took, which the card carries
+ * too; one written before the notes were screened can hold a number). The rider that holds the run is given all of it whole: it calls the recipient and delivers.
+ * **Idempotent**: a stop already in the staff form is given the same again, so that the one function serves a first answer and an answer an earlier build stored. The `ETag` is made of the stored note, never of this.
+ */
+export function staffStopOf(stop: DeliveryStopView): DeliveryStopView {
+  return {
+    ...stop,
+    refined_location_note:
+      stop.refined_location_note === null ? null : maskNumbers(stop.refined_location_note),
+    ...(stop.card === undefined ? {} : { card: maskedCardOf(stop.card) }),
+    ...(stop.original === undefined ? {} : { original: maskedOriginalOf(stop.original) }),
+  };
+}
+
+/**
+ * The answer of a staff command as a staff session is told it **whenever it was stored**: where it holds a run, each stop in the staff form (`staffStopOf`); any other answer is returned as it is. A first answer is
+ * made in the staff form by the read that gives it (`readDeliveryRun`); an answer an earlier build stored holds the full card and the number on the label, and a retry gives the stored answer back, so the door a retry
+ * comes through (`beginCommand`) applies this to it. It leaves the stored answer, the status and the `ETag` as they were.
+ */
+export function staffAnswerOf<T>(answer: T): T {
+  const run = (answer as { readonly run?: Partial<DeliveryRunView> | null } | null | undefined)
+    ?.run;
+  if (typeof run !== 'object' || run === null || !Array.isArray(run.stops)) return answer;
+  return {
+    ...(answer as object),
+    run: { ...run, stops: run.stops.map((stop: DeliveryStopView) => staffStopOf(stop)) },
+  } as T;
 }
 
 const instant = (value: string | Date | null): string | null =>
@@ -379,7 +418,7 @@ export async function readDeliveryRun(
     const count = carries ? counts.get(stop.order_id) : undefined;
     // A parcel Ops took off the draft, or one held under an incident, is none of its rider's to read: the database gives it no card, and no landmark or call state of it is told.
     const takenOff = !forStaff && isOffTheRidersLoad(stop);
-    return {
+    const seen: DeliveryStopView = {
       id: stop.id,
       order_id: stop.order_id,
       sequence: stop.sequence,
@@ -395,6 +434,8 @@ export async function readDeliveryRun(
         : { original: original.original, differences: original.differences }),
       ...(count === undefined ? {} : { recipient_parcel_count: count }),
     };
+    // The visits, the counts and the differences above were worked out from the whole card; staff are told the stop in the staff form (the rider that holds the run, whole).
+    return forStaff ? staffStopOf(seen) : seen;
   });
   const approvals = forStaff ? await approvalsOf(handle, row.id) : undefined;
   const reports = await discrepanciesOf(handle, row.id, forStaff, discrepanciesToken);
@@ -491,6 +532,8 @@ export async function readRiderDraftRun(
       visitKeys.set(stop.visit_group, stop.order_id);
     }
   }
+  // The stops of a released draft carry the full card the rider is given: kept by order, for what was written on the parcel and the count of a visit.
+  const carded = new Map<string, DeliveryCardView>();
   const stopsAsSeen: DeliveryStopView[] = rows.map((stop) => {
     const visit = stop.visit_group === null ? undefined : visitKeys.get(stop.visit_group);
     const seen: DeliveryStopView = {
@@ -505,16 +548,12 @@ export async function readRiderDraftRun(
       ...(visit === undefined ? {} : { visit_key: visit }),
     };
     if (stop.recipient_name === null) return seen;
-    return stop.recipient_phone === null
-      ? { ...seen, planning: planningCardOf(stop) }
-      : { ...seen, card: deliveryCardOf(stop) };
+    if (stop.recipient_phone === null) return { ...seen, planning: planningCardOf(stop) };
+    const card = deliveryCardOf(stop);
+    carded.set(stop.order_id, card);
+    return { ...seen, card };
   });
   // The parcels beside what was written on them, and the count for each recipient (task D2): of the stops that carry a full card, which is the released ones.
-  const carded = new Map(
-    stopsAsSeen.flatMap((stop) =>
-      stop.card === undefined ? [] : [[stop.order_id, stop.card] as const],
-    ),
-  );
   const originals = await originalsOf(handle, carded);
   const perGroup = new Map<number, number>();
   for (const stop of rows) {

@@ -18,6 +18,7 @@ import type { DeliveryOrderFacts } from './delivery-run-eligibility.js';
 import {
   readDeliveryRun,
   readRunHead,
+  staffAnswerOf,
   type DeliveryRunView,
   type ReadRun,
 } from './delivery-run-view.js';
@@ -132,7 +133,13 @@ export function staffActor(authorized: AuthorizedRequest): string {
 
 export type CommandScope = Parameters<IdempotencyStore['begin']>[1];
 
-/** The stored answer of a command already run under its key, or nothing for a new one; a reused key with another request is refused. */
+/**
+ * The stored answer of a command already run under its key, or nothing for a new one; a reused key with another request is refused.
+ *
+ * **The door a retry comes through.** The stored answer is what the build that ran the command wrote, and a retry is given it back with the status it had and no second effect. A staff session is given it **in the staff
+ * form of its day** (Batch 12, finding E): an answer an earlier build stored holds a run's cards whole (the number to dial, the words as typed) and the label's number, and is told to staff as a first answer is (`staffAnswerOf`,
+ * the function the read that makes a first answer applies too). The stored row is not changed, and the rider's and every other principal's answer is as it was stored.
+ */
 export async function beginCommand<T>(
   idempotency: IdempotencyStore,
   handle: TransactionHandle,
@@ -141,7 +148,8 @@ export async function beginCommand<T>(
 ): Promise<T | undefined> {
   const begun = await idempotency.begin(handle, scope, fingerprint);
   if (begun.outcome === 'REPLAY') {
-    return JSON.parse(Buffer.from(begun.response.body).toString('utf8')) as T;
+    const stored = JSON.parse(Buffer.from(begun.response.body).toString('utf8')) as T;
+    return scope.principalType === 'STAFF' ? staffAnswerOf(stored) : stored;
   }
   if (begun.outcome === 'CONFLICT') {
     throw ApiException.of(

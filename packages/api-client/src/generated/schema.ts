@@ -2,8 +2,8 @@
  * GENERATED FILE - DO NOT EDIT.
  *
  * Wire types for the Melarc API, generated from contracts/openapi.yaml:
- *   Melarc Platform API 5.193.0
- *   SHA-256 152736a2bc636be24be99d57369b50023aaa0a6339f6eec0d2d014884d089207 (of the contract, line endings normalized to LF)
+ *   Melarc Platform API 5.194.0
+ *   SHA-256 8129f653cd677f0910b572df7c715aa3ba87d1b45b0b1dff580a634c979c856e (of the contract, line endings normalized to LF)
  * Generator: openapi-typescript 7.13.0
  * Regenerate with: pnpm run api-client:generate
  */
@@ -5032,10 +5032,11 @@ export interface paths {
          *     that exist (2 overdue recovery, 4 premium day, 5 corridor batch day, 6 postponed, 7 other), ordered by priority, then
          *     age. A search by a recipient's name or an order's reference is `lookupRecords`'s, never a query parameter here.
          *
-         *     **The words of a card have any telephone number in them masked to its last three digits** (5.190.0: the recipient's
-         *     and the sender's name, the refined note, and the address and landmark of the place): the visits and the order of
-         *     the pool are worked out from the whole words. The card's `recipient_phone` is the recipient's own number and is as it
-         *     was.
+         *     **The card is the staff form** (`MaskedDeliveryCard`, 5.194.0): the recipient's number as `recipient_phone_hint` and
+         *     no `recipient_phone`, and any telephone number in the words of the card masked to its last three digits (5.190.0: the
+         *     recipient's and the sender's name, the refined note, and the address and landmark of the place). The visits and the
+         *     order of the pool are worked out from the whole card; the number to dial is the authorised record's
+         *     (`getRecipientConfirmation`).
          *
          *     **Each item carries a `revision`** (5.192.0; the independent review of Batch 11, finding F1): an opaque digest of what a planner reviews of the order on its card and its visit (the recipient's name, the
          *     place in force and the note a call took of it, the zone, the committed day and the facts of the priority, who pays and the amount due at the door, the size, the handling and the contact version), read in
@@ -5571,7 +5572,9 @@ export interface paths {
          *     Rider one assigned to it, its draft included as planning work (each stop with `planning`, the card without the
          *     number, until the run is released, then with `card`) and one dispatched to it. Each stop carries its visit and its card, read live from the order; staff are also
          *     told the parcel and visit counts, the possible collection (the recipients' balances of the stops not skipped) and
-         *     the assigned rider's pickups of the day, all computed by the server. The `ETag` digests the run and its stops. **Every open
+         *     the assigned rider's pickups of the day, all computed by the server. **A staff session is given each stop's card and label in the staff form** (5.194.0: the card as `MaskedDeliveryCard`, `original`
+         *     as `MaskedDeliveryStopOriginal` and the stop's note with any number masked; `differences` still says where the label's number differs from the card's), as in every staff answer that holds the stops of a
+         *     run; the rider that holds the run is given them whole. The `ETag` digests the run and its stops. **Every open
          *     report is reachable**: `discrepancies` lists the open ones first and then the closed ones, at most fifty, with `discrepancies_open_count`
          *     and a token that continues the list, so an old open report is never behind newer closed ones.
          */
@@ -10144,8 +10147,10 @@ export interface paths {
          *     applied, on the same day, the call that was made confirms it and nobody is rung again. **The
          *     original destination survives, and the delivery code's destination never moves.** `If-Match` is the
          *     `ETag` of the list. The `request` of the answer is the request as the list shows it to an officer (a
-         *     telephone number written in its words is masked to its last three digits); the place that is applied is
-         *     the one that was stored, as it was written.
+         *     telephone number written in its words is masked to its last three digits), **and so is the answer of a
+         *     retry under the same key** whenever that answer was stored (5.194.0: the recorded outcome and its status are
+         *     told, and the stored answer is not changed); the place that is applied is the one that was stored, as it was
+         *     written.
          */
         put: operations["decideDeliveryLocationChange"];
         /**
@@ -18342,7 +18347,8 @@ export interface components {
          *     **What it never carries**: the price and how it was made (the locked price, its components, the
          *     sender's portion, the carrier cost), the declared value, and anything of another order. A Rider is
          *     served the card only for the stops of a run assigned to it (`listRecipientConfirmations`, and the run
-         *     once dispatched); Ops reads it for the orders of the hubs of its grant.
+         *     once dispatched); Ops is given it on the authorised record of a call (`getRecipientConfirmation`) for the orders
+         *     of the hubs of its grant, and the `MaskedDeliveryCard` on the pool, on the stops of a run (5.194.0) and in the confirmation queue.
          */
         DeliveryCard: {
             /** Format: uuid */
@@ -18554,7 +18560,7 @@ export interface components {
             commercial_state: "CREDIT_RESERVED" | "PREPAID" | "NO_VENDOR_CHARGE";
             /** @enum {string} */
             confirmation_state: "AWAITING_ATTEMPT" | "CONFIRMED";
-            /** @description Either form (5.193.0), and a reader accepts both: the full `DeliveryCard`, or the `MaskedDeliveryCard` a staff queue already carries (the number as a hint, and no number in full). The pool is read by staff alone, and a planner dials from the authorised record of a call, so the masked form is all it needs. The API sends the full card until the producer step of the staged change (SLICE-002-STAFF-PAYLOAD-REVIEW.md, P1); taking the full card out of the contract for the pool is a later step that needs the Product Owner's decision. */
+            /** @description Either form (5.193.0), and a reader accepts both: the full `DeliveryCard`, or the `MaskedDeliveryCard` a staff queue already carries (the number as a hint, and no number in full). The pool is read by staff alone, and a planner dials from the authorised record of a call, so the masked form is all it needs. **The API sends the masked form (5.194.0)**; taking the full card out of the contract for the pool is the last step of the staged change (SLICE-002-STAFF-PAYLOAD-REVIEW.md, P1) and needs the Product Owner's decision. */
             card: components["schemas"]["DeliveryCard"] | components["schemas"]["MaskedDeliveryCard"];
             zone: {
                 /** Format: uuid */
@@ -18737,7 +18743,7 @@ export interface components {
             planning?: components["schemas"]["DeliveryPlanningCard"];
             /** @description Why a SKIPPED stop was skipped: a NEXT_STOP reason, an Ops skip's reason, or the system's STOP_REMOVED, RUN_CANCELLED or RESCHEDULED (the parcel's promise moved to another day, so it left the draft of this one). Null on any other state. */
             skip_reason_code?: string | null;
-            /** @description The rider's view of this delivery, the same as on the PRE_DISPATCH call. Served to the run's own rider once the run is dispatched, and to Ops. **Either form (5.193.0), and a reader accepts both**: the rider's is the full `DeliveryCard` and is unchanged; the `MaskedDeliveryCard` (the number as a hint, and no number in full) is the form for staff. The API sends staff the full card until the producer step of the staged change (SLICE-002-STAFF-PAYLOAD-REVIEW.md, P2); the Rider is never sent the masked one. */
+            /** @description The rider's view of this delivery, the same as on the PRE_DISPATCH call. Served to the run's own rider once the run is dispatched, and to Ops. **Either form (5.193.0), and a reader accepts both**: the rider's is the full `DeliveryCard` and is unchanged; the `MaskedDeliveryCard` (the number as a hint, and no number in full) is the form for staff, **which the API sends staff since 5.194.0** in every answer that holds the stops of a run (SLICE-002-STAFF-PAYLOAD-REVIEW.md, P2); the Rider is never sent the masked one. */
             card?: components["schemas"]["DeliveryCard"] | components["schemas"]["MaskedDeliveryCard"];
             /** Format: date-time */
             arrived_at?: string | null;
@@ -18747,7 +18753,7 @@ export interface components {
             failure_reason_code?: string | null;
             /** @description Snapshot of the selected reason's consumes_delivery_attempt at the moment of failure. History, never a position against a maximum - none exists. */
             readonly consumed_delivery_attempt?: boolean | null;
-            /** @description The recipient's name, number and place as written on the parcel, beside the card's (R4 4.2: Ops corrects what the label says, and the rider sees both). Served where the card is. **Either form (5.193.0), and a reader accepts both**: the rider's is the `DeliveryStopOriginal`, with the number, and is unchanged; the `MaskedDeliveryStopOriginal` has no number and is the form for staff (`differences` still says where the number differs). The API sends staff the form with the number until the producer step of the staged change (SLICE-002-STAFF-PAYLOAD-REVIEW.md, P2). */
+            /** @description The recipient's name, number and place as written on the parcel, beside the card's (R4 4.2: Ops corrects what the label says, and the rider sees both). Served where the card is. **Either form (5.193.0), and a reader accepts both**: the rider's is the `DeliveryStopOriginal`, with the number, and is unchanged; the `MaskedDeliveryStopOriginal` has no number and is the form for staff (`differences` still says where the number differs). **The API sends staff the form with no number since 5.194.0** (SLICE-002-STAFF-PAYLOAD-REVIEW.md, P2); the rider that holds the run is given the form with the number. */
             original?: components["schemas"]["DeliveryStopOriginal"] | components["schemas"]["MaskedDeliveryStopOriginal"];
             /** @description What the card says now that the parcel does not; empty where they agree. Served with `original`. */
             differences?: ("RECIPIENT_NAME" | "RECIPIENT_PHONE" | "DESTINATION")[];
