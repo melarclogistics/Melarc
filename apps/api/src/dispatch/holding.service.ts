@@ -6,6 +6,7 @@ import type { IdempotencyStore } from '../platform/auth/ports/idempotency-store.
 import type { TransactionHandle } from '../platform/auth/ports/unit-of-work.port.js';
 import {
   authorizationForKey,
+  hubOutsideStaffGrant,
   type AuthorizedRequest,
 } from '../platform/authorization/authorized-request.js';
 import { scopeIncludesHub } from '../platform/authorization/effective-scope.js';
@@ -266,6 +267,10 @@ export class HoldingArea {
         violations: [{ in: 'query', pointer: '/page_token', rule: 'format' }],
       });
     }
+    // A hub the grant does not reach is the empty page before any statement (`GBT-GS14`, task A1): a hub that holds many parcels and a hub that does not exist take the same short time.
+    if (query.hubId !== undefined && hubOutsideStaffGrant(authorized, query.hubId)) {
+      return { items: [], next_page_token: null };
+    }
     return this.#options.runner.read(authorized, correlationId, async (handle) => {
       const result = await transactionOf(handle).execute(sql`
         select p.*, p.sort_at::text as sort_text,
@@ -366,6 +371,8 @@ export class HoldingArea {
           follow_up_date: body.follow_up_date ?? null,
         };
       },
+      undefined,
+      order,
     );
   }
 
@@ -406,6 +413,8 @@ export class HoldingArea {
         });
         return { order_id: order, state: 'ESCALATED' as const, reason_code: body.reason_code };
       },
+      undefined,
+      order,
     );
   }
 
@@ -472,6 +481,8 @@ export class HoldingArea {
         });
         return answer;
       },
+      undefined,
+      order,
     );
   }
 
@@ -519,6 +530,8 @@ export class HoldingArea {
           vendor_recorded: made.out_vendor_recorded,
         };
       },
+      undefined,
+      order,
     );
   }
 
@@ -605,6 +618,8 @@ export class HoldingArea {
         );
         return { instruction_id: String((result[0] as { id: unknown }).id) };
       },
+      undefined,
+      order,
     );
   }
 
@@ -692,6 +707,8 @@ export class HoldingArea {
       type: 'STAFF',
       id: authorized.session.principalId.toLowerCase(),
     },
+    /** The order a staff command is about: a retry is told its stored answer only to a session that reaches it now. */
+    reaches?: string,
   ): Promise<Answer> {
     if (!isIdempotencyKey(command.idempotencyKey)) {
       throw invalid('header', 'Idempotency-Key', 'format');
@@ -705,7 +722,11 @@ export class HoldingArea {
         key: command.idempotencyKey,
       } as const;
       const replay = await beginCommand<Answer>(idempotency, handle, scope, command.fingerprint);
-      if (replay !== undefined) return replay;
+      if (replay !== undefined) {
+        // A stored answer is told only to a session that reaches the order now (the record is read under the caller's own scope): the same officer under a session that has lost the hub is told what a parcel that is not there is told.
+        if (reaches !== undefined) await this.#hubOf(handle, reaches);
+        return replay;
+      }
       const answer = await act(handle);
       await completeCommand(idempotency, handle, scope, status, answer);
       return answer;

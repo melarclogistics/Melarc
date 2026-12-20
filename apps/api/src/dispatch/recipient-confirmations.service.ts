@@ -873,7 +873,7 @@ export class RecipientConfirmationsService {
       const name = row.rider_id === null ? undefined : riders.get(row.rider_id);
       return {
         ...item,
-        card: maskedCardOf(item.card as DeliveryCardView),
+        card: maskedCardOf(item.card),
         queue: {
           views: entry.views,
           record_version: `${String(row.record_version)}.${String(row.order_version)}`,
@@ -982,11 +982,11 @@ export class RecipientConfirmationsService {
             sql`select 1 from recipient_confirmation where order_id = ${orderId}::uuid`,
           );
           const stored = answerOfStored(begun.response.body);
-          // A rider whose own call moved the parcel off its draft was answered with the state alone: that answer is still its own on a retry, a record it no longer holds is not.
+          // A rider whose own call moved the parcel off its draft was answered with the state alone: that answer is still its own on a retry. The record of a call, and the refusal of one (it names the parcel and
+          // that a call was made about it), are told only to a caller that reaches the parcel now: a session of the same officer that has since lost the hub is told what it is told of a parcel that is not there.
           if (
             held.rows.length === 0 &&
-            !('refusal' in stored) &&
-            'confirmation_attempts' in stored
+            ('refusal' in stored || 'confirmation_attempts' in stored)
           ) {
             throw notFound();
           }
@@ -1203,12 +1203,13 @@ export class RecipientConfirmationsService {
         scope,
         command.fingerprint,
       );
-      if (replay !== undefined) return replay;
+      // The hub is judged before a stored answer is told: a session that has since lost the hub is refused as it is for a fresh key.
       const hub = await orderProbe(tx, 'order', orderId);
       if (hub === undefined) throw notFound();
       if (!scopeIncludesHub(authorized.scope, hub)) {
         throw ApiException.of(ErrorCode.HubScopeViolation, 'The record is outside your hubs');
       }
+      if (replay !== undefined) return replay;
       let row: (NoticeStateRow & { readonly out_written: boolean }) | undefined;
       try {
         const made = await tx.execute(
