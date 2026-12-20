@@ -142,7 +142,8 @@ const EXPECTED: Record<string, Record<Role, Cell>> = {
     RIDER: found('items[].phone'),
     VENDOR: refused(403),
   },
-  listDeliveryCommitments: { ...staff(NONE), RIDER: refused(404), VENDOR: NONE },
+  // The history of the promises of a parcel: the rider that holds the call reads it (migration 0246; before it the read answered that rider `404` whatever the stage, see `rider-confirmation-reads.db.test.ts`), none of it is a number.
+  listDeliveryCommitments: { ...staff(NONE), RIDER: NONE, VENDOR: NONE },
   // The requests of a place: an officer reads the words masked, and the rider that holds the call reads them as they were written.
   listDeliveryLocationChanges: { ...staff(NONE), RIDER: found(...PLACES), VENDOR: refused(403) },
   // The order's own record, to staff: its recipient is the order's; the Vendor reads the order without the recipient.

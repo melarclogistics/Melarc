@@ -1723,6 +1723,13 @@
       "when": 1797768820581,
       "tag": "0245_order_planning_revision",
       "breakpoints": true
+    },
+    {
+      "idx": 246,
+      "version": "7",
+      "when": 1797772279794,
+      "tag": "0246_rider_reads_by_run_and_promises",
+      "breakpoints": true
     }
   ]
 }

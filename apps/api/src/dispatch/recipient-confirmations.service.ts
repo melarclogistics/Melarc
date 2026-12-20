@@ -700,9 +700,9 @@ export class RecipientConfirmationsService {
       criteria.push(sql`c.responsible_hub_id = ${filter.hubId}::uuid`);
     }
     if (filter.deliveryRunId !== undefined) {
-      criteria.push(sql`exists (select 1 from delivery_stop as s
-                                 where s.order_id = c.order_id and s.released_at is null
-                                   and s.delivery_run_id = ${filter.deliveryRunId}::uuid)`);
+      // A rider's calls on one run, a released draft's included (migration 0246): the stops of a draft are not the rider's to read through the stop's own policy until the run is dispatched, so the question is the
+      // database's (`melarc.rider_holds_call_on_run`: the rider holds the call and its live stop is on this run, assigned to it). The items still name no run and no stop until the run is dispatched (below).
+      criteria.push(sql`melarc.rider_holds_call_on_run(c.order_id, ${filter.deliveryRunId}::uuid)`);
     }
     const afterMoment = after?.createdAt ?? null;
     const afterId = after?.id ?? null;

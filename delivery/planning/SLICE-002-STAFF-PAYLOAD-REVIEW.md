@@ -17,7 +17,7 @@
 
 ## 2. What each role is given (the paths that hold a number-shaped text, after this batch)
 
-Ops Staff, Senior Ops and a Platform Admin were answered alike by every read. A refused read is `401` where the route takes a browser session alone (the rider's credential is not one), `403` where the role holds no key for it, and `404` where the read answers the rider as for a record it has no part in (the commitments of a parcel of its own run, see section 6).
+Ops Staff, Senior Ops and a Platform Admin were answered alike by every read. A refused read is `401` where the route takes a browser session alone (the rider's credential is not one), and `403` where the role holds no key for it.
 
 | Operation (route) | Ops Staff, Senior Ops, Platform Admin | The rider that holds the run | The Vendor of the orders |
 |---|---|---|---|
@@ -29,7 +29,7 @@ Ops Staff, Senior Ops and a Platform Admin were answered alike by every read. A 
 | `listHeldParcels` (`GET /held-parcels`) | none: the name and the notes are masked | `401` | `403` |
 | `getOrderContactException` (`GET /orders/{id}/contact-exceptions`) | none | `401` | none |
 | `listOrderContacts` (`GET /orders/{id}/contacts`) | `items[].phone` | `items[].phone` | `403` |
-| `listDeliveryCommitments` (`GET /orders/{id}/delivery-commitments`) | none | `404` | none |
+| `listDeliveryCommitments` (`GET /orders/{id}/delivery-commitments`) | none | none (the rider that holds the call reads it, without the officer who approved a change) | none |
 | `listDeliveryLocationChanges` (`GET /orders/{id}/delivery-location-change`) | **none** (before this batch six paths: `items[].` `note`, `decision_note`, `original.address`, `original.landmark`, `requested.address`, `requested.landmark`) | `items[].` `note`, `original.address`, `original.landmark`, `requested.address`, `requested.landmark` (never the officer's decision note) | `403` |
 | `getOrder` (`GET /orders/{id}`) | `recipient.` `name`, `phone`, `location.address`, `location.landmark` and `terms_in_force.location.` `address`, `landmark` | `401` | none: a Vendor reads an order without the recipient |
 | `lookupRecords` (`POST /ops/lookup`) | none: the title and the number's hint are masked | `401` | `403` |
@@ -103,7 +103,9 @@ A card of the staff queue, which is the pattern the pool follows (`MaskedDeliver
 
 **For the owner to decide:** whether P1 is wanted (its cost is the two contract versions and the portal's judge), whether P2 is wanted before the rider's app is built, and whether the notes' write-time screening should also cover an address and a landmark (it would refuse a vendor's text, which is a product choice).
 
-**Two things seen on the way and not changed** (neither is exposure): `listRecipientConfirmations` for a rider answers an empty page when `delivery_run_id` is given (the rider's own read of the stops cannot see them through the filter's subquery), and `listDeliveryCommitments` answers the rider that holds the run `404`.
+**Two things seen on the way, each with a cause of its own, repaired in Batch 12** (finding B of the review of Batch 11; neither is exposure, and neither widens what a rider reads of a stop, a run or another rider's parcel; migration `0246`, held stage by stage by [`rider-confirmation-reads.db.test.ts`](../../apps/api/test/database/rider-confirmation-reads.db.test.ts): before the release, released, reassigned, the stop removed and dispatched, for the rider that holds the call, another rider and an officer):
+- `listRecipientConfirmations` for a rider answered an empty page when `delivery_run_id` was given, while the rider's own list held the calls of its released draft. **Cause:** the narrowing read the stops through the rider's own policy, which shows a rider the stops of a run only once it is dispatched (a draft is its planning work, read through its own readers), so the stops of a released draft were not there to be found. **The rule, as the contract states it:** the narrowing finds the calls the rider holds on the stops of that run, a draft released for its calls included, and *what an item names is another rule*: the run and the stop stay unnamed (null) until the run is dispatched, in the list and in the narrowing alike. A run the rider is not assigned to, or one the parcel is not on, finds nothing.
+- `listDeliveryCommitments` answered the rider that holds the call `404`, at every stage (a dispatched run too). **Cause:** the history is read under `delivery.read`, and the one question "does this rider hold this call" reads the run and the stop through policies that admit a rider under a `dispatch` key alone, so under `delivery.read` it said no. The rider's hold is now judged where the order is read, and nothing else of the read changes: another rider, one taken off the run, a stop removed and a draft not yet released are still told `NOT_FOUND`, and no one but an officer is told who approved a change.
 
 ## 7. What is not established
 

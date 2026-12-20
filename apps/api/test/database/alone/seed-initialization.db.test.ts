@@ -904,6 +904,8 @@ describe('the functions, as the catalogue and the posture check see them', () =>
       'melarc.undated_hold',
       // SLICE-002, Batch 12, finding F1 (migration 0245): the revision of a parcel as the pool shows it.
       'melarc.order_planning_revision',
+      // SLICE-002, Batch 12, finding B (migration 0246): whether the rider that holds the call of an order holds it on a run.
+      'melarc.rider_holds_call_on_run',
     ]);
     // And the notification lane's, through its grant set and through the worker login that inherits it (the check asks both): the one operation that tells a
     // handshake its code was accepted by the provider (0070), and the one that gives the lane the number a fallback code is texted to (0073, F-23).
