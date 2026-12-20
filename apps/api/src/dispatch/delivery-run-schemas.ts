@@ -25,7 +25,11 @@ import {
 import { DELIVERY_STOP_STATES } from './delivery-stop.schema.js';
 import { DELIVERY_RUN_STATES } from './delivery-run.schema.js';
 import { LOAD_PRECEDENCE, NEXT_ACTIONS } from './load-approval.js';
-import { DELIVERY_CARD_SCHEMA, LOCATION } from './recipient-confirmation-schemas.js';
+import {
+  DELIVERY_CARD_SCHEMA,
+  LOCATION,
+  MASKED_DELIVERY_CARD_SCHEMA,
+} from './recipient-confirmation-schemas.js';
 import { RECIPIENT_CONFIRMATION_STATES } from './recipient-confirmation.schema.js';
 
 /**
@@ -199,6 +203,25 @@ const STOP_ORIGINAL = {
   },
 } as const;
 
+/** The same for staff, with no number of the recipient's (openapi.yaml `MaskedDeliveryStopOriginal`, 5.193.0). */
+const MASKED_STOP_ORIGINAL = {
+  type: 'object',
+  required: ['recipient_name', 'destination'],
+  additionalProperties: false,
+  properties: {
+    recipient_name: { type: 'string' },
+    destination: LOCATION,
+  },
+} as const;
+
+/**
+ * The card of a stop and of a parcel of the pool, in either form (openapi.yaml 5.193.0, the staged plan P1 and P2 of the staff payload review): the rider's full `DeliveryCard`, or the
+ * `MaskedDeliveryCard` a staff queue already carries. Stage E1 widens the contract before any answer changes.
+ */
+const EITHER_DELIVERY_CARD = {
+  oneOf: [DELIVERY_CARD_SCHEMA, MASKED_DELIVERY_CARD_SCHEMA],
+} as const;
+
 const DELIVERY_STOP = {
   type: 'object',
   required: ['id', 'order_id', 'sequence', 'state'],
@@ -215,9 +238,9 @@ const DELIVERY_STOP = {
       type: ['string', 'null'],
       enum: [...RECIPIENT_CONFIRMATION_STATES, null],
     },
-    card: DELIVERY_CARD_SCHEMA,
+    card: EITHER_DELIVERY_CARD,
     planning: PLANNING_CARD,
-    original: STOP_ORIGINAL,
+    original: { oneOf: [STOP_ORIGINAL, MASKED_STOP_ORIGINAL] },
     differences: { type: 'array', items: { type: 'string', enum: [...CARD_DIFFERENCES] } },
     recipient_parcel_count: { type: 'integer', minimum: 1 },
     // The door's facts of the contract, which the delivery slice (SLICE-003) writes: declared, and absent from every answer until then.
@@ -688,7 +711,7 @@ const READY_POOL_ORDER = {
     responsible_hub_id: UUID,
     commercial_state: { type: 'string', enum: ['CREDIT_RESERVED', 'PREPAID', 'NO_VENDOR_CHARGE'] },
     confirmation_state: { type: 'string', enum: ['AWAITING_ATTEMPT', 'CONFIRMED'] },
-    card: DELIVERY_CARD_SCHEMA,
+    card: EITHER_DELIVERY_CARD,
     zone: {
       type: 'object',
       required: ['id', 'name'],

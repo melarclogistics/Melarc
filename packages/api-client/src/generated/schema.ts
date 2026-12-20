@@ -2,8 +2,8 @@
  * GENERATED FILE - DO NOT EDIT.
  *
  * Wire types for the Melarc API, generated from contracts/openapi.yaml:
- *   Melarc Platform API 5.192.0
- *   SHA-256 cd0ec9166b8360edd66678bbecd8312620c7b09fb5e7dc262301e30e8be579ba (of the contract, line endings normalized to LF)
+ *   Melarc Platform API 5.193.0
+ *   SHA-256 152736a2bc636be24be99d57369b50023aaa0a6339f6eec0d2d014884d089207 (of the contract, line endings normalized to LF)
  * Generator: openapi-typescript 7.13.0
  * Regenerate with: pnpm run api-client:generate
  */
@@ -18058,6 +18058,11 @@ export interface components {
             recipient_phone: string;
             destination: components["schemas"]["Location"];
         };
+        /** @description 5.193.0. `DeliveryStopOriginal` for staff: the recipient's name and place as the order first held them, with any number typed into the words masked to its last three digits, and **no number of the recipient's**. Whether the label's number differs from the card's is told by the stop's `differences` (`RECIPIENT_PHONE`); the number to dial is the authorised record's alone. */
+        MaskedDeliveryStopOriginal: {
+            recipient_name: string;
+            destination: components["schemas"]["Location"];
+        };
         DeliveryLoadDiscrepancyReport: {
             /**
              * Format: uuid
@@ -18549,7 +18554,8 @@ export interface components {
             commercial_state: "CREDIT_RESERVED" | "PREPAID" | "NO_VENDOR_CHARGE";
             /** @enum {string} */
             confirmation_state: "AWAITING_ATTEMPT" | "CONFIRMED";
-            card: components["schemas"]["DeliveryCard"];
+            /** @description Either form (5.193.0), and a reader accepts both: the full `DeliveryCard`, or the `MaskedDeliveryCard` a staff queue already carries (the number as a hint, and no number in full). The pool is read by staff alone, and a planner dials from the authorised record of a call, so the masked form is all it needs. The API sends the full card until the producer step of the staged change (SLICE-002-STAFF-PAYLOAD-REVIEW.md, P1); taking the full card out of the contract for the pool is a later step that needs the Product Owner's decision. */
+            card: components["schemas"]["DeliveryCard"] | components["schemas"]["MaskedDeliveryCard"];
             zone: {
                 /** Format: uuid */
                 id: string;
@@ -18731,8 +18737,8 @@ export interface components {
             planning?: components["schemas"]["DeliveryPlanningCard"];
             /** @description Why a SKIPPED stop was skipped: a NEXT_STOP reason, an Ops skip's reason, or the system's STOP_REMOVED, RUN_CANCELLED or RESCHEDULED (the parcel's promise moved to another day, so it left the draft of this one). Null on any other state. */
             skip_reason_code?: string | null;
-            /** @description The rider's view of this delivery, the same as on the PRE_DISPATCH call. Served to the run's own rider once the run is dispatched, and to Ops. */
-            card?: components["schemas"]["DeliveryCard"];
+            /** @description The rider's view of this delivery, the same as on the PRE_DISPATCH call. Served to the run's own rider once the run is dispatched, and to Ops. **Either form (5.193.0), and a reader accepts both**: the rider's is the full `DeliveryCard` and is unchanged; the `MaskedDeliveryCard` (the number as a hint, and no number in full) is the form for staff. The API sends staff the full card until the producer step of the staged change (SLICE-002-STAFF-PAYLOAD-REVIEW.md, P2); the Rider is never sent the masked one. */
+            card?: components["schemas"]["DeliveryCard"] | components["schemas"]["MaskedDeliveryCard"];
             /** Format: date-time */
             arrived_at?: string | null;
             /** Format: date-time */
@@ -18741,8 +18747,8 @@ export interface components {
             failure_reason_code?: string | null;
             /** @description Snapshot of the selected reason's consumes_delivery_attempt at the moment of failure. History, never a position against a maximum - none exists. */
             readonly consumed_delivery_attempt?: boolean | null;
-            /** @description The recipient's name, number and place as written on the parcel, beside the card's (R4 4.2: Ops corrects what the label says, and the rider sees both). Served where the card is. */
-            original?: components["schemas"]["DeliveryStopOriginal"];
+            /** @description The recipient's name, number and place as written on the parcel, beside the card's (R4 4.2: Ops corrects what the label says, and the rider sees both). Served where the card is. **Either form (5.193.0), and a reader accepts both**: the rider's is the `DeliveryStopOriginal`, with the number, and is unchanged; the `MaskedDeliveryStopOriginal` has no number and is the form for staff (`differences` still says where the number differs). The API sends staff the form with the number until the producer step of the staged change (SLICE-002-STAFF-PAYLOAD-REVIEW.md, P2). */
+            original?: components["schemas"]["DeliveryStopOriginal"] | components["schemas"]["MaskedDeliveryStopOriginal"];
             /** @description What the card says now that the parcel does not; empty where they agree. Served with `original`. */
             differences?: ("RECIPIENT_NAME" | "RECIPIENT_PHONE" | "DESTINATION")[];
             /** @description How many of the run's parcels go to this recipient's visit, this one included; a stop taken off is none. */
