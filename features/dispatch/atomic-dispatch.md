@@ -513,8 +513,8 @@ And no per-parcel tap or scan is required.
 
 | Surface| Status| Gap|
 |---|---|---|
-| Melarc Ops| ⚪ not built| Screens `OQ-030`|
-| Melarc Rider| ⚪ not built| The receipt, the start and the in-app notice (tasks D2, D3; the app is `SLICE-016`'s)|
+| Melarc Ops| 🟡 API and screens built; the screens are not accepted| The load's approval, withdrawal and blockers (task D1), its receipt and recovery and the recall (tasks D2, D3) are built at the API; the screen of the approval, the receipt and the recall (`/delivery-runs/{id}` and the review of several runs, task E4) is built and **not accepted**. **Every act is behind `dispatch.run.dispatch`, which no bundle holds**: a real session reads and is offered none, and the tests and the journeys act through a role arranged for a throwaway database only. The visual design (`OQ-030`) is satisfied at slice level by the page inventory|
+| Melarc Rider| 🟡 API only| The acknowledgement of the load and the start by the assigned rider alone (tasks D2, D3) are built at the API; the in-app notice and the app are `SLICE-016`'s|
 | Melarc Vendor| ⚪ N/A||
 
 ## 17. Related

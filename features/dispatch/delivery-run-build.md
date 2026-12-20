@@ -485,8 +485,8 @@ And an expired service date is never revived.
 
 | Surface| Status| Gap|
 |---|---|---|
-| Melarc Ops| 🟡 API only| The pool, creation, edits, transfer, cancellation, reopening, rider and release (tasks C1, C2, C4) and the load's approval, withdrawal and blockers (task D1, [atomic-dispatch](atomic-dispatch.md)) are built at the API; the day-end (C5) and the screen (task E3, on the layout of Round 6 §6.1) are not|
-| Melarc Rider| 🟡 API only| The planning read, the check-in, the motorcycle reports and the reorder (task C4) are built at the API; the calls are [recipient-confirmation](recipient-confirmation.md)'s; the app is `SLICE-016`'s|
+| Melarc Ops| 🟡 API and screens built; the screens are not accepted| The pool, creation, edits, transfer, cancellation, reopening, rider, release and the day-end lane (tasks C1 to C5) and the load's approval, withdrawal and blockers, its receipt, recovery and recall and the rider's start (tasks D1 to D3, [atomic-dispatch](atomic-dispatch.md)) are built at the API; the screens of the planning and the review of the day (tasks E2 to E5, on the layout of Round 6 §6.1) are built and **not accepted**. **Every act of the approval, the receipt and the recall is behind `dispatch.run.dispatch`, which no bundle holds**: a real session reads and is offered none, and the tests and the journeys act through a role arranged for a throwaway database only. What ran and what did not is [the acceptance record](../../delivery/planning/SLICE-002-ACCEPTANCE.md)|
+| Melarc Rider| 🟡 API only| The planning read, the check-in, the motorcycle reports, the reorder (task C4), the acknowledgement of a load and the assigned rider's start (tasks D2, D3) are built at the API; the calls are [recipient-confirmation](recipient-confirmation.md)'s; the app is `SLICE-016`'s|
 | Melarc Vendor| ⚪ N/A| A run spans vendors|
 
 ## 17. Related
