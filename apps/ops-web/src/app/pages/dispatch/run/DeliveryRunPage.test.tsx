@@ -21,10 +21,13 @@ import {
   CODE,
   DAY,
   editAnswerOf,
+  maskedOriginalFixture,
+  maskedStopFixture,
   OTHER_RUN_ID,
   ORDER,
   nth,
   openReportFixture,
+  originalFixture,
   readinessFixture,
   readinessPage,
   reasonsAnswer,
@@ -33,6 +36,7 @@ import {
   RUN_HUB_ID,
   RUN_ID,
   runFixture,
+  SOME_HINT,
   SOME_NUMBER,
   STOP,
   stopFixture,
@@ -148,6 +152,46 @@ describe('the run as it stands', () => {
     );
     // Nothing starts a run from this page.
     expect(screen.queryByRole('button', { name: /start|dispatch/i })).toBeNull();
+  });
+
+  // Break caught: a run whose parcels carry the masked card and the masked original the contract allows (5.193.0: the card's number as a hint, the original with none) refused whole or drawn otherwise, or the hint drawn in place of the number: the page draws what it drew from the full forms, and neither.
+  it('draws the same run from the masked card and original as from the full ones, and draws neither the number nor its hint', async () => {
+    const LABEL = { recipient_name: 'Kofi Label', destination: { address: 'Old Road, Osu' } };
+    const differences = ['RECIPIENT_NAME', 'DESTINATION', 'RECIPIENT_PHONE'];
+    const stopsIn = (masked: boolean) => [
+      masked
+        ? maskedStopFixture('a', { differences, original: maskedOriginalFixture('a', LABEL) })
+        : stopFixture('a', { differences, original: originalFixture('a', LABEL) }),
+      masked
+        ? maskedStopFixture('b', { confirmation_state: 'AWAITING_ATTEMPT' })
+        : stopFixture('b', { confirmation_state: 'AWAITING_ATTEMPT' }),
+    ];
+    let served = false;
+    const first = open(() => answer(runFixture({ stops: stopsIn(served) })));
+    const full = await table();
+    expect(within(full).getAllByRole('rowheader')).toHaveLength(2);
+    // The label's words and the difference of the number, which the server says and the page does not draw a number for.
+    expect(screen.getByText('The label said Kofi Label.')).toBeVisible();
+    expect(screen.getByText('The label said Old Road, Osu.')).toBeVisible();
+    expect(screen.getByText('The recipient’s number differs from the label’s.')).toBeVisible();
+    const drawnFromFull = full.textContent;
+    first.unmount();
+
+    // The same run again, as a staff read may carry it from contract 5.193.0: every card and original masked.
+    served = true;
+    renderApp(PATH);
+    const drawn = await table();
+    expect(within(drawn).getAllByRole('rowheader')).toHaveLength(2);
+    expect(drawn.textContent).toBe(drawnFromFull);
+    expect(await screen.findByText('The label said Kofi Label.')).toBeVisible();
+    expect(screen.getByText('The label said Old Road, Osu.')).toBeVisible();
+    expect(screen.getByText('The recipient’s number differs from the label’s.')).toBeVisible();
+    for (const text of [document.body.textContent, document.body.innerHTML]) {
+      expect(text).not.toContain(SOME_NUMBER);
+      expect(text).not.toContain(SOME_NUMBER.slice(-7));
+      expect(text).not.toContain(SOME_HINT);
+      expect(text).not.toContain('******123');
+    }
   });
 
   // Break caught: a parcel added after the release drawn like the others, so that the rider's calls already made and the new ones are told apart by nobody.

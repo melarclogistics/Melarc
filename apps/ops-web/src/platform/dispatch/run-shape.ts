@@ -7,9 +7,10 @@ import { maskPhoneNumbers } from './mask-numbers';
  * contract's, narrowed to the fields a screen reads; a field the contract adds and this does not read goes nowhere, and an answer that is not the API's is refused whole.
  * `test/dispatch-run-contract.test.ts` holds every enumeration below to the contract.
  *
- * **What a stop does not carry here.** A staff read of a run carries each parcel's card **with the recipient's number**, and the original details with it; this page is not the authorised record of a
- * call (that is R2's), so **the judge has no place for a number**: a stop keeps the name, the place and the amounts, and `differences` says that the number differs without drawing either. No answer
- * is told here of what the server did not say: the counts, the possible collection and the rider's pickups are the server's and are never worked out by the page.
+ * **What a stop does not carry here.** A staff read of a run carries each parcel's card and the original details in **either form the contract allows** (5.193.0): the full ones, with the recipient's
+ * number, or the masked ones (the card with the number as a hint and none in full, the original with no number at all). This page is not the authorised record of a call (that is R2's), so **the judge
+ * has no place for a number or for its hint**, and a masked stop is read as a full one is: a stop keeps the name, the place and the amounts, and `differences` says that the number differs without
+ * drawing either. No answer is told here of what the server did not say: the counts, the possible collection and the rider's pickups are the server's and are never worked out by the page.
  *
  * **A number typed into the free text of a parcel is masked here, once** (B9-07): the name, the address, the landmark and the notes of a card, a stop and the original, and the words of the load (a reason
  * a parcel was carried for, the note that ended an approval, who recorded a receipt, a report and its closing) pass `maskPhoneNumbers`, the API's own rule, so that no display built on the judge (a list, the
@@ -349,7 +350,7 @@ export const RECALL_STATES = ['OPEN', 'COMPLETED'] as const;
 export const RECALL_OUTCOMES = ['PENDING', 'VERIFIED', 'HELD'] as const;
 export type RecallOutcome = (typeof RECALL_OUTCOMES)[number];
 
-/** A parcel's place as a run's page draws it: the name, the place and the amounts, **never a number**. */
+/** A parcel's place as a run's page draws it, from either form of the card (the full one or the masked one): the name, the place and the amounts, **never a number or its hint**. */
 export interface RunCardView {
   readonly order_code: string;
   readonly sender_name: string | null;
@@ -366,7 +367,7 @@ export interface RunCardView {
   readonly handling_flags: readonly (typeof HANDLING_FLAGS)[number][];
 }
 
-/** What was written on the parcel, beside the card: the name and the place only. The number is the authorised record's. */
+/** What was written on the parcel, beside the card, from either form of the original (the full one, or the masked one that has no number): the name and the place only. The number is the authorised record's. */
 export interface RunOriginalView {
   readonly recipient_name: string;
   readonly address: string;
@@ -450,7 +451,7 @@ export function parseRunStop(body: unknown): RunStopView | undefined {
   const refined = maskedNote(body.refined_location_note);
   const skip = nullableLine(body.skip_reason_code);
   const confirmation = body.confirmation_state ?? null;
-  // A staff read carries the card; a stop with none (a rider's unreleased draft) carries `planning`, the card without a number: either is a place and amounts.
+  // A staff read carries the card, in either form; a stop with none (a rider's unreleased draft) carries `planning`, the card without a number: each is a place and amounts.
   const card = parseCardBody(body.card ?? body.planning, order_id);
   const differences = body.differences ?? [];
   if (

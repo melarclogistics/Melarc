@@ -8,8 +8,9 @@ import { maskPhoneNumbers } from './mask-numbers';
  * whole. `test/dispatch-planning-contract.test.ts` holds every enumeration below to the contract.
  *
  * **Three rules the judges hold, not the pages.**
- * 1. **A staff list shows no full number.** The pool item carries the whole `DeliveryCard`, number included; `parsePoolCard` reads every field of it **but the number**, so no page can draw one, and the
- *    visit is the server's `visit_key` (a number alone makes no visit).
+ * 1. **A staff list shows no full number, and no hint of one.** The pool item's card is **either form the contract allows** (5.193.0): the whole `DeliveryCard`, number included, or the `MaskedDeliveryCard`,
+ *    which has the number as a hint and none in full. `parsePoolCard` reads the members both forms have and **neither the number nor the hint**, so a masked answer is read as the full one is, no page can
+ *    draw either, and the visit is the server's `visit_key` (a number alone makes no visit).
  * 2. **The list of runs carries a summary, never a total it does not have.** A run of the list has its parcel count and nothing of its visits, approval or collection: `RunSummaryView` has no field for them,
  *    so approval is never inferred from `DRAFT`, and a count the list did not state is `null` and never 0.
  * 3. **A refusal of a creation names its parcels by position** (`/order_ids/3`), which `creationConflictsOf` reads from the error body (the generic failure keeps only the place and the rule), together with the
@@ -70,7 +71,7 @@ export const POOL_PAGE_SIZE = 100;
 
 /**
  * The fields each judge reads of each schema, held to the contract by `test/dispatch-planning-contract.test.ts`: the answer's required fields are the ones it requires, and every field it reads is a field of
- * the schema. The delivery card is read **without its number, its payer and its amount**, which a pool never draws, so only the first rule is held for it.
+ * the schema. The delivery card, in either form, is read **without its number or its hint, its payer and its amount**, which a pool never draws, so only the first rule is held for it.
  */
 export const PLANNING_FIELDS = {
   ReadyPoolOrder: {
@@ -106,7 +107,7 @@ export const PLANNING_FIELDS = {
     enums: { state: RUN_LIST_STATES },
   },
 } as const;
-/** The fields of the delivery card the pool reads: the recipient's number is not among them. */
+/** The fields of the delivery card the pool reads, which both forms of it have (the full card and the masked card): neither the recipient's number nor its hint is among them. */
 export const POOL_CARD_FIELDS = [
   'order_id',
   'order_code',
@@ -144,8 +145,8 @@ const count = (value: unknown): number | undefined =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
 
 /**
- * A parcel of the pool as the planner draws it: what it is, whose it is, and where it goes. **It has no number**: the contract's card carries the recipient's, and this view leaves it out, so that a pool
- * of two hundred parcels never puts a number on a screen, in a test's snapshot or in a log.
+ * A parcel of the pool as the planner draws it: what it is, whose it is, and where it goes. **It has no number and no hint**: the contract's card carries the recipient's number in full or as a hint,
+ * whichever of its two forms (5.193.0) the staff read is given, and this view leaves both out, so that a pool of two hundred parcels never puts a number on a screen, in a test's snapshot or in a log.
  */
 export interface PoolCardView {
   readonly order_id: string;

@@ -7,12 +7,17 @@ import {
   cardFixture,
   discrepancyFixture,
   editAnswerOf,
+  maskedCardFixture,
+  maskedOriginalFixture,
+  maskedStopFixture,
   nth,
   openReportFixture,
+  originalFixture,
   readinessFixture,
   readinessPage,
   receiptFixture,
   runFixture,
+  SOME_HINT,
   SOME_NUMBER,
   stopFixture,
 } from '../../test-support/run-fixture';
@@ -129,6 +134,120 @@ describe('a run as staff read it', () => {
     ).toBeUndefined();
     expect(parseRun({ ...runFixture(), recall: { id: 'x' } })).toBeUndefined();
     expect(parseRun(null)).toBeUndefined();
+  });
+});
+
+/**
+ * **The card and the original of a stop in either form** (contract 5.193.0). A staff read of a run may carry the full card and original (with the recipient's number) or the masked ones (the card with the number
+ * as a hint, the original with no number at all), and the API will send staff the masked forms: the judge reads the members both forms have and neither of those in which they differ, so the portal takes both
+ * and holds nothing of a number or of its hint. `test/dispatch-run-contract.test.ts` holds what the judge reads to both forms of the contract.
+ */
+describe('the card and the original of a stop, in either form', () => {
+  /** What was written on the parcel, as the label differs from the card: the same words in either form of the original. */
+  const LABEL = {
+    recipient_name: 'Kofi Label',
+    destination: { address: 'Old Road, Osu', landmark: 'By the mosque' },
+  };
+  /** The same two stops as the full forms give them or as the masked forms do; the first says its label differs in all three. */
+  const stopsIn = (masked: boolean): Record<string, unknown>[] => [
+    masked
+      ? maskedStopFixture('a', {
+          differences: ['RECIPIENT_NAME', 'RECIPIENT_PHONE', 'DESTINATION'],
+          original: maskedOriginalFixture('a', LABEL),
+        })
+      : stopFixture('a', {
+          differences: ['RECIPIENT_NAME', 'RECIPIENT_PHONE', 'DESTINATION'],
+          original: originalFixture('a', LABEL),
+        }),
+    masked ? maskedStopFixture('c') : stopFixture('c'),
+  ];
+
+  // Break caught: a judge that asked for the number of the card, or of the original, so that the masked forms the contract allows would be refused whole and the run's page would not open the day the API sends them.
+  it('reads the masked card and the masked original as it reads the full ones: the same view of every stop', () => {
+    // The two answers are of the two forms: the masked card has the hint and no number, and the masked original has neither; the full ones have the number.
+    const [maskedStop, fullStop] = [stopsIn(true)[0], stopsIn(false)[0]];
+    expect(maskedStop).toHaveProperty('card.recipient_phone_hint', SOME_HINT);
+    expect(maskedStop).not.toHaveProperty('card.recipient_phone');
+    expect(maskedStop).not.toHaveProperty('original.recipient_phone');
+    expect(maskedStop).not.toHaveProperty('original.recipient_phone_hint');
+    expect(fullStop).toHaveProperty('card.recipient_phone', SOME_NUMBER);
+    expect(fullStop).toHaveProperty('original.recipient_phone', SOME_NUMBER);
+
+    const full = parseRun(runFixture({ stops: stopsIn(false) }));
+    const masked = parseRun(runFixture({ stops: stopsIn(true) }));
+    expect(full?.stops).toHaveLength(2);
+    expect(masked).toEqual(full);
+    const first = nth(masked?.stops ?? [], 0);
+    expect(first.card).toMatchObject({
+      order_code: 'TM-257',
+      recipient_name: 'Recipient TM-257',
+      address: '11 Palm Road, Osu',
+      payer: 'RECIPIENT',
+      amount_due_minor: 3500,
+      payment_state: 'DUE_AT_DOOR',
+      size_class: 'SMALL',
+    });
+    expect(first.original).toEqual({
+      recipient_name: 'Kofi Label',
+      address: 'Old Road, Osu',
+      landmark: 'By the mosque',
+    });
+    expect(first.differences).toEqual(['RECIPIENT_NAME', 'RECIPIENT_PHONE', 'DESTINATION']);
+  });
+
+  // Break caught: the hint (or the number) kept in a view, which a page could then draw: a run's page would put a masked number on a screen, in a test's snapshot or in a log.
+  it('keeps nothing of the number or of its hint in what it reads, from either form', () => {
+    for (const masked of [false, true]) {
+      const run = parseRun(runFixture({ stops: stopsIn(masked) }));
+      expect(run, `masked: ${String(masked)}`).toBeDefined();
+      const text = JSON.stringify(run);
+      expect(text).toContain('TM-257');
+      expect(text).not.toMatch(/recipient_phone|phone_hint/);
+      expect(text).not.toContain(SOME_HINT);
+      expect(text).not.toContain(SOME_NUMBER.slice(-7));
+    }
+  });
+
+  // Break caught: a judge that took the form of the first stop for the form of the run, or that refused one form among the other (a draft's stop carries a card the rider's own way, a staff read may mix them while the API changes over).
+  it('reads a run whose stops are of both forms, and a stop whose card is masked and whose original is not', () => {
+    const run = parseRun(
+      runFixture({
+        stops: [
+          stopFixture('a'),
+          maskedStopFixture('c'),
+          stopFixture('e', { card: maskedCardFixture('e') }),
+          stopFixture('f', { original: maskedOriginalFixture('f') }),
+        ],
+      }),
+    );
+    expect(run?.stops.map((stop) => stop.card?.order_code)).toEqual([
+      'TM-257',
+      'TM-261',
+      'TM-263',
+      'TM-270',
+    ]);
+    expect(run?.stops.every((stop) => stop.original !== null)).toBe(true);
+  });
+
+  // Break caught: a judge made so lenient for the masked forms that it takes what is not the API's (a payer the contract does not have, another parcel's card, a label with no place).
+  it('still refuses a stop that is not the API’s, in the masked forms', () => {
+    const refused = (stop: Record<string, unknown>) => parseRun({ ...runFixture(), stops: [stop] });
+    expect(
+      refused(stopFixture('a', { card: maskedCardFixture('a', { payer: 'NOBODY' }) })),
+    ).toBeUndefined();
+    expect(refused(stopFixture('a', { card: maskedCardFixture('b') }))).toBeUndefined();
+    expect(
+      refused(
+        maskedStopFixture('a', {
+          original: maskedOriginalFixture('a', { destination: 'nowhere' }),
+        }),
+      ),
+    ).toBeUndefined();
+    expect(
+      refused(
+        maskedStopFixture('a', { original: maskedOriginalFixture('a', { recipient_name: 7 }) }),
+      ),
+    ).toBeUndefined();
   });
 });
 

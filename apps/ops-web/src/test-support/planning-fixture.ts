@@ -5,8 +5,9 @@ import { PICKUP_HUB_ID } from './pickup-fixture';
 
 /**
  * Real-shaped answers of the planning reads and acts (SLICE-002, E3: the ready pool, the day's runs, a saved run), for tests. Every field the contract requires is present and each value is synthetic;
- * the types are the contract's: nothing here describes the wire a second time. **A pool item carries the whole delivery card, the recipient's number included, as the contract's does**, so that the
- * tests prove the portal draws none of it.
+ * the types are the contract's: nothing here describes the wire a second time. **A pool item carries the whole delivery card, the recipient's number included, as the contract's did, or the masked
+ * card a staff read may carry from contract 5.193.0** (`masked: true`: the number as a hint and none in full), the two forms the contract allows, so that the tests prove the portal reads both and
+ * draws neither the number nor the hint.
  */
 type PoolOrderBody = components['schemas']['ReadyPoolOrder'];
 type RunBody = components['schemas']['DeliveryRun'];
@@ -41,6 +42,8 @@ export const orderId = (letter: string): string =>
 export const runId = (letter: string): string =>
   `c0c0c0${hex(letter)}-0000-4000-8000-0000000000${hex(letter)}`;
 export const NUMBER_IN_THE_ANSWER = '+233241112233';
+/** The same number as the masked card tells it (`recipient_phone_hint`): the country part and the last three digits, as the API makes a hint. */
+export const HINT_IN_THE_ANSWER = '+233******233';
 
 /** The revision the pool gives a parcel by default (`poolItem`), by its letter. */
 export const revisionOf = (letter: string): string => `revision-of-${letter}`;
@@ -72,12 +75,22 @@ export interface PoolItemOptions {
   readonly committed?: string;
   readonly size?: PoolOrderBody['card']['size_class'];
   readonly handling?: PoolOrderBody['card']['handling_flags'];
+  /**
+   * The card in the masked form (`MaskedDeliveryCard`, contract 5.193.0): the recipient's number as a hint and **no number in full**; every other member of the parcel is the same, so that a test can say a
+   * page or a judge reads the one form as it reads the other. Without it the card is the full one, with the number.
+   */
+  readonly masked?: boolean;
 }
 
 /** One parcel of the ready pool. `visit` names the parcel whose key the visit has (the lowest of its parcels), as the server's `visit_key`. */
 export function poolItem(options: PoolItemOptions): PoolOrderBody {
   const id = orderId(options.letter);
   const zone = options.zone ?? { id: ZONE_OSU, name: 'Osu', locality: 'Osu' };
+  // The one member in which the two forms of the card differ: the number in full, or its hint.
+  const numberMember =
+    options.masked === true
+      ? { recipient_phone_hint: HINT_IN_THE_ANSWER }
+      : { recipient_phone: NUMBER_IN_THE_ANSWER };
   return {
     order_id: id,
     responsible_hub_id: PICKUP_HUB_ID,
@@ -88,7 +101,7 @@ export function poolItem(options: PoolItemOptions): PoolOrderBody {
       order_code: `ACC-OR-${options.letter.toUpperCase()}${options.letter.toUpperCase()}${options.letter.toUpperCase()}222`,
       sender_name: options.sender ?? 'Demo Fabrics Ltd',
       recipient_name: options.name ?? `Recipient ${options.letter.toUpperCase()}`,
-      recipient_phone: NUMBER_IN_THE_ANSWER,
+      ...numberMember,
       destination: {
         address: options.address ?? `${options.letter.toUpperCase()} Demo Street, ${zone.name}`,
         ...(options.landmark === undefined ? {} : { landmark: options.landmark }),

@@ -1,7 +1,9 @@
 /**
  * The answers of the run operations as the API gives staff, **as data** (no response, no test runner: the browser tests build their stand-in on them as well) (SLICE-002, E3 R12 and E4 R13), for the tests of the run's page: **synthetic and written from the contract** (`getDeliveryRun`,
  * `listRiderReadiness`, the load's approval, receipt, reports and recall), never captured from a person's data. A staff read of a run carries each parcel's card **with the recipient's number**, so the
- * fixture does too, and a test looks for that number on the page: it is the authorised record's alone.
+ * fixture does too, and a test looks for that number on the page: it is the authorised record's alone. **From contract 5.193.0 a staff read may carry the card and the original in either form** (the
+ * masked card has the number as a hint and none in full, the masked original has no number at all), so `maskedCardFixture`, `maskedOriginalFixture` and `maskedStopFixture` give the same parcel in the masked
+ * form, and a test says that a judge or a page reads the one as it reads the other and draws neither the number nor the hint.
  */
 const id = (n: number): string => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
@@ -10,6 +12,8 @@ export const RUN_ID = id(10);
 export const OTHER_RUN_ID = id(11);
 export const RIDER_ID = id(20);
 export const SOME_NUMBER = '+233240000123';
+/** The same number as a masked card tells it (`recipient_phone_hint`): the country part and the last three digits, as the API makes a hint. */
+export const SOME_HINT = '+233******123';
 /** The officer who approved and recorded in these answers, the live approval, and a fixture identifier of any other record. */
 export const OFFICER_ID = id(30);
 export const APPROVAL_ID = id(300);
@@ -68,6 +72,16 @@ export function cardFixture(order: keyof typeof ORDER, overrides: Json = {}): Js
   };
 }
 
+/** What was written on the parcel, beside the card (`DeliveryStopOriginal`): the recipient's name, number and place as the order first held them. */
+export function originalFixture(stop: keyof typeof STOP, overrides: Json = {}): Json {
+  return {
+    recipient_name: `Recipient ${CODE[stop]}`,
+    recipient_phone: SOME_NUMBER,
+    destination: { address: `${String(10 + Number(ORDER[stop].slice(-1)))} Palm Road, Osu` },
+    ...overrides,
+  };
+}
+
 export function stopFixture(stop: keyof typeof STOP, overrides: Json = {}): Json {
   return {
     id: STOP[stop],
@@ -80,15 +94,37 @@ export function stopFixture(stop: keyof typeof STOP, overrides: Json = {}): Json
     new_since_release: false,
     confirmation_state: 'CONFIRMED',
     card: cardFixture(stop),
-    original: {
-      recipient_name: `Recipient ${CODE[stop]}`,
-      recipient_phone: SOME_NUMBER,
-      destination: { address: `${String(10 + Number(ORDER[stop].slice(-1)))} Palm Road, Osu` },
-    },
+    original: originalFixture(stop),
     differences: [],
     recipient_parcel_count: 1,
     ...overrides,
   };
+}
+
+/** A card or an original as the masked forms have it: without the number in full. */
+const withoutNumber = (body: Json): Json =>
+  Object.fromEntries(Object.entries(body).filter(([member]) => member !== 'recipient_phone'));
+
+/**
+ * The card in the masked form a staff read may carry from contract 5.193.0 (`MaskedDeliveryCard`): **the same card as `cardFixture`'s, with the number as a hint and none in full**. A test that says a judge
+ * or a page reads this as it reads the full card compares the two, and `test/dispatch-run-contract.test.ts` holds both to the contract's members.
+ */
+export function maskedCardFixture(order: keyof typeof ORDER, overrides: Json = {}): Json {
+  return { ...withoutNumber(cardFixture(order)), recipient_phone_hint: SOME_HINT, ...overrides };
+}
+
+/** What was written on the parcel in the masked form (`MaskedDeliveryStopOriginal`, contract 5.193.0): the same name and place as `originalFixture`'s, and **no number and no hint**. */
+export function maskedOriginalFixture(stop: keyof typeof STOP, overrides: Json = {}): Json {
+  return { ...withoutNumber(originalFixture(stop)), ...overrides };
+}
+
+/** A stop whose card and original are the masked forms: the same stop as `stopFixture`'s in every other member. */
+export function maskedStopFixture(stop: keyof typeof STOP, overrides: Json = {}): Json {
+  return stopFixture(stop, {
+    card: maskedCardFixture(stop),
+    original: maskedOriginalFixture(stop),
+    ...overrides,
+  });
 }
 
 export const blockerFixture = (overrides: Json = {}): Json => ({

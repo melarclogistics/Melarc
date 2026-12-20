@@ -10,6 +10,7 @@ import { narrowRoom, restoreRoom } from '../../../../test-support/narrow-room';
 import {
   dayInDays,
   digitsOfDay,
+  HINT_IN_THE_ANSWER,
   NUMBER_IN_THE_ANSWER,
   orderId,
   OTHER_HUB_ID,
@@ -20,7 +21,7 @@ import {
   ZONE_LABONE,
   ZONE_OSU,
 } from '../../../../test-support/planning-fixture';
-import { openPlanning, queryOf } from '../../../../test-support/planning-world';
+import { openPlanning, queryOf, ROUTES } from '../../../../test-support/planning-world';
 import { renderApp } from '../../../../test-support/render-app';
 import { installFakeApi } from '../../../../test-support/fake-api';
 import { sessionWith, staffApi, refusal } from '../../../../test-support/staff-api';
@@ -117,6 +118,50 @@ describe('the ready pool: what it shows', () => {
     expect(document.body.textContent).not.toContain(NUMBER_IN_THE_ANSWER.slice(-7));
     expect(screen.getByRole('heading', { level: 1, name: 'Ready pool' })).toBeVisible();
     expect(document.title).toBe('Ready pool · Melarc Ops Portal');
+  });
+
+  // Break caught: a pool whose cards are the masked form the contract allows (5.193.0: the number as a hint, none in full) refused whole or drawn otherwise, or the hint drawn in place of the number: the page draws what it drew from the full card, and neither.
+  it('draws the same pool from the masked card as from the full card, and draws neither the number nor its hint', async () => {
+    const parcels = (masked: boolean) => [
+      poolItem({ letter: 'a', zone: OSU, masked }),
+      poolItem({
+        letter: 'b',
+        zone: OSU,
+        visit: 'b',
+        visitSize: 2,
+        level: 4,
+        facts: ['premium'],
+        masked,
+      }),
+      poolItem({ letter: 'c', zone: OSU, visit: 'b', visitSize: 2, level: 7, masked }),
+      poolItem({ letter: 'f', zone: LABONE, size: 'LARGE', handling: ['HIGH_VALUE'], masked }),
+    ];
+    let served = false;
+    const first = open({
+      handlers: { 'GET /ready-pool': () => json(200, poolPage(parcels(served))) },
+    });
+    const full = await table();
+    // Three visits: the parcels of Recipient B and Recipient C are one visit, whichever card they carry.
+    expect(within(full).getAllByRole('rowheader')).toHaveLength(3);
+    expect(within(full).getByText('Recipient B')).toBeVisible();
+    const drawnFromFull = full.textContent;
+    expect(drawnFromFull).toContain('Large');
+    first.unmount();
+
+    // The same pool again, as a staff read may carry it from the contract 5.193.0: every card masked.
+    served = true;
+    renderApp('/ready-pool', [], ROUTES);
+    const drawn = await table();
+    expect(within(drawn).getAllByRole('rowheader')).toHaveLength(3);
+    expect(drawn.textContent).toBe(drawnFromFull);
+    expect(
+      await screen.findByRole('checkbox', { name: 'Choose the visit of Recipient A' }),
+    ).toBeVisible();
+    for (const text of [document.body.textContent, document.body.innerHTML]) {
+      expect(text).not.toContain(NUMBER_IN_THE_ANSWER.slice(-7));
+      expect(text).not.toContain(HINT_IN_THE_ANSWER);
+      expect(text).not.toContain('******233');
+    }
   });
 
   // Break caught: a further page read without being asked, a button that asked made to look gone while it reads, or the keyboard left on nothing when the page read is the last and the button goes away.

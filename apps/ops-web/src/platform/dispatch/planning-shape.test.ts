@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   createdRun,
+  HINT_IN_THE_ANSWER,
   NUMBER_IN_THE_ANSWER,
   orderId,
   poolItem,
@@ -91,6 +92,97 @@ describe('the ready pool', () => {
     }
     expect(parsePoolPage({ items: 'none', next_page_token: null })).toBeUndefined();
     expect(parsePoolPage(null)).toBeUndefined();
+  });
+});
+
+/**
+ * **The card of a parcel in either form** (contract 5.193.0). A staff read of the pool may carry the full `DeliveryCard` (the number in full) or the `MaskedDeliveryCard` (the number as a hint and none in full),
+ * and the API will send staff the masked one: the judge reads the members both forms have and neither of the two in which they differ, so the portal takes both and holds nothing of a number or of its hint.
+ * `test/dispatch-planning-contract.test.ts` holds the members the judge reads to both forms of the contract.
+ */
+describe('the card of a parcel of the pool, in either form', () => {
+  /** The same two parcels, a visit of two, as the full card gives them or as the masked card does. */
+  const parcels = (masked: boolean) => [
+    poolItem({
+      letter: 'a',
+      visit: 'a',
+      visitSize: 2,
+      level: 4,
+      facts: ['premium'],
+      suggested: 2,
+      landmark: 'By the mosque',
+      note: 'Gate 4',
+      size: 'LARGE',
+      handling: ['HIGH_VALUE'],
+      masked,
+    }),
+    poolItem({ letter: 'b', visit: 'a', visitSize: 2, masked }),
+  ];
+
+  // Break caught: a judge that asked for the number (or the hint) of the card it reads, so that the masked form the contract allows would be refused whole, and the pool would not open the day the API sends it.
+  it('reads the masked form as it reads the full form: the same view of every parcel', () => {
+    // The two answers are of the two forms: the masked card has the hint and no number, the full card the number and no hint.
+    expect(parcels(true)[0]?.card).toHaveProperty('recipient_phone_hint', HINT_IN_THE_ANSWER);
+    expect(parcels(true)[0]?.card).not.toHaveProperty('recipient_phone');
+    expect(parcels(false)[0]?.card).toHaveProperty('recipient_phone', NUMBER_IN_THE_ANSWER);
+    expect(parcels(false)[0]?.card).not.toHaveProperty('recipient_phone_hint');
+
+    const full = parsePoolPage(poolPage(parcels(false), 'next-1'));
+    const masked = parsePoolPage(poolPage(parcels(true), 'next-1'));
+    expect(full?.items).toHaveLength(2);
+    expect(masked).toEqual(full);
+    expect(masked?.items[0]).toMatchObject({
+      card: {
+        recipient_name: 'Recipient A',
+        destination: { address: 'A Demo Street, Osu', landmark: 'By the mosque' },
+        refined_location_note: 'Gate 4',
+        size_class: 'LARGE',
+        handling_flags: ['HIGH_VALUE'],
+      },
+      visit_size: 2,
+      priority: { level: 4, facts: ['premium'] },
+      suggested_position: 2,
+    });
+  });
+
+  // Break caught: the hint (or the number) kept in a view, which a page could then draw: a pool of two hundred parcels would put a masked number on a screen, in a test's snapshot or in a log.
+  it('keeps nothing of the number or of its hint in what it reads, from either form', () => {
+    for (const masked of [false, true]) {
+      const page = parsePoolPage(poolPage(parcels(masked)));
+      expect(page, `masked: ${String(masked)}`).toBeDefined();
+      const text = JSON.stringify(page);
+      expect(text).toContain('Recipient A');
+      expect(text).not.toMatch(/phone|hint/i);
+      expect(text).not.toContain(HINT_IN_THE_ANSWER);
+      expect(text).not.toContain(NUMBER_IN_THE_ANSWER.slice(-7));
+    }
+  });
+
+  // Break caught: a judge that took the form of the first parcel for the form of the page, or that refused one form among the other.
+  it('reads a page whose parcels are of both forms', () => {
+    const page = parsePoolPage(
+      poolPage([poolItem({ letter: 'a' }), poolItem({ letter: 'b', masked: true })]),
+    );
+    expect(page?.items.map((item) => item.card.recipient_name)).toEqual([
+      'Recipient A',
+      'Recipient B',
+    ]);
+  });
+
+  // Break caught: the judge of the masked form made so lenient that it takes what is not the API's (a size the contract does not have, or the card of another parcel).
+  it('still refuses a parcel that is not the API’s, in the masked form', () => {
+    const good = poolItem({ letter: 'a', masked: true });
+    const card = poolItem({ letter: 'b', masked: true }).card;
+    for (const bad of [
+      { ...poolItem({ letter: 'b', masked: true }), card: { ...card, size_class: 'HUGE' } },
+      {
+        ...poolItem({ letter: 'b', masked: true }),
+        card: poolItem({ letter: 'c', masked: true }).card,
+      },
+      { ...poolItem({ letter: 'b', masked: true }), card: { ...card, destination: 'nowhere' } },
+    ]) {
+      expect(parsePoolPage(poolPage([good, bad]))).toBeUndefined();
+    }
   });
 });
 
