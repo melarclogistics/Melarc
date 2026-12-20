@@ -567,7 +567,11 @@ describe('a reason exactly where the call failed (AC-SLICE-002-21), and what is 
     const again = await call(ops, retried, NO_ANSWER);
     expect([again.status, errorOf(again).details?.rule]).toEqual([409, 'already_confirmed']);
 
-    await recorded(ops, held, { outcome: 'reschedule' });
+    // A place asked for and not yet decided awaits Ops. (A reschedule that names no day and no place does not: its callback is an officer's to record, `undated-hold-follow-up.db.test.ts`.)
+    await recorded(ops, held, {
+      outcome: 'address_correction',
+      corrected_address: { address: '4 Ridge Road' },
+    });
     const waiting = await call(ops, held, { outcome: 'confirmed' });
     expect([waiting.status, errorOf(waiting).details?.rule]).toEqual([409, 'awaits_ops']);
 

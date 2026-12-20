@@ -221,6 +221,7 @@ export const RECIPIENT_CONFIRMATION_SCHEMA = described({
     delivery_day: DELIVERY_DAY,
     current_caller: CURRENT_CALLER,
     replacement_unreached: { type: 'boolean', enum: [true] },
+    held_for_arrangement: { type: 'boolean', enum: [true] },
     morning_notice: MORNING_NOTICE_SCHEMA,
     card: DELIVERY_CARD_SCHEMA,
   },

@@ -169,6 +169,8 @@ export interface RecipientConfirmationView {
   readonly current_caller: CurrentCallerView | null;
   /** Told to staff, and only when so: the official number was replaced and no call has been answered on it. */
   readonly replacement_unreached?: true;
+  /** Told to staff, and only when so: the record is held, the recipient was reached and asked for no day and no place, so nothing waits for Ops and an officer may record the callback (migration 0244). */
+  readonly held_for_arrangement?: true;
   /** Told to staff where a delivery-morning SMS is due for the promised day (SLICE-002, B8). */
   readonly morning_notice?: MorningNoticeView;
   /** The card with the number to dial (task B10): the record's, never a staff list's. */
@@ -1370,6 +1372,13 @@ export class RecipientConfirmationsService {
             )
           ).rows[0]
         : undefined;
+    // Whether the record is held with nothing for Ops to decide (the last call asked for no day and no place, no request waits, no refusal stands): told to staff, who may record the callback (migration 0244).
+    const arranging =
+      authorized.session.principalType === 'STAFF' &&
+      (
+        (await tx.execute(sql`select melarc.undated_hold(${orderId}::uuid) as open`)).rows[0] as
+          { open: boolean } | undefined
+      )?.open === true;
     return {
       hub: row.responsible_hub_id,
       confirmation: {
@@ -1381,6 +1390,7 @@ export class RecipientConfirmationsService {
         escalated_at: row.escalated_at === null ? null : instant(row.escalated_at),
         ...facts,
         ...(unreached ? { replacement_unreached: true as const } : {}),
+        ...(arranging ? { held_for_arrangement: true as const } : {}),
         ...(noticed === undefined
           ? {}
           : { morning_notice: morningNoticeViewOf(noticed as unknown as NoticeStateRow) }),

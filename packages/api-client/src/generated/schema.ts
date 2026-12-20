@@ -2,8 +2,8 @@
  * GENERATED FILE - DO NOT EDIT.
  *
  * Wire types for the Melarc API, generated from contracts/openapi.yaml:
- *   Melarc Platform API 5.190.0
- *   SHA-256 0fd645d0978ef1ddc9fcf7895179fe180e9a3585c62e646d1c4da1a990e7e4b5 (of the contract, line endings normalized to LF)
+ *   Melarc Platform API 5.191.0
+ *   SHA-256 aab6c17c89751258078038bcd6d5ac17c4d8584b4a62dd93b7c38dadafc22128 (of the contract, line endings normalized to LF)
  * Generator: openapi-typescript 7.13.0
  * Regenerate with: pnpm run api-client:generate
  */
@@ -5260,6 +5260,15 @@ export interface paths {
          *     again if need be. A version of another order, or one that is none, is `VALIDATION_FAILED`
          *     (`contact_version_unknown`) and nothing is kept.
          *
+         *     **A hold that names nothing is an officer's to call again** (5.191.0; the independent review of Batch 11, finding A; the state row is proposed for the Product Owner's signature,
+         *     state-machines.md 11). A record is `DETAILS_CORRECTION_REQUIRED` with nothing for Ops to decide when its last call that counts reached the recipient and asked for **no day and no place**
+         *     (a `reschedule` with a note and nothing else: the call form's "no arrangement agreed"), no request for a place is waiting and no refusal stands. The callback is then **an officer's call**
+         *     (`RecipientConfirmation.held_for_arrangement` says so), judged against the `contact_version` it names, and it takes the state **its own result gives, exactly as from `AWAITING_ATTEMPT`**: a
+         *     confirmation clears the order; a place or a day agreed is judged by the rules above (so a day that moves still needs that day's own call); another disagreement holds the record again; a
+         *     missed call, a refusal and a disputed fee are recorded as ever. **Nothing else is opened**: the Rider's call on such a record is still `awaits_ops`, and so is every other held record (a day or
+         *     a place asked for and not yet decided, a refusal that stands, the senior queue, which keeps its own exit), and nothing that is not a call (a date revised, an edit of the recipient, the
+         *     passing of days) confirms it.
+         *
          *     **There is NO fixed contact-attempt ceiling**. Retry whenever it is
          *     operationally useful - a Vendor-supplied number, an alternative contact, another try
          *     before the run departs. **No force-extension is required to call again**, and
@@ -5282,7 +5291,7 @@ export interface paths {
          *     **What a call answers when it is refused.** An order the caller has no call for - another hub's,
          *     not a doorstep order, or for a Rider one not on a stop of a `DRAFT` run assigned to it - is
          *     `NOT_FOUND`, one answer. `STATE_CONFLICT` names its rule: `already_confirmed` (a confirmed call
-         *     is not made again once the Rider has confirmed it on its day), `awaits_ops` (a reschedule, an address correction or a refusal awaits Ops),
+         *     is not made again once the Rider has confirmed it on its day), `awaits_ops` (a day or a place asked for, or a refusal, awaits Ops; a hold that asked for neither does not, for an officer: see above),
          *     `checkpoint_closed` (the order's run has left), `order_not_awaiting` (the order no longer
          *     awaits its recipient's call) and `contact_superseded` (the facts changed; the attempt is kept).
          *     `VALIDATION_FAILED` names `reason_not_carried` (a reason on a call that reached the recipient),
@@ -9061,7 +9070,7 @@ export interface paths {
          *     **The date is judged by the database, by the rule a routine reschedule on a call is judged by** (`reschedule_judgement`): an operating day (`SERVICE_DATE_NOT_PERMITTED`: a Sunday, a day
          *     that has passed), not the day already promised, not a parcel held by a refusal, a dispute or a restriction, not past dispatch, standing on no run that is not a draft, **no change of
          *     price** (a date that adds or removes the corridor's off-day fee is never revised here: it goes through the order-terms change, the controlled repricing) and **inside the hub's window of
-         *     days from the original scheduled date** (`delivery_reschedule_window_days`, unset until the owner sets it: `STATE_CONFLICT` with the rule `window_unset`; beyond it, `beyond_window`,
+         *     days from the original scheduled date** (`delivery_reschedule_window_days`: 14 days at the Accra hub, set by the owner on 16 December 2026 and given by the seed and by migration 0225; no default is taken in code, so a hub with no value in force has no window and a revision there is `STATE_CONFLICT` with the rule `window_unset`, and a value that is not a whole number of days from 1 to 365 is `window_invalid`; beyond it, `beyond_window`,
          *     which waits for the Vendor's agreement and the Senior Ops extension). Each refusal names its rule in `details.rule`. A live approval of the parcel's load ends. **A parcel that stands on a draft planned for another
          *     day is taken off it in the same change**, its stop kept as history with the system's reason `RESCHEDULED`; nobody puts it on another run by itself (Ops adds it to a draft of its
          *     new day), and a parcel that is on a draft of another day by any other way still holds the approval (`date_mismatch`).
@@ -17754,6 +17763,11 @@ export interface components {
              * @enum {boolean}
              */
             replacement_unreached?: true;
+            /**
+             * @description Told to staff, and only when so (5.191.0): the record is `DETAILS_CORRECTION_REQUIRED` with nothing for Ops to decide, because its last call that counts reached the recipient and asked for no day and no place, no request for a place is waiting and no refusal stands. An officer may record the callback (`recordConfirmationAttempt`); the Rider's call on it is still `awaits_ops`. Absent otherwise.
+             * @enum {boolean}
+             */
+            held_for_arrangement?: true;
             /**
              * Format: uuid
              * @description The version of the official number, the destination in force and the committed date: opaque, one order's, new whenever one of them changes (the same values restored are a new one). A call names it.

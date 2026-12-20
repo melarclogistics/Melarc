@@ -900,6 +900,8 @@ describe('the functions, as the catalogue and the posture check see them', () =>
       'melarc.search_recipient_calls',
       // SLICE-002, Batch 8 A5 (migration 0238): the call's state in effect.
       'melarc.call_state_in_effect',
+      // SLICE-002, Batch 12, finding A (migration 0244): whether a held record names nothing for Ops to decide.
+      'melarc.undated_hold',
     ]);
     // And the notification lane's, through its grant set and through the worker login that inherits it (the check asks both): the one operation that tells a
     // handshake its code was accepted by the provider (0070), and the one that gives the lane the number a fallback code is texted to (0073, F-23).

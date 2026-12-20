@@ -97,6 +97,7 @@
 #   5.188.0 A    SLICE-002, Batch 8 A6: every parcel of a shared number can be reached. `lookupRecords` takes `hub_id` (the calls are searched within that hub of the grant; other kinds ignore it) and says `recipient_calls_truncated` where more parcels share the number than its fifty; the staff list of `listRecipientConfirmations` takes `same_number_as` (an order of the grant: the parcels of its number, every view unless one is asked, on the queue's pages). Added members and a parameter; no number is in an address or a token
 #   5.189.0 R    SLICE-002, Batch 10 B9-09: the description of `reviseDeliveryCommitment` says what the database does (migration 0220, the latest writer of a later promise): a parcel that stands on a draft planned for another day is taken off it in the same change, its stop kept as history with the system's reason `RESCHEDULED`, where it said the parcel stayed on that draft until Ops removed it. No behaviour, member, parameter or answer changes
 #   5.190.0 R    SLICE-002, Batch 11 (the independent review of Batch 10, findings 06 and 08; migration 0243; descriptions only, no member, type or parameter changes): **the requests of a parcel are listed whole** (`listDeliveryLocationChanges` ended at the fiftieth request, and its `ETag` and the lookup of a decision were made of that cut: a request beyond it was neither shown nor part of the version and, waiting alone, could not be decided; the cap is off), and **a telephone number typed into the words of a staff projection is masked to its last three digits** where the read is an officer's and is no authorised contact record: the places and notes of `listDeliveryLocationChanges` and of the request `decideDeliveryLocationChange` answers, and the words of the cards of `listReadyPool`. The rider that holds the call reads its own words as they were told, and every contracted dialable number is as it was. One stale sentence of `recordConfirmationAttempt` is corrected as well (it said the Vendor is told after every failed call, a NO_ANSWER included; Rounds 5 and 6 replaced that: `AC-SLICE-002-22`, `-69`, `-70`)
+#   5.191.0 A    SLICE-002, Batch 12 (the independent review of Batch 11, finding A; migration 0244): **a hold in which no arrangement was agreed is an officer's to call again.** `RecipientConfirmation` gains the optional `held_for_arrangement` (`true`, told to staff, and only when so): the record is `DETAILS_CORRECTION_REQUIRED` with nothing for Ops to decide (its last call that counts reached the recipient and asked for no day and no place, no request for a place waits, no refusal stands). `recordConfirmationAttempt` takes an officer's call on such a record, judged against the version it names, and it takes the state its own result gives exactly as from `AWAITING_ATTEMPT`; the Rider's call and every other held record are still `STATE_CONFLICT` `awaits_ops` (a state row proposed for the Product Owner's signature, state-machines.md 11). **Descriptions**: the window of `reviseDeliveryCommitment` is `delivery_reschedule_window_days`, 14 days at the Accra hub (set by the owner on 16 December 2026; the seed and migration 0225 give it), and only a hub with no value in force has none (`window_unset`): the sentence that said it was unset until the owner sets it is corrected. No operation, permission or error code changes.
 # Owns:   the authoritative FE–BE contract for the pickup → hub receiving → itemization thread
 # Governed by: PROJECT_MASTER_SPECIFICATION.md §39.1, §42; contracts/* for every referenced code
 #
@@ -107,7 +108,7 @@ openapi: 3.1.0
 
 info:
   title: Melarc Platform API
-  version: 5.190.0
+  version: 5.191.0
   summary: Pickup request through hub itemization.
   description: |
     Authoritative FE–BE contract per §39.1. Neither frontend nor backend may independently
@@ -8203,6 +8204,15 @@ paths:
         again if need be. A version of another order, or one that is none, is `VALIDATION_FAILED`
         (`contact_version_unknown`) and nothing is kept.
 
+        **A hold that names nothing is an officer's to call again** (5.191.0; the independent review of Batch 11, finding A; the state row is proposed for the Product Owner's signature,
+        state-machines.md 11). A record is `DETAILS_CORRECTION_REQUIRED` with nothing for Ops to decide when its last call that counts reached the recipient and asked for **no day and no place**
+        (a `reschedule` with a note and nothing else: the call form's "no arrangement agreed"), no request for a place is waiting and no refusal stands. The callback is then **an officer's call**
+        (`RecipientConfirmation.held_for_arrangement` says so), judged against the `contact_version` it names, and it takes the state **its own result gives, exactly as from `AWAITING_ATTEMPT`**: a
+        confirmation clears the order; a place or a day agreed is judged by the rules above (so a day that moves still needs that day's own call); another disagreement holds the record again; a
+        missed call, a refusal and a disputed fee are recorded as ever. **Nothing else is opened**: the Rider's call on such a record is still `awaits_ops`, and so is every other held record (a day or
+        a place asked for and not yet decided, a refusal that stands, the senior queue, which keeps its own exit), and nothing that is not a call (a date revised, an edit of the recipient, the
+        passing of days) confirms it.
+
         **There is NO fixed contact-attempt ceiling**. Retry whenever it is
         operationally useful - a Vendor-supplied number, an alternative contact, another try
         before the run departs. **No force-extension is required to call again**, and
@@ -8225,7 +8235,7 @@ paths:
         **What a call answers when it is refused.** An order the caller has no call for - another hub's,
         not a doorstep order, or for a Rider one not on a stop of a `DRAFT` run assigned to it - is
         `NOT_FOUND`, one answer. `STATE_CONFLICT` names its rule: `already_confirmed` (a confirmed call
-        is not made again once the Rider has confirmed it on its day), `awaits_ops` (a reschedule, an address correction or a refusal awaits Ops),
+        is not made again once the Rider has confirmed it on its day), `awaits_ops` (a day or a place asked for, or a refusal, awaits Ops; a hold that asked for neither does not, for an officer: see above),
         `checkpoint_closed` (the order's run has left), `order_not_awaiting` (the order no longer
         awaits its recipient's call) and `contact_superseded` (the facts changed; the attempt is kept).
         `VALIDATION_FAILED` names `reason_not_carried` (a reason on a call that reached the recipient),
@@ -14060,7 +14070,7 @@ paths:
         **The date is judged by the database, by the rule a routine reschedule on a call is judged by** (`reschedule_judgement`): an operating day (`SERVICE_DATE_NOT_PERMITTED`: a Sunday, a day
         that has passed), not the day already promised, not a parcel held by a refusal, a dispute or a restriction, not past dispatch, standing on no run that is not a draft, **no change of
         price** (a date that adds or removes the corridor's off-day fee is never revised here: it goes through the order-terms change, the controlled repricing) and **inside the hub's window of
-        days from the original scheduled date** (`delivery_reschedule_window_days`, unset until the owner sets it: `STATE_CONFLICT` with the rule `window_unset`; beyond it, `beyond_window`,
+        days from the original scheduled date** (`delivery_reschedule_window_days`: 14 days at the Accra hub, set by the owner on 16 December 2026 and given by the seed and by migration 0225; no default is taken in code, so a hub with no value in force has no window and a revision there is `STATE_CONFLICT` with the rule `window_unset`, and a value that is not a whole number of days from 1 to 365 is `window_invalid`; beyond it, `beyond_window`,
         which waits for the Vendor's agreement and the Senior Ops extension). Each refusal names its rule in `details.rule`. A live approval of the parcel's load ends. **A parcel that stands on a draft planned for another
         day is taken off it in the same change**, its stop kept as history with the system's reason `RESCHEDULED`; nobody puts it on another run by itself (Ops adds it to a draft of its
         new day), and a parcel that is on a draft of another day by any other way still holds the approval (`date_mismatch`).
@@ -26754,6 +26764,12 @@ components:
           enum: [true]
           description: >-
             Told to staff, and only when so: the official number was replaced and no call has been answered on it.
+        held_for_arrangement:
+          type: boolean
+          enum: [true]
+          description: >-
+            Told to staff, and only when so (5.191.0): the record is `DETAILS_CORRECTION_REQUIRED` with nothing for Ops to decide, because its last call that counts reached the recipient and asked for no day
+            and no place, no request for a place is waiting and no refusal stands. An officer may record the callback (`recordConfirmationAttempt`); the Rider's call on it is still `awaits_ops`. Absent otherwise.
         contact_version:
           type: string
           format: uuid

@@ -465,6 +465,8 @@ describe('who can reach the bootstrap, and by what', () => {
       'melarc.search_recipient_calls',
       // SLICE-002, Batch 8 A5 (migration 0238): the call's state in effect.
       'melarc.call_state_in_effect',
+      // SLICE-002, Batch 12, finding A (migration 0244): whether a held record names nothing for Ops to decide.
+      'melarc.undated_hold',
     ]);
   });
 
