@@ -64,7 +64,7 @@ async function typeServiceDate(page: Page, day: string): Promise<void> {
 }
 
 /** An officer a journey makes through the real screens: created by one administrator, approved by the other, set up from the captured link. */
-async function makeOfficers(
+export async function makeOfficers(
   { page, context }: JourneyContext,
   world: World,
   officers: readonly { readonly person: PersonState; readonly role: string }[],
