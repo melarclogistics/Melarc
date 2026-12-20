@@ -146,6 +146,40 @@ export function record(overrides: Record<string, unknown> = {}) {
   };
 }
 
+/**
+ * A record the server tells staff is **a hold that names nothing** (contract 5.191.0): `DETAILS_CORRECTION_REQUIRED` because its last call that counts reached the recipient and agreed nothing (a `reschedule`
+ * that names no day), with `held_for_arrangement: true`, which is told to staff and only when so. `recordHeldForOps` is the other hold: the recipient asked for a day, nothing is decided, and the field is absent.
+ */
+export const recordHeldForArrangement = (overrides: Record<string, unknown> = {}) =>
+  record({
+    state: 'DETAILS_CORRECTION_REQUIRED',
+    held_for_arrangement: true,
+    confirmation_attempts: [
+      attempt({
+        outcome: 'reschedule',
+        reason_code: null,
+        reason_label: null,
+        note: 'Leaves the office at 2 pm; the route cannot do that',
+        requested_date: null,
+      }),
+    ],
+    ...overrides,
+  });
+
+export const recordHeldForOps = (overrides: Record<string, unknown> = {}) =>
+  record({
+    state: 'DETAILS_CORRECTION_REQUIRED',
+    confirmation_attempts: [
+      attempt({
+        outcome: 'reschedule',
+        reason_code: null,
+        reason_label: null,
+        requested_date: '2026-12-21',
+      }),
+    ],
+    ...overrides,
+  });
+
 export const heldParcel = (overrides: Record<string, unknown> = {}) => ({
   order_id: ORDER_A,
   order_code: 'ACC-OR-7KQ2MZ',

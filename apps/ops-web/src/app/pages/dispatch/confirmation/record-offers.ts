@@ -9,18 +9,27 @@ import type {
  */
 
 /**
- * What the call section offers: `read-only` (the session lacks the key of the calls, so it reads the call and records nothing), `refused` (the parcel is refused, and a standing refusal is lifted by the two
- * words of the hold section, never by a call) or `open` (the claim, the takeover and the form). **`open` is not a promise that the server will take a call**: a parcel held for the office answers a call it
- * does not take in its own words.
+ * What the call section offers (`ConfirmationRecordView`'s state and `held_for_arrangement`, and the key of the calls):
+ * - `read-only`: the session lacks the key of the calls, so it reads the call and records nothing;
+ * - `refused`: the parcel is refused, and a standing refusal is lifted by the two words of the hold section, never by a call;
+ * - `awaits-office`: the parcel is held and **waits for Ops** (a day or a place asked for and not yet decided): the server refuses a call there (`awaits_ops`), so no form is drawn and the words say it;
+ * - `follow-up`: the parcel is held because **a call reached the recipient and agreed nothing** (`held_for_arrangement`, told to staff and only when so): an officer's call is taken again, exactly as from the
+ *   first call, so the form is drawn with the words of the hold above it;
+ * - `open`: the claim, the takeover and the form. **`open` is not a promise that the server takes a call** (a senior decision is a senior officer's, a confirmed parcel may be confirmed already): it answers in its own words.
+ * **Only a held parcel is decided by the field**: it opens nothing else, whatever it says.
  */
-export type CallOffer = 'read-only' | 'refused' | 'open';
+export type CallOffer = 'read-only' | 'refused' | 'awaits-office' | 'follow-up' | 'open';
 
 export function callOfferOf(
-  record: Pick<ConfirmationRecordView, 'state'>,
+  record: Pick<ConfirmationRecordView, 'state' | 'held_for_arrangement'>,
   canWork: boolean,
 ): CallOffer {
   if (!canWork) return 'read-only';
-  return record.state === 'REFUSED' ? 'refused' : 'open';
+  if (record.state === 'REFUSED') return 'refused';
+  if (record.state === 'DETAILS_CORRECTION_REQUIRED') {
+    return record.held_for_arrangement ? 'follow-up' : 'awaits-office';
+  }
+  return 'open';
 }
 
 /**

@@ -641,6 +641,11 @@ export interface ConfirmationRecordView {
   readonly escalated_at: string | null;
   readonly delivery_day: DayView | null;
   readonly current_caller: CallerView | null;
+  /**
+   * **A hold that names nothing** (contract 5.191.0): the record is held (`DETAILS_CORRECTION_REQUIRED`) because a call reached the recipient and agreed nothing, with nothing for Ops to decide, so an officer's
+   * call is taken again. The server tells staff and only when so; **missing is false**, and the judge only reads it: it is no state and opens nothing but what `callOfferOf` says.
+   */
+  readonly held_for_arrangement: boolean;
 }
 
 export function parseRecord(body: unknown): ConfirmationRecordView | undefined {
@@ -654,9 +659,11 @@ export function parseRecord(body: unknown): ConfirmationRecordView | undefined {
   const day = parseDay(body.delivery_day);
   const caller = parseCaller(body.current_caller);
   const list = body.confirmation_attempts ?? [];
+  const arranging = body.held_for_arrangement;
   if (
     order_id === undefined ||
     card?.order_id !== order_id ||
+    (arranging !== undefined && typeof arranging !== 'boolean') ||
     morning === undefined ||
     version === undefined ||
     !isOneOf(CONFIRMATION_STATES, body.state) ||
@@ -686,6 +693,7 @@ export function parseRecord(body: unknown): ConfirmationRecordView | undefined {
     escalated_at: escalated,
     delivery_day: day,
     current_caller: caller,
+    held_for_arrangement: arranging === true,
   };
 }
 

@@ -252,6 +252,22 @@ describe('the words of the call form', () => {
     }
   });
 
+  // Break caught (finding A): the words of a hold that names nothing telling it as a miss, a refusal, a charge or a promise, or a held parcel that waits for Ops told in words other than the server's own refusal
+  // (the officer would read one sentence before a call and another after it).
+  it('say what happened on a hold that names nothing, and say a held parcel waits for the office in the words of its refusal', () => {
+    expect(CALL_WORDS.held.followUp).toBe(
+      'A call reached the recipient and nothing was agreed. Record what is agreed on this call.',
+    );
+    expect(CALL_WORDS.held.followUp).not.toMatch(
+      /\b(miss(ed)?|fail(ed|ure)?|refus(al|ed|e)|declin\w*|fee|fees|charge[ds]?|penalt\w*|tomorrow|slot|window|will be (confirmed|delivered))\b/i,
+    );
+    expect(CALL_WORDS.held.awaitsOffice).toBe(
+      problemOf(failure(409, 'STATE_CONFLICT', 'awaits_ops'), {
+        operation: 'recordConfirmationAttempt',
+      }).message,
+    );
+  });
+
   // Break caught: a hold on an amount or a receiver told in words that do not say what to do next (a dead end), or an empty string drawn as a message.
   it('say what to do about what is held, and are none of them empty', () => {
     for (const text of everyCallWord()) expect(text.trim().length, text).toBeGreaterThan(0);

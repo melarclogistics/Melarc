@@ -11,6 +11,9 @@ const OTHER_HUB = 'This parcel belongs to a hub your account does not work in.';
 const NOT_FOUND = 'This parcel could not be found.';
 const NOTE_REFUSED =
   'Check the note marked below: it was not accepted as written. Keep it to one line, and leave out email addresses and telephone numbers.';
+/** What a held parcel that waits for the office says, as a refusal of a call and as the section of the call says it before any call is tried: one sentence, in one place. */
+const AWAITS_OPS =
+  'This parcel is waiting for the office to settle what the recipient asked. Another call can be recorded once that is settled.';
 
 /**
  * A rule's words for the codes it can come with: a conflict is `STATE_CONFLICT`, a refusal of what was typed is `VALIDATION_FAILED` or `REASON_REQUIRED`, and any other refusal needs no code. The table
@@ -95,11 +98,7 @@ export const DISPATCH_COPY: readonly CopyRule[] = [
     'The details changed while you were calling. This call was kept as history. Check the new details and call again.',
   ),
   // The four refusals of a call that is not asked for: each says what is true of the parcel, never that the details changed.
-  ...ruled(
-    'recordConfirmationAttempt',
-    'awaits_ops',
-    'This parcel is waiting for the office to settle what the recipient asked. Another call can be recorded once that is settled.',
-  ),
+  ...ruled('recordConfirmationAttempt', 'awaits_ops', AWAITS_OPS),
   ...ruled(
     'recordConfirmationAttempt',
     'already_confirmed',
@@ -349,6 +348,16 @@ export const CALL_WORDS = {
   begun: {
     about: 'You began this call about the earlier details, not the ones on the record now.',
     newCall: 'A new call is about the details as they are now.',
+  },
+  /**
+   * A held parcel, as the call section tells it (Batch 12, finding A of the review of Batch 11; contract 5.191.0). `followUp` is said above the form of **a hold that names nothing** (`held_for_arrangement`: a call
+   * reached the recipient and agreed nothing, and nothing waits for Ops), where an officer's call is taken again; it claims nothing but what happened. `awaitsOffice` is said instead of the form for every other held
+   * parcel, which waits for the office: the words of the refusal the server gives a call there (`awaits_ops`), so that the officer is not led to a form that would be refused.
+   */
+  held: {
+    followUp:
+      'A call reached the recipient and nothing was agreed. Record what is agreed on this call.',
+    awaitsOffice: AWAITS_OPS,
   },
   /**
    * How the queue tells a reschedule as the last call of a parcel (Batch 12): **a queue item carries the outcome and no day**, so the last call may have asked for another day or reached the recipient and

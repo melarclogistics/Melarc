@@ -355,6 +355,12 @@ export function CallSection({
     }
   }
 
+  const recordedAlert = done ? (
+    <Alert variant="success">
+      The call is recorded. The parcel reads as the server now has it.
+    </Alert>
+  ) : null;
+
   return (
     <Section title="The call">
       <div className="dispatch-call">
@@ -389,7 +395,13 @@ export function CallSection({
 
         {offer === 'read-only' ? (
           <p>{cannotText('dispatch.recipient_confirmation.work')} You can read this record.</p>
-        ) : offer === 'refused' ? null : (
+        ) : offer === 'refused' ? null : offer === 'awaits-office' ? (
+          // A held parcel that waits for the office: the call that was just recorded is told, and the words say why no form is drawn.
+          <>
+            {recordedAlert}
+            <p>{CALL_WORDS.held.awaitsOffice}</p>
+          </>
+        ) : (
           <>
             <div className="dispatch-call__claim">
               {holdsIt ? null : (
@@ -408,11 +420,7 @@ export function CallSection({
               )}
               {claimWords === undefined ? null : <Alert variant="danger">{claimWords}</Alert>}
             </div>
-            {done ? (
-              <Alert variant="success">
-                The call is recorded. The parcel reads as the server now has it.
-              </Alert>
-            ) : null}
+            {recordedAlert}
             {stale ? (
               <Alert
                 variant="danger"
@@ -457,6 +465,9 @@ export function CallSection({
                   </p>
                 ) : null}
               </Alert>
+            ) : null}
+            {offer === 'follow-up' ? (
+              <p className="dispatch-call__facts">{CALL_WORDS.held.followUp}</p>
             ) : null}
             <form
               ref={formElement}

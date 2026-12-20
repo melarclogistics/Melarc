@@ -197,4 +197,13 @@ describe('the call that agreed nothing', () => {
       'reschedule',
     );
   });
+
+  // Break caught: the record's `held_for_arrangement` (Batch 12, finding A) becoming required, or taking another type or a value other than `true`, so that the offer of the follow-up call (`callOfferOf`)
+  // could no longer be read from the record as the judge reads it (`true` is told, absent is false).
+  it('tells a hold that names nothing by one optional field that is only ever true', () => {
+    const field = at('RecipientConfirmation', 'held_for_arrangement');
+    expect(field.type).toBe('boolean');
+    expect(field.enum).toEqual([true]);
+    expect(at('RecipientConfirmation').required ?? []).not.toContain('held_for_arrangement');
+  });
 });

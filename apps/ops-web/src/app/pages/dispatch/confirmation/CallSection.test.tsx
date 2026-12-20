@@ -16,6 +16,8 @@ import {
   location,
   reasonsAnswer,
   record,
+  recordHeldForArrangement,
+  recordHeldForOps,
 } from '../../../../test-support/confirmation-fixture';
 import {
   installFakeApi,
@@ -1817,5 +1819,155 @@ describe('a call whose answer was lost', () => {
     expect(sent(ATTEMPT)[1]?.headers.get('Idempotency-Key')).toBe(
       sent(ATTEMPT)[0]?.headers.get('Idempotency-Key'),
     );
+  });
+});
+
+/**
+ * **A hold that names nothing is an officer's to call again** (Batch 12, finding A of the independent review of Batch 11; contract 5.191.0). Ama says she leaves at 2 pm and nothing is agreed, the parcel is held,
+ * and she rings back: the officer records what is agreed on that call. The record says so to staff (`held_for_arrangement`, only when so) and **the call is then the same call as any**: the form, one request
+ * (`buildAttempt`), the version in force, one key, a retry that repeats key and body. Every other held record waits for the office and is drawn with no form, in the words of the refusal the server would give;
+ * a session without the key reads only; the field opens nothing but a held parcel.
+ */
+describe('a hold in which no arrangement was agreed', () => {
+  const followUp = () => screen.queryByText(CALL_WORDS.held.followUp);
+  const form = () => screen.queryByRole('radio', { name: 'Confirmed' });
+
+  // Break caught (finding A): a recipient who rings back after a call that agreed nothing cannot be recorded (the form is drawn for no hold), or is drawn a form with no word of why it is there.
+  it('draws the call form with the words of the hold above it', async () => {
+    open(WORK_KEYS, {}, recordHeldForArrangement());
+    await page();
+    expect(await screen.findByText(CALL_WORDS.held.followUp)).toBeVisible();
+    expect(form()).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Start the call' })).toBeVisible();
+    expect(screen.queryByText(CALL_WORDS.held.awaitsOffice)).toBeNull();
+    // The words of the record itself stay: the history says nothing was agreed.
+    expect(screen.getByText(CALL_WORDS.noArrangement.historyDetail)).toBeVisible();
+  });
+
+  // Break caught (finding A): the call from the hold sent as another kind of request (another body, a time, no key, the version of a page read since), or the officer's word lost.
+  it('sends the call as any other: one request, the version in force and one key', async () => {
+    const { user } = open(
+      WORK_KEYS,
+      { [ATTEMPT]: () => json(201, record({ state: 'CONFIRMED' })) },
+      recordHeldForArrangement(),
+    );
+    await page();
+    await choose(user, 'Confirmed');
+    await user.type(noteField(), 'Ama will receive it at the office reception');
+    await recordTheCall(user);
+    await waitFor(() => {
+      expect(sent(ATTEMPT)).toHaveLength(1);
+    });
+    expect(await bodyOf()).toEqual({
+      contact_version: VERSION_A,
+      outcome: 'confirmed',
+      note: 'Ama will receive it at the office reception',
+    });
+    expect(sent(ATTEMPT)[0]?.headers.get('Idempotency-Key') ?? '').toMatch(KEY);
+    // What the page then says is what the server answered: the parcel is confirmed and the hold's words are gone.
+    expect(await screen.findByText(/The call is recorded/)).toBeVisible();
+    expect(await screen.findByText('Ama Mensah. Confirmed.')).toBeVisible();
+    expect(followUp()).toBeNull();
+  });
+
+  // Break caught (finding A): a lost answer of the call from the hold sent again as a new call (another key or body), which the server would take as a second call.
+  it('repeats the key and the body when the answer of the call was lost', async () => {
+    let calls = 0;
+    const { user } = open(
+      WORK_KEYS,
+      {
+        [ATTEMPT]: () => {
+          calls += 1;
+          return calls === 1
+            ? Promise.reject(new TypeError('Failed to fetch'))
+            : Promise.resolve(json(201, record({ state: 'CONFIRMED' })));
+        },
+      },
+      recordHeldForArrangement(),
+    );
+    await page();
+    await choose(user, 'Confirmed');
+    await recordTheCall(user);
+    await alertSaying(/We could not confirm whether this was done/);
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => {
+      expect(sent(ATTEMPT)).toHaveLength(2);
+    });
+    expect(await bodyOf(ATTEMPT, 1)).toEqual(await bodyOf(ATTEMPT, 0));
+    expect(await bodyOf(ATTEMPT, 1)).toEqual({ contact_version: VERSION_A, outcome: 'confirmed' });
+    expect(sent(ATTEMPT)[1]?.headers.get('Idempotency-Key')).toBe(
+      sent(ATTEMPT)[0]?.headers.get('Idempotency-Key'),
+    );
+  });
+
+  // Break caught (finding A): a second call that agrees nothing again takes the form away (so that the next ring cannot be recorded), or loses the word that the call was recorded.
+  it('keeps the form and the words when the call agreed nothing again', async () => {
+    const { user } = open(
+      WORK_KEYS,
+      { [ATTEMPT]: () => json(201, recordHeldForArrangement()) },
+      recordHeldForArrangement(),
+    );
+    await page();
+    await choose(user, 'No arrangement agreed');
+    await user.type(noteField(), 'Still at work; she will ring again');
+    await recordTheCall(user);
+    expect(await screen.findByText(/The call is recorded/)).toBeVisible();
+    expect(await screen.findByText(CALL_WORDS.held.followUp)).toBeVisible();
+    expect(form()).toBeEnabled();
+  });
+
+  // Break caught (finding A): a hold that waits for Ops (the recipient asked for a day and nothing is decided) drawn a form that the server then refuses, or no word of why there is none.
+  it('draws no form for a hold that waits for the office, and says so in the words of the refusal', async () => {
+    open(WORK_KEYS, {}, recordHeldForOps());
+    await page();
+    expect(await screen.findByText(CALL_WORDS.held.awaitsOffice)).toBeVisible();
+    expect(form()).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Start the call' })).toBeNull();
+    expect(followUp()).toBeNull();
+  });
+
+  // Break caught (finding A): the word that a call was recorded lost once the parcel is held for the office again, because the form that carried it is no longer drawn.
+  it('tells a call recorded from the hold that now waits for the office', async () => {
+    const { user } = open(
+      WORK_KEYS,
+      { [ATTEMPT]: () => json(201, recordHeldForOps()) },
+      recordHeldForArrangement(),
+    );
+    await page();
+    await choose(user, 'Asked for another day');
+    await typeDay(user, '21122026');
+    await recordTheCall(user);
+    await waitFor(() => {
+      expect(sent(ATTEMPT)).toHaveLength(1);
+    });
+    expect(await screen.findByText(/The call is recorded/)).toBeVisible();
+    expect(await screen.findByText(CALL_WORDS.held.awaitsOffice)).toBeVisible();
+    expect(form()).toBeNull();
+    expect(followUp()).toBeNull();
+  });
+
+  // Break caught (finding A): a session without the key of the calls drawn a form for the hold, or the words that invite a call.
+  it('is a reading only for a session without the key of the calls', async () => {
+    open(['dispatch.read'], {}, recordHeldForArrangement());
+    await page();
+    expect(
+      await screen.findByText(/Your account can’t work the calls to recipients/),
+    ).toBeVisible();
+    expect(form()).toBeNull();
+    expect(followUp()).toBeNull();
+    expect(screen.queryByText(CALL_WORDS.held.awaitsOffice)).toBeNull();
+  });
+
+  // Break caught (finding A): the field taken for a state of its own, so that it opens the form on a parcel the server keeps shut, or shuts the senior queue's exit.
+  it('opens nothing but a held parcel: an escalated one keeps the form it had, with no word of a hold', async () => {
+    open(
+      WORK_KEYS,
+      {},
+      { state: 'ESCALATED', escalated_at: '2026-12-18T10:00:00.000Z', held_for_arrangement: true },
+    );
+    await page();
+    expect(await screen.findByRole('radio', { name: 'Confirmed' })).toBeEnabled();
+    expect(followUp()).toBeNull();
+    expect(screen.queryByText(CALL_WORDS.held.awaitsOffice)).toBeNull();
   });
 });

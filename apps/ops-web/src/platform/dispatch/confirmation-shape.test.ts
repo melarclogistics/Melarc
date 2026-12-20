@@ -8,6 +8,8 @@ import {
   maskedCard,
   queueItem,
   record,
+  recordHeldForArrangement,
+  recordHeldForOps,
 } from '../../test-support/confirmation-fixture';
 import {
   parseConfirmationItem,
@@ -525,5 +527,47 @@ describe('the search and the other reads', () => {
     expect(
       parseRunOptions({ items: [{ id: '1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d', state: 'DRAFT' }] }),
     ).toBeUndefined();
+  });
+});
+
+/**
+ * **The hold that names nothing** (`held_for_arrangement`, contract 5.191.0; SLICE-002, Batch 12, finding A of the independent review of Batch 11). The record says it to staff and only when so (`true`); it
+ * is absent otherwise, and for a rider. The judge only reads it and decides nothing: **missing is false**, and a value that is not a boolean is not the API's, so the record is refused whole.
+ */
+describe('the field that says a hold names nothing', () => {
+  it('is true when the record says so, and false when it says nothing', () => {
+    expect(parseRecord(record({ held_for_arrangement: true }))?.held_for_arrangement).toBe(true);
+    expect(parseRecord(record())?.held_for_arrangement).toBe(false);
+    expect(parseRecord(record({ held_for_arrangement: false }))?.held_for_arrangement).toBe(false);
+  });
+
+  // Break caught: a value that is not a boolean read as true or as nothing, so that a form is opened (or kept shut) on an answer that is not the API's.
+  it.each([['true'], [1], [null], ['yes'], [{}]])(
+    'refuses a record whose field is %j, whole',
+    (value) => {
+      expect(parseRecord(record({ held_for_arrangement: value }))).toBeUndefined();
+    },
+  );
+
+  it('is carried by the fixture of a hold that names nothing, and by none that waits for Ops', () => {
+    const naming = parseRecord(recordHeldForArrangement());
+    expect(naming?.state).toBe('DETAILS_CORRECTION_REQUIRED');
+    expect(naming?.held_for_arrangement).toBe(true);
+    expect(naming?.confirmation_attempts.every((call) => reachedWithNoArrangement(call))).toBe(
+      true,
+    );
+    const waiting = parseRecord(recordHeldForOps());
+    expect(waiting?.state).toBe('DETAILS_CORRECTION_REQUIRED');
+    expect(waiting?.held_for_arrangement).toBe(false);
+  });
+
+  // Break caught: the field read from a list item, which does not carry it, or taken as a state of its own.
+  it('is a fact of the record and of nothing else: a list item has none, and the state is untouched', () => {
+    const item = parseConfirmationItem(queueItem({ held_for_arrangement: true }));
+    expect(item).toBeDefined();
+    expect(item).not.toHaveProperty('held_for_arrangement');
+    expect(parseRecord(record({ state: 'CONFIRMED', held_for_arrangement: true }))?.state).toBe(
+      'CONFIRMED',
+    );
   });
 });
