@@ -5,8 +5,9 @@ import { expect } from '@playwright/test';
 import { arrange } from '../database.ts';
 import { readTexts } from '../messages.ts';
 import { signInAs } from './actions.ts';
+import { answerWords } from './delivery-diagnostics.ts';
 import {
-  destinationsOf,
+  arrangedCustodyDay,
   e164Of,
   expectationProblems,
   landmarkProblems,
@@ -14,8 +15,12 @@ import {
   morningTextProblems,
   orderOfStops,
   pause,
+  sameNumbers,
   spokenOf,
+  stopsCarryingANumber,
   textsSince,
+  textsTo,
+  textsToOthers,
 } from './delivery-facts.ts';
 import {
   approveTheLoad,
@@ -25,12 +30,14 @@ import {
   correctTheNumber,
   ensureDeliveryWorld,
   evidence,
+  expectCorrectionRefusedAfterDispatch,
   expectNoActsOfTheLoad,
   expectNoStartControl,
   expectParcelsWaitInQueueAndPool,
   expectRefusedTheActsOfTheLoad,
   expectRefusedTheStart,
-  finding,
+  expectRiderReads,
+  expectRiderReadsThePromise,
   moveTheStopUp,
   onTheHubDay,
   openTheRun,
@@ -43,6 +50,7 @@ import {
   riderCalls,
   runOf,
   sendTheTextNow,
+  signInAnotherRider,
   type ConfirmationRead,
   type MadeParcel,
   type ParcelSpec,
@@ -51,7 +59,7 @@ import {
 } from './delivery-world.ts';
 import { clearBrowser, fromPage } from './pages.ts';
 import type { JourneyContext } from './staff-journeys.ts';
-import { worldOf } from './world.ts';
+import { worldOf, type RiderState } from './world.ts';
 
 /**
  * **The normal path, N1 to N9, walked on the real stack, in two journeys** (acceptance section 1.1; SLICE-002 task E6). Two recipient-paid doorstep parcels, made on the real intake screens from an arranged collection,
@@ -67,7 +75,8 @@ import { worldOf } from './world.ts';
  * (`deliveryNormalWalk`) is N3b to N9, from the release on**: a run is released, approved, received and started only on its own day, so it needs the orders' own day to be today and **is skipped, with the reason, on
  * any other**, and it goes on with the run, the parcels and the rider's own session that E6.2a leaves for it (`CARRIED`; run alone it fails and says so). **As of 20 December 2026 (a Sunday) E6.2b had not run on the
  * real stack**: it is next walkable from Mon 21 Dec 2026 00:00 hub time. On a day that is not the orders' day, E6.2a ends by **asking the real stack what it answers to the next steps and telling it**
- * (`probeTheCalendarGate`, annotated as findings, never asserted).
+ * (`probeTheCalendarGate`: what the page says of the readiness, the check-ins and the blockers are annotated as findings; **the release is asserted**, Batch 12, finding F: every "Release for calls" the page draws is shut
+ * with the same words beside it, and the API refuses a release off its day).
  *
  * **The walk's ids** (SLICE-002-ACCEPTANCE.md, 1.1): E6.2a: N1, N2, N3. E6.2b: N3b, N3c, N4, N5 (the Ops half: an officer's corrected number applied at once; the Vendor's own submission is the vendor portal's and
  * is not walked), N6, N7, N7b, N8, N9.
@@ -89,11 +98,14 @@ import { worldOf } from './world.ts';
  * (`add-collected-delivery`) and the hub's morning time is set by an arrangement (`set-morning-sms-time`: **the owner has not set it**, D-02-53(a); its value, 23:59, is the harness's, so that no scheduled text can
  * race the early one); the texts reach the **capture sink only**, and no real provider is contacted.
  *
- * **Probed and told, not asserted.** The rider's filtered read of its calls (`listRecipientConfirmations` with `delivery_run_id`) and its read of the commitments of an order of its own run
- * (`listDeliveryCommitments`) were found, by a database test of Part A, to answer a rider an empty page and a 404 of a released draft, where the contract says the filter narrows to the stops of one run and the rider that
- * holds the call reads the commitments (and, in its own words, that a rider's items name their run only once it is dispatched). E6.2b **asserts the rider's unfiltered read** (which is proved: nothing of the run before
- * the release, both calls after it) and **asks the two reads and annotates what the real API answered** (`finding`), once after the release and once after the receipt, when the run is dispatched; it asserts neither,
- * until the lead has ruled whether the API or the contract is the one to change.
+ * **What a rider is told, asserted stage by stage** (Batch 12, finding B of the review of Batch 11, repaired in the API: `rider-confirmation-reads.db.test.ts` holds the same table on the real database). The rider the
+ * run is assigned to reads, **before the release**, nothing of its parcels (no call in its list or in the list narrowed to its run, no record, no promises: the draft is planning work); **after the release** each call in
+ * its list and in the list narrowed to the run (`delivery_run_id`), the record of the call and the promises of the parcel, with **its items naming no run and no stop**; **after the receipt, when the run is dispatched**,
+ * the same with the run and the stop named; and **another rider** (the first of the reference fixture, whose handset the planning half registers or finds) is told nothing of any of it at any stage. The promises it reads
+ * are the one in force, and tell it no word of who approved a change.
+ *
+ * **X79 (the refusal only).** After the receipt an officer's correction of the recipient of a parcel of the load is refused `409`, `STATE_CONFLICT`, rule `order_dispatched`, and the order does not move; that the instruction
+ * is kept and that the door handles the replacement is `SLICE-003`'s and is not walked.
  *
  * **What it does not walk, and why.** The **scheduled** morning text (and the early send followed by the scheduler, the heads-up, a retry of a notice, the failed first day and the day-two assistance): the day-end lane runs
  * every fifteen minutes in the stack, the owner's value pins it, and no arrangement may trigger it, so those rows are **blocked by name** in the journey that declares them, with the database test that proves each at the
@@ -135,6 +147,8 @@ interface Carried {
   readonly run: { readonly id: string; readonly code: string };
   /** The rider's token: a credential, held in memory only and never printed. */
   readonly token: string;
+  /** Another rider, which holds no run of this walk: its handset and its own token (a credential, held in memory only). */
+  readonly another: { readonly rider: RiderState; readonly token: string };
   readonly textsBefore: ReadonlySet<string>;
 }
 const CARRIED = new Map<string, Carried>();
@@ -154,66 +168,6 @@ export async function deliveryNormalWalk(journey: JourneyContext): Promise<void>
     continues: true,
     fromTheRelease: () => CARRIED.get(journey.stack.database.name)?.day,
   });
-}
-
-/** What a rider's handset can read and do, as a rider's session. */
-type AsTheRider = ReturnType<typeof asRider>;
-
-/**
- * **The rider's filtered read of its calls, asked and told** (`listRecipientConfirmations` with `delivery_run_id`). The contract says the filter narrows to the stops of one run, **and that a rider's items name their run
- * only once it is dispatched** (while the run is a draft the rider sees the call and not the run), so the two statements meet in a released draft: Part A's database test found the filtered read of a rider answers an
- * empty page there. What the real API answers at the moment asked, beside the rider's own unfiltered read of the same calls, is annotated as a finding and **not asserted**.
- */
-async function askTheFilteredCalls(
-  asTheRider: AsTheRider,
-  runId: string,
-  orderIds: readonly string[],
-  when: string,
-): Promise<void> {
-  const unfiltered = await asTheRider.get('/api/v1/recipient-confirmations?page_size=100');
-  const own =
-    unfiltered.status === 200
-      ? (
-          (unfiltered.body.items ?? []) as { order_id: string; delivery_run_id?: string | null }[]
-        ).filter((item) => orderIds.includes(item.order_id))
-      : [];
-  const named = own.filter((item) => item.delivery_run_id === runId).length;
-  const answer = await asTheRider.get(
-    `/api/v1/recipient-confirmations?delivery_run_id=${runId}&page_size=100`,
-  );
-  const held =
-    answer.status === 200
-      ? ((answer.body.items ?? []) as { order_id: string }[]).filter((item) =>
-          orderIds.includes(item.order_id),
-        ).length
-      : 0;
-  finding(
-    `${when}: listRecipientConfirmations with delivery_run_id of the run, read by the rider it is assigned to, answered ${String(answer.status)} with ${String(held)} of the ${String(orderIds.length)} calls of the run; the rider’s unfiltered read holds ${String(own.length)} of them and names the run on ${String(named)}. ${
-      held === orderIds.length
-        ? 'The filter holds every call of the run.'
-        : 'The filter holds fewer calls of the run than the unfiltered read does: the contract says it narrows to the stops of one run and that a rider’s items name the run only once it is dispatched; not asserted here, and the lead’s to rule on.'
-    }`,
-  );
-}
-
-/**
- * **The rider's read of the commitments of an order of its own run, asked and told** (`listDeliveryCommitments`): the contract says the rider that holds the order's call reads it, and Part A found it answers a
- * 404 to the rider of a released draft. What the real API answers at the moment asked is annotated as a finding and **not asserted**.
- */
-async function askTheCommitments(
-  asTheRider: AsTheRider,
-  orderId: string,
-  when: string,
-): Promise<void> {
-  const answer = await asTheRider.get(`/api/v1/orders/${orderId}/delivery-commitments`);
-  const count = answer.status === 200 ? ((answer.body.items ?? []) as unknown[]).length : 0;
-  finding(
-    `${when}: listDeliveryCommitments of an order of the rider’s own run, read by that rider, answered ${String(answer.status)}${answer.code === undefined ? '' : ` ${answer.code}`}${answer.status === 200 ? ` with ${String(count)} commitment(s)` : ''}. ${
-      answer.status === 200
-        ? 'The rider reads it, as the contract says.'
-        : 'The contract says the rider that holds the order’s call reads it: not asserted here, and the lead’s to rule on.'
-    }`,
-  );
 }
 
 async function planningHalf(journey: JourneyContext, today: string, step: Step): Promise<void> {
@@ -239,7 +193,6 @@ async function planningHalf(journey: JourneyContext, today: string, step: Step):
   const asTheRider = asRider(rider, token);
   const [a, b] = parcels;
   if (a === undefined || b === undefined) throw new Error('two parcels were made');
-  const orderIds = parcels.map((parcel) => parcel.orderId);
   expect(landmarksAreDistinct([a.landmark, b.landmark, SECOND_LANDMARK])).toBe(true);
 
   step('the day the orders are promised for, read from the orders');
@@ -277,16 +230,18 @@ async function planningHalf(journey: JourneyContext, today: string, step: Step):
     expect(stop.card ?? null, 'and no card with the number to dial before the release').toBeNull();
   }
   expect(
-    JSON.stringify(planned),
-    'the rider is told no recipient’s number before the release',
-  ).not.toContain('+233');
-  // The rider's own list of calls, unfiltered: the calls of other runs may be in it, so what is asserted is that none of this run's is.
-  const none = await asTheRider.get('/api/v1/recipient-confirmations?page_size=100');
-  expect(none.status).toBe(200);
-  expect(
-    (none.body.items as { order_id: string }[]).filter((item) => orderIds.includes(item.order_id)),
-    'the rider holds no call of this run until it is released',
-  ).toEqual([]);
+    JSON.stringify(planned).includes('+233'),
+    'the draft tells the rider a recipient’s number before the release',
+  ).toBe(false);
+  // The rider's own reads of its parcels: before the release it holds none of the calls of its draft (nothing in either list, no record, no promises).
+  await expectRiderReads(
+    asTheRider,
+    parcels,
+    run.id,
+    'DRAFT_NOT_RELEASED',
+    true,
+    'the assigned rider',
+  );
   await moveTheStopUp(page, 2, b.code);
   const reordered = await runOf(page, run.id);
   expect(orderOfStops(reordered.body.stops), 'the sequence is the officer’s').toEqual([
@@ -297,12 +252,25 @@ async function planningHalf(journey: JourneyContext, today: string, step: Step):
 
   if (day !== today) {
     step(
-      'the calendar gate: what the real stack answers on a day that is not the orders’ day (asked and told, never asserted)',
+      'the calendar gate: what the real stack answers on a day that is not the orders’ day (told as findings; the release is asserted: shut, with one set of words, and refused by the API)',
     );
     await probeTheCalendarGate(journey, { run, rider, token, committed: day, today });
   }
 
-  CARRIED.set(stack.database.name, { day, parcels: [a, b], run, token, textsBefore });
+  step(
+    'another rider signs in: a rider that holds no run of this walk is told nothing of its parcels',
+  );
+  const another = await signInAnotherRider(journey, world);
+  await expectRiderReads(
+    asRider(another.rider, another.token),
+    parcels,
+    run.id,
+    'DRAFT_NOT_RELEASED',
+    false,
+    'another rider',
+  );
+
+  CARRIED.set(stack.database.name, { day, parcels: [a, b], run, token, another, textsBefore });
 }
 
 async function releasedHalf(journey: JourneyContext, day: string, step: Step): Promise<void> {
@@ -324,6 +292,7 @@ async function releasedHalf(journey: JourneyContext, day: string, step: Step): P
     parcels: [a, b],
     run,
     token,
+    another,
     textsBefore,
   } = carried;
   const orderIds = [a.orderId, b.orderId];
@@ -350,6 +319,8 @@ async function releasedHalf(journey: JourneyContext, day: string, step: Step): P
   const world = await ensureDeliveryWorld(journey);
   const { dana, fay, rider } = world;
   const asTheRider = asRider(rider, token);
+  const asAnother = asRider(another.rider, another.token);
+  const custodyDay = arrangedCustodyDay(day);
   await page.setViewportSize({ width: 1600, height: 1000 });
 
   step(
@@ -365,44 +336,42 @@ async function releasedHalf(journey: JourneyContext, day: string, step: Step): P
   const released = await runOf(page, run.id);
   expect(released.body.state, 'the release is not the approval').toBe('DRAFT');
   expect(released.body.released_for_confirmation_at).not.toBeNull();
-  const calls = await asTheRider.get('/api/v1/recipient-confirmations?page_size=100');
-  expect(calls.status).toBe(200);
   expect(
-    (calls.body.items as { order_id: string }[])
-      .map((item) => item.order_id)
-      .filter((id) => orderIds.includes(id))
-      .toSorted(),
-    'from the release the rider holds the call of each parcel',
-  ).toEqual(orderIds.toSorted());
-  await askTheFilteredCalls(asTheRider, run.id, orderIds, 'after the release, the run a draft');
-  await askTheCommitments(asTheRider, a.orderId, 'after the release, the run a draft');
+    stopsCarryingANumber(released.body.stops),
+    'stops of the staff read of the released run that carry a number to dial: the number is the rider’s',
+  ).toBe(0);
+  // **The rider's reads at the release, asserted** (finding B): each call in its list and in the list narrowed to its run, the record and the promises, the run named in none of them; another rider is told nothing.
+  await expectRiderReads(asTheRider, [a, b], run.id, 'DRAFT_RELEASED', true, 'the assigned rider');
+  await expectRiderReadsThePromise(asTheRider, a, { custodyDay });
+  await expectRiderReadsThePromise(asTheRider, b, { custodyDay });
+  await expectRiderReads(asAnother, [a, b], run.id, 'DRAFT_RELEASED', false, 'another rider');
   const afterRelease = await asTheRider.get(`/api/v1/delivery-runs/${run.id}`);
   expect(
-    (afterRelease.body as unknown as RunRead).stops
-      .map((stop) => stop.card?.recipient_phone)
-      .toSorted(),
-    'the cards now carry the numbers to dial',
-  ).toEqual([a, b].map((parcel) => parcel.e164).toSorted());
+    sameNumbers(
+      (afterRelease.body as unknown as RunRead).stops.map((stop) => stop.card?.recipient_phone),
+      [a, b].map((parcel) => parcel.e164),
+    ),
+    'the cards of the stops carry the numbers to dial',
+  ).toBe(true);
   expect(await orderStates(page, orderIds)).toEqual(
     Object.fromEntries(orderIds.map((id) => [id, 'AWAITING_RECIPIENT_CONFIRMATION'])),
   );
   await pause(3000);
   expect(
-    textsSince(textsBefore, readTexts(sink)),
-    'releasing the run sent nothing to anyone',
-  ).toEqual([]);
+    textsSince(textsBefore, readTexts(sink)).length,
+    'texts the release of the run sent to anyone',
+  ).toBe(0);
 
   step(
     'N3c: Ops sends the first parcel’s delivery text early, on the parcel’s own page; the capture sink holds it',
   );
   await sendTheTextNow(page, a);
   const morning = await inbox.nextText({ to: a.e164 });
-  const said = morning.text.reveal();
+  // The text is judged by its facts and never printed: the order, the recipient's own exact fee and nothing it must not carry (no number, link, code or payment method).
   expect(
-    morningTextProblems(said, { code: a.code, amountMinor: a.priceMinor }),
+    morningTextProblems(morning.text.reveal(), { code: a.code, amountMinor: a.priceMinor }),
     `the delivery text names ${a.code} and ${spokenOf(a.priceMinor)} and nothing it must not`,
   ).toEqual([]);
-  expect(said, 'the text says the recipient’s own exact fee').toContain(spokenOf(a.priceMinor));
   await expect
     .poll(
       async () =>
@@ -415,6 +384,16 @@ async function releasedHalf(journey: JourneyContext, day: string, step: Step): P
       { timeout: 30_000, intervals: [1000] },
     )
     .toMatch(/^(ACCEPTED|DELIVERED)$/);
+  // The early send is the day's one text: the record says it is for the delivery day (the scheduler's send of that day is replaced by it, which only a tick of the lane could show).
+  expect(
+    (
+      await readAs<{ morning_notice?: { service_date: string } }>(
+        page,
+        `/api/v1/orders/${a.orderId}/confirmation`,
+      )
+    ).body.morning_notice?.service_date,
+    'the day the early text is for',
+  ).toBe(day);
 
   step(
     'N4: the rider’s call on the first parcel is not answered: a record of the parcel, no clearance, no word to the Vendor',
@@ -439,10 +418,14 @@ async function releasedHalf(journey: JourneyContext, day: string, step: Step): P
   );
   // The one text that exists is the early one: a routine missed call tells the Vendor, and nobody, nothing.
   await pause(3000);
+  const afterTheMiss = textsSince(textsBefore, readTexts(sink));
   expect(
-    destinationsOf(textsSince(textsBefore, readTexts(sink))),
-    'a missed call sent no text to the Vendor or to anyone',
-  ).toEqual([a.e164]);
+    textsToOthers(afterTheMiss, [a.e164]),
+    'texts that went to anyone but the first recipient: a missed call tells the Vendor and nobody else nothing',
+  ).toBe(0);
+  expect(textsTo(afterTheMiss, [a.e164]), 'texts that reached the first recipient').toBeGreaterThan(
+    0,
+  );
 
   step(
     'N4 and N6: the rider calls again and is answered; each parcel captures a landmark of its own and is cleared',
@@ -474,10 +457,11 @@ async function releasedHalf(journey: JourneyContext, day: string, step: Step): P
     (await readAs<RunRead>(page, `/api/v1/delivery-runs/${run.id}`)).body.blockers,
     'nothing keeps the load from being approved',
   ).toEqual([]);
+  const toTheSecond = textsOf(b).length;
   expect(
-    textsOf(b),
-    'the second recipient has been told nothing: its call is the rider’s, and its text is not due',
-  ).toEqual([]);
+    toTheSecond,
+    'texts the second recipient has been told: its call is the rider’s, and its text is not due',
+  ).toBe(0);
 
   step(
     'the real Senior Ops session is refused the approval, the receipt and the recall, and is offered no control for them',
@@ -536,9 +520,10 @@ async function releasedHalf(journey: JourneyContext, day: string, step: Step): P
   const bRecord = bAfter.body as unknown as ConfirmationRead;
   expect(bRecord.state, 'the confirmation reset').toBe('AWAITING_ATTEMPT');
   expect(bRecord.contact_version, 'the facts a call is about are new').not.toBe(versionBefore);
-  expect(bRecord.card.recipient_phone, 'the rider is given the corrected number').toBe(
-    e164Of(CORRECTED_PHONE),
-  );
+  expect(
+    bRecord.card.recipient_phone === e164Of(CORRECTED_PHONE),
+    'the rider is given the corrected number',
+  ).toBe(true);
   await clearBrowser(context);
 
   step(
@@ -658,7 +643,7 @@ async function releasedHalf(journey: JourneyContext, day: string, step: Step): P
   );
   expect(
     received.status,
-    `the receipt answered ${JSON.stringify(received.body).slice(0, 400)}`,
+    `the receipt answered ${answerWords(received.status, received.body)}`,
   ).toBe(200);
   const receivedRun = received.body as unknown as RunRead;
   expect(receivedRun.state).toBe('DISPATCHED');
@@ -681,13 +666,20 @@ async function releasedHalf(journey: JourneyContext, day: string, step: Step): P
     (retried.body as unknown as RunRead).receipt?.id,
     'one receipt, whatever the retries',
   ).toBe(receiptId);
-  await askTheFilteredCalls(asTheRider, run.id, orderIds, 'after the receipt, the run dispatched');
-  await askTheCommitments(asTheRider, a.orderId, 'after the receipt, the run dispatched');
+  // **The rider's reads once the run is dispatched, asserted** (finding B): the same, with the run and the stop named in its items; another rider is still told nothing.
+  await expectRiderReads(asTheRider, [a, b], run.id, 'DISPATCHED', true, 'the assigned rider');
+  await expectRiderReadsThePromise(asTheRider, a, { custodyDay });
+  await expectRiderReadsThePromise(asTheRider, b, { custodyDay });
+  await expectRiderReads(asAnother, [a, b], run.id, 'DISPATCHED', false, 'another rider');
   await signInAs(page, dana);
   expect(await orderStates(page, orderIds)).toEqual(
     Object.fromEntries(orderIds.map((id) => [id, 'ASSIGNED'])),
   );
   const staffSees = (await runOf(page, run.id)).body;
+  expect(
+    stopsCarryingANumber(staffSees.stops),
+    'stops of the staff read of the received run that carry a number to dial',
+  ).toBe(0);
   expect(
     expectationProblems(
       staffSees.receipt?.expectations ?? [],
@@ -695,6 +687,11 @@ async function releasedHalf(journey: JourneyContext, day: string, step: Step): P
     ),
     'one expectation for each owing parcel, each at its own price',
   ).toEqual([]);
+
+  step(
+    'X79: a correction of the recipient after the run was received is refused as one past dispatch, and nothing moves',
+  );
+  await expectCorrectionRefusedAfterDispatch(page, b);
 
   step(
     'N8: the real Senior Ops session is offered no recall and no start, and an officer is refused the start; the assigned rider starts',
@@ -708,7 +705,7 @@ async function releasedHalf(journey: JourneyContext, day: string, step: Step): P
   const started = await asTheRider.post(`/api/v1/delivery-runs/${run.id}/start`, {
     headers: { 'if-match': beforeStart.etag ?? '' },
   });
-  expect(started.status, `the start answered ${JSON.stringify(started.body).slice(0, 400)}`).toBe(
+  expect(started.status, `the start answered ${answerWords(started.status, started.body)}`).toBe(
     200,
   );
   const startedRun = started.body as unknown as RunRead;
@@ -740,18 +737,22 @@ async function releasedHalf(journey: JourneyContext, day: string, step: Step): P
     a.orderId,
   ]);
   expect(
-    readRun.stops.find((stop) => stop.order_id === b.orderId)?.card?.recipient_phone,
+    readRun.stops.find((stop) => stop.order_id === b.orderId)?.card?.recipient_phone ===
+      e164Of(CORRECTED_PHONE),
     'the corrected number is the one the rider holds',
-  ).toBe(e164Of(CORRECTED_PHONE));
+  ).toBe(true);
 
   step(
     'the sink: the one text of the walk is the early one, to the first recipient; the sender and the other recipient were told nothing',
   );
   await pause(3000);
   const sent = textsSince(textsBefore, readTexts(sink));
-  expect(destinationsOf(sent), 'nothing was sent but the delivery text Ops sent early').toEqual([
-    a.e164,
-  ]);
-  expect(textsOf(a), 'one text for the parcel and the day, whatever the retries').toHaveLength(1);
-  expect(textsOf(b)).toEqual([]);
+  expect(
+    textsToOthers(sent, [a.e164]),
+    'texts that went to anyone but the first recipient: nothing was sent but the delivery text Ops sent early',
+  ).toBe(0);
+  const toTheFirst = textsOf(a).length;
+  const toTheSecondAtTheEnd = textsOf(b).length;
+  expect(toTheFirst, 'texts for the first parcel and the day, whatever the retries').toBe(1);
+  expect(toTheSecondAtTheEnd, 'texts the second recipient was told').toBe(0);
 }

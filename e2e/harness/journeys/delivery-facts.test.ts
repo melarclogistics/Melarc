@@ -4,7 +4,9 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 import {
+  approversTold,
   arrangedCustodyDay,
+  batchDistinctionProblems,
   canonicalRegistration,
   committedDayProblems,
   describeDay,
@@ -14,7 +16,9 @@ import {
   expectedPromise,
   feeSentenceOf,
   firstServedDayAfter,
+  expectedRiderReading,
   firstServedDayOnOrAfter,
+  heldParcelProblems,
   landmarkProblems,
   landmarksAreDistinct,
   MORNING_TEXT_DRAFT,
@@ -22,15 +26,24 @@ import {
   morningTextOf,
   morningTextProblems,
   orderOfStops,
+  releaseHeldProblems,
   RIDER_CALL_NOTICE,
+  riderReadingProblems,
+  sameNumbers,
   shiftDay,
+  shownIn,
   spokenOf,
+  stopsCarryingANumber,
   telephoneNumbersIn,
   textsSince,
+  textsTo,
+  textsToOthers,
   timelineLines,
   withNumbersMasked,
   type CommitmentRead,
   type ExpectationRead,
+  type PoolSeen,
+  type RiderReading,
   type StopRead,
 } from './delivery-facts.ts';
 
@@ -744,5 +757,344 @@ describe('the texts of the capture sink', () => {
     expect(fresh.map((text) => text.dedupeId)).toEqual(['later-1', 'later-2', 'later-3']);
     expect(destinationsOf(fresh)).toEqual(['+233244102301', '+233244102302']);
     expect(textsSince(new Set(texts.map((text) => text.dedupeId)), texts)).toEqual([]);
+  });
+});
+
+describe('the texts of the capture sink by number, told as counts (round 2: a failure never prints a number)', () => {
+  const texts = [
+    { dedupeId: 'a', destination: '+233244102301' },
+    { dedupeId: 'b', destination: '+233244102301' },
+    { dedupeId: 'c', destination: '+233 24 410 2302' },
+    { dedupeId: 'd', destination: '+233244000009' },
+  ];
+
+  // Break caught: a claim of "nothing reached them" that prints the received texts (their numbers) when it fails; the count says how many and nothing else.
+  it('counts the texts that reached a number, whichever way the number is written, and those that reached none of them', () => {
+    expect(textsTo(texts, ['+233244102301'])).toBe(2);
+    expect(textsTo(texts, ['+233 24 410 2302'])).toBe(1);
+    expect(textsTo(texts, ['+233244102301', '+233244102302'])).toBe(3);
+    expect(textsTo(texts, [])).toBe(0);
+    expect(textsTo([], ['+233244102301'])).toBe(0);
+    expect(textsToOthers(texts, ['+233244102301'])).toBe(2);
+    expect(textsToOthers(texts, ['+233244102301', '+233244102302', '+233244000009'])).toBe(0);
+    expect(textsToOthers([], ['+233244102301'])).toBe(0);
+  });
+
+  // Break caught: a comparison of two numbers (or lists of them) made by a matcher that prints both when it fails.
+  it('says whether two lists hold the same numbers, in any order, as a boolean', () => {
+    expect(
+      sameNumbers(['+233244102302', '+233244102301'], ['+233244102301', '+233244102302']),
+    ).toBe(true);
+    expect(sameNumbers(['+233244102301'], ['+233244102301', '+233244102302'])).toBe(false);
+    expect(sameNumbers(['+233244102399'], ['+233244102301'])).toBe(false);
+    expect(sameNumbers([undefined], ['+233244102301'])).toBe(false);
+    expect(sameNumbers([], [])).toBe(true);
+  });
+});
+
+describe('what a rider is told of a parcel, stage by stage (finding B of the review of Batch 11)', () => {
+  const NOTHING: RiderReading = {
+    list: 'absent',
+    filtered: 'absent',
+    elsewhere: 'absent',
+    record: 404,
+    commitments: 404,
+  };
+
+  // Break caught: a list item that names its run read as unnamed (or the other way), which is the whole difference between a released draft and a dispatched run.
+  it('tells a parcel absent, listed with its run unnamed or listed with its run named', () => {
+    const items = [
+      { order_id: 'a', delivery_run_id: null, delivery_stop_id: null },
+      { order_id: 'b', delivery_run_id: 'r', delivery_stop_id: 's' },
+      { order_id: 'c', delivery_run_id: 'r', delivery_stop_id: null },
+      { order_id: 'd' },
+    ];
+    expect(shownIn(items, 'a')).toBe('listed, run unnamed');
+    expect(shownIn(items, 'b')).toBe('listed, run named');
+    expect(shownIn(items, 'c')).toBe('listed, run named');
+    expect(shownIn(items, 'd')).toBe('listed, run unnamed');
+    expect(shownIn(items, 'z')).toBe('absent');
+    expect(shownIn([], 'a')).toBe('absent');
+  });
+
+  // Break caught: the contract's table of what a rider holds changed in the harness (a draft that gives its rider a call before its release, a rider that is told another's parcel, a dispatched run that stays unnamed).
+  it('expects nothing before the release and for another rider, the call with its run unnamed after the release, and the run named once it is dispatched', () => {
+    expect(expectedRiderReading('DRAFT_NOT_RELEASED', true)).toEqual(NOTHING);
+    expect(expectedRiderReading('DRAFT_RELEASED', true)).toEqual({
+      list: 'listed, run unnamed',
+      filtered: 'listed, run unnamed',
+      elsewhere: 'absent',
+      record: 200,
+      commitments: 200,
+    });
+    expect(expectedRiderReading('DISPATCHED', true)).toEqual({
+      list: 'listed, run named',
+      filtered: 'listed, run named',
+      elsewhere: 'absent',
+      record: 200,
+      commitments: 200,
+    });
+    for (const stage of ['DRAFT_NOT_RELEASED', 'DRAFT_RELEASED', 'DISPATCHED'] as const) {
+      expect(expectedRiderReading(stage, false), stage).toEqual(NOTHING);
+    }
+  });
+
+  // Break caught: a read that differs from what the stage holds and is not found, or found without saying which read it was.
+  it('finds each read that differs, naming the read and the two words, and nothing when they agree', () => {
+    const held = expectedRiderReading('DRAFT_RELEASED', true);
+    expect(riderReadingProblems(held, 'DRAFT_RELEASED', true)).toEqual([]);
+    expect(riderReadingProblems(NOTHING, 'DRAFT_NOT_RELEASED', true)).toEqual([]);
+    expect(riderReadingProblems({ ...held, filtered: 'absent' }, 'DRAFT_RELEASED', true)).toEqual([
+      'the list narrowed to the run: the rider is told "absent", and it should be told "listed, run unnamed"',
+    ]);
+    expect(
+      riderReadingProblems({ ...held, commitments: 404, record: 404 }, 'DRAFT_RELEASED', true),
+    ).toEqual([
+      'the record of the call: answered 404, and it should be 200',
+      'the promises of the parcel: answered 404, and it should be 200',
+    ]);
+    expect(riderReadingProblems(held, 'DRAFT_RELEASED', false)).toEqual([
+      'the list of calls: the rider is told "listed, run unnamed", and it should be told "absent"',
+      'the list narrowed to the run: the rider is told "listed, run unnamed", and it should be told "absent"',
+      'the record of the call: answered 200, and it should be 404',
+      'the promises of the parcel: answered 200, and it should be 404',
+    ]);
+    expect(
+      riderReadingProblems({ ...held, elsewhere: 'listed, run unnamed' }, 'DISPATCHED', true),
+    ).toContain(
+      'the list narrowed to a run that is not there: the rider is told "listed, run unnamed", and it should be told "absent"',
+    );
+  });
+
+  // Break caught: the rider told who approved a change of day (the contract says it reads the promises, and never the officer).
+  it('counts the promises that tell the rider who approved them', () => {
+    expect(approversTold([{ approved_by_staff_id: null }, {}])).toBe(0);
+    expect(
+      approversTold([{ approved_by_staff_id: null }, { approved_by_staff_id: 'staff-1' }]),
+    ).toBe(1);
+    expect(approversTold([])).toBe(0);
+  });
+});
+
+describe('a release that is shut on a day that is not the run’s, said once (the review of Batch 11, finding F)', () => {
+  const WORDS = 'This run is for Mon 21 Dec 2026. A run is released for calls on its own day.';
+
+  // Break caught: the head of the page and the blocker's row saying two things (one shut and one open, or two reasons), and a release that is not drawn at all when the run has a rider and no release.
+  it('finds a control that can be pressed, controls that say different things, a control that says nothing and no control at all', () => {
+    expect(releaseHeldProblems([{ enabled: false }], [WORDS])).toEqual([]);
+    expect(releaseHeldProblems([{ enabled: false }, { enabled: false }], [WORDS, WORDS])).toEqual(
+      [],
+    );
+    expect(releaseHeldProblems([], [])).toEqual([
+      'no "Release for calls" is drawn for a run that has a rider and has not been released',
+    ]);
+    expect(releaseHeldProblems([{ enabled: false }, { enabled: true }], [WORDS, WORDS])).toEqual([
+      '1 of the 2 "Release for calls" control(s) can be pressed on a day that is not the run’s',
+    ]);
+    expect(
+      releaseHeldProblems(
+        [{ enabled: false }, { enabled: false }],
+        [WORDS, 'The rider is not ready.'],
+      ),
+    ).toEqual(['the controls give different words for the hold']);
+    expect(releaseHeldProblems([{ enabled: false }, { enabled: false }], [WORDS])).toEqual([
+      '2 "Release for calls" control(s) are drawn and 1 line(s) of words say why they are shut',
+    ]);
+    expect(releaseHeldProblems([{ enabled: false }], [])).toEqual([
+      '1 "Release for calls" control(s) are drawn and 0 line(s) of words say why they are shut',
+    ]);
+  });
+
+  // Break caught: the same words in two lines that differ only in the blanks between the words, which a person reads as one.
+  it('reads words as a person does: the blanks between words are one', () => {
+    expect(
+      releaseHeldProblems(
+        [{ enabled: false }, { enabled: false }],
+        [WORDS, `  ${WORDS.replace('. A', '.\n A')} `],
+      ),
+    ).toEqual([]);
+  });
+});
+
+describe('an ordinary parcel and a corridor parcel promised for its batch day, told apart by the pool’s own facts (E6.3a, X80 and X82)', () => {
+  const item = (
+    id: string,
+    area: string,
+    day: string,
+    level: number,
+    facts: string[],
+  ): PoolSeen => ({
+    order_id: id,
+    zone: { name: 'zone', service_area: area },
+    priority: { level, facts },
+    card: { committed_date: day },
+  });
+  const ordinary = (): PoolSeen => item('o', 'ACCRA_TEMA', '2026-12-21', 7, []);
+  const corridor = (): PoolSeen => item('c', 'KASOA_CORRIDOR', '2026-12-25', 5, ['batch_day']);
+  const apart = {
+    ordinary: { code: 'ACC-OR-AAAAAA', day: '2026-12-21', own: ordinary(), inTheOthersPool: false },
+    corridor: { code: 'ACC-OR-BBBBBB', day: '2026-12-25', own: corridor(), inTheOthersPool: false },
+  };
+
+  it('finds nothing wrong where each is in the pool of its own day only, with the facts of its own kind', () => {
+    expect(batchDistinctionProblems(apart)).toEqual([]);
+  });
+
+  // Break caught: a corridor parcel that the pool does not rank as a batch day's, an ordinary one that carries the corridor's fact, a batch parcel listed on the ordinary day (or the other way), a parcel missing from its own pool and a promise on another day than the pool of it.
+  it('finds a parcel missing from its own pool, one listed on the other’s day, a wrong fact, a wrong rank and a wrong zone', () => {
+    expect(
+      batchDistinctionProblems({
+        ...apart,
+        corridor: { ...apart.corridor, own: undefined },
+      }),
+    ).toEqual(['ACC-OR-BBBBBB is not in the pool of Fri 25 Dec 2026']);
+    expect(
+      batchDistinctionProblems({
+        ...apart,
+        corridor: {
+          ...apart.corridor,
+          own: item('c', 'KASOA_CORRIDOR', '2026-12-28', 5, ['batch_day']),
+        },
+      }),
+    ).toEqual(['the pool of Fri 25 Dec 2026 says ACC-OR-BBBBBB is promised for Mon 28 Dec 2026']);
+    expect(
+      batchDistinctionProblems({
+        ...apart,
+        ordinary: { ...apart.ordinary, inTheOthersPool: true },
+      }),
+    ).toEqual([
+      'ACC-OR-AAAAAA is in the pool of Fri 25 Dec 2026, and it is promised for Mon 21 Dec 2026',
+    ]);
+    expect(
+      batchDistinctionProblems({
+        ...apart,
+        corridor: { ...apart.corridor, inTheOthersPool: true },
+      }),
+    ).toEqual([
+      'ACC-OR-BBBBBB is in the pool of Mon 21 Dec 2026, and it is promised for Fri 25 Dec 2026',
+    ]);
+    expect(
+      batchDistinctionProblems({
+        ...apart,
+        corridor: { ...apart.corridor, own: item('c', 'KASOA_CORRIDOR', '2026-12-25', 7, []) },
+      }),
+    ).toEqual([
+      'the pool does not tell ACC-OR-BBBBBB a batch day',
+      'ACC-OR-BBBBBB is not ranked above ACC-OR-AAAAAA (level 7 and level 7)',
+    ]);
+    expect(
+      batchDistinctionProblems({
+        ...apart,
+        ordinary: {
+          ...apart.ordinary,
+          own: item('o', 'ACCRA_TEMA', '2026-12-21', 5, ['batch_day']),
+        },
+      }),
+    ).toEqual([
+      'the pool tells ACC-OR-AAAAAA a batch day, and it is no corridor parcel',
+      'ACC-OR-BBBBBB is not ranked above ACC-OR-AAAAAA (level 5 and level 5)',
+    ]);
+    expect(
+      batchDistinctionProblems({
+        ...apart,
+        corridor: {
+          ...apart.corridor,
+          own: item('c', 'ACCRA_TEMA', '2026-12-25', 5, ['batch_day']),
+        },
+      }),
+    ).toEqual([
+      'ACC-OR-BBBBBB is in the service area ACCRA_TEMA, and it was made for KASOA_CORRIDOR',
+    ]);
+  });
+
+  // Break caught (finding E of the review of Batch 11): a pool that gives an officer the number to dial in full; the staff pool carries the masked hint, and the number is the authorised record's and the rider's own.
+  it('finds a pool card that carries a number to dial, the staff form having none', () => {
+    const withNumber = {
+      ...ordinary(),
+      card: { committed_date: '2026-12-21', recipient_phone: '+233244102301' },
+    };
+    expect(
+      batchDistinctionProblems({ ...apart, ordinary: { ...apart.ordinary, own: withNumber } }),
+    ).toEqual([
+      'the pool’s card of ACC-OR-AAAAAA carries a number to dial: a staff read carries the masked hint and no number',
+    ]);
+  });
+
+  // Break caught: both parcels on one day (a Friday: the custody of a Thursday), told as two pools, so that the walk fails on the one day on which the two are the same pool.
+  it('holds on the one day on which both are promised the same day: the same pool lists both', () => {
+    const same = {
+      ordinary: {
+        code: 'ACC-OR-AAAAAA',
+        day: '2026-12-25',
+        own: item('o', 'ACCRA_TEMA', '2026-12-25', 7, []),
+        inTheOthersPool: true,
+      },
+      corridor: {
+        code: 'ACC-OR-BBBBBB',
+        day: '2026-12-25',
+        own: corridor(),
+        inTheOthersPool: true,
+      },
+    };
+    expect(batchDistinctionProblems(same)).toEqual([]);
+    expect(
+      batchDistinctionProblems({ ...same, ordinary: { ...same.ordinary, inTheOthersPool: false } }),
+    ).toEqual(['ACC-OR-AAAAAA is not in the pool of Fri 25 Dec 2026, which lists ACC-OR-BBBBBB']);
+  });
+});
+
+describe('a parcel held at the hub, as the held list tells it (X29)', () => {
+  const held = {
+    order_id: 'o',
+    order_code: 'ACC-OR-AAAAAA',
+    category: 'REFUSAL',
+    issue: 'REFUSAL',
+    held_since: '2026-12-21T09:00:00Z',
+    age_days: 0,
+    next_step: 'DECIDE_ARRANGEMENT',
+    contact_owner: 'OPS',
+  };
+
+  // Break caught: a parcel that is not on the list, one held for another reason than the call that held it, one with no moment it was held from, no age and no next step (the row says why, since when and what to do).
+  it('finds a parcel that is not listed, held for another cause, and one that says no moment, no age or no next step', () => {
+    const wanted = { code: 'ACC-OR-AAAAAA', category: 'REFUSAL', issue: 'REFUSAL' };
+    expect(heldParcelProblems(held, wanted)).toEqual([]);
+    expect(heldParcelProblems(undefined, wanted)).toEqual([
+      'ACC-OR-AAAAAA is not among the held parcels',
+    ]);
+    expect(heldParcelProblems({ ...held, category: 'CONTACT' }, wanted)).toEqual([
+      'ACC-OR-AAAAAA is held as CONTACT, and the call held it as REFUSAL',
+    ]);
+    expect(heldParcelProblems({ ...held, issue: 'FEE_DISPUTED' }, wanted)).toEqual([
+      'ACC-OR-AAAAAA is held for FEE_DISPUTED, and the call named REFUSAL',
+    ]);
+    expect(
+      heldParcelProblems({ ...held, held_since: null, age_days: null, next_step: '' }, wanted),
+    ).toEqual([
+      'ACC-OR-AAAAAA says since when it is held: nothing',
+      'ACC-OR-AAAAAA says its age: nothing',
+      'ACC-OR-AAAAAA says no next step',
+    ]);
+  });
+});
+
+describe('a staff read of a run carries no number to dial (finding E of the review of Batch 11)', () => {
+  // Break caught: a stop of a staff read that carries the recipient's number in its card, its original or its planning card (the masked card carries a hint and the number is the authorised record's and the rider's own).
+  it('counts the stops that carry a recipient_phone wherever it is, and none that carry the hint', () => {
+    expect(stopsCarryingANumber([])).toBe(0);
+    expect(
+      stopsCarryingANumber([
+        { card: { recipient_phone_hint: '+233******301' }, original: { recipient_name: 'A' } },
+        { card: { order_code: 'ACC-OR-AAAAAA' }, planning: null },
+      ]),
+    ).toBe(0);
+    expect(
+      stopsCarryingANumber([
+        { card: { recipient_phone: '+233244102301' } },
+        { original: { recipient_phone: '+233244102302' } },
+        { planning: { recipient_phone: '+233244102303' } },
+        { card: { recipient_phone_hint: '+233******304' } },
+      ]),
+    ).toBe(3);
   });
 });

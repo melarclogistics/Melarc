@@ -235,9 +235,17 @@ describe('what a failure may say (finding H)', () => {
   });
 });
 
-describe('the shared helpers of the walk say nothing a page said or an answer held (finding H)', () => {
-  // The files of the delivery walk whose failures have been made safe. Batch 12 round 2 adds the journey files (`delivery-*-journey.ts`) when it has made them safe: a name added here is held to the same patterns.
-  const GUARDED = ['e2e/harness/journeys/delivery-world.ts'];
+describe('the delivery walk says nothing a page said or an answer held (finding H, made safe in every journey by round 2)', () => {
+  // The files of the delivery walk whose failures have been made safe: the shared helpers and each journey. A name added here is held to the same patterns, and a journey file is added in the change that makes it.
+  const GUARDED = [
+    'e2e/harness/journeys/delivery-world.ts',
+    'e2e/harness/journeys/delivery-smoke-journey.ts',
+    'e2e/harness/journeys/delivery-normal-journey.ts',
+    'e2e/harness/journeys/delivery-facts-journey.ts',
+    'e2e/harness/journeys/delivery-carry-journey.ts',
+    'e2e/harness/journeys/delivery-batch-journey.ts',
+    'e2e/harness/journeys/delivery-held-journey.ts',
+  ];
   const source = (file: string): string =>
     readFileSync(`${ROOT}${file}`, 'utf8').replaceAll('\r\n', '\n');
 
@@ -253,6 +261,31 @@ describe('the shared helpers of the walk say nothing a page said or an answer he
     );
     expect(text, 'a recipient named in a message').not.toMatch(
       /`[^`\n]*\$\{(?:spec|parcel)\.name\}[^`\n]*`/,
+    );
+  });
+
+  // Break caught (round 2: the journeys' own failures): a body told in a message by being stringified into it, a matcher over a whole body (which prints it), the text of a question a dialog kept open, and the text of a message (the sink's) held up
+  // to a matcher. Each of these printed a number, a name or a sentence of a page when it failed.
+  it.each(GUARDED)('%s repeats no body, no question text and no text of the sink', (file) => {
+    const text = source(file);
+    expect(text, 'a stringified value interpolated into a message').not.toMatch(
+      /\$\{[^}`\n]*JSON\.stringify\(/,
+    );
+    expect(text, 'a matcher over a whole body: it prints the body').not.toMatch(
+      /expect\(\s*JSON\.stringify\((?:[^()]|\([^()]*\))*\)\s*[,)]/,
+    );
+    expect(text, 'the text of a question a dialog kept open').not.toMatch(
+      /It said:|\(the question could not be read\)|\$\{said\b/,
+    );
+    expect(text, 'a matcher over the text of a message').not.toMatch(/expect\(\s*said\b/);
+    expect(
+      text,
+      'a matcher over the texts of the sink or their destinations: it prints numbers',
+    ).not.toMatch(
+      /expect\(\s*(?:destinationsOf|textsSince|textsOf|readTexts)\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)\s*[,)]/,
+    );
+    expect(text, 'a number compared by a matcher that prints both').not.toMatch(
+      /\.to(?:Be|Equal|StrictEqual)\([^;]*?(?:e164|Phone|PHONE|phone)/,
     );
   });
 });

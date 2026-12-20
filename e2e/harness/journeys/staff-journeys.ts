@@ -54,6 +54,8 @@ import {
   selfServiceStaffRecovery,
   vendorRecovery,
 } from './recovery-journeys.ts';
+import { deliveryBatch } from './delivery-batch-journey.ts';
+import { deliveryHeld } from './delivery-held-journey.ts';
 import { deliveryNormalPlanning, deliveryNormalWalk } from './delivery-normal-journey.ts';
 import { deliverySmokePlanning, deliverySmokeWalk } from './delivery-smoke-journey.ts';
 import { deliveryPrelude } from './delivery-world.ts';
@@ -1035,13 +1037,23 @@ const JOURNEYS: readonly Journey[] = [
   },
   {
     title:
-      'SLICE-002 E6.2a the normal path, the planning half (N1 to N3): the parcels wait in the queue and the pool of their own day, are saved as a draft, the rider is assigned and reads the draft as planning work and the stops are put in the officer’s order, on any day the hub can take an intake; on a day that is not the orders’ day the real calendar gate is asked and told',
+      'SLICE-002 E6.2a the normal path, the planning half (N1 to N3): the parcels wait in the queue and the pool of their own day, are saved as a draft, the rider is assigned and reads the draft as planning work and the stops are put in the officer’s order, and a rider that holds no run of the walk is told nothing of its parcels, on any day the hub can take an intake; on a day that is not the orders’ day the real calendar gate is asked and told',
     run: deliveryNormalPlanning,
   },
   {
     title:
-      'SLICE-002 E6.2b the normal path, from the release on (N3b to N9): the run is released, the delivery text is sent early by Ops and read in the capture sink, an unanswered call and an answered one, a corrected number ends the approval and is called and approved again, the rider receives the exact load, an officer is refused the start and the rider starts; it needs the orders’ own day and is skipped, with its reason, on any other',
+      'SLICE-002 E6.2b the normal path, from the release on (N3b to N9): the run is released, the delivery text is sent early by Ops and read in the capture sink, an unanswered call and an answered one, a corrected number ends the approval and is called and approved again, the rider receives the exact load, an officer is refused the start and the rider starts; what the rider and another rider are told of the parcels is asserted at the release and at the dispatch and a correction of a recipient after the receipt is refused; it needs the orders’ own day and is skipped, with its reason, on any other',
     run: deliveryNormalWalk,
+  },
+  {
+    title:
+      'SLICE-002 E6.3a an ordinary parcel and a Kasoa corridor parcel on its batch day: the pool tells them apart by its own facts, each is in the pool of its own day and refused a draft of the other’s, and each is saved on a draft of its own day with no rider, on any day the hub can take an intake',
+    run: deliveryBatch,
+  },
+  {
+    title:
+      'SLICE-002 E6.3b a refusal and a disputed fee: an officer records a call on each of two parcels, and both are held and listed with what held them, since when, their age and their next step, on the API and on the held parcels’ page, on any day the hub can take an intake',
+    run: deliveryHeld,
   },
   {
     title:
@@ -1065,7 +1077,7 @@ const JOURNEYS: readonly Journey[] = [
   },
   {
     title:
-      'SLICE-002 E6.6 the rows that cannot be walked in this slice, declared by name: each is a skipped step with what is missing, and the journey is skipped, never passed',
+      'SLICE-002 E6.6 the walk IDs that E6 does not walk, declared by name and by class: each is a skipped step with its class and what is missing, a walk that can be walked and is not yet written and a race proved at the API are told apart from a blocked walk, and the journey is skipped, never passed',
     run: rowsThatCannotBeWalked,
   },
 ];

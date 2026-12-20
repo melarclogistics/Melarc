@@ -2,14 +2,16 @@ import { expect } from '@playwright/test';
 
 import { readTexts } from '../messages.ts';
 import { signInAs } from './actions.ts';
+import { answerWords } from './delivery-diagnostics.ts';
 import {
-  destinationsOf,
   expectationProblems,
   landmarkProblems,
   landmarksAreDistinct,
   orderOfStops,
   pause,
+  stopsCarryingANumber,
   textsSince,
+  textsTo,
 } from './delivery-facts.ts';
 import {
   approveTheLoad,
@@ -52,8 +54,9 @@ import type { JourneyContext } from './staff-journeys.ts';
  * from the orders** and plans the pool, the draft and the assignment for it, so it runs on every day on which the hub's intake can be made. **E6.1b (`deliverySmokeWalk`) is S3 to S8, from the release on**: a run is
  * released, approved, received and started only on its own day, so it needs the orders' own day to be today and **is skipped, with the reason, on any other**, and it goes on with the run, the parcels and the rider's
  * session that E6.1a leaves for it (`CARRIED`; run alone it fails and says so). **As of 20 December 2026 (a Sunday) E6.1b had not run on the real stack**: it is next walkable from Mon 21 Dec 2026 00:00 hub time.
- * On a day that is not the orders' day, E6.1a ends by **asking the real stack what it answers to the next steps and telling it** (`probeTheCalendarGate`, annotated as findings, never asserted): what the run's page
- * says of the rider's readiness and offers, the rider's own check-in for that day, the blockers the API gives the draft and the release for calls, with the rule each refusal names.
+ * On a day that is not the orders' day, E6.1a ends by **asking the real stack what it answers to the next steps** (`probeTheCalendarGate`): what the run's page says of the rider's readiness, the rider's own check-in for
+ * that day and the blockers the API gives the draft are told as findings; **the release is asserted** (Batch 12, finding F): every "Release for calls" the page draws is shut with the same words beside it, and the API
+ * refuses a release off its day (`409`, `not_service_day`) and changes nothing.
  *
  * **The walk's ids** (SLICE-002-ACCEPTANCE.md, 1.0). **E6.1a:** S1 (both orders in the confirmation list and in the pool of their day), S2 (the draft with both, the stops in the order chosen, the rider assigned; one
  * order cannot join a second run). **E6.1b:** S3 (the release: no text), S4 (the rider's calls, a landmark each, both orders ready), S5 (one approval, nothing moves), S6 (one receipt, once; the amount of each parcel
@@ -191,7 +194,7 @@ async function planning(journey: JourneyContext, today: string, step: Step): Pro
     ).toBeVisible();
   } else {
     step(
-      'the calendar gate: what the real stack answers on a day that is not the orders’ day (asked and told, never asserted)',
+      'the calendar gate: what the real stack answers on a day that is not the orders’ day (told as findings; the release is asserted: shut, with one set of words, and refused by the API)',
     );
     await probeTheCalendarGate(journey, { run, rider: world.rider, token, committed: day, today });
   }
@@ -252,16 +255,18 @@ async function walk(journey: JourneyContext, day: string, step: Step): Promise<v
     'DRAFT',
   );
   expect(released.body.released_for_confirmation_at).not.toBeNull();
+  expect(
+    stopsCarryingANumber(released.body.stops),
+    'stops of the staff read of the run that carry a number to dial: the number is the rider’s',
+  ).toBe(0);
   expect(await orderStates(page, orderIds), 'releasing the run moves no order').toEqual(
     Object.fromEntries(orderIds.map((id) => [id, 'AWAITING_RECIPIENT_CONFIRMATION'])),
   );
   await pause(3000);
   expect(
-    textsSince(textsBefore, readTexts(sink)).filter((text) =>
-      recipients.includes(text.destination),
-    ),
-    'releasing the run sent nothing to either recipient',
-  ).toEqual([]);
+    textsTo(textsSince(textsBefore, readTexts(sink)), recipients),
+    'texts that reached either recipient when the run was released',
+  ).toBe(0);
 
   step(
     'S4: the rider calls each recipient under the current contact version, and each call captures its own landmark',
@@ -272,13 +277,16 @@ async function walk(journey: JourneyContext, day: string, step: Step): Promise<v
       landmark: parcel.landmark,
     });
     expect(read.state, 'nobody had called').toBe('AWAITING_ATTEMPT');
-    expect(read.confirmation_attempts).toEqual([]);
+    expect(read.confirmation_attempts.length, 'calls made before this one').toBe(0);
     expect(
       [read.card.payer, read.card.amount_due_minor, read.card.payment_state],
       'the card says who pays and what to collect',
     ).toEqual(['RECIPIENT', parcel.priceMinor, 'DUE_AT_DOOR']);
     expect(read.card.committed_date).toBe(day);
-    expect(read.card.recipient_phone).toBe(parcel.e164);
+    expect(
+      read.card.recipient_phone === parcel.e164,
+      'the card carries the number the order was made for',
+    ).toBe(true);
     expect(recorded.state).toBe('CONFIRMED');
     expect(recorded.refined_location_note).toBe(parcel.landmark);
     expect(
@@ -348,11 +356,9 @@ async function walk(journey: JourneyContext, day: string, step: Step): Promise<v
   );
   await pause(3000);
   expect(
-    textsSince(textsBefore, readTexts(sink)).filter((text) =>
-      recipients.includes(text.destination),
-    ),
-    'approving the load sent nothing to either recipient',
-  ).toEqual([]);
+    textsTo(textsSince(textsBefore, readTexts(sink)), recipients),
+    'texts that reached either recipient when the load was approved',
+  ).toBe(0);
 
   step(
     'S6: the start before the receipt is a conflict, the rider receives the exact load, and the same request again answers the same receipt',
@@ -374,7 +380,7 @@ async function walk(journey: JourneyContext, day: string, step: Step): Promise<v
   );
   expect(
     received.status,
-    `the receipt answered ${JSON.stringify(received.body).slice(0, 400)}`,
+    `the receipt answered ${answerWords(received.status, received.body)}`,
   ).toBe(200);
   const receivedRun = received.body as unknown as RunRead;
   expect(receivedRun.state, 'the receipt is the commit: the run is dispatched').toBe('DISPATCHED');
@@ -398,7 +404,7 @@ async function walk(journey: JourneyContext, day: string, step: Step): Promise<v
     `/api/v1/delivery-runs/${run.id}/acknowledge-load`,
     receiptRequest,
   );
-  expect(again.status, `the retry answered ${JSON.stringify(again.body).slice(0, 400)}`).toBe(200);
+  expect(again.status, `the retry answered ${answerWords(again.status, again.body)}`).toBe(200);
   expect((again.body as unknown as RunRead).receipt?.id, 'one receipt, whatever the retries').toBe(
     receiptId,
   );
@@ -407,6 +413,10 @@ async function walk(journey: JourneyContext, day: string, step: Step): Promise<v
   );
   const staffSees = await runOf(page, run.id);
   expect(staffSees.body.state).toBe('DISPATCHED');
+  expect(
+    stopsCarryingANumber(staffSees.body.stops),
+    'stops of the staff read of the received run that carry a number to dial',
+  ).toBe(0);
   const expectations = staffSees.body.receipt?.expectations ?? [];
   expect(
     expectationProblems(
@@ -439,7 +449,7 @@ async function walk(journey: JourneyContext, day: string, step: Step): Promise<v
   const started = await asTheRider.post(`/api/v1/delivery-runs/${run.id}/start`, {
     headers: { 'if-match': beforeStart.etag ?? '' },
   });
-  expect(started.status, `the start answered ${JSON.stringify(started.body).slice(0, 400)}`).toBe(
+  expect(started.status, `the start answered ${answerWords(started.status, started.body)}`).toBe(
     200,
   );
   const startedRun = started.body as unknown as RunRead;
@@ -447,9 +457,9 @@ async function walk(journey: JourneyContext, day: string, step: Step): Promise<v
   expect(startedRun.started_at, 'the start is dated').not.toBeNull();
   expect(startedRun.receipt?.state).toBe('ACTIVE');
   expect(
-    JSON.stringify(startedRun),
-    'the answer tells the rider no fee and no split',
-  ).not.toContain('payer_allocation');
+    JSON.stringify(startedRun).includes('payer_allocation'),
+    'the answer tells the rider the fee and the split',
+  ).toBe(false);
   const startAgain = await asTheRider.post(`/api/v1/delivery-runs/${run.id}/start`, {
     headers: { 'if-match': (await asTheRider.get(`/api/v1/delivery-runs/${run.id}`)).etag ?? '' },
   });
@@ -505,7 +515,7 @@ async function walk(journey: JourneyContext, day: string, step: Step): Promise<v
   await pause(3000);
   const sent = textsSince(textsBefore, readTexts(sink));
   expect(
-    destinationsOf(sent).filter((destination) => recipients.includes(destination)),
-    'no text reached either recipient',
-  ).toEqual([]);
+    textsTo(sent, recipients),
+    'texts that reached either recipient, from the intake to the start',
+  ).toBe(0);
 }

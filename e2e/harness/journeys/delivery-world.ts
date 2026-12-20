@@ -14,7 +14,9 @@ import {
   safeLine,
   walkFailureWords,
 } from './delivery-diagnostics.ts';
+import { ruleOf } from './delivery-exception-facts.ts';
 import {
+  approversTold,
   arrangedCustodyDay,
   canonicalRegistration,
   committedDayProblems,
@@ -25,8 +27,16 @@ import {
   minorOf,
   orderOfStops,
   pause,
+  releaseHeldProblems,
+  riderReadingProblems,
+  shownIn,
   timelineLines,
+  type CallItem,
   type CommitmentRead,
+  type RiderReading,
+  type RiderStage,
+  type ServiceDay,
+  type Shown,
 } from './delivery-facts.ts';
 import { hubRunsOn, hubToday, msUntilHubMidnight } from './hub-calendar.ts';
 import { registerRider } from './manifest-journeys.ts';
@@ -69,6 +79,13 @@ const RIDER = {
   pin: '730915',
 } as const;
 const BIKE = 'GW-6202-26';
+
+/** The other rider of the delivery journeys: the first demonstration rider of the reference fixture, whose handset a walk registers (or finds) to show that a rider that holds no run is told nothing of a parcel of another. */
+const ANOTHER_RIDER = {
+  name: 'Demonstration Rider One (fixture)',
+  phone: '+99900000001',
+  pin: '730916',
+} as const;
 
 /** The press of a save is ignored for a moment after a price appears (the form's own guard, `armedUntil`): a person presses after it, and so does the journey. */
 const GUARD_WAIT_MS = 750;
@@ -438,7 +455,9 @@ export interface StopFull {
   readonly planning?: { readonly recipient_phone?: string } | null;
   readonly card?: {
     readonly order_code: string;
-    readonly recipient_phone: string;
+    /** **The rider's read alone** carries the number to dial: a staff read carries the masked hint and no number (Batch 12, finding E), so a journey never reads one from a staff list. */
+    readonly recipient_phone?: string;
+    readonly recipient_phone_hint?: string;
     readonly payer: string;
     readonly amount_due_minor: number;
     readonly committed_date: string;
@@ -536,7 +555,7 @@ export async function orderStates(
 /* -------------------------------------------------------------------------------------------------- the rider's handset */
 
 /** The rider signs in, as its handset does: the challenge window is let pass first, and the token is the credential of every call after it. A journey signs in once. */
-export async function riderSignsIn(database: string, rider: DeliveryRider): Promise<string> {
+export async function riderSignsIn(database: string, rider: RiderState): Promise<string> {
   await lapseTheRiderChallengeWindow(database);
   const signedIn = await rider.handset.signIn(rider.phone, rider.pin);
   expect(signedIn.status, 'the rider signs in with its own handset').toBe(200);
@@ -546,7 +565,7 @@ export async function riderSignsIn(database: string, rider: DeliveryRider): Prom
 }
 
 /** What a rider's handset reads and does, as a bearer: a path and, where the act asks for them, a body and its headers. */
-export function asRider(rider: DeliveryRider, token: string) {
+export function asRider(rider: RiderState, token: string) {
   return {
     get: (path: string): Promise<HandsetAnswer> => rider.handset.call('GET', path, token),
     post: (
@@ -669,6 +688,8 @@ export interface ParcelSpec {
   readonly size: 'Small' | 'Medium';
   /** The landmark the rider's call captures for this parcel: no number in it, and no other parcel's. */
   readonly landmark: string;
+  /** The zone the officer places the address in, by the name the form offers it under; the hub's own delivery zone when none is given (`DELIVERY_ZONE`). */
+  readonly zone?: string;
 }
 
 /** A parcel an order was made for, with what the screen said of its price. */
@@ -745,7 +766,7 @@ async function makeTheOrder(
   await page.getByRole('radio', { name: spec.size }).check();
   const group = page.getByRole('group', { name: /Which zone is it\?/ });
   await expect(group).toBeVisible();
-  await group.getByRole('radio', { name: DELIVERY_ZONE }).check();
+  await group.getByRole('radio', { name: spec.zone ?? DELIVERY_ZONE }).check();
   await page.getByLabel(/Why this zone/).fill('The sender said it is in Adenta');
   const save = page.getByRole('button', { name: /^Save the order at / });
   await expect(save).toBeVisible();
@@ -820,8 +841,9 @@ const shownDay = (day: string): string => day.split('-').toReversed().join('/');
 
 /**
  * **The pool, the choice and the save**: the officer reads the pool of the day, chooses the visits **in the order given** (each box chooses a whole visit), follows *Review and save this run* to the builder (the choice
- * is held in the application's memory, so the way is the link and never a reload), and saves the draft. It is a draft with no rider. Returns the run the page lands on. **The day is the orders' own**: the pool and the builder
- * open on today, the link between them names no day, and the choice is kept under the day it was made for, so that a walk for another day chooses it on the pool and again on the builder.
+ * is held in the application's memory, so the way is the link and never a reload), and saves the draft. It is a draft with no rider. Returns the run the page lands on. **The day is the orders' own**: the pool opens on
+ * today and the day is chosen there, and **the link to the builder names the day and the hub it was read for** (`?date=` and `&hub=`, Batch 12, finding F), so that the builder opens on that day and the officer chooses
+ * it nowhere again: the journey asserts the address and the builder's first render.
  */
 export async function saveDraftRun(
   page: Page,
@@ -854,14 +876,16 @@ export async function saveDraftRun(
   }
   await page.getByRole('link', { name: 'Review and save this run' }).click();
   await expectHeading(page, 'Build a delivery run');
-  if (day !== hubToday()) {
-    // What the builder opened on, told and not asserted: the link names no day and the choice is kept under the day it was made for, so a walk for another day finds the builder on today and chooses the day again.
-    const opened = await serviceDateField(page).inputValue();
-    finding(
-      `the pool's choice for ${describeDay(day)} was followed by "Review and save this run" to the builder, which opened on the service date ${opened === '' ? '(none)' : opened}, ${opened === shownDay(day) ? 'the day chosen on the pool: the day is carried' : `and not ${shownDay(day)}, the day chosen on the pool: the link names no day, and the day is chosen again`}`,
-    );
-  }
-  await chooseTheServiceDate(page, day);
+  // The way on from the pool names the day and the hub it was read for, and the builder's first render shows that day: no day is chosen again.
+  const carried = new URL(page.url()).searchParams;
+  expect(carried.get('date'), 'the link from the pool names the day the pool was read for').toBe(
+    day,
+  );
+  expect(UUID.test(carried.get('hub') ?? ''), 'and the hub').toBe(true);
+  await expect(
+    serviceDateField(page),
+    'the builder opens on the day the pool showed, with no day chosen again',
+  ).toHaveValue(shownDay(day));
   const save = page.getByRole('button', { name: 'Save as a draft run' });
   await expect(save).toBeEnabled();
   await save.click();
@@ -1094,14 +1118,16 @@ export async function riderCalls(
 /* ------------------------------------------------------------------------------------ the orders, waiting for their calls */
 
 /**
- * **The orders wait for their calls, and are in the confirmation list and in the pool of the day** (`AC-SLICE-002-01`, `-49`, `-50`): each is promised today (the arranged custody makes it so: if it is not, the
+ * **The orders wait for their calls, and are in the confirmation list and in the pool of the day** (`AC-SLICE-002-01`, `-49`, `-50`): each is promised `day` (the arranged custody makes it so: if it is not, the
  * failure says which arrangement to look at), priced at what its save said, owed by the recipient alone with no vendor portion, awaiting its recipient's call with **no call made and none needed to plan it**; and the pool
- * of the day lists each with its zone, its visit (one each: two recipients are two visits) and its priority. The officer's session reads.
+ * of the day lists each with its zone, its visit (one each: two recipients are two visits) and its priority. The officer's session reads. **`standardDay` is the order's own standard day, apart from the day it is
+ * promised** (they are one day unless a journey asked for a day at intake or the corridor's batch day is the promise: then the standard day is asked of the caller, never taken from `day`).
  */
 export async function expectParcelsWaitInQueueAndPool(
   page: Page,
   parcels: readonly MadeParcel[],
   day: string,
+  standardDay: string = day,
 ): Promise<void> {
   for (const parcel of parcels) {
     const order = await orderOf(page, parcel.orderId);
@@ -1112,8 +1138,8 @@ export async function expectParcelsWaitInQueueAndPool(
     // The order's own date is its standard service day (the default of the first commitment), no promise: what is promised is read from the commitment in force (`readTheCommittedDay`) and the pool's card below.
     expect(
       order.derived_delivery_date,
-      `the standard service day of ${parcel.code} is ${String(order.derived_delivery_date)}, and the walk plans for ${day}, for which no day was asked`,
-    ).toBe(day);
+      `the standard service day of ${parcel.code} is ${String(order.derived_delivery_date)}, and it should be ${standardDay}`,
+    ).toBe(standardDay);
     expect(order.payer_allocation.sender_minor, 'the sender owes nothing').toBe(0);
     expect(
       order.payer_allocation.recipient_minor,
@@ -1219,6 +1245,40 @@ export async function correctTheNumber(
   ).toBeVisible();
 }
 
+/**
+ * **A correction of the recipient after the run was received is refused** (X79, the refusal only: `correctOrderRecipient`, `409`, `STATE_CONFLICT`, rule `order_dispatched`): the order is past dispatch (the receipt
+ * made it `ASSIGNED`), so the officer's correction is not taken and the order is as it was read (its version has not moved). The request is made as the order page's own code makes it, on the version of the order read,
+ * with a name only (no number is typed). That the instruction is kept and that the door handles the replacement is `SLICE-003`'s and is not walked. The officer is signed in.
+ */
+export async function expectCorrectionRefusedAfterDispatch(
+  page: Page,
+  parcel: { readonly orderId: string },
+): Promise<void> {
+  const before = await readAs<OrderRead>(page, `/api/v1/orders/${parcel.orderId}`);
+  expect(
+    before.body.fulfilment_state,
+    'the parcel is past dispatch: the receipt made it assigned',
+  ).toBe('ASSIGNED');
+  const answer = await fromPage(
+    page,
+    'POST',
+    `/api/v1/orders/${parcel.orderId}/recipient-correction`,
+    {
+      body: {
+        recipient: { name: 'A name the sender gave after the run was received' },
+        note: 'The sender gave another name after the run was received',
+      },
+      headers: { 'if-match': before.etag, 'idempotency-key': randomUUID() },
+    },
+  );
+  expect(
+    [answer.status, (answer.body as { code?: string }).code, ruleOf(answer.body)],
+    `the correction of the recipient of a parcel past dispatch answered ${answerWords(answer.status, answer.body)}`,
+  ).toEqual([409, 'STATE_CONFLICT', 'order_dispatched']);
+  const after = await readAs<OrderRead>(page, `/api/v1/orders/${parcel.orderId}`);
+  expect(after.etag, 'a correction that is refused changes nothing of the order').toBe(before.etag);
+}
+
 /* ------------------------------------------------------------------------------- the planning half, which stands on the orders' own day */
 
 /** What a walk has once its parcels are collected, made into orders and the vendor closed. */
@@ -1297,12 +1357,14 @@ export async function collectTheParcels(
  * **The day the orders are promised for: the commitment in force of each order, against the day the arranged custody makes it** (the review of Batch 11, finding G). Each order's history is read (`listDeliveryCommitments`)
  * and the one commitment with no `superseded_at` is compared with **the day determined without the stack**: the first served day after the custody the arrangement dated (`arrangedCustodyDay`), so **today on a working day and
  * the Monday on a Sunday**, with the standard day and a day asked for held apart. A promise on any other day fails, on a Sunday as on any day (it was a finding that the walk went on with; it is an assertion now), and the
- * order's own `derived_delivery_date` is not read as the promise: it is only the standard day. Returns the day promised, which every order carries.
+ * order's own `derived_delivery_date` is not read as the promise: it is only the standard day. `served` are the weekdays the orders' destination is served when it is not the hub's Monday to Saturday (a corridor's
+ * batch days). Returns the day promised, which every order carries.
  */
 export async function readTheCommittedDay(
   page: Page,
   parcels: readonly MadeParcel[],
   today: string,
+  served?: readonly ServiceDay[],
 ): Promise<string> {
   const orders: { code: string; history: readonly CommitmentRead[] }[] = [];
   for (const parcel of parcels) {
@@ -1312,7 +1374,10 @@ export async function readTheCommittedDay(
     );
     orders.push({ code: parcel.code, history: read.body.items });
   }
-  const expectation = { custodyDay: arrangedCustodyDay(today) };
+  const expectation = {
+    custodyDay: arrangedCustodyDay(today),
+    ...(served === undefined ? {} : { served }),
+  };
   expect(
     committedDayProblems(orders, expectation),
     'the commitment in force of each order is the first served day after the custody the arrangement dated',
@@ -1412,11 +1477,12 @@ const saidOneLine = (text: string): string => safeLine(text, 300);
 const reasonOf = (error: unknown): string => failureHeadline(error);
 
 /**
- * **What the real stack answers on a day that is not the orders' day, asked and told, never asserted** (a probe of the calendar gate). The orders are planned for their own day and the rider is assigned; the next steps are
- * the rider's check-in and the release for calls, and a run is released only on its own day (`not_service_day`) by a rider checked in for it. The probe asks, in the order the page would lead an officer, what **the run's
- * page** says of the rider's readiness and offers, **the rider's own check-in for the orders' day and for today** (`PUT /riders/{id}/readiness`), **the blockers the API gives the run**, and **the release for calls**
- * (pressed on the page when it is offered, with the API's answer taken from the request the page made; asked of the API directly when it is not). Each answer, with the rule it names, is annotated as a finding and
- * may become an assertion later. A probe that cannot be made says why and does not fail the journey.
+ * **What the real stack answers on a day that is not the orders' day** (a probe of the calendar gate). The orders are planned for their own day and the rider is assigned; the next steps are the rider's check-in and the
+ * release for calls, and a run is released only on its own day (`not_service_day`) by a rider checked in for it. The probe asks, in the order the page would lead an officer, what **the run's page** says of the rider's
+ * readiness and offers, **the rider's own check-in for the orders' day and for today** (`PUT /riders/{id}/readiness`) and **the blockers the API gives the run**, and **tells** each answer, with the rule it names, as a
+ * finding (a probe that cannot be made says why and does not fail the journey). **The release is asserted** (Batch 12, finding F): the page draws the control at the head of the run and the one beside the blocker from one
+ * answer, so on a day that is not the run's every "Release for calls" it draws is shut with the same words beside it, and the API still refuses a release off its day (`409`, `not_service_day`) and changes nothing.
+ * Nothing is pressed.
  */
 export async function probeTheCalendarGate(
   journey: JourneyContext,
@@ -1502,56 +1568,142 @@ export async function probeTheCalendarGate(
     finding(`${where}: the officer's check-in could not be asked (${reasonOf(error)})`);
   }
 
-  try {
-    // The page may draw the release more than once (the run's primary act and the one beside the blocker that names it): each is told, and the first that is enabled is pressed.
-    const releases = page.getByRole('button', { name: 'Release for calls' });
-    const drawn = await releases.count();
-    const states: string[] = [];
-    let enabled = -1;
-    for (let at = 0; at < drawn; at += 1) {
-      const on = await releases.nth(at).isEnabled();
-      states.push(on ? 'enabled' : 'disabled');
-      if (on && enabled < 0) enabled = at;
-    }
-    finding(
-      `${where}: the page draws ${String(drawn)} "Release for calls" button(s): ${states.length === 0 ? 'none' : states.join(', ')}`,
-    );
-    if (enabled < 0) {
-      const read = await runOf(page, run.id);
-      const answer = await fromPage(page, 'POST', `/api/v1/delivery-runs/${run.id}/release`, {
-        headers: { 'if-match': read.etag, 'idempotency-key': randomUUID() },
-      });
-      finding(
-        `${where}: no "Release for calls" is enabled on the page; asked of the API, releaseDeliveryRunForConfirmation answered ${answerWords(answer.status, answer.body)}`,
-      );
-    } else {
-      const answered = page.waitForResponse(
-        (response) =>
-          response.request().method() === 'POST' &&
-          /\/api\/v1\/delivery-runs\/[0-9a-f-]{36}\/release$/.test(
-            new URL(response.url()).pathname,
-          ),
-        { timeout: 15_000 },
-      );
-      await releases.nth(enabled).click();
-      await page
-        .getByRole('alertdialog', { name: 'Release this run for calls?' })
-        .getByRole('button', { name: 'Release for calls' })
-        .click();
-      const response = await answered;
-      const body: unknown = await response.json().catch(() => ({}));
-      const said = await page
-        .getByRole('alert')
-        .or(page.getByRole('status'))
-        .allInnerTexts()
-        .then((texts) => saidOneLine(texts.join(' ')).slice(0, 300))
-        .catch(() => '');
-      finding(
-        `${where}: the enabled "Release for calls" (button ${String(enabled + 1)} of ${String(drawn)}) pressed on the page: releaseDeliveryRunForConfirmation answered ${answerWords(response.status(), body)}; the page then says "${said}"`,
-      );
-      await page.keyboard.press('Escape');
-    }
-  } catch (error) {
-    finding(`${where}: the release for calls could not be asked (${reasonOf(error)})`);
+  // **The release, asserted** (Batch 12, finding F: the control at the head of the page and the one beside the blocker are one answer): on a day that is not the run's, every "Release for calls" the page draws is shut, each
+  // has its reason beside it, in the same words (or the page draws only one), and the API still refuses a release off its day. Nothing is pressed.
+  const releases = page.getByRole('button', { name: 'Release for calls' });
+  const drawn = await releases.count();
+  const controls: { enabled: boolean }[] = [];
+  for (let at = 0; at < drawn; at += 1)
+    controls.push({ enabled: await releases.nth(at).isEnabled() });
+  const words = await page
+    .getByRole('main')
+    .getByText(/A run is released for calls on its own day\./)
+    .allInnerTexts();
+  expect(
+    releaseHeldProblems(controls, words),
+    `${where}: the "Release for calls" controls of the run's page`,
+  ).toEqual([]);
+  const beforeAsking = await runOf(page, run.id);
+  const refused = await fromPage(page, 'POST', `/api/v1/delivery-runs/${run.id}/release`, {
+    headers: { 'if-match': beforeAsking.etag, 'idempotency-key': randomUUID() },
+  });
+  expect(
+    [refused.status, ruleOf(refused.body)],
+    `${where}: the API's answer to a release off its day was ${answerWords(refused.status, refused.body)}`,
+  ).toEqual([409, 'not_service_day']);
+  expect(
+    (await runOf(page, run.id)).etag,
+    'a release that is refused changes nothing of the run',
+  ).toBe(beforeAsking.etag);
+}
+
+/* ------------------------------------------------------------------------------ what a rider is told of a parcel, by stage (finding B) */
+
+/** What a rider's handset can read and do, as a rider's session. */
+export type AsTheRider = ReturnType<typeof asRider>;
+
+/**
+ * **What a rider is told of one parcel, as it asks** (the five reads of `rider-confirmation-reads.db.test.ts`): its list of calls, the list narrowed to the run, the list narrowed to a run that is not there, the record
+ * of the parcel's call and the promises of the parcel. A status and a state of a list are all it keeps: no item, no body.
+ */
+export async function riderReadsOfAParcel(
+  as: AsTheRider,
+  orderId: string,
+  runId: string,
+): Promise<RiderReading> {
+  const shown = async (narrowing: string): Promise<Shown> => {
+    const answer = await as.get(`/api/v1/recipient-confirmations?${narrowing}page_size=100`);
+    expect(
+      answer.status,
+      `the rider's list of calls answered ${answerWords(answer.status, answer.body)}`,
+    ).toBe(200);
+    return shownIn((answer.body.items ?? []) as CallItem[], orderId);
+  };
+  return {
+    list: await shown(''),
+    filtered: await shown(`delivery_run_id=${runId}&`),
+    elsewhere: await shown(`delivery_run_id=${randomUUID()}&`),
+    record: (await as.get(`/api/v1/orders/${orderId}/confirmation`)).status,
+    commitments: (await as.get(`/api/v1/orders/${orderId}/delivery-commitments`)).status,
+  };
+}
+
+/**
+ * **A rider is told of each parcel what the stage holds** (finding B of the review of Batch 11): the rider that holds the calls of a draft released for them reads each call, the record and the promises, its items naming
+ * no run until the run is dispatched and the narrowing to the run finding every call; **another rider is told nothing, at every stage**. `who` says which rider, in words with no name in them.
+ */
+export async function expectRiderReads(
+  as: AsTheRider,
+  parcels: readonly { readonly orderId: string; readonly code: string }[],
+  runId: string,
+  stage: RiderStage,
+  holdsTheCalls: boolean,
+  who: string,
+): Promise<void> {
+  for (const parcel of parcels) {
+    expect(
+      riderReadingProblems(
+        await riderReadsOfAParcel(as, parcel.orderId, runId),
+        stage,
+        holdsTheCalls,
+      ),
+      `what ${who} is told of ${parcel.code} at the stage ${stage}`,
+    ).toEqual([]);
   }
+}
+
+/**
+ * **The rider reads the promise of a parcel it holds the call of: the one in force, the day the arranged custody makes it, and no word of who approved a change** (the history of the promises is the holder's to read, and
+ * the officer who approved is never told to it). The standard day and the day asked for are held apart, as the staff's read is.
+ */
+export async function expectRiderReadsThePromise(
+  as: AsTheRider,
+  parcel: { readonly orderId: string; readonly code: string },
+  expectation: { readonly custodyDay: string; readonly served?: readonly ServiceDay[] },
+): Promise<void> {
+  const answer = await as.get(`/api/v1/orders/${parcel.orderId}/delivery-commitments`);
+  expect(
+    answer.status,
+    `the rider's read of the promises of ${parcel.code} answered ${answerWords(answer.status, answer.body)}`,
+  ).toBe(200);
+  const history = (answer.body.items ?? []) as (CommitmentRead & {
+    approved_by_staff_id?: string | null;
+  })[];
+  expect(
+    committedDayProblems([{ code: parcel.code, history }], expectation),
+    'the promise the rider reads is the one in force',
+  ).toEqual([]);
+  expect(
+    approversTold(history),
+    'promises of the history that tell the rider who approved them',
+  ).toBe(0);
+}
+
+/**
+ * **Another rider, whose handset signs in: a rider that holds no run of this walk.** It is the first rider of the reference fixture: in a whole-list run the rider journey registered its handset (and left it locked: the
+ * lock's fifteen minutes are let pass, as the later journeys of that run do), and in a run of the walk alone the officer who is signed in registers the handset through the real QR flow. The page is left where it was
+ * (the registration walks the riders' screens).
+ */
+export async function signInAnotherRider(
+  journey: JourneyContext,
+  world: DeliveryWorld,
+): Promise<{ readonly rider: RiderState; readonly token: string }> {
+  const { page, stack } = journey;
+  const database = stack.database.name;
+  const known = worldOf(stack).riders.get('one');
+  let other: RiderState;
+  if (known === undefined) {
+    other = await registerRider(page, stack.apiOrigin, { ...ANOTHER_RIDER });
+    worldOf(stack).riders.set('one', other);
+  } else {
+    other = known;
+    try {
+      await arrange(database, 'lapse-rider-lock', other.phone);
+    } catch (error) {
+      if (!(error instanceof Error) || !error.message.includes('changed no row')) throw error;
+    }
+  }
+  if (other.phone === world.rider.phone)
+    throw new Error('The other rider is the rider of the walk.');
+  return { rider: other, token: await riderSignsIn(database, other) };
 }

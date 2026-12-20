@@ -4,7 +4,8 @@ import { expect, test, type Page } from '@playwright/test';
 
 import { arrange } from '../database.ts';
 import { signInAs } from './actions.ts';
-import { orderOfStops } from './delivery-facts.ts';
+import { answerWords } from './delivery-diagnostics.ts';
+import { arrangedCustodyDay, committedDayProblems, orderOfStops } from './delivery-facts.ts';
 import {
   addDays,
   approvedParcelProblems,
@@ -286,8 +287,13 @@ async function secondHalf(journey: JourneyContext, day: string, step: Step): Pro
     page,
     `/api/v1/orders/${b.orderId}/delivery-commitments`,
   );
-  expect(before.body.items, 'the parcel has one promise, the day it was made for').toHaveLength(1);
-  expect(before.body.items[0]?.committed_date).toBe(day);
+  expect(before.body.items.length, 'promises the parcel has: the one it was made for').toBe(1);
+  expect(
+    committedDayProblems([{ code: b.code, history: before.body.items }], {
+      custodyDay: arrangedCustodyDay(day),
+    }),
+    'the promise in force is the first served day after the custody the arrangement dated',
+  ).toEqual([]);
   await moveTheDay(page, b, newDay);
 
   step(
@@ -300,6 +306,13 @@ async function secondHalf(journey: JourneyContext, day: string, step: Step): Pro
   expect(
     movedDayProblems(after.body.items, { first: day, second: newDay }),
     'the history of the second parcel’s promises',
+  ).toEqual([]);
+  expect(
+    committedDayProblems([{ code: b.code, history: after.body.items }], {
+      custodyDay: arrangedCustodyDay(day),
+      requestedDay: newDay,
+    }),
+    'the promise in force of the moved parcel is the day the recipient asked for, beside the standard day it did not move',
   ).toEqual([]);
 
   step('X4: the second parcel awaits a call for the new day, and the first parcel is untouched');
@@ -379,7 +392,7 @@ async function secondHalf(journey: JourneyContext, day: string, step: Step): Pro
   });
   expect(
     [refused.status, ruleOf(refused.body)],
-    `a revision to ${beyond} answered ${JSON.stringify(refused.body).slice(0, 300)}`,
+    `a revision to ${beyond} answered ${answerWords(refused.status, refused.body)}`,
   ).toEqual([409, 'beyond_window']);
   const unchanged = await readAs<{ items: PromiseRead[] }>(
     page,
@@ -409,7 +422,7 @@ async function secondHalf(journey: JourneyContext, day: string, step: Step): Pro
   });
   expect(
     [stale.status, ruleOf(stale.body)],
-    `an approval asked on the facts seen before the move answered ${JSON.stringify(stale.body).slice(0, 300)}`,
+    `an approval asked on the facts seen before the move answered ${answerWords(stale.status, stale.body)}`,
   ).toEqual([409, 'facts_changed']);
   expect(
     (await readAs<RunSeen>(page, `/api/v1/delivery-runs/${run.id}`)).etag,
@@ -461,17 +474,8 @@ async function moveTheDay(page: Page, parcel: MadeParcel, newDay: string): Promi
   await page.getByRole('button', { name: 'Move the day', exact: true }).click();
   const question = page.getByRole('alertdialog', { name: 'Move the promised day?' });
   await question.getByRole('button', { name: 'Move the day', exact: true }).click();
-  try {
-    await expect(question).toBeHidden();
-  } catch (error) {
-    const said = await question
-      .innerText({ timeout: 2000 })
-      .catch(() => '(the question could not be read)');
-    throw new Error(
-      `The move of the day did not close its question. It said: ${said.slice(0, 700)}`,
-      { cause: error },
-    );
-  }
+  // The question closes when the API has answered; what it said when it did not close is never repeated (the page's words and the answer's are the screens' own tests').
+  await expect(question, 'the question of the move closes when the API has answered').toBeHidden();
   await expect
     .soft(
       page.getByText('The parcel needs a call for the new day.'),

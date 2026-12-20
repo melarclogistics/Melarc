@@ -5,7 +5,8 @@ import { expect, type Page } from '@playwright/test';
 import { arrange } from '../database.ts';
 import { readTexts } from '../messages.ts';
 import { signInAs } from './actions.ts';
-import { destinationsOf, orderOfStops, pause, textsSince } from './delivery-facts.ts';
+import { answerWords } from './delivery-diagnostics.ts';
+import { orderOfStops, pause, textsSince, textsTo, textsToOthers } from './delivery-facts.ts';
 import {
   approvedParcelProblems,
   blockerLines,
@@ -306,7 +307,7 @@ async function firstHalf(journey: JourneyContext, day: string, step: Step): Prom
   });
   expect(
     [refused.status, (refused.body as { code?: string }).code],
-    `the approval answered ${JSON.stringify(refused.body).slice(0, 400)}`,
+    `the approval answered ${answerWords(refused.status, refused.body)}`,
   ).toEqual([422, 'DISPATCH_NOT_CLEARED']);
   expect(
     violationLines(violationsOf(refused.body)),
@@ -487,7 +488,7 @@ async function secondHalf(journey: JourneyContext, day: string, step: Step): Pro
   });
   expect(
     received.status,
-    `the receipt answered ${JSON.stringify(received.body).slice(0, 400)}`,
+    `the receipt answered ${answerWords(received.status, received.body)}`,
   ).toBe(200);
   const afterReceipt = await readAs<RunSeen>(page, `/api/v1/delivery-runs/${run.id}`);
   expect(afterReceipt.body.state, 'the receipt is the commit').toBe('DISPATCHED');
@@ -696,8 +697,12 @@ async function secondHalf(journey: JourneyContext, day: string, step: Step): Pro
   await expectHeading(page, 'Held parcels');
   const heldRow = page.getByRole('row').filter({ hasText: a.code });
   await expect(heldRow.first(), `${a.code} is a row of the held parcels`).toBeVisible();
-  await expect.soft(heldRow.first(), 'held as disputed').toContainText('Disputed');
-  await expect.soft(heldRow.first(), 'for the fee').toContainText('Fee disputed');
+  // The words of the row are judged and never repeated: a failure says which words were missing.
+  const heldWords = await heldRow.first().innerText();
+  expect
+    .soft(heldWords.includes('Disputed'), 'the row says the parcel is held as disputed')
+    .toBe(true);
+  expect.soft(heldWords.includes('Fee disputed'), 'the row says what for: the fee').toBe(true);
 
   step(
     'X72: the sender is told by one text, in the capture sink; nobody else is told, and no text carries a number',
@@ -714,12 +719,15 @@ async function secondHalf(journey: JourneyContext, day: string, step: Step): Pro
     ),
     'the notice to the sender, as the sink holds it',
   ).toEqual([]);
+  const afterTheDispute = textsSince(before, readTexts(sink));
   expect(
-    destinationsOf(textsSince(before, readTexts(sink))).map((destination) =>
-      destination.replaceAll(/\D/g, ''),
-    ),
-    'nothing was sent but the notice to the sender: not a recipient, not the rider',
-  ).toEqual([BUSINESS_PHONE.replaceAll(/\D/g, '')]);
+    textsToOthers(afterTheDispute, [BUSINESS_PHONE]),
+    'texts that went to anyone but the sender: not a recipient, not the rider',
+  ).toBe(0);
+  expect(
+    textsTo(afterTheDispute, [BUSINESS_PHONE]),
+    'texts that reached the sender',
+  ).toBeGreaterThan(0);
 }
 
 /** The checkbox that carries a parcel without the rider's call, as the approval's panel draws it: named by the parcel's code. */
@@ -743,7 +751,7 @@ async function riderRecords(
     body: { contact_version: (read.body as { contact_version?: string }).contact_version, ...call },
     headers: { 'idempotency-key': randomUUID() },
   });
-  expect(made.status, `the call answered ${JSON.stringify(made.body).slice(0, 400)}`).toBe(201);
+  expect(made.status, `the call answered ${answerWords(made.status, made.body)}`).toBe(201);
   return made.body as unknown as CallSeen;
 }
 
@@ -782,17 +790,10 @@ async function giveTheSenderAPhone(
   await dialog.getByLabel('Business phone').fill(phone);
   await dialog.getByLabel(/^Reason/).fill(CONTACT_REASON);
   await dialog.getByRole('button', { name: 'Save the contact' }).click();
-  try {
-    await expect(dialog).toBeHidden();
-  } catch (error) {
-    const said = await dialog
-      .innerText({ timeout: 2000 })
-      .catch(() => '(the question could not be read)');
-    throw new Error(
-      `The correction of the business contact did not close its question. It said: ${said.slice(0, 700)}`,
-      { cause: error },
-    );
-  }
+  await expect(
+    dialog,
+    'the question of the correction closes when the API has answered',
+  ).toBeHidden();
   await expect
     .soft(page.getByText('The business contact is corrected.'), 'the page says it is corrected')
     .toBeVisible();
@@ -824,28 +825,21 @@ async function recallPress(
   await question
     .getByRole('button', { name: press === 'open' ? 'Recall the load' : 'Record it' })
     .click();
-  try {
-    await expect(question).toBeHidden();
-  } catch (error) {
-    const said = await question
-      .innerText({ timeout: 2000 })
-      .catch(() => '(the question could not be read)');
-    throw new Error(`The recall did not close its question. It said: ${said.slice(0, 700)}`, {
-      cause: error,
-    });
-  }
+  await expect(
+    question,
+    'the question of the recall closes when the API has answered',
+  ).toBeHidden();
 }
 
 /** The texts the sink holds since `before` that went to the sender's number, waited for (the notification lane relays within about two seconds of its envelope) and then given a moment to be joined by any other. */
 async function textsToTheSender(sink: string, before: ReadonlySet<string>, phone: string) {
-  const own = phone.replaceAll(/\D/g, '');
   const deadline = Date.now() + SINK_WAIT_MS;
   for (;;) {
     const fresh = textsSince(before, readTexts(sink));
-    if (fresh.some((text) => text.destination.replaceAll(/\D/g, '') === own)) break;
+    if (textsTo(fresh, [phone]) > 0) break;
     if (Date.now() >= deadline) {
       throw new Error(
-        `No text reached the sender's number within ${String(SINK_WAIT_MS)} ms (${String(fresh.length)} new text${fresh.length === 1 ? '' : 's'} in the sink, to ${JSON.stringify(destinationsOf(fresh))}).`,
+        `No text reached the sender's number within ${String(SINK_WAIT_MS)} ms (${String(fresh.length)} new text${fresh.length === 1 ? '' : 's'} in the sink, ${String(textsToOthers(fresh, [phone]))} of them to another number).`,
       );
     }
     await pause(500);

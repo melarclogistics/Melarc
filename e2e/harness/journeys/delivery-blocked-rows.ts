@@ -116,20 +116,6 @@ export const BLOCKED_ROWS: readonly BlockedRow[] = [
     proof: ['pre-delivery-sms.db.test.ts'],
   },
   {
-    rows: ['X80', 'X82'],
-    walk: 'an ordinary parcel and a future batch parcel: the heads-up and the morning text of each, told apart',
-    missing: `The legs that rest on the heads-up or on the scheduler are blocked by the two rows above. **The legs that need neither are not blocked and are not built in this task**: a corridor parcel promised for its batch day is in the pool of that day and can be saved on a draft for it with no rider (the arrangement \`set-corridor-batch-day\` exists); they are the journey E6.3a's, which the lead holds back for its word.`,
-    quotations: [
-      {
-        in: 'acceptance',
-        row: 'X82',
-        text: 'Partly (database, 17 December 2026): enabled, disabled, unset, global-off, a premium day, a revised date and no second send (`pre-delivery-sms.db.test.ts`); the Monday-to-Friday clock of the row is not set.',
-      },
-    ],
-    criteria: ['AC-SLICE-002-48', 'AC-SLICE-002-72', 'AC-SLICE-002-73'],
-    proof: ['pre-delivery-sms.db.test.ts'],
-  },
-  {
     rows: ['X70'],
     walk: 'a failed first day: of eight parcels the two still not reached when the day ends are told to the Vendor, once, and the six that confirmed are not',
     missing: `${HOLD_DAYS} ${LANE}`,
@@ -202,7 +188,7 @@ export const BLOCKED_ROWS: readonly BlockedRow[] = [
     rows: ['X66'],
     walk: 'a day that changes the price, walked end to end with a corridor order: asked as a change of the order’s terms, decided by a second officer, the load’s approval ended and the parcel taken off the draft',
     missing:
-      'Not built as a journey (finding 02 of the review of Batch 10: proved by the database tests and, against a stand-in, in Chromium). The order its database test starts from is a corridor parcel promised for the draft’s own day on a premium day, with an approved load (`parcel({ zone: CORRIDOR, premium: true })`); no arrangement of the closed list dates a commitment, and the real intake promises a corridor parcel the first day its corridor is served after its custody. E6.4 walks the same-price day, moved by the order’s days page.',
+      'Not built as a journey in this round (finding 02 of the review of Batch 10, Batch 12): the checker’s page carries the Vendor’s consent entry since Batch 12, and what remains is the walk itself: a corridor order promised for its batch day (E6.3a makes one), the maker’s request for a premium day on its days page, the recipient’s agreement recorded on a call (the premium of a recipient-pays order raises the recipient’s portion, which the checker cannot agree for) and a second officer’s decision; the sender’s consent is asked only where the sender’s own portion rises, which needs a sender-paying order (a payer correction decided by two officers) that owes the vendor and is not commercially cleared. E6.4 walks the same-price day, moved by the order’s days page.',
     quotations: [
       {
         in: 'acceptance',
@@ -296,7 +282,7 @@ export const BLOCKED_ROWS: readonly BlockedRow[] = [
     proof: ['delivery-run-recall.db.test.ts', 'delivery-run-start.db.test.ts'],
   },
   {
-    rows: ['X96', 'X29', 'X30'],
+    rows: ['X96', 'X30'],
     walk: 'the resolution of a disputed fee, and the removal of the disputed parcel so that the rest of the run is approved',
     missing:
       'The act that records a resolution of a dispute is not built, and the removal of the parcel needs a reason of the catalogue that is empty (the row above). E6.5 walks the dispute, the withdrawal of the approval it causes, the held list and the notice to the sender, and leaves the run unapprovable by the disputed parcel.',
@@ -343,12 +329,13 @@ export const BLOCKED_ROWS: readonly BlockedRow[] = [
     rows: ['X27', 'X39', 'X43', 'X54', 'X58', 'X100', 'X108'],
     walk: 'the races: two acts at the same moment on one load, each with one winner',
     missing:
-      'A race is two real connections racing each other, which the journeys, one browser and one handset in turn, do not make: the plan gives the races to E7 and to the `alone/` project of the API’s database tests.',
+      'A race is two real connections racing each other, which the journeys, one browser and one handset in turn, do not make: the races are proved at the API by the race tests (E7, acceptance section 3, and the `alone/` project of the API’s database tests), and no browser walks them.',
     quotations: [
       {
         in: 'plan',
         text: 'the races, pair by pair, on two real connections in `alone/`',
       },
+      { in: 'acceptance', text: 'The races, pair by pair' },
     ],
     criteria: ['AC-SLICE-002-59', 'AC-SLICE-002-61', 'AC-SLICE-002-66'],
     proof: [
@@ -363,18 +350,19 @@ export const BLOCKED_ROWS: readonly BlockedRow[] = [
 /* ------------------------------------------------------------------------------------------ the classification by walk ID */
 
 /**
- * **What stops a walk ID** (Batch 12; the review of Batch 11 and the owner's instruction to reclassify E6.6 by walk ID: the 19 declarations above name 42 walk IDs, 49 references, and several IDs stand in more than one):
- * nine classes, and **exactly one for each ID**. When an ID has more than one thing missing, its class is the one that stays after everything else has been walked (the thing the harness cannot remove under the owner's
+ * **What stops a walk ID** (Batch 12; the review of Batch 11 and the owner's instruction to reclassify E6.6 by walk ID: the declarations above name each walk ID once or more, and several IDs stand in more than one):
+ * ten classes, and **exactly one for each ID**. When an ID has more than one thing missing, its class is the one that stays after everything else has been walked (the thing the harness cannot remove under the owner's
  * standing rules: the lane's pinned cadence, a catalogue the owner has not given, a later slice), and its other legs are told in its sentence and in the legs beside it.
  *
  * - `FEASIBLE_NOW`: an existing operation, arrangement and screen can make it; the legs say which, and which can be walked on a day the hub does not work.
- * - `NEEDS_CHECKER_PATH`: the vendor-consent and checker flow of the order's change of terms, which a second officer decides (the Ops Portal's own task of this batch).
+ * - `NEEDS_CHECKER_PATH`: the vendor-consent and checker flow of the order's change of terms, which a second officer decides (the Ops Portal's own task of this batch: **built since Batch 12, so no walk is in this class now**).
  * - `NEEDS_FIXTURE`: a fixture or an actor is missing (a role, a sender, a session, an arrangement that moves an attempt's time); the sentence says whether a test-only one, labelled fixture authority, could serve.
  * - `NEEDS_DECISION`: a policy or a catalogue the owner has not approved.
  * - `NEEDS_SCHEDULER_OR_TIME`: the day-end lane's tick (15 minutes, the owner's pinned value), a day that must end, or days that must pass.
  * - `NEEDS_CALENDAR`: only a real working day (the halves from the release on, which are walks and not rows of this list).
  * - `NEEDS_FAILURE_MADE`: a provider or a lane failure must be made to happen, and the capture provider has no controlled entry for one.
- * - `NEEDS_LATER_SLICE`: another slice's (or, for the races, a later task of this slice's) work: it is named.
+ * - `NEEDS_LATER_SLICE`: another slice's work: it is named.
+ * - `API_LEVEL_RACE` (round 2): **a race, proved at the API by the race tests of E7 (acceptance section 3), and never walked in a browser** (a race is two real acts at the same instant in a chosen lock order): it is not a later slice's.
  * - `NEEDS_OPERATION`: an operation of the API does not exist: it is named.
  */
 export const WALK_CLASSES = [
@@ -386,6 +374,7 @@ export const WALK_CLASSES = [
   'NEEDS_CALENDAR',
   'NEEDS_FAILURE_MADE',
   'NEEDS_LATER_SLICE',
+  'API_LEVEL_RACE',
   'NEEDS_OPERATION',
 ] as const;
 export type WalkClass = (typeof WALK_CLASSES)[number];
@@ -408,10 +397,10 @@ const THE_LANE_TICK =
 const THE_PAYMENT_SLICES = 'the payment slices (SLICE-004, SLICE-005, SLICE-007 and SLICE-013)';
 const THE_ATTEMPT_CLOCK =
   'because no arrangement moves the time of an attempt (the database tests do) and a walk that waits is a delay the owner’s instruction excludes';
-const THE_RACE =
-  'a race is two real acts at the same instant in a chosen lock order, which a journey (one browser and one handset in turn) does not make, and the plan gives it to E7, a later task of this slice that the owner stops before, and to the database tests’ alone project';
+const THE_RACE_PROOF =
+  'proved at the API by the race tests of E7 (acceptance §3), not walked in a browser';
 
-/** Every walk ID the declarations above name, with its one class (42 of them). */
+/** Every walk ID the declarations above name, with its one class. */
 export const WALK_CLASSIFICATION: readonly WalkClassification[] = [
   {
     walk: 'N3c',
@@ -426,7 +415,7 @@ export const WALK_CLASSIFICATION: readonly WalkClassification[] = [
     class: 'NEEDS_SCHEDULER_OR_TIME',
     sentence: `The scheduled morning text is decided by ${THE_LANE_TICK}, and no real provider may be reached for it (OQ-048).`,
     nonWorkingDay:
-      'the ordinary against the future batch parcel: an ordinary parcel and a Kasoa corridor parcel promised for its batch day (`add-zone-alias`, `set-corridor-batch-day`), each in the pool of its own day and saved on a draft of it with no rider (the planning half runs on any day)',
+      'none: the ordinary against the future batch parcel, each in the pool of its own day and saved on a draft of it with no rider, is walked by E6.3a',
     workingDay: 'the early send and the exact amount it says, once for a parcel (E6.2b)',
   },
   {
@@ -440,9 +429,9 @@ export const WALK_CLASSIFICATION: readonly WalkClassification[] = [
   {
     walk: 'X82',
     class: 'NEEDS_SCHEDULER_OR_TIME',
-    sentence: `The heads-up of a zone is decided by ${THE_LANE_TICK}, and the setting that enables a zone (\`heads_up_sms_zone\`) has no operation or arrangement.`,
+    sentence: `The heads-up of a zone is decided by ${THE_LANE_TICK}, and the setting that enables a zone (\`heads_up_sms_zone\`) has no operation or arrangement and no read tells a heads-up, so an enabled zone cannot be told from a disabled one.`,
     nonWorkingDay:
-      'the future corridor parcel’s own step, apart from its scheduler: promised for its batch day, in the pool of that day only and saved on a draft of it with no rider',
+      'none: the future corridor parcel’s own step, promised for its batch day, in the pool of that day only and saved on a draft of it with no rider, is walked by E6.3a',
     workingDay: 'the ordinary parcel’s morning text by the early send (E6.2b)',
   },
   {
@@ -520,12 +509,13 @@ export const WALK_CLASSIFICATION: readonly WalkClassification[] = [
   },
   {
     walk: 'X66',
-    class: 'NEEDS_CHECKER_PATH',
+    class: 'FEASIBLE_NOW',
     sentence:
-      'A day that changes the price is decided by a second officer with the sender’s consent, and the checker’s page does not yet carry the vendor consent a price rise on the sender’s portion needs (the Ops Portal’s task of this batch).',
-    nonWorkingDay: 'none',
+      'The checker’s page carries the sender’s consent entry since Batch 12 and nothing but the walk is missing: a corridor order on its batch day (E6.3a’s), the maker’s request for a premium day, the recipient’s agreement recorded on a call and a second officer’s decision, since the premium of a recipient-pays order raises the recipient’s portion and the sender’s consent is asked only where the sender’s own portion rises.',
+    nonWorkingDay:
+      'the corridor order of E6.3a, the maker’s price-changing day request on its days page, the recipient’s agreement recorded on a call and a second officer’s decision on the change of terms, none of which needs a run, a rider or a working day; the sender’s consent entry is reached only on an order the sender pays, made by a payer correction that two officers decide',
     workingDay:
-      'the same-price day moved on the order’s days page (E6.4); the price-changing day needs a corridor order promised for the draft’s own day on a premium day, approved, and then the checker’s consent entry',
+      'the same-price day moved on the order’s days page (E6.4); a price-changing day on a parcel of an approved load cannot be walked for a sender-paying order, which owes the vendor and is not commercially cleared',
   },
   {
     walk: 'X1',
@@ -630,22 +620,12 @@ export const WALK_CLASSIFICATION: readonly WalkClassification[] = [
     workingDay: 'the recall in which every parcel is verified back (E6.5b)',
   },
   {
-    walk: 'X29',
-    class: 'FEASIBLE_NOW',
-    sentence:
-      'Nothing is missing: an officer’s calls record a refusal on one parcel and a disputed fee on another (`recordConfirmationAttempt`, `RECIPIENT_DECLINED` and `FEE_DISPUTED`), and the held parcels page (`listHeldParcels`) lists both with their reasons, and the walk is not yet written.',
-    nonWorkingDay:
-      'the intake, then an officer’s two calls on the order’s own page and the held parcels page showing both held with their reason, age and next step (no run or rider is needed)',
-    workingDay:
-      'the same with the rider’s own calls on a released run, and the sender told once for each (the capture sink), as E6.5b does for a disputed fee',
-  },
-  {
     walk: 'X30',
     class: 'NEEDS_FIXTURE',
     sentence:
       'The Vendor’s word that it covers the fee is the Vendor’s own act and needs a signed-in Vendor session, which the delivery journeys’ world does not make (the vendor’s browser exists only after the vendor journeys of a whole-list run), and the payer change it waits for needs a second officer.',
     nonWorkingDay: 'none',
-    workingDay: 'the held parcel and the other order left unaffected (X29’s calls)',
+    workingDay: 'the held parcel and the other order left unaffected (E6.3b’s calls)',
   },
   {
     walk: 'X62',
@@ -694,56 +674,56 @@ export const WALK_CLASSIFICATION: readonly WalkClassification[] = [
       'A replacement number given after the run was received is handled at the door, which is SLICE-003’s.',
     nonWorkingDay: 'none',
     workingDay:
-      'after the receipt of E6.2b, the refusal of `correctOrderRecipient` (`order_dispatched`) and the instruction kept, not yet walked',
+      'the refusal of `correctOrderRecipient` (`order_dispatched`) after the receipt, walked by E6.2b; the instruction kept and the door’s handling are not walked',
   },
   {
     walk: 'X27',
-    class: 'NEEDS_LATER_SLICE',
-    sentence: `A callback, a cancellation and an approval close together are a race: ${THE_RACE}.`,
+    class: 'API_LEVEL_RACE',
+    sentence: `A callback, a cancellation and an approval close together are ${THE_RACE_PROOF}.`,
     nonWorkingDay: 'none',
     workingDay: 'none',
   },
   {
     walk: 'X39',
-    class: 'NEEDS_LATER_SLICE',
-    sentence: `A new parcel arriving while the rider acknowledges an old list is a race: ${THE_RACE}.`,
+    class: 'API_LEVEL_RACE',
+    sentence: `A new parcel arriving while the rider acknowledges an old list is ${THE_RACE_PROOF}.`,
     nonWorkingDay: 'none',
     workingDay: 'none',
   },
   {
     walk: 'X43',
-    class: 'NEEDS_LATER_SLICE',
-    sentence: `A withdrawal racing the rider’s acknowledgement is a race: ${THE_RACE}.`,
+    class: 'API_LEVEL_RACE',
+    sentence: `A withdrawal racing the rider’s acknowledgement is ${THE_RACE_PROOF}.`,
     nonWorkingDay: 'none',
     workingDay: 'none',
   },
   {
     walk: 'X54',
-    class: 'NEEDS_LATER_SLICE',
-    sentence: `Two officers approving at once, and a simultaneous retry under another key, are races: ${THE_RACE}.`,
+    class: 'API_LEVEL_RACE',
+    sentence: `Two officers approving at once, and a simultaneous retry under another key, are ${THE_RACE_PROOF}.`,
     nonWorkingDay: 'none',
     workingDay:
       'the receipt retried under the same key answering the same receipt (E6.1b, E6.2b), one at a time',
   },
   {
     walk: 'X58',
-    class: 'NEEDS_LATER_SLICE',
-    sentence: `Two officers allocating the one spare motorcycle at once is a race: ${THE_RACE}.`,
+    class: 'API_LEVEL_RACE',
+    sentence: `Two officers allocating the one spare motorcycle at once is ${THE_RACE_PROOF}.`,
     nonWorkingDay: 'none',
     workingDay: 'none',
   },
   {
     walk: 'X100',
-    class: 'NEEDS_LATER_SLICE',
-    sentence: `The receipt repeated and an obsolete one arriving together are a race: ${THE_RACE}.`,
+    class: 'API_LEVEL_RACE',
+    sentence: `The receipt repeated and an obsolete one arriving together are ${THE_RACE_PROOF}.`,
     nonWorkingDay: 'none',
     workingDay:
       'the repeated receipt answering the same receipt and the stale receipt refused, one at a time (E6.1b, E6.2b)',
   },
   {
     walk: 'X108',
-    class: 'NEEDS_LATER_SLICE',
-    sentence: `The start racing a recall is a race: ${THE_RACE}.`,
+    class: 'API_LEVEL_RACE',
+    sentence: `The start racing a recall is ${THE_RACE_PROOF}.`,
     nonWorkingDay: 'none',
     workingDay: 'none',
   },
@@ -765,7 +745,7 @@ export function isOneSentence(text: string): boolean {
 
 /**
  * **What is wrong with a classification** (an empty list is a classification that holds): every walk ID the declarations name has **a class, and exactly one**; no ID is classified that no declaration names; each class is
- * one of the nine; each ID has **one plain sentence** that says what is missing; each has its two legs (`none` where there is no leg); and a `FEASIBLE_NOW` ID has a leg that can be walked.
+ * one of the classes; each ID has **one plain sentence** that says what is missing; each has its two legs (`none` where there is no leg); and a `FEASIBLE_NOW` ID has a leg that can be walked.
  */
 export function classificationProblems(
   entries: readonly WalkClassification[],
@@ -786,7 +766,7 @@ export function classificationProblems(
       problems.push(`${entry.walk} is classified and no walk declares it`);
     }
     if (!(WALK_CLASSES as readonly string[]).includes(entry.class)) {
-      problems.push(`${entry.walk} has the class "${entry.class}", which is none of the nine`);
+      problems.push(`${entry.walk} has the class "${entry.class}", which is none of the classes`);
     }
     if (
       !isOneSentence(entry.sentence) ||
@@ -821,6 +801,44 @@ export function classificationLines(entries: readonly WalkClassification[]): str
   return WALK_CLASSES.map(
     (name) => `${name}: ${String(entries.filter((entry) => entry.class === name).length)}`,
   );
+}
+
+/** The title of the skipped step of a walk ID: the ID and its class (the sentence is the reason the step is skipped with). */
+export function walkStepTitle(entry: WalkClassification): string {
+  return `${entry.walk} (${entry.class})`;
+}
+
+/**
+ * What kind of annotation a skipped step carries: **`not-yet-walked`** for a walk that can be walked and is not yet written (it is not blocked), **`proved-at-the-api`** for a race (no browser walks it), and **`blocked`**
+ * for every other: so that the report tells a walk that is waiting for someone from a walk that is waiting for a day, a decision, a fixture or a slice.
+ */
+export function annotationTypeOf(
+  entry: WalkClassification,
+): 'not-yet-walked' | 'proved-at-the-api' | 'blocked' {
+  if (entry.class === 'FEASIBLE_NOW') return 'not-yet-walked';
+  if (entry.class === 'API_LEVEL_RACE') return 'proved-at-the-api';
+  return 'blocked';
+}
+
+/**
+ * **The report of the skipped step of a walk ID**: its class, its one sentence, its two legs and, from the declarations that name it, the criteria the walk would prove (each once) and the database tests that prove it
+ * at the API today, or to whom it is owed.
+ */
+export function describeClassifiedWalk(
+  entry: WalkClassification,
+  rows: readonly BlockedRow[],
+): string {
+  const named = rows.filter((row) => row.rows.includes(entry.walk));
+  const criteria = [...new Set(named.flatMap((row) => row.criteria))];
+  const proof = [...new Set(named.flatMap((row) => row.proof))];
+  const owed = [...new Set(named.flatMap((row) => (row.owedTo === undefined ? [] : [row.owedTo])))];
+  const proofText =
+    proof.length > 0
+      ? `proved at the API by ${proof.join(', ')}`
+      : owed.length > 0
+        ? `owed to ${owed.join('; ')}`
+        : 'no proof is named';
+  return `${entry.walk} (${entry.class}): ${entry.sentence} On a day the hub does not work: ${entry.nonWorkingDay}. On a working day: ${entry.workingDay}. Criteria: ${criteria.join(', ')}; ${proofText}.`;
 }
 
 /** A step's own words: the rows, the missing prerequisite, the criteria and the proof, as the report of the skipped step carries them. */

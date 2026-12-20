@@ -538,3 +538,279 @@ export function committedDayProblems(
   }
   return problems;
 }
+
+/* ------------------------------------------------------------------------------- numbers, told as counts and booleans (round 2) */
+
+const digitsIn = (text: string): string => text.replaceAll(/\D/g, '');
+
+/**
+ * **How many of the texts went to one of the numbers**, compared by their digits (`+233 24 410 2301` and `+233244102301` are one number). A journey claims "nothing reached them" or "nothing reached anyone else" with a
+ * count, so that a failure says how many texts and never repeats the number they reached: the recorders of the secret specs are off, and a report is read by people who must not meet a recipient's number in it.
+ */
+export function textsTo(texts: readonly SunkText[], numbers: readonly string[]): number {
+  const wanted = new Set(numbers.map(digitsIn));
+  return texts.filter((text) => wanted.has(digitsIn(text.destination))).length;
+}
+
+/** How many of the texts went to a number that is none of these. */
+export function textsToOthers(texts: readonly SunkText[], numbers: readonly string[]): number {
+  return texts.length - textsTo(texts, numbers);
+}
+
+/** Whether the numbers found are exactly the numbers wanted, in any order and compared by their digits: a boolean, so that a matcher over them never prints a number. */
+export function sameNumbers(
+  found: readonly (string | null | undefined)[],
+  wanted: readonly string[],
+): boolean {
+  const left = found.map((number) => digitsIn(number ?? '')).toSorted();
+  const right = wanted.map(digitsIn).toSorted();
+  return left.length === right.length && left.every((number, at) => number === right[at]);
+}
+
+/* ------------------------------------------------------------------------------------- what a rider is told, stage by stage (finding B) */
+
+/** What a list of calls says of one parcel: not there, there with its run unnamed (a draft released for its calls) or there with its run named (a dispatched run). */
+export type Shown = 'absent' | 'listed, run unnamed' | 'listed, run named';
+
+/** One item of a rider's list of calls, as far as the comparison reads it. */
+export interface CallItem {
+  readonly order_id: string;
+  readonly delivery_run_id?: string | null;
+  readonly delivery_stop_id?: string | null;
+}
+
+/** What one list of calls says of one parcel: **an item names its run and its stop to a rider only once the run is dispatched** (`RecipientConfirmationItem`). */
+export function shownIn(items: readonly CallItem[], orderId: string): Shown {
+  const item = items.find((each) => each.order_id === orderId);
+  if (item === undefined) return 'absent';
+  const named = (item.delivery_run_id ?? null) !== null || (item.delivery_stop_id ?? null) !== null;
+  return named ? 'listed, run named' : 'listed, run unnamed';
+}
+
+/** What a rider is told of one parcel at one stage: the five reads of the contract's table (`rider-confirmation-reads.db.test.ts` holds the same table on the real database). */
+export interface RiderReading {
+  /** The parcel among the calls the rider lists. */
+  readonly list: Shown;
+  /** The parcel among the calls narrowed to its run (`delivery_run_id`). */
+  readonly filtered: Shown;
+  /** The parcel among the calls narrowed to a run that is not there: never found, by anyone. */
+  readonly elsewhere: Shown;
+  /** `getRecipientConfirmation`. */
+  readonly record: number;
+  /** `listDeliveryCommitments`. */
+  readonly commitments: number;
+}
+
+/** The stages a rider's entitlement changes at: a draft not yet released (planning work: no call), a draft released for its calls (the call, the record and the promises, the run unnamed) and a dispatched run (the run named). */
+export type RiderStage = 'DRAFT_NOT_RELEASED' | 'DRAFT_RELEASED' | 'DISPATCHED';
+
+/** What a rider is told of a parcel: **the rider that holds its call** by stage, and **nothing at every stage for another rider** (`HELD_UNNAMED`, `HELD_NAMED` and `NOTHING` of `rider-confirmation-reads.db.test.ts`). */
+export function expectedRiderReading(stage: RiderStage, holdsTheCall: boolean): RiderReading {
+  if (!holdsTheCall || stage === 'DRAFT_NOT_RELEASED') {
+    return {
+      list: 'absent',
+      filtered: 'absent',
+      elsewhere: 'absent',
+      record: 404,
+      commitments: 404,
+    };
+  }
+  const named: Shown = stage === 'DISPATCHED' ? 'listed, run named' : 'listed, run unnamed';
+  return { list: named, filtered: named, elsewhere: 'absent', record: 200, commitments: 200 };
+}
+
+/** **The reads of a rider that differ from what the stage holds**, each named with the two words (an empty list is a match): the words are closed (a state of a list, a status). */
+export function riderReadingProblems(
+  found: RiderReading,
+  stage: RiderStage,
+  holdsTheCall: boolean,
+): string[] {
+  const wanted = expectedRiderReading(stage, holdsTheCall);
+  const problems: string[] = [];
+  const told = (what: string, now: Shown, should: Shown): void => {
+    if (now !== should) {
+      problems.push(`${what}: the rider is told "${now}", and it should be told "${should}"`);
+    }
+  };
+  const answered = (what: string, now: number, should: number): void => {
+    if (now !== should)
+      problems.push(`${what}: answered ${String(now)}, and it should be ${String(should)}`);
+  };
+  told('the list of calls', found.list, wanted.list);
+  told('the list narrowed to the run', found.filtered, wanted.filtered);
+  told('the list narrowed to a run that is not there', found.elsewhere, wanted.elsewhere);
+  answered('the record of the call', found.record, wanted.record);
+  answered('the promises of the parcel', found.commitments, wanted.commitments);
+  return problems;
+}
+
+/** How many of the promises a rider reads tell who approved them: **none may** (the rider that holds the call reads the history, and the officer who approved a change is never told to it). */
+export function approversTold(
+  promises: readonly { readonly approved_by_staff_id?: string | null }[],
+): number {
+  return promises.filter((promise) => (promise.approved_by_staff_id ?? null) !== null).length;
+}
+
+/* ------------------------------------------------------------------------- the release on a day that is not the run's (finding F) */
+
+const oneLine = (text: string): string => text.replaceAll(/\s+/g, ' ').trim();
+
+/**
+ * **A release that is shut on a day that is not the run's, and says so once**: the page draws the control at the head of the run and, beside the blocker *The run has not been released for calls*, a second (or only
+ * the first); both are drawn from one answer (`releaseOfferOf`), so **none can be pressed, and each has its reason beside it, in the same words**. `controls` are the "Release for calls" buttons the page draws,
+ * `words` the lines of the reason it says (the blanks between words are one, as a person reads them).
+ */
+export function releaseHeldProblems(
+  controls: readonly { readonly enabled: boolean }[],
+  words: readonly string[],
+): string[] {
+  if (controls.length === 0) {
+    return ['no "Release for calls" is drawn for a run that has a rider and has not been released'];
+  }
+  const problems: string[] = [];
+  const open = controls.filter((control) => control.enabled).length;
+  if (open > 0) {
+    problems.push(
+      `${String(open)} of the ${String(controls.length)} "Release for calls" control(s) can be pressed on a day that is not the run’s`,
+    );
+  }
+  if (new Set(words.map(oneLine)).size > 1)
+    problems.push('the controls give different words for the hold');
+  if (words.length < controls.length) {
+    problems.push(
+      `${String(controls.length)} "Release for calls" control(s) are drawn and ${String(words.length)} line(s) of words say why they are shut`,
+    );
+  }
+  return problems;
+}
+
+/* ---------------------------------------------------------- an ordinary parcel and a corridor parcel on its batch day (E6.3a: X80, X82) */
+
+/** One order of the ready pool, as far as the batch comparison reads it. */
+export interface PoolSeen {
+  readonly order_id: string;
+  readonly zone: { readonly name: string; readonly service_area?: string | null };
+  readonly priority: { readonly level: number; readonly facts: readonly string[] };
+  /** The card the pool tells: **the staff form, with the masked hint and no `recipient_phone`** (Batch 12, finding E); the member is here so that a pool that tells a number can be found. */
+  readonly card: { readonly committed_date: string; readonly recipient_phone?: string };
+}
+
+/** One side of the comparison: the parcel's code, the day it is promised for, what the pool of that day said of it (nothing when it did not list it) and whether the pool of the other parcel's day lists it. */
+export interface BatchSide {
+  readonly code: string;
+  readonly day: string;
+  readonly own: PoolSeen | undefined;
+  readonly inTheOthersPool: boolean;
+}
+
+/**
+ * **An ordinary parcel and a corridor parcel promised for its batch day are told apart by the pool's own facts**: each is in the pool of **its own day** (and in the other's only where the two days are the same
+ * day), with the day the pool says it is promised for; the corridor parcel carries the pool's fact of a batch day and ranks above the ordinary one, which carries none; and each is in the service area it was made
+ * for. The pool is asked of the real API; nothing here is worked out from a price or from a setting.
+ */
+export function batchDistinctionProblems(sides: {
+  readonly ordinary: BatchSide;
+  readonly corridor: BatchSide;
+}): string[] {
+  const { ordinary, corridor } = sides;
+  const problems: string[] = [];
+  const same = ordinary.day === corridor.day;
+  for (const [side, other] of [
+    [ordinary, corridor],
+    [corridor, ordinary],
+  ] as const) {
+    if (side.own === undefined) {
+      problems.push(`${side.code} is not in the pool of ${describeDay(side.day)}`);
+    } else if (side.own.card.committed_date !== side.day) {
+      problems.push(
+        `the pool of ${describeDay(side.day)} says ${side.code} is promised for ${describeDay(side.own.card.committed_date)}`,
+      );
+    }
+    if (same) {
+      if (!side.inTheOthersPool) {
+        problems.push(
+          `${side.code} is not in the pool of ${describeDay(side.day)}, which lists ${other.code}`,
+        );
+      }
+    } else if (side.inTheOthersPool) {
+      problems.push(
+        `${side.code} is in the pool of ${describeDay(other.day)}, and it is promised for ${describeDay(side.day)}`,
+      );
+    }
+  }
+  if (ordinary.own !== undefined && corridor.own !== undefined) {
+    if (!corridor.own.priority.facts.includes('batch_day')) {
+      problems.push(`the pool does not tell ${corridor.code} a batch day`);
+    }
+    if (ordinary.own.priority.facts.includes('batch_day')) {
+      problems.push(`the pool tells ${ordinary.code} a batch day, and it is no corridor parcel`);
+    }
+    if (corridor.own.priority.level >= ordinary.own.priority.level) {
+      problems.push(
+        `${corridor.code} is not ranked above ${ordinary.code} (level ${String(corridor.own.priority.level)} and level ${String(ordinary.own.priority.level)})`,
+      );
+    }
+  }
+  for (const side of [ordinary, corridor]) {
+    if (side.own?.card.recipient_phone !== undefined) {
+      problems.push(
+        `the pool’s card of ${side.code} carries a number to dial: a staff read carries the masked hint and no number`,
+      );
+    }
+  }
+  for (const [side, area] of [
+    [ordinary, 'ACCRA_TEMA'],
+    [corridor, 'KASOA_CORRIDOR'],
+  ] as const) {
+    const found = side.own?.zone.service_area;
+    if (side.own !== undefined && found !== area) {
+      problems.push(
+        `${side.code} is in the service area ${found ?? 'none'}, and it was made for ${area}`,
+      );
+    }
+  }
+  return problems;
+}
+
+/* --------------------------------------------------------------------------------------------- a parcel held at the hub (E6.3b: X29) */
+
+/** One row of `listHeldParcels`, as far as the comparison reads it. */
+export interface HeldSeen {
+  readonly order_code: string;
+  readonly category: string;
+  readonly issue: string | null;
+  readonly held_since: string | null;
+  readonly age_days: number | null;
+  readonly next_step: string;
+}
+
+/** **A parcel held by a call is listed, held for what the call said, with since when, its age and its next step** (X29: "both remain held and visible"). */
+export function heldParcelProblems(
+  item: HeldSeen | undefined,
+  wanted: { readonly code: string; readonly category: string; readonly issue: string },
+): string[] {
+  if (item === undefined) return [`${wanted.code} is not among the held parcels`];
+  const problems: string[] = [];
+  if (item.category !== wanted.category) {
+    problems.push(
+      `${wanted.code} is held as ${item.category}, and the call held it as ${wanted.category}`,
+    );
+  }
+  if (item.issue !== wanted.issue) {
+    problems.push(
+      `${wanted.code} is held for ${String(item.issue)}, and the call named ${wanted.issue}`,
+    );
+  }
+  if (item.held_since === null) problems.push(`${wanted.code} says since when it is held: nothing`);
+  if (item.age_days === null) problems.push(`${wanted.code} says its age: nothing`);
+  if (item.next_step.trim() === '') problems.push(`${wanted.code} says no next step`);
+  return problems;
+}
+
+/**
+ * **How many stops of a staff read carry a number to dial**, wherever it is in the stop (its card, its original, its planning card): **none may** (Batch 12, finding E, stage E2: a staff read of a run's stops and of the pool
+ * carries the masked hint, `recipient_phone_hint`, and no `recipient_phone`; the number is the authorised record's and the rider's own). A journey never reads a number from a staff list, and asserts that none is there.
+ */
+export function stopsCarryingANumber(stops: readonly unknown[]): number {
+  return stops.filter((stop) => JSON.stringify(stop).includes('"recipient_phone"')).length;
+}
