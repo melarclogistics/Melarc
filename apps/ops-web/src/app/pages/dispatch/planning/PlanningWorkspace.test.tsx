@@ -13,6 +13,7 @@ import {
   PLANNING_HUBS,
   poolItem,
   poolPage,
+  reviewedOf,
   ZONE_LABONE,
   ZONE_OSU,
 } from '../../../../test-support/planning-fixture';
@@ -182,7 +183,11 @@ describe('a visit that a parcel left (a split)', () => {
     await waitFor(() => {
       expect(saves()).toHaveLength(1);
     });
-    expect(await bodyOf()).toEqual({ order_ids: [orderId('p')], service_date: todayText() });
+    expect(await bodyOf()).toEqual({
+      order_ids: [orderId('p')],
+      service_date: todayText(),
+      reviewed: reviewedOf(['p']),
+    });
   });
 
   // Break caught: the search's "Choose its visit" bringing a visit chosen already up to date with parcels the officer never saw, or doing nothing for a visit that changed, so that the officer's other way in does not repair it.
@@ -426,6 +431,7 @@ describe('a parcel that another officer claimed', () => {
     expect(await bodyOf()).toEqual({
       order_ids: [orderId('a'), orderId('d')],
       service_date: todayText(),
+      reviewed: reviewedOf(['a', 'd']),
     });
   });
 });
@@ -503,6 +509,7 @@ describe('the visits that did not change', () => {
     expect(await bodyOf()).toEqual({
       order_ids: [orderId('d'), orderId('a'), orderId('p')],
       service_date: todayText(),
+      reviewed: reviewedOf(['d', 'a', 'p']),
       priority_reason: 'The road to Osu is shut until noon',
     });
   });
@@ -799,6 +806,7 @@ describe('a number typed into the words of a parcel', () => {
     expect(await bodyOf()).toEqual({
       order_ids: [orderId('x'), orderId('y')],
       service_date: todayText(),
+      reviewed: reviewedOf(['x', 'y']),
     });
     expect(JSON.stringify(await bodyOf())).not.toMatch(FULL_NUMBER);
   });
@@ -1027,6 +1035,7 @@ describe('a parcel corrected after its visit was chosen', () => {
     expect(await bodyOf()).toEqual({
       order_ids: [orderId('d'), orderId('a')],
       service_date: todayText(),
+      reviewed: reviewedOf(['d', 'a']),
     });
   });
 });
@@ -1100,7 +1109,11 @@ describe('the pool’s day and hub on the way to the builder', () => {
     await waitFor(() => {
       expect(saves()).toHaveLength(1);
     });
-    expect(await bodyOf()).toEqual({ order_ids: [orderId('a')], service_date: DAY });
+    expect(await bodyOf()).toEqual({
+      order_ids: [orderId('a')],
+      service_date: DAY,
+      reviewed: reviewedOf(['a']),
+    });
   });
 
   // Break caught: the draft chosen for one day shown on the builder of another, or lost, when the way back to the pool forgets the day.
@@ -1123,5 +1136,194 @@ describe('the pool’s day and hub on the way to the builder', () => {
       .filter((request) => new URL(request.url).pathname === '/api/v1/ready-pool')
       .map((request) => new URL(request.url).searchParams.get('service_date'));
     expect(new Set(reads)).toEqual(new Set([DAY]));
+  });
+});
+
+/**
+ * **A selection that went stale is reconciled at the save** (SLICE-002, Batch 12, finding F; the review of Batch 11, F1). The page sends, with the orders, **the revision the pool gave each parcel when the
+ * officer chose it** (`reviewed`), never the latest read's, and the API refuses the whole save when any of them is no longer the parcel's own (`409 STATE_CONFLICT`, rule `parcel_changed`, each parcel at its
+ * place in `order_ids`). The page then says nothing was saved, reads the pool again, marks exactly the visits the API named, keeps everything else (the other visits, their order, the reason) and saves nothing
+ * until the officer has looked and chosen them again. It never compares a revision: the page cannot tell what a number corrected on a parcel looks like, and the API can.
+ */
+describe('a parcel changed after the officer chose it', () => {
+  const LATER = (letter: string) => `revision-of-${letter}-later`;
+  const A_ = 'Recipient A';
+  const D_ = 'Recipient D';
+  const E_ = 'Recipient E';
+
+  /** The pool as the API has it now: each parcel with the revision it has now, which a test moves to say another officer changed the parcel. */
+  const world = () => {
+    const now: Record<string, string> = {
+      a: 'revision-of-a',
+      d: 'revision-of-d',
+      e: 'revision-of-e',
+    };
+    const pool = () =>
+      json(
+        200,
+        poolPage(
+          ['a', 'd', 'e'].map((letter) =>
+            poolItem({ letter, zone: OSU, revision: now[letter] ?? 'none' }),
+          ),
+        ),
+      );
+    /** The API's judgement of a stale selection as the contract states it: every order of the request against its revision now, the whole save refused for the ones that differ. */
+    const judge = async (request: Request): Promise<Response> => {
+      const body = (await request.clone().json()) as {
+        order_ids: string[];
+        reviewed?: { order_id: string; revision: string }[];
+      };
+      const changed = body.order_ids.flatMap((id, position) => {
+        const letter = ['a', 'd', 'e'].find((each) => orderId(each) === id) ?? '';
+        const sent = body.reviewed?.find((entry) => entry.order_id === id)?.revision;
+        return sent === now[letter] ? [] : [position];
+      });
+      if (changed.length === 0) return json(201, createdRun(body.order_ids, 'n', todayText()));
+      return errorResponse(409, 'STATE_CONFLICT', {
+        rule: 'parcel_changed',
+        violations: changed.map((position) => ({
+          in: 'body',
+          pointer: `/order_ids/${String(position)}`,
+          rule: 'parcel_changed',
+          code: 'STATE_CONFLICT',
+        })),
+      });
+    };
+    return { now, pool, judge };
+  };
+  const poolReads = () =>
+    api.requests.filter(
+      (request) =>
+        request.method === 'GET' && new URL(request.url).pathname.endsWith('/ready-pool'),
+    ).length;
+
+  // Break caught: the latest read's revision sent for a parcel chosen on an earlier one (the API could never refuse a change the officer did not see), a refusal that saves something or drops the choice,
+  // the page flagging a visit the API did not name, or a save that goes again without the officer choosing the changed visits again.
+  it('is sent as it was chosen, refused as nothing saved, marked on exactly the visits the API named, and saved once they are chosen again', async () => {
+    const { now, pool, judge } = world();
+    const view = open({ 'GET /ready-pool': pool, 'POST /delivery-runs': judge });
+    await choose(view, A_);
+    await choose(view, D_);
+    await choose(view, E_);
+    expect(await chosenText('3 visits and 3 parcels chosen (proposed, not saved)')).toBeVisible();
+    // Another officer corrects Recipient A's number and Recipient E's: the pool says the same words of them, with revisions of their own now.
+    now.a = LATER('a');
+    now.e = LATER('e');
+    await refresh(view);
+    await waitFor(() => {
+      expect(saveButton()).toBeEnabled();
+    });
+    // The page does not compare a revision: it flags nothing that it cannot see.
+    expect(screen.queryByText(/changed after you chose it/)).toBeNull();
+
+    const read = poolReads();
+    await view.user.click(saveButton());
+    await alertSaying(/A parcel changed after you chose it, so the run was not saved/);
+
+    // The save said what the officer chose it with, and the refusal changed nothing of the choice.
+    expect(saves()).toHaveLength(1);
+    expect(await bodyOf()).toEqual({
+      order_ids: [orderId('a'), orderId('d'), orderId('e')],
+      service_date: todayText(),
+      reviewed: reviewedOf(['a', 'd', 'e']),
+    });
+    // The pool was read again, and nothing was sent again by itself.
+    await waitFor(() => {
+      expect(poolReads()).toBeGreaterThan(read);
+    });
+    // Exactly the visits the API named are marked, with the way forward; the other is as it was.
+    expect(await within(load()).findByRole('button', { name: againName(A_) })).toBeEnabled();
+    expect(within(load()).getByRole('button', { name: againName(E_) })).toBeEnabled();
+    expect(within(load()).queryByRole('button', { name: againName(D_) })).toBeNull();
+    expect(
+      within(load()).getAllByText('A parcel of this visit changed after you chose it.'),
+    ).toHaveLength(2);
+    expect(within(load()).getByRole('button', { name: outName(D_) })).toBeEnabled();
+    expect(saveButton()).toBeDisabled();
+    expect(await chosenText('3 visits and 3 parcels chosen (proposed, not saved)')).toBeVisible();
+    expect(saves()).toHaveLength(1);
+
+    // The officer chooses them again as they are now: each takes the revision of that moment, and the visit that did not change keeps the one it was chosen with.
+    await view.user.click(within(load()).getByRole('button', { name: againName(A_) }));
+    expect(saveButton()).toBeDisabled();
+    await view.user.click(within(load()).getByRole('button', { name: againName(E_) }));
+    await waitFor(() => {
+      expect(saveButton()).toBeEnabled();
+    });
+    expect(screen.queryByText('A parcel of this visit changed after you chose it.')).toBeNull();
+    await view.user.click(saveButton());
+    await waitFor(() => {
+      expect(saves()).toHaveLength(2);
+    });
+    expect(await bodyOf()).toEqual({
+      order_ids: [orderId('a'), orderId('d'), orderId('e')],
+      service_date: todayText(),
+      reviewed: [
+        { order_id: orderId('a'), revision: LATER('a') },
+        { order_id: orderId('d'), revision: 'revision-of-d' },
+        { order_id: orderId('e'), revision: LATER('e') },
+      ],
+    });
+    // Another list of revisions is another command: it goes under a key of its own.
+    expect(saves()[1]?.headers.get('Idempotency-Key')).not.toBe(
+      saves()[0]?.headers.get('Idempotency-Key'),
+    );
+    expect(await screen.findByText('A saved run’s page')).toBeVisible();
+  });
+
+  // Break caught: a visit the API named taken out of the choice, or the reason and the order of the others lost, because the save was refused.
+  it('keeps the officer’s order and reason, and the other visits, while the changed one waits to be chosen again', async () => {
+    const { now, pool, judge } = world();
+    const view = open({ 'GET /ready-pool': pool, 'POST /delivery-runs': judge });
+    await choose(view, A_);
+    await choose(view, D_);
+    await view.user.click(screen.getByRole('button', { name: `Move the visit of ${D_} earlier` }));
+    now.d = LATER('d');
+    await view.user.click(saveButton());
+    await alertSaying(/A parcel changed after you chose it, so the run was not saved/);
+
+    const headings = () =>
+      within(load())
+        .getAllByRole('heading', { level: 3 })
+        .map((h) => h.textContent);
+    expect(headings()).toEqual([`1. ${D_}`, `2. ${A_}`]);
+    expect(await within(load()).findByRole('button', { name: againName(D_) })).toBeEnabled();
+    expect(within(load()).queryByRole('button', { name: againName(A_) })).toBeNull();
+    // The visit chosen again takes the place of the held one, and nothing else moves.
+    await view.user.click(within(load()).getByRole('button', { name: againName(D_) }));
+    expect(headings()).toEqual([`1. ${D_}`, `2. ${A_}`]);
+    await waitFor(() => {
+      expect(saveButton()).toBeEnabled();
+    });
+  });
+
+  // Break caught: a lost answer sent again with the revisions of a later read or under a new key, so that one choice could make two runs.
+  it('sends a save whose answer was lost again under the same key and the same revisions, and the revisions are those it was chosen with', async () => {
+    const { now, pool } = world();
+    let calls = 0;
+    const view = open({
+      'GET /ready-pool': pool,
+      'POST /delivery-runs': () => {
+        calls += 1;
+        return calls === 1
+          ? Promise.reject(new TypeError('Failed to fetch'))
+          : Promise.resolve(json(201, createdRun([orderId('a')], 'n', todayText())));
+      },
+    });
+    await choose(view, A_);
+    // The pool moves while the officer waits: a retry is the same command, whatever the pool says now.
+    now.a = LATER('a');
+    await view.user.click(saveButton());
+    await alertSaying(/We could not confirm whether this was done/);
+    await refresh(view);
+    await view.user.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => {
+      expect(saves()).toHaveLength(2);
+    });
+    expect(saves()[0]?.headers.get('Idempotency-Key')).toBe(
+      saves()[1]?.headers.get('Idempotency-Key'),
+    );
+    expect(await bodyOf(0)).toEqual(await bodyOf(1));
+    expect(await bodyOf(1)).toMatchObject({ reviewed: reviewedOf(['a']) });
   });
 });

@@ -2,6 +2,7 @@ import type { components } from '@melarc/api-client';
 
 import type { ApiClient } from '../api/api-client';
 import { answerOf, OperationFailure, unexpectedResponse } from '../api/api-response';
+import { creationRefusalOf, type CreationRefusal } from './planning-shape';
 import {
   parseMotorcycleReport,
   parseNotRestored,
@@ -124,7 +125,33 @@ export async function setDeliveryStopOrder(
   return runRecordOf(answer.data, answer.etag, answer.status, id);
 }
 
-/** `addDeliveryStops`: orders added after the last stop, each judged again by the server; a higher priority of the zone left in the pool needs its reason. */
+/**
+ * A refused addition, with **every** parcel the API refused at the place it named it in the list that was sent (`creationRefusalOf`): the generic failure keeps the place and the rule of at most 32 violations, and
+ * a list of 64 parcels may have more that changed (`parcel_changed`, the whole addition refused for a parcel that is no longer as the planner reviewed it). It is an `OperationFailure` all the same, so that the
+ * dialog words it by its code and its rule.
+ */
+export class StopsAddFailure extends OperationFailure {
+  override name = 'StopsAddFailure';
+  readonly refusal: CreationRefusal;
+
+  constructor(base: OperationFailure, refusal: CreationRefusal) {
+    super(
+      base,
+      base.violations,
+      {
+        ...(base.rule === undefined ? {} : { rule: base.rule }),
+        ...(base.stops.length === 0 ? {} : { stops: base.stops }),
+      },
+      base.retryAfterSeconds,
+    );
+    this.refusal = refusal;
+  }
+}
+
+/**
+ * `addDeliveryStops`: orders added after the last stop, each judged again by the server; a higher priority of the zone left in the pool needs its reason. **It sends the revision each parcel had when the planner
+ * chose it (`reviewed`, one entry for each order of the list)**: the whole addition is refused for a parcel that is no longer as it was (`parcel_changed`), and it fails as a `StopsAddFailure`.
+ */
 export async function addDeliveryStops(
   client: ApiClient,
   id: string,
@@ -132,12 +159,19 @@ export async function addDeliveryStops(
   body: StopsAddBody,
   idempotencyKey: string,
 ): Promise<RunRecord> {
-  const answer = answerOf(
-    await client.POST('/delivery-runs/{id}/add-stops', {
-      params: { path: { id }, header: { 'Idempotency-Key': idempotencyKey, 'If-Match': version } },
-      body,
-    }),
-  );
+  const result = await client.POST('/delivery-runs/{id}/add-stops', {
+    params: { path: { id }, header: { 'Idempotency-Key': idempotencyKey, 'If-Match': version } },
+    body,
+  });
+  let answer: ReturnType<typeof answerOf<unknown>>;
+  try {
+    answer = answerOf<unknown>(result);
+  } catch (error) {
+    if (error instanceof OperationFailure && !result.response.ok) {
+      throw new StopsAddFailure(error, creationRefusalOf(result.error));
+    }
+    throw error;
+  }
   return runRecordOf(answer.data, answer.etag, answer.status, id);
 }
 

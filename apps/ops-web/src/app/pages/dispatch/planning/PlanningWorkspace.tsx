@@ -24,10 +24,12 @@ import {
 } from '../../../../platform/dispatch/planning-address';
 import {
   createDeliveryRun,
+  reviewedParcelsOf,
   RunCreationFailure,
   type NewDeliveryRun,
 } from '../../../../platform/dispatch/planning-commands';
 import {
+  changedPositionsOf,
   MAX_PRIORITY_REASON,
   MAX_RUN_PARCELS,
   type CreatedRunView,
@@ -182,12 +184,18 @@ export function PlanningWorkspace({ mode }: { readonly mode: 'pool' | 'build' })
   // speak of a parcel leaves as it was) and from what this session saved, and nothing else (`visit-changes.ts`): a parcel in another visit, a size other than the one the visit was chosen with, a parcel that
   // joined it, **a parcel corrected in place (its address, its landmark, its zone, its day, its size)**, a parcel on a run saved here, a parcel gone from a pool that was read whole with no filter that could
   // hide it. A visit that changed is told where it is drawn and is never merged: the officer chooses it again as it is now, or takes it out. It is worked out again when the visits, the rows, what the draft
-  // knew or what was read change, and not when the officer types. **The server's own check at the save names the orders and the day and cannot know what the officer reviewed**: this is the one place the
-  // officer's view is held to the facts they saw, and the pool carries no version the save could send back (`visit-changes.ts` says what that leaves).
+  // knew or what was read change, and not when the officer types. **What the page cannot see is the server's**: the save sends the revision of each parcel as it was chosen, and a visit whose parcel the API
+  // refused as changed (`parcel_changed`) is told as changed by its word (`active.revised`), however the pool reads (`visit-changes.ts`).
   const changed = useMemo(
     () =>
-      changedVisitsOf(active.visits, { rows: items, read, taken: state.taken, seen: active.seen }),
-    [active.visits, active.seen, items, read, state.taken],
+      changedVisitsOf(active.visits, {
+        rows: items,
+        read,
+        taken: state.taken,
+        seen: active.seen,
+        revised: active.revised,
+      }),
+    [active.visits, active.seen, active.revised, items, read, state.taken],
   );
   const tableRows = useMemo(
     () =>
@@ -252,6 +260,16 @@ export function PlanningWorkspace({ mode }: { readonly mode: 'pool' | 'build' })
             ids: body.order_ids,
             failure: error.refusal,
           });
+          // **A parcel changed after the officer chose it** (`parcel_changed`): nothing was saved. The API's word is kept with the draft for the parcels it named, by their places in the list that was sent, and the
+          // pool is read again, so that the officer sees the parcels as they are now. Nothing is sent again by itself: the officer looks, and chooses the visits again.
+          const changedIds = changedPositionsOf(error.refusal).flatMap((place) => {
+            const id = body.order_ids[place];
+            return id === undefined ? [] : [id];
+          });
+          if (changedIds.length > 0) {
+            drafts.noteRevised(sent.current.key, sent.current.draftId, changedIds);
+            void pool.refetch();
+          }
         }
         throw error;
       }
@@ -310,6 +328,10 @@ export function PlanningWorkspace({ mode }: { readonly mode: 'pool' | 'build' })
         for (const id of change.orderIds) parcelNotes.set(id, PARCEL_CHANGE_WORDS.gone);
       } else if (change.kind === 'moved') {
         for (const id of change.orderIds) parcelNotes.set(id, PARCEL_CHANGE_WORDS.moved);
+      } else if (change.kind === 'revised') {
+        for (const id of change.orderIds) {
+          if (!parcelNotes.has(id)) parcelNotes.set(id, PARCEL_CHANGE_WORDS.revised);
+        }
       } else if (change.kind === 'facts') {
         for (const parcel of change.parcels) {
           // A parcel already told as gone, taken or in another visit is told so; the facts are in the visit's own sentence.
@@ -451,16 +473,16 @@ export function PlanningWorkspace({ mode }: { readonly mode: 'pool' | 'build' })
       setAttempts((count) => count + 1);
       return;
     }
-    // **What is sent is the orders and the day, and nothing of what the officer reviewed.** The server judges eligibility again under its locks, and it cannot tell which address, landmark or zone the officer
-    // saw: the pool item carries no version of a parcel's facts for the save to send back, so the block above (a visit corrected since it was chosen is not saved until it is chosen again) is the whole of
-    // the guarantee, and it ends at what the pool carries (it carries no number of a recipient, so a number corrected on a visit of one parcel is not seen). An additive per-visit digest on the pool item,
-    // sent back by `createDeliveryRun` and `addDeliveryStops` and judged again by the server, would close it: it is not built, and it is a change of contract for the owner to decide (`visit-changes.ts`).
+    // **What is sent is the orders, the day and what the officer reviewed**: the revision the pool gave each parcel when it was chosen (`reviewed`: the facts as chosen, never the latest read's). The server
+    // judges eligibility again under its locks and refuses the whole save for a parcel that is no longer as it was (`parcel_changed`), which the block above cannot see for what the pool does not carry (a number
+    // corrected on a parcel of its own visit): the officer is told, and chooses the visits again.
     const ids = orderIdsOf(active);
     sent.current = { key, draftId: active.id, ids };
     setRefusal(undefined);
     void command.submit({
       order_ids: [...ids],
       service_date: day,
+      reviewed: reviewedParcelsOf(active.visits.flatMap((visit) => visit.parcels)),
       ...(reason === '' ? {} : { priority_reason: reason }),
     });
   }

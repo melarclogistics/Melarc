@@ -17,6 +17,24 @@ import {
 export type NewDeliveryRun = components['schemas']['DeliveryRunCreate'];
 
 /**
+ * **What the planner reviewed, to send back** (`reviewed`, contract 5.192.0; Batch 12, finding F): for each parcel of the list, in the order of the list, the opaque revision the pool gave it **when it was chosen**
+ * (never the latest read's), each order once (the API refuses a list that is not the request's: `reviewed_incomplete`, `reviewed_foreign`, `reviewed_duplicate`). It is used by both saves, `createDeliveryRun`
+ * and `addDeliveryStops`; the page never reads a revision or compares one.
+ */
+export function reviewedParcelsOf(
+  parcels: readonly { readonly order_id: string; readonly revision: string }[],
+): components['schemas']['ReviewedParcel'][] {
+  const seen = new Set<string>();
+  const reviewed: components['schemas']['ReviewedParcel'][] = [];
+  for (const parcel of parcels) {
+    if (seen.has(parcel.order_id)) continue;
+    seen.add(parcel.order_id);
+    reviewed.push({ order_id: parcel.order_id, revision: parcel.revision });
+  }
+  return reviewed;
+}
+
+/**
  * A refused creation, with **every** parcel the server refused at the place it named it (`creationRefusalOf`) and the run and stop that already hold one, which the generic failure leaves out (it keeps
  * the place and the rule of each violation, and not which run holds the parcel). It is an `OperationFailure` all the same, so that the confirmed command words it by its code and its rule.
  */

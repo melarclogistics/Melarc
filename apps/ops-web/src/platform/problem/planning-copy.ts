@@ -72,6 +72,13 @@ export const PLANNING_COPY: readonly CopyRule[] = [
     code: 'STATE_CONFLICT',
     text: 'Some parcels were put on another run while you chose. They are marked below; the rest of your choice is kept and nothing was reserved.',
   },
+  // A parcel changed after the officer chose it (Batch 12, finding F): the whole save is refused by the rule the API declares, as nothing saved, with the way forward. The parcels are marked at their places.
+  {
+    operation: 'createDeliveryRun',
+    context: 'parcel_changed',
+    code: 'STATE_CONFLICT',
+    text: 'A parcel changed after you chose it, so the run was not saved. The parcels that changed are marked: look at them, then choose again.',
+  },
   {
     operation: 'createDeliveryRun',
     code: 'REASON_REQUIRED',

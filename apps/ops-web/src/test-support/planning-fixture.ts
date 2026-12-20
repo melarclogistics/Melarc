@@ -42,6 +42,15 @@ export const runId = (letter: string): string =>
   `c0c0c0${hex(letter)}-0000-4000-8000-0000000000${hex(letter)}`;
 export const NUMBER_IN_THE_ANSWER = '+233241112233';
 
+/** The revision the pool gives a parcel by default (`poolItem`), by its letter. */
+export const revisionOf = (letter: string): string => `revision-of-${letter}`;
+
+/** The `reviewed` list of a save of parcels chosen as the pool gave them, by letter, in the order of the list that is sent: each order once, with the revision it was chosen with. */
+export const reviewedOf = (
+  letters: readonly string[],
+): { readonly order_id: string; readonly revision: string }[] =>
+  letters.map((letter) => ({ order_id: orderId(letter), revision: revisionOf(letter) }));
+
 export interface PoolItemOptions {
   readonly letter: string;
   readonly visit?: string;
@@ -57,6 +66,8 @@ export interface PoolItemOptions {
   readonly landmark?: string;
   readonly note?: string;
   readonly sender?: string;
+  /** The revision the pool gives the parcel (opaque to the portal): by default one of its own letter, so that a test can say a parcel was changed by giving it another. */
+  readonly revision?: string;
   /** The day the commitment in force names (`YYYY-MM-DD`), the size and the handling marks of the parcel: facts a run is planned on (Batch 11). */
   readonly committed?: string;
   readonly size?: PoolOrderBody['card']['size_class'];
@@ -93,8 +104,8 @@ export function poolItem(options: PoolItemOptions): PoolOrderBody {
       parcel_photo_evidence_id: null,
     },
     zone: { id: zone.id, name: zone.name, service_area: 'Accra', locality: zone.locality ?? null },
-    // The opaque revision of the facts the card shows (Batch 12, F1): the portal only sends it back at the save; its use is Portal-P's round 2.
-    revision: `revision-of-${options.letter}`,
+    // The opaque revision of the facts the card shows (Batch 12, F1): the portal never reads it, it only sends it back at the save (as the parcel was chosen).
+    revision: options.revision ?? revisionOf(options.letter),
     visit_key: options.visit === undefined ? id : orderId(options.visit),
     visit_size: options.visitSize ?? 1,
     priority: { level: options.level ?? 7, facts: options.facts ?? [] },

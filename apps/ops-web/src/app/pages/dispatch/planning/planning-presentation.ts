@@ -67,6 +67,8 @@ export function creationRuleWords(rule: string): string {
       return 'This parcel is promised for another day than the run’s.';
     case 'already_on_a_run':
       return 'This parcel was put on another run.';
+    case 'parcel_changed':
+      return 'This parcel changed after you chose it.';
     default:
       return 'This parcel was not accepted.';
   }
@@ -189,6 +191,12 @@ export function visitChangeText(change: VisitChange): string {
         'A parcel joined this visit after you chose it.',
         'parcels joined this visit after you chose it.',
       );
+    case 'revised':
+      return many(
+        change.orderIds.length,
+        'A parcel of this visit changed after you chose it.',
+        'parcels of this visit changed after you chose it.',
+      );
   }
 }
 
@@ -198,6 +206,8 @@ export const PARCEL_CHANGE_WORDS = {
   gone: 'No longer in the pool: it may be on another run, or held.',
   moved: 'It is in another visit now.',
   /** Under a parcel that was corrected: which of its facts, and that what is drawn is what the officer chose. */
+  /** Under a parcel the API refused as changed: the page cannot say what changed, and what is drawn is what the officer chose. */
+  revised: 'Changed since you chose it. It is shown here as you chose it.',
   facts: (facts: readonly FactName[]): string =>
     `Changed since you chose it: ${listOf(facts.map((fact) => FACT_NAME[fact]))}. It is shown here as you chose it.`,
 } as const;

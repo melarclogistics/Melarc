@@ -228,3 +228,35 @@ describe('the words of a release that cannot be pressed', () => {
     }
   });
 });
+
+/**
+ * What the run's page says when an addition is refused because a parcel changed after it was chosen (Batch 12, finding F): worded by the rule the API declares, as nothing added, with what to do next, in the
+ * same words whether the refusal came as a conflict or as a refused request.
+ */
+describe('the words of an addition refused for a parcel that changed', () => {
+  const REFUSED =
+    'A parcel changed after you chose it, so nothing was added. The parcels that changed are marked: look at them, then choose them again.';
+
+  // Break caught: a refusal that means "look at it and choose it again" told as the run having changed under the officer's hand, with a button to read the run and nothing said of the parcel.
+  it('tell nothing was added, which parcels are marked and what to do, by the rule', () => {
+    const words = problemOf(failure(409, 'STATE_CONFLICT', 'parcel_changed'), {
+      operation: 'addDeliveryStops',
+    }).message;
+    expect(words).toBe(REFUSED);
+    expect(
+      problemOf(failure(409, 'STATE_CONFLICT'), { operation: 'addDeliveryStops' }).message,
+    ).not.toBe(REFUSED);
+  });
+
+  // Break caught: a role, a key, a revision or an engineer's word in the words an officer reads.
+  it('name no role, key, revision, server or time', () => {
+    for (const text of [REFUSED]) {
+      expect(text, text).not.toMatch(
+        /\b(Platform Admin|Senior Ops|Ops Staff|administrator role)\b/,
+      );
+      expect(text, text).not.toMatch(/\b(dispatch|delivery|pricing|hub|settings)\.[a-z_]+/);
+      expect(text, text).not.toMatch(/\b(the server|token|idempotency|etag|If-Match|revision)\b/i);
+      expect(text, text).not.toMatch(/\d{1,2}:\d{2}/);
+    }
+  });
+});

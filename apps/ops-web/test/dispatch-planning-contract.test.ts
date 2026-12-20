@@ -10,6 +10,7 @@ import {
   MAX_PRIORITY_REASON,
   MAX_RUN_PARCELS,
   POOL_CARD_FIELDS,
+  PARCEL_CHANGED,
   PLANNING_FIELDS,
   PRIORITY_FACTS,
   RUN_LIST_STATES,
@@ -33,7 +34,9 @@ interface Schema {
   readonly required?: readonly string[];
   readonly properties?: Record<string, Schema>;
   readonly items?: Schema;
+  readonly minItems?: number;
   readonly maxItems?: number;
+  readonly minLength?: number;
   readonly maxLength?: number;
   readonly $ref?: string;
 }
@@ -154,6 +157,39 @@ describe('the bounds the screens keep', () => {
     const union = /export type OrderRule =([\s\S]*?);/.exec(source)?.[1] ?? '';
     const rules = [...union.matchAll(/'([a-z_]+)'/g)].map((match) => match[1]);
     expect([...CREATION_RULES].toSorted()).toEqual(rules.toSorted());
+  });
+});
+
+/**
+ * The reviewed list of a save (5.192.0; Batch 12, finding F): what `createDeliveryRun` takes beside the orders so that the API can refuse a selection that went stale, and the rule it refuses it by.
+ * `test/dispatch-run-contract.test.ts` holds the same of `addDeliveryStops`.
+ */
+describe('the reviewed list of a save', () => {
+  const REVISION_RULES = resolve(
+    import.meta.dirname,
+    '../../api/src/dispatch/delivery-run-revision.ts',
+  );
+
+  // Break caught: a list the portal sends that the contract does not take (another name, another bound, an entry with more than the order and its revision), or one that became required, so that an older client could not save.
+  it('is an optional list of at most 64 entries, each an order and a revision of 1 to 128 characters', () => {
+    const create = schemaNamed('DeliveryRunCreate');
+    expect(create.required).toEqual(['order_ids', 'service_date']);
+    const reviewed = create.properties?.reviewed;
+    expect(reviewed?.type).toBe('array');
+    expect(reviewed?.minItems).toBe(1);
+    expect(reviewed?.maxItems).toBe(MAX_RUN_PARCELS);
+    expect(reviewed?.items?.$ref).toBe('#/components/schemas/ReviewedParcel');
+    const entry = schemaNamed('ReviewedParcel');
+    expect(entry.required).toEqual(['order_id', 'revision']);
+    expect(Object.keys(entry.properties ?? {}).toSorted()).toEqual(['order_id', 'revision']);
+    expect(entry.properties?.revision?.minLength).toBe(1);
+    expect(entry.properties?.revision?.maxLength).toBe(128);
+  });
+
+  // Break caught: the rule the API refuses a changed parcel by worded as another (or not at all), so that a refusal that means "look at it and choose it again" is told as a parcel that cannot be planned.
+  it('names the parcels that changed by the rule the API refuses them with, which is none of the rules of an ineligible parcel', () => {
+    expect(readFileSync(REVISION_RULES, 'utf8')).toContain(`rule: '${PARCEL_CHANGED}'`);
+    expect(CREATION_RULES as readonly string[]).not.toContain(PARCEL_CHANGED);
   });
 });
 

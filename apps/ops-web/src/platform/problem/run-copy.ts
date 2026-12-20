@@ -63,6 +63,14 @@ export const RELEASE_WORDS = {
   },
 } as const;
 
+/**
+ * What the dialog that adds parcels to a saved draft says under a parcel the API refused as changed since it was chosen (Batch 12, finding F): it is no longer chosen, and the officer looks, then chooses it
+ * again. Drafts for the Product Owner.
+ */
+export const ADD_PARCELS_WORDS = {
+  changed: 'Changed since you chose it. Look at it, then choose it again',
+} as const;
+
 export const RUN_COPY: readonly CopyRule[] = [
   // The reads.
   { operation: 'getDeliveryRun', text: 'This delivery run could not be loaded.' },
@@ -108,6 +116,12 @@ export const RUN_COPY: readonly CopyRule[] = [
     text: 'The parcels could not be added. Nothing was added: try again.',
   },
   { operation: 'addDeliveryStops', code: 'STATE_CONFLICT', text: CHANGED },
+  // A parcel changed after the officer chose it (Batch 12, finding F): the whole addition is refused by the rule the API declares, as nothing added, with the way forward. The parcels are marked in the dialog.
+  ...ruled(
+    'addDeliveryStops',
+    'parcel_changed',
+    'A parcel changed after you chose it, so nothing was added. The parcels that changed are marked: look at them, then choose them again.',
+  ),
   {
     operation: 'addDeliveryStops',
     code: 'ORDER_NOT_COMMERCIALLY_CLEARED',

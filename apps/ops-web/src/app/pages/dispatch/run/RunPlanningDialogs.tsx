@@ -11,6 +11,8 @@ import { ReasonSelect } from '../../../../components/ui/reason-select/ReasonSele
 import { Select } from '../../../../components/ui/select/Select';
 import { Textarea } from '../../../../components/ui/textarea/Textarea';
 import { useApiClient } from '../../../../platform/api/api-client';
+import { reviewedParcelsOf } from '../../../../platform/dispatch/planning-commands';
+import { changedPositionsOf } from '../../../../platform/dispatch/planning-shape';
 import {
   addDeliveryStops,
   assignDeliveryRider,
@@ -18,13 +20,16 @@ import {
   releaseDeliveryRunForConfirmation,
   removeDeliveryStops,
   reopenDeliveryRun,
+  StopsAddFailure,
   transferDeliveryStops,
   type ReopenedRun,
+  type StopsAddBody,
 } from '../../../../platform/dispatch/run-commands';
 import type { RunRecord, RunView } from '../../../../platform/dispatch/run-shape';
 import { useRuns, usePoolPages } from '../../../../platform/dispatch/use-planning-queries';
 import { useDeliveryRun, useRunReasons } from '../../../../platform/dispatch/use-run-queries';
 import { copyFor, problemOf } from '../../../../platform/problem/problem-copy';
+import { ADD_PARCELS_WORDS } from '../../../../platform/problem/run-copy';
 import type { ReasonChoice } from '../../../../platform/reasons/reason-definitions';
 import { ActDialog } from '../../manifests/ManifestActDialogs';
 import { RiderPicker } from '../../manifests/RiderPicker';
@@ -159,31 +164,55 @@ export function AddParcelsDialog({ run, etag, onDone, onCancel, onReload }: ActP
   const client = useApiClient();
   const pool = usePoolPages({ hubId: run.responsible_hub_id, serviceDate: run.service_date });
   const parcels = pool.data?.pages.flatMap((page) => page.items) ?? [];
-  const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
+  /**
+   * What the officer chose, by the order, **with the revision the pool gave it when it was ticked** (Batch 12, finding F): that is what is sent back (`reviewed`), never the latest read's, so that a change the
+   * officer never saw is one the API refuses. A parcel already chosen keeps the revision it was chosen with when another parcel of its visit is ticked.
+   */
+  const [chosen, setChosen] = useState<ReadonlyMap<string, string>>(new Map());
+  /** The parcels the API refused as changed since they were chosen: they are no longer chosen, and are marked until the officer chooses them again. */
+  const [changed, setChanged] = useState<ReadonlySet<string>>(new Set());
   const [reason, setReason] = useState('');
   const [none, setNone] = useState(false);
+
+  /** What is said under a parcel: its visit, when it has more than one parcel, and that it changed after it was chosen, when the API said so. */
+  const helpOf = (parcel: (typeof parcels)[number]): string | undefined => {
+    const visit =
+      parcel.visit_size > 1
+        ? `A visit of ${String(parcel.visit_size)} parcels to this recipient`
+        : undefined;
+    if (!changed.has(parcel.order_id)) return visit;
+    return `${visit === undefined ? '' : `${visit}. `}${ADD_PARCELS_WORDS.changed}.`;
+  };
 
   const choose = (orderId: string, on: boolean) => {
     setNone(false);
     const parcel = parcels.find((each) => each.order_id === orderId);
-    const next = new Set(chosen);
+    const next = new Map(chosen);
     // The whole visit goes with the parcel chosen (the server's `visit_key`): a recipient's parcels are added together unless the officer narrows the choice.
     const group =
-      parcel === undefined
-        ? [orderId]
-        : parcels
-            .filter((each) => each.visit_key === parcel.visit_key)
-            .map((each) => each.order_id);
-    for (const id of group) {
-      if (on) next.add(id);
-      else next.delete(id);
+      parcel === undefined ? [] : parcels.filter((each) => each.visit_key === parcel.visit_key);
+    if (on) {
+      for (const each of group)
+        if (!next.has(each.order_id)) next.set(each.order_id, each.revision);
+    } else {
+      next.delete(orderId);
+      for (const each of group) next.delete(each.order_id);
     }
     setChosen(next);
+    // A parcel chosen again, or left out, is no longer told as changed.
+    const marked = new Set(changed);
+    marked.delete(orderId);
+    for (const each of group) marked.delete(each.order_id);
+    setChanged(marked);
   };
 
   return (
     <ActDialog<
-      Versioned & { readonly orderIds: readonly string[]; readonly reason: string },
+      Versioned & {
+        readonly orderIds: readonly string[];
+        readonly reviewed: NonNullable<StopsAddBody['reviewed']>;
+        readonly reason: string;
+      },
       RunRecord
     >
       open
@@ -203,20 +232,51 @@ export function AddParcelsDialog({ run, etag, onDone, onCancel, onReload }: ActP
           setNone(true);
           return undefined;
         }
-        return { orderIds: [...chosen], reason: reason.trim(), version: etag };
+        // The revisions are part of the command: another list of them is another command, under a key of its own.
+        const orderIds = [...chosen.keys()];
+        return {
+          orderIds,
+          reviewed: reviewedParcelsOf(
+            [...chosen].map(([order_id, revision]) => ({ order_id, revision })),
+          ),
+          reason: reason.trim(),
+          version: etag,
+        };
       }}
-      send={(command, key) =>
-        addDeliveryStops(
-          client,
-          run.id,
-          command.version,
-          {
-            order_ids: [...command.orderIds],
-            ...(command.reason === '' ? {} : { priority_reason: command.reason }),
-          },
-          key,
-        )
-      }
+      send={async (command, key) => {
+        try {
+          return await addDeliveryStops(
+            client,
+            run.id,
+            command.version,
+            {
+              order_ids: [...command.orderIds],
+              reviewed: [...command.reviewed],
+              ...(command.reason === '' ? {} : { priority_reason: command.reason }),
+            },
+            key,
+          );
+        } catch (error) {
+          // **A parcel changed after the officer chose it** (`parcel_changed`): nothing was added. The parcels the API named, by their places in the list that was sent, are no longer chosen and are marked, the
+          // other choices are kept, and the pool is read again, so that the officer sees them as they are now. Nothing is sent again by itself.
+          if (error instanceof StopsAddFailure) {
+            const named = changedPositionsOf(error.refusal).flatMap((place) => {
+              const id = command.orderIds[place];
+              return id === undefined ? [] : [id];
+            });
+            if (named.length > 0) {
+              setChosen((current) => {
+                const next = new Map(current);
+                for (const id of named) next.delete(id);
+                return next;
+              });
+              setChanged((current) => new Set([...current, ...named]));
+              void pool.refetch();
+            }
+          }
+          throw error;
+        }
+      }}
       onDone={onDone}
       onCancel={onCancel}
       onReload={onReload}
@@ -246,11 +306,9 @@ export function AddParcelsDialog({ run, etag, onDone, onCancel, onReload }: ActP
             <Checkbox
               key={parcel.order_id}
               label={`${parcel.card.order_code} · ${parcel.card.recipient_name} · ${parcel.zone.name}`}
-              help={
-                parcel.visit_size > 1
-                  ? `A visit of ${String(parcel.visit_size)} parcels to this recipient`
-                  : undefined
-              }
+              help={helpOf(parcel)}
+              // A parcel told as changed is chosen again once the pool has been read again: before that, what the officer would choose is what they were told had changed.
+              disabled={changed.has(parcel.order_id) && pool.isFetching}
               checked={chosen.has(parcel.order_id)}
               onChange={(event) => {
                 choose(parcel.order_id, event.target.checked);

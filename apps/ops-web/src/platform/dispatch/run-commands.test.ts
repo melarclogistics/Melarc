@@ -1,7 +1,7 @@
 import { ApiError, createBrowserApiClient } from '@melarc/api-client/browser';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { installFakeApi, json, type FakeApi } from '../../test-support/fake-api';
+import { errorResponse, installFakeApi, json, type FakeApi } from '../../test-support/fake-api';
 import {
   approvalFixture,
   CODE,
@@ -15,6 +15,7 @@ import {
   runFixture,
   STOP,
 } from '../../test-support/run-fixture';
+import { changedPositionsOf } from './planning-shape';
 import {
   addDeliveryStops,
   approveDeliveryRunLoad,
@@ -31,6 +32,7 @@ import {
   reportMotorcycleIssue,
   resolveLoadDiscrepancy,
   setDeliveryStopOrder,
+  StopsAddFailure,
   transferDeliveryStops,
   withdrawDeliveryRunApproval,
 } from './run-commands';
@@ -397,5 +399,67 @@ describe('the acts of the load, none of which starts the run', () => {
       `/api/v1/delivery-runs/${RUN_ID}/dispatch`,
     );
     expect(CODE.a).toBe('TM-257');
+  });
+});
+
+/**
+ * What an addition says of what the planner reviewed (`reviewed`, contract 5.192.0; Batch 12, finding F), as the builder's save does: the revision each parcel had when it was chosen, each order of the request
+ * once, and a refusal for a parcel that changed (`parcel_changed`) names each such parcel at its place in the list that was sent, which the generic failure keeps only in part (it keeps 32 places).
+ */
+describe('the reviewed list of an addition', () => {
+  // Break caught: the field dropped on the way to the wire, so that the API judged the addition as it did before the revision and a stale choice was added.
+  it('goes to the wire with the orders, the reason and the revision of each, under the run’s version and a key', async () => {
+    api = installFakeApi({ [`POST /delivery-runs/${RUN_ID}/add-stops`]: answer() });
+    await addDeliveryStops(
+      client(),
+      RUN_ID,
+      VERSION,
+      {
+        order_ids: [ORDER.c, ORDER.d],
+        priority_reason: 'Older',
+        reviewed: [
+          { order_id: ORDER.c, revision: 'rc' },
+          { order_id: ORDER.d, revision: 'rd' },
+        ],
+      },
+      KEY,
+    );
+    expect(headers()).toEqual({ key: KEY, match: VERSION });
+    expect(await bodyOf()).toEqual({
+      order_ids: [ORDER.c, ORDER.d],
+      priority_reason: 'Older',
+      reviewed: [
+        { order_id: ORDER.c, revision: 'rc' },
+        { order_id: ORDER.d, revision: 'rd' },
+      ],
+    });
+  });
+
+  // Break caught: the places of the changed parcels lost to the generic failure (which keeps 32 of them), or read from a rule that is another, so that the dialog unticks a parcel the API did not name.
+  it('fails with the place of every parcel the API named as changed, however many there are', async () => {
+    const places = Array.from({ length: 40 }, (_, position) => position);
+    api = installFakeApi({
+      [`POST /delivery-runs/${RUN_ID}/add-stops`]: () =>
+        errorResponse(409, 'STATE_CONFLICT', {
+          rule: 'parcel_changed',
+          violations: places.map((position) => ({
+            in: 'body',
+            pointer: `/order_ids/${String(position)}`,
+            rule: 'parcel_changed',
+            code: 'STATE_CONFLICT',
+          })),
+        }),
+    });
+    const failure = await addDeliveryStops(
+      client(),
+      RUN_ID,
+      VERSION,
+      { order_ids: places.map((position) => `o-${String(position)}`) },
+      KEY,
+    ).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(StopsAddFailure);
+    expect((failure as StopsAddFailure).code).toBe('STATE_CONFLICT');
+    expect((failure as StopsAddFailure).rule).toBe('parcel_changed');
+    expect(changedPositionsOf((failure as StopsAddFailure).refusal)).toEqual(places);
   });
 });

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { FactChange, VisitChange } from './visit-changes';
 import {
+  creationRuleWords,
   factSentence,
   PARCEL_CHANGE_WORDS,
   PLANNING_WORDS,
@@ -120,6 +121,43 @@ describe('the words of a parcel corrected since its visit was chosen', () => {
       expect(text, text).not.toMatch(/\b(Platform Admin|Senior Ops|Ops Staff|administrator)\b/);
       expect(text, text).not.toMatch(/\b(dispatch|delivery|pricing|hub|settings)\.[a-z_]+/);
       expect(text, text).not.toMatch(/\b(the server|token|idempotency|etag|If-Match|visit_key)\b/i);
+      expect(text, text).not.toMatch(/\d{1,2}:\d{2}/);
+    }
+  });
+});
+
+/**
+ * The words of a parcel the API refused as changed since it was chosen (SLICE-002, Batch 12, finding F), drafts for the Product Owner. **They say that it changed and not what**: the page cannot tell (the
+ * revision is opaque, and a number corrected on a parcel shows nothing), and they say what to do, which is to choose the visit again, or take it out. None names a key, a role, a revision or the server.
+ */
+describe('the words of a parcel the API refused as changed', () => {
+  const one: VisitChange = { kind: 'revised', orderIds: ['o1'] };
+  const three: VisitChange = { kind: 'revised', orderIds: ['o1', 'o2', 'o3'] };
+
+  // Break caught: a visit told as changed with the words of a parcel that left it, or as a change of an address the officer cannot see.
+  it('tell the visit that a parcel of it changed after it was chosen, once or for several', () => {
+    expect(visitChangeText(one)).toBe('A parcel of this visit changed after you chose it.');
+    expect(visitChangeText(three)).toBe('3 parcels of this visit changed after you chose it.');
+  });
+
+  it('say under the parcel that it changed, and that it is shown as the officer chose it', () => {
+    expect(PARCEL_CHANGE_WORDS.revised).toBe(
+      'Changed since you chose it. It is shown here as you chose it.',
+    );
+    expect(creationRuleWords('parcel_changed')).toBe('This parcel changed after you chose it.');
+  });
+
+  // Break caught: a role, a key, a revision, an engineer's word or a delivery time in the words an officer reads.
+  it('name no role, key, revision, server or delivery time', () => {
+    for (const text of [
+      visitChangeText(one),
+      visitChangeText(three),
+      PARCEL_CHANGE_WORDS.revised,
+      creationRuleWords('parcel_changed'),
+    ]) {
+      expect(text, text).not.toMatch(/\b(Platform Admin|Senior Ops|Ops Staff|administrator)\b/);
+      expect(text, text).not.toMatch(/\b(dispatch|delivery|pricing|hub|settings)\.[a-z_]+/);
+      expect(text, text).not.toMatch(/\b(the server|token|idempotency|etag|If-Match|revision)\b/i);
       expect(text, text).not.toMatch(/\d{1,2}:\d{2}/);
     }
   });

@@ -227,6 +227,7 @@ describe('AppProviders and the end of a session', () => {
             priority_level: 1,
             confirmation_state: 'CONFIRMED',
             suggested_position: null,
+            revision: 'revision-of-order-1',
           },
         ],
       });

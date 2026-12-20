@@ -45,9 +45,14 @@ const ROOT = resolve(import.meta.dirname, '../../..');
 const CONTRACT = resolve(ROOT, 'contracts/openapi.yaml');
 
 interface Schema {
+  readonly type?: string;
   readonly enum?: readonly (string | null)[];
+  readonly required?: readonly string[];
   readonly properties?: Record<string, Schema>;
   readonly items?: Schema;
+  readonly minItems?: number;
+  readonly maxItems?: number;
+  readonly $ref?: string;
 }
 interface Parameter {
   readonly $ref?: string;
@@ -212,5 +217,22 @@ describe('the start of a run', () => {
       const text = code(readFileSync(file, 'utf8'));
       expect(text, file).not.toMatch(/dispatchDeliveryRun|\/dispatch'|\/dispatch`|\/dispatch"/);
     }
+  });
+});
+
+/**
+ * The reviewed list of an addition (5.192.0; Batch 12, finding F): what `addDeliveryStops` takes beside the orders so that the API can refuse a selection that went stale, as `createDeliveryRun` does
+ * (`test/dispatch-planning-contract.test.ts`).
+ */
+describe('the reviewed list of an addition', () => {
+  // Break caught: a list the portal sends that the contract does not take, or one that became required, so that an older client could not add parcels.
+  it('is an optional list of at most 64 entries, each an order and its revision, and the orders stay the only required field', () => {
+    const add = document.components.schemas.DeliveryStopsAdd;
+    expect(add?.required).toEqual(['order_ids']);
+    const reviewed = add?.properties?.reviewed;
+    expect(reviewed?.type).toBe('array');
+    expect(reviewed?.minItems).toBe(1);
+    expect(reviewed?.maxItems).toBe(64);
+    expect(reviewed?.items?.$ref).toBe('#/components/schemas/ReviewedParcel');
   });
 });

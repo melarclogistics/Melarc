@@ -614,3 +614,47 @@ describe('a parcel that joined a visit the officer chose', () => {
     ).toBeUndefined();
   });
 });
+
+/**
+ * **A parcel the API refused as changed** (SLICE-002, Batch 12, finding F). The page never compares a revision (it is opaque: a number corrected on a parcel is a change the pool shows nothing of), so a visit
+ * is told as changed for this reason only when the API named one of its parcels (`parcel_changed`), whatever the pool says of it. A visit told so takes in nothing, and the officer chooses it again or takes
+ * it out.
+ */
+describe('a parcel the API refused as changed', () => {
+  // Break caught: a visit flagged because the pool gives a parcel another revision with the same words, which the page cannot tell from a harmless one and the contract says no client compares.
+  it('is not told by a read that gives a parcel another revision with the same words', () => {
+    const visits = [chosenOf(poolItem({ letter: 'a', zone: OSU, revision: 'ra-1' }))];
+    const rows = rowsOf(
+      poolItem({ letter: 'a', zone: OSU, revision: 'ra-2' }),
+      poolItem({ letter: 'd', zone: OSU }),
+    );
+    expect(changedVisitsOf(visits, evidence(rows)).size).toBe(0);
+    expect(changedVisitsOf(visits, evidence(rows, PARTIAL)).size).toBe(0);
+  });
+
+  // Break caught: the API's word lost between the refusal and the officer's look, or a visit told as changed that the API did not name.
+  it('tells exactly the visits that hold a parcel it named, whatever the read says', () => {
+    const visits = [
+      chosenOf(poolItem({ letter: 'a', zone: OSU })),
+      chosenOf(poolItem({ letter: 'd', zone: OSU })),
+    ];
+    const rows = rowsOf(poolItem({ letter: 'a', zone: OSU }), poolItem({ letter: 'd', zone: OSU }));
+    const changed = changedVisitsOf(visits, {
+      ...evidence(rows),
+      revised: new Set([orderId('a')]),
+    });
+    expect([...changed.keys()]).toEqual([orderId('a')]);
+    expect(changed.get(orderId('a'))).toMatchObject({
+      changes: [{ kind: 'revised', orderIds: [orderId('a')] }],
+      canChooseAgain: true,
+    });
+  });
+
+  // Break caught: a later page merged into a visit the API said changed, so that parcels the officer did not look at ride along with one they have not chosen again.
+  it('takes in nothing from a later page', () => {
+    const visit = chosenOf(item('p', 'p', 2));
+    const rows = rowsOf(item('p', 'p', 2), item('q', 'p', 2));
+    expect(growthOf(visit, rows, NONE_TAKEN).map((row) => row.order_id)).toEqual([orderId('q')]);
+    expect(growthOf(visit, rows, NONE_TAKEN, undefined, new Set([orderId('p')]))).toEqual([]);
+  });
+});

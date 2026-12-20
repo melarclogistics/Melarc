@@ -21,6 +21,7 @@ import {
   PLANNING_HUBS,
   poolItem,
   poolPage,
+  reviewedOf,
   runId,
   ZONE_OSU,
 } from '../../../../test-support/planning-fixture';
@@ -125,6 +126,7 @@ describe('saving a draft run', () => {
     expect(await bodyOf()).toEqual({
       order_ids: [orderId('d'), orderId('b'), orderId('c'), orderId('a')],
       service_date: todayText(),
+      reviewed: reviewedOf(['d', 'b', 'c', 'a']),
     });
     const sent = saves()[0];
     expect(sent?.headers.get('Idempotency-Key')).toMatch(KEY);
@@ -184,6 +186,7 @@ describe('saving a draft run', () => {
     expect(await bodyOf(1)).toEqual({
       order_ids: [orderId('a'), orderId('e')],
       service_date: todayText(),
+      reviewed: reviewedOf(['a', 'e']),
     });
     expect(saves()[0]?.headers.get('Idempotency-Key')).not.toBe(
       saves()[1]?.headers.get('Idempotency-Key'),
@@ -237,6 +240,7 @@ describe('saving a draft run', () => {
     expect(await bodyOf()).toEqual({
       order_ids: [orderId('d')],
       service_date: todayText(),
+      reviewed: reviewedOf(['d']),
       priority_reason: 'The road to Osu is shut until noon',
     });
   });
@@ -451,7 +455,11 @@ describe('the builder opens on the day and the hub it was sent for', () => {
     await waitFor(() => {
       expect(saves()).toHaveLength(1);
     });
-    expect(await bodyOf()).toEqual({ order_ids: [orderId('a')], service_date: DAY });
+    expect(await bodyOf()).toEqual({
+      order_ids: [orderId('a')],
+      service_date: DAY,
+      reviewed: reviewedOf(['a']),
+    });
   });
 
   // Break caught: the hub the officer named in the pool page lost on the way (it is the page's own state when the switcher is on all hubs), so that the builder asked for a hub again and read nothing.

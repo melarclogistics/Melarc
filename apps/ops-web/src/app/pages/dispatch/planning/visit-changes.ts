@@ -25,10 +25,11 @@ import type {
  * Only rows actually read prove a change, and the absence of a parcel proves it gone only from a read that was whole and narrowed by nothing that could hide it: never from a page that was not read, never
  * from a read narrowed to another zone or to a place.
  *
- * **What the server cannot know.** The save names the orders and the day and nothing of what the officer reviewed: the server judges eligibility again and cannot tell which address, landmark or zone the
- * officer saw. The pool item carries no version of a parcel's facts that the save could send back, so the guarantee that the officer saved what they saw rests on these rules and ends at what the pool carries:
- * **the recipient's number is not carried to the page** (a staff list holds no number in full), so a number corrected on a visit of one parcel moves nothing the page can see. An additive per-visit digest
- * on the pool item, sent back with the save and judged again by the server under its locks, would close it: it is not built, and it is the owner's to decide.
+ * **What the server knows, and what this module does not do** (Batch 12, finding F; contract 5.192.0). The save sends, with the orders, **the revision the pool gave each parcel when the officer chose it**
+ * (`PickedParcel.revision`, `reviewed`: never the latest read's), and the server refuses the whole save when any of them is no longer the parcel's own (`parcel_changed`, each parcel at its place in the list). So a
+ * change this module cannot see (**the recipient's number is not carried to the page**, so a number corrected on a visit of one parcel moves nothing here) is refused by the server, and is told by its word, by the
+ * parcels it named (`revised`, held with the draft until the visit is chosen again or taken out). **The revision is opaque and is never compared here**: a read that gives a parcel another revision with the same
+ * facts tells nothing, and what the rules below tell is what a read shows.
  */
 
 /**
@@ -156,7 +157,12 @@ export type VisitChange =
   /** The rows under the visit's key give a size other than the one it was chosen with. */
   | { readonly kind: 'resized'; readonly now: number; readonly chosenWith: number }
   /** Parcels the officer did not choose are under the visit's key now, and they are not the rest of an unfinished visit. */
-  | { readonly kind: 'joined'; readonly orderIds: readonly string[] };
+  | { readonly kind: 'joined'; readonly orderIds: readonly string[] }
+  /**
+   * **The API refused a save of the visit because a parcel of it changed after it was chosen** (`parcel_changed`, Batch 12, finding F): the page cannot see such a change (the revision is opaque, and a number
+   * corrected on a parcel shows nothing), so the API's word is what tells it, by the parcels it named.
+   */
+  | { readonly kind: 'revised'; readonly orderIds: readonly string[] };
 
 /** How much of the pool a read covered: what a parcel's absence from it can prove. */
 export interface PoolRead {
@@ -202,6 +208,8 @@ export interface PoolEvidence {
   readonly taken: ReadonlyMap<string, string>;
   /** What the draft knew of its parcels before this read: what the read does not speak for is as it was. Without it the read is all the draft knows. */
   readonly seen?: Sightings;
+  /** The parcels the API refused as changed since they were chosen (`Draft.revised`): a read does not clear them. */
+  readonly revised?: ReadonlySet<string>;
 }
 
 /** A read that proves no absence: what the growth of a visit is judged against, which needs only the rows. */
@@ -276,6 +284,8 @@ const sameSeen = (a: Seen, b: Seen): boolean => {
   if (a.kind === 'gone') return b.kind === 'gone' && a.zone_id === b.zone_id;
   return b.kind === 'listed' && a.key === b.key && a.size === b.size && sameFacts(a.facts, b.facts);
 };
+
+const NONE_REVISED: ReadonlySet<string> = new Set();
 
 const sameSightings = (a: Sightings, b: Sightings): boolean =>
   a.size === b.size &&
@@ -370,6 +380,7 @@ interface Judged {
   readonly current: ReadonlyMap<string, PoolOrderView>;
   readonly read: PoolRead;
   readonly taken: ReadonlyMap<string, string>;
+  readonly revised: ReadonlySet<string>;
 }
 
 /** What the rows and the memory say of the size and the members of a visit's key. */
@@ -419,6 +430,7 @@ export function visitChangesOf(visit: ChosenVisit, evidence: PoolEvidence): read
     current: indexOf(rows),
     read: evidence.read,
     taken: evidence.taken,
+    revised: evidence.revised ?? NONE_REVISED,
   });
 }
 
@@ -452,6 +464,12 @@ function changesIn(visit: ChosenVisit, judged: Judged): VisitChange[] {
   }
 
   changes.push(...factChangesOfVisit(visit, seen), ...sizeChangesOf(visit, seen));
+
+  // The API's own word (`parcel_changed`), for what the page cannot see: it stands until the visit is chosen again or taken out.
+  const revised = visit.parcels.filter((parcel) => judged.revised.has(parcel.order_id));
+  if (revised.length > 0) {
+    changes.push({ kind: 'revised', orderIds: revised.map((parcel) => parcel.order_id) });
+  }
   return changes;
 }
 
@@ -465,6 +483,7 @@ export function growthOf(
   rows: readonly PoolOrderView[],
   taken: ReadonlyMap<string, string>,
   seen?: Sightings,
+  revised?: ReadonlySet<string>,
 ): readonly PoolOrderView[] {
   if (visit.parcels.length >= visit.size) return [];
   const evidence: PoolEvidence = {
@@ -472,6 +491,7 @@ export function growthOf(
     read: NOTHING_PROVED,
     taken,
     ...(seen === undefined ? {} : { seen }),
+    ...(revised === undefined ? {} : { revised }),
   };
   if (visitChangesOf(visit, evidence).length > 0) return [];
   const held = new Set(visit.parcels.map((parcel) => parcel.order_id));
@@ -546,6 +566,7 @@ export function changedVisitsOf(
     current,
     read: evidence.read,
     taken: evidence.taken,
+    revised: evidence.revised ?? NONE_REVISED,
   };
   for (const visit of visits) {
     const changes = changesIn(visit, judged);

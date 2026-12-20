@@ -36,6 +36,11 @@ export interface PickedParcel extends ParcelFacts {
   readonly confirmation_state: PoolConfirmationState;
   /** A routing port's suggestion, where one suggested. */
   readonly suggested_position: number | null;
+  /**
+   * **The revision the pool gave this parcel when the officer chose it** (Batch 12, finding F): opaque, kept with the facts it was chosen on and sent back as it was at the save (`reviewed`), so that a change
+   * the officer never saw is one the API refuses. It is **never the latest read's** (a read changes what the draft knows of a parcel and never what the officer chose), and the page never reads it or compares it.
+   */
+  readonly revision: string;
 }
 
 /** A visit chosen **whole**: the server's key and the size it gave, and every parcel of it read so far. It is complete when the parcels read are the size. */
@@ -62,6 +67,11 @@ export interface Draft {
    * it was, so that a visit told as changed stays told through a read for another zone, a page not read or a search, until a read that speaks for it says otherwise or the officer chooses it again or takes it out.
    */
   readonly seen: Sightings;
+  /**
+   * **The parcels the API refused as changed since the officer chose them** (`parcel_changed`, Batch 12, finding F), by the order, held with the draft: the page cannot see such a change (the revision is opaque), so the
+   * API's word is what tells the visit as changed. A read does not clear it; choosing the visit again, which takes the revision of that moment, or taking it out, does.
+   */
+  readonly revised: ReadonlySet<string>;
 }
 
 /** What one hub and day hold: the drafts, which is open, and what the pool read so far has shown of its zones. */
@@ -84,6 +94,7 @@ const newDraftOf = (number: number): Draft => ({
   locality: undefined,
   reason: '',
   seen: NO_SIGHTINGS,
+  revised: new Set<string>(),
 });
 
 const initialScope = (): ScopeState => ({
@@ -102,6 +113,7 @@ export const parcelOf = (order: PoolOrderView): PickedParcel => ({
   priority_level: order.priority.level,
   confirmation_state: order.confirmation_state,
   suggested_position: order.suggested_position ?? null,
+  revision: order.revision,
 });
 
 /** The visit of the parcels read so far under one key, as the officer chooses it. */
@@ -115,6 +127,16 @@ export function visitOf(orders: readonly PoolOrderView[]): PickedVisit | undefin
     zone_name: first.zone.name,
     parcels: orders.map(parcelOf),
   };
+}
+
+/** The parcels the API refused as changed, without the parcels of the visits that are chosen again or leave: what is chosen again is as the pool has it now, and what left is no longer the draft's. */
+function revisedWithout(
+  revised: ReadonlySet<string>,
+  visits: readonly PickedVisit[],
+): ReadonlySet<string> {
+  const gone = new Set(visits.flatMap((visit) => visit.parcels.map((parcel) => parcel.order_id)));
+  const kept = [...revised].filter((id) => !gone.has(id));
+  return kept.length === revised.size ? revised : new Set(kept);
 }
 
 export const isComplete = (visit: PickedVisit): boolean => visit.parcels.length >= visit.size;
@@ -236,7 +258,7 @@ export class PlanningDrafts {
     const draft = scope.drafts.find((each) => each.id === scope.activeId);
     if (draft === undefined || draft.visits.length === 0) return;
     const visits = draft.visits.map((visit) => {
-      const more = growthOf(visit, orders, scope.taken, draft.seen);
+      const more = growthOf(visit, orders, scope.taken, draft.seen, draft.revised);
       return more.length === 0
         ? visit
         : { ...visit, parcels: [...visit.parcels, ...more.map(parcelOf)] };
@@ -258,14 +280,31 @@ export class PlanningDrafts {
         if (each.key === heldKey) return [visit];
         return each.key === visit.key ? [] : [each];
       });
-      return { ...draft, visits, seen: sightingsAfterChoosing(visits, draft.seen, visit) };
+      return {
+        ...draft,
+        visits,
+        seen: sightingsAfterChoosing(visits, draft.seen, visit),
+        // What the API said of the visit that was held, and of one that this choice put aside, is answered by the choice: the new visit holds the parcels as the pool has them now.
+        revised: revisedWithout(draft.revised, [
+          ...draft.visits.filter((each) => each.key === heldKey || each.key === visit.key),
+          visit,
+        ]),
+      };
     });
   }
 
   dropVisit(key: string, visitKey: string): void {
     this.#updateActive(key, (draft) => {
       const visits = draft.visits.filter((visit) => visit.key !== visitKey);
-      return { ...draft, visits, seen: sightingsKept(visits, draft.seen) };
+      return {
+        ...draft,
+        visits,
+        seen: sightingsKept(visits, draft.seen),
+        revised: revisedWithout(
+          draft.revised,
+          draft.visits.filter((visit) => visit.key === visitKey),
+        ),
+      };
     });
   }
 
@@ -280,6 +319,27 @@ export class PlanningDrafts {
     const seen = sightingsAfter(draft.visits, { rows, read, seen: draft.seen });
     if (seen === draft.seen) return;
     this.#updateActive(key, (current) => ({ ...current, seen }));
+  }
+
+  /**
+   * **The API refused a save as changed since the officer chose it** (`parcel_changed`, Batch 12, finding F), and named these parcels: the draft that was saved holds them as told (only the parcels it holds), so that
+   * their visits are told as changed until the officer chooses them again or takes them out. Nothing is set, and nobody is told, when nothing is new.
+   */
+  noteRevised(key: string, draftId: string, orderIds: readonly string[]): void {
+    const scope = this.get(key);
+    const draft = scope.drafts.find((each) => each.id === draftId);
+    if (draft === undefined) return;
+    const held = new Set(
+      draft.visits.flatMap((visit) => visit.parcels.map((parcel) => parcel.order_id)),
+    );
+    const added = orderIds.filter((id) => held.has(id) && !draft.revised.has(id));
+    if (added.length === 0) return;
+    this.#set(key, {
+      ...scope,
+      drafts: scope.drafts.map((each) =>
+        each.id === draftId ? { ...each, revised: new Set([...each.revised, ...added]) } : each,
+      ),
+    });
   }
 
   /** Moves a visit one place earlier (`-1`) or later (`1`) in the order the stops will take. */

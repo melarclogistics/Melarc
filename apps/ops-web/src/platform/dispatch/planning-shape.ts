@@ -55,6 +55,12 @@ export const CREATION_RULES = [
 ] as const;
 export type CreationRule = (typeof CREATION_RULES)[number];
 
+/**
+ * The rule by which the API refuses a whole save when a parcel is no longer as the planner reviewed it (`reviewed`, contract 5.192.0; `STATE_CONFLICT`): each parcel that changed is named at its place in `order_ids`.
+ * It is no rule of an ineligible parcel (`CREATION_RULES`: those say the parcel cannot be planned), and it says nothing of what changed.
+ */
+export const PARCEL_CHANGED = 'parcel_changed';
+
 /** A run holds at most 64 parcels: a technical limit of the contract (`DeliveryRunCreate.order_ids`), never a rider's capacity. */
 export const MAX_RUN_PARCELS = 64;
 /** The longest reason the contract takes for leaving a higher-priority parcel of a zone in the pool. */
@@ -483,3 +489,9 @@ export function creationRefusalOf(error: unknown): CreationRefusal {
   }
   return { parcels, fields };
 }
+
+/** The places in the list that was sent (`/order_ids/N`) of the parcels the API refused as changed since the planner reviewed them: none for any other refusal. */
+export const changedPositionsOf = (refusal: CreationRefusal): readonly number[] =>
+  refusal.parcels
+    .filter((parcel) => parcel.rule === PARCEL_CHANGED)
+    .map((parcel) => parcel.position);

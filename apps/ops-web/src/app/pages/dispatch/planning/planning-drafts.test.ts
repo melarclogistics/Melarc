@@ -352,3 +352,112 @@ describe('a visit that is told as changed takes in nothing', () => {
     expect(visitsOf(drafts)[0]?.parcels.map((parcel) => parcel.order_id)).toEqual([orderId('p')]);
   });
 });
+
+/**
+ * **The revision a parcel was chosen with** (SLICE-002, Batch 12, finding F; the review of Batch 11, F1). The draft keeps, with the facts the officer chose each parcel on, the opaque revision the pool gave it
+ * then: it is what the save sends back (`reviewed`), so a change the officer never saw is one the API refuses. **It is never the latest read's** (a read changes what the draft knows of a parcel, and never what
+ * the officer chose), a parcel of a later page of its visit takes the revision of the moment it was read, and a visit chosen again takes the revision of that moment. The page never compares a revision.
+ * What the API refused as changed (`parcel_changed`) is told by the parcels it named, held with the draft until their visit is chosen again or taken out, and no read clears it.
+ */
+describe('the revision a parcel was chosen with', () => {
+  const FULL: PoolRead = { complete: true, zoneId: undefined, locality: undefined };
+  const itemWith = (letter: string, revision: string, visit = letter, size = 1) =>
+    poolItem({
+      letter,
+      visit,
+      visitSize: size,
+      zone: OSU,
+      name: `Recipient ${visit.toUpperCase()}`,
+      revision,
+    });
+  const revisionsOf = (drafts: PlanningDrafts): (readonly [string, string])[] =>
+    visitsOf(drafts).flatMap((visit) =>
+      visit.parcels.map((parcel) => [parcel.order_id, parcel.revision] as const),
+    );
+
+  // Break caught: the revision of a parcel read from the pool when the page sends the save, so that a change the officer never saw would be sent as if they had.
+  it('is the one the pool gave when the parcel was chosen, and no read changes it', () => {
+    const drafts = storeWith(visitFrom(itemWith('a', 'ra-1')));
+    expect(revisionsOf(drafts)).toEqual([[orderId('a'), 'ra-1']]);
+
+    drafts.noteRead(KEY, rowsOf(itemWith('a', 'ra-2')), FULL);
+    drafts.addMembers(KEY, rowsOf(itemWith('a', 'ra-3')));
+    drafts.rememberPool(KEY, rowsOf(itemWith('a', 'ra-4')));
+    expect(revisionsOf(drafts)).toEqual([[orderId('a'), 'ra-1']]);
+    // The memory of what the pool last said is the pool's; what is sent is what was chosen.
+    expect(
+      changedVisitsOf(visitsOf(drafts), {
+        rows: rowsOf(itemWith('a', 'ra-2')),
+        read: FULL,
+        taken: new Map(),
+        seen: draftOf(drafts).seen,
+      }).size,
+    ).toBe(0);
+  });
+
+  // Break caught: a parcel of a later page given the revision of the first read of its visit (or none), which the API would refuse for a parcel nobody changed.
+  it('is the one of the moment a parcel of a later page of its visit was read', () => {
+    const drafts = storeWith(visitFrom(itemWith('p', 'rp-1', 'p', 2)));
+    drafts.addMembers(KEY, rowsOf(itemWith('p', 'rp-2', 'p', 2), itemWith('q', 'rq-1', 'p', 2)));
+    expect(revisionsOf(drafts)).toEqual([
+      [orderId('p'), 'rp-1'],
+      [orderId('q'), 'rq-1'],
+    ]);
+  });
+
+  // Break caught: a visit chosen again that keeps the revision it was chosen with, so that the choice the officer made after looking would be refused again for the same parcel.
+  it('is the one of the moment when the visit is chosen again as the pool has it now', () => {
+    const drafts = storeWith(visitFrom(itemWith('a', 'ra-1')), visitFrom(itemWith('d', 'rd-1')));
+    drafts.replaceVisit(KEY, orderId('a'), visitFrom(itemWith('a', 'ra-2')));
+    expect(revisionsOf(drafts)).toEqual([
+      [orderId('a'), 'ra-2'],
+      [orderId('d'), 'rd-1'],
+    ]);
+  });
+
+  // Break caught: a later page merged into a visit the API said changed, so that parcels the officer did not look at ride along with one they have not chosen again.
+  it('takes in nothing from a later page for a visit the API named as changed', () => {
+    const drafts = storeWith(visitFrom(itemWith('p', 'rp-1', 'p', 2)));
+    const later = rowsOf(itemWith('p', 'rp-1', 'p', 2), itemWith('q', 'rq-1', 'p', 2));
+    drafts.noteRevised(KEY, draftOf(drafts).id, [orderId('p')]);
+    drafts.addMembers(KEY, later);
+    expect(revisionsOf(drafts)).toEqual([[orderId('p'), 'rp-1']]);
+    // Chosen again as the pool has it now, the visit is whole.
+    drafts.replaceVisit(
+      KEY,
+      orderId('p'),
+      visitFrom(itemWith('p', 'rp-2', 'p', 2), itemWith('q', 'rq-2', 'p', 2)),
+    );
+    expect(revisionsOf(drafts)).toEqual([
+      [orderId('p'), 'rp-2'],
+      [orderId('q'), 'rq-2'],
+    ]);
+  });
+
+  // Break caught: the parcels the API named marked on a visit that does not hold them, or on a draft that was not the one saved.
+  it('marks only the parcels of the draft that was saved, whatever the pool says, and lets go of a mark when the visit is chosen again or taken out', () => {
+    const drafts = storeWith(visitFrom(itemWith('a', 'ra-1')), visitFrom(itemWith('d', 'rd-1')));
+    const id = draftOf(drafts).id;
+    drafts.noteRevised(KEY, id, [orderId('a'), orderId('zz')]);
+    drafts.noteRevised(KEY, 'draft-99', [orderId('d')]);
+    expect([...draftOf(drafts).revised]).toEqual([orderId('a')]);
+    // A read speaks of what the pool says, and the API's word stays until the officer has chosen again.
+    drafts.noteRead(KEY, rowsOf(itemWith('a', 'ra-1'), itemWith('d', 'rd-1')), FULL);
+    expect([...draftOf(drafts).revised]).toEqual([orderId('a')]);
+    expect([
+      ...changedVisitsOf(visitsOf(drafts), {
+        rows: rowsOf(itemWith('a', 'ra-1'), itemWith('d', 'rd-1')),
+        read: FULL,
+        taken: new Map(),
+        seen: draftOf(drafts).seen,
+        revised: draftOf(drafts).revised,
+      }).keys(),
+    ]).toEqual([orderId('a')]);
+
+    drafts.replaceVisit(KEY, orderId('a'), visitFrom(itemWith('a', 'ra-2')));
+    expect(draftOf(drafts).revised.size).toBe(0);
+    drafts.noteRevised(KEY, id, [orderId('d')]);
+    drafts.dropVisit(KEY, orderId('d'));
+    expect(draftOf(drafts).revised.size).toBe(0);
+  });
+});
