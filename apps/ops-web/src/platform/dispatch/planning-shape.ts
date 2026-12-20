@@ -78,6 +78,7 @@ export const PLANNING_FIELDS = {
       'visit_key',
       'visit_size',
       'priority',
+      'revision',
     ],
     optional: ['suggested_position'],
     enums: {
@@ -217,7 +218,14 @@ export interface PoolOrderView {
   readonly priority: { readonly level: number; readonly facts: readonly PriorityFact[] };
   /** A routing port's suggested place, only where one suggests. */
   readonly suggested_position?: number;
+  /**
+   * The server's opaque revision of the facts this parcel's card and visit were judged on (Batch 12, F1): the portal never reads it or compares it, it only sends it back at the save, so that the server refuses the
+   * whole save when a parcel changed after it was read.
+   */
+  readonly revision: string;
 }
+
+const REVISION_MAX = 128;
 
 export function parsePoolOrder(body: unknown): PoolOrderView | undefined {
   if (!isRecord(body)) return undefined;
@@ -226,6 +234,7 @@ export function parsePoolOrder(body: unknown): PoolOrderView | undefined {
   const card = parsePoolCard(body.card);
   const visit = uuidOf(body.visit_key);
   const size = count(body.visit_size);
+  const revision = body.revision;
   if (
     order_id === undefined ||
     hub === undefined ||
@@ -233,6 +242,9 @@ export function parsePoolOrder(body: unknown): PoolOrderView | undefined {
     visit === undefined ||
     size === undefined ||
     size < 1 ||
+    typeof revision !== 'string' ||
+    revision.length < 1 ||
+    revision.length > REVISION_MAX ||
     !isOneOf(POOL_COMMERCIAL_STATES, body.commercial_state) ||
     !isOneOf(POOL_CONFIRMATION_STATES, body.confirmation_state) ||
     !isRecord(body.zone) ||
@@ -275,6 +287,7 @@ export function parsePoolOrder(body: unknown): PoolOrderView | undefined {
     visit_key: visit,
     visit_size: size,
     priority: { level, facts: facts as PriorityFact[] },
+    revision,
     ...(suggested === undefined ? {} : { suggested_position: suggested }),
   };
 }

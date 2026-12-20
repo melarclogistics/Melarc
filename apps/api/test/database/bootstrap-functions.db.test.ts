@@ -467,6 +467,8 @@ describe('who can reach the bootstrap, and by what', () => {
       'melarc.call_state_in_effect',
       // SLICE-002, Batch 12, finding A (migration 0244): whether a held record names nothing for Ops to decide.
       'melarc.undated_hold',
+      // SLICE-002, Batch 12, finding F1 (migration 0245): the revision of a parcel as the pool shows it.
+      'melarc.order_planning_revision',
     ]);
   });
 

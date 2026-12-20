@@ -98,6 +98,7 @@
 #   5.189.0 R    SLICE-002, Batch 10 B9-09: the description of `reviseDeliveryCommitment` says what the database does (migration 0220, the latest writer of a later promise): a parcel that stands on a draft planned for another day is taken off it in the same change, its stop kept as history with the system's reason `RESCHEDULED`, where it said the parcel stayed on that draft until Ops removed it. No behaviour, member, parameter or answer changes
 #   5.190.0 R    SLICE-002, Batch 11 (the independent review of Batch 10, findings 06 and 08; migration 0243; descriptions only, no member, type or parameter changes): **the requests of a parcel are listed whole** (`listDeliveryLocationChanges` ended at the fiftieth request, and its `ETag` and the lookup of a decision were made of that cut: a request beyond it was neither shown nor part of the version and, waiting alone, could not be decided; the cap is off), and **a telephone number typed into the words of a staff projection is masked to its last three digits** where the read is an officer's and is no authorised contact record: the places and notes of `listDeliveryLocationChanges` and of the request `decideDeliveryLocationChange` answers, and the words of the cards of `listReadyPool`. The rider that holds the call reads its own words as they were told, and every contracted dialable number is as it was. One stale sentence of `recordConfirmationAttempt` is corrected as well (it said the Vendor is told after every failed call, a NO_ANSWER included; Rounds 5 and 6 replaced that: `AC-SLICE-002-22`, `-69`, `-70`)
 #   5.191.0 A    SLICE-002, Batch 12 (the independent review of Batch 11, finding A; migration 0244): **a hold in which no arrangement was agreed is an officer's to call again.** `RecipientConfirmation` gains the optional `held_for_arrangement` (`true`, told to staff, and only when so): the record is `DETAILS_CORRECTION_REQUIRED` with nothing for Ops to decide (its last call that counts reached the recipient and asked for no day and no place, no request for a place waits, no refusal stands). `recordConfirmationAttempt` takes an officer's call on such a record, judged against the version it names, and it takes the state its own result gives exactly as from `AWAITING_ATTEMPT`; the Rider's call and every other held record are still `STATE_CONFLICT` `awaits_ops` (a state row proposed for the Product Owner's signature, state-machines.md 11). **Descriptions**: the window of `reviseDeliveryCommitment` is `delivery_reschedule_window_days`, 14 days at the Accra hub (set by the owner on 16 December 2026; the seed and migration 0225 give it), and only a hub with no value in force has none (`window_unset`): the sentence that said it was unset until the owner sets it is corrected. No operation, permission or error code changes.
+#   5.192.0 A    SLICE-002, Batch 12 (the independent review of Batch 11, finding F1; migration 0245): **a stale selection is reconciled by the server at the save.** `ReadyPoolOrder` gains the required `revision` (opaque: what a planner reviews of one order, as the read saw it), and `createDeliveryRun` and `addDeliveryStops` take the optional `reviewed` (`ReviewedParcel`: the order and the revision the planner reviewed, one for each order of the request, else `VALIDATION_FAILED` with the rule `reviewed_incomplete`, `reviewed_foreign` or `reviewed_duplicate`). Under the locks the operation already takes, a parcel whose revision is not the one sent refuses the whole save: `STATE_CONFLICT`, rule `parcel_changed`, each changed order named in `details.violations` (`/order_ids/N`), with nothing created and nothing added. A request without `reviewed` behaves as it did. No operation, permission or error code changes
 # Owns:   the authoritative FE–BE contract for the pickup → hub receiving → itemization thread
 # Governed by: PROJECT_MASTER_SPECIFICATION.md §39.1, §42; contracts/* for every referenced code
 #
@@ -108,7 +109,7 @@ openapi: 3.1.0
 
 info:
   title: Melarc Platform API
-  version: 5.191.0
+  version: 5.192.0
   summary: Pickup request through hub itemization.
   description: |
     Authoritative FE–BE contract per §39.1. Neither frontend nor backend may independently
@@ -7869,6 +7870,11 @@ paths:
         the pool are worked out from the whole words. The card's `recipient_phone` is the recipient's own number and is as it
         was.
 
+        **Each item carries a `revision`** (5.192.0; the independent review of Batch 11, finding F1): an opaque digest of what a planner reviews of the order on its card and its visit (the recipient's name, the
+        place in force and the note a call took of it, the zone, the committed day and the facts of the priority, who pays and the amount due at the door, the size, the handling and the contact version), read in
+        the snapshot that gave the card. It is one order's own, holds nothing of the recipient or the place, and is never read or compared by a client: it is sent back, unchanged, in the `reviewed` list of
+        `createDeliveryRun` or `addDeliveryStops`, which refuse the whole save when a parcel is no longer as it was (`parcel_changed`). A call that only confirms a parcel changes nothing reviewed and does not move it.
+
         **The pool is a view, not a promise**: eligibility shown here is judged again when a stop is added. Keyset pages.
       parameters:
         - $ref: '#/components/parameters/WorkListHubId'
@@ -8600,8 +8606,14 @@ paths:
         not required to be planned**: the assigned rider makes the calls once the run is released. **Planning changes no
         order's state**: an order becomes `ASSIGNED` when the rider receives the load. The stops take the order in which the
         orders are listed; `setDeliveryStopOrder` changes it, `addDeliveryStops` adds to a draft and `removeDeliveryStop`
-        takes a stop off it. At most 64 orders: a technical limit, never a rider's capacity. **Audited as
-        `dispatch.run.created`.**
+        takes a stop off it. At most 64 orders: a technical limit, never a rider's capacity.
+
+        **A stale selection is reconciled here** (5.192.0; the independent review of Batch 11, finding F1). `reviewed` carries, for each order of the request exactly once, the `revision` the pool gave when the planner
+        reviewed it (`ReviewedParcel`); a list that is not the request's is `VALIDATION_FAILED` (`reviewed_incomplete`: an order has no entry; `reviewed_foreign`: an entry names an order the request does not;
+        `reviewed_duplicate`: an order is named twice), each at its place in `details.violations`. Once the orders are locked and judged as above, **a parcel whose revision is not the one sent refuses the whole
+        save**: `STATE_CONFLICT`, rule `parcel_changed` (`details.rule`), each changed order named at its place in `details.violations` (`/order_ids/N`, rule `parcel_changed`, code `STATE_CONFLICT`), with no run, no stop
+        and no claim made; the planner reads the pool again and saves what it shows. A parcel that is no longer eligible is refused first, by the rule above that says why. Without `reviewed` the request is judged
+        as it always was. A retry under its `Idempotency-Key` is answered as recorded and is not judged again. **Audited as `dispatch.run.created`.**
       parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
       requestBody:
         required: true
@@ -8806,6 +8818,12 @@ paths:
         `priority_reason` (`REASON_REQUIRED`). Confirmation is not required (the rider makes the calls
         once the run is released), and adding changes no order's state. At most 64 stops of a run hold a
         parcel.
+
+        **A stale selection is reconciled here** (5.192.0; the independent review of Batch 11, finding F1), as `createDeliveryRun` reconciles it: `reviewed` carries, for each order of the request exactly once, the
+        `revision` the pool gave when the planner reviewed it (`ReviewedParcel`), a list that is not the request's is `VALIDATION_FAILED` (`reviewed_incomplete`, `reviewed_foreign`, `reviewed_duplicate`), and once the
+        orders are locked and judged as above **a parcel whose revision is not the one sent refuses the whole addition**: `STATE_CONFLICT`, rule `parcel_changed`, each changed order named at its place in
+        `details.violations` (`/order_ids/N`), with nothing added and the draft, its stops and its `ETag` as they were. Without `reviewed` the request is judged as it always was, and a retry under its
+        `Idempotency-Key` is answered as recorded.
 
         The orders are added after the last stop, in the order listed; `setDeliveryStopOrder` changes
         the sequence. On a released run the new stops are marked `new_since_release` and their calls
@@ -26893,6 +26911,14 @@ components:
           maxLength: 500
           description: >-
             Why a parcel of a higher priority of the same zone is left in the pool (R2 §2.6); REASON_REQUIRED without it.
+        reviewed:
+          type: array
+          minItems: 1
+          maxItems: 64
+          items: { $ref: '#/components/schemas/ReviewedParcel' }
+          description: >-
+            5.192.0. The revision of each order as the planner reviewed it (the pool's `revision`), one entry for each order of `order_ids`. When sent, a parcel that is no longer as it was refuses the whole save
+            (`STATE_CONFLICT`, rule `parcel_changed`); a list that is not the request's is `VALIDATION_FAILED`. Absent: the request is judged as it always was.
       description: |
         No rider and no sequence at creation - both are separately permissioned steps, because
         each carries its own rule.
@@ -26925,8 +26951,31 @@ components:
           maxLength: 500
           description: >-
             Why a parcel of a higher priority of the same zone is left in the pool (R2 §2.6); REASON_REQUIRED without it.
+        reviewed:
+          type: array
+          minItems: 1
+          maxItems: 64
+          items: { $ref: '#/components/schemas/ReviewedParcel' }
+          description: >-
+            5.192.0. The revision of each order as the planner reviewed it (the pool's `revision`), one entry for each order of `order_ids`. When sent, a parcel that is no longer as it was refuses the whole addition
+            (`STATE_CONFLICT`, rule `parcel_changed`); a list that is not the request's is `VALIDATION_FAILED`. Absent: the request is judged as it always was.
       description: |
         The orders to add to a draft run, after its last stop and in the order listed (`addDeliveryStops`).
+
+    ReviewedParcel:
+      type: object
+      required: [order_id, revision]
+      additionalProperties: false
+      properties:
+        order_id: { type: string, format: uuid }
+        revision:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: The `revision` the pool gave of this order, sent back unchanged.
+      description: |
+        One order as a planner reviewed it (5.192.0): the order and the opaque revision of what the pool showed of it. The `reviewed` list of `createDeliveryRun` and `addDeliveryStops` holds one for each order of the
+        request.
 
     DeliveryStopRemoval:
       type: object
@@ -27985,6 +28034,7 @@ components:
           visit_key,
           visit_size,
           priority,
+          revision,
         ]
       additionalProperties: false
       properties:
@@ -28024,6 +28074,14 @@ components:
           type: integer
           minimum: 1
           description: A routing port's suggested place; absent while none suggests (D-02-46).
+        revision:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: >-
+            5.192.0. Opaque: a digest of what a planner reviews of this order as this read saw it (its card, zone and visit, the committed day and the facts of its priority, who pays and the amount due,
+            the size and the handling). One order's own, with nothing of the recipient or the place in it; never read or compared by a client, only sent back in the `reviewed` list of `createDeliveryRun` or
+            `addDeliveryStops`, which refuse the whole save if the parcel is no longer as it was.
       description: |
         One order of the ready pool (`listReadyPool`): commercially cleared, available and on no run, with where
         its confirmation stands, its zone, its visit and its priority.

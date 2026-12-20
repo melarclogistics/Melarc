@@ -64,6 +64,15 @@ describe('the ready pool', () => {
   });
 
   // Break caught: an answer that is not the API's drawn in part.
+  // Break caught: the revision (Batch 12, F1) dropped from what the judge requires, or read as any text, so that a parcel drawn without it could be saved without the server being able to refuse a stale selection.
+  it('keeps the revision the API gave a parcel, whole, and refuses a parcel without one', () => {
+    const page = parsePoolPage(poolPage([poolItem({ letter: 'a' })]));
+    expect(page?.items[0]?.revision).toBe(poolItem({ letter: 'a' }).revision);
+    const withoutIt: Record<string, unknown> = { ...poolItem({ letter: 'b' }) };
+    delete withoutIt.revision;
+    expect(parsePoolPage(poolPage([withoutIt]))).toBeUndefined();
+  });
+
   it('refuses the whole answer for one parcel that is not the API’s', () => {
     const good = poolItem({ letter: 'a' });
     for (const bad of [
@@ -72,6 +81,9 @@ describe('the ready pool', () => {
       { ...poolItem({ letter: 'b' }), confirmation_state: 'REFUSED' },
       { ...poolItem({ letter: 'b' }), visit_key: 'not-an-id' },
       { ...poolItem({ letter: 'b' }), visit_size: 0 },
+      { ...poolItem({ letter: 'b' }), revision: '' },
+      { ...poolItem({ letter: 'b' }), revision: 'x'.repeat(129) },
+      { ...poolItem({ letter: 'b' }), revision: 12 },
       { ...poolItem({ letter: 'b' }), zone: { id: ZONE_LABONE } },
       { ...poolItem({ letter: 'b' }), card: { ...poolItem({ letter: 'c' }).card } },
     ]) {

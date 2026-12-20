@@ -36,6 +36,11 @@ import {
   staleRun,
   type PlannedRun,
 } from './delivery-run-commands.js';
+import {
+  checkedReviewed,
+  requireParcelsUnchanged,
+  type ReviewedParcel,
+} from './delivery-run-revision.js';
 import { readDeliveryRun, readRiderDraftRun, type ReadRun } from './delivery-run-view.js';
 
 const CREATE = 'createDeliveryRun';
@@ -51,6 +56,8 @@ export interface CreateDeliveryRunBody {
   readonly courier_provider_id?: string;
   /** Why a parcel of a higher priority of the same zone is left behind. */
   readonly priority_reason?: string;
+  /** The revision of each order as the planner reviewed it (the pool's `revision`); when sent it names every order once, and a parcel that changed refuses the whole save. */
+  readonly reviewed?: readonly ReviewedParcel[];
 }
 
 export type { PlannedRun } from './delivery-run-commands.js';
@@ -111,6 +118,8 @@ export class DeliveryRunPlanning {
     }
     const reason = screenedText(body.priority_reason, '/priority_reason');
     const ids = body.order_ids.map((id) => id.toLowerCase());
+    // A list that is not the request's is refused before any work; one that is, is compared with the parcels once they are locked and judged.
+    const reviewed = checkedReviewed(ids, body.reviewed);
 
     return runner.mutate(authorized, correlationId, async (handle) => {
       const tx = transactionOf(handle);
@@ -149,6 +158,8 @@ export class DeliveryRunPlanning {
           violations: assessed.violations,
         });
       }
+      // What the planner reviewed is what the parcels are now, or nothing is saved (F1 of the review of Batch 11): the orders are locked, so no writer of a fact moves one under this read.
+      if (reviewed !== undefined) await requireParcelsUnchanged(handle, ids, reviewed);
       const hubId = assessed.hubId;
       if (hubId === undefined) throw new Error('A run was assessed without a hub');
       await requirePriorityReason(handle, ids, body.service_date, hubId, reason);

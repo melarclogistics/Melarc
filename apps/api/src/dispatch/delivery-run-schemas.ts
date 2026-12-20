@@ -39,6 +39,22 @@ const COUNT = { type: 'integer', minimum: 0 } as const;
 /** The orders one run takes at once: a technical maximum, never a rider's capacity (D-02-24). */
 export const MAX_RUN_ORDERS = 64;
 
+/** An order's revision as the pool gives it: opaque, one order's own (openapi.yaml `ReadyPoolOrder.revision`, `ReviewedParcel`). */
+const REVISION = { type: 'string', minLength: 1, maxLength: 128 } as const;
+
+/** The revisions a planner reviewed, one entry for each order of the request (openapi.yaml `ReviewedParcel`; F1 of the review of Batch 11). */
+const REVIEWED_PARCELS = {
+  type: 'array',
+  minItems: 1,
+  maxItems: MAX_RUN_ORDERS,
+  items: {
+    type: 'object',
+    required: ['order_id', 'revision'],
+    additionalProperties: false,
+    properties: { order_id: UUID, revision: REVISION },
+  },
+} as const;
+
 export const DELIVERY_RUN_CREATE_BODY = described({
   type: 'object',
   required: ['order_ids', 'service_date'],
@@ -48,6 +64,7 @@ export const DELIVERY_RUN_CREATE_BODY = described({
     service_date: { type: 'string', format: 'date' },
     courier_provider_id: UUID,
     priority_reason: { type: 'string', minLength: 1, maxLength: 500 },
+    reviewed: REVIEWED_PARCELS,
   },
 });
 
@@ -84,6 +101,7 @@ export const DELIVERY_STOPS_ADD_BODY = described({
   properties: {
     order_ids: { type: 'array', minItems: 1, maxItems: MAX_RUN_ORDERS, items: UUID },
     priority_reason: { type: 'string', minLength: 1, maxLength: 500 },
+    reviewed: REVIEWED_PARCELS,
   },
 });
 
@@ -662,6 +680,7 @@ const READY_POOL_ORDER = {
     'visit_key',
     'visit_size',
     'priority',
+    'revision',
   ],
   additionalProperties: false,
   properties: {
@@ -693,6 +712,7 @@ const READY_POOL_ORDER = {
       },
     },
     suggested_position: { type: 'integer', minimum: 1 },
+    revision: REVISION,
   },
 } as const;
 

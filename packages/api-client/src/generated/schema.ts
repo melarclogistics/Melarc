@@ -2,8 +2,8 @@
  * GENERATED FILE - DO NOT EDIT.
  *
  * Wire types for the Melarc API, generated from contracts/openapi.yaml:
- *   Melarc Platform API 5.191.0
- *   SHA-256 aab6c17c89751258078038bcd6d5ac17c4d8584b4a62dd93b7c38dadafc22128 (of the contract, line endings normalized to LF)
+ *   Melarc Platform API 5.192.0
+ *   SHA-256 cd0ec9166b8360edd66678bbecd8312620c7b09fb5e7dc262301e30e8be579ba (of the contract, line endings normalized to LF)
  * Generator: openapi-typescript 7.13.0
  * Regenerate with: pnpm run api-client:generate
  */
@@ -5037,6 +5037,11 @@ export interface paths {
          *     the pool are worked out from the whole words. The card's `recipient_phone` is the recipient's own number and is as it
          *     was.
          *
+         *     **Each item carries a `revision`** (5.192.0; the independent review of Batch 11, finding F1): an opaque digest of what a planner reviews of the order on its card and its visit (the recipient's name, the
+         *     place in force and the note a call took of it, the zone, the committed day and the facts of the priority, who pays and the amount due at the door, the size, the handling and the contact version), read in
+         *     the snapshot that gave the card. It is one order's own, holds nothing of the recipient or the place, and is never read or compared by a client: it is sent back, unchanged, in the `reviewed` list of
+         *     `createDeliveryRun` or `addDeliveryStops`, which refuse the whole save when a parcel is no longer as it was (`parcel_changed`). A call that only confirms a parcel changes nothing reviewed and does not move it.
+         *
          *     **The pool is a view, not a promise**: eligibility shown here is judged again when a stop is added. Keyset pages.
          */
         get: operations["listReadyPool"];
@@ -5534,8 +5539,14 @@ export interface paths {
          *     not required to be planned**: the assigned rider makes the calls once the run is released. **Planning changes no
          *     order's state**: an order becomes `ASSIGNED` when the rider receives the load. The stops take the order in which the
          *     orders are listed; `setDeliveryStopOrder` changes it, `addDeliveryStops` adds to a draft and `removeDeliveryStop`
-         *     takes a stop off it. At most 64 orders: a technical limit, never a rider's capacity. **Audited as
-         *     `dispatch.run.created`.**
+         *     takes a stop off it. At most 64 orders: a technical limit, never a rider's capacity.
+         *
+         *     **A stale selection is reconciled here** (5.192.0; the independent review of Batch 11, finding F1). `reviewed` carries, for each order of the request exactly once, the `revision` the pool gave when the planner
+         *     reviewed it (`ReviewedParcel`); a list that is not the request's is `VALIDATION_FAILED` (`reviewed_incomplete`: an order has no entry; `reviewed_foreign`: an entry names an order the request does not;
+         *     `reviewed_duplicate`: an order is named twice), each at its place in `details.violations`. Once the orders are locked and judged as above, **a parcel whose revision is not the one sent refuses the whole
+         *     save**: `STATE_CONFLICT`, rule `parcel_changed` (`details.rule`), each changed order named at its place in `details.violations` (`/order_ids/N`, rule `parcel_changed`, code `STATE_CONFLICT`), with no run, no stop
+         *     and no claim made; the planner reads the pool again and saves what it shows. A parcel that is no longer eligible is refused first, by the rule above that says why. Without `reviewed` the request is judged
+         *     as it always was. A retry under its `Idempotency-Key` is answered as recorded and is not judged again. **Audited as `dispatch.run.created`.**
          */
         post: operations["createDeliveryRun"];
         delete?: never;
@@ -5638,6 +5649,12 @@ export interface paths {
          *     `priority_reason` (`REASON_REQUIRED`). Confirmation is not required (the rider makes the calls
          *     once the run is released), and adding changes no order's state. At most 64 stops of a run hold a
          *     parcel.
+         *
+         *     **A stale selection is reconciled here** (5.192.0; the independent review of Batch 11, finding F1), as `createDeliveryRun` reconciles it: `reviewed` carries, for each order of the request exactly once, the
+         *     `revision` the pool gave when the planner reviewed it (`ReviewedParcel`), a list that is not the request's is `VALIDATION_FAILED` (`reviewed_incomplete`, `reviewed_foreign`, `reviewed_duplicate`), and once the
+         *     orders are locked and judged as above **a parcel whose revision is not the one sent refuses the whole addition**: `STATE_CONFLICT`, rule `parcel_changed`, each changed order named at its place in
+         *     `details.violations` (`/order_ids/N`), with nothing added and the draft, its stops and its `ETag` as they were. Without `reviewed` the request is judged as it always was, and a retry under its
+         *     `Idempotency-Key` is answered as recorded.
          *
          *     The orders are added after the last stop, in the order listed; `setDeliveryStopOrder` changes
          *     the sequence. On a released run the new stops are marked `new_since_release` and their calls
@@ -17835,6 +17852,8 @@ export interface components {
             courier_provider_id?: string;
             /** @description Why a parcel of a higher priority of the same zone is left in the pool (R2 §2.6); REASON_REQUIRED without it. */
             priority_reason?: string;
+            /** @description 5.192.0. The revision of each order as the planner reviewed it (the pool's `revision`), one entry for each order of `order_ids`. When sent, a parcel that is no longer as it was refuses the whole save (`STATE_CONFLICT`, rule `parcel_changed`); a list that is not the request's is `VALIDATION_FAILED`. Absent: the request is judged as it always was. */
+            reviewed?: components["schemas"]["ReviewedParcel"][];
         };
         /** @description The complete sequence, not a delta. Manual ordering only. */
         DeliveryStopOrder: {
@@ -17845,6 +17864,18 @@ export interface components {
             order_ids: string[];
             /** @description Why a parcel of a higher priority of the same zone is left in the pool (R2 §2.6); REASON_REQUIRED without it. */
             priority_reason?: string;
+            /** @description 5.192.0. The revision of each order as the planner reviewed it (the pool's `revision`), one entry for each order of `order_ids`. When sent, a parcel that is no longer as it was refuses the whole addition (`STATE_CONFLICT`, rule `parcel_changed`); a list that is not the request's is `VALIDATION_FAILED`. Absent: the request is judged as it always was. */
+            reviewed?: components["schemas"]["ReviewedParcel"][];
+        };
+        /**
+         * @description One order as a planner reviewed it (5.192.0): the order and the opaque revision of what the pool showed of it. The `reviewed` list of `createDeliveryRun` and `addDeliveryStops` holds one for each order of the
+         *     request.
+         */
+        ReviewedParcel: {
+            /** Format: uuid */
+            order_id: string;
+            /** @description The `revision` the pool gave of this order, sent back unchanged. */
+            revision: string;
         };
         /**
          * @description The pending stops to take off a draft run together (`removeDeliveryStop`): one, a visit or a selection, with
@@ -18538,6 +18569,8 @@ export interface components {
             };
             /** @description A routing port's suggested place; absent while none suggests (D-02-46). */
             suggested_position?: number;
+            /** @description 5.192.0. Opaque: a digest of what a planner reviews of this order as this read saw it (its card, zone and visit, the committed day and the facts of its priority, who pays and the amount due, the size and the handling). One order's own, with nothing of the recipient or the place in it; never read or compared by a client, only sent back in the `reviewed` list of `createDeliveryRun` or `addDeliveryStops`, which refuse the whole save if the parcel is no longer as it was. */
+            revision: string;
         };
         /**
          * @description One confirmation to work (`listRecipientConfirmations`): its state, its last outcome and reason, and the call card.

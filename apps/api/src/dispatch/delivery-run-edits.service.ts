@@ -40,6 +40,11 @@ import {
   refusalOfAssessment,
   type OrderViolation,
 } from './delivery-run-eligibility.js';
+import {
+  checkedReviewed,
+  requireParcelsUnchanged,
+  type ReviewedParcel,
+} from './delivery-run-revision.js';
 import { MAX_RUN_ORDERS } from './delivery-run-schemas.js';
 import type { DeliveryRunView, DeliveryStopView } from './delivery-run-view.js';
 
@@ -55,6 +60,8 @@ export const CANCELLATION_REASONS = 'DELIVERY_RUN_CANCELLATION';
 export interface AddStopsBody {
   readonly order_ids: readonly string[];
   readonly priority_reason?: string;
+  /** The revision of each order as the planner reviewed it (the pool's `revision`); when sent it names every order once, and a parcel that changed refuses the whole addition. */
+  readonly reviewed?: readonly ReviewedParcel[];
 }
 export interface RemoveStopsBody {
   readonly stop_ids: readonly string[];
@@ -161,6 +168,8 @@ export class DeliveryRunEdits {
   ): Promise<PlannedRun> {
     const reason = screenedText(request.body.priority_reason, '/priority_reason');
     const ids = request.body.order_ids.map((each) => each.toLowerCase());
+    // A list that is not the request's is refused before any work; one that is, is compared with the parcels once they are locked and judged.
+    const reviewed = checkedReviewed(ids, request.body.reviewed);
     return this.#command(authorized, correlationId, ADD, request, async (handle) => {
       const current = await lockedRun(handle, id, request.ifMatch);
       requireDraft(current, 'Parcels are added to a draft run');
@@ -175,6 +184,8 @@ export class DeliveryRunEdits {
         found: await lockedOrders(handle, ids),
       });
       if (assessed.violations.length > 0) throw refusedOrders(assessed.violations);
+      // What the planner reviewed is what the parcels are now, or nothing is added (F1 of the review of Batch 11).
+      if (reviewed !== undefined) await requireParcelsUnchanged(handle, ids, reviewed);
       await requirePriorityReason(handle, ids, day, hubId, reason);
       const stopIds = ids.map(() => randomUUIDv7(this.#options.clock));
       try {

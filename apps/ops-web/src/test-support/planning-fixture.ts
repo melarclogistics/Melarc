@@ -93,6 +93,8 @@ export function poolItem(options: PoolItemOptions): PoolOrderBody {
       parcel_photo_evidence_id: null,
     },
     zone: { id: zone.id, name: zone.name, service_area: 'Accra', locality: zone.locality ?? null },
+    // The opaque revision of the facts the card shows (Batch 12, F1): the portal only sends it back at the save; its use is Portal-P's round 2.
+    revision: `revision-of-${options.letter}`,
     visit_key: options.visit === undefined ? id : orderId(options.visit),
     visit_size: options.visitSize ?? 1,
     priority: { level: options.level ?? 7, facts: options.facts ?? [] },

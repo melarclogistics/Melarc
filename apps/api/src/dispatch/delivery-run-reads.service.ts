@@ -29,7 +29,8 @@ import { blockersOf, reviewTokenOf } from './delivery-run-approval-view.js';
 import type { DeliveryCardView } from './delivery-card.js';
 import { wordsMaskedCardOf } from './recipient-queue.js';
 import { rankedPoolOf, type RankedPoolRow } from './ready-pool-reader.js';
-import { decodePoolToken, pageOfPool, visitsOf, type Priority } from './ready-pool.js';
+import { decodePoolToken, pageOfPool, visitsOf, type Priority, type Visit } from './ready-pool.js';
+import { revisionsOf } from './delivery-run-revision.js';
 import type { RouteSuggestionPort } from './route-suggestion.port.js';
 
 const ONE_SNAPSHOT = { isolation: 'REPEATABLE READ' } as const;
@@ -70,6 +71,8 @@ export interface ReadyPoolOrderView {
   readonly visit_size: number;
   readonly priority: Priority;
   readonly suggested_position?: number;
+  /** Opaque: what a planner reviews of this order as this read saw it (`melarc.order_planning_revision`), to be sent back in `reviewed` when the order is saved on a run. */
+  readonly revision: string;
 }
 
 export interface ReadyPoolPage {
@@ -101,6 +104,56 @@ function pageSizeOf(size: number | undefined): number {
     throw invalid('/page_size', 'range');
   }
   return asked;
+}
+
+/** A parcel of the pool with its card. */
+interface PoolEntry {
+  readonly row: RankedPoolRow;
+  readonly card: DeliveryCardView;
+}
+
+/** What one page of the pool is made of, decided from the day's whole pool before any port is asked for a suggestion (a pure judgement). */
+interface PoolSelection {
+  readonly visits: ReadonlyMap<string, Visit>;
+  readonly chosen: readonly PoolEntry[];
+  readonly page: { readonly items: readonly PoolEntry[]; readonly next: string | null };
+}
+
+function selectPoolPage(
+  rows: readonly RankedPoolRow[],
+  cards: ReadonlyMap<string, DeliveryCardView>,
+  filter: ReadyPoolFilter,
+  after: ReturnType<typeof decodePoolToken>,
+  size: number,
+): PoolSelection {
+  const items = rows.flatMap((row) => {
+    const card = cards.get(row.order_id);
+    // Every parcel of the pool has its card: one without is a fault that is seen, never an item made up.
+    if (card === undefined) throw new Error(`No card for the pool order ${row.order_id}`);
+    return [{ row, card }];
+  });
+  // The visits are of the whole day's pool, before any filter: a zone or a locality never splits one.
+  const visits = visitsOf(
+    items.map(({ row, card }) => visitSubjectOf(row.responsible_hub_id, card)),
+  );
+  const locality = filter.locality?.trim().toLowerCase();
+  const chosen = items.filter(
+    ({ row }) =>
+      (filter.zoneId === undefined || row.zone_id === filter.zoneId.toLowerCase()) &&
+      (locality === undefined || row.locality?.trim().toLowerCase() === locality),
+  );
+  const page = pageOfPool(
+    chosen.map(({ row, card }) => ({
+      level: row.priority.level,
+      createdAt: row.created_at,
+      id: row.order_id,
+      row,
+      card,
+    })),
+    after,
+    size,
+  );
+  return { visits, chosen, page };
 }
 
 /**
@@ -138,7 +191,7 @@ export class DeliveryRunReads {
     if (filter.hubId !== undefined && hubOutsideStaffGrant(authorized, filter.hubId)) {
       return { items: [], next_page_token: null };
     }
-    const { rows, cards } = await this.#options.runner.read(
+    const { selection, revisions } = await this.#options.runner.read(
       authorized,
       correlationId,
       async (handle) => {
@@ -150,60 +203,42 @@ export class DeliveryRunReads {
           ranked.map((row) => row.responsible_hub_id),
           'listReadyPool',
         );
+        const cards = await cardsOf(
+          handle,
+          ranked.map((row) => row.order_id),
+        );
+        const chosen = selectPoolPage(ranked, cards, filter, after, size);
+        // The revision of each parcel of the page is asked in the snapshot that gave its card: what a planner reviews and the revision it sends back are of one moment (F1 of the review of Batch 11).
         return {
-          rows: ranked,
-          cards: await cardsOf(
+          selection: chosen,
+          revisions: await revisionsOf(
             handle,
-            ranked.map((row) => row.order_id),
+            chosen.page.items.map(({ row }) => row.order_id),
           ),
         };
       },
       ONE_SNAPSHOT,
     );
-    return this.#poolPage(rows, cards, filter, after, size);
+    return this.#poolPage(selection, revisions);
   }
 
   async #poolPage(
-    rows: readonly RankedPoolRow[],
-    cards: ReadonlyMap<string, DeliveryCardView>,
-    filter: ReadyPoolFilter,
-    after: ReturnType<typeof decodePoolToken>,
-    size: number,
+    selection: PoolSelection,
+    revisions: ReadonlyMap<string, string | null>,
   ): Promise<ReadyPoolPage> {
-    const items = rows.flatMap((row) => {
-      const card = cards.get(row.order_id);
-      // Every parcel of the pool has its card: one without is a fault that is seen, never an item made up.
-      if (card === undefined) throw new Error(`No card for the pool order ${row.order_id}`);
-      return [{ row, card }];
-    });
-    // The visits are of the whole day's pool, before any filter: a zone or a locality never splits one.
-    const visits = visitsOf(
-      items.map(({ row, card }) => visitSubjectOf(row.responsible_hub_id, card)),
-    );
-    const locality = filter.locality?.trim().toLowerCase();
-    const chosen = items.filter(
-      ({ row }) =>
-        (filter.zoneId === undefined || row.zone_id === filter.zoneId.toLowerCase()) &&
-        (locality === undefined || row.locality?.trim().toLowerCase() === locality),
-    );
+    const { chosen, page, visits } = selection;
     const suggested = await this.#options.suggestions.suggest(
       chosen.map(({ row, card }) => ({ orderId: row.order_id, address: card.destination.address })),
-    );
-    const page = pageOfPool(
-      chosen.map(({ row, card }) => ({
-        level: row.priority.level,
-        createdAt: row.created_at,
-        id: row.order_id,
-        row,
-        card,
-      })),
-      after,
-      size,
     );
     return {
       items: page.items.map(({ row, card }) => {
         const visit = visits.get(row.order_id);
         const position = suggested?.get(row.order_id);
+        const revision = revisions.get(row.order_id);
+        // Every parcel of the page has its revision: one without is a fault that is seen, never an item made up.
+        if (revision === undefined || revision === null) {
+          throw new Error(`No revision for the pool order ${row.order_id}`);
+        }
         return {
           order_id: row.order_id,
           responsible_hub_id: row.responsible_hub_id,
@@ -220,6 +255,7 @@ export class DeliveryRunReads {
           visit_key: visit?.key ?? row.order_id,
           visit_size: visit?.size ?? 1,
           priority: row.priority,
+          revision,
           ...(position === undefined ? {} : { suggested_position: position }),
         };
       }),
