@@ -43,7 +43,7 @@ The rule of thumb: **do-the-work goes to the field surface; configure, approve a
 | Pickup request creation| Ops Portal| Vendor may create for itself|
 | Request confirmation| **Ops Portal only** in V1| Vendor self-confirm deferred|
 | Manifest planning, rider assignment, dispatch| Ops Portal| Rider sees the run, never the plan|
-| Delivery-run planning, release for calls, load approval (`SLICE-002`, not built)| Ops Portal| The rider reads its draft as planning work, then receives the load and starts it|
+| Delivery-run planning, release for calls, load approval (`SLICE-002`, built locally and not accepted; the approval is behind a key no bundle holds)| Ops Portal| The rider reads its draft as planning work, then receives the load and starts it|
 | Run execution, collection, evidence| **Rider**| Ops sees outcomes|
 | Handshake| Rider **and** Vendor — two-party by design| Direction fixed by §21.4, `MSC-DEC-114–115`|
 | Hub receiving, blind count, OS&D| **Ops Portal only**| Vendor sees the summary only (§22.9)|
