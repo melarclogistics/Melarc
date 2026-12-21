@@ -37,8 +37,9 @@ export function callOfferOf(
  * waiting for its turn (not due, or due), or whose hub has set no time (`NOT_CONFIGURED`), is offered; a text that is decided (waiting to be sent, sent, delivered, held back, failed, not known) is not, and
  * neither is one that cannot go (`BLOCKED`) or that no text will now be sent for (`MISSED`): the early send replaces the scheduled one for the parcel and the day, and goes once.
  *
- * **`NOT_CONFIGURED` is offered although the record does not say that nothing holds the parcel back**: the state is told before the parcel's blockers are judged, and the request does not look at the hub's time
- * (settings: `delivery_morning_sms_time`, unset: nothing is sent by the schedule and an officer may still send one early). So the page asks, and a parcel that cannot be sent a text answers the rule that holds it.
+ * **`NOT_CONFIGURED` is offered because the record has judged the parcel** (Batch 13, C3, migration 0250: the state is told whether or not the hub has set a time, so a parcel something holds back is `BLOCKED`
+ * with its reason and `NOT_CONFIGURED` is a parcel nothing holds back). The request does not look at the hub's time and judges the parcel again at the send (settings: `delivery_morning_sms_time`, unset: nothing is
+ * sent by the schedule and an officer may still send one early).
  */
 const EARLY_SEND_OFFERED: Readonly<Record<MorningNoticeState, boolean>> = {
   NOT_DUE: true,

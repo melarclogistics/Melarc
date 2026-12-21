@@ -170,8 +170,8 @@ describe('the refusals of the delivery text asked for early', () => {
 
 /**
  * The words of the delivery text on the record that are not a refusal (SLICE-002, Batch 12, finding F3): **drafts for the Product Owner**. A hub that has set no time sends nothing by itself, and an officer
- * may still ask for the text (settings: `delivery_morning_sms_time`). The words say that nothing goes by itself and that the officer may ask. **They never promise a scheduled send and never say the text can go
- * now**: the record does not say whether anything holds the parcel back, and the answer to the request does, in a refusal's own words.
+ * may still send the text (settings: `delivery_morning_sms_time`). The words say that nothing goes by itself and that the officer may send it now. **They never promise a scheduled send.** Since Batch 13 (C3, migration
+ * 0250) the record judges the parcel whether or not the hub has a time, so `NOT_CONFIGURED` says that nothing holds the parcel back, and the words may say so; the request judges it again at the send.
  */
 describe('the words of the delivery text of a hub that has set no time', () => {
   const words = Object.values(MORNING_WORDS.notConfigured);
@@ -186,13 +186,11 @@ describe('the words of the delivery text of a hub that has set no time', () => {
     }
   });
 
-  // Break caught (finding F3): the offer told as a fact of the parcel ("You can send it now") when the record does not say that nothing holds the parcel back.
-  it('offer to ask for the text and claim nothing of the parcel', () => {
-    expect(MORNING_WORDS.notConfigured.mayAsk).toMatch(/\bask\b/i);
-    expect(MORNING_WORDS.notConfigured.mayAsk).toMatch(/if something holds this parcel back/i);
-    for (const text of words) {
-      expect(text, text).not.toMatch(/\byou can send (it|the text) now\b/i);
-    }
+  // Break caught (Batch 13, C3): the offer told as a fact of the parcel without saying it is judged again at the send, or a send promised by the clock the hub has not set.
+  it('offer the send as a fact of the parcel the record has judged, and say it is checked again at the send', () => {
+    expect(MORNING_WORDS.notConfigured.maySend).toMatch(/\bnothing holds this parcel back\b/i);
+    expect(MORNING_WORDS.notConfigured.maySend).toMatch(/\byou can send it now\b/i);
+    expect(MORNING_WORDS.notConfigured.maySend).toMatch(/\bchecked again\b/i);
   });
 
   it('name no role, key, token or number, and are none of them empty', () => {

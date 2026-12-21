@@ -2,8 +2,8 @@
  * GENERATED FILE - DO NOT EDIT.
  *
  * Wire types for the Melarc API, generated from contracts/openapi.yaml:
- *   Melarc Platform API 5.196.0
- *   SHA-256 784fba38ed5dc4539dbd1a3c70ecc99470ea6bd380bc94f94c84bb5deb715e8d (of the contract, line endings normalized to LF)
+ *   Melarc Platform API 5.197.0
+ *   SHA-256 71eb47bb90891afa08a3bc55fbc56b294188e881f63d88efdccb00288397f183 (of the contract, line endings normalized to LF)
  * Generator: openapi-typescript 7.13.0
  * Regenerate with: pnpm run api-client:generate
  */
@@ -17753,7 +17753,7 @@ export interface components {
         };
         /**
          * @description What became of a parcel's delivery-morning SMS for one day (SLICE-002, B8). `ACCEPTED` is the provider's answer and `DELIVERED` the network's; neither shows the recipient is available. `UNCERTAIN`
-         *     is a lost answer, never re-sent. `BLOCKED` says why it cannot be sent now, `NOT_CONFIGURED` that the hub has set no time, `NOT_DUE` that its time has not come, `DUE` that it has and the day's next
+         *     is a lost answer, never re-sent. `BLOCKED` says why it cannot be sent now **whether or not the hub has set a time** (5.197.0), `NOT_CONFIGURED` that the hub has set no time **and nothing holds the parcel back: nothing goes by itself, and an officer may send it now** (the request judges it again at the send), `NOT_DUE` that its time has not come, `DUE` that it has and the day's next
          *     check decides it, `MISSED` that a check could not decide it, or the day ended or the load was received with no text: the call goes on as ever.
          */
         MorningNotice: {

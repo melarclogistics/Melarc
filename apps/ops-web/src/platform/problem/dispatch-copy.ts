@@ -396,15 +396,16 @@ export const CALL_WORDS = {
 /**
  * The words of the delivery text on the record that are not a refusal (SLICE-002, Batch 12, finding F3): **drafts for the Product Owner**, held by `dispatch-copy.test.ts`.
  *
- * `notConfigured` is a hub that has set no time (settings: `delivery_morning_sms_time`, unset: nothing is sent by the schedule, and an officer may still ask for the text). The words say that nothing goes by
- * itself and that the officer may ask; **they never promise a scheduled send and never say that the text can go now**, because the record tells the hub's time before it judges what holds the parcel back,
- * and the answer to the request says what does, in a refusal's own words. `consequence` is what the question of the early send says of it: the text goes once, and nothing else sends it.
+ * `notConfigured` is a hub that has set no time (settings: `delivery_morning_sms_time`, unset: nothing is sent by the schedule, and an officer may still send the text). **Since Batch 13 (C3) the record judges the
+ * parcel whether or not the hub has a time** (migration 0250): a parcel something holds back is told as blocked, with its reason, and `NOT_CONFIGURED` is a parcel nothing holds back. The words say that nothing goes
+ * by itself and that the officer may send it now, and that it is checked again when they do (the request judges the parcel again at the send); **they never promise a scheduled send**. `consequence` is what the
+ * question of the early send says of it: the text goes once, and nothing else sends it.
  */
 export const MORNING_WORDS = {
   notConfigured: {
     nothingByItself: 'No time is set for this hub, so nothing is sent by itself.',
-    mayAsk:
-      'You can ask for it to be sent now. If something holds this parcel back, you are told what.',
+    maySend:
+      'Nothing holds this parcel back: you can send it now. It is checked again when you do.',
     consequence:
       'The recipient is told the parcel comes today and what they owe. It goes once, and nothing else sends it.',
   },

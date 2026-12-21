@@ -239,6 +239,41 @@ describe('the delivery-morning SMS (X80, X81; AC-SLICE-002-48, -72)', () => {
     expect(await textsOf(late)).toHaveLength(1);
   });
 
+  // Break caught (Batch 13, C3): the early send decided by the hub's clock, so that with no time set the record could not say whether a parcel may be sent a text now and every parcel was offered the same ask,
+  // or a parcel something holds back told as one that may be asked for.
+  it('judges the parcel whether or not the hub has set a time: one nothing holds back may be sent now, one something holds back is blocked with its reason, and the early send is the only text', async () => {
+    await clear();
+    await setting('delivery_morning_sms_time', 'no time of day');
+    try {
+      const ready = await loads.releasedRun([parcel(), parcel()]);
+      const [open, blocked] = ready.orders as [string, string];
+      await hold(blocked);
+      // Nothing is sent by itself while no time is set.
+      await sweep();
+      await sweep();
+      expect(await noticesOf(open)).toEqual([]);
+      expect(await toldOf(open)).toMatchObject({ state: 'NOT_CONFIGURED' });
+      expect(await toldOf(blocked)).toMatchObject({ state: 'BLOCKED', reason: 'HELD' });
+      // The request judges the same, at the send: the held parcel is refused with the rule that holds it, the other is sent once.
+      const refused = await early(blocked);
+      expect(refused.status, refused.text).toBe(409);
+      expect((refused.json() as { details?: { rule?: string } }).details?.rule).toBe('held');
+      const asked = await early(open);
+      expect(asked.status, asked.text).toBe(200);
+      expect(await toldOf(open)).toMatchObject({ state: 'QUEUED' });
+      await deliver();
+      await deliver();
+      expect(await textsOf(open)).toHaveLength(1);
+      expect(await textsOf(blocked)).toEqual([]);
+      // The same parcel judged again at the send: a text asked for is still one text after the schedule would have run.
+      await sweep();
+      await deliver();
+      expect(await textsOf(open)).toHaveLength(1);
+    } finally {
+      await setting('delivery_morning_sms_time', '00:00');
+    }
+  });
+
   // Break caught: the officer's early send doubled by the lane, or two sends from two asks.
   it('is replaced, never doubled, by an officer’s early send, and a parcel off every run is not sent', async () => {
     await clear();

@@ -438,7 +438,7 @@ describe('the delivery text of a hub that has set no time', () => {
     expect(screen.getByText('Ask for the hub’s time to be set.')).toBeVisible();
     // What is new: nothing goes by itself, and the officer may ask. It claims nothing of this parcel.
     expect(screen.getByText(MORNING_WORDS.notConfigured.nothingByItself)).toBeVisible();
-    expect(screen.getByText(MORNING_WORDS.notConfigured.mayAsk)).toBeVisible();
+    expect(screen.getByText(MORNING_WORDS.notConfigured.maySend)).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Send the text now' }));
     const dialog = await screen.findByRole('alertdialog', { name: 'Send the delivery text now?' });
     // The question says that it goes once, and promises no check: with no time set there is none to send it.
@@ -506,7 +506,7 @@ describe('the delivery text of a hub that has set no time', () => {
     open(['dispatch.read'], {}, { morning_notice: NOT_CONFIGURED });
     await page();
     expect(await screen.findByText(MORNING_WORDS.notConfigured.nothingByItself)).toBeVisible();
-    expect(screen.queryByText(MORNING_WORDS.notConfigured.mayAsk)).toBeNull();
+    expect(screen.queryByText(MORNING_WORDS.notConfigured.maySend)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Send the text now' })).toBeNull();
   });
 

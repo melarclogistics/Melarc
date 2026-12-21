@@ -192,7 +192,7 @@ export function MorningTextSection({
       )}
       {next === undefined ? null : <p>{next}</p>}
       {unset ? <p>{MORNING_WORDS.notConfigured.nothingByItself}</p> : null}
-      {unset && offered ? <p>{MORNING_WORDS.notConfigured.mayAsk}</p> : null}
+      {unset && offered ? <p>{MORNING_WORDS.notConfigured.maySend}</p> : null}
       {notice.at === undefined ? null : <p>As of {formatInstant(notice.at) ?? notice.at}.</p>}
       {offered ? (
         <Button
