@@ -626,7 +626,7 @@ The rows of the walk name every criterion but none. A citation is an inventory, 
 | `AC-SLICE-002-49`| delivery-run-build| A run's date is its orders' committed date| cited| S1, N1, N2, X16| journey (registered) 1| —| metadata 1| not run|
 | `AC-SLICE-002-50`| delivery-run-build| The pool is grouped by zone, with visits and priority| cited| S1, N1, X48, X83, X84, X114| journey (registered) 1| —| —| not run|
 | `AC-SLICE-002-51`| delivery-run-build| An unassigned draft is allowed, and the first save reserves| cited| N2, X45, X86, X87, X88| database 3| —| —| not run|
-| `AC-SLICE-002-52`| delivery-run-build| Ops releases a run for calls| cited| S3, N3, N3b, X87, X88| database 1| —| —| not run|
+| `AC-SLICE-002-52`| delivery-run-build| Ops releases a run for calls| cited| S3, N3, N3b, X87, X88| database 2| —| —| not run|
 | `AC-SLICE-002-53`| delivery-run-build| Readiness is checked at every step| cited| S3, N3b, X58, X59, X60, X61, X88, X103, X115| database 5| —| —| not run|
 | `AC-SLICE-002-54`| delivery-run-build| Parcels move between drafts in one act| cited| X40| database 2| —| —| not run|
 | `AC-SLICE-002-55`| delivery-run-build| The rider reorders its pending stops| cited| X41| database 2| —| —| not run|

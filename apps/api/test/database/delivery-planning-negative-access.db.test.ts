@@ -634,6 +634,7 @@ describe('the release for calls (releaseDeliveryRunForConfirmation; API and cach
     );
 
   // Break caught: a run released for the rider's calls by a principal that must be refused (another hub, no key, a Vendor, a rider), or a refusal that began a call, moved the run or wrote an event.
+  // AC-SLICE-002-52: clause: no customer gets a message (the release writes no outbox envelope and no notification).
   it('is released by the officers of the hub alone, and every other principal is refused with nothing written', async () => {
     const run = await ripe(todays[0]);
     const etag = await tagOf(staff(officer), run);
