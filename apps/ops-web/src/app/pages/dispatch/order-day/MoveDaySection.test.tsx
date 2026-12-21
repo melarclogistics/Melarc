@@ -1306,9 +1306,10 @@ describe('a day that changes the price, asked for as a change of price', () => {
     await user.type(noteField(dialog), 'A reason');
     await askForIt(user, dialog);
     const link = await screen.findByRole('link', { name: ASK.asked.open });
+    // The change's own address, from the answer the API gave (the id is the captured answer's, never written here).
     expect(link).toHaveAttribute(
       'href',
-      '/order-terms-changes/01a124d3-7400-7c98-a17d-279f809e87a3',
+      `/order-terms-changes/${String((termsChangeBody() as Record<string, unknown>).id)}`,
     );
     expect(screen.queryByText(ASK.asked.findIt)).toBeNull();
   });
