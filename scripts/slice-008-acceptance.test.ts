@@ -16,7 +16,7 @@ import {
   summary,
   walkRows,
 } from './slice-008-acceptance.ts';
-import { FIXTURE_VERIFIED, OWED_ELSEWHERE_008 } from './slice-008-citations.ts';
+import { FIXTURE_CLAUSES, FIXTURE_VERIFIED, OWED_ELSEWHERE_008 } from './slice-008-citations.ts';
 
 const root = resolve(import.meta.dirname, '..');
 const record = (): string => readFileSync(resolve(root, RECORD), 'utf8');
@@ -87,6 +87,17 @@ describe('the acceptance record of SLICE-008 is what the repository gives (S8.31
       assert.ok(lineOf(id).includes('**owed**'), id);
     for (const id of Object.keys(FIXTURE_VERIFIED)) {
       assert.ok(lineOf(id).includes('**fixture verified**'), id);
+    }
+    // A criterion proved on real orders for all but one clause says which clause stays arranged, in the table and in the steps of the script (21 December 2026: the delivered order of the one that is).
+    const steps = MILESTONES.map((milestone) => scriptTables(root, milestone.id)).join('\n');
+    for (const [id, clause] of Object.entries(FIXTURE_CLAUSES)) {
+      assert.ok(lineOf(id).includes(`**fixture verified** (${clause})`), id);
+      assert.ok(steps.includes(`\`${id}\` (database; fixture verified (${clause}))`), id);
+    }
+    // And no criterion that is not named there carries the label, so that a criterion re-proved on real orders in every clause is never said to be arranged.
+    for (const row of rows.filter((each) => !(each.id in FIXTURE_VERIFIED))) {
+      assert.ok(!lineOf(row.id).includes('fixture verified'), row.id);
+      assert.ok(!new RegExp(`\`${row.id}\` \\([^)]*fixture verified`).test(steps), row.id);
     }
     assert.ok(!table.includes('**not cited**'));
   });
