@@ -30,12 +30,17 @@ const read = (document: QuotedDocument): string =>
 /** Words as a reader meets them: the emphasis marks of the markdown left out, and every run of blanks one space. */
 const plain = (text: string): string => text.replaceAll('**', '').replaceAll(/\s+/g, ' ').trim();
 
-/** The line of the acceptance record's table that is the row `id` (`| X80 |`, `| N3c **(new)** |`, `| X1 **(amended)** |`), the first one: the walk's own table comes before the sections that refer to a row again. */
+/**
+ * The row `id` of the acceptance record **in its own lines**: the line of the table that is the row (`| X80 |`, `| N3c **(new)** |`, `| X1 **(amended)** |`), the first one (the walk's own table comes before the sections that
+ * refer to it), and the line of the list of the rows' first criteria, proof and walkability that begins with the row (`- **X80** — …`, `- **N3c (new)** — …`), which holds what the record says is walkable today: **the table's lines were rewritten by the
+ * generator of the record (Batch 12, E9) and no longer carry that text, so the quotations of `BLOCKED_ROWS` are looked for in both of the row's lines, never in the whole record.** Undefined when the table has no such row.
+ */
 function rowLine(id: string): string | undefined {
-  const start = new RegExp(`^\\| ${id}(?![0-9A-Za-z])`);
-  return read('acceptance')
-    .split('\n')
-    .find((line) => start.test(line));
+  const lines = read('acceptance').split('\n');
+  const row = lines.find((line) => new RegExp(`^\\| ${id}(?![0-9A-Za-z])`).test(line));
+  if (row === undefined) return undefined;
+  const detail = lines.find((line) => new RegExp(`^- \\*\\*${id}(?![0-9A-Za-z])`).test(line));
+  return detail === undefined ? row : `${row}\n${detail}`;
 }
 
 describe('the rows E6 declares blocked', () => {
@@ -170,8 +175,8 @@ describe('the walk IDs, each with one class (the review of Batch 11, finding H: 
     const ids = ['X66', 'X105'];
     expect(classificationProblems([one], ids)).toEqual(['X105 has no class']);
     expect(
-      classificationProblems([one, { ...one, class: 'NEEDS_FIXTURE' }, entry('X105')], ids),
-    ).toEqual(['X66 has 2 classes: FEASIBLE_NOW, NEEDS_FIXTURE']);
+      classificationProblems([one, { ...one, class: 'NEEDS_DECISION' }, entry('X105')], ids),
+    ).toEqual(['X66 has 2 classes: NEEDS_FIXTURE, NEEDS_DECISION']);
     expect(
       classificationProblems(
         [
@@ -222,7 +227,7 @@ describe('the walk IDs, each with one class (the review of Batch 11, finding H: 
   // Break caught: the review's examples classified another way: the Senior fixture, the two reason catalogues, the funded cases that wait for the payment slices, the scheduler's legs and the failure the capture provider cannot make;
   // and, since round 2, the checker path (X66: the checker's page carries the sender's consent entry since Batch 12, so nothing but the walk is missing) and the races (proved at the API, never a later slice).
   it('classifies the review’s examples as it named them, and the two classes round 2 changed', () => {
-    expect(classOf('X66')).toBe('FEASIBLE_NOW');
+    expect(classOf('X66')).toBe('NEEDS_FIXTURE');
     expect(classOf('X29')).toBeUndefined();
     expect(classOf('X105')).toBe('NEEDS_FIXTURE');
     for (const walk of ['X2', 'X6', 'X44', 'X96'])
@@ -243,9 +248,12 @@ describe('the walk IDs, each with one class (the review of Batch 11, finding H: 
   // Break caught: a walk said to be feasible with no leg, or a leg that is no leg: the one feasible walk names what it is made of, and the legs of X80, X82 and X79 that a journey now walks say which.
   it('names the legs of the walk that can be walked now, and says which journey walks the legs round 2 built', () => {
     const feasible = WALK_CLASSIFICATION.filter((each) => each.class === 'FEASIBLE_NOW');
-    expect(feasible.map((each) => each.walk)).toEqual(['X66']);
+    // Batch 13, B4: the one walk that was feasible is walked by E6.3c (written, not run), and what stays of its row is its sender-paying leg, a fixture branch of its own.
+    expect(feasible.map((each) => each.walk)).toEqual([]);
     expect(entry('X66').nonWorkingDay).toContain('E6.3a');
+    expect(entry('X66').nonWorkingDay).toContain('E6.3c (written, not run)');
     expect(entry('X66').nonWorkingDay).toContain('recipient’s');
+    expect(entry('X66').sentence).toContain('sender pays');
     for (const walk of ['X80', 'X82']) {
       expect(entry(walk).nonWorkingDay, walk).toContain('E6.3a');
     }
@@ -277,7 +285,7 @@ describe('the walk IDs, each with one class (the review of Batch 11, finding H: 
   it('titles a skipped step by the ID and its class, and describes it with its sentence, its two legs, its criteria and its proof', () => {
     const titles = WALK_CLASSIFICATION.map(walkStepTitle);
     expect(new Set(titles).size).toBe(titles.length);
-    expect(walkStepTitle(entry('X66'))).toBe('X66 (FEASIBLE_NOW)');
+    expect(walkStepTitle(entry('X66'))).toBe('X66 (NEEDS_FIXTURE)');
     const described = describeClassifiedWalk(entry('X1'), BLOCKED_ROWS);
     expect(described).toContain('X1 (NEEDS_LATER_SLICE): ');
     expect(described).toContain(entry('X1').sentence);
@@ -296,7 +304,11 @@ describe('the walk IDs, each with one class (the review of Batch 11, finding H: 
 
   // Break caught: a feasible walk and a race reported as "blocked", which the harness counts apart from passed and from not yet walked.
   it('types the annotation of a skipped step by what stops it: not yet walked, proved at the API, or blocked', () => {
-    expect(annotationTypeOf(entry('X66'))).toBe('not-yet-walked');
+    expect(annotationTypeOf(entry('X66'))).toBe('blocked');
+    // No walk is left that nothing but a walk is missing: the class stays, and its step would be a walk to write.
+    expect(WALK_CLASSIFICATION.some((each) => annotationTypeOf(each) === 'not-yet-walked')).toBe(
+      false,
+    );
     expect(annotationTypeOf(entry('X27'))).toBe('proved-at-the-api');
     expect(annotationTypeOf(entry('X2'))).toBe('blocked');
   });
@@ -321,9 +333,9 @@ describe('the walk IDs, each with one class (the review of Batch 11, finding H: 
       lines.map((line) => Number(line.split(': ')[1])).reduce((sum, count) => sum + count, 0),
     ).toBe(41);
     expect(lines).toEqual([
-      'FEASIBLE_NOW: 1',
+      'FEASIBLE_NOW: 0',
       'NEEDS_CHECKER_PATH: 0',
-      'NEEDS_FIXTURE: 8',
+      'NEEDS_FIXTURE: 9',
       'NEEDS_DECISION: 4',
       'NEEDS_SCHEDULER_OR_TIME: 9',
       'NEEDS_CALENDAR: 0',

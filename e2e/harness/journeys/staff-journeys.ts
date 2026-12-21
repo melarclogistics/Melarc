@@ -57,6 +57,7 @@ import {
 import { deliveryBatch } from './delivery-batch-journey.ts';
 import { deliveryHeld } from './delivery-held-journey.ts';
 import { deliveryNormalPlanning, deliveryNormalWalk } from './delivery-normal-journey.ts';
+import { deliveryPriceDay } from './delivery-price-day-journey.ts';
 import { deliverySmokePlanning, deliverySmokeWalk } from './delivery-smoke-journey.ts';
 import { deliveryPrelude } from './delivery-world.ts';
 import { rowsThatCannotBeWalked } from './delivery-blocked-journey.ts';
@@ -1049,6 +1050,11 @@ const JOURNEYS: readonly Journey[] = [
     title:
       'SLICE-002 E6.3a an ordinary parcel and a Kasoa corridor parcel on its batch day: the pool tells them apart by its own facts, each is in the pool of its own day and refused a draft of the other’s, and each is saved on a draft of its own day with no rider, on any day the hub can take an intake',
     run: deliveryBatch,
+  },
+  {
+    title:
+      'SLICE-002 E6.3c a day that changes the price (X66, written, not run): a Kasoa corridor parcel paid for by its recipient is asked onto the Monday after its batch day as a change of price, a second officer is refused for want of the recipient’s own agreement, an officer records the call with the agreement to the exact amount of the day, the second officer approves, and the day, both prices and both promises are read, on any day the hub can take an intake',
+    run: deliveryPriceDay,
   },
   {
     title:

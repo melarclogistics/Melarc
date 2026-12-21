@@ -28,7 +28,7 @@ function fakeClient(answers: readonly { rows?: unknown[]; rowCount?: number }[] 
 
 /**
  * Whether the text of a statement holds an argument's value. A value of two characters or more is looked for anywhere in the text (every such sample of the list is distinctive). A single character is
- * looked for as a token of its own: a digit is in every placeholder (`$5`) and in every number (`45 minutes`) of a statement, so a place of 0 to 5 can be told from them in no other way, and the arrangements
+ * looked for as a token of its own: a digit is in every placeholder (`$5`) and in every number (`45 minutes`) of a statement, so a place of 0 to 6 can be told from them in no other way, and the arrangements
  * that take one are held by `leavesTheTextAlone` as well, which does not depend on what a value looks like.
  */
 function holds(text: string, value: string): boolean {
@@ -630,7 +630,7 @@ describe('the collected delivery of the integrated walk (SLICE-002, E6, arrangem
       ...Array.from({ length: 8 }, (_, at) => fixturePickupCode(at)),
     ]);
     const seen = new Set<string>();
-    for (const place of [0, 1, 2, 3, 4, 5]) {
+    for (const place of [0, 1, 2, 3, 4, 5, 6]) {
       const { manifest, request } = deliveryRunCodes(place);
       expect(manifest).toMatch(/^ACC-MF-[2-9A-HJKMNP-Z]{6}$/);
       expect(request).toMatch(/^ACC-PR-[2-9A-HJKMNP-Z]{6}$/);
@@ -640,7 +640,7 @@ describe('the collected delivery of the integrated walk (SLICE-002, E6, arrangem
         seen.add(code);
       }
     }
-    expect(seen.size).toBe(12);
+    expect(seen.size).toBe(14);
   });
 
   // Break caught: the place not reaching the codes (two journeys would make the same run), or the codes of a place not being the ones the run is written with.
@@ -697,7 +697,7 @@ describe('the collected delivery of the integrated walk (SLICE-002, E6, arrangem
     ['a rider that is not a phone', ['0200000001', 'ABCDEFGH', '3', '2'], /E\.164/],
     ['a vendor that is not an identifier', ['+99900000002', 'a@b.example', '3', '2'], /identifier/],
     ['a place below the first', ['+99900000002', 'ABCDEFGH', '-1', '2'], /place is a whole number/],
-    ['a place past the sixth', ['+99900000002', 'ABCDEFGH', '6', '2'], /place is a whole number/],
+    ['a place past the seventh', ['+99900000002', 'ABCDEFGH', '7', '2'], /place is a whole number/],
     [
       'a place that is not a number',
       ['+99900000002', 'ABCDEFGH', 'x', '2'],

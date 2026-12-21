@@ -245,6 +245,7 @@ describe('the delivery walk says nothing a page said or an answer held (finding 
     'e2e/harness/journeys/delivery-carry-journey.ts',
     'e2e/harness/journeys/delivery-batch-journey.ts',
     'e2e/harness/journeys/delivery-held-journey.ts',
+    'e2e/harness/journeys/delivery-price-day-journey.ts',
   ];
   const source = (file: string): string =>
     readFileSync(`${ROOT}${file}`, 'utf8').replaceAll('\r\n', '\n');

@@ -186,9 +186,9 @@ export const BLOCKED_ROWS: readonly BlockedRow[] = [
   },
   {
     rows: ['X66'],
-    walk: 'a day that changes the price, walked end to end with a corridor order: asked as a change of the order’s terms, decided by a second officer, the load’s approval ended and the parcel taken off the draft',
+    walk: 'a day that changes the price on an order the sender pays whole: asked as a change of the order’s terms, the sender’s consent entered with the approval, decided by a second officer, and the approved load that the day leaves losing its approval while only the moved stop leaves it',
     missing:
-      'Not built as a journey in this round (finding 02 of the review of Batch 10, Batch 12): the checker’s page carries the Vendor’s consent entry since Batch 12, and what remains is the walk itself: a corridor order promised for its batch day (E6.3a makes one), the maker’s request for a premium day on its days page, the recipient’s agreement recorded on a call (the premium of a recipient-pays order raises the recipient’s portion, which the checker cannot agree for) and a second officer’s decision; the sender’s consent is asked only where the sender’s own portion rises, which needs a sender-paying order (a payer correction decided by two officers) that owes the vendor and is not commercially cleared. E6.4 walks the same-price day, moved by the order’s days page.',
+      'The leg where the sender pays is not walked, and the recipient-pays leg is walked by E6.3c, which is written and has not been run (Batch 13, B4): a sender-paying order is made by a payer correction that two officers decide and owes the vendor, so it is not commercially cleared for dispatch and cannot be on an approved load before the payment slices; the sender’s consent is asked only where the sender’s own portion rises and is entered with the approval on the checker’s page. That an affected load loses its approval, that only the moved stop leaves it and that its companion stays are proved by route tests, not by a journey. E6.4 walks the same-price day, moved by the order’s days page.',
     quotations: [
       {
         in: 'acceptance',
@@ -509,11 +509,11 @@ export const WALK_CLASSIFICATION: readonly WalkClassification[] = [
   },
   {
     walk: 'X66',
-    class: 'FEASIBLE_NOW',
+    class: 'NEEDS_FIXTURE',
     sentence:
-      'The checker’s page carries the sender’s consent entry since Batch 12 and nothing but the walk is missing: a corridor order on its batch day (E6.3a’s), the maker’s request for a premium day, the recipient’s agreement recorded on a call and a second officer’s decision, since the premium of a recipient-pays order raises the recipient’s portion and the sender’s consent is asked only where the sender’s own portion rises.',
+      'The leg where the sender pays needs an order the sender pays whole, made by a payer correction that two officers decide, and the sender’s consent entered with the approval, which no journey arranges (the recipient-pays leg is walked by `E6.3c`, written and not run, and the approved load that a premium day leaves is proved by route tests).',
     nonWorkingDay:
-      'the corridor order of E6.3a, the maker’s price-changing day request on its days page, the recipient’s agreement recorded on a call and a second officer’s decision on the change of terms, none of which needs a run, a rider or a working day; the sender’s consent entry is reached only on an order the sender pays, made by a payer correction that two officers decide',
+      'the corridor order of E6.3a, the maker’s price-changing day request on its days page, the recipient’s agreement recorded on a call, a refusal for want of that agreement and a second officer’s decision on the change of terms, walked by E6.3c (written, not run), none of which needs a run, a rider or a working day',
     workingDay:
       'the same-price day moved on the order’s days page (E6.4); a price-changing day on a parcel of an approved load cannot be walked for a sender-paying order, which owes the vendor and is not commercially cleared',
   },

@@ -66,10 +66,10 @@ function riderPhone(value: string | undefined): string {
   return text;
 }
 
-/** The place of a collected delivery, from 0 to 5: the run that one journey of the walk has of its own (`deliveryRunCodes`). */
+/** The place of a collected delivery, from 0 to 6: the run that one journey of the walk has of its own (`deliveryRunCodes`). */
 function deliveryPlace(value: string | undefined): number {
   const text = value ?? '';
-  if (!/^[0-5]$/.test(text)) throw new Error('place is a whole number from 0 to 5');
+  if (!/^[0-6]$/.test(text)) throw new Error('place is a whole number from 0 to 6');
   return Number(text);
 }
 
@@ -401,7 +401,7 @@ export const ARRANGEMENTS: Readonly<Record<string, Arrangement>> = {
    * photograph of every parcel (the vendor is checked in by "All N here" on the real screens), `parcels` of them (1 to 8), for the hub's current day, and **the custody of its collection dated noon of the hub's previous
    * day** (`Custody`, `PREVIOUS_DAY`). The real itemization, made later on the real screens, then promises each order the first served day after yesterday, which is today whenever the order's service area is served today, so
    * that the run can be planned, called, approved, received and started on the day it is made: the orders' journey (`add-collected-run`) dates its custody half an hour ago, and its orders are promised the day after today. The
-   * sender's default payer is the recipient, so each order owes its own fee at the door. Its place (0 to 5) names the run and its request (`deliveryRunCodes`), so that each journey of the walk has a run of its own and no two
+   * sender's default payer is the recipient, so each order owes its own fee at the door. Its place (0 to 6) names the run and its request (`deliveryRunCodes`), so that each journey of the walk has a run of its own and no two
    * meet on a code: a place made twice is refused by the table. Everything else is the collected run of the orders' journey, which this shares statement for statement (`collectedRun`): the rider's own act after it is the
    * product's (`submitHubHandover`). It fails when the rider or the vendor is not there.
    */
@@ -718,17 +718,18 @@ const DELIVERY_SENDERS: readonly string[] = [
   'Delta',
   'Echo',
   'Foxtrot',
+  'Golf',
 ];
 
 /**
- * The codes of the run and of its request of the nth collected delivery (from 0 to 5), in the alphabet of an operational code and in a place of their own: no other arrangement writes one of them (the pool's are
+ * The codes of the run and of its request of the nth collected delivery (from 0 to 6), in the alphabet of an operational code and in a place of their own: no other arrangement writes one of them (the pool's are
  * `fixturePickupCode`, the orders' journey's run is `HXJ2MN` and `HXK3MN`), so that the journeys of the walk meet on no code, and a place made twice is refused by the table.
  */
 export function deliveryRunCodes(place: number): {
   readonly manifest: string;
   readonly request: string;
 } {
-  const tail = `HX${'PQRSTU'.charAt(place)}${String(place + 2)}MN`;
+  const tail = `HX${'PQRSTUV'.charAt(place)}${String(place + 2)}MN`;
   return { manifest: `ACC-MF-${tail}`, request: `ACC-PR-${tail}` };
 }
 
