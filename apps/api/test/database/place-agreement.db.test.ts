@@ -420,6 +420,108 @@ describe('what needs Ops, and what Ops honours', () => {
     expect(await attemptsOf(order)).toBe(1);
   });
 
+  /**
+   * Batch 13, B2 of the second audit: **the recipient's agreement to a dearer place is the agreement to that place.** The checker's approval of a price that rises for the recipient asks the database whether the
+   * recipient agreed to pay it (`melarc.change_consent_blocker`); it used to take any agreement of the order for the same amount, for another place, another version of the facts, an ended receiver or an
+   * agreement already used. Each case below is the real call and the real decision route; the arrangement of a price that rises is the corridor's (a Kasoa place, dearer than the home zone).
+   */
+  const KASOA_PLACE = 'Kasoa Junction, filling station';
+  const KASOA_OTHER_PLACE = 'Kasoa Junction, market gate';
+  const refusedForWantOfAgreement = (decided: TestResponse): void => {
+    expect(decided.status, decided.text).toBe(409);
+    expect((decided.json() as { details: { rule: string } }).details.rule).toBe(
+      'recipient_agreement_required',
+    );
+  };
+  /** What the recipient would pay at the corridor, learned from a change that is asked and rejected (a rejection writes nothing to the order). */
+  async function priceOfKasoa(order: string): Promise<number> {
+    const priced = await terms(order, KASOA_PLACE, 'REJECT');
+    expect(priced.decided.status, priced.decided.text).toBe(200);
+    return recipientAmount(priced.requested.id);
+  }
+
+  // Break caught (Batch 13, B2): an agreement of the right amount for another place standing for this one, so that a price that rises is approved on the word the recipient gave about a different destination.
+  it('does not take an agreement of the same amount for another place as the agreement to this one', async () => {
+    const ready = await oneRun();
+    const [order] = ready.orders as [string];
+    const due = await priceOfKasoa(order);
+    // The recipient agreed to pay this much for a place, and Ops declined the place.
+    expect((await call(ready.rider, order, toKasoa({ amount_due_minor: due }))).status).toBe(201);
+    await answerRequest(order, 'DECLINE');
+    // Another call asks for another place of the same zone and price, and says no amount: nothing agreed to pay for it.
+    const asked = await call(ready.rider, order, {
+      outcome: 'address_correction',
+      corrected_address: { address: KASOA_OTHER_PLACE },
+      agreement: { agreed_by: 'RECIPIENT', route_workable: true },
+    });
+    expect(asked.status, asked.text).toBe(201);
+    refusedForWantOfAgreement((await terms(order, KASOA_OTHER_PLACE, 'APPROVE')).decided);
+    // The rejection and the refusal wrote nothing to the order: it is still where it was, at the price it had.
+    expect(
+      await rows(`select 1 from order_terms_change where order_id = $1 and state = 'APPROVED'`, [
+        order,
+      ]),
+    ).toHaveLength(0);
+    expect((await orderOf(order))?.address).not.toContain('Kasoa');
+  });
+
+  // Break caught (Batch 13, B2): the agreement to a price kept after the official number changed, which the recipient agreed to about the facts as they were.
+  it('does not take an agreement made about the facts before the official number changed', async () => {
+    const ready = await oneRun();
+    const [order] = ready.orders as [string];
+    const due = await priceOfKasoa(order);
+    expect((await call(ready.rider, order, toKasoa({ amount_due_minor: due }))).status).toBe(201);
+    const read = await officer.client.get(`${API}/orders/${order}`);
+    const corrected = await officer.client.post(
+      `${API}/orders/${order}/recipient-correction`,
+      { note: 'A new number', recipient: { phone: '+233240000614' } },
+      {
+        origin: OPS,
+        headers: { 'If-Match': read.header('etag') ?? '', 'Idempotency-Key': randomUUID() },
+      },
+    );
+    expect(corrected.status, corrected.text).toBe(200);
+    refusedForWantOfAgreement((await terms(order, KASOA_PLACE, 'APPROVE')).decided);
+  });
+
+  // Break caught (Batch 13, B2): an agreement kept after the receiver the recipient named for that call was ended.
+  it('does not take an agreement whose named receiver has since been ended', async () => {
+    const ready = await oneRun();
+    const [order] = ready.orders as [string];
+    const due = await priceOfKasoa(order);
+    const agreed = await call(
+      ready.rider,
+      order,
+      toKasoa({ amount_due_minor: due, receiver: { name: 'Kofi', phone: '024 555 0615' } }),
+    );
+    expect(agreed.status, agreed.text).toBe(201);
+    const [kofi] = await rows<{ id: string }>(
+      `select id from order_contact where order_id = $1 and purpose = 'DESIGNATED_RECEIVER'`,
+      [order],
+    );
+    const ended = await officer.client.post(
+      `${API}/orders/${order}/contacts/${kofi?.id ?? ''}/end`,
+      {},
+      { origin: OPS, headers: { 'Idempotency-Key': randomUUID() } },
+    );
+    expect(ended.status, ended.text).toBe(200);
+    refusedForWantOfAgreement((await terms(order, KASOA_PLACE, 'APPROVE')).decided);
+  });
+
+  // Break caught (Batch 13, B2): the same agreement used again for a second change after an applied version had already taken it. FUNCTION-LEVEL: the used agreement is a fixture row, because no route
+  // leaves an order with an applied agreement of this price and a second request for the same place at once.
+  it('does not take an agreement that an applied version has already used', async () => {
+    const ready = await oneRun();
+    const [order] = ready.orders as [string];
+    const due = await priceOfKasoa(order);
+    expect((await call(ready.rider, order, toKasoa({ amount_due_minor: due }))).status).toBe(201);
+    await routes.admin.query(
+      `update recipient_agreement set applied_version_id = base_version_id, applied_at = now() where order_id = $1`,
+      [order],
+    );
+    refusedForWantOfAgreement((await terms(order, KASOA_PLACE, 'APPROVE')).decided);
+  });
+
   // Break caught: an agreement honoured after the official number or the named receiver changed.
   it('is not the agreement once the official number or the named receiver has changed', async () => {
     const renumbered = await oneRun();

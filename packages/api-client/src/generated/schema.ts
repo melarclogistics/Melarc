@@ -2,8 +2,8 @@
  * GENERATED FILE - DO NOT EDIT.
  *
  * Wire types for the Melarc API, generated from contracts/openapi.yaml:
- *   Melarc Platform API 5.195.0
- *   SHA-256 e5490b6eba3c7e208bd97af6422f8bb22ee61f3234613751b5e27e8920b2a79d (of the contract, line endings normalized to LF)
+ *   Melarc Platform API 5.196.0
+ *   SHA-256 784fba38ed5dc4539dbd1a3c70ecc99470ea6bd380bc94f94c84bb5deb715e8d (of the contract, line endings normalized to LF)
  * Generator: openapi-typescript 7.13.0
  * Regenerate with: pnpm run api-client:generate
  */
@@ -16350,8 +16350,9 @@ export interface components {
          *     conversation can settle a change of place): who spoke (`RECIPIENT`, or a `DESIGNATED_RECEIVER` by
          *     `receiver_contact_id`, never a helper, a sender or an unknown answerer), a receiver the recipient
          *     names on the call (`receiver`, kept as its designated receiver), whether the place is workable on the
-         *     route of the day (`route_workable`) and the amount the recipient was told (`amount_due_minor`). It
-         *     names no time. **Where the rule accepts the place** (a workable route, the same zone and price, no
+         *     route of the day (`route_workable`) and the amount the recipient was told and agreed to pay
+         *     (`amount_due_minor`: a figure the recipient did not agree to is never sent as an agreement; a quote
+         *     that was declined or left open is told in the note). It names no time. **Where the rule accepts the place** (a workable route, the same zone and price, no
          *     pin to move, an order not paid for or reserved, not past dispatch, nothing holding it), it is applied
          *     in the call's own transaction by the recipient's correction and **that call confirms the new place:
          *     no second call, no return to the queue**. Otherwise the request waits for Ops (out of dispatch) and

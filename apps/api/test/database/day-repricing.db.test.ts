@@ -248,6 +248,90 @@ describe('a day that changes the price', () => {
     ).toBe('AWAITING_ATTEMPT');
   });
 
+  /** An order promised for a batch day of the corridor, a change of its day to the next premium day asked, and the recipient's own amount of that change. */
+  async function dearerDay(): Promise<{
+    order: string;
+    change: Change;
+    due: number;
+    friday: string;
+    monday: string;
+  }> {
+    const friday = nextWeekday(days.today, 5, 2);
+    const monday = nextWeekday(friday, 1);
+    const [order] = await orders([parcel({ zone: CORRIDOR, date: friday })]);
+    if (order === undefined) throw new Error('an order');
+    const asked = await request(order, monday);
+    expect(asked.status, asked.text).toBe(201);
+    const change = asked.json() as Change;
+    const due = Number(
+      (
+        await rows<{ amount: string }>(
+          `select proposed_terms #>> '{payer_allocation,recipient_minor}' as amount from order_terms_change where id = $1`,
+          [change.id],
+        )
+      )[0]?.amount ?? '0',
+    );
+    return { order, change, due, friday, monday };
+  }
+  /** The recipient's call that agrees to pay an amount for a day (the version of the facts it is about is the one in force). */
+  async function agreesFor(order: string, day: string, due: number): Promise<TestResponse> {
+    const version = (
+      await rows<{ id: string }>(
+        `select id from recipient_contact_version where order_id = $1 order by generation desc limit 1`,
+        [order],
+      )
+    )[0]?.id;
+    return officer.client.post(
+      `${API}/orders/${order}/confirmation/attempts`,
+      {
+        contact_version: version,
+        outcome: 'reschedule',
+        requested_date: day,
+        agreement: { agreed_by: 'RECIPIENT', amount_due_minor: due },
+      },
+      { origin: OPS, headers: { 'Idempotency-Key': randomUUID() } },
+    );
+  }
+
+  // Break caught (Batch 13, B2): the recipient's agreement to pay the same for ANOTHER day taken as the agreement to this day because the amount is alike.
+  it('does not take an agreement to pay the same for another day as the agreement to this day', async () => {
+    const { order, change, due, friday, monday } = await dearerDay();
+    const wednesday = nextWeekday(monday, 3);
+    expect((await agreesFor(order, wednesday, due)).status).toBe(201);
+    const refused = await approve(change);
+    expect(refused.status, refused.text).toBe(409);
+    expect(details(refused).rule).toBe('recipient_agreement_required');
+    expect(await promised(order)).toBe(friday);
+  });
+
+  // Break caught (Batch 13, B2): the decision sent again under its key made twice, or answered otherwise the second time.
+  it('answers the replay of an approved decision once, with the same answer', async () => {
+    const { order, change, due, monday } = await dearerDay();
+    expect((await agreesFor(order, monday, due)).status).toBe(201);
+    const key = randomUUID();
+    const shown = await senior.client.get(`${API}/order-terms-changes/${change.id}`);
+    const decide = () =>
+      senior.client.post(
+        `${API}/order-terms-changes/${change.id}/decision`,
+        { decision: 'APPROVE', reviewed_terms: change.reviewed_terms },
+        {
+          origin: OPS,
+          headers: { 'If-Match': shown.header('etag') ?? '', 'Idempotency-Key': key },
+        },
+      );
+    const first = await decide();
+    expect(first.status, first.text).toBe(200);
+    const again = await decide();
+    expect(again.status, again.text).toBe(200);
+    expect(again.json()).toEqual(first.json());
+    expect(await promised(order)).toBe(monday);
+    expect(
+      await rows(`select 1 from order_terms_change where order_id = $1 and state = 'APPROVED'`, [
+        order,
+      ]),
+    ).toHaveLength(1);
+  });
+
   // Break caught: a sender's portion raised without its consent, a consent asked where the portion falls.
   it('asks the sender’s consent before its portion grows, and none where the day goes back to the batch day', async () => {
     const friday = nextWeekday(days.today, 5, 2);
