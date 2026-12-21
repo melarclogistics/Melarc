@@ -140,7 +140,7 @@ export function record(overrides: Record<string, unknown> = {}) {
     confirmation_attempts: [attempt()],
     refined_location_note: null,
     escalated_at: null,
-    morning_notice: { service_date: '2026-12-19', state: 'DUE' },
+    morning_notice: { service_date: '2026-12-19', state: 'DUE', may_send_now: true },
     delivery_day: deliveryDay(),
     ...overrides,
   };

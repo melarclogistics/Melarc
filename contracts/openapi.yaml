@@ -111,7 +111,7 @@ openapi: 3.1.0
 
 info:
   title: Melarc Platform API
-  version: 5.199.0
+  version: 5.200.0
   summary: Pickup request through hub itemization.
   description: |
     Authoritative FE–BE contract per §39.1. Neither frontend nor backend may independently
@@ -26768,13 +26768,19 @@ components:
 
     MorningNotice:
       type: object
-      required: [service_date, state]
+      required: [service_date, state, may_send_now]
       additionalProperties: false
       properties:
         service_date: { type: string, format: date }
         state:
           type: string
           enum: [QUEUED, ACCEPTED, DELIVERED, SUPPRESSED, FAILED, UNCERTAIN, BLOCKED, NOT_CONFIGURED, NOT_DUE, DUE, MISSED]
+        may_send_now:
+          type: boolean
+          description: >-
+            **The server's own decision that an officer's early send would be accepted now** (5.200.0), taken by the function the send asks: nothing is decided for today (no notice written, no miss) and nothing holds the parcel back
+            (promised today, on a draft of today, on an open day, not held, awaiting no decision of Ops, its amount settled, a number). `NOT_DUE` is told both for a parcel of today's draft before the hub's time (true) and for a
+            parcel of a draft of a later day (false), so the state alone never says whether to offer the send; a screen offers it only where this is true, never from its own clock or from the hub's time. The send judges again.
         reason:
           type: string
           description: Why a `BLOCKED`, `SUPPRESSED` or `FAILED` text stands so, as a closed upper-case word.

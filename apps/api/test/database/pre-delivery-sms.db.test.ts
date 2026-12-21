@@ -332,6 +332,7 @@ describe('the delivery-morning SMS (X80, X81; AC-SLICE-002-48, -72)', () => {
       service_date: days.today,
       state: 'BLOCKED',
       reason: 'AMOUNT_UNRESOLVED',
+      may_send_now: false,
     });
     const refused = await early(unsettled);
     expect((refused.json() as { details?: { rule?: string } }).details?.rule).toBe(
@@ -887,5 +888,134 @@ describe('the optional heads-up (X82; AC-SLICE-002-73)', () => {
     expect(await messagesOf(order)).toEqual([
       { state: 'SUPPRESSED', reason: 'LEGAL_BASIS_PENDING', outcome: null, audience: 'RECIPIENT' },
     ]);
+  });
+});
+
+describe('the early send is offered only where it can go (Batch 14, item 05; AC-SLICE-002-48)', () => {
+  // This describe asks its own sessions: the file's officer has used much of the minute's budget of a session (120 requests).
+  let desk: Actor;
+  beforeAll(async () => {
+    desk = await routes.actor(BUNDLE_IDS.opsStaff, HUB_A);
+  });
+  interface Told {
+    readonly state: string;
+    readonly reason?: string;
+    readonly may_send_now: boolean;
+  }
+  const noticeOf = async (order: string): Promise<Told | undefined> => {
+    const response = await desk.client.get(`${API}/orders/${order}/confirmation`);
+    expect(response.status, response.text).toBe(200);
+    return (response.json() as { morning_notice?: Told }).morning_notice;
+  };
+  const askedBy = (order: string) => act(desk, `/orders/${order}/pre-delivery-sms`, {});
+  const ruleOfAsk = (response: { json(): unknown }): string | undefined =>
+    (response.json() as { details?: { rule?: string } }).details?.rule;
+
+  // Break caught: the early send offered for a parcel whose text is for a later day because it reads "not due" as a parcel of today before the hub's time does; or the send judged from the hub's time of day, so that today
+  // before the hour could not be sent early. The offer is the server's decision, taken by the function the send asks. DEDUPLICATION: the schedule that comes after the officer's text sends nothing more.
+  // AC-SLICE-002-48: clause: an officer may send the morning text earlier than its time, which replaces the scheduled send; it goes once, and a text of another day is not sent.
+  it('offers it today before the hub’s time, sends it once on the officer’s ask, and sends nothing more when the schedule comes', async () => {
+    await clear();
+    await setting('delivery_morning_sms_time', '23:59');
+    try {
+      const [order] = (await loads.releasedRun([parcel()])).orders as [string];
+      expect(await noticeOf(order)).toMatchObject({ state: 'NOT_DUE', may_send_now: true });
+      const asked = await askedBy(order);
+      expect(asked.status, asked.text).toBe(200);
+      expect(asked.json()).toMatchObject({ state: 'QUEUED', may_send_now: false });
+      expect(await noticeOf(order)).toMatchObject({ state: 'QUEUED', may_send_now: false });
+      await deliver();
+      expect(await textsOf(order)).toHaveLength(1);
+      // The hub's time comes: the check finds the parcel decided and sends nothing more.
+      await setting('delivery_morning_sms_time', '00:00');
+      await sweep();
+      await deliver();
+      expect(await textsOf(order)).toHaveLength(1);
+      expect(await noticesOf(order)).toHaveLength(1);
+      // Asked again, the same one text: nothing is offered and nothing is written twice.
+      expect((await noticeOf(order))?.may_send_now).toBe(false);
+      expect((await askedBy(order)).status).toBe(200);
+      expect(await noticesOf(order)).toHaveLength(1);
+    } finally {
+      await setting('delivery_morning_sms_time', '00:00');
+    }
+  });
+
+  it('offers it today where the hub has set no time, as nothing holds the parcel back', async () => {
+    await clear();
+    await setting('delivery_morning_sms_time', 'no time of day');
+    try {
+      const [order] = (await loads.releasedRun([parcel()])).orders as [string];
+      expect(await noticeOf(order)).toMatchObject({ state: 'NOT_CONFIGURED', may_send_now: true });
+    } finally {
+      await setting('delivery_morning_sms_time', '00:00');
+    }
+  });
+
+  // Break caught (Batch 14, 05): the offer for a draft of a later day. It reads not due, as a parcel of today before the hub's time does, but the send is judged for today and refused: nothing is offered and nothing is written.
+  it('does not offer it for a draft of a later day, which reads not due, and refuses the send for it', async () => {
+    await clear();
+    await setting('delivery_morning_sms_time', '23:59');
+    try {
+      const later = await doorstepOrders(routes, vendor, days, [parcel({ date: days.day })]);
+      await arrangedDeliveryRun(routes.admin, { orders: later, date: days.day });
+      const [order] = later as [string];
+      expect(await noticeOf(order)).toMatchObject({ state: 'NOT_DUE', may_send_now: false });
+      const refused = await askedBy(order);
+      expect(refused.status, refused.text).toBe(409);
+      expect(ruleOfAsk(refused)).toBe('not_promised_today');
+      expect(await noticesOf(order)).toEqual([]);
+    } finally {
+      await setting('delivery_morning_sms_time', '00:00');
+    }
+  });
+
+  // Break caught: an offer that went stale kept after the parcel moved to another day: the page offers what it was told, and the server judges again at the command.
+  it('refuses at the send what was offered when the parcel has since moved to another day, and tells no text for the day the parcel has left', async () => {
+    await clear();
+    await setting('delivery_morning_sms_time', '23:59');
+    try {
+      const [order] = (await loads.releasedRun([parcel()])).orders as [string];
+      expect(await noticeOf(order)).toMatchObject({ state: 'NOT_DUE', may_send_now: true });
+      // The promise moves to a later day (a fixture: the guards of the commitment are off for it).
+      await routes.admin.query('set session_replication_role = replica');
+      try {
+        await routes.admin.query(
+          `update delivery_commitment set committed_date = $2::date where order_id = $1 and superseded_at is null`,
+          [order, days.day],
+        );
+      } finally {
+        await routes.admin.query('reset session_replication_role');
+      }
+      const refused = await askedBy(order);
+      expect(refused.status, refused.text).toBe(409);
+      expect(ruleOfAsk(refused)).toBe('not_promised_today');
+      expect(await noticesOf(order)).toEqual([]);
+      expect(await noticeOf(order)).toBeUndefined();
+    } finally {
+      await setting('delivery_morning_sms_time', '00:00');
+    }
+  });
+
+  // Break caught: an offer for a text that is held back, decided or not known, which the send would refuse or replace.
+  it('does not offer it for a held parcel, for a text waiting to go or for one whose outcome is not known', async () => {
+    await clear();
+    const ready = await loads.releasedRun([parcel(), parcel(), parcel()]);
+    const [heldOne, queued, uncertain] = ready.orders as [string, string, string];
+    await hold(heldOne);
+    expect(await noticeOf(heldOne)).toMatchObject({
+      state: 'BLOCKED',
+      reason: 'HELD',
+      may_send_now: false,
+    });
+    expect((await askedBy(queued)).status).toBe(200);
+    expect(await noticeOf(queued)).toMatchObject({ state: 'QUEUED', may_send_now: false });
+    // An attempt of the lane whose answer was lost: unknown, never sent again, never offered.
+    answer = { outcome: 'UNKNOWN' };
+    await sweep();
+    await deliver();
+    await deliver();
+    expect(await noticeOf(uncertain)).toMatchObject({ state: 'UNCERTAIN', may_send_now: false });
+    expect(await noticeOf(queued)).toMatchObject({ may_send_now: false });
   });
 });

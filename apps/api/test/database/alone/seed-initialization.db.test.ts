@@ -895,6 +895,8 @@ describe('the functions, as the catalogue and the posture check see them', () =>
       // SLICE-002, task B8 (migration 0232): an officer's early send of the morning text and the read of what became of it.
       'melarc.request_morning_notice',
       'melarc.read_morning_notice',
+      // SLICE-002, Batch 14, item 05 (migration 0255): whether an officer's early send would be accepted now, judged as the read of the text is.
+      'melarc.morning_text_may_go_now',
       // SLICE-002, task B10 (migration 0233): the queue's facts and its search.
       'melarc.recipient_queue_facts',
       'melarc.search_recipient_calls',
@@ -906,6 +908,8 @@ describe('the functions, as the catalogue and the posture check see them', () =>
       'melarc.order_planning_revision',
       // SLICE-002, Batch 12, finding B (migration 0246): whether the rider that holds the call of an order holds it on a run.
       'melarc.rider_holds_call_on_run',
+      // SLICE-002, Batch 13, A2 (migration 0248): the judgement of a held parcel's one extension for a page of the holding area.
+      'melarc.hold_extension_offers',
     ]);
     // And the notification lane's, through its grant set and through the worker login that inherits it (the check asks both): the one operation that tells a
     // handshake its code was accepted by the provider (0070), and the one that gives the lane the number a fallback code is texted to (0073, F-23).

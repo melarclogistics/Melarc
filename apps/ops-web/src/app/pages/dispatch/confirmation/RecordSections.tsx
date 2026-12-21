@@ -179,7 +179,9 @@ export function MorningTextSection({
     );
   }
   const next = morningNextStep(notice.state);
-  const offered = earlySendOffered(notice.state, canWork);
+  const offered = earlySendOffered(notice, canWork);
+  // A text of a later day reads "not due yet" and is not on offer: it goes on its own day, and nothing here sends it early.
+  const later = notice.state === 'NOT_DUE' && !notice.may_send_now;
   // The hub has set no time: nothing is sent by itself, and the officer may ask (the record does not say that nothing holds the parcel back, so no word claims that the text can go).
   const unset = notice.state === 'NOT_CONFIGURED';
   return (
@@ -191,6 +193,7 @@ export function MorningTextSection({
         <p>{NOTICE_BLOCKER_WORDS[notice.reason] ?? 'It is held back.'}</p>
       )}
       {next === undefined ? null : <p>{next}</p>}
+      {later ? <p>{MORNING_WORDS.laterDay}</p> : null}
       {unset ? <p>{MORNING_WORDS.notConfigured.nothingByItself}</p> : null}
       {unset && offered ? <p>{MORNING_WORDS.notConfigured.maySend}</p> : null}
       {notice.at === undefined ? null : <p>As of {formatInstant(notice.at) ?? notice.at}.</p>}

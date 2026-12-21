@@ -541,8 +541,8 @@ export const ARRANGEMENTS: Readonly<Record<string, Arrangement>> = {
 
   /**
    * The hub's delivery-morning time of day (SLICE-002, E6, Batch 11; arrangement A3; `delivery_morning_sms_time`, settings.md section 7.3): **the owner has not set it** (D-02-53(a): no default is invented), so the setting
-   * is a fixture of a run's own database, and the evidence that uses it says so. While it is unset the Ops record shows a parcel's morning text as `NOT_CONFIGURED` ("No time is set for the hub") and offers no early send: the
-   * page offers it for `NOT_DUE` and `DUE` only (`MorningTextSection`), although the service itself (`sendPreDeliverySms`, `melarc.request_morning_notice`) does not ask for the setting. A time later than the walk keeps the
+   * is a fixture of a run's own database, and the evidence that uses it says so. While it is unset the Ops record shows a parcel's morning text as `NOT_CONFIGURED` ("No time is set for the hub"), and the early send is offered where the record says it may go (`may_send_now`, the server's own decision:
+   * Batch 13, C3, and Batch 14, item 05), because the service itself (`sendPreDeliverySms`, `melarc.request_morning_notice`) does not ask for the setting. A time later than the walk keeps the
    * text `NOT_DUE` for the whole walk, so that the early send is offered, the scheduler (the delivery worker's day-end lane, which decides only from the time on) reaches nothing, and the one text is the officer's. The next
    * version of the setting is written for each hub that is configured, effective now, as `HH:MM` on the hub's clock; a setting is never rewritten (the table refuses it), and a second call is a later version.
    */

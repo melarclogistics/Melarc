@@ -360,10 +360,48 @@ describe('the call of a parcel', () => {
 });
 
 describe('the delivery text on the record', () => {
+  // Break caught (Batch 14, 05): the early send offered for a text of a draft of a later day because it reads "not due yet", as a text of today before the hub's time does; the server refuses it, and the page offered
+  // what it could not do. The offer is the server's decision (`may_send_now`), never the word, the browser's clock or the hub's time.
+  it('does not offer an early send for a text of a later day, though it reads not due, and says it goes on its own day', async () => {
+    open(
+      WORK_KEYS,
+      {},
+      { morning_notice: { service_date: '2026-12-22', state: 'NOT_DUE', may_send_now: false } },
+    );
+    await page();
+    expect(await screen.findByText('Not due yet')).toBeVisible();
+    expect(screen.getByText(MORNING_WORDS.laterDay)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Send the text now' })).toBeNull();
+  });
+
+  it('offers it for a text of today that reads not due as well, when the server says it may go now', async () => {
+    open(
+      WORK_KEYS,
+      {},
+      { morning_notice: { service_date: '2026-12-19', state: 'NOT_DUE', may_send_now: true } },
+    );
+    await page();
+    expect(await screen.findByText('Not due yet')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Send the text now' })).toBeVisible();
+    expect(screen.queryByText(MORNING_WORDS.laterDay)).toBeNull();
+  });
+
+  // The offer needs the key of the calls as well as the server's word: a reader is told the text and offered no send.
+  it('offers no send to a session without the key of the calls, whatever the server says of the parcel', async () => {
+    open(
+      ['dispatch.read'],
+      {},
+      { morning_notice: { service_date: '2026-12-19', state: 'NOT_DUE', may_send_now: true } },
+    );
+    await page();
+    expect(await screen.findByText('Not due yet')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Send the text now' })).toBeNull();
+  });
+
   // Break caught: a missed text told as waiting, a blind resend, or an early send that says it arrived.
   it('tells what the text is and sends it early once, never again', async () => {
     const { user } = open(WORK_KEYS, {
-      [SMS]: () => json(200, { service_date: '2026-12-19', state: 'QUEUED' }),
+      [SMS]: () => json(200, { service_date: '2026-12-19', state: 'QUEUED', may_send_now: false }),
     });
     await page();
     expect(await screen.findByText('Due: it goes at the next check')).toBeVisible();
@@ -377,7 +415,11 @@ describe('the delivery text on the record', () => {
   });
 
   it('offers no send for a text already decided, and says what to do for a missed one', async () => {
-    open(WORK_KEYS, {}, { morning_notice: { service_date: '2026-12-19', state: 'MISSED' } });
+    open(
+      WORK_KEYS,
+      {},
+      { morning_notice: { service_date: '2026-12-19', state: 'MISSED', may_send_now: false } },
+    );
     await page();
     expect(await screen.findByText('Missed: no text went')).toBeVisible();
     expect(
@@ -409,9 +451,13 @@ describe('the delivery text on the record', () => {
  * answer says in the refusal's own words.** It promises no scheduled send, and the one text a parcel has for a day is the server's.
  */
 describe('the delivery text of a hub that has set no time', () => {
-  const NOT_CONFIGURED = { service_date: '2026-12-19', state: 'NOT_CONFIGURED' };
-  const DUE = { service_date: '2026-12-19', state: 'DUE' };
-  const QUEUED = { service_date: '2026-12-19', state: 'QUEUED' };
+  const NOT_CONFIGURED = {
+    service_date: '2026-12-19',
+    state: 'NOT_CONFIGURED',
+    may_send_now: true,
+  };
+  const DUE = { service_date: '2026-12-19', state: 'DUE', may_send_now: true };
+  const QUEUED = { service_date: '2026-12-19', state: 'QUEUED', may_send_now: false };
   const ask = async (user: ReturnType<typeof open>['user']): Promise<HTMLElement> => {
     await user.click(await screen.findByRole('button', { name: 'Send the text now' }));
     const dialog = await screen.findByRole('alertdialog', { name: 'Send the delivery text now?' });

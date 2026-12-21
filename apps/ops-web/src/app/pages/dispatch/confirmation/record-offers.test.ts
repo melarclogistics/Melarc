@@ -4,7 +4,6 @@ import {
   CONFIRMATION_STATES,
   MORNING_NOTICE_STATES,
   type ConfirmationState,
-  type MorningNoticeState,
 } from '../../../../platform/dispatch/confirmation-shape';
 import { callOfferOf, earlySendOffered } from './record-offers';
 
@@ -59,20 +58,18 @@ describe('what the call section offers', () => {
 });
 
 describe('when the delivery text can be asked for early', () => {
-  const OFFERED: readonly MorningNoticeState[] = ['NOT_DUE', 'DUE', 'NOT_CONFIGURED'];
-
-  // Break caught: a text already decided offered again (a second text for the day), or one that nothing has decided left out. NOT_CONFIGURED is the hub that has set no time: nothing goes by itself, and an
-  // officer may still ask for the text (settings: delivery_morning_sms_time), so it is offered like the others that wait.
-  it('offers the text that no one has decided yet (not due, due, or no time set for the hub), and no other', () => {
+  // Break caught (Batch 14, 05): the early send offered from the word alone, so that a parcel of a draft of a later day (told `NOT_DUE` as well) was offered a send the server refuses. The server's own decision
+  // is the offer, for every state the record can tell.
+  it('offers the text where the server says it may go now, whatever the word, and nowhere else', () => {
     for (const state of MORNING_NOTICE_STATES) {
-      expect(earlySendOffered(state, true), state).toBe(OFFERED.includes(state));
+      expect(earlySendOffered({ may_send_now: true }, true), state).toBe(true);
+      expect(earlySendOffered({ may_send_now: false }, true), state).toBe(false);
     }
   });
 
   // Break caught: the early send offered to a session that does not hold the key of the calls.
   it('offers it to nobody without the key of the calls', () => {
-    for (const state of MORNING_NOTICE_STATES) {
-      expect(earlySendOffered(state, false), state).toBe(false);
-    }
+    expect(earlySendOffered({ may_send_now: true }, false)).toBe(false);
+    expect(earlySendOffered({ may_send_now: false }, false)).toBe(false);
   });
 });

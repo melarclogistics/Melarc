@@ -189,6 +189,8 @@ export interface MorningNoticeView {
   readonly state: string;
   readonly reason?: string;
   readonly at?: string;
+  /** The server's own decision that an officer's early send would be accepted now (Batch 14, item 05): never the hub's time or the browser's clock. */
+  readonly may_send_now: boolean;
 }
 
 /** What `melarc.read_morning_notice` and `melarc.request_morning_notice` answer. */
@@ -197,6 +199,7 @@ interface NoticeStateRow {
   readonly out_state: string;
   readonly out_reason: string | null;
   readonly out_at: string | Date | null;
+  readonly out_may_send: boolean;
 }
 
 const morningNoticeViewOf = (row: NoticeStateRow): MorningNoticeView => ({
@@ -204,6 +207,7 @@ const morningNoticeViewOf = (row: NoticeStateRow): MorningNoticeView => ({
   state: row.out_state,
   ...(row.out_reason === null ? {} : { reason: row.out_reason }),
   ...(row.out_at === null ? {} : { at: instant(row.out_at) }),
+  may_send_now: row.out_may_send,
 });
 
 /** What a call answers: the record, or (to a rider whose own call moved the parcel off its draft) the state and version alone. */
@@ -1230,7 +1234,7 @@ export class RecipientConfirmationsService {
       let row: (NoticeStateRow & { readonly out_written: boolean }) | undefined;
       try {
         const made = await tx.execute(
-          sql`select out_written, out_service_date::text as out_service_date, out_state, out_reason, out_at from melarc.request_morning_notice(${orderId}::uuid)`,
+          sql`select out_written, out_service_date::text as out_service_date, out_state, out_reason, out_at, melarc.morning_text_may_go_now(${orderId}::uuid) as out_may_send from melarc.request_morning_notice(${orderId}::uuid)`,
         );
         row = made.rows[0] as unknown as typeof row;
       } catch (error) {
@@ -1386,7 +1390,7 @@ export class RecipientConfirmationsService {
       authorized.session.principalType === 'STAFF'
         ? (
             await tx.execute(
-              sql`select out_service_date::text as out_service_date, out_state, out_reason, out_at from melarc.read_morning_notice(${orderId}::uuid)`,
+              sql`select out_service_date::text as out_service_date, out_state, out_reason, out_at, melarc.morning_text_may_go_now(${orderId}::uuid) as out_may_send from melarc.read_morning_notice(${orderId}::uuid)`,
             )
           ).rows[0]
         : undefined;

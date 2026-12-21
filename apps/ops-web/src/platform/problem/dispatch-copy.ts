@@ -407,6 +407,8 @@ export const CALL_WORDS = {
  * question of the early send says of it: the text goes once, and nothing else sends it.
  */
 export const MORNING_WORDS = {
+  /** Said of a text that reads "not due yet" for a parcel of a draft of a later day (Batch 14, item 05): it goes on its own day, so no early send is offered. */
+  laterDay: 'This text is for a later day. It goes on its own day: nothing sends it early.',
   notConfigured: {
     nothingByItself: 'No time is set for this hub, so nothing is sent by itself.',
     maySend:

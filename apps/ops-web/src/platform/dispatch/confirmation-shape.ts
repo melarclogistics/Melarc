@@ -349,14 +349,24 @@ export function parseDay(body: unknown): DayView | null | undefined {
   };
 }
 
-export interface MorningNoticeView {
+/** What the queue says of a parcel's text beside the call: where it stands and why, never whether it may be sent now (the record tells that). */
+export interface QueueMorningNotice {
   readonly state: MorningNoticeState;
   readonly reason?: string;
   readonly at?: string;
   readonly service_date?: string;
 }
 
-export function parseMorningNotice(body: unknown): MorningNoticeView | null | undefined {
+/**
+ * What became of a parcel's delivery-morning text, as the record tells it. **`may_send_now` is the server's own decision that an officer's early send would be accepted now** (Batch 14, item 05): `NOT_DUE` is
+ * told both for a parcel of today's draft before the hub's time and for a parcel of a draft of a later day, so the state alone never says whether to offer the send. It is required: a record that does not say
+ * is refused, and a missing answer is never "yes".
+ */
+export interface MorningNoticeView extends QueueMorningNotice {
+  readonly may_send_now: boolean;
+}
+
+export function parseQueueMorningNotice(body: unknown): QueueMorningNotice | null | undefined {
   if (body === undefined || body === null) return null;
   if (!isRecord(body) || !isOneOf(MORNING_NOTICE_STATES, body.state)) return undefined;
   const reason = body.reason === undefined ? null : lineOf(body.reason);
@@ -369,6 +379,13 @@ export function parseMorningNotice(body: unknown): MorningNoticeView | null | un
     ...(at === null ? {} : { at }),
     ...(day === null ? {} : { service_date: day }),
   };
+}
+
+export function parseMorningNotice(body: unknown): MorningNoticeView | null | undefined {
+  const notice = parseQueueMorningNotice(body);
+  if (notice === null || notice === undefined) return notice;
+  if (!isRecord(body) || typeof body.may_send_now !== 'boolean') return undefined;
+  return { ...notice, may_send_now: body.may_send_now };
 }
 
 /** What the queue says of a parcel beside the call: its version, its views and the facts that sort it. */
@@ -386,7 +403,7 @@ export interface QueueEntryView {
   readonly run_state?: string;
   readonly released: boolean;
   readonly rider?: { readonly id: string; readonly name: string };
-  readonly morning_notice?: MorningNoticeView;
+  readonly morning_notice?: QueueMorningNotice;
 }
 
 function parseQueueEntry(body: unknown): QueueEntryView | null | undefined {
@@ -427,7 +444,7 @@ function parseQueueEntry(body: unknown): QueueEntryView | null | undefined {
     if (id === undefined || name === undefined) return undefined;
     rider = { id, name };
   }
-  const morning = parseMorningNotice(body.morning_notice);
+  const morning = parseQueueMorningNotice(body.morning_notice);
   if (morning === undefined) return undefined;
   return {
     views: views as ConfirmationViewName[],

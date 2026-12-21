@@ -1,6 +1,6 @@
 import type {
   ConfirmationRecordView,
-  MorningNoticeState,
+  MorningNoticeView,
 } from '../../../../platform/dispatch/confirmation-shape';
 
 /**
@@ -33,28 +33,14 @@ export function callOfferOf(
 }
 
 /**
- * Which texts of the day can be asked for early (`sendPreDeliverySms`), one decision for every state the record can tell, so that a state the contract adds is a compile error here. A text that is
- * waiting for its turn (not due, or due), or whose hub has set no time (`NOT_CONFIGURED`), is offered; a text that is decided (waiting to be sent, sent, delivered, held back, failed, not known) is not, and
- * neither is one that cannot go (`BLOCKED`) or that no text will now be sent for (`MISSED`): the early send replaces the scheduled one for the parcel and the day, and goes once.
- *
- * **`NOT_CONFIGURED` is offered because the record has judged the parcel** (Batch 13, C3, migration 0250: the state is told whether or not the hub has set a time, so a parcel something holds back is `BLOCKED`
- * with its reason and `NOT_CONFIGURED` is a parcel nothing holds back). The request does not look at the hub's time and judges the parcel again at the send (settings: `delivery_morning_sms_time`, unset: nothing is
- * sent by the schedule and an officer may still send one early).
+ * Whether the delivery text can be asked for early (`sendPreDeliverySms`): **the server says so** (`may_send_now`, Batch 14, item 05) and the session holds the key of the calls. The state is never the decision:
+ * `NOT_DUE` is told both for a parcel of today's draft before the hub's time (an officer may send it now) and for a parcel of a draft of a later day (the send is refused: it judges today), and a text that is
+ * decided, held back, failed, not known or missed is not on offer either. The page decides from neither the browser's clock nor the hub's time; the request judges the parcel again at the send, and the early
+ * send replaces the scheduled one for the parcel and the day and goes once. (Before this the offer was a table of states, `NOT_DUE` offered for both days.)
  */
-const EARLY_SEND_OFFERED: Readonly<Record<MorningNoticeState, boolean>> = {
-  NOT_DUE: true,
-  DUE: true,
-  NOT_CONFIGURED: true,
-  QUEUED: false,
-  ACCEPTED: false,
-  DELIVERED: false,
-  SUPPRESSED: false,
-  FAILED: false,
-  UNCERTAIN: false,
-  BLOCKED: false,
-  MISSED: false,
-};
-
-export function earlySendOffered(state: MorningNoticeState, canWork: boolean): boolean {
-  return canWork && EARLY_SEND_OFFERED[state];
+export function earlySendOffered(
+  notice: Pick<MorningNoticeView, 'may_send_now'>,
+  canWork: boolean,
+): boolean {
+  return canWork && notice.may_send_now;
 }

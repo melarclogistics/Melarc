@@ -89,7 +89,7 @@ describe('the acts that take a key and no version', () => {
       'sendPreDeliverySms',
       'POST',
       `/orders/${ORDER_A}/pre-delivery-sms`,
-      () => json(200, { service_date: '2026-12-19', state: 'QUEUED' }),
+      () => json(200, { service_date: '2026-12-19', state: 'QUEUED', may_send_now: false }),
       () => sendPreDeliverySms(client(), ORDER_A, KEY),
     ],
     [

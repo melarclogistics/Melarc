@@ -167,11 +167,12 @@ export const MORNING_NOTICE_STATES = [
 
 export const MORNING_NOTICE_SCHEMA = described({
   type: 'object',
-  required: ['service_date', 'state'],
+  required: ['service_date', 'state', 'may_send_now'],
   additionalProperties: false,
   properties: {
     service_date: { type: 'string', format: 'date' },
     state: { type: 'string', enum: [...MORNING_NOTICE_STATES] },
+    may_send_now: { type: 'boolean' },
     reason: { type: 'string' },
     at: { type: 'string', format: 'date-time' },
   },

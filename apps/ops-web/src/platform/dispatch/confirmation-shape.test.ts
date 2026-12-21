@@ -238,10 +238,20 @@ describe('the record', () => {
       'DUE',
       'MISSED',
     ]) {
-      expect(parseMorningNotice({ service_date: '2026-12-19', state })?.state).toBe(state);
+      expect(
+        parseMorningNotice({ service_date: '2026-12-19', state, may_send_now: false })?.state,
+      ).toBe(state);
     }
-    expect(parseMorningNotice({ state: 'SENT' })).toBeUndefined();
+    expect(parseMorningNotice({ state: 'SENT', may_send_now: false })).toBeUndefined();
     expect(parseMorningNotice(null)).toBeNull();
+    // The server's decision is required: a record that does not say whether the text may go now is refused, and a missing answer is never a yes.
+    expect(parseMorningNotice({ service_date: '2026-12-19', state: 'NOT_DUE' })).toBeUndefined();
+    expect(
+      parseMorningNotice({ service_date: '2026-12-19', state: 'NOT_DUE', may_send_now: 'yes' }),
+    ).toBeUndefined();
+    expect(
+      parseMorningNotice({ service_date: '2026-12-19', state: 'NOT_DUE', may_send_now: true }),
+    ).toMatchObject({ may_send_now: true });
   });
 });
 

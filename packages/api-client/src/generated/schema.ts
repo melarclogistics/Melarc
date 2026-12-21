@@ -2,8 +2,8 @@
  * GENERATED FILE - DO NOT EDIT.
  *
  * Wire types for the Melarc API, generated from contracts/openapi.yaml:
- *   Melarc Platform API 5.199.0
- *   SHA-256 b9acaceadb26b4732b27be547ef230975a0062791e175b068cf377d300fe74d5 (of the contract, line endings normalized to LF)
+ *   Melarc Platform API 5.200.0
+ *   SHA-256 ecf249a4a35fbac14fd310eb49084ad3da3061ec28acbee3dabe34b232e9b6ab (of the contract, line endings normalized to LF)
  * Generator: openapi-typescript 7.13.0
  * Regenerate with: pnpm run api-client:generate
  */
@@ -17769,6 +17769,8 @@ export interface components {
             service_date: string;
             /** @enum {string} */
             state: "QUEUED" | "ACCEPTED" | "DELIVERED" | "SUPPRESSED" | "FAILED" | "UNCERTAIN" | "BLOCKED" | "NOT_CONFIGURED" | "NOT_DUE" | "DUE" | "MISSED";
+            /** @description **The server's own decision that an officer's early send would be accepted now** (5.200.0), taken by the function the send asks: nothing is decided for today (no notice written, no miss) and nothing holds the parcel back (promised today, on a draft of today, on an open day, not held, awaiting no decision of Ops, its amount settled, a number). `NOT_DUE` is told both for a parcel of today's draft before the hub's time (true) and for a parcel of a draft of a later day (false), so the state alone never says whether to offer the send; a screen offers it only where this is true, never from its own clock or from the hub's time. The send judges again. */
+            may_send_now: boolean;
             /** @description Why a `BLOCKED`, `SUPPRESSED` or `FAILED` text stands so, as a closed upper-case word. */
             reason?: string;
             /** Format: date-time */
