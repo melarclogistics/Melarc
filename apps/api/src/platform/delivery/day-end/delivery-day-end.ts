@@ -6,6 +6,9 @@ import type { Clock } from '../../auth/ports/clock.port.js';
 import type { Metrics } from '../../auth/ports/metrics.port.js';
 import type { DatabaseService } from '../../database/database.service.js';
 import type { SecurityContext } from '../../database/transaction-context.js';
+import type { DayEndPart, DayEndPartOutcome } from '../../metrics/delivery-signals-vocabulary.js';
+import type { GaugeReading } from '../../metrics/exposition.js';
+import { countNoticeDecided } from '../../notifications/notice-signals.js';
 import { DELIVERY_WORKER_PRINCIPAL_ID } from '../delivery-parameters.js';
 import type { PeriodicTask } from '../worker/delivery-worker.js';
 
@@ -73,6 +76,34 @@ export interface RecipientNoticeReport {
   readonly invalidHubs: readonly string[];
   /** Zones with a parcel waiting for a heads-up that nobody has set a value for: not the same as one turned off. */
   readonly unsetZones: readonly string[];
+}
+
+/** What the latest check of the recipient's texts could not judge, as the lane keeps it for the metrics endpoint: hubs with no morning time or no heads-up switch, hubs with a value that is not usable, and zones with no value while a parcel waits. */
+export interface RecipientTextsUnjudged {
+  readonly hubNotSet: number;
+  readonly hubUnusable: number;
+  readonly zoneNotSet: number;
+}
+
+/** The gauge of what the recipient's texts could not judge (`delivery_recipient_texts_unjudged{cause}`), one reading for each cause: read when the worker's private metrics endpoint is read. */
+export function textsUnjudgedGauges(figures: RecipientTextsUnjudged): GaugeReading[] {
+  return [
+    {
+      name: 'delivery_recipient_texts_unjudged',
+      labels: { cause: 'HUB_NOT_SET' },
+      value: figures.hubNotSet,
+    },
+    {
+      name: 'delivery_recipient_texts_unjudged',
+      labels: { cause: 'HUB_UNUSABLE' },
+      value: figures.hubUnusable,
+    },
+    {
+      name: 'delivery_recipient_texts_unjudged',
+      labels: { cause: 'ZONE_NOT_SET' },
+      value: figures.zoneNotSet,
+    },
+  ];
 }
 
 interface NoticeRow {
@@ -148,6 +179,7 @@ export class DeliveryDayEnd {
   readonly #batchSize: number;
   readonly #noticeBatchSize: number;
   #unjudgedHubs: number | undefined;
+  #textsUnjudged: RecipientTextsUnjudged | undefined;
 
   constructor(options: DeliveryDayEndOptions) {
     const batchSize = options.batchSize ?? DAY_END_BATCH_SIZE;
@@ -170,6 +202,14 @@ export class DeliveryDayEnd {
    */
   get unjudgedHubs(): number | undefined {
     return this.#unjudgedHubs;
+  }
+
+  /**
+   * What the latest check of the recipient's texts could not judge (`delivery_recipient_texts_unjudged`); `undefined` until a check has looked, so that a lane that has not looked yet is not read as one that looked and found
+   * nothing. Kept in the process's memory, like the figure above.
+   */
+  get textsUnjudged(): RecipientTextsUnjudged | undefined {
+    return this.#textsUnjudged;
   }
 
   /** One transaction of the lane: the function expires up to a batch of runs and answers what it did. */
@@ -262,15 +302,27 @@ export class DeliveryDayEnd {
   recordUnjudged(count: number): void {
     this.#unjudgedHubs = count;
   }
+
+  /** Keeps what a check of the recipient's texts that looked could not judge. */
+  recordTextsUnjudged(figures: RecipientTextsUnjudged): void {
+    this.#textsUnjudged = figures;
+  }
 }
 
 /** The three parts of a run of the lane, taken in turn. */
 type Part = 'notices' | 'drafts' | 'clock';
 
+/** The label each part counts under (`delivery_day_end_parts_total{part}`). */
+const PART_LABEL: Readonly<Record<Part, DayEndPart>> = {
+  notices: 'NOTICES',
+  drafts: 'DRAFTS',
+  clock: 'CLOCK',
+};
+
 export interface DeliveryDayEndTaskOptions {
   readonly lane: Pick<
     DeliveryDayEnd,
-    'runOnce' | 'runHoldClock' | 'runRecipientNotices' | 'recordUnjudged'
+    'runOnce' | 'runHoldClock' | 'runRecipientNotices' | 'recordUnjudged' | 'recordTextsUnjudged'
   >;
   readonly logger: Logger;
   readonly metrics: Metrics;
@@ -310,6 +362,8 @@ export function deliveryDayEndTask(options: DeliveryDayEndTaskOptions): Periodic
       const done = { expired: 0, rolled: 0, kept: 0, failed: 0 };
       const held = { requeued: 0, notices: 0, reviews: 0, unjudged: 0 };
       const started = new Set<Part>();
+      // What each part came to in this run, counted when the run has returned or raised (`delivery_day_end_parts_total`): a part the run never reached, because an earlier one raised, is not counted.
+      const outcomes = new Map<Part, DayEndPartOutcome>();
       let drafted: readonly string[] | undefined;
       let heldHubs = undefined as readonly string[] | undefined;
       const drafts = async (): Promise<void> => {
@@ -335,13 +389,27 @@ export function deliveryDayEndTask(options: DeliveryDayEndTaskOptions): Periodic
           // A check that expired nothing and failed nothing is the end of the work, full or not: the runs a lock kept it from are the next check's.
           if (!report.more || (report.expired === 0 && report.failed === 0)) break;
         }
+        outcomes.set('drafts', started.has('drafts') ? 'DONE' : 'NO_TIME');
       };
       const clock = async (): Promise<void> => {
+        let worked = false;
         for (let round = 0; round < MAX_HOLD_CLOCK_ROUNDS && !stop.aborted; round += 1) {
           if (spent(HOLD_CLOCK_BUDGET_SHARE)) break;
           started.add('clock');
           const page: HoldClockReport = await options.lane.runHoldClock();
           if (page.busy) break;
+          worked = true;
+          // What the page did to the holds, counted now that its transaction has committed: the moments a hold crosses its ages.
+          for (const [result, count] of [
+            ['REQUEUED', page.requeued],
+            ['NOTICE_DECIDED', page.notices],
+            ['REVIEW_PLACED', page.reviews],
+            ['UNJUDGED', page.unjudged],
+          ] as const) {
+            for (let each = 0; each < count; each += 1) {
+              options.metrics.increment('delivery_hold_clock_parcels_total', { result });
+            }
+          }
           heldHubs = page.unjudgedHubs;
           held.requeued += page.requeued;
           held.notices += page.notices;
@@ -353,6 +421,7 @@ export function deliveryDayEndTask(options: DeliveryDayEndTaskOptions): Periodic
           done.failed += page.failed;
           if (!page.more) break;
         }
+        outcomes.set('clock', !started.has('clock') ? 'NO_TIME' : worked ? 'DONE' : 'BUSY');
       };
       const notices = async (): Promise<void> => {
         const told = { morning: 0, headsUp: 0, failed: 0 };
@@ -360,6 +429,7 @@ export function deliveryDayEndTask(options: DeliveryDayEndTaskOptions): Periodic
         const invalid = new Set<string>();
         const unsetZones = new Set<string>();
         let looked = false;
+        let raised = false;
         try {
           for (let round = 0; round < MAX_RECIPIENT_NOTICE_ROUNDS && !stop.aborted; round += 1) {
             if (spent(round === 0 ? HOLD_CLOCK_BUDGET_SHARE : RECIPIENT_NOTICE_BUDGET_SHARE)) break;
@@ -370,19 +440,36 @@ export function deliveryDayEndTask(options: DeliveryDayEndTaskOptions): Periodic
             told.morning += report.morning;
             told.headsUp += report.headsUp;
             told.failed += report.failed;
+            // What the check decided is a draft (a notice and its envelope), counted now that its transaction has committed: the notification lane writes and sends the message.
+            for (let each = 0; each < report.morning; each += 1) {
+              countNoticeDecided(options.metrics, 'MORNING_TEXT');
+            }
+            for (let each = 0; each < report.headsUp; each += 1) {
+              countNoticeDecided(options.metrics, 'HEADS_UP');
+            }
             for (const hub of report.unconfiguredHubs) unconfigured.add(hub);
             for (const hub of report.invalidHubs) invalid.add(hub);
             for (const zone of report.unsetZones) unsetZones.add(zone);
             if (!report.more) break;
           }
         } catch (error) {
+          raised = true;
           options.metrics.increment('delivery_day_end_runs_total', { outcome: 'FAILED' });
           options.logger.error(
             { error_type: error instanceof Error ? error.constructor.name : typeof error },
             'the recipient texts could not be checked',
           );
         }
+        outcomes.set(
+          'notices',
+          raised ? 'FAILED' : !started.has('notices') ? 'NO_TIME' : looked ? 'DONE' : 'BUSY',
+        );
         if (!looked) return;
+        options.lane.recordTextsUnjudged({
+          hubNotSet: unconfigured.size,
+          hubUnusable: invalid.size,
+          zoneNotSet: unsetZones.size,
+        });
         const unset = [...unconfigured].sort().join(',');
         if (unset !== unconfiguredTold && unset !== '') {
           options.logger.warn(
@@ -420,7 +507,15 @@ export function deliveryDayEndTask(options: DeliveryDayEndTaskOptions): Periodic
       };
       try {
         const parts: Record<Part, () => Promise<void>> = { notices, drafts, clock };
-        for (const part of turns) if (!stop.aborted) await parts[part]();
+        for (const part of turns) {
+          if (stop.aborted) break;
+          try {
+            await parts[part]();
+          } catch (error) {
+            outcomes.set(part, 'FAILED');
+            throw error;
+          }
+        }
         if (held.requeued + held.notices + held.reviews > 0) {
           options.logger.info(
             {
@@ -441,6 +536,15 @@ export function deliveryDayEndTask(options: DeliveryDayEndTaskOptions): Periodic
         options.metrics.increment('delivery_day_end_runs_total', { outcome: 'FAILED' });
         throw error;
       } finally {
+        for (const part of turns) {
+          const outcome = outcomes.get(part);
+          // A part left without time because the worker is stopping is no part starved.
+          if (outcome === undefined || (outcome === 'NO_TIME' && stop.aborted)) continue;
+          options.metrics.increment('delivery_day_end_parts_total', {
+            part: PART_LABEL[part],
+            outcome,
+          });
+        }
         turns = [
           ...turns.filter((part) => !started.has(part)),
           ...turns.filter((part) => started.has(part)),

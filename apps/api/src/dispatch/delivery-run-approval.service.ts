@@ -4,6 +4,7 @@ import { randomUUIDv7 } from '../platform/auth/crypto/uuid-v7.js';
 import type { AuditWriter } from '../platform/auth/ports/audit-writer.port.js';
 import type { Clock } from '../platform/auth/ports/clock.port.js';
 import type { IdempotencyStore } from '../platform/auth/ports/idempotency-store.port.js';
+import type { Metrics } from '../platform/auth/ports/metrics.port.js';
 import type { TransactionHandle } from '../platform/auth/ports/unit-of-work.port.js';
 import type { AuthorizedRequest } from '../platform/authorization/authorized-request.js';
 import type { OperationRunner } from '../platform/authorization/operation-runner.js';
@@ -11,6 +12,8 @@ import { transactionOf } from '../platform/database/transaction-handle.js';
 import { ApiException } from '../platform/http/api-exception.js';
 import { ErrorCode, statusOf } from '../platform/http/error-codes.js';
 import { isIdempotencyKey } from '../platform/idempotency/idempotency-scope.js';
+import { committedOutcome } from '../platform/metrics/committed-outcome.js';
+import { countApproval, countApprovalRefusal } from './dispatch-signals.js';
 import { blockersOf, reviewTokenOf } from './delivery-run-approval-view.js';
 import {
   beginCommand,
@@ -62,6 +65,8 @@ export interface DeliveryRunApprovalsOptions {
   readonly audit: AuditWriter;
   readonly idempotency: IdempotencyStore;
   readonly clock: Clock;
+  /** Counts what the acts came to, after they have committed (`dispatch-signals.ts`). Absent in a test of the act alone. */
+  readonly metrics?: Metrics;
 }
 
 const refusalOf = ({ refused }: Refused): ApiException => {
@@ -109,7 +114,7 @@ export class DeliveryRunApprovals {
   ): Promise<PlannedRun> {
     const kept = keptOf(request.body.kept ?? []);
     const replaces = request.body.replaces?.toLowerCase() ?? null;
-    const answer = await this.#command<PlannedRun | Refused>(
+    const { answer, fresh } = await this.#command<PlannedRun | Refused>(
       authorized,
       correlationId,
       APPROVE,
@@ -179,7 +184,12 @@ export class DeliveryRunApprovals {
         };
       },
     );
-    if ('refused' in answer) throw refusalOf(answer);
+    // Counted once, after the commit, for an answer this request made: a repeat of a stored one (a refusal included) counts nothing.
+    if ('refused' in answer) {
+      if (fresh) countApprovalRefusal(this.#options.metrics, answer.refused.violations);
+      throw refusalOf(answer);
+    }
+    if (fresh) countApproval(this.#options.metrics, 'APPROVED');
     return answer;
   }
 
@@ -193,7 +203,7 @@ export class DeliveryRunApprovals {
     if (reason === undefined) {
       throw ApiException.of(ErrorCode.ReasonRequired, 'A withdrawal needs a reason');
     }
-    return this.#command<PlannedRun>(
+    const { answer, fresh } = await this.#command<PlannedRun>(
       authorized,
       correlationId,
       WITHDRAW,
@@ -234,22 +244,29 @@ export class DeliveryRunApprovals {
         };
       },
     );
+    if (fresh) countApproval(this.#options.metrics, 'WITHDRAWN');
+    return answer;
   }
 
-  /** One command of the staff under its idempotency key: run once, and a repeat answered with what it answered, a refusal included. */
+  /**
+   * One command of the staff under its idempotency key: run once, and a repeat answered with what it answered, a refusal included. **`fresh` says that this request made the answer** and that the transaction has committed
+   * (a stored answer, a throw and a rollback are never fresh): it is what the caller counts on.
+   */
   async #command<R extends PlannedRun | Refused>(
     authorized: AuthorizedRequest,
     correlationId: string,
     operationId: string,
     request: { readonly idempotencyKey: string; readonly fingerprint: string },
     work: (handle: TransactionHandle) => Promise<R>,
-  ): Promise<R> {
+  ): Promise<{ readonly answer: R; readonly fresh: boolean }> {
     const { runner, idempotency } = this.#options;
     const actor = staffActor(authorized);
     if (!isIdempotencyKey(request.idempotencyKey)) {
       throw invalid('header', 'Idempotency-Key', 'format');
     }
-    return runner.mutate(authorized, correlationId, async (handle) => {
+    const made = committedOutcome<true>();
+    const answer = await runner.mutate(authorized, correlationId, async (handle) => {
+      made.begin();
       const scope = {
         principalType: 'STAFF',
         principalId: actor,
@@ -261,7 +278,9 @@ export class DeliveryRunApprovals {
       const answer = await work(handle);
       const status = 'refused' in answer ? statusOf(answer.refused.code) : 200;
       await completeCommand(idempotency, handle, scope, status, answer);
+      made.made(true);
       return answer;
     });
+    return { answer, fresh: made.committed() === true };
   }
 }

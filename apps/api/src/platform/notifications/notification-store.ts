@@ -90,6 +90,8 @@ export interface NewNotification {
 
 export interface CheckableMessage {
   readonly id: string;
+  /** The kind of the message, which the lane counts the network's word by (`notice-signals.ts`): a closed name of the message list, never a text. */
+  readonly messageKind: string;
   readonly providerMessageRef: string;
   /** The checks made so far, this one included. */
   readonly receiptChecks: number;
@@ -830,15 +832,17 @@ export class NotificationStore {
             order by next_receipt_check_at
             limit ${limit}
             for update skip locked)
-        returning id, provider_message_ref, receipt_checks`);
+        returning id, message_kind, provider_message_ref, receipt_checks`);
       return (
         taken.rows as unknown as {
           id: string;
+          message_kind: string;
           provider_message_ref: string;
           receipt_checks: number;
         }[]
       ).map((row) => ({
         id: row.id,
+        messageKind: row.message_kind,
         providerMessageRef: row.provider_message_ref,
         receiptChecks: row.receipt_checks,
       }));

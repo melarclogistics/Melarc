@@ -4,6 +4,7 @@ import { randomUUIDv7 } from '../platform/auth/crypto/uuid-v7.js';
 import type { AuditWriter } from '../platform/auth/ports/audit-writer.port.js';
 import type { Clock } from '../platform/auth/ports/clock.port.js';
 import type { IdempotencyStore } from '../platform/auth/ports/idempotency-store.port.js';
+import type { Metrics } from '../platform/auth/ports/metrics.port.js';
 import type { TransactionHandle } from '../platform/auth/ports/unit-of-work.port.js';
 import type { AuthorizedRequest } from '../platform/authorization/authorized-request.js';
 import type { OperationRunner } from '../platform/authorization/operation-runner.js';
@@ -13,6 +14,18 @@ import { transactionOf } from '../platform/database/transaction-handle.js';
 import { ApiException } from '../platform/http/api-exception.js';
 import { ErrorCode } from '../platform/http/error-codes.js';
 import { isIdempotencyKey } from '../platform/idempotency/idempotency-scope.js';
+import { committedOutcome } from '../platform/metrics/committed-outcome.js';
+import type {
+  DiscrepancyOfficerResolution,
+  DiscrepancyReportKind,
+  DiscrepancyReportStage,
+} from '../platform/metrics/delivery-signals-vocabulary.js';
+import {
+  countDiscrepancyReported,
+  countDiscrepancyResolved,
+  countRecall,
+  type RecallVerdict,
+} from './dispatch-signals.js';
 import {
   beginCommand,
   completeCommand,
@@ -71,6 +84,8 @@ export interface DeliveryRunRecoveryOptions {
   readonly audit: AuditWriter;
   readonly idempotency: IdempotencyStore;
   readonly clock: Clock;
+  /** Counts what the acts came to, after they have committed (`dispatch-signals.ts`). Absent in a test of the act alone. */
+  readonly metrics?: Metrics;
 }
 
 /** A run that is not the rider's and one that does not exist are told the same, as for every act of the rider on its load. */
@@ -144,7 +159,12 @@ export class DeliveryRunRecovery {
     if (evidence.length > MAX_DISCREPANCY_EVIDENCE || new Set(evidence).size !== evidence.length) {
       throw invalid('body', '/evidence_ids', 'photographs');
     }
-    return runner.mutate(authorized, correlationId, async (handle) => {
+    const made = committedOutcome<{
+      readonly kind: DiscrepancyReportKind;
+      readonly stage: DiscrepancyReportStage;
+    }>();
+    const answer = await runner.mutate(authorized, correlationId, async (handle) => {
+      made.begin();
       const tx = transactionOf(handle);
       const scope = {
         principalType: 'RIDER',
@@ -192,8 +212,15 @@ export class DeliveryRunRecovery {
       });
       const answer = { run: read.view, etag: read.etag };
       await completeCommand(idempotency, handle, scope, 201, answer);
+      made.made({ kind: body.kind, stage: approval === null ? 'AFTER_RECEIPT' : 'BEFORE_RECEIPT' });
       return answer;
     });
+    // Counted after the commit, once: a retry told its report was made counts nothing.
+    const reported = made.committed();
+    if (reported !== undefined) {
+      countDiscrepancyReported(this.#options.metrics, reported.kind, reported.stage);
+    }
+    return answer;
   }
 
   async resolve(
@@ -217,7 +244,9 @@ export class DeliveryRunRecovery {
       body.identified_order_id === undefined
         ? null
         : idAt(body.identified_order_id, '/identified_order_id');
-    return runner.mutate(authorized, correlationId, async (handle) => {
+    const made = committedOutcome<DiscrepancyOfficerResolution>();
+    const answer = await runner.mutate(authorized, correlationId, async (handle) => {
+      made.begin();
       const scope = {
         principalType: 'STAFF',
         principalId: actor,
@@ -257,8 +286,12 @@ export class DeliveryRunRecovery {
       });
       const answer = { run: read.view, etag: read.etag };
       await completeCommand(idempotency, handle, scope, 200, answer);
+      made.made(body.resolution);
       return answer;
     });
+    const resolution = made.committed();
+    if (resolution !== undefined) countDiscrepancyResolved(this.#options.metrics, resolution);
+    return answer;
   }
 
   async recall(
@@ -286,7 +319,9 @@ export class DeliveryRunRecovery {
     }));
     // Holding a parcel as not recovered is a Senior Ops's: the key is held, the tier is judged here (INSUFFICIENT_AUTHORITY).
     if (held.length > 0) requireTier(authorized.grant?.tier ?? null, 'S');
-    return runner.mutate(authorized, correlationId, async (handle) => {
+    const made = committedOutcome<RecallVerdict>();
+    const answer = await runner.mutate(authorized, correlationId, async (handle) => {
+      made.begin();
       const current = await lockedRunHead(handle, id, request.ifMatch);
       const recallId = randomUUIDv7(clock);
       let verdict:
@@ -333,8 +368,13 @@ export class DeliveryRunRecovery {
           completed: verdict.completed,
         },
       });
+      made.made(verdict);
       return { run: read.view, etag: read.etag };
     });
+    // What this call recorded, once and after the commit: a repeat that recorded nothing returned above and counts nothing.
+    const recalled = made.committed();
+    if (recalled !== undefined) countRecall(this.#options.metrics, recalled);
+    return answer;
   }
 
   /** The run as its rider reads it: once dispatched through its own policy, a draft through the plan's reader. */

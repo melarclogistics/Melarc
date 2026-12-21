@@ -3,6 +3,7 @@ import { sql, type SQL } from 'drizzle-orm';
 import { maskPhoneNumbers } from '../platform/audit/phone-in-text.js';
 import type { AuditWriter } from '../platform/auth/ports/audit-writer.port.js';
 import type { IdempotencyStore } from '../platform/auth/ports/idempotency-store.port.js';
+import type { Metrics } from '../platform/auth/ports/metrics.port.js';
 import type { TransactionHandle } from '../platform/auth/ports/unit-of-work.port.js';
 import {
   authorizationForKey,
@@ -19,6 +20,7 @@ import { ApiException } from '../platform/http/api-exception.js';
 import { ErrorCode, statusOf } from '../platform/http/error-codes.js';
 import { decodePageToken, encodePageToken } from '../platform/http/page-token.js';
 import { isIdempotencyKey } from '../platform/idempotency/idempotency-scope.js';
+import { committedOutcome } from '../platform/metrics/committed-outcome.js';
 import { normalisePhone } from '../platform/lookup/normalise-phone.js';
 import {
   staffNoticesOf,
@@ -35,6 +37,7 @@ import {
   refusalOfPlan,
   screenedText,
 } from './delivery-run-commands.js';
+import { countHoldAct, type HoldOperation } from './dispatch-signals.js';
 import type { HELD_CUSTODY, HELD_CATEGORIES, VENDOR_RESPONSE_TYPES } from './holding-schemas.js';
 import type {
   CONTACT_INSTRUCTION_KINDS,
@@ -145,6 +148,8 @@ export interface HoldingOptions {
   readonly runner: Pick<OperationRunner, 'mutate' | 'read'>;
   readonly audit: AuditWriter;
   readonly idempotency: IdempotencyStore;
+  /** Counts the writes that were made, after they have committed (`dispatch-signals.ts`). Absent in a test of the act alone. */
+  readonly metrics?: Metrics;
 }
 
 interface HeldRow {
@@ -695,11 +700,14 @@ export class HoldingArea {
     return hub;
   }
 
-  /** One command under its `Idempotency-Key`: a retry is told what the first was told, and another request under the key is refused. */
+  /**
+   * One command under its `Idempotency-Key`: a retry is told what the first was told, and another request under the key is refused. **A write that was made is counted once, after the commit** (`delivery_hold_acts_total`):
+   * a retry told the stored answer, an act refused and one that rolled back count nothing.
+   */
   async #command<Body, Answer>(
     authorized: AuthorizedRequest,
     correlationId: string,
-    operationId: string,
+    operationId: HoldOperation,
     command: Command<Body>,
     status: number,
     act: (handle: TransactionHandle) => Promise<Answer>,
@@ -714,7 +722,9 @@ export class HoldingArea {
       throw invalid('header', 'Idempotency-Key', 'format');
     }
     const { runner, idempotency } = this.#options;
-    return runner.mutate(authorized, correlationId, async (handle) => {
+    const made = committedOutcome<true>();
+    const answer = await runner.mutate(authorized, correlationId, async (handle) => {
+      made.begin();
       const scope = {
         principalType: principal.type,
         principalId: principal.id,
@@ -729,7 +739,10 @@ export class HoldingArea {
       }
       const answer = await act(handle);
       await completeCommand(idempotency, handle, scope, status, answer);
+      made.made(true);
       return answer;
     });
+    if (made.committed() === true) countHoldAct(this.#options.metrics, operationId);
+    return answer;
   }
 }

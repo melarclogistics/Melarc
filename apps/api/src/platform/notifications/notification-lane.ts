@@ -33,6 +33,7 @@ import {
   type SendLimits,
 } from './notification-store.js';
 import type { MetricName } from '../metrics/metric-catalogue.js';
+import { countNotice, countNoticeWithheld } from './notice-signals.js';
 import { NOTIFICATION_BATCH, SEND_RECORD_MARGIN_MS } from './notification-parameters.js';
 import { GUARD_REFUSALS, type SuppressionReason } from './notification-vocabulary.js';
 import {
@@ -342,7 +343,8 @@ export class NotificationLane {
         const chosen = contact?.channels;
         let count = 0;
         let planned = 0;
-        const held: SuppressionReason[] = [];
+        const held: { readonly kind: string; readonly reason: SuppressionReason }[] = [];
+        const queued: { readonly kind: string; readonly stage: 'QUEUED' | 'PUBLISHED' }[] = [];
         for (const message of messages) {
           if (!messageApplies(message, loaded)) continue;
           if (message.channel === 'SMS' && chosen !== undefined && !chosen.includes('SMS'))
@@ -382,17 +384,28 @@ export class NotificationLane {
           });
           if (inserted === 'INSERTED') {
             count += 1;
-            if (reason !== undefined) held.push(reason);
+            if (reason !== undefined) held.push({ kind: message.kind, reason });
+            else {
+              queued.push({
+                kind: message.kind,
+                stage: message.channel === 'FEED' ? 'PUBLISHED' : 'QUEUED',
+              });
+            }
           }
         }
         await scope.relayed(planned > 0 ? 'MATERIALISED' : 'NOTHING_TO_SEND');
-        return { count, planned, held };
+        return { count, planned, held, queued };
       });
       report.relayed += 1;
       report.notificationsWritten += written.count;
       report.suppressed += written.held.length;
-      for (const reason of written.held) {
-        this.#count('notification_suppressed_total', { reason });
+      // Counted once the envelope has been relayed with its notifications (the transaction has committed), by what each notice came to when it was written.
+      for (const each of written.held) {
+        this.#count('notification_suppressed_total', { reason: each.reason });
+        countNoticeWithheld(this.#options.metrics, each.kind, each.reason);
+      }
+      for (const each of written.queued) {
+        countNotice(this.#options.metrics, each.kind, each.stage);
       }
       this.#count('notification_relay_total', {
         outcome: written.planned > 0 ? 'MATERIALISED' : 'NOTHING_TO_SEND',
@@ -465,12 +478,14 @@ export class NotificationLane {
       await store.recordFailed(message, 'UNKNOWN', null);
       report.failed += 1;
       this.#count('notification_sends_total', { result: 'UNCERTAIN' });
+      countNotice(this.#options.metrics, message.messageKind, 'UNCERTAIN');
       return;
     }
     if (message.attemptCount > MAX_ATTEMPTS) {
       await store.recordFailed(message, 'SCHEDULE_EXHAUSTED', null);
       report.failed += 1;
       this.#count('notification_sends_total', { result: 'SCHEDULE_EXHAUSTED' });
+      countNotice(this.#options.metrics, message.messageKind, 'FAILED');
       await this.#codeTextNotSent(message);
       return;
     }
@@ -652,6 +667,7 @@ export class NotificationLane {
       await store.recordFailed(message, 'REJECTED', 'TEMPLATE_UNUSABLE');
       report.failed += 1;
       this.#count('notification_sends_total', { result: 'REJECTED' });
+      countNotice(this.#options.metrics, message.messageKind, 'FAILED');
       await this.#codeTextNotSent(message);
       return;
     }
@@ -734,6 +750,7 @@ export class NotificationLane {
         );
         report.sent += 1;
         this.#count('notification_sends_total', { result: 'SENT' });
+        countNotice(this.#options.metrics, message.messageKind, 'SENT');
         return;
       case 'REJECTED': {
         const guarded = HELD_FOR[outcome.outcomeClass];
@@ -748,6 +765,7 @@ export class NotificationLane {
         await store.recordFailed(message, 'REJECTED', kept);
         report.failed += 1;
         this.#count('notification_sends_total', { result: 'REJECTED' });
+        countNotice(this.#options.metrics, message.messageKind, 'FAILED');
         logger.warn({ provider_outcome_class: kept }, 'notification refused by the provider');
         await this.#codeTextNotSent(message);
         return;
@@ -758,6 +776,7 @@ export class NotificationLane {
           await store.recordFailed(message, 'UNKNOWN', null);
           report.failed += 1;
           this.#count('notification_sends_total', { result: 'UNCERTAIN' });
+          countNotice(this.#options.metrics, message.messageKind, 'UNCERTAIN');
           logger.warn({ outcome: 'UNKNOWN' }, 'notification outcome uncertain: not sent again');
           return;
         }
@@ -769,6 +788,7 @@ export class NotificationLane {
           await store.recordFailed(message, 'SCHEDULE_EXHAUSTED', null);
           report.failed += 1;
           this.#count('notification_sends_total', { result: 'SCHEDULE_EXHAUSTED' });
+          countNotice(this.#options.metrics, message.messageKind, 'FAILED');
           await this.#codeTextNotSent(message);
         } else {
           await store.recordRetry(message, delay);
@@ -788,6 +808,7 @@ export class NotificationLane {
     await this.#options.store.recordSuppressed(message, reason);
     report.suppressed += 1;
     this.#count('notification_suppressed_total', { reason });
+    countNoticeWithheld(this.#options.metrics, message.messageKind, reason);
   }
 
   #count(name: MetricName, labels: Readonly<Record<string, string>>): void {
@@ -811,6 +832,7 @@ export class NotificationLane {
           if (await store.recordDelivered(check.id)) {
             report.delivered += 1;
             this.#count('notification_receipts_total', { result: 'DELIVERED' });
+            countNotice(this.#options.metrics, check.messageKind, 'DELIVERED');
           }
         } else if (status.state === 'FAILED') {
           const kept =
@@ -820,6 +842,7 @@ export class NotificationLane {
           if (await store.recordDeliveryFailed(check.id, kept)) {
             report.deliveryFailed += 1;
             this.#count('notification_receipts_total', { result: 'FAILED' });
+            countNotice(this.#options.metrics, check.messageKind, 'NOT_DELIVERED');
           }
         } else {
           await store.scheduleReceiptCheck(

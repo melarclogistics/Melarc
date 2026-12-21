@@ -3,6 +3,7 @@ import { sql, type SQL } from 'drizzle-orm';
 import { noteRefusal } from '../platform/audit/audit-record.js';
 import type { AuditWriter } from '../platform/auth/ports/audit-writer.port.js';
 import type { IdempotencyStore } from '../platform/auth/ports/idempotency-store.port.js';
+import type { Metrics } from '../platform/auth/ports/metrics.port.js';
 import type { TransactionHandle } from '../platform/auth/ports/unit-of-work.port.js';
 import { scopeIncludesHub } from '../platform/authorization/effective-scope.js';
 import {
@@ -24,6 +25,9 @@ import { ErrorCode } from '../platform/http/error-codes.js';
 import { decodePageToken, encodePageToken } from '../platform/http/page-token.js';
 import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from '../platform/http/pagination.js';
 import { isIdempotencyKey } from '../platform/idempotency/idempotency-scope.js';
+import { committedOutcome } from '../platform/metrics/committed-outcome.js';
+import type { CallActor, CallOutcome } from '../platform/metrics/delivery-signals-vocabulary.js';
+import { callOutcomeOf, countCall } from './dispatch-signals.js';
 import {
   senderMustBeTold,
   type JudgedNotice,
@@ -61,6 +65,8 @@ export interface RecipientConfirmationsOptions {
   readonly idempotency: IdempotencyStore;
   /** The hub\u2019s configuration, for the zone a requested address resolves to (the server\u2019s own, never the caller\u2019s). */
   readonly configuration: Pick<ConfigurationReader, 'forHub'>;
+  /** Counts the calls that were written, after they have committed (`dispatch-signals.ts`). Absent in a test of the act alone. */
+  readonly metrics?: Metrics;
 }
 
 export interface RecipientConfirmationListFilter {
@@ -965,10 +971,12 @@ export class RecipientConfirmationsService {
         ? await this.#zoneOf(authorized, correlationId, orderId, body.corrected_address)
         : null;
 
+    const made = committedOutcome<{ readonly actor: CallActor; readonly outcome: CallOutcome }>();
     const settled = await runner.mutate(
       authorized,
       correlationId,
       async (handle): Promise<Settled> => {
+        made.begin();
         const tx = transactionOf(handle);
         const scope = {
           principalType,
@@ -1023,6 +1031,9 @@ export class RecipientConfirmationsService {
         } catch (error) {
           throw refusalOfCall(error);
         }
+        // The attempt is written (a superseded call is kept too): it is counted once the transaction has committed, never for a stored answer.
+        const recorded = callOutcomeOf(body.outcome, call.superseded);
+        if (recorded !== undefined) made.made({ actor: call.actor_type, outcome: recorded });
 
         const reason =
           body.outcome === 'unreachable' &&
@@ -1159,6 +1170,8 @@ export class RecipientConfirmationsService {
         return answer;
       },
     );
+    const attempt = made.committed();
+    if (attempt !== undefined) countCall(this.#options.metrics, attempt.actor, attempt.outcome);
     if ('refusal' in settled) {
       throw ApiException.of(settled.refusal.code, settled.refusal.message, {
         rule: settled.refusal.rule,

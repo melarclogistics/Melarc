@@ -39,6 +39,7 @@ import {
 import {
   DeliveryDayEnd,
   deliveryDayEndTask,
+  textsUnjudgedGauges,
 } from './platform/delivery/day-end/delivery-day-end.js';
 import {
   unapprovedCredentialWordings,
@@ -534,6 +535,10 @@ export function createDeliveryWorkerRuntime(
           ...(deliveryDayEnd.unjudgedHubs === undefined
             ? []
             : [{ name: 'delivery_day_end_unjudged_hubs', value: deliveryDayEnd.unjudgedHubs }]),
+          // What the latest check of the recipient's texts could not judge (a hub with no morning time, a value that is not usable, a zone with no value); absent until a check has looked.
+          ...(deliveryDayEnd.textsUnjudged === undefined
+            ? []
+            : textsUnjudgedGauges(deliveryDayEnd.textsUnjudged)),
           // The sessions that outlived their person's standing or bundle (D-09-23): zero in a working platform, served at every read; a read that fails makes the whole read 503, never a zero.
           ...sessionStandingGauges(await sessionStanding.read()),
         ],

@@ -23,6 +23,31 @@ import {
   VENDOR_SUSPENSION_RESULTS,
 } from '../auth/vendor/vendor-vocabulary.js';
 import { DELIVERY_CHANNELS, TERMINAL_FAILURE_CLASSES } from '../delivery/delivery-vocabulary.js';
+import {
+  NOTIFICATION_CHANNELS,
+  SUPPRESSION_REASONS,
+} from '../notifications/notification-vocabulary.js';
+import {
+  APPROVAL_CHECKS,
+  ASSISTED_RECEIPT_CONFIRMATIONS,
+  ASSISTED_RECEIPT_REASONS,
+  CALL_ACTORS,
+  CALL_OUTCOMES,
+  DAY_END_PART_OUTCOMES,
+  DAY_END_PARTS,
+  DISCREPANCY_OFFICER_RESOLUTIONS,
+  DISCREPANCY_REPORT_KINDS,
+  DISCREPANCY_REPORT_STAGES,
+  HOLD_ACTS,
+  HOLD_CLOCK_RESULTS,
+  LOAD_APPROVAL_RESULTS,
+  NOTICE_KINDS,
+  NOTICE_STAGES,
+  RECALL_EVENTS,
+  RECEIPT_METHODS,
+  RECEIPT_RESULTS,
+  RECIPIENT_TEXTS_UNJUDGED_CAUSES,
+} from './delivery-signals-vocabulary.js';
 import { METRIC_DEFINITIONS, labelPolicyFor, metricNames } from './metric-catalogue.js';
 
 const OBSERVABILITY = readFileSync(
@@ -357,6 +382,73 @@ describe('the metric catalogue', () => {
     for (const value of SESSION_PRINCIPALS) {
       expect(OBSERVABILITY, value).toContain(`\`${value}\``);
     }
+  });
+
+  // Break caught (SLICE-002, Batch 12, Part E): the delivery day's series missing, a label that is not the closed set the services and the lane count with (or one that identifies a run, a parcel, a person or a message), a value
+  // that drifts from the lists the document names, a series the document does not name, or a metric whose series are not bounded (the exposition writes every combination of the sets).
+  it('holds the delivery day’s series, by the closed sets the services and the lane count with, and the document names them', () => {
+    const series: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>> = {
+      delivery_run_approvals_total: { result: LOAD_APPROVAL_RESULTS },
+      delivery_run_approval_refusals_total: { check: APPROVAL_CHECKS },
+      delivery_run_receipts_total: { method: RECEIPT_METHODS, result: RECEIPT_RESULTS },
+      delivery_run_assisted_receipts_total: {
+        reason: ASSISTED_RECEIPT_REASONS,
+        confirmation: ASSISTED_RECEIPT_CONFIRMATIONS,
+      },
+      delivery_run_recalls_total: { event: RECALL_EVENTS },
+      delivery_load_discrepancies_reported_total: {
+        kind: DISCREPANCY_REPORT_KINDS,
+        stage: DISCREPANCY_REPORT_STAGES,
+      },
+      delivery_load_discrepancies_resolved_total: { resolution: DISCREPANCY_OFFICER_RESOLUTIONS },
+      recipient_calls_total: { actor: CALL_ACTORS, outcome: CALL_OUTCOMES },
+      delivery_hold_acts_total: { act: HOLD_ACTS },
+      delivery_notices_total: {
+        notice: NOTICE_KINDS,
+        channel: NOTIFICATION_CHANNELS,
+        stage: NOTICE_STAGES,
+      },
+      delivery_notices_withheld_total: { notice: NOTICE_KINDS, reason: SUPPRESSION_REASONS },
+      delivery_day_end_parts_total: { part: DAY_END_PARTS, outcome: DAY_END_PART_OUTCOMES },
+      delivery_hold_clock_parcels_total: { result: HOLD_CLOCK_RESULTS },
+    };
+    for (const [name, labels] of Object.entries(series)) {
+      const definition = METRIC_DEFINITIONS[name as keyof typeof METRIC_DEFINITIONS];
+      expect(definition.kind, name).toBe('counter');
+      expect(
+        Object.fromEntries(
+          Object.entries(definition.labels).map(([label, values]) => [label, [...values]]),
+        ),
+        name,
+      ).toEqual(
+        Object.fromEntries(Object.entries(labels).map(([label, values]) => [label, [...values]])),
+      );
+      // The exposition writes every combination of the sets, so the sets are the bound of the series.
+      const combinations = Object.values(definition.labels).reduce(
+        (product, values) => product * values.length,
+        1,
+      );
+      expect(combinations, `${name} has a bounded number of series`).toBeLessThanOrEqual(240);
+      const written = `${name}{${Object.keys(definition.labels).join(',')}}`;
+      expect(OBSERVABILITY, written).toContain(`\`${written}\``);
+      for (const value of Object.values(labels).flat()) {
+        expect(OBSERVABILITY, `${name}: ${value}`).toContain(`\`${value}\``);
+      }
+    }
+    expect(METRIC_DEFINITIONS.delivery_recipient_texts_unjudged).toMatchObject({
+      kind: 'gauge',
+      labels: { cause: [...RECIPIENT_TEXTS_UNJUDGED_CAUSES] },
+    });
+    expect(OBSERVABILITY).toContain('`delivery_recipient_texts_unjudged{cause}`');
+    for (const cause of RECIPIENT_TEXTS_UNJUDGED_CAUSES) {
+      expect(OBSERVABILITY, cause).toContain(`\`${cause}\``);
+    }
+    // A notice is told by its notice and its channel, never by its party, a message or a person: the party is in the notice's name.
+    expect(Object.keys(METRIC_DEFINITIONS.delivery_notices_total.labels)).toEqual([
+      'notice',
+      'channel',
+      'stage',
+    ]);
   });
 
   // Break caught: a label whose values are not a fixed small set (an identifier, an address, a token) entering the catalogue.

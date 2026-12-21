@@ -6,6 +6,7 @@ import {
   IDEMPOTENCY_STORE,
   type IdempotencyStore,
 } from '../platform/auth/ports/idempotency-store.port.js';
+import { METRICS, type Metrics } from '../platform/auth/ports/metrics.port.js';
 import { OPERATION_RUNNER } from '../platform/authorization/authorization-providers.js';
 import type { OperationRunner } from '../platform/authorization/operation-runner.js';
 import { ReasonValidator } from '../platform/settings/reason-validator.js';
@@ -81,18 +82,26 @@ export const deliveryRunsProviders: readonly FactoryProvider[] = [
       audit: AuditWriter | undefined,
       idempotency: IdempotencyStore | undefined,
       clock: Clock | undefined,
+      metrics: Metrics | undefined,
     ): DeliveryRunApprovals | undefined =>
       runner === undefined ||
       audit === undefined ||
       idempotency === undefined ||
       clock === undefined
         ? undefined
-        : new DeliveryRunApprovals({ runner, audit, idempotency, clock }),
+        : new DeliveryRunApprovals({
+            runner,
+            audit,
+            idempotency,
+            clock,
+            ...(metrics === undefined ? {} : { metrics }),
+          }),
     inject: [
       optional(OPERATION_RUNNER),
       optional(AUDIT_WRITER),
       optional(IDEMPOTENCY_STORE),
       optional(CLOCK),
+      optional(METRICS),
     ],
   },
   {
@@ -102,18 +111,26 @@ export const deliveryRunsProviders: readonly FactoryProvider[] = [
       audit: AuditWriter | undefined,
       idempotency: IdempotencyStore | undefined,
       clock: Clock | undefined,
+      metrics: Metrics | undefined,
     ): DeliveryRunReceipts | undefined =>
       runner === undefined ||
       audit === undefined ||
       idempotency === undefined ||
       clock === undefined
         ? undefined
-        : new DeliveryRunReceipts({ runner, audit, idempotency, clock }),
+        : new DeliveryRunReceipts({
+            runner,
+            audit,
+            idempotency,
+            clock,
+            ...(metrics === undefined ? {} : { metrics }),
+          }),
     inject: [
       optional(OPERATION_RUNNER),
       optional(AUDIT_WRITER),
       optional(IDEMPOTENCY_STORE),
       optional(CLOCK),
+      optional(METRICS),
     ],
   },
   {
@@ -123,18 +140,26 @@ export const deliveryRunsProviders: readonly FactoryProvider[] = [
       audit: AuditWriter | undefined,
       idempotency: IdempotencyStore | undefined,
       clock: Clock | undefined,
+      metrics: Metrics | undefined,
     ): DeliveryRunRecovery | undefined =>
       runner === undefined ||
       audit === undefined ||
       idempotency === undefined ||
       clock === undefined
         ? undefined
-        : new DeliveryRunRecovery({ runner, audit, idempotency, clock }),
+        : new DeliveryRunRecovery({
+            runner,
+            audit,
+            idempotency,
+            clock,
+            ...(metrics === undefined ? {} : { metrics }),
+          }),
     inject: [
       optional(OPERATION_RUNNER),
       optional(AUDIT_WRITER),
       optional(IDEMPOTENCY_STORE),
       optional(CLOCK),
+      optional(METRICS),
     ],
   },
   {

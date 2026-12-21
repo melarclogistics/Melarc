@@ -4,6 +4,7 @@ import { randomUUIDv7 } from '../platform/auth/crypto/uuid-v7.js';
 import type { AuditWriter } from '../platform/auth/ports/audit-writer.port.js';
 import type { Clock } from '../platform/auth/ports/clock.port.js';
 import type { IdempotencyStore } from '../platform/auth/ports/idempotency-store.port.js';
+import type { Metrics } from '../platform/auth/ports/metrics.port.js';
 import type { TransactionHandle } from '../platform/auth/ports/unit-of-work.port.js';
 import type { AuthorizedRequest } from '../platform/authorization/authorized-request.js';
 import type { OperationRunner } from '../platform/authorization/operation-runner.js';
@@ -12,6 +13,9 @@ import { transactionOf } from '../platform/database/transaction-handle.js';
 import { ApiException } from '../platform/http/api-exception.js';
 import { ErrorCode, statusOf } from '../platform/http/error-codes.js';
 import { isIdempotencyKey } from '../platform/idempotency/idempotency-scope.js';
+import { committedOutcome } from '../platform/metrics/committed-outcome.js';
+import type { ReceiptResult } from '../platform/metrics/delivery-signals-vocabulary.js';
+import { countAssistedReceipt, countReceipt } from './dispatch-signals.js';
 import {
   beginCommand,
   completeCommand,
@@ -78,6 +82,8 @@ export interface DeliveryRunReceiptsOptions {
   readonly audit: AuditWriter;
   readonly idempotency: IdempotencyStore;
   readonly clock: Clock;
+  /** Counts what the receipts came to, after they have committed (`dispatch-signals.ts`). Absent in a test of the act alone. */
+  readonly metrics?: Metrics;
 }
 
 type Mode = 'RIDER' | 'STAFF';
@@ -134,14 +140,22 @@ export class DeliveryRunReceipts {
       throw ApiException.of(ErrorCode.PermissionDenied, 'Not permitted');
     }
     if (!isUuid(id)) throw notAssigned();
-    const answer = await this.#options.runner.mutate(authorized, correlationId, (handle) =>
-      this.#receive(handle, {
+    const made = committedOutcome<ReceiptResult>();
+    const answer = await this.#options.runner.mutate(authorized, correlationId, async (handle) => {
+      made.begin();
+      const done = await this.#receive(handle, {
         mode: 'RIDER',
         id,
         body: request.body,
         ifMatch: request.ifMatch,
-      }),
-    );
+      });
+      // A receipt that already stands, answered again, made nothing; a refusal is committed and counted once.
+      if ('refused' in done) made.made('REFUSED');
+      else if (done.fresh) made.made('RECEIVED');
+      return done;
+    });
+    const result = made.committed();
+    if (result !== undefined) countReceipt(this.#options.metrics, 'RIDER', result);
     if ('refused' in answer) throw refusalOf(answer);
     return answer.planned;
   }
@@ -159,7 +173,9 @@ export class DeliveryRunReceipts {
       throw invalid('header', 'Idempotency-Key', 'format');
     }
     if (!isUuid(id)) throw notFound();
+    const made = committedOutcome<ReceiptResult>();
     const stored = await runner.mutate(authorized, correlationId, async (handle) => {
+      made.begin();
       const scope = {
         principalType: 'STAFF',
         principalId: actor,
@@ -194,13 +210,27 @@ export class DeliveryRunReceipts {
       });
       if ('refused' in done) {
         await completeCommand(idempotency, handle, scope, statusOf(done.refused.code), done);
+        made.made('REFUSED');
         return done;
       }
       await completeCommand(idempotency, handle, scope, 200, {
         receipt_id: done.receiptId,
       } satisfies StoredCommand);
+      // The approval's own receipt, made by the rider first and answered here under another key, is not a receipt this request made.
+      if (done.fresh) made.made('RECEIVED');
       return done;
     });
+    const result = made.committed();
+    if (result !== undefined) {
+      countReceipt(this.#options.metrics, 'OPS_ASSISTED', result);
+      if (result === 'RECEIVED') {
+        countAssistedReceipt(
+          this.#options.metrics,
+          request.body.reason,
+          request.body.confirmation_method,
+        );
+      }
+    }
     if ('refused' in stored) throw refusalOf(stored);
     return stored.planned;
   }
@@ -212,7 +242,9 @@ export class DeliveryRunReceipts {
   async #receive(
     handle: TransactionHandle,
     input: ReceiveInput,
-  ): Promise<Refused | { readonly planned: PlannedRun; readonly receiptId: string }> {
+  ): Promise<
+    Refused | { readonly planned: PlannedRun; readonly receiptId: string; readonly fresh: boolean }
+  > {
     const tx = transactionOf(handle);
     const approvalId = input.body.approval_id.toLowerCase();
     const absent = (): ApiException => (input.mode === 'RIDER' ? notAssigned() : notFound());
@@ -229,6 +261,7 @@ export class DeliveryRunReceipts {
       return {
         planned: await this.#current(handle, input.mode, input.id, standing),
         receiptId: standing,
+        fresh: false,
       };
     }
     const current = await this.#head(handle, input.mode, input.id);
@@ -279,6 +312,7 @@ export class DeliveryRunReceipts {
       return {
         planned: await this.#current(handle, input.mode, input.id, verdict.receipt_id ?? receiptId),
         receiptId: verdict.receipt_id ?? receiptId,
+        fresh: false,
       };
     }
     await this.#options.audit.write(handle, {
@@ -308,6 +342,7 @@ export class DeliveryRunReceipts {
     return {
       planned: await this.#current(handle, input.mode, input.id, verdict.receipt_id),
       receiptId: verdict.receipt_id,
+      fresh: true,
     };
   }
 

@@ -1401,3 +1401,395 @@ describe('the alert rules of the day-end lane (SLICE-002; the owner’s decision
     expect(document).toContain('5. **Day-end lane missed or failing**');
   });
 });
+
+describe('the alert rules of the delivery day (SLICE-002, Batch 12, Part E; every figure and severity provisional)', () => {
+  const approvals = (result: string) => `delivery_run_approvals_total{result="${result}"}`;
+  const receipts = (method: string, result: string) =>
+    `delivery_run_receipts_total{method="${method}",result="${result}"}`;
+  const ASSISTED =
+    'delivery_run_assisted_receipts_total{confirmation="PHONE_CALL",reason="CONNECTIVITY_LOSS"}';
+  const reported = (kind: string, stage: string) =>
+    `delivery_load_discrepancies_reported_total{kind="${kind}",stage="${stage}"}`;
+  const recalls = (event: string) => `delivery_run_recalls_total{event="${event}"}`;
+  const notices = (notice: string, stage: string, channel = 'SMS') =>
+    `delivery_notices_total{channel="${channel}",notice="${notice}",stage="${stage}"}`;
+  const withheld = (notice: string, reason: string) =>
+    `delivery_notices_withheld_total{notice="${notice}",reason="${reason}"}`;
+  const unjudged = (cause: string) => `delivery_recipient_texts_unjudged{cause="${cause}"}`;
+  const parts = (part: string, outcome: string) =>
+    `delivery_day_end_parts_total{outcome="${outcome}",part="${part}"}`;
+  /** A history of one series that grows from `from` to `to` over `minutes`, read every five minutes, by an API process. */
+  const grown = (
+    minutes: number,
+    series: string,
+    from: number,
+    to: number,
+    instance = 'api-1',
+  ): Scrape[] =>
+    Array.from({ length: minutes / 5 + 1 }, (_, step) =>
+      scrape(step * 5, { [series]: from + ((to - from) * step) / (minutes / 5) }, instance),
+    );
+
+  const RULES = [
+    ['delivery_approvals_refused_repeatedly', 'Delivery loads', 'SEV-3'],
+    ['delivery_assisted_receipts_repeated', 'Delivery loads', 'SEV-3'],
+    ['delivery_day_end_part_stalled', 'Delivery day end', 'SEV-3'],
+    ['delivery_load_discrepancy_reported', 'Delivery loads', 'SEV-3'],
+    ['delivery_morning_text_failed', 'Delivery notices', 'SEV-3'],
+    ['delivery_morning_text_withheld_for_amount', 'Delivery notices', 'SEV-3'],
+    ['delivery_notice_outcome_uncertain', 'Delivery notices', 'SEV-3'],
+    ['delivery_notices_failed_repeatedly', 'Delivery notices', 'SEV-3'],
+    ['delivery_receipt_refused', 'Delivery loads', 'SEV-3'],
+    ['delivery_recall_opened', 'Delivery loads', 'SEV-3'],
+    ['delivery_recall_parcel_unrecovered', 'Delivery loads', 'SEV-2'],
+    ['delivery_recipient_texts_hub_unjudged', 'Delivery notices', 'SEV-3'],
+  ] as const;
+
+  // Break caught: a rule of the delivery day without its mark (a launch default read as the owner's figure), a mark on a rule the owner has settled, or a severity or runbook other than the one the document states.
+  it('are the twelve provisional rules, each with its row, its severity and the runbook of section 4.3g, and no other rule is marked provisional', () => {
+    const mine = ALERT_RULES.filter((rule) => RULES.some(([id]) => id === rule.id));
+    expect(mine.map((rule) => [rule.id, rule.alert, rule.severity]).toSorted()).toEqual(
+      RULES.map(([id, alert, severity]) => [id, alert, severity]).toSorted(),
+    );
+    for (const rule of mine) {
+      expect(rule.runbook, rule.id).toBe('§4.3g');
+      expect(rule.provisional, rule.id).toBe(true);
+    }
+    expect(
+      ALERT_RULES.filter((rule) => rule.provisional === true)
+        .map((rule) => rule.id)
+        .toSorted(),
+    ).toEqual(RULES.map(([id]) => id).toSorted());
+  });
+
+  it('fire nothing on a quiet history', () => {
+    expect(
+      firing([
+        scrape(0, { [approvals('APPROVED')]: 3, [receipts('RIDER', 'RECEIVED')]: 2 }, 'api-1'),
+        scrape(15, { [approvals('APPROVED')]: 9, [receipts('RIDER', 'RECEIVED')]: 8 }, 'api-1'),
+        scrape(15, { [notices('MORNING_TEXT', 'SENT')]: 40 }, 'worker-1'),
+      ]),
+    ).toEqual([]);
+  });
+
+  describe('the approval of a load', () => {
+    // Break caught: a refusal alerted at the first one (two officers who meet one blocker are the rule working), or never.
+    it('fires at five refusals in 15 minutes of the whole service, and not at four or over a longer time', () => {
+      expect(firing(grown(15, approvals('REFUSED'), 0, 5))).toEqual([
+        'delivery_approvals_refused_repeatedly',
+      ]);
+      expect(firing(grown(15, approvals('REFUSED'), 0, 4))).toEqual([]);
+      expect(firing(grown(30, approvals('REFUSED'), 0, 5))).toEqual([]);
+      // The figure is the service's: three counted by one process and two by another are five.
+      expect(
+        firing([
+          scrape(0, { [approvals('REFUSED')]: 0 }, 'api-1'),
+          scrape(15, { [approvals('REFUSED')]: 3 }, 'api-1'),
+          scrape(0, { [approvals('REFUSED')]: 0 }, 'api-2'),
+          scrape(15, { [approvals('REFUSED')]: 2 }, 'api-2'),
+        ]),
+      ).toEqual(['delivery_approvals_refused_repeatedly']);
+    });
+
+    // Break caught: an approval or a withdrawal read as a refusal.
+    it('does not fire for approvals made or withdrawn', () => {
+      expect(
+        firing([
+          scrape(0, { [approvals('APPROVED')]: 0, [approvals('WITHDRAWN')]: 0 }),
+          scrape(15, { [approvals('APPROVED')]: 20, [approvals('WITHDRAWN')]: 9 }),
+        ]),
+      ).toEqual([]);
+    });
+  });
+
+  describe('the receipt of a load', () => {
+    // Break caught: a refused receipt (the approval ended, the rider holding a load nobody approved) that pages no one, or a receipt made that pages.
+    it('fires at the first receipt refused, by the rider or an officer, and not for one received', () => {
+      expect(firing(grown(15, receipts('RIDER', 'REFUSED'), 0, 1))).toEqual([
+        'delivery_receipt_refused',
+      ]);
+      expect(firing(grown(15, receipts('OPS_ASSISTED', 'REFUSED'), 0, 1))).toEqual([
+        'delivery_receipt_refused',
+      ]);
+      expect(firing(grown(15, receipts('RIDER', 'RECEIVED'), 0, 30))).toEqual([]);
+    });
+
+    // Break caught: an exception path alerted at its first use, or a rate of it never told.
+    it('fires at three assisted receipts in an hour, and not at two or over a longer time', () => {
+      expect(firing(grown(60, ASSISTED, 0, 3))).toEqual(['delivery_assisted_receipts_repeated']);
+      expect(firing(grown(60, ASSISTED, 0, 2))).toEqual([]);
+      expect(firing(grown(120, ASSISTED, 0, 3))).toEqual([]);
+    });
+  });
+
+  describe('the reports against a load and its recall', () => {
+    // Break caught: unreconciled work that nobody is told of: a report of any kind, before or after the receipt.
+    it('fires at the first report against a load, whatever it found and whenever it was made', () => {
+      for (const [kind, stage] of [
+        ['MISSING', 'BEFORE_RECEIPT'],
+        ['DAMAGED', 'AFTER_RECEIPT'],
+        ['UNEXPECTED', 'BEFORE_RECEIPT'],
+        ['OTHER', 'AFTER_RECEIPT'],
+      ] as const) {
+        expect(firing(grown(15, reported(kind, stage), 0, 1)), `${kind} ${stage}`).toEqual([
+          'delivery_load_discrepancy_reported',
+        ]);
+      }
+      expect(
+        firing(grown(15, 'delivery_load_discrepancies_resolved_total{resolution="NOTED"}', 0, 4)),
+      ).toEqual([]);
+    });
+
+    // Break caught: a recall opened told as a parcel unrecovered (a SEV-2 for an ordinary recall), or a gap or a parcel held that is not told as SEV-2.
+    it('tells a recall opened as SEV-3 and a gap or a parcel held as not recovered as SEV-2', () => {
+      const opened = grown(15, recalls('OPENED'), 0, 1);
+      expect(firing(opened)).toEqual(['delivery_recall_opened']);
+      for (const event of ['ESCALATED', 'HELD_AS_NOT_RECOVERED']) {
+        const history = grown(15, recalls(event), 0, 1);
+        expect(firing(history), event).toEqual(['delivery_recall_parcel_unrecovered']);
+        expect(firingAlerts(history).map((rule) => rule.severity)).toEqual(['SEV-2']);
+      }
+      expect(firing(grown(15, recalls('COMPLETED'), 0, 3))).toEqual([]);
+    });
+  });
+
+  describe('the notices of the delivery day', () => {
+    // Break caught: a volume-free tripwire that waits for twenty attempts (a hub's notices never make them), or fires on one failure of a kind that is not the mandatory text.
+    it('fires at three notices failed in 15 minutes, of any notice and channel, and not at two', () => {
+      expect(
+        firing([
+          scrape(0, {}, 'worker-1'),
+          scrape(
+            15,
+            {
+              [notices('REMINDER_VENDOR', 'FAILED')]: 1,
+              [notices('ISSUE_SENDER', 'FAILED')]: 1,
+              [notices('PARCEL_HELD', 'FAILED', 'FEED')]: 1,
+            },
+            'worker-1',
+          ),
+        ]),
+      ).toEqual(['delivery_notices_failed_repeatedly']);
+      expect(
+        firing([
+          scrape(0, {}, 'worker-1'),
+          scrape(
+            15,
+            { [notices('REMINDER_VENDOR', 'FAILED')]: 1, [notices('ISSUE_SENDER', 'FAILED')]: 1 },
+            'worker-1',
+          ),
+        ]),
+      ).toEqual([]);
+    });
+
+    // Break caught: the mandatory text that fails unseen, or the queued, sent and delivered stages read as failures.
+    it('fires at the first delivery-morning text failed, and not for one queued, sent or delivered', () => {
+      expect(firing(grown(15, notices('MORNING_TEXT', 'FAILED'), 0, 1, 'worker-1'))).toEqual([
+        'delivery_morning_text_failed',
+      ]);
+      for (const stage of ['DECIDED', 'QUEUED', 'SENT', 'DELIVERED', 'NOT_DELIVERED']) {
+        expect(firing(grown(15, notices('MORNING_TEXT', stage), 0, 9, 'worker-1')), stage).toEqual(
+          [],
+        );
+      }
+    });
+
+    // Break caught: a text withheld for its amount that is not told, or any other reason (a switch, an overtaken text) told as it.
+    it('fires at a morning text withheld for its amount, and not for another reason or another notice', () => {
+      expect(
+        firing(grown(15, withheld('MORNING_TEXT', 'AMOUNT_UNRESOLVED'), 0, 1, 'worker-1')),
+      ).toEqual(['delivery_morning_text_withheld_for_amount']);
+      expect(firing(grown(15, withheld('MORNING_TEXT', 'OVERTAKEN'), 0, 5, 'worker-1'))).toEqual(
+        [],
+      );
+      expect(
+        firing(grown(15, withheld('REMINDER_SENDER', 'AMOUNT_UNRESOLVED'), 0, 5, 'worker-1')),
+      ).toEqual([]);
+    });
+
+    // Break caught: a text whose outcome is unknown that no one is told of (and so is repeated blind), or any send told as unknown.
+    it('fires at the first text of unknown outcome, and not for a send that was accepted, retried or refused', () => {
+      expect(
+        firing(grown(15, 'notification_sends_total{result="UNCERTAIN"}', 0, 1, 'worker-1')),
+      ).toEqual(['delivery_notice_outcome_uncertain']);
+      for (const result of ['SENT', 'RETRY', 'REJECTED']) {
+        expect(
+          firing(grown(15, `notification_sends_total{result="${result}"}`, 0, 2, 'worker-1')),
+          result,
+        ).not.toContain('delivery_notice_outcome_uncertain');
+      }
+    });
+
+    // Break caught: a hub that sends no morning text left silent, a zone with no heads-up value (the normal state until the owner sets one) paged, or a lane that has not looked read as one that found nothing.
+    it('fires while a hub sends no morning text, and falls quiet at the first reading that is clear', () => {
+      expect(firing([scrape(0, { [unjudged('HUB_NOT_SET')]: 1 }, 'worker-1')])).toEqual([
+        'delivery_recipient_texts_hub_unjudged',
+      ]);
+      expect(firing([scrape(0, { [unjudged('HUB_UNUSABLE')]: 2 }, 'worker-1')])).toEqual([
+        'delivery_recipient_texts_hub_unjudged',
+      ]);
+      expect(
+        firing([
+          scrape(0, { [unjudged('HUB_NOT_SET')]: 1 }, 'worker-1'),
+          scrape(5, { [unjudged('HUB_NOT_SET')]: 0 }, 'worker-1'),
+        ]),
+      ).toEqual([]);
+      expect(firing([scrape(0, { [unjudged('ZONE_NOT_SET')]: 4 }, 'worker-1')])).toEqual([]);
+      expect(firing([scrape(0, {}, 'worker-1')])).toEqual([]);
+    });
+  });
+
+  describe('a part of the day-end lane', () => {
+    const CHECKED = 'delivery_day_end_runs_total{outcome="CHECKED"}';
+    /** A worker that is alive (it serves its gauge) and checks every five minutes, its parts' counters as given at each reading. The backstop's runs grow, so that only the day-end rules speak. */
+    const lane = (
+      minutes: number,
+      counters: (minute: number) => Record<string, number>,
+      checks = true,
+    ): Scrape[] =>
+      Array.from({ length: minutes / 5 + 1 }, (_, step) =>
+        scrape(step * 5, {
+          [AGE]: 0,
+          'pickup_backstop_runs_total{outcome="CHECKED"}': step * 5,
+          [CHECKED]: checks ? step : 0,
+          ...counters(step * 5),
+        }),
+      );
+
+    // Break caught: a part that is starved or raising for half an hour while the lane checks, left unseen (the whole check cannot say which part), or paged sooner than half an hour.
+    it('fires when a part completed no run in 30 minutes while it was starved of time or raised', () => {
+      const starved = (minute: number) => ({
+        [parts('NOTICES', 'DONE')]: minute,
+        [parts('DRAFTS', 'DONE')]: minute,
+        [parts('CLOCK', 'DONE')]: 0,
+        [parts('CLOCK', 'NO_TIME')]: minute,
+      });
+      expect(firing(lane(45, starved))).toEqual(['delivery_day_end_part_stalled']);
+      expect(firing(lane(25, starved))).toEqual([]);
+      const raising = (minute: number) => ({
+        [parts('NOTICES', 'DONE')]: 0,
+        [parts('NOTICES', 'FAILED')]: minute,
+        [parts('DRAFTS', 'DONE')]: minute,
+        [parts('CLOCK', 'DONE')]: minute,
+      });
+      expect(firing(lane(45, raising))).toEqual(['delivery_day_end_part_stalled']);
+    });
+
+    // Break caught: a part that ran once in the half hour told as stalled, a part whose place another worker holds (a second worker is no fault) told as one, or a healthy lane told.
+    it('does not fire for a part that completed a run in the half hour, one another worker holds, or a healthy lane', () => {
+      const healthy = (minute: number) => ({
+        [parts('NOTICES', 'DONE')]: minute / 5,
+        [parts('DRAFTS', 'DONE')]: minute / 5,
+        [parts('CLOCK', 'DONE')]: minute / 5,
+      });
+      expect(firing(lane(45, healthy))).toEqual([]);
+      // Starved for most of the half hour and done once: it ran.
+      const once = (minute: number) => ({
+        [parts('CLOCK', 'DONE')]: minute >= 30 ? 1 : 0,
+        [parts('CLOCK', 'NO_TIME')]: minute,
+      });
+      expect(firing(lane(45, once))).toEqual([]);
+      const busy = (minute: number) => ({ [parts('CLOCK', 'BUSY')]: minute });
+      expect(firing(lane(45, busy))).toEqual([]);
+    });
+
+    // Break caught: one outage told twice, a lane that stopped altogether told as a part that stalled as well as a lane that missed its checks.
+    it('is not told for a lane that stopped altogether, which is the missed checks alone', () => {
+      const stopped = (minute: number) => ({ [parts('CLOCK', 'NO_TIME')]: minute > 0 ? 1 : 0 });
+      expect(firing(lane(45, stopped, false))).toEqual(['delivery_day_end_checks_missed']);
+    });
+  });
+
+  // Break caught: a rule reading a series the catalogue does not define (a renamed series would leave the rule silent for ever), or a label value the catalogue does not allow.
+  it('read the catalogue’s series, and label values the catalogue allows', () => {
+    const source = readFileSync(resolve(import.meta.dirname, 'alert-rules.ts'), 'utf8');
+    for (const name of [
+      'delivery_run_approvals_total',
+      'delivery_run_receipts_total',
+      'delivery_run_assisted_receipts_total',
+      'delivery_load_discrepancies_reported_total',
+      'delivery_run_recalls_total',
+      'delivery_notices_total',
+      'delivery_notices_withheld_total',
+      'delivery_day_end_parts_total',
+      'notification_sends_total',
+    ] as const) {
+      expect(source, name).toContain(`'${name}'`);
+      expect(METRIC_DEFINITIONS[name].kind, name).toBe('counter');
+    }
+    expect(source).toContain("'delivery_recipient_texts_unjudged'");
+    expect(METRIC_DEFINITIONS.delivery_recipient_texts_unjudged.kind).toBe('gauge');
+    expect(METRIC_DEFINITIONS.delivery_run_approvals_total.labels.result).toContain('REFUSED');
+    expect(METRIC_DEFINITIONS.delivery_run_receipts_total.labels.result).toContain('REFUSED');
+    expect(METRIC_DEFINITIONS.delivery_run_recalls_total.labels.event).toEqual(
+      expect.arrayContaining(['OPENED', 'ESCALATED', 'HELD_AS_NOT_RECOVERED']),
+    );
+    expect(METRIC_DEFINITIONS.delivery_notices_total.labels.notice).toContain('MORNING_TEXT');
+    expect(METRIC_DEFINITIONS.delivery_notices_total.labels.stage).toContain('FAILED');
+    expect(METRIC_DEFINITIONS.delivery_notices_withheld_total.labels.reason).toContain(
+      'AMOUNT_UNRESOLVED',
+    );
+    expect(METRIC_DEFINITIONS.delivery_day_end_parts_total.labels.outcome).toEqual(
+      expect.arrayContaining(['DONE', 'NO_TIME', 'FAILED']),
+    );
+    expect(METRIC_DEFINITIONS.notification_sends_total.labels.result).toContain('UNCERTAIN');
+    expect(METRIC_DEFINITIONS.delivery_recipient_texts_unjudged.labels.cause).toEqual(
+      expect.arrayContaining(['HUB_NOT_SET', 'HUB_UNUSABLE', 'ZONE_NOT_SET']),
+    );
+  });
+
+  // Break caught: a figure or a severity changed in the rules and not in the document that owns it, or the other way round; a row that does not say it is provisional; and a runbook the rules point to that the document does not have.
+  it('states in OBSERVABILITY_AND_RECOVERY.md the figures the rules judge, marks them provisional, and has the runbook they point to', () => {
+    const document = readFileSync(
+      resolve(import.meta.dirname, '../../../../../architecture/OBSERVABILITY_AND_RECOVERY.md'),
+      'utf8',
+    );
+    const row = (domain: string): string =>
+      document.split('\n').find((line) => line.startsWith(`| **${domain}**`)) ?? '';
+    expect(document).toContain('| **Delivery loads** *(21 December 2026)*|');
+    expect(document).toContain('| **Delivery notices** *(21 December 2026)*|');
+    expect(document).toContain('### 4.3g The delivery day');
+    for (const alert of ['Delivery loads', 'Delivery notices']) {
+      expect(row(alert), alert).toContain('provisional');
+    }
+    const loads = row('Delivery loads');
+    expect(loads).toContain('**five or more** approvals refused in 15 minutes');
+    expect(loads).toContain('**a receipt refused**');
+    expect(loads).toContain('**three or more assisted receipts** in an hour');
+    expect(loads).toContain('**a report against a load**');
+    expect(loads).toContain('**a recall opened**');
+    expect(loads).toContain(
+      'at SEV-2, **a recall that recorded a gap for Senior Ops or held a parcel as not recovered**',
+    );
+    const notices = row('Delivery notices');
+    expect(notices).toContain('**three or more** failed in 15 minutes');
+    expect(notices).toContain("**a recipient's delivery-morning text failed**");
+    expect(notices).toContain('**a morning text withheld**');
+    expect(notices).toContain('**a text that is never sent twice with an unknown outcome**');
+    expect(notices).toContain('**a hub that sends no morning text**');
+    expect(row('Delivery day end')).toContain(
+      "**A part of the lane** (the recipient's texts, the drafts, the holding clock) **that completed no run in 30 minutes while it was starved of time or failing**",
+    );
+    // The thresholds table (3.2) states each figure too, and marks the two new rows provisional.
+    const thresholds = document
+      .split('\n')
+      .filter(
+        (line) =>
+          line.startsWith('| **Delivery loads** *(provisional)*|') ||
+          line.startsWith('| **Delivery notices** *(provisional)*|'),
+      );
+    expect(thresholds).toHaveLength(2);
+    expect(thresholds.join('\n')).toContain('**five or more** approvals refused in 15 minutes');
+    expect(thresholds.join('\n')).toContain('**three or more** notices failed in 15 minutes');
+    expect(document).toContain(
+      'a part of the lane that completed no run in 30 minutes while starved of time or failing',
+    );
+    // A threshold is marked in the code too: a comment that says PROVISIONAL stands beside each rule's figure.
+    const source = readFileSync(resolve(import.meta.dirname, 'alert-rules.ts'), 'utf8');
+    for (const [id] of RULES) {
+      const at = source.indexOf(`id: '${id}'`);
+      expect(at, id).toBeGreaterThan(0);
+      expect(source.slice(at, at + 900), id).toContain('PROVISIONAL');
+    }
+  });
+});

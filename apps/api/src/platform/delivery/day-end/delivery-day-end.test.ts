@@ -7,6 +7,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { ManualClock } from '../../../test-support/manual-clock.js';
 import type { SecurityContext } from '../../database/transaction-context.js';
+import { BoundedMetrics } from '../../metrics/bounded.metrics.adapter.js';
+import { renderExposition } from '../../metrics/exposition.js';
 import { DELIVERY_WORKER_PRINCIPAL_ID } from '../delivery-parameters.js';
 import {
   DAY_END_BATCH_SIZE,
@@ -15,10 +17,19 @@ import {
   deliveryDayEndTask,
   MAX_HOLD_CLOCK_ROUNDS,
   MAX_RECIPIENT_NOTICE_ROUNDS,
+  textsUnjudgedGauges,
   type DayEndReport,
   type HoldClockReport,
   type RecipientNoticeReport,
+  type RecipientTextsUnjudged,
 } from './delivery-day-end.js';
+
+/** The series the Batch 12 signals added, kept apart from the lane's older counters so that what the older tests count stays as it was. */
+const SIGNALS = new Set([
+  'delivery_day_end_parts_total',
+  'delivery_hold_clock_parcels_total',
+  'delivery_notices_total',
+]);
 
 /**
  * The day-end lane (SLICE-002, task C5) without a database: the context it opens, the one function it calls and with what, the report it reads from the answer, and the task that runs it on the
@@ -202,7 +213,9 @@ describe('the day-end lane as a task of the worker', () => {
     const holdPages = [...pages];
     const answers = [...reports];
     const counted: string[] = [];
+    const signals: string[] = [];
     const recorded: number[] = [];
+    const unjudgedTexts: RecipientTextsUnjudged[] = [];
     const info = vi.fn();
     const error = vi.fn();
     const lane = {
@@ -226,20 +239,30 @@ describe('the day-end lane as a task of the worker', () => {
         return next instanceof Error ? Promise.reject(next) : Promise.resolve(next);
       }),
       recordUnjudged: (count: number) => void recorded.push(count),
+      recordTextsUnjudged: (figures: RecipientTextsUnjudged) => void unjudgedTexts.push(figures),
     };
     const task = deliveryDayEndTask({
       lane,
       logger: { info, warn, error } as unknown as Logger,
       metrics: {
-        increment: (name: string, labels?: Readonly<Record<string, string>>) =>
-          void counted.push(labels === undefined ? name : `${name}:${labels.outcome ?? ''}`),
+        increment: (name: string, labels?: Readonly<Record<string, string>>) => {
+          if (SIGNALS.has(name)) {
+            signals.push(
+              `${name}{${Object.entries(labels ?? {})
+                .map(([label, value]) => `${label}=${value}`)
+                .join(',')}}`,
+            );
+            return;
+          }
+          counted.push(labels === undefined ? name : `${name}:${labels.outcome ?? ''}`);
+        },
         observe: () => undefined,
       },
       intervalMs: 15 * 60_000,
       clock,
       ...taskOptions,
     });
-    return { task, lane, counted, recorded, info, warn, error, order };
+    return { task, lane, counted, signals, recorded, unjudgedTexts, info, warn, error, order };
   };
 
   // Break caught: a task on another cadence than it was given, or with no budget of its own.
@@ -484,5 +507,145 @@ describe('the day-end lane as a task of the worker', () => {
     expect(lane.runOnce).not.toHaveBeenCalled();
     expect(recorded).toEqual([]);
     expect(counted).toEqual([]);
+  });
+
+  // Break caught (Batch 12, Part E): a part of a run that raised, was starved or found its place held read as a part that ran, so that no signal says which part of the lane is not working.
+  it('counts each part of a run once, by what it came to', async () => {
+    const parts = (signals: readonly string[]): string[] =>
+      signals.filter((each) => each.startsWith('delivery_day_end_parts_total')).toSorted();
+    const done = arrange([report()]);
+    await done.task.run(new AbortController().signal);
+    expect(parts(done.signals)).toEqual([
+      'delivery_day_end_parts_total{part=CLOCK,outcome=DONE}',
+      'delivery_day_end_parts_total{part=DRAFTS,outcome=DONE}',
+      'delivery_day_end_parts_total{part=NOTICES,outcome=DONE}',
+    ]);
+    // The texts took the run: the drafts and the clock got no time, and are the first of the next run.
+    const starved = arrange([report(), report()], { msPerNotice: 50_000 });
+    await starved.task.run(new AbortController().signal);
+    expect(parts(starved.signals)).toEqual([
+      'delivery_day_end_parts_total{part=CLOCK,outcome=NO_TIME}',
+      'delivery_day_end_parts_total{part=DRAFTS,outcome=NO_TIME}',
+      'delivery_day_end_parts_total{part=NOTICES,outcome=DONE}',
+    ]);
+    await starved.task.run(new AbortController().signal);
+    expect(parts(starved.signals).filter((each) => each.endsWith('DONE}'))).toHaveLength(4);
+    // Another worker holds the places of the texts and of the clock; the drafts are the lane's own.
+    const busy = arrange([report()], {
+      notices: [texts({ busy: true })],
+      pages: [page({ busy: true })],
+    });
+    await busy.task.run(new AbortController().signal);
+    expect(parts(busy.signals)).toEqual([
+      'delivery_day_end_parts_total{part=CLOCK,outcome=BUSY}',
+      'delivery_day_end_parts_total{part=DRAFTS,outcome=DONE}',
+      'delivery_day_end_parts_total{part=NOTICES,outcome=BUSY}',
+    ]);
+  });
+
+  // Break caught: a part that raised counted as done, or the parts an earlier one kept from running counted as starved.
+  it('counts a part that raised as failed, and counts no part it did not reach', async () => {
+    const drafts = arrange([new Error('the database is away')]);
+    await expect(drafts.task.run(new AbortController().signal)).rejects.toThrow('away');
+    expect(drafts.signals).toEqual([
+      'delivery_day_end_parts_total{part=NOTICES,outcome=DONE}',
+      'delivery_day_end_parts_total{part=DRAFTS,outcome=FAILED}',
+    ]);
+    // The texts' own failure is caught and the lane goes on to the drafts and the clock.
+    const texted = arrange([report()], { notices: [new Error('no answer')] });
+    await texted.task.run(new AbortController().signal);
+    expect(texted.signals.toSorted()).toEqual([
+      'delivery_day_end_parts_total{part=CLOCK,outcome=DONE}',
+      'delivery_day_end_parts_total{part=DRAFTS,outcome=DONE}',
+      'delivery_day_end_parts_total{part=NOTICES,outcome=FAILED}',
+    ]);
+  });
+
+  // Break caught: a run told to stop that counts the parts it never began as starved (a worker shutting down is no part starved).
+  it('counts no part of a run that was told to stop before it began', async () => {
+    const { task, signals } = arrange([]);
+    const stop = new AbortController();
+    stop.abort();
+    await task.run(stop.signal);
+    expect(signals).toEqual([]);
+  });
+
+  // Break caught: the moves of the holding clock left uncounted, counted under another result, or counted for a page another worker held.
+  it('counts what the holding clock did to the held parcels of each page, by result, and nothing for a page it did not take', async () => {
+    const moved = (signals: readonly string[], result: string): number =>
+      signals.filter((each) => each === `delivery_hold_clock_parcels_total{result=${result}}`)
+        .length;
+    const paged = arrange([report()], {
+      pages: [
+        page({ more: true, requeued: 2, notices: 1, reviews: 3, unjudged: 1 }),
+        page({ requeued: 1 }),
+      ],
+    });
+    await paged.task.run(new AbortController().signal);
+    expect(moved(paged.signals, 'REQUEUED')).toBe(3);
+    expect(moved(paged.signals, 'NOTICE_DECIDED')).toBe(1);
+    expect(moved(paged.signals, 'REVIEW_PLACED')).toBe(3);
+    expect(moved(paged.signals, 'UNJUDGED')).toBe(1);
+    const busy = arrange([report()], { pages: [page({ busy: true, requeued: 9 })] });
+    await busy.task.run(new AbortController().signal);
+    expect(moved(busy.signals, 'REQUEUED')).toBe(0);
+  });
+
+  // Break caught: the texts the lane decided counted as sent (a draft is not a message that left), counted under the other notice, or counted for a check that was held by another worker.
+  it("counts the recipient's texts the lane decided as drafts, by notice", async () => {
+    const decided = (signals: readonly string[], notice: string): number =>
+      signals.filter(
+        (each) => each === `delivery_notices_total{notice=${notice},channel=SMS,stage=DECIDED}`,
+      ).length;
+    const paged = arrange([report()], {
+      notices: [texts({ more: true, morning: 2 }), texts({ morning: 1, headsUp: 1 })],
+    });
+    await paged.task.run(new AbortController().signal);
+    expect(decided(paged.signals, 'MORNING_TEXT')).toBe(3);
+    expect(decided(paged.signals, 'HEADS_UP')).toBe(1);
+    expect(paged.signals.filter((each) => each.startsWith('delivery_notices_total'))).toHaveLength(
+      4,
+    );
+    const busy = arrange([report()], { notices: [texts({ busy: true, morning: 5 })] });
+    await busy.task.run(new AbortController().signal);
+    expect(busy.signals.filter((each) => each.startsWith('delivery_notices_total'))).toEqual([]);
+  });
+
+  // Break caught: the hubs and zones the texts could not judge counted twice for a place told on two pages, kept from a check that did not look, or read for a lane that has not looked.
+  it('keeps what the latest check of the texts could not judge, once for each hub and zone, and nothing from a check that did not look', async () => {
+    const hub = '5eed0100-0000-4000-8000-000000000001';
+    const other = '5eed0100-0000-4000-8000-000000000002';
+    const zone = '5eed0100-0000-4000-8000-0000000000aa';
+    const told = arrange([report()], {
+      notices: [
+        texts({ more: true, unconfiguredHubs: [hub, other], unsetZones: [zone] }),
+        texts({ unconfiguredHubs: [hub], invalidHubs: [other] }),
+      ],
+    });
+    await told.task.run(new AbortController().signal);
+    expect(told.unjudgedTexts).toEqual([{ hubNotSet: 2, hubUnusable: 1, zoneNotSet: 1 }]);
+    const busy = arrange([report()], { notices: [texts({ busy: true, unconfiguredHubs: [hub] })] });
+    await busy.task.run(new AbortController().signal);
+    expect(busy.unjudgedTexts).toEqual([]);
+    const clean = arrange([report()]);
+    await clean.task.run(new AbortController().signal);
+    expect(clean.unjudgedTexts).toEqual([{ hubNotSet: 0, hubUnusable: 0, zoneNotSet: 0 }]);
+  });
+});
+
+describe('the lane’s memory of what the recipient’s texts could not judge (SLICE-002, Batch 12, Part E)', () => {
+  // Break caught: a lane that has not looked read as one that found nothing, or a figure that is not served as the gauge the catalogue defines.
+  it('has no figure before a check has looked, keeps the latest, and serves it as the catalogue’s gauge', () => {
+    const lane = new DeliveryDayEnd({ database: {} as never, clock: new ManualClock() });
+    expect(lane.textsUnjudged).toBeUndefined();
+    lane.recordTextsUnjudged({ hubNotSet: 2, hubUnusable: 0, zoneNotSet: 1 });
+    expect(lane.textsUnjudged).toEqual({ hubNotSet: 2, hubUnusable: 0, zoneNotSet: 1 });
+    const text = renderExposition(
+      new BoundedMetrics({ policy: 'throw', clock: new ManualClock() }).snapshot(),
+      textsUnjudgedGauges(lane.textsUnjudged ?? { hubNotSet: -1, hubUnusable: -1, zoneNotSet: -1 }),
+    );
+    expect(text).toContain('delivery_recipient_texts_unjudged{cause="HUB_NOT_SET"} 2');
+    expect(text).toContain('delivery_recipient_texts_unjudged{cause="HUB_UNUSABLE"} 0');
+    expect(text).toContain('delivery_recipient_texts_unjudged{cause="ZONE_NOT_SET"} 1');
   });
 });

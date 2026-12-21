@@ -18,7 +18,32 @@ import {
   VENDOR_SUSPENSION_RESULTS,
 } from '../auth/vendor/vendor-vocabulary.js';
 import { DELIVERY_CHANNELS, TERMINAL_FAILURE_CLASSES } from '../delivery/delivery-vocabulary.js';
-import { OUTBOX_OUTCOMES, SUPPRESSION_REASONS } from '../notifications/notification-vocabulary.js';
+import {
+  NOTIFICATION_CHANNELS,
+  OUTBOX_OUTCOMES,
+  SUPPRESSION_REASONS,
+} from '../notifications/notification-vocabulary.js';
+import {
+  APPROVAL_CHECKS,
+  ASSISTED_RECEIPT_CONFIRMATIONS,
+  ASSISTED_RECEIPT_REASONS,
+  CALL_ACTORS,
+  CALL_OUTCOMES,
+  DAY_END_PART_OUTCOMES,
+  DAY_END_PARTS,
+  DISCREPANCY_OFFICER_RESOLUTIONS,
+  DISCREPANCY_REPORT_KINDS,
+  DISCREPANCY_REPORT_STAGES,
+  HOLD_ACTS,
+  HOLD_CLOCK_RESULTS,
+  LOAD_APPROVAL_RESULTS,
+  NOTICE_KINDS,
+  NOTICE_STAGES,
+  RECALL_EVENTS,
+  RECEIPT_METHODS,
+  RECEIPT_RESULTS,
+  RECIPIENT_TEXTS_UNJUDGED_CAUSES,
+} from './delivery-signals-vocabulary.js';
 
 /*
  * The closed catalogue of metrics (S0.15; OBSERVABILITY_AND_RECOVERY.md §3). A metric exists only if it is defined here, with a
@@ -329,6 +354,145 @@ export const METRIC_DEFINITIONS = Object.freeze({
     labels: {},
     description:
       'Hubs the day-end lane could not judge at its latest check (end of day, or a hold setting, missing or unusable); absent until a check has run.',
+  }),
+  /**
+   * What each part of the day-end lane came to in a run (SLICE-002, Batch 12, Part E; OBSERVABILITY_AND_RECOVERY.md section 3 and section 4.3g): the lane takes the recipient's texts (`NOTICES`), the drafts of an ended day (`DRAFTS`)
+   * and the holding area's clock (`CLOCK`) in turn, and a run counts each part once: `DONE` (it ran to its end), `BUSY` (another worker held its place), `NO_TIME` (the run's budget was spent before it began: **a part that is
+   * starved shows here**, and goes first in the next run) or `FAILED` (it raised). The whole check is `delivery_day_end_runs_total`, which cannot say which part is not working. Counted when the part has returned.
+   * Closed parts and outcomes, no identifier.
+   */
+  delivery_day_end_parts_total: define({
+    kind: 'counter',
+    labels: { part: DAY_END_PARTS, outcome: DAY_END_PART_OUTCOMES },
+    description: 'Parts of the day-end lane in a run, by part and what each came to.',
+  }),
+  /**
+   * What the holding area's clock did with the parcels of a page (SLICE-002, Batch 12, Part E): `REQUEUED` (moved to the next day's call), `NOTICE_DECIDED` (a sender's notice decided, a reminder among them), `REVIEW_PLACED` (a parcel
+   * placed in the senior review because its hold reached its review day) and `UNJUDGED` (a parcel the clock could not judge for want of a hold setting of its hub). The moments a hold crosses its ages, counted when the page's
+   * transaction has committed; the age of the oldest hold is the held-parcels read (`listHeldParcels`, `age_days`), which the runbook names. No identifier: which parcel is in the audit event.
+   */
+  delivery_hold_clock_parcels_total: define({
+    kind: 'counter',
+    labels: { result: HOLD_CLOCK_RESULTS },
+    description: 'Parcels the holding area clock moved, told or could not judge, by result.',
+  }),
+  /**
+   * What the latest check of the recipient's texts before delivery could not judge, by the cause (SLICE-002, Batch 12, Part E): `HUB_NOT_SET` (hubs with no morning time or no heads-up switch: they send no morning text),
+   * `HUB_UNUSABLE` (hubs with a time, a switch or a zone value that is not usable) and `ZONE_NOT_SET` (zones with a parcel waiting for a heads-up that nobody has set a value for: the normal state until the owner sets one, and
+   * **not an alert**). Read from the lane's memory when the worker's private metrics endpoint is read, and absent until a check has looked. No label but the cause: which hub or zone is in the worker's log.
+   */
+  delivery_recipient_texts_unjudged: define({
+    kind: 'gauge',
+    labels: { cause: RECIPIENT_TEXTS_UNJUDGED_CAUSES },
+    description:
+      'Hubs and zones the recipient-text check could not judge at its latest check, by cause; absent until a check has looked.',
+  }),
+  /**
+   * What each approval of a load came to (SLICE-002, Batch 12, Part E): `APPROVED`, `REFUSED` (the database refused it: the refusal is committed with its attempt and its enhanced event, and the officer is told every blocker) or
+   * `WITHDRAWN`. Counted once, **after the transaction has committed**: a replay of a stored answer, an act that rolled back, a stale `ETag` and a policy restart count nothing. The checks a refusal named are
+   * `delivery_run_approval_refusals_total`. Served by the API's metrics endpoint. No identifier: which run is in the audit event of the act.
+   */
+  delivery_run_approvals_total: define({
+    kind: 'counter',
+    labels: { result: LOAD_APPROVAL_RESULTS },
+    description: 'Approvals of a delivery run’s load, by what each came to.',
+  }),
+  /**
+   * The checks a refused approval was refused by (SLICE-002, Batch 12, Part E): **one count for each check the refusal names, once** (a refusal that names two checks counts each, and a check named by ten parcels counts once), so that
+   * the series is not the number of refusals (`delivery_run_approvals_total{result="REFUSED"}` is). The check is the family of the database's rule (`delivery-signals-vocabulary.ts`; `dispatch-signals.test.ts` holds the table to
+   * the text of `melarc.load_violations`). Counted after the commit, once for a fresh refusal and never for a replay of a stored one. Served by the API's metrics endpoint. No identifier.
+   */
+  delivery_run_approval_refusals_total: define({
+    kind: 'counter',
+    labels: { check: APPROVAL_CHECKS },
+    description: 'Checks a refused approval of a load was refused by, once for each refusal.',
+  }),
+  /**
+   * What each receipt of an approved load came to, by who made it (SLICE-002, Batch 12, Part E): the commit of a dispatch (`RECEIVED`) or the refusal that found the approval no longer true and ended it (`REFUSED`), by the assigned
+   * rider (`RIDER`) or by an officer on the rider's direct word (`OPS_ASSISTED`). **A receipt that already stands, answered again, counts nothing** (the approval is the key of the act). Counted after the commit. Served by the API's
+   * metrics endpoint. No identifier.
+   */
+  delivery_run_receipts_total: define({
+    kind: 'counter',
+    labels: { method: RECEIPT_METHODS, result: RECEIPT_RESULTS },
+    description: 'Receipts of an approved load, by who made them and what each came to.',
+  }),
+  /**
+   * The assisted receipts that were made (SLICE-002, Batch 12, Part E): an officer's receipt on the rider's own word, by why the rider could not act (a connectivity loss or a temporary technical problem) and how the officer had
+   * the word (in person, or by phone). A rate of them says the rider's app is not reaching the API; the receipt stands as the rider's own and is not a second acceptance. Counted after the commit of a receipt that was made,
+   * never for a refused or a repeated one. Served by the API's metrics endpoint. No identifier.
+   */
+  delivery_run_assisted_receipts_total: define({
+    kind: 'counter',
+    labels: { reason: ASSISTED_RECEIPT_REASONS, confirmation: ASSISTED_RECEIPT_CONFIRMATIONS },
+    description:
+      'Assisted receipts made, by the reason and by how the officer had the rider’s word.',
+  }),
+  /**
+   * What a call to the recall of a received load did (SLICE-002, Batch 12, Part E): `OPENED` it, `COMPLETED` it (every parcel verified back or held), recorded `ESCALATED` (the gap, for Senior Ops) or held a parcel
+   * `HELD_AS_NOT_RECOVERED` (a Senior Ops's act, and the parcel stays accountable). **A call that records nothing new counts nothing.** Counted after the commit. Served by the API's metrics endpoint. No identifier.
+   */
+  delivery_run_recalls_total: define({
+    kind: 'counter',
+    labels: { event: RECALL_EVENTS },
+    description: 'What calls to the recall of a received load did, by event.',
+  }),
+  /**
+   * The rider's reports against a load (SLICE-002, Batch 12, Part E), by what it found and by whether it reported before it received the load or after (a dispute that blocks the start). Each report bars the approval or the
+   * start until an officer resolves it. Counted after the commit, once for a report that was made and never for a repeat of it. Served by the API's metrics endpoint. No identifier.
+   */
+  delivery_load_discrepancies_reported_total: define({
+    kind: 'counter',
+    labels: { kind: DISCREPANCY_REPORT_KINDS, stage: DISCREPANCY_REPORT_STAGES },
+    description: 'Reports against a load, by what they found and when.',
+  }),
+  /** How an officer closed a report against a load (SLICE-002, Batch 12, Part E), by the resolution given; counted after the commit, once, never for a repeat. Served by the API's metrics endpoint. No identifier. */
+  delivery_load_discrepancies_resolved_total: define({
+    kind: 'counter',
+    labels: { resolution: DISCREPANCY_OFFICER_RESOLUTIONS },
+    description: 'Reports against a load closed by an officer, by resolution.',
+  }),
+  /**
+   * The calls made to a recipient before dispatch, **by who made them** (SLICE-002, Batch 12, Part E): the rider that holds the call (`RIDER`) or Ops (`OPS`), and what the call recorded (`confirmed`, `reschedule`,
+   * `address_correction`, `unreachable`, or `superseded`: the facts it was made about had moved, so it was kept and told `409`). **An attempt, not a parcel**: a parcel called three times counts three. Counted after the commit of a call
+   * that was written, never for a retry that was told the stored answer, and never for a call refused. Served by the API's metrics endpoint. No identifier, no number: whose parcel is in the audit event.
+   */
+  recipient_calls_total: define({
+    kind: 'counter',
+    labels: { actor: CALL_ACTORS, outcome: CALL_OUTCOMES },
+    description:
+      'Calls recorded to a recipient before dispatch, by who made them and what they recorded.',
+  }),
+  /**
+   * The writes of the holding area (SLICE-002, Batch 12, Part E): a follow-up (`FOLLOW_UP`), an escalation to Senior Ops (`ESCALATION`), a hold's extension (`EXTENSION`), a reinstated refusal (`REINSTATEMENT`), the Vendor's
+   * assistance and hold instruction (`VENDOR_ASSISTANCE`, `VENDOR_INSTRUCTION`) and an officer's contact instruction (`CONTACT_INSTRUCTION`). Counted after the commit, once, never for a retry told the stored answer and never for an
+   * act refused. Served by the API's metrics endpoint. No identifier.
+   */
+  delivery_hold_acts_total: define({
+    kind: 'counter',
+    labels: { act: HOLD_ACTS },
+    description: 'Writes of the holding area, by act.',
+  }),
+  /**
+   * Where each notice of the delivery day is (SLICE-002, Batch 12, Part E; OBSERVABILITY_AND_RECOVERY.md section 4.3g): the six notices of a held or changed parcel (told to the Vendor or to an individual sender: the
+   * notice's name says which) and the recipient's morning text and heads-up, by the channel and the stage. **A draft is told apart from a message that left**: `DECIDED` and `QUEUED` (or `PUBLISHED`, for a feed entry) are what the platform wrote, `SENT` is what the provider took and `DELIVERED`
+   * is the network's word; `FAILED` is a refusal or a schedule that ended, and `UNCERTAIN` a message that is never sent twice whose outcome is unknown (**it is not sent again**). A notice held back is
+   * `delivery_notices_withheld_total`. Counted by the delivery worker after the store call that recorded the stage has returned. Closed sets, no identifier, no number, no text.
+   */
+  delivery_notices_total: define({
+    kind: 'counter',
+    labels: { notice: NOTICE_KINDS, channel: NOTIFICATION_CHANNELS, stage: NOTICE_STAGES },
+    description: 'Notices of the delivery day, by notice, channel and stage.',
+  }),
+  /**
+   * The notices of the delivery day held back and never sent (SLICE-002, Batch 12, Part E), by notice and by the reason the message log shows: **a morning text withheld because the amount cannot be resolved is
+   * `notice="MORNING_TEXT",reason="AMOUNT_UNRESOLVED"`**; a reminder that events overtook is `notice="REMINDER_VENDOR"` (or `"REMINDER_SENDER"`) and `reason="OVERTAKEN"`. The reasons are the closed set the notification lane already counts without the notice. Counted by
+   * the delivery worker after the store call that recorded it. No identifier.
+   */
+  delivery_notices_withheld_total: define({
+    kind: 'counter',
+    labels: { notice: NOTICE_KINDS, reason: SUPPRESSION_REASONS },
+    description: 'Notices of the delivery day held back and never sent, by notice and reason.',
   }),
   /**
    * What the malicious-content check came to for each object it was asked about (Run A2, D-A6; SECURITY_DESIGN.md §14.18b): `CLEAN` (the scanner found nothing: the record may be stored),

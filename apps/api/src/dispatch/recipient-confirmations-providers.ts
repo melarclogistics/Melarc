@@ -5,6 +5,7 @@ import {
   IDEMPOTENCY_STORE,
   type IdempotencyStore,
 } from '../platform/auth/ports/idempotency-store.port.js';
+import { METRICS, type Metrics } from '../platform/auth/ports/metrics.port.js';
 import { OPERATION_RUNNER } from '../platform/authorization/authorization-providers.js';
 import { DatabaseService } from '../platform/database/database.service.js';
 import { ConfigurationReader } from '../platform/settings/configuration-reader.js';
@@ -28,6 +29,7 @@ export const recipientConfirmationsProviders: readonly FactoryProvider[] = [
       audit: AuditWriter | undefined,
       idempotency: IdempotencyStore | undefined,
       database: DatabaseService | undefined,
+      metrics: Metrics | undefined,
     ): RecipientConfirmationsService | undefined =>
       runner === undefined ||
       audit === undefined ||
@@ -39,12 +41,14 @@ export const recipientConfirmationsProviders: readonly FactoryProvider[] = [
             audit,
             idempotency,
             configuration: new ConfigurationReader(database),
+            ...(metrics === undefined ? {} : { metrics }),
           }),
     inject: [
       optional(OPERATION_RUNNER),
       optional(AUDIT_WRITER),
       optional(IDEMPOTENCY_STORE),
       optional(DatabaseService),
+      optional(METRICS),
     ],
   },
 ];
