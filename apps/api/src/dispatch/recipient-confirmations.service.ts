@@ -495,6 +495,10 @@ function judgedBody(body: ConfirmationAttemptBody): void {
     if (agreed.agreed_by === 'DESIGNATED_RECEIVER' && agreed.receiver_contact_id === undefined) {
       throw invalid('body', '/agreement/receiver_contact_id', 'required');
     }
+    // A designated receiver directs a place and agrees to no amount (Batch 14, item 01): what the recipient pays is hers to agree to, on a call of her own.
+    if (agreed.agreed_by === 'DESIGNATED_RECEIVER' && agreed.amount_due_minor !== undefined) {
+      throw invalid('body', '/agreement/amount_due_minor', 'receiver_agrees_to_place_only');
+    }
     if (
       agreed.receiver !== undefined &&
       (agreed.agreed_by !== 'RECIPIENT' || agreed.receiver_contact_id !== undefined)

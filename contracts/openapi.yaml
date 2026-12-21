@@ -111,7 +111,7 @@ openapi: 3.1.0
 
 info:
   title: Melarc Platform API
-  version: 5.197.0
+  version: 5.198.0
   summary: Pickup request through hub itemization.
   description: |
     Authoritative FE–BE contract per §39.1. Neither frontend nor backend may independently
@@ -25162,7 +25162,11 @@ components:
         names on the call (`receiver`, kept as its designated receiver), whether the place is workable on the
         route of the day (`route_workable`) and the amount the recipient was told and agreed to pay
         (`amount_due_minor`: a figure the recipient did not agree to is never sent as an agreement; a quote
-        that was declined or left open is told in the note). It names no time. **Where the rule accepts the place** (a workable route, the same zone and price, no
+        that was declined or left open is told in the note). **Only the recipient's own call carries an
+        amount** (5.198.0): a call a `DESIGNATED_RECEIVER` spoke directs a place and agrees to no amount
+        (`VALIDATION_FAILED`, rule `receiver_agrees_to_place_only`, nothing recorded), and the approval of a
+        price that rises for the recipient takes only the agreement the recipient spoke herself, for that
+        amount, that day and that place. It names no time. **Where the rule accepts the place** (a workable route, the same zone and price, no
         pin to move, an order not paid for or reserved, not past dispatch, nothing holding it), it is applied
         in the call's own transaction by the recipient's correction and **that call confirms the new place:
         no second call, no return to the queue**. Otherwise the request waits for Ops (out of dispatch) and

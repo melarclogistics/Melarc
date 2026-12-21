@@ -2,8 +2,8 @@
  * GENERATED FILE - DO NOT EDIT.
  *
  * Wire types for the Melarc API, generated from contracts/openapi.yaml:
- *   Melarc Platform API 5.197.0
- *   SHA-256 71eb47bb90891afa08a3bc55fbc56b294188e881f63d88efdccb00288397f183 (of the contract, line endings normalized to LF)
+ *   Melarc Platform API 5.198.0
+ *   SHA-256 faec465ef2a0b1d753a5281637674aa0a13b978017787baf81aeafeaa0e8fedd (of the contract, line endings normalized to LF)
  * Generator: openapi-typescript 7.13.0
  * Regenerate with: pnpm run api-client:generate
  */
@@ -16352,7 +16352,11 @@ export interface components {
          *     names on the call (`receiver`, kept as its designated receiver), whether the place is workable on the
          *     route of the day (`route_workable`) and the amount the recipient was told and agreed to pay
          *     (`amount_due_minor`: a figure the recipient did not agree to is never sent as an agreement; a quote
-         *     that was declined or left open is told in the note). It names no time. **Where the rule accepts the place** (a workable route, the same zone and price, no
+         *     that was declined or left open is told in the note). **Only the recipient's own call carries an
+         *     amount** (5.198.0): a call a `DESIGNATED_RECEIVER` spoke directs a place and agrees to no amount
+         *     (`VALIDATION_FAILED`, rule `receiver_agrees_to_place_only`, nothing recorded), and the approval of a
+         *     price that rises for the recipient takes only the agreement the recipient spoke herself, for that
+         *     amount, that day and that place. It names no time. **Where the rule accepts the place** (a workable route, the same zone and price, no
          *     pin to move, an order not paid for or reserved, not past dispatch, nothing holding it), it is applied
          *     in the call's own transaction by the recipient's correction and **that call confirms the new place:
          *     no second call, no return to the queue**. Otherwise the request waits for Ops (out of dispatch) and

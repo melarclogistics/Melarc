@@ -552,8 +552,9 @@ describe('what needs Ops, and what Ops honours', () => {
     refusedForWantOfAgreement((await terms(order, KASOA_PLACE, 'APPROVE')).decided);
   });
 
-  // Break caught (Batch 13, B2): an agreement kept after the receiver the recipient named for that call was ended.
-  it('does not take an agreement whose named receiver has since been ended', async () => {
+  // Break caught (Batch 14, 01; it stood the other way in Batch 13, B2): the recipient's own agreement to pay is hers. The receiver she names on the same call is her word about who may receive and redirect, never a condition of
+  // what she agreed to pay: ending Kofi later changes who may redirect the parcel, and does not take her agreement back.
+  it('keeps the recipient’s own agreement to pay when the receiver she named on that call has since been ended', async () => {
     const ready = await oneRun();
     const [order] = ready.orders as [string];
     const due = await priceOfKasoa(order);
@@ -573,7 +574,16 @@ describe('what needs Ops, and what Ops honours', () => {
       { origin: OPS, headers: { 'Idempotency-Key': randomUUID() } },
     );
     expect(ended.status, ended.text).toBe(200);
-    refusedForWantOfAgreement((await terms(order, KASOA_PLACE, 'APPROVE')).decided);
+    const approved = await terms(order, KASOA_PLACE, 'APPROVE');
+    expect(approved.decided.status, approved.decided.text).toBe(200);
+    expect(
+      (
+        await rows<{ share: string }>(
+          `select payer_allocation ->> 'recipient_minor' as share from "order" where id = $1`,
+          [order],
+        )
+      )[0]?.share,
+    ).toBe(String(due));
   });
 
   // Break caught (Batch 13, B2): the same agreement used again for a second change after an applied version had already taken it. FUNCTION-LEVEL: the used agreement is a fixture row, because no route
