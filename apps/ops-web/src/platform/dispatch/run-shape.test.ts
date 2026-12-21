@@ -445,3 +445,27 @@ describe('a number typed into the words of a parcel', () => {
     expect(nth(run?.stops ?? [], 0).card?.recipient_name).toBe(MASKED_SLASHES);
   });
 });
+
+/**
+ * The boundary of the rows of a run (Batch 13, C1 of the second audit). **A run keeps its history** (a stop taken off is skipped and released, never deleted), and the judge bounds the rows of one answer at 200
+ * (`MAX_STOPS`, the same bound as every page of this API's lists). The ordering of a run names at most 64 stops (`ordered_stop_ids`), so a run holds at most 64 stops to work, and it takes 137 more taken off to pass
+ * the 200 rows. This is a small fixture of the boundary and not a change of it: it is changed only on a demonstrated answer of this API above 200 (none has been made by a route), never to a larger invented number.
+ */
+describe('the rows of a run', () => {
+  const uuid = (index: number, tail: string): string =>
+    `${String(index).padStart(8, '0')}-0000-4000-8000-${tail.padStart(12, '0')}`;
+  const rowsOf = (count: number) =>
+    Array.from({ length: count }, (_, index) => ({
+      ...stopFixture('a'),
+      id: uuid(index, 'a'),
+      order_id: uuid(index, 'b'),
+      visit_key: uuid(index, 'b'),
+      card: { ...(stopFixture('a').card as object), order_id: uuid(index, 'b') },
+      sequence: index + 1,
+    }));
+
+  it('reads 200 stops, which a run of 64 with 136 taken off has, and refuses 201', () => {
+    expect(parseRun({ ...runFixture(), stops: rowsOf(200) })?.stops).toHaveLength(200);
+    expect(parseRun({ ...runFixture(), stops: rowsOf(201) })).toBeUndefined();
+  });
+});

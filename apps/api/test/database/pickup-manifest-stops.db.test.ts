@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -326,6 +328,110 @@ describe('addPickupStops (AC-SLICE-002-30)', () => {
     expect(freed.status, freed.text).toBe(200);
     const last = await add(officer, full.manifest.id, freed.header('etag') ?? '', [two]);
     expect(last.status, last.text).toBe(200);
+  });
+
+  /**
+   * Batch 13, C1 of the second audit: **a draft counts its claims and never its rows.** A stop taken off is kept as history (nothing is deleted), so a draft that holds its 64 and had one taken off answers 65 stops,
+   * and one that had 33 taken off answers more than 64 while it holds 32. The limit is on the claims a draft holds (`claim_released !== true`); the answers are whole and valid. With
+   * `MELARC_CAPTURE_MANIFEST_FIXTURES=<an existing directory>` the answers are written there as the real bodies the Ops Portal's judge is tested with, never written by hand.
+   */
+  const CAPTURE_TO = process.env.MELARC_CAPTURE_MANIFEST_FIXTURES;
+  const capture = (name: string, response: TestResponse): void => {
+    if (CAPTURE_TO === undefined) return;
+    writeFileSync(
+      join(CAPTURE_TO, `${name}.json`),
+      `${JSON.stringify(response.json(), null, 2)}\n`,
+    );
+  };
+  const heldOf = (manifest: Manifest): number =>
+    manifest.stops.filter((stop) => (stop as { claim_released?: boolean }).claim_released !== true)
+      .length;
+  const takenOffOf = (manifest: Manifest): number =>
+    manifest.stops.filter((stop) => stop.skipped?.reason_code === 'STOP_REMOVED').length;
+
+  // Break caught (Batch 13, C1): a draft of 64 claims refused or misread once a stop was taken off and another put on, or its next edit refused for the rows it keeps as history.
+  it('keeps 64 claims and one stop taken off, as 65 rows, and takes its next legal edit', async () => {
+    const full = await draftOf(64);
+    const [first] = full.manifest.stops;
+    const freed = await remove(
+      officer,
+      full.manifest.id,
+      full.etag,
+      first?.id ?? '',
+      'Taken off to make room',
+    );
+    expect(freed.status, freed.text).toBe(200);
+    const [replacement, another] = (await many(2)) as [string, string];
+    const refilled = await add(officer, full.manifest.id, freed.header('etag') ?? '', [
+      replacement,
+    ]);
+    expect(refilled.status, refilled.text).toBe(200);
+    // Read again, as the page does after an act: the answer is the whole draft, its history included.
+    const reloaded = await officer.client.get(ONE(full.manifest.id));
+    expect(reloaded.status, reloaded.text).toBe(200);
+    const draft = manifestOf(reloaded);
+    expect(draft.stops).toHaveLength(65);
+    expect(heldOf(draft)).toBe(64);
+    expect(takenOffOf(draft)).toBe(1);
+    capture('draft-64-held-1-taken-off', reloaded);
+    // A 65th claim is refused, whatever the rows.
+    const over = await add(officer, full.manifest.id, reloaded.header('etag') ?? '', [another]);
+    expect(outcome(over)).toEqual([400, 'VALIDATION_FAILED']);
+    expect(violationsOf(over)).toEqual([
+      { in: 'body', pointer: '/pickup_request_ids', rule: 'capacity' },
+    ]);
+    // The next legal edit is taken: another stop off, which frees a claim, and the one refused is now put on.
+    const second = draft.stops.find(
+      (stop) =>
+        stop.state === 'PENDING' && (stop as { claim_released?: boolean }).claim_released !== true,
+    );
+    const next = await remove(
+      officer,
+      full.manifest.id,
+      reloaded.header('etag') ?? '',
+      second?.id ?? '',
+    );
+    expect(next.status, next.text).toBe(200);
+    const again = await add(officer, full.manifest.id, next.header('etag') ?? '', [another]);
+    expect(again.status, again.text).toBe(200);
+    expect(heldOf(manifestOf(again))).toBe(64);
+    expect(manifestOf(again).stops).toHaveLength(66);
+  });
+
+  // Break caught (Batch 13, C1): a draft with more rows than claims (33 taken off, 32 held) refused as full or unreadable, or room for the rest of its 64 counted from its rows.
+  it('keeps 32 claims and 33 stops taken off, as 65 rows, and still has room for 32 more claims and no more', async () => {
+    const start = await draftOf(33);
+    let etag = start.etag;
+    for (const stop of start.manifest.stops) {
+      const gone = await remove(officer, start.manifest.id, etag, stop.id, 'Taken off one by one');
+      expect(gone.status, gone.text).toBe(200);
+      etag = gone.header('etag') ?? '';
+    }
+    const thirtyTwo = await many(32);
+    const added = await add(officer, start.manifest.id, etag, thirtyTwo);
+    expect(added.status, added.text).toBe(200);
+    const reloaded = await officer.client.get(ONE(start.manifest.id));
+    const draft = manifestOf(reloaded);
+    expect(draft.stops).toHaveLength(65);
+    expect(heldOf(draft)).toBe(32);
+    expect(takenOffOf(draft)).toBe(33);
+    capture('draft-32-held-33-taken-off', reloaded);
+    // Room for 32 more, counted from the claims: 64 held among 97 rows.
+    const rest = await add(
+      officer,
+      start.manifest.id,
+      reloaded.header('etag') ?? '',
+      await many(32),
+    );
+    expect(rest.status, rest.text).toBe(200);
+    expect(manifestOf(rest).stops).toHaveLength(97);
+    expect(heldOf(manifestOf(rest))).toBe(64);
+    // And no 65th claim.
+    const [one] = (await many(1)) as [string];
+    const over = await add(officer, start.manifest.id, rest.header('etag') ?? '', [one]);
+    expect(violationsOf(over)).toEqual([
+      { in: 'body', pointer: '/pickup_request_ids', rule: 'capacity' },
+    ]);
   });
 
   // Break caught: one request claimed by two drafts.

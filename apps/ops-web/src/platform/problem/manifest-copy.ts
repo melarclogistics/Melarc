@@ -87,11 +87,14 @@ export const STOPS_WORDS = {
     /** From the answer alone: the stop was taken off and is kept. */
     done: (sequence: number, code: string | undefined): string =>
       `Stop ${String(sequence)}${code === undefined ? '' : ` (${code})`} is taken off the pickup run. It stays in the history of the run, with your note.`,
-    /** From a read of the request after the act: confirmed, and (when the run has a rider and the read says so) with no rider committed to it. */
-    backInPool: (uncommitted: boolean): string =>
+    /**
+     * From a read of the request after the act: it is still confirmed, and taking the stop off released it (and, when the run has a rider and the read says so, no rider is committed to it). **What the read cannot
+     * prove it does not say**: the request carries no flag of being on a run, so whether another officer's draft has taken it again since is shown by the pool below and never told here (Batch 13, C1).
+     */
+    released: (uncommitted: boolean): string =>
       uncommitted
-        ? 'The request is confirmed and back in the pool, and no rider is committed to it.'
-        : 'The request is confirmed and back in the pool.',
+        ? 'The request is still confirmed, and taking the stop off released it: no rider is committed to it. The pool below shows whether another run holds it now.'
+        : 'The request is still confirmed, and taking the stop off released it. The pool below shows whether another run holds it now.',
     /** From a read of the request after the act: cancelled meanwhile. */
     cancelled:
       'The request was cancelled in the meantime, so it keeps its status and the charge decision made when it was cancelled, and it does not go back to the pool.',

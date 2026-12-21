@@ -316,7 +316,11 @@ export const MANIFEST_FIELDS = {
   },
 } as const;
 
-/** A manifest holds at most 64 stops (`PickupManifestCreate.pickup_request_ids`). */
+/**
+ * A manifest holds at most 64 **claims** (`PickupManifestCreate.pickup_request_ids`): stops that still hold their request. **A stop taken off is kept as history and is not a claim** (nothing is deleted), so the API
+ * answers a draft that holds its 64 and had one taken off with 65 stops, and one that had 33 taken off with more than 64 while it holds 32 (Batch 13, C1). The history has no bound of its own in the contract and none is
+ * invented here: what is not this API's is a draft that holds more than 64 claims.
+ */
 export const MAX_STOPS = 64;
 /** The most a page of either list can hold (the contract's largest `page_size`). */
 const MAX_PAGE_ITEMS = 100;
@@ -484,10 +488,12 @@ export function parseManifest(
   if (body.stops === undefined || body.stops === null) {
     if (stops === 'required') return undefined;
   } else {
-    if (!Array.isArray(body.stops) || body.stops.length > MAX_STOPS) return undefined;
+    if (!Array.isArray(body.stops)) return undefined;
     const list = body.stops.map(parseStop);
     if (list.some((stop) => stop === undefined)) return undefined;
     parsedStops = (list as StopView[]).toSorted((a, b) => a.sequence - b.sequence);
+    // A draft counts its claims and never its rows: the history of a draft is kept whole.
+    if (heldStopCount(parsedStops) > MAX_STOPS) return undefined;
     const seenIds = new Set<string>();
     const seenPlaces = new Set<number>();
     for (const stop of parsedStops) {

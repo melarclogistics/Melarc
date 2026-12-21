@@ -139,8 +139,9 @@ function historyOf(manifest: ManifestView): readonly TimelineEntry[] {
 
 /**
  * The news of a stop taken off, in the order the evidence comes: **first only what the answer shows** (the stop is off and kept as history, with the note), then, once a read of the request **made after
- * the act** has answered, what it shows of the request (never what the page read when it opened, and never before the read has answered). A request that is confirmed and that no rider is committed to is back
- * in the pool; one cancelled in the meantime keeps its status and the charge decision made on it; anything else, and a read that failed, says nothing more, and promises nothing.
+ * the act** has answered, what it shows of the request (never what the page read when it opened, and never before the read has answered). A request that is confirmed and that no rider is committed to was
+ * released by the act, **which says nothing of the pool**: the request carries no flag of being on a run, so a rider flag that is missing or false cannot prove it is still free (another officer's draft may have
+ * taken it), and the pool below is where that is shown (Batch 13, C1); one cancelled in the meantime keeps its status and the charge decision made on it; anything else, and a read that failed, says nothing more.
  */
 function RemovedNotice({
   removed,
@@ -159,7 +160,7 @@ function RemovedNotice({
       : request.state === 'CANCELLED'
         ? STOPS_WORDS.remove.cancelled
         : request.state === 'CONFIRMED' && request.rider_assigned !== true
-          ? STOPS_WORDS.remove.backInPool(withRider && request.rider_assigned === false)
+          ? STOPS_WORDS.remove.released(withRider && request.rider_assigned === false)
           : undefined;
   return (
     <>

@@ -422,8 +422,8 @@ describe('the words of adding requests and taking a stop off (R14)', () => {
       STOPS_WORDS.remove.confirm,
       STOPS_WORDS.remove.done(2, 'ACC-PR-7KQ2MZ'),
       STOPS_WORDS.remove.done(2, undefined),
-      STOPS_WORDS.remove.backInPool(false),
-      STOPS_WORDS.remove.backInPool(true),
+      STOPS_WORDS.remove.released(false),
+      STOPS_WORDS.remove.released(true),
       STOPS_WORDS.remove.cancelled,
       STOPS_WORDS.taken(1),
     ];
@@ -443,7 +443,7 @@ describe('the words of adding requests and taking a stop off (R14)', () => {
       STOPS_WORDS.add.withRider,
       STOPS_WORDS.add.added(2, true),
       STOPS_WORDS.remove.consequence(true),
-      STOPS_WORDS.remove.backInPool(true),
+      STOPS_WORDS.remove.released(true),
     ]);
     expect(everything).not.toMatch(
       /notif|told of|will be told|is told|sent to the rider|sees the change/i,

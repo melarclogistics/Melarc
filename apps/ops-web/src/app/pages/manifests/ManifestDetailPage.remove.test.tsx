@@ -34,6 +34,11 @@ import { refusal } from '../../../test-support/staff-api';
  * note), the request's fate is told **only as a read of the request after the act shows it**, and a stale version re-reads the run and replays nothing.
  */
 const NOTE = 'The shop asked for another day';
+/** What a read of the request after the act lets the page say: released by the act, and nothing of the pool, which the pool below shows (Batch 13, C1). */
+const RELEASED =
+  'The request is still confirmed, and taking the stop off released it. The pool below shows whether another run holds it now.';
+const RELEASED_NO_RIDER =
+  'The request is still confirmed, and taking the stop off released it: no rider is committed to it. The pool below shows whether another run holds it now.';
 const RIDER_DRAFT = { assigned_rider_id: RIDER_ID, assigned_at: '2026-11-03T08:00:00Z' } as const;
 
 afterEach(() => {
@@ -255,15 +260,30 @@ describe('what is told of the request, and only as it is shown', () => {
     await waitFor(() => {
       expect(held.waiting()).toBe(1);
     });
-    expect(document.body.textContent).not.toMatch(/back in the pool|cancelled in the meantime/);
+    expect(document.body.textContent).not.toMatch(
+      /released it|back in the pool|cancelled in the meantime/,
+    );
     await held.answer(answer(TWO, 'r1'));
-    expect(await screen.findByText('The request is confirmed and back in the pool.')).toBeVisible();
+    expect(await screen.findByText(RELEASED)).toBeVisible();
   });
 
-  it('says the request is confirmed and back in the pool when a read after the act shows it', async () => {
+  it('says the request is confirmed and released, and points to the pool, when a read after the act shows it', async () => {
     await takenOff();
 
-    expect(await screen.findByText('The request is confirmed and back in the pool.')).toBeVisible();
+    expect(await screen.findByText(RELEASED)).toBeVisible();
+  });
+
+  // Break caught (Batch 13, C1): a request another officer's draft took again told as free, because the request carries no flag that says it is on a run and a rider flag that is missing or false proves nothing of the pool.
+  it('does not say the request is free: another draft may have taken it, and the pool below is where that shows', async () => {
+    await takenOff();
+    expect(await screen.findByText(RELEASED)).toBeVisible();
+    expect(document.body.textContent).not.toMatch(/back in the pool|is free|is available/);
+    // The pool was read again after the act and does not list it: it is another run's now.
+    const pool = await screen.findByRole('table', { name: /Confirmed pickups waiting/ });
+    await waitFor(() => {
+      expect(poolReads().length).toBeGreaterThan(1);
+    });
+    expect(within(pool).queryByText('ACC-PR-9WXH4T')).toBeNull();
   });
 
   // Break caught: "no rider is committed" said of a run that has no rider (an assignment invented), or not said where the run has one and the read shows the commitment ended.
@@ -283,17 +303,13 @@ describe('what is told of the request, and only as it is shown', () => {
       },
     });
 
-    expect(
-      await screen.findByText(
-        'The request is confirmed and back in the pool, and no rider is committed to it.',
-      ),
-    ).toBeVisible();
+    expect(await screen.findByText(RELEASED_NO_RIDER)).toBeVisible();
   });
 
   it('says nothing of a rider for a run that has none', async () => {
     await takenOff();
 
-    await screen.findByText('The request is confirmed and back in the pool.');
+    await screen.findByText(RELEASED);
     expect(document.body.textContent).not.toMatch(/rider is committed|no rider/);
   });
 
@@ -369,7 +385,7 @@ describe('what is told of the request, and only as it is shown', () => {
       },
     });
 
-    await screen.findByText('The request is confirmed and back in the pool.');
+    await screen.findByText(RELEASED);
     // One read to name the stop when the page opened, and one after the act.
     expect(reads).toBe(2);
   });

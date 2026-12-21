@@ -1,0 +1,928 @@
+{
+  "id": "01a124d3-7400-7425-9491-c8e58b717db4",
+  "code": "ACC-MF-SQW7KT",
+  "state": "DRAFT",
+  "service_date": "2026-12-23",
+  "responsible_hub_id": "5eed0100-0000-4000-8000-000000000001",
+  "assigned_rider_id": null,
+  "assigned_at": null,
+  "dispatched_at": null,
+  "started_at": null,
+  "completed_at": null,
+  "created_at": "2026-12-21T11:59:04.469Z",
+  "cancelled_at": null,
+  "stops": [
+    {
+      "id": "01a124d3-7400-7e90-b872-e22f455e6314",
+      "pickup_manifest_id": "01a124d3-7400-7425-9491-c8e58b717db4",
+      "pickup_request_id": "73bc0b30-03c8-4144-8b19-f1e2c14822f4",
+      "sequence": 1,
+      "state": "SKIPPED",
+      "arrived_at": null,
+      "failure_category": null,
+      "failure": null,
+      "skipped": {
+        "reason_code": "STOP_REMOVED",
+        "note": "Taken off one by one",
+        "skipped_at": "2026-12-21T11:59:04.619Z"
+      },
+      "claim_released": true
+    },
+    {
+      "id": "01a124d3-7400-7827-b573-9f7df1294a54",
+      "pickup_manifest_id": "01a124d3-7400-7425-9491-c8e58b717db4",
+      "pickup_request_id": "9c68d2c2-665d-43f6-89dc-7b1c93f60f2f",
+      "sequence": 2,
+      "state": "SKIPPED",
+      "arrived_at": null,
+      "failure_category": null,
+      "failure": null,
+      "skipped": {
+        "reason_code": "STOP_REMOVED",
+        "note": "Taken off one by one",
+        "skipped_at": "2026-12-21T11:59:04.892Z"
+      },
+      "claim_released": true
+    },
+    {
+      "id": "01a124d3-7400-72bc-aa9a-484a1cd41797",
+      "pickup_manifest_id": "01a124d3-7400-7425-9491-c8e58b717db4",
+      "pickup_request_id": "2ceac311-6a71-49df-98a1-858f8bf2dbc7",
+      "sequence": 3,
+      "state": "SKIPPED",
+      "arrived_at": null,
+      "failure_category": null,
+      "failure": null,
+      "skipped": {
+        "reason_code": "STOP_REMOVED",
+        "note": "Taken off one by one",
+        "skipped_at": "2026-12-21T11:59:05.166Z"
+      },
+      "claim_released": true
+    },
+    {
+      "id": "01a124d3-7400-77be-b3b3-dcccc330913b",
+      "pickup_manifest_id": "01a124d3-7400-7425-9491-c8e58b717db4",
+      "pickup_request_id": "638d105e-fcbc-4b42-a30c-7343fc6af221",
+      "sequence": 4,
+      "state": "SKIPPED",
+      "arrived_at": null,
+      "failure_category": null,
+      "failure": null,
+      "skipped": {
+        "reason_code": "STOP_REMOVED",
+        "note": "Taken off one by one",
+        "skipped_at": "2026-12-21T11:59:05.472Z"
+      },
+      "claim_released": true
+    },
+    {
+      "id": "01a124d3-7400-70d5-a2d4-75c7c56057f2",
+      "pickup_manifest_id": "01a124d3-7400-7425-9491-c8e58b717db4",
+      "pickup_request_id": "4d1028f9-5dcf-477c-8bf4-280e5ebfd72c",
+      "sequence": 5,
+      "state": "SKIPPED",
+      "arrived_at": null,
+      "failure_category": null,
+      "failure": null,
+      "skipped": {
+        "reason_code": "STOP_REMOVED",
+        "note": "Taken off one by one",
+        "skipped_at": "2026-12-21T11:59:05.797Z"
+      },
+      "claim_released": true
+    },
+    {
+      "id": "01a124d3-7400-7f58-b5b0-85d2716a40e6",
+      "pickup_manifest_id": "01a124d3-7400-7425-9491-c8e58b717db4",
+      "pickup_request_id": "f25ae0e1-b028-4129-9db6-4a81b17bda0d",
+      "sequence": 6,
+      "state": "SKIPPED",
+      "arrived_at": null,
+      "failure_category": null,
+      "failure": null,
+      "skipped": {
+        "reason_code": "STOP_REMOVED",
+        "note": "Taken off one by one",
+        "skipped_at": "2026-12-21T11:59:06.047Z"
+      },
+      "claim_released": true
+    },
+    {
+      "id": "01a124d3-7400-7a93-b7b8-13b2f6c78746",
+      "pickup_manifest_id": "01a124d3-7400-7425-9491-c8e58b717db4",
+      "pickup_request_id": "5e45ed41-5881-4fe9-884c-6d47814a5859",
+      "sequence": 7,
+      "state": "SKIPPED",
+      "arrived_at": null,
+      "failure_category": null,
+      "failure": null,
+      "skipped": {
+        "reason_code": "STOP_REMOVED",
+        "note": "Taken off one by one",
+        "skipped_at": "2026-12-21T11:59:06.284Z"
+      },
+      "claim_released": true
+    },
+    {
+      "id": "01a124d3-7400-7b40-b8c0-88af92633a31",
+      "pickup_manifest_id": "01a124d3-7400-7425-9491-c8e58b717db4",
+      "pickup_request_id": "c0720561-6258-46d9-b301-983e7ed95c17",
+      "sequence": 8,
+      "state": "SKIPPED",
+      "arrived_at": null,
+      "failure_category": null,
+      "failure": null,
+      "skipped": {
+        "reason_code": "STOP_REMOVED",
+        "note": "Taken off one by one",
+        "skipped_at": "2026-12-21T11:59:06.516Z"
+      },
+      "claim_released": true
+    },
+    {
+      "id": "01a124d3-7400-77e0-94c2-933b133ec367",
+      "pickup_manifest_id": "01a124d3-7400-7425-9491-c8e58b717db4",
+      "pickup_request_id": "f7d1de5a-0964-4534-8ad4-d9654a132728",
+      "sequence": 9,
+      "state": "SKIPPED",
+      "arrived_at": null,
+      "failure_category": null,
+      "failure": null,
+      "skipped": {
+        "reason_code": "STOP_REMOVED",
+        "note": "Taken off one by one",
+        "skipped_at": "2026-12-21T11:59:06.750Z"
+      },
+      "claim_released": true
+    },
+    {
+      "id": "01a124d3-7400-717d-8db8-86db74d4f773",
+      "pickup_manifest_id": "01a124d3-7400-7425-9491-c8e58b717db4",
+      "pickup_request_id": "0438fe17-63a9-4bfb-a54c-aa59ab118e93",
+      "sequence": 10,
+      "state": "SKIPPED",
+      "arrived_at": null,
+      "failure_category": null,
+      "failure": null,
+      "skipped": {
+        "reason_code": "STOP_REMOVED",
+        "note": "Taken off one by one",
+        "skipped_at": "2026-12-21T11:59:07.031Z"
+      },
+      "claim_released": true
+    },
+    {
+      "id": "01a124d3-7400-7e30-974c-ded768dc69bd",
+      "pickup_manifest_id": "01a124d3-7400-7425-9491-c8e58b717db4",
+      "pickup_request_id": "b290129d-9420-4cf5-9b2e-1da66de7f655",
+      "sequence": 11,
+      "state": "SKIPPED",
+      "arrived_at": null,
+      "failure_category": null,
+      "failure": null,
+      "skipped": {
+        "reason_code": "STOP_REMOVED",
+        "note": "Taken off one by one",
+        "skipped_at": "2026-12-21T11:59:07.258Z"
+      },
+      "claim_released": true
+    },
+    {
+      "id": "01a124d3-7400-703a-b148-958d4b1140bd",
+      "pickup_manifest_id": "01a124d3-7400-7425-9491-c8e58b717db4",
+      "pickup_request_id": "a69380fb-836a-4836-9876-1d83fcf5259c",
+      "sequence": 12,
+      "state": "SKIPPED",
+      "arrived_at": null,
+      "failure_category": null,
+      "failure": null,
+      "skipped": {
+        "reason_code": "STOP_REMOVED",
+        "note": "Taken off one by one",
+        "skipped_at": "2026-12-21T11:59:07.503Z"
+      },
+      "claim_released": true
+    },
+    {
+      "id": "01a124d3-7400-7f33-89ad-d79e68dba959",
+      "pickup_manifest_id": "01a124d3-7400-7425-9491-c8e58b717db4",
+      "pickup_request_id": "8a2362e3-d7d6-42bc-810d-dd09ef99072e",
+      "sequence": 13,
+      "state": "SKIPPED",
+      "arrived_at": null,
+      "failure_category": null,
+      "failure": null,
+      "skipped": {
+        "reason_code": "STOP_REMOVED",
+        "note": "Taken off one by one",
+        "skipped_at": "2026-12-21T11:59:07.774Z"
+      },
+      "claim_released": true
+    },
+    {
+      "id": "01a124d3-7400-73b8-ad15-0519858b289a",
+      "pickup_manifest_id": "01a124d3-7400-7425-9491-c8e58b717db4",
+      "pickup_request_id": "9d52f957-d9dd-41bd-84e4-8a40e2125ee7",
+      "sequence": 14,
+      "state": "SKIPPED",
+      "arrived_at": null,
+      "failure_category": null,
+      "failure": null,
+      "skipped": {
+        "reason_code": "STOP_REMOVED",
+        "note": "Taken off one by one",
+        "skipped_at": "2026-12-21T11:59:07.999Z"
+      },
+      "claim_released": true
+    },
+    {
+      "id": "01a124d3-7400-7b37-854b-9c12e1917349",
+      "pickup_manifest_id": "01a124d3-7400-7425-9491-c8e58b717db4",
+      "pickup_request_id": "d09e7511-859d-40e4-ab09-86501bd6cd8d",
+      "sequence": 15,
+      "state": "SKIPPED",
+      "arrived_at": null,
+      "failure_category": null,
+      "failure": null,
+      "skipped": {
+        "reason_code": "STOP_REMOVED",
+        "note": "Taken off one by one",
+        "skipped_at": "2026-12-21T11:59:08.221Z"
+      },
+      "claim_released": true
+    },
+    {
+      "id": "01a124d3-7400-7fa5-9933-751f52b5a0d0",
+      "pickup_manifest_id": "01a124d3-7400-7425-9491-c8e58b717db4",
+      "pickup_request_id": "deeecc98-53d4-4909-85ba-36e55535b4f4",
+      "sequence": 16,
+      "state": "SKIPPED",
+      "arrived_at": null,
+      "failure_category": null,
+      "failure": null,
+      "skipped": {
+        "reason_code": "STOP_REMOVED",
+        "note": "Taken off one by one",
+        "skipped_at": "2026-12-21T11:59:08.447Z"
+      },
+      "claim_released": true
+    },
+    {
+      "id": "01a124d3-7400-7aff-a34c-63b3c1a74496",
+      "pickup_manifest_id": "01a124d3-7400-7425-9491-c8e58b717db4",
+      "pickup_request_id": "6c6e7609-7bf1-4961-8f07-22a41a67ac1f",
+      "sequence": 17,
+      "state": "SKIPPED",
+      "arrived_at": null,
+      "failure_category": null,
+      "failure": null,
+      "skipped": {
+        "reason_code": "STOP_REMOVED",
+        "note": "Taken off one by one",
+        "skipped_at": "2026-12-21T11:59:08.670Z"
+      },
+      "claim_released": true
+    },
+    {
+      "id": "01a124d3-7400-7b75-b14d-c72cb1eac47f",
+      "pickup_manifest_id": "01a124d3-7400-7425-9491-c8e58b717db4",
+      "pickup_request_id": "69890c1d-4f6a-4355-ab04-69822d799b7c",
+      "sequence": 18,
+      "state": "SKIPPED",
+      "arrived_at": null,
+      "failure_category": null,
+      "failure": null,
+      "skipped": {
+        "reason_code": "STOP_REMOVED",
+        "note": "Taken off one by one",
+        "skipped_at": "2026-12-21T11:59:08.888Z"
+      },
+      "claim_released": true
+    },
+    {
+      "id": "01a124d3-7400-731f-9ae0-ad8981708099",
+      "pickup_manifest_id": "01a124d3-7400-7425-9491-c8e58b717db4",
+      "pickup_request_id": "2536ac78-7caf-424e-8f9d-89d751255e45",
+      "sequence": 19,
+      "state": "SKIPPED",
+      "arrived_at": null,
+      "failure_category": null,
+      "failure": null,
+      "skipped": {
+        "reason_code": "STOP_REMOVED",
+        "note": "Taken off one by one",
+        "skipped_at": "2026-12-21T11:59:09.162Z"
+      },
+      "claim_released": true
+    },
+    {
+      "id": "01a124d3-7400-7ec2-8532-3a5a3a2e5463",
+      "pickup_manifest_id": "01a124d3-7400-7425-9491-c8e58b717db4",
+      "pickup_request_id": "9e18bad2-5945-498f-a284-6764e135174f",
+      "sequence": 20,
+      "state": "SKIPPED",
+      "arrived_at": null,
+      "failure_category": null,
+      "failure": null,
+      "skipped": {
+        "reason_code": "STOP_REMOVED",
+        "note": "Taken off one by one",
+        "skipped_at": "2026-12-21T11:59:09.383Z"
+      },
+      "claim_released": true
+    },
+    {
+      "id": "01a124d3-7400-7328-ab95-4f5357316ef1",
+      "pickup_manifest_id": "01a124d3-7400-7425-9491-c8e58b717db4",
+      "pickup_request_id": "2565e86f-b029-4e32-9d7f-8a79bf3d8136",
+      "sequence": 21,
+      "state": "SKIPPED",
+      "arrived_at": null,
+      "failure_category": null,
+      "failure": null,
+      "skipped": {
+        "reason_code": "STOP_REMOVED",
+        "note": "Taken off one by one",
+        "skipped_at": "2026-12-21T11:59:09.609Z"
+      },
+      "claim_released": true
+    },
+    {
+      "id": "01a124d3-7400-74b2-8147-106bd8b35e4c",
+      "pickup_manifest_id": "01a124d3-7400-7425-9491-c8e58b717db4",
+      "pickup_request_id": "a856587a-95e8-4079-8c27-d22d128accc7",
+      "sequence": 22,
+      "state": "SKIPPED",
+      "arrived_at": null,
+      "failure_category": null,
+      "failure": null,
+      "skipped": {
+        "reason_code": "STOP_REMOVED",
+        "note": "Taken off one by one",
+        "skipped_at": "2026-12-21T11:59:09.850Z"
+      },
+      "claim_released": true
+    },
+    {
+      "id": "01a124d3-7400-7418-9e43-01afdb96ce3b",
+      "pickup_manifest_id": "01a124d3-7400-7425-9491-c8e58b717db4",
+      "pickup_request_id": "8a86e703-cc37-48ff-904a-e377cb9fd645",
+      "sequence": 23,
+      "state": "SKIPPED",
+      "arrived_at": null,
+      "failure_category": null,
+      "failure": null,
+      "skipped": {
+        "reason_code": "STOP_REMOVED",
+        "note": "Taken off one by one",
+        "skipped_at": "2026-12-21T11:59:10.088Z"
+      },
+      "claim_released": true
+    },
+    {
+      "id": "01a124d3-7400-7456-b27d-18f767dc7d4c",
+      "pickup_manifest_id": "01a124d3-7400-7425-9491-c8e58b717db4",
+      "pickup_request_id": "68c2b399-e5cf-4819-ad31-15aabbc4c6b8",
+      "sequence": 24,
+      "state": "SKIPPED",
+      "arrived_at": null,
+      "failure_category": null,
+      "failure": null,
+      "skipped": {
+        "reason_code": "STOP_REMOVED",
+        "note": "Taken off one by one",
+        "skipped_at": "2026-12-21T11:59:10.309Z"
+      },
+      "claim_released": true
+    },
+    {
+      "id": "01a124d3-7400-7221-b590-d5e79902bf87",
+      "pickup_manifest_id": "01a124d3-7400-7425-9491-c8e58b717db4",
+      "pickup_request_id": "e42e0262-7137-43c6-b21e-927037681488",
+      "sequence": 25,
+      "state": "SKIPPED",
+      "arrived_at": null,
+      "failure_category": null,
+      "failure": null,
+      "skipped": {
+        "reason_code": "STOP_REMOVED",
+        "note": "Taken off one by one",
+        "skipped_at": "2026-12-21T11:59:10.539Z"
+      },
+      "claim_released": true
+    },
+    {
+      "id": "01a124d3-7400-74c0-adab-33dfcc9d9a10",
+      "pickup_manifest_id": "01a124d3-7400-7425-9491-c8e58b717db4",
+      "pickup_request_id": "703e4590-5d45-48e5-9169-4305e3039452",
+      "sequence": 26,
+      "state": "SKIPPED",
+      "arrived_at": null,
+      "failure_category": null,
+      "failure": null,
+      "skipped": {
+        "reason_code": "STOP_REMOVED",
+        "note": "Taken off one by one",
+        "skipped_at": "2026-12-21T11:59:10.758Z"
+      },
+      "claim_released": true
+    },
+    {
+      "id": "01a124d3-7400-7a2d-b222-56deb1e23bea",
+      "pickup_manifest_id": "01a124d3-7400-7425-9491-c8e58b717db4",
+      "pickup_request_id": "bfd2122d-9647-478c-8c38-dce6e1672aea",
+      "sequence": 27,
+      "state": "SKIPPED",
+      "arrived_at": null,
+      "failure_category": null,
+      "failure": null,
+      "skipped": {
+        "reason_code": "STOP_REMOVED",
+        "note": "Taken off one by one",
+        "skipped_at": "2026-12-21T11:59:10.980Z"
+      },
+      "claim_released": true
+    },
+    {
+      "id": "01a124d3-7400-7d91-8775-dd740661964d",
+      "pickup_manifest_id": "01a124d3-7400-7425-9491-c8e58b717db4",
+      "pickup_request_id": "6ce927f5-399a-4f2c-bd11-5cf9e17ee6cd",
+      "sequence": 28,
+      "state": "SKIPPED",
+      "arrived_at": null,
+      "failure_category": null,
+      "failure": null,
+      "skipped": {
+        "reason_code": "STOP_REMOVED",
+        "note": "Taken off one by one",
+        "skipped_at": "2026-12-21T11:59:11.225Z"
+      },
+      "claim_released": true
+    },
+    {
+      "id": "01a124d3-7400-7fbe-9170-5b26c85726a1",
+      "pickup_manifest_id": "01a124d3-7400-7425-9491-c8e58b717db4",
+      "pickup_request_id": "cad83f18-cdd3-4de0-90ba-c2039eb74ddd",
+      "sequence": 29,
+      "state": "SKIPPED",
+      "arrived_at": null,
+      "failure_category": null,
+      "failure": null,
+      "skipped": {
+        "reason_code": "STOP_REMOVED",
+        "note": "Taken off one by one",
+        "skipped_at": "2026-12-21T11:59:11.467Z"
+      },
+      "claim_released": true
+    },
+    {
+      "id": "01a124d3-7400-7c7c-b180-d7a39d8bdfe1",
+      "pickup_manifest_id": "01a124d3-7400-7425-9491-c8e58b717db4",
+      "pickup_request_id": "96fb262f-5a39-448f-b027-fd0e9b1286d8",
+      "sequence": 30,
+      "state": "SKIPPED",
+      "arrived_at": null,
+      "failure_category": null,
+      "failure": null,
+      "skipped": {
+        "reason_code": "STOP_REMOVED",
+        "note": "Taken off one by one",
+        "skipped_at": "2026-12-21T11:59:11.704Z"
+      },
+      "claim_released": true
+    },
+    {
+      "id": "01a124d3-7400-7a0d-ae0e-5b14bb49bf77",
+      "pickup_manifest_id": "01a124d3-7400-7425-9491-c8e58b717db4",
+      "pickup_request_id": "3644cbee-c97f-415c-a392-f15463932201",
+      "sequence": 31,
+      "state": "SKIPPED",
+      "arrived_at": null,
+      "failure_category": null,
+      "failure": null,
+      "skipped": {
+        "reason_code": "STOP_REMOVED",
+        "note": "Taken off one by one",
+        "skipped_at": "2026-12-21T11:59:11.932Z"
+      },
+      "claim_released": true
+    },
+    {
+      "id": "01a124d3-7400-78fb-b2be-83ac30975afb",
+      "pickup_manifest_id": "01a124d3-7400-7425-9491-c8e58b717db4",
+      "pickup_request_id": "450dbd04-39d7-4251-9575-77e555762262",
+      "sequence": 32,
+      "state": "SKIPPED",
+      "arrived_at": null,
+      "failure_category": null,
+      "failure": null,
+      "skipped": {
+        "reason_code": "STOP_REMOVED",
+        "note": "Taken off one by one",
+        "skipped_at": "2026-12-21T11:59:12.164Z"
+      },
+      "claim_released": true
+    },
+    {
+      "id": "01a124d3-7400-79fb-9356-bc38924531d1",
+      "pickup_manifest_id": "01a124d3-7400-7425-9491-c8e58b717db4",
+      "pickup_request_id": "a92a44fa-7123-4b44-bb47-c8e408e3a66f",
+      "sequence": 33,
+      "state": "SKIPPED",
+      "arrived_at": null,
+      "failure_category": null,
+      "failure": null,
+      "skipped": {
+        "reason_code": "STOP_REMOVED",
+        "note": "Taken off one by one",
+        "skipped_at": "2026-12-21T11:59:12.386Z"
+      },
+      "claim_released": true
+    },
+    {
+      "id": "01a124d3-7400-7744-ad36-a0e5c7a881e2",
+      "pickup_manifest_id": "01a124d3-7400-7425-9491-c8e58b717db4",
+      "pickup_request_id": "857cd160-d653-4210-8c10-336bbce02458",
+      "sequence": 34,
+      "state": "PENDING",
+      "arrived_at": null,
+      "failure_category": null,
+      "failure": null,
+      "skipped": null,
+      "claim_released": false
+    },
+    {
+      "id": "01a124d3-7400-7d87-9de0-8c02262a2277",
+      "pickup_manifest_id": "01a124d3-7400-7425-9491-c8e58b717db4",
+      "pickup_request_id": "402a7df1-c9f1-4908-aa91-8ec7246c75ce",
+      "sequence": 35,
+      "state": "PENDING",
+      "arrived_at": null,
+      "failure_category": null,
+      "failure": null,
+      "skipped": null,
+      "claim_released": false
+    },
+    {
+      "id": "01a124d3-7400-7b4c-a1f8-46dc39f46c23",
+      "pickup_manifest_id": "01a124d3-7400-7425-9491-c8e58b717db4",
+      "pickup_request_id": "1891b58b-9a81-470a-84c6-29c235341def",
+      "sequence": 36,
+      "state": "PENDING",
+      "arrived_at": null,
+      "failure_category": null,
+      "failure": null,
+      "skipped": null,
+      "claim_released": false
+    },
+    {
+      "id": "01a124d3-7400-762e-8aca-ce8e1ccc0dab",
+      "pickup_manifest_id": "01a124d3-7400-7425-9491-c8e58b717db4",
+      "pickup_request_id": "c3ebf872-ae94-48a6-b1d4-663374177a2a",
+      "sequence": 37,
+      "state": "PENDING",
+      "arrived_at": null,
+      "failure_category": null,
+      "failure": null,
+      "skipped": null,
+      "claim_released": false
+    },
+    {
+      "id": "01a124d3-7400-7736-8571-a3bb31afa0da",
+      "pickup_manifest_id": "01a124d3-7400-7425-9491-c8e58b717db4",
+      "pickup_request_id": "0bfd69a5-759e-4cfb-ac3b-6f90fe4a337d",
+      "sequence": 38,
+      "state": "PENDING",
+      "arrived_at": null,
+      "failure_category": null,
+      "failure": null,
+      "skipped": null,
+      "claim_released": false
+    },
+    {
+      "id": "01a124d3-7400-71ac-83a3-23ae20a8f3f4",
+      "pickup_manifest_id": "01a124d3-7400-7425-9491-c8e58b717db4",
+      "pickup_request_id": "e87f5276-c4a6-417a-9a2a-59ec36eb6f91",
+      "sequence": 39,
+      "state": "PENDING",
+      "arrived_at": null,
+      "failure_category": null,
+      "failure": null,
+      "skipped": null,
+      "claim_released": false
+    },
+    {
+      "id": "01a124d3-7400-7858-b019-6e27a6398b0e",
+      "pickup_manifest_id": "01a124d3-7400-7425-9491-c8e58b717db4",
+      "pickup_request_id": "991ef7dd-d795-411c-9bc9-65f39b108d62",
+      "sequence": 40,
+      "state": "PENDING",
+      "arrived_at": null,
+      "failure_category": null,
+      "failure": null,
+      "skipped": null,
+      "claim_released": false
+    },
+    {
+      "id": "01a124d3-7400-7f7f-b3c0-5c87e3607608",
+      "pickup_manifest_id": "01a124d3-7400-7425-9491-c8e58b717db4",
+      "pickup_request_id": "ae43af9b-2ec8-4ef8-8ab1-2af6509da429",
+      "sequence": 41,
+      "state": "PENDING",
+      "arrived_at": null,
+      "failure_category": null,
+      "failure": null,
+      "skipped": null,
+      "claim_released": false
+    },
+    {
+      "id": "01a124d3-7400-79fb-be4b-da4d59a4d494",
+      "pickup_manifest_id": "01a124d3-7400-7425-9491-c8e58b717db4",
+      "pickup_request_id": "0bcd368c-5903-4e73-b62b-e8d6f06148c2",
+      "sequence": 42,
+      "state": "PENDING",
+      "arrived_at": null,
+      "failure_category": null,
+      "failure": null,
+      "skipped": null,
+      "claim_released": false
+    },
+    {
+      "id": "01a124d3-7400-759e-b342-7cacaea5522c",
+      "pickup_manifest_id": "01a124d3-7400-7425-9491-c8e58b717db4",
+      "pickup_request_id": "75f47434-14f2-4740-bd57-da0a23d05ae7",
+      "sequence": 43,
+      "state": "PENDING",
+      "arrived_at": null,
+      "failure_category": null,
+      "failure": null,
+      "skipped": null,
+      "claim_released": false
+    },
+    {
+      "id": "01a124d3-7400-78be-902a-2922b3676938",
+      "pickup_manifest_id": "01a124d3-7400-7425-9491-c8e58b717db4",
+      "pickup_request_id": "b085b34c-cd4c-4d54-87fc-765fc2b67cd9",
+      "sequence": 44,
+      "state": "PENDING",
+      "arrived_at": null,
+      "failure_category": null,
+      "failure": null,
+      "skipped": null,
+      "claim_released": false
+    },
+    {
+      "id": "01a124d3-7400-708a-a685-50e57b946d15",
+      "pickup_manifest_id": "01a124d3-7400-7425-9491-c8e58b717db4",
+      "pickup_request_id": "6a02b90a-a1e3-4f73-9ee8-d30778c31152",
+      "sequence": 45,
+      "state": "PENDING",
+      "arrived_at": null,
+      "failure_category": null,
+      "failure": null,
+      "skipped": null,
+      "claim_released": false
+    },
+    {
+      "id": "01a124d3-7400-7c51-a989-1b224611f66a",
+      "pickup_manifest_id": "01a124d3-7400-7425-9491-c8e58b717db4",
+      "pickup_request_id": "b89f4ccf-bbf6-4a53-8c13-f2ba03a3c6fc",
+      "sequence": 46,
+      "state": "PENDING",
+      "arrived_at": null,
+      "failure_category": null,
+      "failure": null,
+      "skipped": null,
+      "claim_released": false
+    },
+    {
+      "id": "01a124d3-7400-7ea1-8ebb-3bca528920ce",
+      "pickup_manifest_id": "01a124d3-7400-7425-9491-c8e58b717db4",
+      "pickup_request_id": "f74da1d3-e86d-49ec-888c-55e752bee214",
+      "sequence": 47,
+      "state": "PENDING",
+      "arrived_at": null,
+      "failure_category": null,
+      "failure": null,
+      "skipped": null,
+      "claim_released": false
+    },
+    {
+      "id": "01a124d3-7400-71cb-8ebb-97bba48ccaf0",
+      "pickup_manifest_id": "01a124d3-7400-7425-9491-c8e58b717db4",
+      "pickup_request_id": "a78e1783-7a60-4672-bb2f-a42a4d66abef",
+      "sequence": 48,
+      "state": "PENDING",
+      "arrived_at": null,
+      "failure_category": null,
+      "failure": null,
+      "skipped": null,
+      "claim_released": false
+    },
+    {
+      "id": "01a124d3-7400-78be-a943-c89a2e7f2f48",
+      "pickup_manifest_id": "01a124d3-7400-7425-9491-c8e58b717db4",
+      "pickup_request_id": "cbee1b7e-4813-40dc-b930-d8bf23b15d47",
+      "sequence": 49,
+      "state": "PENDING",
+      "arrived_at": null,
+      "failure_category": null,
+      "failure": null,
+      "skipped": null,
+      "claim_released": false
+    },
+    {
+      "id": "01a124d3-7400-7a78-98e0-d1d578f36ddd",
+      "pickup_manifest_id": "01a124d3-7400-7425-9491-c8e58b717db4",
+      "pickup_request_id": "c36532ad-f2c6-4f5d-b6af-299f367c7531",
+      "sequence": 50,
+      "state": "PENDING",
+      "arrived_at": null,
+      "failure_category": null,
+      "failure": null,
+      "skipped": null,
+      "claim_released": false
+    },
+    {
+      "id": "01a124d3-7400-7e75-8d72-e61f07ba4696",
+      "pickup_manifest_id": "01a124d3-7400-7425-9491-c8e58b717db4",
+      "pickup_request_id": "44a89d77-71d3-4aba-95e4-0b5ce74dfd70",
+      "sequence": 51,
+      "state": "PENDING",
+      "arrived_at": null,
+      "failure_category": null,
+      "failure": null,
+      "skipped": null,
+      "claim_released": false
+    },
+    {
+      "id": "01a124d3-7400-7c3a-bb54-c5655ad4d7b6",
+      "pickup_manifest_id": "01a124d3-7400-7425-9491-c8e58b717db4",
+      "pickup_request_id": "c0a89e0b-d300-40b4-bbd0-a282941a1ec2",
+      "sequence": 52,
+      "state": "PENDING",
+      "arrived_at": null,
+      "failure_category": null,
+      "failure": null,
+      "skipped": null,
+      "claim_released": false
+    },
+    {
+      "id": "01a124d3-7400-7367-9f7a-8efc495b882e",
+      "pickup_manifest_id": "01a124d3-7400-7425-9491-c8e58b717db4",
+      "pickup_request_id": "250e91ac-369e-4269-a34f-71ff5b6ebe81",
+      "sequence": 53,
+      "state": "PENDING",
+      "arrived_at": null,
+      "failure_category": null,
+      "failure": null,
+      "skipped": null,
+      "claim_released": false
+    },
+    {
+      "id": "01a124d3-7400-7a12-827d-4c2e350c70cc",
+      "pickup_manifest_id": "01a124d3-7400-7425-9491-c8e58b717db4",
+      "pickup_request_id": "c8dd0773-dbd5-48c2-820f-c7b9277b2a3f",
+      "sequence": 54,
+      "state": "PENDING",
+      "arrived_at": null,
+      "failure_category": null,
+      "failure": null,
+      "skipped": null,
+      "claim_released": false
+    },
+    {
+      "id": "01a124d3-7400-7b81-8f8c-6f37ff2aab0b",
+      "pickup_manifest_id": "01a124d3-7400-7425-9491-c8e58b717db4",
+      "pickup_request_id": "bdd4be9e-173a-41f3-b80a-58842fcaffd8",
+      "sequence": 55,
+      "state": "PENDING",
+      "arrived_at": null,
+      "failure_category": null,
+      "failure": null,
+      "skipped": null,
+      "claim_released": false
+    },
+    {
+      "id": "01a124d3-7400-7da7-a6ab-e717ec833645",
+      "pickup_manifest_id": "01a124d3-7400-7425-9491-c8e58b717db4",
+      "pickup_request_id": "de2fbafd-a92b-432e-8b7d-4296d46d8363",
+      "sequence": 56,
+      "state": "PENDING",
+      "arrived_at": null,
+      "failure_category": null,
+      "failure": null,
+      "skipped": null,
+      "claim_released": false
+    },
+    {
+      "id": "01a124d3-7400-7417-8cc6-c765f5b77471",
+      "pickup_manifest_id": "01a124d3-7400-7425-9491-c8e58b717db4",
+      "pickup_request_id": "a7420380-7cbb-4ed5-a92e-d813822687f5",
+      "sequence": 57,
+      "state": "PENDING",
+      "arrived_at": null,
+      "failure_category": null,
+      "failure": null,
+      "skipped": null,
+      "claim_released": false
+    },
+    {
+      "id": "01a124d3-7400-7a7a-a823-2a8180161eb6",
+      "pickup_manifest_id": "01a124d3-7400-7425-9491-c8e58b717db4",
+      "pickup_request_id": "d391badc-ef69-4a22-921d-7be6d853a806",
+      "sequence": 58,
+      "state": "PENDING",
+      "arrived_at": null,
+      "failure_category": null,
+      "failure": null,
+      "skipped": null,
+      "claim_released": false
+    },
+    {
+      "id": "01a124d3-7400-70ac-9b0c-ddb446ec47f2",
+      "pickup_manifest_id": "01a124d3-7400-7425-9491-c8e58b717db4",
+      "pickup_request_id": "a1077a04-8057-403c-aa1e-5585c66c7934",
+      "sequence": 59,
+      "state": "PENDING",
+      "arrived_at": null,
+      "failure_category": null,
+      "failure": null,
+      "skipped": null,
+      "claim_released": false
+    },
+    {
+      "id": "01a124d3-7400-7504-8d7d-5767514bb14d",
+      "pickup_manifest_id": "01a124d3-7400-7425-9491-c8e58b717db4",
+      "pickup_request_id": "6dc72437-fd08-4059-9555-585acdc528aa",
+      "sequence": 60,
+      "state": "PENDING",
+      "arrived_at": null,
+      "failure_category": null,
+      "failure": null,
+      "skipped": null,
+      "claim_released": false
+    },
+    {
+      "id": "01a124d3-7400-71a6-a2f4-bd1c99ac52d0",
+      "pickup_manifest_id": "01a124d3-7400-7425-9491-c8e58b717db4",
+      "pickup_request_id": "b8cb5c9f-cea2-4f48-b8fd-37d75c84f1a3",
+      "sequence": 61,
+      "state": "PENDING",
+      "arrived_at": null,
+      "failure_category": null,
+      "failure": null,
+      "skipped": null,
+      "claim_released": false
+    },
+    {
+      "id": "01a124d3-7400-71b3-965a-496f97b2a85b",
+      "pickup_manifest_id": "01a124d3-7400-7425-9491-c8e58b717db4",
+      "pickup_request_id": "bcdbeea7-6cff-45e4-8072-f758e067584f",
+      "sequence": 62,
+      "state": "PENDING",
+      "arrived_at": null,
+      "failure_category": null,
+      "failure": null,
+      "skipped": null,
+      "claim_released": false
+    },
+    {
+      "id": "01a124d3-7400-7c3b-91fb-a5d889b242cd",
+      "pickup_manifest_id": "01a124d3-7400-7425-9491-c8e58b717db4",
+      "pickup_request_id": "88bfb764-c548-4073-8d28-b5b3f522b2ef",
+      "sequence": 63,
+      "state": "PENDING",
+      "arrived_at": null,
+      "failure_category": null,
+      "failure": null,
+      "skipped": null,
+      "claim_released": false
+    },
+    {
+      "id": "01a124d3-7400-7e56-a11c-92180560a97e",
+      "pickup_manifest_id": "01a124d3-7400-7425-9491-c8e58b717db4",
+      "pickup_request_id": "02847798-e225-471e-9950-c4591a41ed6b",
+      "sequence": 64,
+      "state": "PENDING",
+      "arrived_at": null,
+      "failure_category": null,
+      "failure": null,
+      "skipped": null,
+      "claim_released": false
+    },
+    {
+      "id": "01a124d3-7400-732e-9250-bfcad8f9e7e1",
+      "pickup_manifest_id": "01a124d3-7400-7425-9491-c8e58b717db4",
+      "pickup_request_id": "51f605a2-fc90-46e2-9120-df90aaf79b75",
+      "sequence": 65,
+      "state": "PENDING",
+      "arrived_at": null,
+      "failure_category": null,
+      "failure": null,
+      "skipped": null,
+      "claim_released": false
+    }
+  ]
+}

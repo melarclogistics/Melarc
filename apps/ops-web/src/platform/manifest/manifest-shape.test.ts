@@ -13,6 +13,7 @@ import {
   stopFixture,
   summaryFixture,
 } from '../../test-support/manifest-fixture';
+import { capturedManifest } from '../../test-support/manifest-capture';
 import {
   heldStopCount,
   holdsItsRequest,
@@ -666,5 +667,52 @@ describe('the stops of a draft that hold their request', () => {
 
     expect(stops.map(holdsItsRequest)).toEqual([true, true, false]);
     expect(heldStopCount(stops)).toBe(2);
+  });
+});
+
+/**
+ * A draft counts its claims and never its rows (Batch 13, C1 of the second audit). A stop taken off is kept as history, so the API answers a draft of 64 claims that had one taken off with 65 stops, and the judge
+ * must read it: the answers below are the real ones (`test/fixtures/manifests`, captured by the database test that also asks the 65th claim and is refused). What is not the API's is more than 64 stops that
+ * still hold their request.
+ */
+describe('a draft that keeps its history', () => {
+  // Break caught (Batch 13, C1): a draft whose 65th row is a stop taken off refused as "not the API's", so that the page of a full draft that had a stop taken off could not be read.
+  it.each(['draft-64-held-1-taken-off', 'draft-32-held-33-taken-off'])(
+    'reads the answer the API gave for %s, and counts the claims it holds',
+    (name) => {
+      const body = capturedManifest(name);
+      const rows = (body.stops as { claim_released?: boolean }[]).length;
+      expect(rows).toBeGreaterThan(64);
+      const parsed = parseManifest(body, 'required');
+      expect(parsed?.stops).toHaveLength(rows);
+      expect(parsed === undefined ? 0 : heldStopCount(parsed.stops ?? [])).toBe(
+        (body.stops as { claim_released?: boolean }[]).filter(
+          (stop) => stop.claim_released !== true,
+        ).length,
+      );
+    },
+  );
+
+  // Break caught (Batch 13, C1): the ceiling dropped with the rows, so that a draft holding more than 64 requests, which no answer of this API is, is drawn.
+  it('is still refused with more than 64 stops that hold their request, whatever history comes with them', () => {
+    const history = Array.from({ length: 10 }, (_, index) =>
+      stopFixture({
+        id: `${String(index).padStart(8, '0')}-0000-4000-8000-0000000000aa`,
+        sequence: 100 + index,
+        claim_released: true,
+      }),
+    );
+    const held = Array.from({ length: 65 }, (_, index) =>
+      stopFixture({
+        id: `${String(index).padStart(8, '0')}-0000-4000-8000-000000000000`,
+        sequence: index + 1,
+      }),
+    );
+    expect(
+      parseManifest(manifestFixture({ stops: [...held, ...history] }), 'required'),
+    ).toBeUndefined();
+    expect(
+      parseManifest(manifestFixture({ stops: [...held.slice(0, 64), ...history] }), 'required'),
+    ).toBeDefined();
   });
 });
