@@ -73,6 +73,8 @@ import { startVendorRoutes, type VendorRoutes } from './support/vendor-routes.js
  *   one receipt, one consumed approval, one expectation of cash for each parcel owed, no second event.
  * - **4. An unreconciled parcel** (§4.3g step 3): a parcel is missing at the receipt and, in a second load, after it. The report is the alert; the officer resolves it with `resolveLoadDiscrepancy`; **the parcel stays held and
  *   accountable** (a hold with its incident, its holder, not available, its cash still expected): the alert clears and the hold does not. **Nothing here releases a hold: there is no operation that does.**
+ * - **5. A case that outlives its alert and its counters** (§4.3h, Batch 13, F7): the alert has cleared and the process has restarted, and a parcel is held, a load was approved and never received, a report is open and a parcel is
+ *   not recovered. The metrics say nothing of any of them; the officer's reads of the runbook find all four after the restart, and each leaves the lookup by the act that ends it and by no clock.
  *
  * **Today's arrangement is the hub's operating day**: none of this file runs on a Sunday (the calls of a parcel need an open service day), like the files of the load. The day-end rehearsal is the last of the file and puts
  * the hub's cutoff back where it found it.
@@ -240,6 +242,75 @@ const grew = (before: Scrape, after: Scrape, series: string): number =>
   (after.samples.get(series) ?? 0) - (before.samples.get(series) ?? 0);
 const received = (method: string, result: string) =>
   `delivery_run_receipts_total{method="${method}",result="${result}"}`;
+
+const HELD_AS_NOT_RECOVERED = 'delivery_run_recalls_total{event="HELD_AS_NOT_RECOVERED"}';
+/** What a restarted process serves: a registry with no history, read as its private endpoint would read it. */
+const restartedReading = (minutes: number): Scrape => ({
+  at: minutes * MINUTE,
+  instance: 'api-1',
+  samples: parseExposition(
+    renderExposition(new BoundedMetrics({ policy: 'throw', clock }).snapshot(), []),
+  ),
+});
+
+interface Lookup {
+  readonly held: { order: string; category: string; age: number | null; custody: string | null }[];
+  readonly unreceived: { run: string; expired: boolean }[];
+  readonly open: Record<string, number>;
+  readonly notRecovered: { order: string; recorded: boolean }[];
+}
+
+/**
+ * The lookup of OBSERVABILITY_AND_RECOVERY.md section 4.3h, made as an officer makes it and by nothing else: the held parcels of the hub (`listHeldParcels`, every page), then the runs of the day (`listDeliveryRuns`, a draft and a
+ * dispatched run, every page) and each one's own read (`getDeliveryRun`: its approval and receipt, its open reports, its recall). No table is read and nothing is written. Only the cases a test arranged are kept, so that the
+ * other rehearsals' cases, which stand in the same database, do not read as this one's.
+ */
+async function lookup(mine: {
+  readonly orders: readonly string[];
+  readonly runs: readonly string[];
+}): Promise<Lookup> {
+  const held = (await area.holding())
+    .filter((each) => mine.orders.includes(each.order_id))
+    .map((each) => ({
+      order: each.order_id,
+      category: each.category,
+      age: each.age_days,
+      custody: (each as unknown as { custody?: string }).custody ?? null,
+    }))
+    .toSorted((a, b) => a.order.localeCompare(b.order));
+  const day: string[] = [];
+  for (const state of ['DRAFT', 'DISPATCHED']) {
+    let token = '';
+    do {
+      const page = await officer.client.get(
+        `${RUNS}?state=${state}&service_date=${days.today}&page_size=100${token}`,
+      );
+      expect(page.status, page.text).toBe(200);
+      const body = page.json() as { items: { id: string }[]; next_page_token: string | null };
+      day.push(...body.items.map((each) => each.id));
+      token = body.next_page_token === null ? '' : `&page_token=${body.next_page_token}`;
+    } while (token !== '');
+  }
+  const unreceived: Lookup['unreceived'] = [];
+  const open: Record<string, number> = {};
+  const notRecovered: Lookup['notRecovered'] = [];
+  for (const id of mine.runs.filter((each) => day.includes(each))) {
+    const { run } = await staffReads(officer, id);
+    const approval =
+      (run as unknown as { approval?: { state: string; expired: boolean } | null }).approval ??
+      null;
+    if (approval?.state === 'APPROVED' && (run.receipt ?? null) === null) {
+      unreceived.push({ run: id, expired: approval.expired });
+    }
+    if ((run.discrepancies_open_count ?? 0) > 0) open[id] = run.discrepancies_open_count ?? 0;
+    for (const parcel of run.recall?.parcels ?? []) {
+      if (parcel.outcome !== 'HELD') continue;
+      const moment = (parcel as unknown as { recorded_at?: string | null }).recorded_at ?? null;
+      notRecovered.push({ order: parcel.order_id, recorded: moment !== null });
+    }
+  }
+  return { held, unreceived, open, notRecovered };
+}
 
 // ---- what the database holds -------------------------------------------------------------------------------------------------
 
@@ -822,6 +893,149 @@ describe('rehearsal 4: an unreconciled parcel (section 4.3g, step 3)', () => {
     );
     expect(planned.status, planned.text).toBeGreaterThanOrEqual(400);
     expect(planned.status, planned.text).toBeLessThan(500);
+  }, 300_000);
+});
+
+describe('rehearsal 5: a case that outlives its alert and its counters (section 4.3h)', () => {
+  // Rehearsed incident: the alert has cleared and the process has restarted, so that no counter says anything, yet a parcel is held, a load was approved and never received, a report is open and a parcel is not recovered. The metrics cannot tell this from a quiet day: the
+  // runbook's lookup, which is the officer's own reads, can, and each case leaves it only by the act that ends it. Nothing is read from a table to answer the lookup; the rows read at the end are the test's own observation.
+  it('is found by the officer’s reads after the alert has cleared and the process has restarted, and leaves the lookup only by its own act', async () => {
+    const waiting = await approved(1);
+    const reported = await approved(2);
+    const recalled = await approved(2);
+    const aside = await loads.releasedRun([loads.parcel(recipientPays)]);
+    const [heldOrder = ''] = aside.orders;
+    const [, missingOrder = ''] = reported.ready.orders;
+    const [foundOrder = '', lostOrder = ''] = recalled.ready.orders;
+    const mine = {
+      orders: [heldOrder, missingOrder, lostOrder],
+      runs: [waiting.ready.run.id, reported.ready.run.id, recalled.ready.run.id],
+    };
+    const history = [apiReading(100)];
+
+    // ARRANGEMENT. A parcel nobody could reach for two days; a load approved and never received; a report against a load left open; a load recalled with one parcel held as not recovered.
+    await area.unreachedTwoDays(heldOrder);
+    const report = await reports(reported.ready.rider, reported.ready.run.id, {
+      approval_id: reported.approval,
+      kind: 'MISSING',
+      order_id: missingOrder,
+    });
+    expect(report.status, report.text).toBe(201);
+    const received = await acknowledged(recalled.ready.rider, recalled);
+    expect(received.status, received.text).toBe(200);
+    const recall = await recalls(seniorApprover, recalled.ready.run.id, {
+      verified: [{ order_id: foundOrder, reference: 'VER-REHEARSAL-5' }],
+      held: [{ order_id: lostOrder, incident_reference: 'INC-REHEARSAL-5' }],
+      escalate: true,
+    });
+    expect(recall.status, recall.text).toBe(200);
+
+    // OBSERVED SIGNAL. Events were counted and the alerts fired: a report, a recall and a parcel not recovered. Nothing was counted for the hold, for the load that stands unreceived, or for how long any of them has stood.
+    history.push(apiReading(105));
+    expect(firing(history)).toEqual([
+      'delivery_load_discrepancy_reported SEV-3',
+      'delivery_recall_opened SEV-3',
+      'delivery_recall_parcel_unrecovered SEV-2',
+    ]);
+    expect(reading(history, -1).samples.get(HELD_AS_NOT_RECOVERED)).toBeGreaterThanOrEqual(1);
+
+    // THE LOOKUP (the runbook's, read as an officer reads it): each of the four states, found by the reads of the section and by nothing else.
+    const first = await lookup(mine);
+    const contact = first.held.find((each) => each.order === heldOrder);
+    const lost = first.held.find((each) => each.order === lostOrder);
+    expect(
+      first.held,
+      'the hold, the parcel under an open report and the parcel not recovered, and no other of the four',
+    ).toHaveLength(3);
+    expect(contact?.category).not.toBe('PHYSICAL');
+    expect(contact?.age, 'a contact hold is told its age').toBeGreaterThanOrEqual(1);
+    expect(lost, 'a parcel held as not recovered is a physical hold with no age').toMatchObject({
+      category: 'PHYSICAL',
+      age: null,
+    });
+    expect(lost?.custody, 'who holds it is told').toBe('RIDER');
+    expect(
+      first.held.find((each) => each.order === missingOrder),
+      'a parcel under an open report is listed too, in the custody of the report, with no age',
+    ).toMatchObject({ category: 'PHYSICAL', age: null, custody: 'UNDER_REPORT' });
+    expect(first.unreceived).toEqual([{ run: waiting.ready.run.id, expired: false }]);
+    expect(first.open).toEqual({ [reported.ready.run.id]: 1 });
+    expect(first.notRecovered).toEqual([{ order: lostOrder, recorded: true }]);
+
+    // THE ALERT HAS GONE: half an hour on, nothing fires; and the process has restarted: a new registry starts every counter at zero, which an alert cannot tell from a quiet day.
+    history.push(apiReading(140));
+    expect(firing(history)).toEqual([]);
+    const restarted = [restartedReading(141), restartedReading(142)];
+    expect(firing(restarted)).toEqual([]);
+    expect(
+      restarted[0]?.samples.get(HELD_AS_NOT_RECOVERED),
+      'a restarted process reads zero for a parcel that is still not recovered',
+    ).toBe(0);
+    // A restarted worker looks at the holding area again from the place the database keeps for it: it fails nowhere and moves, returns or releases nothing.
+    const worker = buildService(routes.database, { poolMax: 2, login: WORKER_RUNTIME_ROLE });
+    try {
+      const again = new DeliveryDayEnd({ database: worker.service, clock });
+      for (let round = 0; round < 100; round += 1) {
+        const page = await again.runHoldClock();
+        expect(page.failed).toBe(0);
+        if (!page.more) break;
+      }
+    } finally {
+      await worker.close();
+    }
+    // The same four cases, found by the same reads. (An answer that is not a `200` is **unavailable**, never an empty list: a reader without the authority is refused and is told so.)
+    expect(await lookup(mine)).toEqual(first);
+    const refused = await aside.rider.client.get(`${API}/held-parcels?page_size=10`);
+    expect(refused.status, refused.text).toBeGreaterThanOrEqual(400);
+    expect(refused.status, refused.text).toBeLessThan(500);
+
+    // RESOLUTION, case by case, each by the act that ends it and by no clock. The load is received: it leaves the unreceived.
+    const done = await acknowledged(waiting.ready.rider, waiting);
+    expect(done.status, done.text).toBe(200);
+    const afterReceipt = await lookup(mine);
+    expect(afterReceipt.unreceived).toEqual([]);
+    expect({ ...afterReceipt, unreceived: first.unreceived }).toEqual(first);
+    // The hold ends by its own rule, a call that agrees the day: it leaves the holding area.
+    const confirmed = await area.call(officer, heldOrder, { outcome: 'confirmed' });
+    expect(confirmed.status, confirmed.text).toBe(201);
+    expect((await lookup(mine)).held.map((each) => each.order)).toEqual(
+      [lostOrder, missingOrder].toSorted(),
+    );
+    // The report is resolved: it leaves the open reports, and the parcel it named **does not vanish**, it is held by the hub as missing, so that the case is found in the list of held parcels from then on.
+    const opened = (await staffReads(senior, reported.ready.run.id)).run.discrepancies?.find(
+      (each) => each.state === 'OPEN',
+    );
+    const resolved = await resolves(seniorApprover, reported.ready.run.id, opened?.id ?? '', {
+      resolution: 'REMOVED_AND_HELD',
+      incident_reference: 'INC-REHEARSAL-5B',
+      note: 'Searched the bay',
+    });
+    expect(resolved.status, resolved.text).toBe(200);
+    const last = await lookup(mine);
+    expect(last.open).toEqual({});
+    expect(last.unreceived).toEqual([]);
+    expect(last.held.map((each) => each.order).toSorted()).toEqual(
+      [lostOrder, missingOrder].toSorted(),
+    );
+    expect(last.held.every((each) => each.category === 'PHYSICAL' && each.age === null)).toBe(true);
+    expect(
+      last.held.find((each) => each.order === missingOrder)?.custody,
+      'the parcel moved from the report to the hub, and did not vanish',
+    ).toBe('HUB');
+
+    // FINAL CHECK. Two parcels are still held, accountable and not released, and **no operation ends either**: they stay in the lookup until the owner decides how a found parcel is recorded.
+    expect(
+      await count(
+        `select count(*) as n from parcel_hold where order_id = any($1::uuid[]) and released_at is null`,
+        [[missingOrder, lostOrder]],
+      ),
+    ).toBe(2);
+    expect(
+      await count(
+        `select count(*) as n from parcel_hold where order_id = any($1::uuid[]) and released_at is not null`,
+        [[missingOrder, lostOrder]],
+      ),
+    ).toBe(0);
   }, 300_000);
 });
 
