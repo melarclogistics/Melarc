@@ -1730,6 +1730,13 @@
       "when": 1797772279794,
       "tag": "0246_rider_reads_by_run_and_promises",
       "breakpoints": true
+    },
+    {
+      "idx": 247,
+      "version": "7",
+      "when": 1797818116373,
+      "tag": "0247_call_takes_its_run_first",
+      "breakpoints": true
     }
   ]
 }
