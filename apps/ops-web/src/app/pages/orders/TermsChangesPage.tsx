@@ -381,6 +381,29 @@ function shareText(
 }
 
 /** What an approval needs before a share goes up, said beside a change that waits: from the two figures the API gave. */
+/**
+ * What this page cannot show of a change, and the pages that can (Batch 13, B3): the change's read carries the places, the day, the prices and who pays what, and not the first promise, the window and its
+ * extension, the draft that holds the parcel or the recipient's recorded agreement. They are said as not shown and never worked out here; the way to them is a link to a page the session may open (the call is
+ * the record of what the recipient agreed, and is offered to a session that reads the calls).
+ */
+function NotShown({ change }: { readonly change: TermsChangeView }) {
+  const me = useSignedInSession();
+  return (
+    <div className="orders-note">
+      <p>{K.notShown.lead}</p>
+      <p>
+        {K.notShown.order} <Link to={orderPath(change.order_id)}>{K.notShown.openOrder}</Link>.
+      </p>
+      {me?.holds('dispatch.read') === true ? (
+        <p>
+          {K.notShown.call}{' '}
+          <Link to={`/pre-dispatch-confirmation/${change.order_id}`}>{K.notShown.openCall}</Link>.
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 function Needs({ change }: { readonly change: TermsChangeView }) {
   const moves = shareMovesOf(change);
   return (
@@ -650,6 +673,7 @@ function Body({
         ]}
       />
       {waiting ? <Needs change={change} /> : null}
+      {waiting ? <NotShown change={change} /> : null}
       {earlier === undefined ? null : (
         <Panel title={K.earlier.title} headingLevel={3}>
           <p className="orders-note">{K.earlier.lead}</p>

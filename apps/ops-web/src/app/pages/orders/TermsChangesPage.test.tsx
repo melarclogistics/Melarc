@@ -398,6 +398,34 @@ describe('a change on a page of its own', () => {
     }
   });
 
+  // Break caught (Batch 13, B3): the checker left to decide on a page that is silent about what it cannot know, or a link to the call offered to a session that cannot open it.
+  it('says what the page does not show of a change that waits, and where to look, and does not offer the call to a session that does not read the calls', async () => {
+    open({}, CHECKER, `/order-terms-changes/${ID}`);
+    expect(await screen.findByText(ORDERS_WORDS.terms.notShown.lead)).toBeVisible();
+    expect(
+      screen.getByRole('link', { name: ORDERS_WORDS.terms.notShown.openOrder }),
+    ).toHaveAttribute('href', `/orders/${ROUTE.order_id as string}`);
+    expect(screen.queryByRole('link', { name: ORDERS_WORDS.terms.notShown.openCall })).toBeNull();
+  });
+
+  it('offers the call, which shows what the recipient agreed, to a session that reads the calls', async () => {
+    open({}, [...CHECKER, 'dispatch.read'], `/order-terms-changes/${ID}`);
+    expect(await screen.findByText(ORDERS_WORDS.terms.notShown.lead)).toBeVisible();
+    expect(
+      screen.getByRole('link', { name: ORDERS_WORDS.terms.notShown.openCall }),
+    ).toHaveAttribute('href', `/pre-dispatch-confirmation/${ROUTE.order_id as string}`);
+  });
+
+  it('says nothing of what is not shown for a change that was decided', async () => {
+    open(
+      { [READ]: () => json(200, ROUTE_DECIDED, { ETag: '"t2"' }) },
+      CHECKER,
+      `/order-terms-changes/${ID}`,
+    );
+    expect(await screen.findByText('Goes now to')).toBeVisible();
+    expect(screen.queryByText(ORDERS_WORDS.terms.notShown.lead)).toBeNull();
+  });
+
   it('is told as not found when the change is not there, or the address is not a change’s', async () => {
     open({ [READ]: () => refusal(404, 'NOT_FOUND') }, CHECKER, `/order-terms-changes/${ID}`);
     expect(await screen.findByRole('alert')).toHaveTextContent('This change could not be found.');

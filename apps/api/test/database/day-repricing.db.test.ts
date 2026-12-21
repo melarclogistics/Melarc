@@ -304,6 +304,92 @@ describe('a day that changes the price', () => {
     expect(await promised(order)).toBe(friday);
   });
 
+  // Break caught (Batch 13, B3): a split taken as the sender paying the rise or the recipient the whole price, so that the sender's consent is asked where its share does not move, the recipient's agreement is not asked
+  // where the recipient's share does, or one payer is shown to owe the whole.
+  // AC-SLICE-002-46: clause: with a fixed sender share the sender's amount stays and only the recipient who pays the rise agrees to it; neither owes the whole price.
+  it('keeps the sender’s fixed share and asks only the recipient who pays the rise to agree, and neither owes the whole price', async () => {
+    const friday = nextWeekday(days.today, 5, 2);
+    const monday = nextWeekday(friday, 1);
+    const [order] = await orders([
+      parcel({ zone: CORRIDOR, date: friday, intent: 'SPLIT', splitSenderMinor: 3500 }),
+    ]);
+    if (order === undefined) throw new Error('an order');
+    const asked = await request(order, monday);
+    expect(asked.status, asked.text).toBe(201);
+    const change = asked.json() as Change & {
+      readonly previous: {
+        readonly payer_allocation: { sender_minor: number; recipient_minor: number };
+      };
+      readonly proposed: {
+        readonly price: { amount_minor: number };
+        readonly payer_allocation: { sender_minor: number; recipient_minor: number };
+      };
+    };
+    const { previous, proposed } = change;
+    // The sender's share is the fixed amount before and after; the recipient's rises by the premium, and neither share is the whole price.
+    expect(previous.payer_allocation.sender_minor).toBe(3500);
+    expect(proposed.payer_allocation.sender_minor).toBe(3500);
+    expect(proposed.payer_allocation.recipient_minor).toBeGreaterThan(
+      previous.payer_allocation.recipient_minor,
+    );
+    expect(proposed.payer_allocation.sender_minor + proposed.payer_allocation.recipient_minor).toBe(
+      proposed.price.amount_minor,
+    );
+    expect(proposed.payer_allocation.recipient_minor).toBeLessThan(proposed.price.amount_minor);
+    expect(proposed.payer_allocation.sender_minor).toBeLessThan(proposed.price.amount_minor);
+    // Only the recipient's agreement is asked: the sender's consent is not, because its share does not move.
+    const unagreed = await approve(change);
+    expect(unagreed.status, unagreed.text).toBe(409);
+    expect(details(unagreed).rule).toBe('recipient_agreement_required');
+    expect((await agreesFor(order, monday, proposed.payer_allocation.recipient_minor)).status).toBe(
+      201,
+    );
+    const approved = await approve(change);
+    expect(approved.status, approved.text).toBe(200);
+    expect(
+      await rows(
+        `select resulting_allocation, vendor_consent from order_terms_change where id = $1`,
+        [change.id],
+      ),
+    ).toEqual([
+      {
+        resulting_allocation: expect.objectContaining({
+          sender_minor: 3500,
+          recipient_minor: proposed.payer_allocation.recipient_minor,
+        }),
+        vendor_consent: null,
+      },
+    ]);
+  });
+
+  // Break caught (Batch 13, B3): the recipient asked to agree to a price the sender pays whole, or the sender's consent waived.
+  // AC-SLICE-002-46: clause: where the sender pays the whole price only the sender's consent is asked, never the recipient's agreement, and the recipient owes nothing before or after.
+  it('asks only the sender, who pays the whole price, for its consent, and never the recipient for an agreement', async () => {
+    const friday = nextWeekday(days.today, 5, 2);
+    const monday = nextWeekday(friday, 1);
+    const [order] = await orders([
+      parcel({ zone: CORRIDOR, date: friday, intent: 'SENDER_PAYS_FULL' }),
+    ]);
+    if (order === undefined) throw new Error('an order');
+    const asked = await request(order, monday);
+    expect(asked.status, asked.text).toBe(201);
+    const change = asked.json() as Change & {
+      readonly proposed: { readonly payer_allocation: { recipient_minor: number } };
+    };
+    expect(change.proposed.payer_allocation.recipient_minor).toBe(0);
+    const unconsented = await approve(change);
+    expect(unconsented.status, unconsented.text).toBe(409);
+    expect(details(unconsented).rule).toBe('vendor_consent_required');
+    // No call of the recipient was made and none is asked for: the sender's consent alone approves it.
+    const approved = await approve(change, {
+      vendor_consent: { channel: 'PHONE', given_by: 'The shop owner' },
+    });
+    expect(approved.status, approved.text).toBe(200);
+    expect(
+      await rows(`select 1 from recipient_agreement where order_id = $1`, [order]),
+    ).toHaveLength(0);
+  });
+
   // Break caught (Batch 13, B2): the decision sent again under its key made twice, or answered otherwise the second time.
   it('answers the replay of an approved decision once, with the same answer', async () => {
     const { order, change, due, monday } = await dearerDay();

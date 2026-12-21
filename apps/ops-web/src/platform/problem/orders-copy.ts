@@ -947,6 +947,18 @@ export const ORDERS_WORDS = {
      * **What an approval needs before a share goes up**, said from the two figures the API gave and not from a rule of the screen: to the officer who asked for a change of day, once the request is made, and beside the
      * change for the one who decides. The recipient's own agreement is a record of a call; no screen of a change of address or of day gives it or takes it for granted. **Drafts for the Product Owner.**
      */
+    /**
+     * What the checker's page does not carry (Batch 13, B3 of the second audit), said as what is not shown and where it is: the first promise of the order, the last day a new day can be agreed (the window and the
+     * extension the parcel may hold), whether a draft run holds the parcel and the recipient's recorded agreement are the order's and the call's to show. The change's own read carries none of them, and **nothing
+     * is guessed or worked out here**. **Drafts for the Product Owner.**
+     */
+    notShown: {
+      lead: 'Not shown here, and not guessed: the day the order was first promised for, the last day a new day can be agreed, whether a draft run holds the parcel, and whether the recipient has agreed to the new amount.',
+      order: 'The order shows its promises and their history.',
+      call: 'The call shows what the recipient agreed.',
+      openOrder: 'Open the order',
+      openCall: 'Open the call',
+    },
     needs: {
       sender:
         'The sender’s share goes up, so the sender’s consent has to be recorded: how it was given, and who gave it. The senior officer who decides records it with the decision.',

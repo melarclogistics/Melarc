@@ -16,7 +16,9 @@ import type { ArrangedVendor, VendorRoutes } from './vendor-routes.js';
  * that a test names the recipient, the zone, the date and the payer it is about.
  */
 export interface DoorstepFacts {
-  readonly intent?: 'RECIPIENT_PAYS' | 'SENDER_PAYS_FULL';
+  readonly intent?: 'RECIPIENT_PAYS' | 'SENDER_PAYS_FULL' | 'SPLIT';
+  /** With the intent `SPLIT`: the sender's own fixed share in pesewas (the recipient pays the rest of whatever the price is). */
+  readonly splitSenderMinor?: number;
   readonly name?: string;
   readonly phone?: string;
   readonly address?: string;
@@ -156,7 +158,14 @@ export async function doorstepOrders(
       high_value_evidence_ids: [],
       lane: 'DOORSTEP',
       commercial_mode: null,
-      payer_override: { payer_intent: given.intent ?? 'RECIPIENT_PAYS' },
+      payer_override:
+        given.intent === 'SPLIT'
+          ? {
+              payer_intent: 'SPLIT',
+              split_basis: 'FIXED_AMOUNT',
+              split_sender_amount_minor: given.splitSenderMinor ?? 0,
+            }
+          : { payer_intent: given.intent ?? 'RECIPIENT_PAYS' },
       price_components_snapshot: {
         total_minor: given.premium === true ? 4000 : 3500,
         currency: 'GHS',
