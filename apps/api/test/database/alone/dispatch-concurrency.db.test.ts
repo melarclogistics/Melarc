@@ -1060,6 +1060,98 @@ describe('a transfer between two drafts and the cancellation of either', () => {
   }
 });
 
+describe('a call about a parcel and the transfer of its stop to another draft', () => {
+  /**
+   * Batch 13, F8 of the second audit. The call reads the run its parcel is on and then asks for that run's lock (migration 0247); the transfer holds it. The two meet at the lock of the run the parcel
+   * is LEAVING, the transfer sent first, so that the call waits for a run its parcel is no longer on when it gets it. **The call judges the parcel again once the run and the order are held** (it reads the
+   * stop it finds then), so it is recorded about the run the parcel is on now and nothing stale is written. The run that is locked and the run that is written are two runs here, which is what this proves is safe.
+   */
+  it('records a call that waited for the run its parcel left against the run the parcel is on, once, and leaves the claim, the approvals and the audit as the transfer made them', async () => {
+    const orders = await plannableOrders(4);
+    const made = [await draftOf(orders.slice(0, 2)), await draftOf(orders.slice(2))];
+    const [source, destination] = made.toSorted((left, right) =>
+      left.id.localeCompare(right.id),
+    ) as [Draft, Draft];
+    const moving = source.stops[1];
+    const parcelId = moving?.order_id ?? '';
+    const version = (
+      (await officer.client.get(`${API}/orders/${parcelId}/confirmation`)).json() as {
+        contact_version: string;
+      }
+    ).contact_version;
+    const callKey = randomUUID();
+    const sendCall = () =>
+      officer.client.post(
+        `${API}/orders/${parcelId}/confirmation/attempts`,
+        { contact_version: version, ...noAnswer },
+        { origin: OPS, headers: { 'Idempotency-Key': callKey } },
+      );
+    const deadlocksBefore = await settledDeadlocks(routes.database);
+    const done = await meetAt(routes.database, lockRow('delivery_run', source.id), [
+      {
+        name: 'transfer',
+        send: () =>
+          officer.client.post(
+            `${RUNS}/${source.id}/transfer-stops`,
+            {
+              stop_ids: [moving?.id],
+              target_run_id: destination.id,
+              target_etag: destination.etag,
+            },
+            { origin: OPS, headers: { 'If-Match': source.etag, 'Idempotency-Key': randomUUID() } },
+          ),
+      },
+      { name: 'call', send: sendCall },
+    ]);
+    noServerError(done.answers);
+    // Both were in flight together, the transfer first at the lock the call then waited for: two server processes, neither the holder's.
+    expect(done.meeting.sent).toEqual(['transfer', 'call']);
+    expect(new Set(Object.values(done.meeting.pids)).size).toBe(2);
+    const moved = answerOf(done.answers, 'transfer');
+    const called = answerOf(done.answers, 'call');
+    expect(moved.status, moved.text).toBe(200);
+    expect(called.status, called.text).toBe(201);
+    // MEMBERSHIP: the parcel is on the destination alone, and left the source as a removal; every other parcel stands where it was.
+    const claims = await liveClaims(orders);
+    expect(claims).toHaveLength(4);
+    expect(claims.find((claim) => claim.order_id === parcelId)?.delivery_run_id).toBe(
+      destination.id,
+    );
+    expect(
+      (
+        await rows<{ live: boolean; skip: string | null }>(
+          `select released_at is null as live, skip_snapshot ->> 'reason_code' as skip from delivery_stop where delivery_run_id = $1 and order_id = $2`,
+          [source.id, parcelId],
+        )
+      ).map((stop) => [stop.live, stop.skip]),
+    ).toEqual([[false, 'STOP_REMOVED']]);
+    // THE CALL is one attempt, about the run the parcel is on now and not the run it left, and one event; the transfer wrote its own once.
+    expect(
+      await rows(`select delivery_run_id from recipient_contact_attempt where order_id = $1`, [
+        parcelId,
+      ]),
+    ).toEqual([{ delivery_run_id: destination.id }]);
+    expect(await eventsOf('dispatch.confirmation.attempted', parcelId)).toHaveLength(1);
+    expect(await eventsOf('dispatch.run.stops_transferred', source.id)).toHaveLength(1);
+    // APPROVAL and OUTCOME: nothing was approved, received or started by either, both drafts stand, and the call changed the parcel's confirmation and nothing of its run.
+    for (const run of [source, destination]) {
+      expect(await approvalsOf(run.id)).toEqual([]);
+      expect((await runOf(run.id))?.state).toBe('DRAFT');
+    }
+    // REPLAY: the same call under its key is the same answer, nothing added, and no deadlock was made by any of it.
+    const again = await sendCall();
+    expect(again.status, again.text).toBe(201);
+    expect(again.json()).toEqual(called.json());
+    expect(
+      await count(`select count(*) as n from recipient_contact_attempt where order_id = $1`, [
+        parcelId,
+      ]),
+    ).toBe(1);
+    expect(await eventsOf('dispatch.confirmation.attempted', parcelId)).toHaveLength(1);
+    expect(await settledDeadlocks(routes.database)).toBe(deadlocksBefore);
+  });
+});
+
 describe('two opposite transfers between the same two drafts', () => {
   /** Each officer moves one parcel of its draft to the other draft, on the versions it read; both take the two runs in identifier order, so they meet at the lower one and the first to reach it goes. */
   async function raced(first: 'one' | 'other') {
