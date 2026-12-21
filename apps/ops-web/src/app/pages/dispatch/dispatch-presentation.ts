@@ -90,6 +90,13 @@ export const ISSUE_WORDS: Readonly<Record<string, string>> = {
 };
 
 /**
+ * Why a parcel is held for arrangement, and the latest call as a line of its own (Batch 13, A1): the recipient was reached and no arrangement was agreed, and a later call that rang and was not answered
+ * says nothing new about that. The reason of a held parcel is never the reason of its latest call unless the parcel is held for that call. Drafts for the Product Owner.
+ */
+export const ARRANGEMENT_WHY = 'The recipient was reached and no arrangement was agreed';
+export const latestCallText = (reason: string): string => sentenceOf(reason);
+
+/**
  * Why a held parcel's one extension is not on offer, in plain words (Batch 13, A2): the server's own reasons, the caller's standing first and then the parcel's facts. Drafts for the Product Owner; they name no key and no
  * person. The judge refuses a reason the contract does not name, so the table has words for every one that can arrive.
  */

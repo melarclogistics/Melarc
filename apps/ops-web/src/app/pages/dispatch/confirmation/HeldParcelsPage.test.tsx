@@ -291,6 +291,50 @@ describe('the held parcels', () => {
  * of a first grant carries no date limit and no running extension, which the old screen read as "nothing to offer", and a parcel whose extension ran out carries a date limit and no running extension, which it read as
  * "offer it". Neither a date nor the work key decides: the offer does.
  */
+describe('a parcel held for arrangement (Batch 13, A1)', () => {
+  // Break caught: the latest call, a call that rang and was not answered, worded as the reason the parcel is held, so that "the recipient could name no arrangement" is lost from the screen.
+  it('says why the parcel is held and its latest call as two lines of their own, and a held parcel with no call says only why', async () => {
+    const { user } = open('/held-parcels', () =>
+      heldPage([
+        heldParcel({
+          category: 'ARRANGEMENT',
+          confirmation_state: 'DETAILS_CORRECTION_REQUIRED',
+          contact_owner: 'OPS',
+          next_step: 'DECIDE_ARRANGEMENT',
+          last_reason: 'NOT_REACHABLE',
+        }),
+        heldParcel({
+          order_id: ORDER_B,
+          order_code: 'ACC-OR-8LR3NA',
+          recipient_name: 'Kofi Boateng',
+          category: 'ARRANGEMENT',
+          confirmation_state: 'DETAILS_CORRECTION_REQUIRED',
+          contact_owner: 'OPS',
+          next_step: 'DECIDE_ARRANGEMENT',
+          last_reason: null,
+        }),
+      ]),
+    );
+    const panel = await openRow(user);
+    expect(panel.getByText('Arrangement to decide')).toBeVisible();
+    expect(panel.getByText('Why it is held')).toBeVisible();
+    expect(
+      panel.getByText('The recipient was reached and no arrangement was agreed.'),
+    ).toBeVisible();
+    expect(panel.getByText('Latest call')).toBeVisible();
+    expect(panel.getByText('Not reachable')).toBeVisible();
+    expect(panel.getByText('Decide the arrangement')).toBeVisible();
+    // The reason is not the latest call: nothing says the parcel is held because nobody answered.
+    expect(panel.queryByText(/held because/i)).toBeNull();
+
+    const other = await openRow(user, 'ACC-OR-8LR3NA', 'Kofi Boateng');
+    expect(
+      other.getByText('The recipient was reached and no arrangement was agreed.'),
+    ).toBeVisible();
+    expect(other.queryByText('Latest call')).toBeNull();
+  });
+});
+
 describe('the one extension is the server’s to offer', () => {
   const CAPTURED_CODE = (name: string): string => String(capturedHeld(name).order_code);
   const CAPTURED_NAME = (name: string): string => String(capturedHeld(name).recipient_name);

@@ -42,10 +42,12 @@ import {
   CUSTODY_WORDS,
   extensionChange,
   extensionWhy,
+  ARRANGEMENT_WHY,
   HELD_CATEGORY_MAP,
   INSTRUCTION_KIND_WORDS,
   INSTRUCTION_SOURCE_WORDS,
   ISSUE_WORDS,
+  latestCallText,
   nextStepText,
   REVIEW_REASON_WORDS,
 } from '../dispatch-presentation';
@@ -309,6 +311,12 @@ export function HeldPanel({
     ...(item.issue === null
       ? []
       : [{ label: 'The issue', value: ISSUE_WORDS[item.issue] ?? item.issue }]),
+    ...(item.category === 'ARRANGEMENT'
+      ? [{ label: 'Why it is held', value: `${ARRANGEMENT_WHY}.` }]
+      : []),
+    ...(item.last_reason === null
+      ? []
+      : [{ label: 'Latest call', value: latestCallText(item.last_reason) }]),
     ...(item.senior_review === null
       ? []
       : [

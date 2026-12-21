@@ -4,7 +4,14 @@ import { Panel } from '../../../../components/ui/panel/Panel';
 import { ReadState } from '../../../../components/ui/read-state/ReadState';
 import { StatusBadge } from '../../../../components/ui/status-badge/StatusBadge';
 import { useHeldParcels } from '../../../../platform/dispatch/use-confirmation-queries';
-import { HELD_CATEGORY_MAP, ISSUE_WORDS, nextStepText, sentenceOf } from '../dispatch-presentation';
+import {
+  ARRANGEMENT_WHY,
+  HELD_CATEGORY_MAP,
+  ISSUE_WORDS,
+  latestCallText,
+  nextStepText,
+  sentenceOf,
+} from '../dispatch-presentation';
 import { PLANNING_WORDS } from './planning-presentation';
 import './planning-pages.css';
 
@@ -48,11 +55,13 @@ export function HeldPanel({
                     <StatusBadge status={parcel.category} map={HELD_CATEGORY_MAP} />
                   </span>
                   <span className="planning-support">
-                    {parcel.issue === null
-                      ? parcel.last_reason === null
-                        ? 'No reason is given.'
-                        : `Why: ${sentenceOf(parcel.last_reason)}.`
-                      : `Why: ${ISSUE_WORDS[parcel.issue] ?? sentenceOf(parcel.issue)}.`}
+                    {parcel.issue !== null
+                      ? `Why: ${ISSUE_WORDS[parcel.issue] ?? sentenceOf(parcel.issue)}.`
+                      : parcel.category === 'ARRANGEMENT'
+                        ? `Why: ${ARRANGEMENT_WHY}.${parcel.last_reason === null ? '' : ` Latest call: ${latestCallText(parcel.last_reason)}.`}`
+                        : parcel.last_reason === null
+                          ? 'No reason is given.'
+                          : `Why: ${sentenceOf(parcel.last_reason)}.`}
                     {` Next: ${nextStepText(parcel.next_step)}.`}
                     {parcel.committed_date === null
                       ? ''

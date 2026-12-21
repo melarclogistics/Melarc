@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { extensionOffer } from '../../../../test-support/confirmation-fixture';
 import { errorResponse, json, type FakeApi } from '../../../../test-support/fake-api';
 import { narrowRoom, restoreRoom } from '../../../../test-support/narrow-room';
 import {
@@ -712,6 +713,7 @@ describe('a number typed into the words of a parcel', () => {
               follow_up: null,
               extension_expires_on: null,
               extension_date_limit: null,
+              extension_offer: extensionOffer(),
               review_on: null,
               issue: null,
               senior_review: null,

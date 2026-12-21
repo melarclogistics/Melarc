@@ -2,6 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { json, type FakeApi } from '../../../../test-support/fake-api';
+import { extensionOffer } from '../../../../test-support/confirmation-fixture';
 import {
   describeInterfaceStates,
   OFFLINE_NOT_APPLICABLE,
@@ -219,6 +220,7 @@ describe('the ready pool: what it shows', () => {
                 follow_up: null,
                 extension_expires_on: null,
                 extension_date_limit: null,
+                extension_offer: extensionOffer(),
                 review_on: null,
                 issue: null,
                 senior_review: null,
@@ -241,6 +243,62 @@ describe('the ready pool: what it shows', () => {
       'href',
       '/held-parcels',
     );
+  });
+});
+
+describe('the ready pool: a parcel held for arrangement (Batch 13, A1)', () => {
+  // Break caught: the latest call worded as why the parcel is held, so that a missed follow-up reads as "no answer" and the arrangement that was never agreed is gone from the planner's sight.
+  it('tells why it is held and its latest call apart, and says nothing about a call where there is none', async () => {
+    const arrangement = (order: string, code: string, reason: string | null) => ({
+      order_id: orderId(order),
+      order_code: code,
+      hub_id: PLANNING_HUB_ID,
+      recipient_name: 'Held Person',
+      category: 'ARRANGEMENT',
+      confirmation_state: 'DETAILS_CORRECTION_REQUIRED',
+      fulfilment_state: 'AWAITING_RECIPIENT_CONFIRMATION',
+      held_since: '2026-12-19T09:00:00.000Z',
+      age_days: 2,
+      failed_days: 0,
+      contact_owner: 'OPS',
+      committed_date: '2026-12-21',
+      last_reason: reason,
+      follow_up: null,
+      extension_expires_on: null,
+      extension_date_limit: null,
+      extension_offer: extensionOffer(),
+      review_on: null,
+      issue: null,
+      senior_review: null,
+      next_step: 'DECIDE_ARRANGEMENT',
+      custody: 'HUB',
+      instruction: null,
+    });
+    open({
+      handlers: {
+        'GET /held-parcels': () =>
+          json(200, {
+            items: [
+              arrangement('h', 'ACC-OR-HHH222', 'NO_ANSWER'),
+              arrangement('i', 'ACC-OR-III333', null),
+            ],
+            next_page_token: null,
+          }),
+      },
+    });
+    await table();
+    const held = await screen.findByRole('list', { name: /Held parcels/ });
+    expect(
+      within(held).getByText(
+        /Why: The recipient was reached and no arrangement was agreed\. Latest call: No answer\./,
+      ),
+    ).toBeVisible();
+    expect(
+      within(held).getByText(
+        /Why: The recipient was reached and no arrangement was agreed\. Next:/,
+      ),
+    ).toBeVisible();
+    expect(within(held).queryByText(/Why: No answer/)).toBeNull();
   });
 });
 

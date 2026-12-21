@@ -236,6 +236,28 @@ const poolOrders = async (): Promise<string[]> => {
   return (response.json() as { items: { order_id: string }[] }).items.map((item) => item.order_id);
 };
 
+/** The views of the confirmation queue a parcel is in (the queue an officer works from): where it stands is part of what the record says. */
+const queueViews = async (order: string): Promise<string[]> => {
+  const found: string[] = [];
+  for (const view of ['NEEDS_OPS', 'ON_HOLD', 'RIDER_CALLS']) {
+    const response = await ops().client.get(
+      `${API}/recipient-confirmations?view=${view}&page_size=100`,
+    );
+    expect(response.status, response.text).toBe(200);
+    const items = (response.json() as { items: { order_id: string }[] }).items;
+    if (items.some((item) => item.order_id === order)) found.push(view);
+  }
+  return found;
+};
+/** What would refuse the approval of the draft for this parcel, as the run's own read tells it (read without writing). */
+const blockersOf = async (order: string): Promise<string[]> => {
+  const response = await ops().client.get(`${API}/delivery-runs/${drafted.run.id}`);
+  expect(response.status, response.text).toBe(200);
+  const blockers =
+    (response.json() as { blockers?: { order_id: string | null; rule: string }[] }).blockers ?? [];
+  return blockers.filter((each) => each.order_id === order).map((each) => each.rule);
+};
+
 /** A calendar day after another that is not a Sunday (the hub works Monday to Saturday). */
 const operatingAfter = (date: string, from: number): string => {
   let candidate = addDays(date, from);
@@ -479,21 +501,156 @@ describe('the recipient still agrees nothing', () => {
     });
   });
 
-  // Break caught: a callback that reaches nobody confirming the parcel, or counted as the recipient's refusal.
-  it('takes the result of a callback that reaches nobody as it does from any call: a missed call, and nothing else moved', async () => {
+  // Break caught: a callback that reaches nobody confirming the parcel, counted as the recipient's refusal, or ending the hold it follows (Batch 13, A1: it was taken "as from any call" until then, and the
+  // arrangement became a routine missed call that the rider owned).
+  it('records a callback that reaches nobody as the missed call it was, leaves the hold as it was, and moves nothing else', async () => {
     const order = onDraft();
     await heldWithNothingAgreed(order);
     const answer = await call(ops(), order, { outcome: 'unreachable', reason_code: 'NO_ANSWER' });
     expect(answer.status, answer.text).toBe(201);
-    expect(await stateOf(order)).toBe('ATTEMPTED_NO_ANSWER');
+    expect(await stateOf(order)).toBe('DETAILS_CORRECTION_REQUIRED');
     expect(await fulfilmentOf(order)).toBe('AWAITING_RECIPIENT_CONFIRMATION');
-    expect((await record(order)).held_for_arrangement).toBeUndefined();
+    expect((await record(order)).held_for_arrangement).toBe(true);
     expect(await commitmentsOf(order)).toHaveLength(1);
     expect(await requestsOf(order)).toEqual([]);
     expect(await agreementsOf(order)).toEqual([]);
     expect((await attemptsOf(order)).at(-1)).toMatchObject({
       outcome: 'unreachable',
       reason: 'NO_ANSWER',
+    });
+  });
+});
+
+describe('Ops follows up and nobody answers (Batch 13, A1)', () => {
+  // Break caught: a follow-up that rings and is not answered turning the hold that names nothing into a routine missed call that the rider owns and the clock resets, so that the recipient's own word
+  // (she cannot say when) is gone from the queue, the held list and the record, and only the first call's note remembers it.
+  it('keeps the hold, its age, its reason, its owner and its next step through two follow-ups that reach nobody, and tells the latest call apart from the reason', async () => {
+    const order = onDraft();
+    await heldWithNothingAgreed(order);
+    const stood = {
+      list: await area.listed(order),
+      views: await queueViews(order),
+      blockers: await blockersOf(order),
+    };
+    expect(stood.list).toMatchObject({
+      category: 'ARRANGEMENT',
+      contact_owner: 'OPS',
+      next_step: 'DECIDE_ARRANGEMENT',
+    });
+
+    // Two genuine calls, one of them retried after a lost answer: each is recorded once.
+    const key = randomUUID();
+    const version = (await record(order)).contact_version;
+    const caller = ops();
+    const missed = { outcome: 'unreachable', reason_code: 'NO_ANSWER' } as const;
+    const first = await call(caller, order, missed, { key, version });
+    expect(first.status, first.text).toBe(201);
+    const retried = await call(caller, order, missed, { key, version });
+    expect(retried.status, retried.text).toBe(201);
+    expect(retried.text).toBe(first.text);
+    const second = await call(ops(), order, {
+      outcome: 'unreachable',
+      reason_code: 'NOT_REACHABLE',
+    });
+    expect(second.status, second.text).toBe(201);
+    expect((await attemptsOf(order)).map((a) => [a.by, a.outcome, a.reason, a.superseded])).toEqual(
+      [
+        ['RIDER', 'reschedule', null, false],
+        ['OPS', 'unreachable', 'NO_ANSWER', false],
+        ['OPS', 'unreachable', 'NOT_REACHABLE', false],
+      ],
+    );
+
+    // The hold is what it was: the record says so, the held list says so with the same age, owner and next step, and the latest call is a line of its own.
+    const after = await record(order);
+    expect(after.state).toBe('DETAILS_CORRECTION_REQUIRED');
+    expect(after.held_for_arrangement).toBe(true);
+    expect(await fulfilmentOf(order)).toBe('AWAITING_RECIPIENT_CONFIRMATION');
+    const listed = await area.listed(order);
+    expect(listed).toMatchObject({
+      category: 'ARRANGEMENT',
+      contact_owner: 'OPS',
+      next_step: 'DECIDE_ARRANGEMENT',
+      held_since: stood.list?.held_since,
+      age_days: 0,
+    });
+    expect(
+      (listed as unknown as { last_reason: string | null }).last_reason,
+      'the latest call is told apart from the reason the parcel is held',
+    ).toBe('NOT_REACHABLE');
+    // The queue, the approval and the pool say what they said before the calls, and nothing was agreed, decided, asked for or applied.
+    expect(await queueViews(order)).toEqual(stood.views);
+    expect(await blockersOf(order)).toEqual(stood.blockers);
+    expect(await poolOrders()).not.toContain(order);
+    expect(await commitmentsOf(order)).toHaveLength(1);
+    expect(await requestsOf(order)).toEqual([]);
+    expect(await agreementsOf(order)).toEqual([]);
+    // The rider stays refused: this is still Ops's to arrange, and its calls add nothing.
+    const riderTry = await call(drafted.rider, order, missed);
+    expect(riderTry.status, riderTry.text).toBe(409);
+    expect(ruleOf(riderTry)).toBe('awaits_ops');
+    expect(await attemptsOf(order)).toHaveLength(3);
+
+    // Days pass and the day-end clock looks: the hold is the same hold, older, with no return, no fee and no change of what the parcel waits for.
+    await area.age(order, 3);
+    await area.tick();
+    expect(await stateOf(order)).toBe('DETAILS_CORRECTION_REQUIRED');
+    expect(await fulfilmentOf(order)).toBe('AWAITING_RECIPIENT_CONFIRMATION');
+    expect(await area.listed(order)).toMatchObject({
+      category: 'ARRANGEMENT',
+      contact_owner: 'OPS',
+      age_days: 3,
+    });
+    expect((await record(order)).held_for_arrangement).toBe(true);
+    expect(await queueViews(order)).toEqual(stood.views);
+    // The fourteenth day counts from the first hold, not from the last call, and goes to Senior Ops as it always did.
+    await area.age(order, 11);
+    await area.tick();
+    expect(await stateOf(order)).toBe('ESCALATED');
+    expect(await area.listed(order)).toMatchObject({ category: 'ESCALATED', age_days: 14 });
+    expect(
+      await rows<{ reason_code: string }>(
+        `select reason_code from recipient_escalation where order_id = $1`,
+        [order],
+      ),
+    ).toEqual([{ reason_code: 'HOLD_REVIEW_14_DAYS' }]);
+  });
+
+  // Break caught: the later valid follow-up lost after calls that reached nobody, or a refusal or a dispute said after them taking the state of a miss.
+  it('still takes the follow-up that agrees something, a refusal or a fee disputed, after a call that reached nobody', async () => {
+    const agreed = onNoRun();
+    const refused = onNoRun();
+    const disputed = onNoRun();
+    for (const order of [agreed, refused, disputed]) {
+      await heldWithNothingAgreed(order, ops());
+      expect(
+        (await call(ops(), order, { outcome: 'unreachable', reason_code: 'NO_ANSWER' })).status,
+      ).toBe(201);
+      expect(await stateOf(order)).toBe('DETAILS_CORRECTION_REQUIRED');
+    }
+    // Ama rings back: Kofi can receive it at the same office. One call, confirmed, as if no call had missed her.
+    const done = await call(ops(), agreed, { outcome: 'confirmed', note: CALLED_BACK });
+    expect(done.status, done.text).toBe(201);
+    expect(await stateOf(agreed)).toBe('CONFIRMED');
+    expect(await area.listed(agreed)).toBeUndefined();
+    // A refusal said on a call after a miss is the refusal it always was, and still needs both its words.
+    const declined = await call(ops(), refused, {
+      outcome: 'unreachable',
+      reason_code: 'RECIPIENT_DECLINED',
+      note: 'Says she no longer wants it',
+    });
+    expect(declined.status, declined.text).toBe(201);
+    expect(await stateOf(refused)).toBe('REFUSED');
+    // A fee disputed is a dispute, held by the hub and answered by a payer correction alone.
+    const fee = await call(ops(), disputed, {
+      outcome: 'unreachable',
+      reason_code: 'FEE_DISPUTED',
+      note: 'Says the shop pays for delivery',
+    });
+    expect(fee.status, fee.text).toBe(201);
+    expect(await area.listed(disputed)).toMatchObject({
+      category: 'DISPUTE',
+      issue: 'FEE_DISPUTED',
     });
   });
 });

@@ -1758,6 +1758,13 @@
       "when": 1797854817015,
       "tag": "0250_early_text_judged_without_the_clock",
       "breakpoints": true
+    },
+    {
+      "idx": 251,
+      "version": "7",
+      "when": 1797857731148,
+      "tag": "0251_missed_follow_up_keeps_the_arrangement",
+      "breakpoints": true
     }
   ]
 }
