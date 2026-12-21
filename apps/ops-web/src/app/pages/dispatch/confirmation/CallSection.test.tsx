@@ -238,6 +238,27 @@ describe('a change of place the recipient settled on the call', () => {
     });
   });
 
+  // Batch 14, item 07: the API leg of the journey of a day that changes the price (E6.3c) sends the body the real call form builds, held here: a day alone, and the recipient's agreement to the exact amount
+  // (the amount she was told for that day, and said yes to), with no place, no route, no receiver and no time.
+  it('sends a day and the recipient’s agreement to an amount exactly as the journey of a day that changes the price does', async () => {
+    const { user } = open(WORK_KEYS, { [ATTEMPT]: () => json(201, record()) });
+    await page();
+    await choose(user, 'Asked for another day');
+    await typeDay(user, '21122026');
+    await typeAmount(user, '80');
+    await user.click(screen.getByRole('radio', { name: 'Yes, they agreed to pay it' }));
+    await recordTheCall(user);
+    await waitFor(() => {
+      expect(sent(ATTEMPT)).toHaveLength(1);
+    });
+    expect(await bodyOf()).toEqual({
+      contact_version: VERSION_A,
+      outcome: 'reschedule',
+      requested_date: '2026-12-21',
+      agreement: { agreed_by: 'RECIPIENT', amount_due_minor: 8000 },
+    });
+  });
+
   // Break caught (B9-01): a route tick offered, and sent, for a day with no place; or a place typed and cleared still sending its agreement.
   it('offers the route tick only with a place, and sends a day alone with no address and no place agreement', async () => {
     const { user } = open(WORK_KEYS, { [ATTEMPT]: () => json(201, record()) });

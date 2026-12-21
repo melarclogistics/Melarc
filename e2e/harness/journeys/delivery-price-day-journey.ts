@@ -29,7 +29,8 @@ import type { JourneyContext } from './staff-journeys.ts';
  * officer reads, and the change waits, the order keeping its day and its price. **A second officer** (**the checker**: Senior Ops, a different person, who may decide a change of price) asks to approve it and is **refused
  * for want of the recipient's own agreement** to the new amount, which only a call records; nothing changes. The maker then records the call, **the recipient agreeing to the exact amount of the new day** (the amount of
  * the change, for the day of the change: an agreement to another day or another amount is not this one's), and the checker approves on the real screen: the day moves, the price rises by the premium, and the
- * order's confirmation awaits a call for the new day. **The approval sent a second time changes nothing** (no second price, no third promise), and the history keeps both promises and both prices.
+ * order's confirmation awaits a call for the new day. **The approval is then told twice, each as itself** (Batch 14, item 07): **a true replay** (the key, the words and the version the real screen sent it with) is the same answer once, and **a fresh decision**
+ * (a new key, the version the change now has) is refused as exactly `already_decided` (never as a stale version, a refused body or a throttle, which would be other failures): no second price, no third promise, and the history keeps both promises and both prices.
  *
  * **Written and not executed** (Batch 13: the owner's order, no E6 stack is launched here). The journey is held by what a unit test can hold, the registry and its classification (`delivery-blocked-rows.test.ts`) and
  * the guards of the delivery files (`delivery-diagnostics.test.ts`), and its steps are the real operations and the real screens of the order's days page and of the checker's page, which their own component tests and
@@ -45,8 +46,10 @@ import type { JourneyContext } from './staff-journeys.ts';
  *
  * **The criteria it would assert** (cited when it has run): `AC-SLICE-002-46` (a price change is never applied by rule), `-49` (the new day is the order's promise), `-59` (an agreement is the agreement to this change).
  *
- * **What is real and what stands in** (annotated): the screens are the real Ops Portal against the real API, database and worker; the recipient's call is **the real operation `recordConfirmationAttempt` as the
- * officer's own session sends it, not the call form** (the call form's own test and the database test hold it), as the other journeys of E6 record an officer's call; the orders' collection is arranged
+ * **What is real and what stands in** (annotated): the screens are the real Ops Portal against the real API, database and worker; **the recipient's call is an API leg**, the real operation `recordConfirmationAttempt` as the
+ * officer's own session sends it, **not the call form**: the body it sends (the version, `reschedule`, the day, and the recipient's agreement to the exact amount) is the body the real call form builds, held by
+ * `CallSection.test.tsx` ("sends a day and the recipient's agreement to an amount exactly as the journey of a day that changes the price does") and, at the API, by `day-repricing.db.test.ts` and `consent-exact-change.db.test.ts`;
+ * the other journeys of E6 record an officer's call the same way; the orders' collection is arranged
  * (`add-collected-delivery`, place 6) and so is the corridor's batch day (`set-corridor-batch-day`, the seed's own Friday).
  *
  * **The day.** It needs no day of the hub's calendar: it plans for the days the order is promised for. A step whose screen or API is wrong is a finding of E2 to E5 and is reported, never patched here.
@@ -174,7 +177,7 @@ async function walk(journey: JourneyContext, today: string, step: Step): Promise
     'handset API (no rider app exists): the rider’s sign-in and its hand-over of the collection, as the rider’s own session; no rider screen is walked',
   );
   evidence(
-    'real API, an officer’s session without the call form: the recipient’s call is the real operation recordConfirmationAttempt as the maker’s own session sends it, with its agreement; the call form is held by its own component tests and day-repricing.db.test.ts',
+    'real API, an officer’s session without the call form (an API LEG): the recipient’s call is the real operation recordConfirmationAttempt as the maker’s own session sends it, with its agreement, in the body the real call form builds (CallSection.test.tsx holds that body); the call form is not walked here, and day-repricing.db.test.ts',
   );
   evidence(
     'arranged data (closed list): add-collected-delivery (place 6: custody dated the previous hub day at noon), set-corridor-batch-day (the seed’s own Friday, written again), lapse-rider-challenge-window; the demonstration vendor and rider are the world’s',
@@ -302,7 +305,14 @@ async function walk(journey: JourneyContext, today: string, step: Step): Promise
   );
   await clearBrowser(context);
   await signInAs(page, checker);
+  // What the real screen sent for the decision is kept, so that the same request can be sent again exactly as it was.
+  const approval = page.waitForRequest(
+    (request) =>
+      request.method() === 'POST' &&
+      request.url().endsWith(`/order-terms-changes/${changeId}/decision`),
+  );
   await asksToApprove(page, changeId);
+  const sentApproval = await approval;
   await expect(
     page.getByText(/was approved\./),
     'the page tells that the change was approved',
@@ -320,16 +330,35 @@ async function walk(journey: JourneyContext, today: string, step: Step): Promise
     decided.body.requested_by,
   );
 
-  step('the approval sent a second time, as a double press would send it, changes nothing');
+  step(
+    'a true replay: the approval the real screen sent, sent again with its own key, its own words and the version it was first sent on, is the same answer once',
+  );
+  const replay = await fromPage(page, 'POST', `/api/v1/order-terms-changes/${changeId}/decision`, {
+    body: sentApproval.postDataJSON() as unknown,
+    headers: {
+      'idempotency-key': sentApproval.headers()['idempotency-key'] ?? '',
+      'if-match': sentApproval.headers()['if-match'] ?? '',
+    },
+  });
+  const replayed = replay.body as { state?: string; sequence?: number | null };
+  expect(
+    [replay.status, replayed.state, replayed.sequence],
+    `a replay is the stored answer, the first decision (the answer was ${answerWords(replay.status, replay.body)})`,
+  ).toEqual([200, 'APPROVED', 1]);
+
+  step(
+    'a fresh decision on the decided change, with a new key and the version the change now has, is refused as exactly already_decided: nothing is written',
+  );
   const shown = await fromPage(page, 'GET', `/api/v1/order-terms-changes/${changeId}`);
   const again = await fromPage(page, 'POST', `/api/v1/order-terms-changes/${changeId}/decision`, {
     body: { decision: 'APPROVE', reviewed_terms: decided.body.reviewed_terms },
     headers: { 'idempotency-key': randomUUID(), 'if-match': shown.etag ?? '' },
   });
+  const told = again.body as { code?: string; details?: { rule?: string } };
   expect(
-    [again.status >= 400 && again.status < 500, again.status === 201],
-    `a change that is decided is not decided again (the answer was ${answerWords(again.status, again.body)})`,
-  ).toEqual([true, false]);
+    [again.status, told.code, told.details?.rule],
+    `the refusal is the decided change's own (the answer was ${answerWords(again.status, again.body)}): a stale version, a refused body or a throttle would be another failure`,
+  ).toEqual([409, 'STATE_CONFLICT', 'already_decided']);
 
   step(
     'the resulting history: two promises, the first kept and replaced; one decided change with both prices; the parcel awaits a call for the new day',
@@ -341,7 +370,7 @@ async function walk(journey: JourneyContext, today: string, step: Step): Promise
   ).toBe(priceBefore + premium);
   expect(
     after.body.terms_in_force.adjustments.map((each) => each.sequence),
-    'one decided change, and no second',
+    'one decided change, and no second: one applied revision whatever was sent after it',
   ).toEqual([1]);
   expect(
     movedDayProblems(await promisesOf(page, parcel), { first: batchDay, second: premiumDay }),

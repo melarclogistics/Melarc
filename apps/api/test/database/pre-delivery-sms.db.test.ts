@@ -368,7 +368,7 @@ describe('the delivery-morning SMS (X80, X81; AC-SLICE-002-48, -72)', () => {
   });
 
   // Break caught: a lost answer sent again, an attempt cut short sent again, or a failed text holding up the approval.
-  // AC-SLICE-002-18: clause: a notice that fails (here the recipient's morning text, refused by the provider or lost) never blocks or reverses the approval of the load; the rider's own notice, its failure surface (DELIVERY_CHANNEL_FAILED) and the operator's retry are owed to SLICE-013 and SLICE-016.
+  // AC-SLICE-002-48: clause: a failure of the delivery-morning text (refused by the provider, or lost) is recorded for Ops and never blocks an approval; an uncertain text is never sent again. (Not AC-SLICE-002-18: this is the recipient's text failing BEFORE the approval, never the rider's notification failing after an approval or a receipt, which is owed to SLICE-013 and SLICE-016.)
   it('never sends an uncertain text again, and a text that fails blocks no approval', async () => {
     await clear();
     const lost = await loads.confirmedRun([parcel()]);

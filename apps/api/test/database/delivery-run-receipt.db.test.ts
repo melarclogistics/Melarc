@@ -236,6 +236,7 @@ describe('the rider receives the load Ops approved', () => {
       new Set([facts.receipts[0]?.id]),
     );
     // The stops are untouched, nothing is delivered and no message is queued.
+    // AC-SLICE-002-18: clause: the receipt queues no message in its own transaction, so a notice, or its failure, has nothing of the approval, the receipt or the custody to reverse (a structural part only: the rider's own notification failing, its failure surface DELIVERY_CHANNEL_FAILED and the operator's retry are owed to SLICE-013 and SLICE-016, and are not shown here).
     const stops = await routes.rows<{ state: string; released_at: string | null }>(
       `select state, released_at from delivery_stop where delivery_run_id = $1`,
       [ready.run.id],
