@@ -2,6 +2,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { CALL_WORDS } from '../../../../platform/problem/dispatch-copy';
+import { CALL_FORM_WORDS } from './call-form-model';
 import {
   ORDER_A,
   SENDER_KEYS,
@@ -2201,5 +2202,123 @@ describe('who agreed, and whether the amount was agreed', () => {
     expect(
       await screen.findByRole('radio', { name: 'Kofi Boateng, a receiver the recipient named' }),
     ).toBeVisible();
+  });
+
+  const KOFI_NAME = 'Kofi Boateng, a receiver the recipient named';
+  const MENSAH = '9e0f1a2b-3c4d-4e5f-8a6b-7c8d9e0f1a2b';
+  const NAMELESS = 'af1a2b3c-4d5e-4f6a-9b7c-8d9e0f1a2b3c';
+
+  // Break caught (Batch 14, 02): the receiver who spoke forgotten while the route was not ticked, so that the server took the call for the recipient's.
+  it('keeps who spoke when the route has not been ticked, and sends no route', async () => {
+    const { user } = open(WORK_KEYS, withReceivers([receiver()]));
+    await page();
+    await choose(user, 'Gave another address');
+    await user.type(addressField(), 'Office Tower, fourth floor');
+    await user.click(await screen.findByRole('radio', { name: KOFI_NAME }));
+    await recordTheCall(user);
+    await waitFor(() => {
+      expect(sent(ATTEMPT)).toHaveLength(1);
+    });
+    expect(await bodyOf()).toEqual({
+      contact_version: VERSION_A,
+      outcome: 'address_correction',
+      corrected_address: { address: 'Office Tower, fourth floor' },
+      agreement: { agreed_by: 'DESIGNATED_RECEIVER', receiver_contact_id: KOFI },
+    });
+  });
+
+  // Break caught (Batch 14, 02): a receiver's new day with nobody asked who asked for it, so that it was recorded as the recipient's own.
+  it("asks who agreed to a new day as well, sends a receiver's day as the receiver's, and says the day is the recipient's to give", async () => {
+    const { user } = open(WORK_KEYS, withReceivers([receiver()]));
+    await page();
+    await choose(user, 'Asked for another day');
+    await typeDay(user, '21122026');
+    expect(await screen.findByRole('radio', { name: 'The recipient' })).toBeChecked();
+    await user.click(screen.getByRole('radio', { name: KOFI_NAME }));
+    expect(screen.getByText(CALL_WORDS.agreed.receiverDayHelp)).toBeVisible();
+    expect(routeTick()).toBeNull();
+    await recordTheCall(user);
+    await waitFor(() => {
+      expect(sent(ATTEMPT)).toHaveLength(1);
+    });
+    expect(await bodyOf()).toEqual({
+      contact_version: VERSION_A,
+      outcome: 'reschedule',
+      requested_date: '2026-12-21',
+      agreement: { agreed_by: 'DESIGNATED_RECEIVER', receiver_contact_id: KOFI },
+    });
+  });
+
+  // Break caught (Batch 14, 02): two receivers named alike, or one with no name, offered as the same person, so that the wrong one is recorded as having spoken.
+  it('tells receivers named alike, or with no name, apart by the last digits of their numbers, and never shows the number', async () => {
+    const { user } = open(
+      WORK_KEYS,
+      withReceivers([
+        receiver(),
+        receiver({ id: MENSAH, name: 'Kofi Mensah', phone: '+233245550777' }),
+        receiver({ id: NAMELESS, name: null, phone: '+233245550888' }),
+      ]),
+    );
+    await page();
+    await choose(user, 'Gave another address');
+    await user.type(addressField(), 'Office Tower, fourth floor');
+    expect(
+      await screen.findByRole('radio', { name: `${KOFI_NAME} (number ends 613)` }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole('radio', {
+        name: 'Kofi Mensah, a receiver the recipient named (number ends 777)',
+      }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole('radio', { name: 'A receiver the recipient named (number ends 888)' }),
+    ).toBeVisible();
+    const text = callForm().textContent;
+    for (const digits of ['0613', '0777', '0888', '24555']) expect(text).not.toContain(digits);
+    // The one chosen is the one sent, by its contact.
+    await user.click(
+      screen.getByRole('radio', {
+        name: 'Kofi Mensah, a receiver the recipient named (number ends 777)',
+      }),
+    );
+    await recordTheCall(user);
+    await waitFor(() => {
+      expect(sent(ATTEMPT)).toHaveLength(1);
+    });
+    expect(((await bodyOf()) as { agreement: { receiver_contact_id: string } }).agreement).toEqual({
+      agreed_by: 'DESIGNATED_RECEIVER',
+      receiver_contact_id: MENSAH,
+    });
+  });
+
+  // Break caught (Batch 14, 02): a receiver ended after it was chosen, still sent as the speaker, or the form stuck on it with nobody left to choose.
+  it("says where the choice is made, and sends nothing, when the receiver chosen is no longer one of the parcel's, and lets the recipient be chosen again", async () => {
+    let items: readonly unknown[] = [receiver()];
+    const { user } = open(WORK_KEYS, {
+      [CONTACTS]: () => contactsList(items),
+      [ATTEMPT]: () => json(201, record()),
+    });
+    await page();
+    await choose(user, 'Gave another address');
+    await user.type(addressField(), 'Office Tower, fourth floor');
+    await user.click(await screen.findByRole('radio', { name: KOFI_NAME }));
+    items = [receiver({ state: 'ENDED' })];
+    await user.click(screen.getByRole('button', { name: 'Read again' }));
+    expect(await screen.findByText(CALL_FORM_WORDS.speaker)).toBeVisible();
+    await recordTheCall(user);
+    expect(sent(ATTEMPT)).toHaveLength(0);
+    // What was typed for the place stays, and the way back is the recipient.
+    expect(addressField()).toHaveValue('Office Tower, fourth floor');
+    await user.click(screen.getByRole('radio', { name: 'The recipient' }));
+    expect(screen.queryByText(CALL_FORM_WORDS.speaker)).toBeNull();
+    await recordTheCall(user);
+    await waitFor(() => {
+      expect(sent(ATTEMPT)).toHaveLength(1);
+    });
+    expect(await bodyOf()).toEqual({
+      contact_version: VERSION_A,
+      outcome: 'address_correction',
+      corrected_address: { address: 'Office Tower, fourth floor' },
+    });
   });
 });

@@ -28,6 +28,7 @@ import { todayText } from '../../../../platform/time/format-time';
 import {
   buildAttempt,
   CALL_CHOICES,
+  CALL_FORM_WORDS,
   callBasisOf,
   cedisText,
   changeCallForm,
@@ -62,11 +63,17 @@ export interface CallReasons {
 
 /**
  * The receivers the recipient named earlier for this parcel, as the form may name one as the speaker (Batch 13, B1): **active designated receivers of this parcel only** (an ended one, another parcel's and a helper are
- * never offered), each by name and never by number. Read with the parcel's contacts: where they are not read, the call can still be recorded as the recipient's, and the form says so.
+ * never offered), each by name and never by number; **a name that is missing or like another's is told apart by the last digits of the number the officer is authorised to read** (`hint`, Batch 14, item 02). Read with
+ * the parcel's contacts: where they are not read, the call can still be recorded as the recipient's, and the form says so.
  */
 export interface CallReceivers {
   readonly status: 'pending' | 'error' | 'success';
-  readonly list: readonly { readonly id: string; readonly name: string | null }[];
+  readonly list: readonly {
+    readonly id: string;
+    readonly name: string | null;
+    /** The last digits of the receiver's number, or nothing: never the number. */
+    readonly hint: string | null;
+  }[];
   readonly refetch: () => void;
 }
 
@@ -107,21 +114,47 @@ const errorOf = (
   return message === undefined ? {} : { error: message };
 };
 
-/** The label of a receiver the recipient named: their name, and a number's last digits only where two cannot be told apart. */
-const receiverLabel = (receiver: CallReceivers['list'][number]): string =>
-  receiver.name === null || receiver.name === ''
-    ? CALL_WORDS.agreed.receiverUnnamed
-    : CALL_WORDS.agreed.receiverNamed(receiver.name);
+/** The words of a name, to tell whether two receivers' names could be taken for each other: a word they share (of three letters or more) is enough. */
+const wordsOf = (name: string | null): readonly string[] =>
+  (name ?? '')
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((word) => word.length >= 3);
+
+/** The label of a receiver the recipient named: their name, and **the last digits of their number where the name is missing or could be taken for another receiver's** (never the number). */
+function receiverLabel(
+  receiver: CallReceivers['list'][number],
+  all: CallReceivers['list'],
+): string {
+  const named = (each: CallReceivers['list'][number]): string | null =>
+    each.name !== null && each.name.trim() !== '' ? each.name : null;
+  const mine = named(receiver);
+  const base =
+    mine === null ? CALL_WORDS.agreed.receiverUnnamed : CALL_WORDS.agreed.receiverNamed(mine);
+  const confusable =
+    mine === null ||
+    all.some((other) => {
+      if (other.id === receiver.id) return false;
+      const theirs = named(other);
+      return theirs === null || wordsOf(theirs).some((word) => wordsOf(mine).includes(word));
+    });
+  return confusable && receiver.hint !== null
+    ? `${base} (${CALL_WORDS.agreed.receiverHint(receiver.hint)})`
+    : base;
+}
 
 /** Who agreed to the place: the recipient, or a receiver the recipient named earlier (Batch 13, B1). Someone else who answered agrees to nothing, and the form says what to record instead. */
 function SpeakerChoice({
   form,
   receivers,
   change,
+  error,
 }: {
   readonly form: CallForm;
   readonly receivers: CallReceivers;
   readonly change: (patch: Partial<CallForm>) => void;
+  /** The receiver chosen is no longer one of the parcel's: what is wrong, said where the choice is made. */
+  readonly error?: string;
 }) {
   if (receivers.status === 'pending') {
     return <p className="dispatch-call__facts">{CALL_WORDS.agreed.receiversLoading}</p>;
@@ -140,7 +173,8 @@ function SpeakerChoice({
       </Alert>
     );
   }
-  if (receivers.list.length === 0) {
+  // Nobody to choose: unless a receiver was chosen and is gone, which is told and can be undone by choosing the recipient again.
+  if (receivers.list.length === 0 && form.speakerId === null) {
     return <p className="dispatch-call__facts">{CALL_WORDS.agreed.someoneElse}</p>;
   }
   return (
@@ -154,8 +188,12 @@ function SpeakerChoice({
         }}
         options={[
           { value: 'RECIPIENT', label: CALL_WORDS.agreed.recipient },
-          ...receivers.list.map((each) => ({ value: each.id, label: receiverLabel(each) })),
+          ...receivers.list.map((each) => ({
+            value: each.id,
+            label: receiverLabel(each, receivers.list),
+          })),
         ]}
+        {...(error === undefined ? {} : { error })}
       />
       <p className="dispatch-call__facts">{CALL_WORDS.agreed.someoneElse}</p>
     </>
@@ -172,6 +210,8 @@ function AgreedFields({
   form,
   errors,
   withRoute,
+  withSpeaker,
+  withDay,
   receivers,
   change,
   onReview,
@@ -180,6 +220,10 @@ function AgreedFields({
   readonly errors: CallErrors;
   /** The route can be told reached only where a place was given. */
   readonly withRoute: boolean;
+  /** Who agreed is asked wherever a place or a day was asked for (Batch 14, item 02), not only where a place was typed. */
+  readonly withSpeaker: boolean;
+  /** The call asks for a new day: a receiver who speaks for it is told that the day is the recipient's to give. */
+  readonly withDay: boolean;
   readonly receivers: CallReceivers;
   readonly change: (patch: Partial<CallForm>) => void;
   /** The officer says the amount and the receiver they entered still apply. */
@@ -187,7 +231,13 @@ function AgreedFields({
 }) {
   const routeRemoved = withRoute && form.routeCleared;
   const held = form.amountUnreviewed || form.receiverUnreviewed;
-  const receiverSpeaks = withRoute && form.speakerId !== null;
+  const receiverSpeaks = withSpeaker && form.speakerId !== null;
+  // The receiver chosen is no longer one of the parcel's (ended, or the contacts changed since it was chosen): said where the choice is made, before anything is sent.
+  const speakerGone =
+    receiverSpeaks &&
+    receivers.status === 'success' &&
+    !receivers.list.some((each) => each.id === form.speakerId);
+  const speakerError = speakerGone ? CALL_FORM_WORDS.speaker : errors.speaker;
   const figure = pesewasOf(form.amountTold);
   return (
     <>
@@ -212,9 +262,18 @@ function AgreedFields({
           {form.receiverUnreviewed ? <p>{CALL_WORDS.review.receiverHeld}</p> : null}
         </Alert>
       ) : null}
-      {withRoute ? <SpeakerChoice form={form} receivers={receivers} change={change} /> : null}
+      {withSpeaker ? (
+        <SpeakerChoice
+          form={form}
+          receivers={receivers}
+          change={change}
+          {...(speakerError === undefined ? {} : { error: speakerError })}
+        />
+      ) : null}
       {receiverSpeaks ? (
-        <p className="dispatch-call__facts">{CALL_WORDS.agreed.receiverHelp}</p>
+        <p className="dispatch-call__facts">
+          {withDay ? CALL_WORDS.agreed.receiverDayHelp : CALL_WORDS.agreed.receiverHelp}
+        </p>
       ) : (
         <>
           <Field label="A receiver named on the call: name" {...errorOf(errors, 'receiverName')}>
@@ -427,6 +486,15 @@ export function CallSection({
 
   /** The draft as it stands, under the version it began about: **the one place a call is built**, so that nothing sends a draft under another. */
   function send(): void {
+    // Revalidated against the receivers as they are read now: a receiver ended or removed since it was chosen speaks for nothing, and nothing is sent until the officer chooses again (the server refuses it as well).
+    if (
+      form.speakerId !== null &&
+      receivers.status === 'success' &&
+      !receivers.list.some((each) => each.id === form.speakerId)
+    ) {
+      setErrors({ speaker: CALL_FORM_WORDS.speaker });
+      return;
+    }
     const built = buildAttempt(form, basis?.version ?? record.contact_version, reasons.reasons);
     if ('errors' in built) {
       setErrors(built.errors);
@@ -715,6 +783,8 @@ export function CallSection({
                       form={form}
                       errors={errors}
                       withRoute={outcome === 'address_correction' || hasPlace}
+                      withSpeaker
+                      withDay={outcome === 'reschedule'}
                       receivers={receivers}
                       change={change}
                       onReview={reviewEvidence}
@@ -748,6 +818,8 @@ export function CallSection({
                     form={form}
                     errors={errors}
                     withRoute={false}
+                    withSpeaker={false}
+                    withDay={false}
                     receivers={receivers}
                     change={change}
                     onReview={reviewEvidence}

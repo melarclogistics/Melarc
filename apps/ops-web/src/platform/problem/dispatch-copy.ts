@@ -354,8 +354,13 @@ export const CALL_WORDS = {
     recipient: 'The recipient',
     receiverNamed: (name: string): string => `${name}, a receiver the recipient named`,
     receiverUnnamed: 'A receiver the recipient named',
+    /** Said beside a receiver whose name is missing or like another's, from the last digits of the number the officer is authorised to read: never the number. */
+    receiverHint: (digits: string): string => `number ends ${digits}`,
     receiverHelp:
       'A receiver the recipient named can agree to where the parcel goes. Only the recipient can name another receiver or agree to an amount.',
+    /** Said while a receiver speaks for a new day (Batch 14, item 02): the day is the recipient's to give, so the call is kept as the receiver's and Ops decides. */
+    receiverDayHelp:
+      'A receiver the recipient named can agree to where the parcel goes. A new day is the recipient’s to give: this call is recorded as the receiver’s, Ops decides the day, and nothing is moved by it.',
     someoneElse:
       'Someone else who answered cannot agree to a change. Record that call as one that did not get through, with the reason “Someone else answered”, and say who in the note.',
     receiversLoading: 'Reading the receivers the recipient named…',

@@ -35,6 +35,12 @@ import { SenderSection } from './SenderSection';
  * corrected number needs the order's price read and its change. The record is read again after every act (and by the officer's own press), and **the call's claim, takeover, status and notices are read
  * again whether or not the record's version moved**, because the version covers the order and its confirmation and not who is calling.
  */
+/** The last three digits of a number, to tell receivers apart without showing the number: nothing when there are not three. */
+function numberEnding(phone: string): string | null {
+  const digits = phone.replace(/\D/gu, '');
+  return digits.length >= 3 ? digits.slice(-3) : null;
+}
+
 export function ConfirmationRecordBody({
   orderId,
 
@@ -132,7 +138,11 @@ export function ConfirmationRecordBody({
                     .filter(
                       (each) => each.purpose === 'DESIGNATED_RECEIVER' && each.state === 'ACTIVE',
                     )
-                    .map((each) => ({ id: each.id, name: each.name })),
+                    .map((each) => ({
+                      id: each.id,
+                      name: each.name,
+                      hint: numberEnding(each.phone),
+                    })),
                   refetch: () => {
                     void contacts.refetch();
                   },

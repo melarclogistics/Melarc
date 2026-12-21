@@ -152,7 +152,8 @@ export type CallField =
   | 'receiverName'
   | 'receiverPhone'
   | 'amountTold'
-  | 'amountAnswer';
+  | 'amountAnswer'
+  | 'speaker';
 
 export type CallErrors = Partial<Record<CallField, string>>;
 
@@ -179,6 +180,7 @@ export const CALL_FORM_WORDS = {
   amountTold: 'Enter the amount as a figure, for example 35.50.',
   /** Said of the amount, with its figure, by `CALL_WORDS.agreed.amountNeedsAnswer`: this is the form's fallback. */
   amountAnswer: 'Say whether the recipient agreed to pay the amount.',
+  speaker: 'Choose who agreed. The receiver you chose is no longer one of this parcel’s receivers.',
 } as const satisfies Record<CallField, string>;
 
 type Agreement = NonNullable<ConfirmationAttemptBody['agreement']>;
@@ -200,9 +202,10 @@ export const cedisText = (pesewas: number): string =>
  * What was settled on the call: **who agreed**, a receiver named on the call (a name and a number, both or neither), whether the place they gave can be reached on the day's route (only where a place was given,
  * and only when the officer ticks it) and the amount they agreed to pay. **Nothing is inferred**: an address alone is no agreement, so none is sent unless the officer filled one of the three.
  *
- * **Who spoke is the recipient unless the officer chose a receiver the recipient named earlier** (Batch 13, B1), and only for a place that was given: that receiver agrees to where the parcel goes, and the agreement is
- * theirs (`DESIGNATED_RECEIVER` and that contact's id, never a name or a number the officer typed). **A receiver agrees to nothing else**: it never names another receiver and never agrees to an amount, so what was typed
- * for those is not sent while it speaks. The recipient's own agreement is as it was, with one rule more (B2): **a quote is not a consent**. A figure is sent as agreed only when the officer says the recipient agreed
+ * **Who spoke is the recipient unless the officer chose a receiver the recipient named earlier** (Batch 13, B1), for a place that was given or a day that was asked (Batch 14, item 02): that receiver agrees to where the
+ * parcel goes, and the agreement is theirs (`DESIGNATED_RECEIVER` and that contact's id, never a name or a number the officer typed). **The speaker is kept whether or not the route has been ticked**: an unchecked route
+ * is a decision still to be made, never a reason to forget who spoke (the route is sent only when it is ticked, and the request then waits for Ops, not accepted). A day a receiver asked for is recorded as the receiver's and
+ * goes to Ops; the server never applies it as the recipient's. **A receiver agrees to nothing else**: it never names another receiver and never agrees to an amount, so what was typed for those is not sent while it speaks. The recipient's own agreement is as it was, with one rule more (B2): **a quote is not a consent**. A figure is sent as agreed only when the officer says the recipient agreed
  * to pay it; a figure with no answer is not ready, and a figure that was not agreed to is not an agreement (the note says what was said). The receiver is the parcel's designated receiver, never the recipient's
  * number, which no call replaces. It names no time. **An amount or a receiver entered before the place, the day, the answer or the speaker changed is held** (`changeCallForm`): it is not sent, and the call
  * is not made until the officer has looked at it.
@@ -212,17 +215,16 @@ function agreementOf(
   withPlace: boolean,
   errors: CallErrors,
   note: string,
+  speakerApplies: boolean,
 ): Agreement | undefined {
   const route = withPlace && form.routeWorkable;
-  // A receiver the recipient named earlier speaks for the place: it agrees to where the parcel goes and to nothing else.
-  if (withPlace && form.speakerId !== null) {
-    return route
-      ? {
-          agreed_by: 'DESIGNATED_RECEIVER',
-          receiver_contact_id: form.speakerId,
-          route_workable: true,
-        }
-      : undefined;
+  // A receiver the recipient named earlier speaks for the place or the day: it agrees to where the parcel goes and to nothing else, and who spoke is kept whether or not the route has been judged.
+  if (speakerApplies && form.speakerId !== null) {
+    return {
+      agreed_by: 'DESIGNATED_RECEIVER',
+      receiver_contact_id: form.speakerId,
+      ...(route ? { route_workable: true } : {}),
+    };
   }
   const name = form.receiverName.trim();
   const phone = form.receiverPhone.trim();
@@ -295,7 +297,7 @@ export function buildAttempt(
     const place = form.refinedPlace.trim();
     if (place !== '') body.refined_location_note = place;
     // A confirmed call has no changed place: whatever a different place was typed under another outcome stays there.
-    const agreement = agreementOf(form, false, errors, note);
+    const agreement = agreementOf(form, false, errors, note, false);
     if (agreement !== undefined) body.agreement = agreement;
   }
 
@@ -311,7 +313,7 @@ export function buildAttempt(
       errors.address = CALL_FORM_WORDS.address;
     }
     if (place !== undefined) body.corrected_address = place;
-    const agreement = agreementOf(form, place !== undefined, errors, note);
+    const agreement = agreementOf(form, place !== undefined, errors, note, true);
     if (agreement !== undefined) body.agreement = agreement;
   }
 

@@ -982,14 +982,15 @@ describe('who agreed, and whether the amount was agreed', () => {
     });
     expect(JSON.stringify(body)).not.toContain('amount_due_minor');
     expect(JSON.stringify(body)).not.toContain('"receiver"');
-    // Nothing ticked: a receiver's word is kept only for what it agreed to, so no agreement is sent.
+    // Nothing ticked (Batch 14, item 02): whether the route can take the place is a decision still to be made, and who spoke is kept all the same. The route is not sent, so the server holds the request for Ops, as the
+    // receiver's, and nothing is applied or told as accepted.
     expect(
-      bodyOf(buildAttempt(form({ ...place, speakerId: KOFI }), VERSION, REASONS)),
-    ).not.toHaveProperty('agreement');
+      bodyOf(buildAttempt(form({ ...place, speakerId: KOFI }), VERSION, REASONS)).agreement,
+    ).toEqual({ agreed_by: 'DESIGNATED_RECEIVER', receiver_contact_id: KOFI });
   });
 
-  // Break caught (B1): the receiver's authority carried to a call that gave no place.
-  it('takes a receiver as the speaker only for a place that was given', () => {
+  // Break caught (B1; Batch 14, item 02): the receiver's authority carried to a call that gave nothing to agree to, and a receiver's day forgotten, so that the server took it for the recipient's.
+  it('takes a receiver as the speaker for a place or a day that was asked for, and for no confirmed call', () => {
     expect(
       bodyOf(
         buildAttempt(
@@ -999,15 +1000,26 @@ describe('who agreed, and whether the amount was agreed', () => {
         ),
       ),
     ).not.toHaveProperty('agreement');
+    // A day alone: the receiver spoke, the route is about a place and is not sent, and the day is asked as the receiver's.
+    const day = bodyOf(
+      buildAttempt(
+        form({
+          outcome: 'reschedule',
+          requestedDate: '2026-12-21',
+          speakerId: KOFI,
+          routeWorkable: true,
+        }),
+        VERSION,
+        REASONS,
+      ),
+    );
+    expect(day.requested_date).toBe('2026-12-21');
+    expect(day.agreement).toEqual({ agreed_by: 'DESIGNATED_RECEIVER', receiver_contact_id: KOFI });
+    // The recipient's own day, with nothing agreed, sends no agreement.
     expect(
       bodyOf(
         buildAttempt(
-          form({
-            outcome: 'reschedule',
-            requestedDate: '2026-12-21',
-            speakerId: KOFI,
-            routeWorkable: true,
-          }),
+          form({ outcome: 'reschedule', requestedDate: '2026-12-21' }),
           VERSION,
           REASONS,
         ),

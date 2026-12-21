@@ -1772,6 +1772,13 @@
       "when": 1797868266691,
       "tag": "0252_consent_is_the_recipients_own",
       "breakpoints": true
+    },
+    {
+      "idx": 253,
+      "version": "7",
+      "when": 1797869302323,
+      "tag": "0253_receiver_day_goes_to_ops",
+      "breakpoints": true
     }
   ]
 }
