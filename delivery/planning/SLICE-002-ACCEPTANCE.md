@@ -716,8 +716,8 @@ The rows of the walk name every criterion but none. A citation is an inventory, 
 
 | AC| Feature| Criterion| Standing| In the walk| Evidence that runs (files)| Fixture only| Listed apart| Hosted CI|
 |---|---|---|---|---|---|---|---|---|
-| `AC-SLICE-002-30`| pickup-manifest| A draft manifest gains requests, each judged as at creation| cited| X7| database 1, component 4, stand-in browser 1| —| —| not run|
-| `AC-SLICE-002-31`| pickup-manifest| A stop taken off a draft manifest is skipped, never deleted| cited| X7| database 1, component 4, stand-in browser 1| —| —| not run|
+| `AC-SLICE-002-30`| pickup-manifest| A draft manifest gains requests, each judged as at creation| cited| X7| database 2, component 4, stand-in browser 1| —| —| not run|
+| `AC-SLICE-002-31`| pickup-manifest| A stop taken off a draft manifest is skipped, never deleted| cited| X7| database 2, component 4, stand-in browser 1| —| —| not run|
 
 <!-- criteria-pickup:end -->
 
