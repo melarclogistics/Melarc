@@ -6,11 +6,13 @@ import { uuidOf } from '../staff/staff-shape';
 import {
   parseClaim,
   parseContact,
+  parseExtensionGranted,
   parseMorningNotice,
   parseOrderVersion,
   parseRecord,
   type ClaimView,
   type ConfirmationRecordView,
+  type ExtensionGrantedView,
   type MorningNoticeView,
   type OrderContactView,
   type OrderVersionView,
@@ -237,20 +239,20 @@ export async function recordHoldFollowUp(
   }
 }
 
-/** `decideHoldExtension`: the one extension a hold may have, with the reason and the sender's agreement. The server says whether this parcel may have it. */
+/** `decideHoldExtension`: the one extension a hold may have, with the reason and the sender's agreement. The server says whether this parcel may have it, and what it changed is what it answers. */
 export async function decideHoldExtension(
   client: ApiClient,
   orderId: string,
   body: HoldExtensionBody,
   idempotencyKey: string,
-): Promise<void> {
+): Promise<ExtensionGrantedView> {
   const answer = answerOf(
     await client.POST('/orders/{id}/hold-extension', {
       params: { path: { id: orderId }, header: { 'Idempotency-Key': idempotencyKey } },
       body,
     }),
   );
-  if (uuidOf((answer.data as { order_id?: unknown } | undefined)?.order_id) !== orderId) {
-    throw unexpectedResponse(answer.status);
-  }
+  const granted = parseExtensionGranted(answer.data);
+  if (granted?.order_id !== orderId) throw unexpectedResponse(answer.status);
+  return granted;
 }

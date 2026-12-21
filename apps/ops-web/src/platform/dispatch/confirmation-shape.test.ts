@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   attempt,
   exception,
+  extensionOffer,
   fullCard,
   heldParcel,
   maskedCard,
@@ -420,6 +421,65 @@ describe('a number typed into the words of a parcel', () => {
 });
 
 describe('the held parcels', () => {
+  // Break caught (Batch 13, A2): a parcel read without the server's decision on its extension, or with one that contradicts itself, drawn as if it could be granted.
+  it('refuses a parcel with no decision on its extension, or a decision that contradicts itself', () => {
+    const without = Object.fromEntries(
+      Object.entries(heldParcel()).filter(([key]) => key !== 'extension_offer'),
+    );
+    expect(parseHeldParcel(without)).toBeUndefined();
+    expect(
+      parseHeldParcel(heldParcel({ extension_offer: extensionOffer({ can_grant: false }) })),
+    ).toBeUndefined();
+    expect(
+      parseHeldParcel(
+        heldParcel({ extension_offer: extensionOffer({ blocked_by: 'extension_used' }) }),
+      ),
+    ).toBeUndefined();
+    expect(
+      parseHeldParcel(
+        heldParcel({
+          extension_offer: extensionOffer({ can_grant: false, blocked_by: 'a_rule_from_later' }),
+        }),
+      ),
+    ).toBeUndefined();
+    expect(
+      parseHeldParcel(heldParcel({ extension_offer: extensionOffer({ can_grant: 'yes' }) })),
+    ).toBeUndefined();
+    expect(
+      parseHeldParcel(
+        heldParcel({ extension_offer: extensionOffer({ review_on_if_granted: 'soon' }) }),
+      ),
+    ).toBeUndefined();
+  });
+
+  // Break caught (Batch 13, A2): the offer worked out from the dates, or read as present where the server said nothing could be granted.
+  it('reads the decision as the server gave it, and never works one out from the dates', () => {
+    const offered = parseHeldParcel(heldParcel());
+    expect(offered?.extension_offer).toEqual({
+      can_grant: true,
+      blocked_by: null,
+      review_on_if_granted: '2027-01-05',
+      delivery_window_ends_on: '2026-12-31',
+      delivery_date_limit_if_granted: '2027-01-02',
+    });
+    // A date limit on the parcel is not an offer, and no date limit is not a refusal.
+    const used = parseHeldParcel(
+      heldParcel({
+        extension_date_limit: '2027-01-02',
+        extension_expires_on: null,
+        extension_offer: extensionOffer({
+          can_grant: false,
+          blocked_by: 'extension_used',
+          review_on_if_granted: null,
+          delivery_window_ends_on: null,
+          delivery_date_limit_if_granted: null,
+        }),
+      }),
+    );
+    expect(used?.extension_date_limit).toBe('2027-01-02');
+    expect(used?.extension_offer.can_grant).toBe(false);
+  });
+
   it('reads the review reason and the issue, and refuses a reason that is not one', () => {
     const held = parseHeldParcel(
       heldParcel({

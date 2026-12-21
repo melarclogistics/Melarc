@@ -1737,6 +1737,13 @@
       "when": 1797818116373,
       "tag": "0247_call_takes_its_run_first",
       "breakpoints": true
+    },
+    {
+      "idx": 248,
+      "version": "7",
+      "when": 1797850830589,
+      "tag": "0248_hold_extension_offer",
+      "breakpoints": true
     }
   ]
 }

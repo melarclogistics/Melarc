@@ -180,6 +180,19 @@ export const recordHeldForOps = (overrides: Record<string, unknown> = {}) =>
     ...overrides,
   });
 
+/**
+ * The server's decision on a held parcel's one extension (`extension_offer`), as it answers a reader who may grant it: a first grant, so there is no running extension and no date limit on the parcel. The shapes of the
+ * other answers (an officer who is not senior, a used extension, a parcel that cannot have one) are the captured ones of `test/fixtures/held-parcels/` (`held-parcel-capture.ts`), which a test of those cases uses.
+ */
+export const extensionOffer = (overrides: Record<string, unknown> = {}) => ({
+  can_grant: true,
+  blocked_by: null,
+  review_on_if_granted: '2027-01-05',
+  delivery_window_ends_on: '2026-12-31',
+  delivery_date_limit_if_granted: '2027-01-02',
+  ...overrides,
+});
+
 export const heldParcel = (overrides: Record<string, unknown> = {}) => ({
   order_id: ORDER_A,
   order_code: 'ACC-OR-7KQ2MZ',
@@ -196,8 +209,9 @@ export const heldParcel = (overrides: Record<string, unknown> = {}) => ({
   last_reason: 'NO_ANSWER',
   follow_up: null,
   extension_expires_on: null,
-  extension_date_limit: '2027-01-02',
+  extension_date_limit: null,
   review_on: '2026-12-29',
+  extension_offer: extensionOffer(),
   issue: null,
   senior_review: null,
   next_step: 'CALL_AGAIN',

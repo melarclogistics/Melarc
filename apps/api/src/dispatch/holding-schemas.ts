@@ -15,6 +15,7 @@ import {
   PORTAL_ACCESS,
 } from './contact-exception-view.js';
 import { described } from '../platform/openapi/described-schema.js';
+import { EXTENSION_BLOCKERS } from './holding-extension-offer.js';
 
 /** The headings of the holding area: each held order is under one, the first that applies. */
 export const HELD_CATEGORIES = [
@@ -70,6 +71,7 @@ export const HELD_PARCEL_SCHEMA = described({
     'extension_expires_on',
     'extension_date_limit',
     'review_on',
+    'extension_offer',
     'issue',
     'senior_review',
     'next_step',
@@ -103,6 +105,24 @@ export const HELD_PARCEL_SCHEMA = described({
     extension_expires_on: nullableDay,
     extension_date_limit: nullableDay,
     review_on: nullableDay,
+    extension_offer: {
+      type: 'object',
+      additionalProperties: false,
+      required: [
+        'can_grant',
+        'blocked_by',
+        'review_on_if_granted',
+        'delivery_window_ends_on',
+        'delivery_date_limit_if_granted',
+      ],
+      properties: {
+        can_grant: { type: 'boolean' },
+        blocked_by: { type: ['string', 'null'], enum: [...EXTENSION_BLOCKERS, null] },
+        review_on_if_granted: nullableDay,
+        delivery_window_ends_on: nullableDay,
+        delivery_date_limit_if_granted: nullableDay,
+      },
+    },
     issue: { type: ['string', 'null'], enum: [...HELD_ISSUES, null] },
     senior_review: {
       type: ['object', 'null'],

@@ -15,6 +15,7 @@ import {
   DELIVERY_OUTCOMES,
   ESCALATION_REASONS,
   FOLLOW_UP_PURPOSES,
+  EXTENSION_BLOCKERS,
   HELD_CATEGORIES,
   HELD_CUSTODY,
   HELD_ISSUES,
@@ -90,6 +91,7 @@ describe('the enumerations of the confirmation screens', () => {
     sameAs(HELD_CATEGORIES, at('HeldParcel', 'category'));
     sameAs(HELD_ISSUES, at('HeldParcel', 'issue'));
     sameAs(HELD_CUSTODY, at('HeldParcel', 'custody'));
+    sameAs(EXTENSION_BLOCKERS, at('HeldParcel', 'extension_offer', 'blocked_by'));
     sameAs(REVIEW_REASONS, at('HeldParcel', 'senior_review', 'reason_code'));
     sameAs(FOLLOW_UP_PURPOSES, at('HeldParcel', 'follow_up', 'purpose'));
     sameAs(INSTRUCTION_SOURCES, at('HeldParcel', 'instruction', 'source'));

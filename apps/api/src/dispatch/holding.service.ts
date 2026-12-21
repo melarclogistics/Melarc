@@ -38,6 +38,12 @@ import {
   screenedText,
 } from './delivery-run-commands.js';
 import { countHoldAct, type HoldOperation } from './dispatch-signals.js';
+import {
+  extensionOffer,
+  type CallerStanding,
+  type ExtensionFacts,
+  type ExtensionOffer,
+} from './holding-extension-offer.js';
 import type { HELD_CUSTODY, HELD_CATEGORIES, VENDOR_RESPONSE_TYPES } from './holding-schemas.js';
 import type {
   CONTACT_INSTRUCTION_KINDS,
@@ -83,6 +89,8 @@ export interface HeldParcel {
   readonly extension_date_limit: string | null;
   /** The day this hold goes before Senior Ops: the running extension's expiry, else the review day. */
   readonly review_on: string | null;
+  /** Whether this caller may grant the parcel's one extension now, and what it would change (`holding-extension-offer.ts`): the server's decision, never a date's presence. */
+  readonly extension_offer: ExtensionOffer;
   /** The issue that holds the parcel, shown beside the senior queue too. */
   readonly issue: 'REFUSAL' | 'FEE_DISPUTED' | 'ORDER_DENIED' | null;
   readonly senior_review: { readonly reason_code: string; readonly opened_at: string } | null;
@@ -184,9 +192,39 @@ interface HeldRow {
 }
 
 const PAGE = 25;
+/** The key that works the holding area: the one `decideHoldExtension` and the other acts of an officer are under, and whose grant gives Senior Ops' standing. */
+const WORK_KEY = 'dispatch.recipient_confirmation.work';
 const instant = (value: string | Date): string =>
   (value instanceof Date ? value : new Date(value)).toISOString();
 const day = (value: string | Date | null): string | null => (value === null ? null : dayOf(value));
+
+/** The database's judgement of the one extension for each order of a page (`melarc.hold_extension_offers`, the judgement the writer asks too), by order; an order it did not judge has none. */
+async function extensionFactsOf(
+  handle: TransactionHandle,
+  ids: readonly string[],
+): Promise<ReadonlyMap<string, ExtensionFacts>> {
+  const facts = new Map<string, ExtensionFacts>();
+  if (ids.length === 0) return facts;
+  const result = await transactionOf(handle).execute(
+    sql`select o.order_id, o.blocked_by, o.review_on_if_granted, o.window_limit, o.limit_if_granted
+          from melarc.hold_extension_offers(${`{${ids.join(',')}}`}::uuid[]) as o`,
+  );
+  for (const row of result.rows as unknown as {
+    readonly order_id: string;
+    readonly blocked_by: string | null;
+    readonly review_on_if_granted: string | Date | null;
+    readonly window_limit: string | Date | null;
+    readonly limit_if_granted: string | Date | null;
+  }[]) {
+    facts.set(row.order_id, {
+      blocked_by: row.blocked_by,
+      review_on_if_granted: day(row.review_on_if_granted),
+      window_limit: day(row.window_limit),
+      limit_if_granted: day(row.limit_if_granted),
+    });
+  }
+  return facts;
+}
 const staffOnly = (authorized: AuthorizedRequest): string => {
   if (authorized.session.principalType !== 'STAFF') {
     throw ApiException.of(ErrorCode.InsufficientAuthority, 'This act is Ops’s');
@@ -276,6 +314,12 @@ export class HoldingArea {
     if (query.hubId !== undefined && hubOutsideStaffGrant(authorized, query.hubId)) {
       return { items: [], next_page_token: null };
     }
+    // The caller's own standing for the one extension, as the write judges it: the key that works the area and the senior tier of that grant, at each parcel's hub.
+    const working = authorizationForKey(authorized, WORK_KEY);
+    const standingAt = (hub: string): CallerStanding => ({
+      works: working !== undefined && scopeIncludesHub(working.scope, hub),
+      senior: working !== undefined && meetsTier(working.grant?.tier ?? null, 'S'),
+    });
     return this.#options.runner.read(authorized, correlationId, async (handle) => {
       const result = await transactionOf(handle).execute(sql`
         select p.*, p.sort_at::text as sort_text,
@@ -284,6 +328,10 @@ export class HoldingArea {
       const rows = result.rows as unknown as HeldRow[];
       const page = rows.slice(0, size);
       const last = page.at(-1);
+      const offers = await extensionFactsOf(
+        handle,
+        page.map((row) => row.order_id),
+      );
       return {
         items: page.map((row) => ({
           order_id: row.order_id,
@@ -311,6 +359,7 @@ export class HoldingArea {
           extension_expires_on: day(row.extension_expires_on),
           extension_date_limit: day(row.extension_date_limit),
           review_on: day(row.review_on),
+          extension_offer: extensionOffer(offers.get(row.order_id), standingAt(row.hub_id)),
           issue: row.issue,
           senior_review:
             row.senior_reason === null || row.senior_opened_at === null

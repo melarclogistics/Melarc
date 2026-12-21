@@ -8,6 +8,7 @@ import {
   ORDER_C,
   WORK_KEYS,
   confirmationApi,
+  extensionOffer,
   heldPage,
   heldParcel,
 } from '../../../../test-support/confirmation-fixture';
@@ -21,6 +22,7 @@ import {
   describeInterfaceStates,
   OFFLINE_NOT_APPLICABLE,
 } from '../../../../test-support/interface-states';
+import { capturedHeld } from '../../../../test-support/held-parcel-capture';
 import { renderApp } from '../../../../test-support/render-app';
 import { refusal } from '../../../../test-support/staff-api';
 
@@ -194,24 +196,57 @@ describe('the held parcels', () => {
     expect(await screen.findByText('The follow-up is recorded.')).toBeVisible();
   });
 
-  it('offers the one extension only where the row offers it, under a key', async () => {
-    const { user } = open('/held-parcels', undefined, WORK_KEYS, {
-      [EXTENSION(ORDER_A)]: () =>
-        json(201, {
-          order_id: ORDER_A,
-          expires_on: '2026-12-29',
-          original_deadline: '2026-12-22',
-          late_approval: false,
-          delivery_date_limit: '2027-01-02',
-        }),
-    });
+  it('offers the one extension where the server says this reader can grant it, tells what it would change, and says what it did', async () => {
+    let grants = 0;
+    const { user } = open(
+      '/held-parcels',
+      () =>
+        grants === 0
+          ? heldPage([heldParcel()])
+          : heldPage([
+              heldParcel({
+                extension_expires_on: '2027-01-05',
+                extension_date_limit: '2027-01-02',
+                review_on: '2027-01-05',
+                extension_offer: extensionOffer({
+                  can_grant: false,
+                  blocked_by: 'extension_used',
+                  review_on_if_granted: null,
+                  delivery_window_ends_on: null,
+                  delivery_date_limit_if_granted: null,
+                }),
+              }),
+            ]),
+      WORK_KEYS,
+      {
+        [EXTENSION(ORDER_A)]: () => {
+          grants += 1;
+          return json(201, {
+            order_id: ORDER_A,
+            expires_on: '2027-01-05',
+            original_deadline: '2026-12-29',
+            late_approval: false,
+            delivery_date_limit: '2027-01-02',
+          });
+        },
+      },
+    );
     const panel = await openRow(user);
+    // What the panel says before the grant: it is on offer, and what it would move.
+    expect(
+      panel.getByText(
+        /You can grant it once, with the sender’s agreement\. If it is granted, the hold goes before a senior officer on 2027-01-05, not 2026-12-29\. A new delivery day can then be agreed up to 2027-01-02, not 2026-12-31\./,
+      ),
+    ).toBeVisible();
     await user.click(panel.getByRole('button', { name: 'Grant the one extension' }));
     const dialog = await screen.findByRole('alertdialog', {
       name: 'Grant the one extension to ACC-OR-7KQ2MZ?',
     });
     expect(
       within(dialog).getByText(/It does not lift a refusal or settle a dispute/),
+    ).toBeVisible();
+    expect(
+      within(dialog).getByText(/the hold goes before a senior officer on 2027-01-05/),
     ).toBeVisible();
     await user.type(within(dialog).getByRole('textbox', { name: /Why more time/ }), 'Travelling');
     await user.type(
@@ -227,6 +262,19 @@ describe('the held parcels', () => {
       vendor_agreement: 'The shop agreed',
     });
     expect(sent(EXTENSION(ORDER_A))[0]?.headers.get('Idempotency-Key') ?? '').toMatch(KEY);
+    // The result is told with the day it moved to, and the list is read again: the parcel now shows the running extension and offers no second.
+    expect(
+      await screen.findByText(
+        'The extension is granted. The hold now goes before a senior officer on 2027-01-05.',
+      ),
+    ).toBeVisible();
+    await waitFor(() => {
+      expect(asked().length).toBeGreaterThan(1);
+    });
+    // The panel closes with the act; opened again it shows the running extension.
+    const after = await openRow(user);
+    expect(after.getByText('Extended until')).toBeVisible();
+    expect(after.queryByRole('button', { name: 'Grant the one extension' })).toBeNull();
   });
 
   it('offers no act to an officer who may only read, and still shows the parcel held', async () => {
@@ -235,6 +283,117 @@ describe('the held parcels', () => {
     expect(panel.queryByRole('button', { name: 'Record a follow-up' })).toBeNull();
     expect(panel.queryByRole('button', { name: 'Grant the one extension' })).toBeNull();
     expect(panel.getByText('Call the recipient again')).toBeVisible();
+  });
+});
+
+/**
+ * The one extension is offered by the server (Batch 13, A2 of the second audit). **Built from what the API sent** (\`test/fixtures/held-parcels\`, captured by the database test that also asks the grant): the parcel
+ * of a first grant carries no date limit and no running extension, which the old screen read as "nothing to offer", and a parcel whose extension ran out carries a date limit and no running extension, which it read as
+ * "offer it". Neither a date nor the work key decides: the offer does.
+ */
+describe('the one extension is the server’s to offer', () => {
+  const CAPTURED_CODE = (name: string): string => String(capturedHeld(name).order_code);
+  const CAPTURED_NAME = (name: string): string => String(capturedHeld(name).recipient_name);
+  const openCaptured = (name: string, keys: readonly string[] = WORK_KEYS) => {
+    const view = open('/held-parcels', () => heldPage([capturedHeld(name)]), keys);
+    return {
+      ...view,
+      panel: () => openRow(view.user, CAPTURED_CODE(name), CAPTURED_NAME(name)),
+    };
+  };
+
+  // Break caught: the action hidden for want of a date limit that only a first grant gives (the real answer carries neither date).
+  it('offers a first grant from the real answer, which carries no date limit and no running extension', async () => {
+    const real = capturedHeld('held-first-grant.senior');
+    expect(real).toMatchObject({ extension_expires_on: null, extension_date_limit: null });
+    const { panel } = openCaptured('held-first-grant.senior');
+    const shown = await panel();
+    expect(shown.getByRole('button', { name: 'Grant the one extension' })).toBeVisible();
+    expect(shown.getByText(/You can grant it once, with the sender’s agreement\./)).toBeVisible();
+  });
+
+  // Break caught: an ordinary officer offered an act the server refuses, or told nothing of who can do it.
+  it('tells an officer who is not senior who can grant it, with what it would change, and offers no button', async () => {
+    const { panel } = openCaptured('held-first-grant.officer');
+    const shown = await panel();
+    expect(shown.queryByRole('button', { name: 'Grant the one extension' })).toBeNull();
+    expect(
+      shown.getByText(
+        /Only a senior officer can grant it\. If it is granted, the hold goes before a senior officer on /,
+      ),
+    ).toBeVisible();
+    // The other acts are still the officer's.
+    expect(shown.getByRole('button', { name: 'Record a follow-up' })).toBeVisible();
+  });
+
+  // Break caught: an extension that ran out offered again because its date limit is still on the parcel.
+  it('offers no second extension where the first has run out, though its date limit is still on the parcel', async () => {
+    const real = capturedHeld('held-extension-returned.senior');
+    expect(real.extension_expires_on).toBeNull();
+    expect(real.extension_date_limit).not.toBeNull();
+    const { panel } = openCaptured('held-extension-returned.senior');
+    const shown = await panel();
+    expect(shown.queryByRole('button', { name: 'Grant the one extension' })).toBeNull();
+    expect(
+      shown.getByText(/It has been used: a parcel has one extension, and there is no second\./),
+    ).toBeVisible();
+  });
+
+  // Break caught: a running extension offered again, or its day not told.
+  it('tells a running extension by its day and offers no second', async () => {
+    const { panel } = openCaptured('held-extension-running.senior');
+    const shown = await panel();
+    expect(shown.getByText('Extended until')).toBeVisible();
+    expect(shown.queryByRole('button', { name: 'Grant the one extension' })).toBeNull();
+  });
+
+  // Break caught: the screen's own restriction (a refusal, a dispute and a physical hold lift nothing) lost where the server says the facts allow a grant.
+  it('does not offer it for a refusal, a dispute or a physical hold even where the parcel’s facts allow one, and says why', async () => {
+    const real = capturedHeld('held-first-grant.senior');
+    const { user } = open('/held-parcels', () =>
+      heldPage([{ ...real, category: 'REFUSAL', issue: 'REFUSAL', confirmation_state: 'REFUSED' }]),
+    );
+    const shown = await openRow(
+      user,
+      CAPTURED_CODE('held-first-grant.senior'),
+      CAPTURED_NAME('held-first-grant.senior'),
+    );
+    expect(shown.queryByRole('button', { name: 'Grant the one extension' })).toBeNull();
+    expect(
+      shown.getByText(
+        'Not offered here: an extension lifts neither a refusal, a dispute nor a physical hold.',
+      ),
+    ).toBeVisible();
+  });
+
+  // Break caught: a stale offer granted anyway, or a refusal worded as a failure of the page.
+  it('tells the refusal of a grant the server no longer accepts, sends it once and keeps the parcel as it is', async () => {
+    const { user } = open('/held-parcels', () => heldPage([heldParcel()]), WORK_KEYS, {
+      [EXTENSION(ORDER_A)]: () =>
+        json(409, {
+          code: 'STATE_CONFLICT',
+          message: 'Diagnostic text that must never reach a screen.',
+          requestId: 'req-extension-used',
+          details: { rule: 'extension_used' },
+        }),
+    });
+    const panel = await openRow(user);
+    await user.click(panel.getByRole('button', { name: 'Grant the one extension' }));
+    const dialog = await screen.findByRole('alertdialog', {
+      name: 'Grant the one extension to ACC-OR-7KQ2MZ?',
+    });
+    await user.type(within(dialog).getByRole('textbox', { name: /Why more time/ }), 'Travelling');
+    await user.type(
+      within(dialog).getByRole('textbox', { name: /What the sender agreed/ }),
+      'Agreed',
+    );
+    await user.click(within(dialog).getByRole('button', { name: 'Grant the extension' }));
+    await waitFor(() => {
+      expect(sent(EXTENSION(ORDER_A))).toHaveLength(1);
+    });
+    expect(within(dialog).queryByText(DIAGNOSTIC)).toBeNull();
+    expect(screen.queryByText(DIAGNOSTIC)).toBeNull();
+    expect(sent(EXTENSION(ORDER_A))).toHaveLength(1);
   });
 });
 

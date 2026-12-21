@@ -33,6 +33,14 @@ export interface Held {
   readonly senior_review?: { reason_code: string; opened_at: string } | null;
   readonly review_on?: string | null;
   readonly extension_date_limit?: string | null;
+  /** The server's decision on the one extension for the caller who read the list (Batch 13, A2). */
+  readonly extension_offer: {
+    readonly can_grant: boolean;
+    readonly blocked_by: string | null;
+    readonly review_on_if_granted: string | null;
+    readonly delivery_window_ends_on: string | null;
+    readonly delivery_date_limit_if_granted: string | null;
+  };
 }
 
 export const ruleOf = (response: TestResponse): string | undefined =>
@@ -122,12 +130,12 @@ export function holdingArea(parts: {
     throw new Error('the clock did not reach the end of its cycle');
   }
 
-  /** The holding area as an officer reads it, every page: full pages by default, so that looking a parcel up does not spend the session's request limit. */
-  async function holding(pageSize = 100): Promise<Held[]> {
+  /** The holding area as an officer reads it (the parts' officer unless another reader is named), every page: full pages by default, so that looking a parcel up does not spend the session's request limit. */
+  async function holding(pageSize = 100, reader: Caller = officer): Promise<Held[]> {
     const found: Held[] = [];
     let token = '';
     do {
-      const response = await officer.client.get(
+      const response = await reader.client.get(
         `${API}/held-parcels?page_size=${String(pageSize)}${token}`,
       );
       expect(response.status, response.text).toBe(200);
@@ -179,8 +187,8 @@ export function holdingArea(parts: {
     unreachedTwoDays,
     tick,
     holding,
-    listed: async (order: string): Promise<Held | undefined> =>
-      (await holding()).find((item) => item.order_id === order),
+    listed: async (order: string, reader: Caller = officer): Promise<Held | undefined> =>
+      (await holding(100, reader)).find((item) => item.order_id === order),
     stateOf: async (order: string): Promise<string> =>
       (
         await rows<{ state: string }>(

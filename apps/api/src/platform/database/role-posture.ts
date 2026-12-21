@@ -429,6 +429,9 @@ export const APPROVED_DEFINER_EXECUTE: Readonly<Record<string, readonly string[]
     'melarc.order_planning_revision',
     // SLICE-002, Batch 12, finding B (migration 0246): whether the rider that holds the call of an order holds it on a run, a released draft included; one boolean, true only for a rider that holds the call and whose live stop of the order is on that run, assigned to it, and nothing of a run or a stop comes back.
     'melarc.rider_holds_call_on_run',
+    // SLICE-002, Batch 13, A2 (migration 0248): the judgement of a held parcel's one extension for a page of the holding area (staff under the key that reads dispatch, for the orders of the caller's hubs); the same
+    // judgement the writer asks, so the offer and the grant cannot differ. It decides nothing of the caller's own standing.
+    'melarc.hold_extension_offers',
   ],
   // The notification lane's grant set holds the one operation that tells a handshake its code was accepted by the provider (migration 0070, S1.27):
   // it moves a handshake from CODE_GENERATED to CODE_DELIVERED at the generation it was told and writes the event, and answers the notification

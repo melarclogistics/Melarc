@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -651,5 +653,189 @@ describe('the one extension’s limits (finding 5; AC-SLICE-002-44)', () => {
     const refused = await grant(individual.order);
     expect(codeOf(refused)).toBe('STATE_CONFLICT');
     expect(ruleOf(refused)).toBe('extension_needs_vendor');
+  });
+});
+
+/**
+ * Batch 13, A2 of the second audit: **the one extension is offered by the server, and the offer is the grant's own judgement.** The portal used to offer the action only where the read carried a date limit, a date that exists
+ * once an extension was granted: a first grant was never offered, and an extension that had run out was offered again. The read now carries `extension_offer` (migration 0248: the database judges the parcel's facts once,
+ * `melarc.hold_extension_terms`, and the writer asks the same judgement; the service adds the caller's standing). **Each case reads the offer as the caller reads it and then asks the grant**: a grant that is offered is
+ * accepted with the dates it offered, and one that is not is refused with the rule the offer named. Real routes and the real list; the one fixture is labelled where it stands. Concurrent grants (two Senior Ops on one
+ * parcel, one wins) are held by `holding-area-cases.db.test.ts` ("one extension per parcel under two grants at once").
+ */
+describe('the one extension is offered by the server (Batch 13, A2; AC-SLICE-002-44, AC-SLICE-002-45)', () => {
+  const CAPTURE_TO = process.env.MELARC_CAPTURE_HELD_PARCEL_FIXTURES;
+  /** With `MELARC_CAPTURE_HELD_PARCEL_FIXTURES=<an existing directory>` the real item of the list is written there, as the page it came in, for the portal's tests to parse. */
+  const capture = (name: string, item: unknown): void => {
+    if (CAPTURE_TO === undefined) return;
+    writeFileSync(
+      join(CAPTURE_TO, `${name}.json`),
+      `${JSON.stringify({ items: [item], next_page_token: null }, null, 2)}\n`,
+    );
+  };
+  /** The code a refusal of each blocker carries. */
+  const REFUSAL_CODE: Readonly<Record<string, string>> = {
+    senior: 'INSUFFICIENT_AUTHORITY',
+    hold_settings: 'SETTING_MISSING',
+    not_held: 'STATE_CONFLICT',
+    extension_needs_vendor: 'STATE_CONFLICT',
+    extension_used: 'STATE_CONFLICT',
+    extension_deadline_passed: 'STATE_CONFLICT',
+  };
+  /** A parcel whose hold is `heldDays` days old and whose original service date is `originalAgo` days past. */
+  async function heldFor(heldDays: number, originalAgo: number): Promise<string> {
+    const { order } = await held();
+    await missed(order);
+    await area.age(order, heldDays);
+    await fixture(
+      `update delivery_commitment set committed_date = $2::date, default_date = $2::date where order_id = $1 and sequence = 1`,
+      [order, fromToday(-originalAgo)],
+    );
+    return order;
+  }
+  const grant = (reader: Actor, order: string) =>
+    post(reader, `/orders/${order}/hold-extension`, extension);
+  /** The offer a reader is given for a parcel (it must be there and refused), and the grant's answer to that reader: the refusal the offer named. */
+  async function refusedAsOffered(order: string, reader: Actor): Promise<string> {
+    const offer = (await area.listed(order, reader))?.extension_offer;
+    expect(offer?.can_grant, JSON.stringify(offer)).toBe(false);
+    const blocked = offer?.blocked_by ?? '';
+    const refused = await grant(reader, order);
+    expect(codeOf(refused), refused.text).toBe(REFUSAL_CODE[blocked]);
+    if (blocked !== 'senior') expect(ruleOf(refused)).toBe(blocked);
+    return blocked;
+  }
+
+  // Break caught: an offer that waits for a date only a first grant gives, a grant that does not record what was offered, or a second offer after the grant.
+  it('offers the first grant from the list, grants it as offered, and offers no second', async () => {
+    const order = await heldFor(1, 1);
+    const before = await area.listed(order, senior);
+    // The two dates the old screen waited for are absent before a first grant: that is what hid the action.
+    expect(before).toMatchObject({ extension_expires_on: null, extension_date_limit: null });
+    expect(before?.extension_offer).toEqual({
+      can_grant: true,
+      blocked_by: null,
+      review_on_if_granted: fromToday(20),
+      delivery_window_ends_on: fromToday(13),
+      delivery_date_limit_if_granted: fromToday(20),
+    });
+    capture('held-first-grant.senior', before);
+    const granted = await grant(senior, order);
+    expect(granted.status, granted.text).toBe(201);
+    expect(granted.json()).toMatchObject({
+      original_deadline: fromToday(13),
+      expires_on: fromToday(20),
+      delivery_date_limit: fromToday(20),
+    });
+    // The refreshed read: the extension runs, its dates are the ones offered, and nothing more is offered.
+    const after = await area.listed(order, senior);
+    expect(after).toMatchObject({
+      extension_expires_on: fromToday(20),
+      extension_date_limit: fromToday(20),
+      review_on: fromToday(20),
+    });
+    expect(after?.extension_offer).toEqual({
+      can_grant: false,
+      blocked_by: 'extension_used',
+      review_on_if_granted: null,
+      delivery_window_ends_on: null,
+      delivery_date_limit_if_granted: null,
+    });
+    capture('held-extension-running.senior', after);
+    expect(await refusedAsOffered(order, senior)).toBe('extension_used');
+  });
+
+  // Break caught: an ordinary officer offered an act the writer refuses, or the dates withheld from the one who must ask Senior Ops.
+  it('tells an ordinary officer that it is Senior Ops’s to grant, with what it would change', async () => {
+    const order = await heldFor(1, 1);
+    const asked = await area.listed(order, officer);
+    expect(asked?.extension_offer).toEqual({
+      can_grant: false,
+      blocked_by: 'senior',
+      review_on_if_granted: fromToday(20),
+      delivery_window_ends_on: fromToday(13),
+      delivery_date_limit_if_granted: fromToday(20),
+    });
+    capture('held-first-grant.officer', asked);
+    expect(await refusedAsOffered(order, officer)).toBe('senior');
+    // Nothing was granted: Senior Ops is still offered it.
+    expect((await area.listed(order, senior))?.extension_offer.can_grant).toBe(true);
+  });
+
+  // Break caught: an individual sender's parcel offered an extension nobody can agree to.
+  it('offers nothing for an individual sender, to Senior Ops too', async () => {
+    const individual = await heldFor(1, 1);
+    const sender = await insertAdHocSender(routes.admin, { phone: '+233240000556' });
+    await fixture(
+      `update "order" set vendor_organization_id = null, ad_hoc_sender_id = $2 where id = $1`,
+      [individual, sender.id],
+    );
+    expect((await area.listed(individual, senior))?.extension_offer).toMatchObject({
+      can_grant: false,
+      blocked_by: 'extension_needs_vendor',
+      review_on_if_granted: null,
+    });
+    expect(await refusedAsOffered(individual, senior)).toBe('extension_needs_vendor');
+  });
+
+  // Break caught: an extension offered where the hub's holding numbers are not set (the window is a number of days the owner sets; a value outside 1 to 365 is none).
+  it('offers nothing where the hub’s holding numbers are not set', async () => {
+    const order = await heldFor(1, 1);
+    await setRescheduleWindow(routes, 0);
+    try {
+      expect((await area.listed(order, senior))?.extension_offer).toMatchObject({
+        can_grant: false,
+        blocked_by: 'hold_settings',
+        delivery_window_ends_on: null,
+      });
+      expect(await refusedAsOffered(order, senior)).toBe('hold_settings');
+    } finally {
+      await setRescheduleWindow(routes, 14);
+    }
+    // The numbers back, the same parcel is offered it again.
+    expect((await area.listed(order, senior))?.extension_offer.can_grant).toBe(true);
+  });
+
+  // Break caught: a returned review offered the extension again because its date limit is still on the parcel.
+  it('offers nothing once the extension has run out, although its date limit stays on the parcel', async () => {
+    const order = await heldFor(1, 1);
+    expect((await grant(senior, order)).status).toBe(201);
+    await area.age(order, 21);
+    await area.tick();
+    await area.tick();
+    const returned = await area.listed(order, senior);
+    // The shape the old rule offered the action on: a date limit, and no running extension.
+    expect(returned?.extension_expires_on).toBeNull();
+    expect(returned?.extension_date_limit).not.toBeNull();
+    expect(returned).toMatchObject({ category: 'ESCALATED' });
+    capture('held-extension-returned.senior', returned);
+    expect(await refusedAsOffered(order, senior)).toBe('extension_used');
+  });
+
+  // Break caught: a later hold on an order that already had its extension offered one again. FIXTURE: the extension's approval is moved before the hold's start, the shape a later hold leaves.
+  it('offers nothing for a later hold on an order that already had its extension', async () => {
+    const order = await heldFor(1, 1);
+    expect((await grant(senior, order)).status).toBe(201);
+    await fixture(
+      `update recipient_hold_extension set approved_at = approved_at - interval '3 days' where order_id = $1`,
+      [order],
+    );
+    const later = await area.listed(order, senior);
+    expect(later?.extension_expires_on).toBeNull();
+    expect(later?.extension_date_limit).not.toBeNull();
+    expect(await refusedAsOffered(order, senior)).toBe('extension_used');
+  });
+
+  // Break caught: a grant offered after the hold's own days are gone, or its dates given where nothing can be granted.
+  it('tells that the hold’s days are gone, with no date offered', async () => {
+    const order = await heldFor(21, 21);
+    expect((await area.listed(order, senior))?.extension_offer).toEqual({
+      can_grant: false,
+      blocked_by: 'extension_deadline_passed',
+      review_on_if_granted: null,
+      delivery_window_ends_on: null,
+      delivery_date_limit_if_granted: null,
+    });
+    expect(await refusedAsOffered(order, senior)).toBe('extension_deadline_passed');
   });
 });

@@ -2,8 +2,8 @@
  * GENERATED FILE - DO NOT EDIT.
  *
  * Wire types for the Melarc API, generated from contracts/openapi.yaml:
- *   Melarc Platform API 5.194.0
- *   SHA-256 8129f653cd677f0910b572df7c715aa3ba87d1b45b0b1dff580a634c979c856e (of the contract, line endings normalized to LF)
+ *   Melarc Platform API 5.195.0
+ *   SHA-256 e5490b6eba3c7e208bd97af6422f8bb22ee61f3234613751b5e27e8920b2a79d (of the contract, line endings normalized to LF)
  * Generator: openapi-typescript 7.13.0
  * Regenerate with: pnpm run api-client:generate
  */
@@ -17490,6 +17490,17 @@ export interface components {
             extension_date_limit: string | null;
             /** Format: date */
             review_on: string | null;
+            extension_offer: {
+                can_grant: boolean;
+                /** @enum {string|null} */
+                blocked_by: "authority" | "senior" | "hold_settings" | "not_held" | "extension_needs_vendor" | "extension_used" | "extension_deadline_passed" | null;
+                /** Format: date */
+                review_on_if_granted: string | null;
+                /** Format: date */
+                delivery_window_ends_on: string | null;
+                /** Format: date */
+                delivery_date_limit_if_granted: string | null;
+            };
             /** @enum {string|null} */
             issue: "REFUSAL" | "FEE_DISPUTED" | "ORDER_DENIED" | null;
             senior_review: {

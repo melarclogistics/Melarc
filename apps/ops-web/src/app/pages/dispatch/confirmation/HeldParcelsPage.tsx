@@ -25,6 +25,7 @@ import {
 import {
   FOLLOW_UP_PURPOSES,
   HELD_CATEGORIES,
+  type ExtensionGrantedView,
   type HeldCategory,
   type HeldParcelView,
 } from '../../../../platform/dispatch/confirmation-shape';
@@ -39,6 +40,8 @@ import { WorkList, type PanelTools } from '../../pickup-work/WorkList';
 import { ActDialog } from '../../manifests/ManifestActDialogs';
 import {
   CUSTODY_WORDS,
+  extensionChange,
+  extensionWhy,
   HELD_CATEGORY_MAP,
   INSTRUCTION_KIND_WORDS,
   INSTRUCTION_SOURCE_WORDS,
@@ -73,15 +76,20 @@ export function limitOf(item: HeldParcelView): string | undefined {
   return undefined;
 }
 
-/** Whether the row offers the one extension: the read gives a date limit, none was granted and the parcel is not under a refusal, a dispute or a physical hold. The server decides all the same. */
+/** A hold the extension would lift nothing of: a refusal, a dispute or a physical hold (the screen's own restriction, kept as it was: the database's judgement of the parcel does not name them). */
+export const extensionLiftsNothing = (item: HeldParcelView): boolean =>
+  item.category === 'REFUSAL' ||
+  item.category === 'DISPUTE' ||
+  item.category === 'PHYSICAL' ||
+  item.issue === 'REFUSAL' ||
+  item.issue === 'FEE_DISPUTED';
+
+/**
+ * Whether the row offers the one extension: **the server says this reader can grant it now** (`extension_offer.can_grant`: the key, Senior Ops' standing, the hub, the Vendor, a first grant, the hold's days and the hub's
+ * numbers) and the parcel is not under a hold the extension would lift nothing of. A date limit on the parcel is no part of it: it exists only once an extension was granted (Batch 13, A2).
+ */
 export const offersExtension = (item: HeldParcelView): boolean =>
-  item.extension_date_limit !== null &&
-  item.extension_expires_on === null &&
-  item.category !== 'REFUSAL' &&
-  item.category !== 'DISPUTE' &&
-  item.category !== 'PHYSICAL' &&
-  item.issue !== 'REFUSAL' &&
-  item.issue !== 'FEE_DISPUTED';
+  item.extension_offer.can_grant && !extensionLiftsNothing(item);
 
 function FollowUpDialog({
   item,
@@ -190,7 +198,7 @@ function ExtensionDialog({
   onReload,
 }: {
   readonly item: HeldParcelView;
-  readonly onDone: () => void;
+  readonly onDone: (granted: ExtensionGrantedView) => void;
   readonly onCancel: () => void;
   readonly onReload: () => unknown;
 }) {
@@ -199,16 +207,13 @@ function ExtensionDialog({
   const [agreement, setAgreement] = useState('');
   const [errors, setErrors] = useState<{ reason?: string; agreement?: string }>({});
   return (
-    <ActDialog<{ readonly reason: string; readonly agreement: string }, void>
+    <ActDialog<{ readonly reason: string; readonly agreement: string }, ExtensionGrantedView>
       open
       title={`Grant the one extension to ${item.order_code}?`}
       consequence={
         <p>
           A parcel has one extension, and the sender must agree. It does not lift a refusal or
-          settle a dispute.
-          {item.extension_date_limit === null
-            ? ''
-            : ` It cannot go past ${item.extension_date_limit}.`}
+          settle a dispute. {extensionChange(item)}
         </p>
       }
       confirmLabel="Grant the extension"
@@ -268,6 +273,23 @@ function ExtensionDialog({
   );
 }
 
+/**
+ * The one extension, told on the panel: where it is on offer, what it would change; where it is not, why (the server's reason) and, where the parcel's facts allow it, what it would change if it were granted. A running
+ * extension is told by "Extended until" and has no line here. Where the extension would lift nothing (a refusal, a dispute, a physical hold) it is told so and not offered, whatever the server says of the parcel's facts.
+ */
+export function extensionLine(item: HeldParcelView): string | undefined {
+  if (item.extension_expires_on !== null) return undefined;
+  const change = extensionChange(item);
+  if (extensionLiftsNothing(item)) {
+    return 'Not offered here: an extension lifts neither a refusal, a dispute nor a physical hold.';
+  }
+  if (item.extension_offer.can_grant) {
+    return `You can grant it once, with the sender’s agreement. ${change ?? ''}`.trim();
+  }
+  const why = extensionWhy(item);
+  return change === undefined ? why : `${why ?? ''} ${change}`.trim();
+}
+
 /** The held parcel in the panel beside the list: what holds it, since when, what is next, and the acts that are the officer's. */
 export function HeldPanel({
   item,
@@ -315,6 +337,9 @@ export function HeldPanel({
     ...(item.extension_expires_on === null
       ? []
       : [{ label: 'Extended until', value: item.extension_expires_on }]),
+    ...(extensionLine(item) === undefined
+      ? []
+      : [{ label: 'The one extension', value: extensionLine(item) }]),
     ...(item.follow_up === null
       ? []
       : [
@@ -389,9 +414,11 @@ export function HeldPanel({
             setAsking(null);
           }}
           onReload={tools.reload}
-          onDone={() => {
+          onDone={(granted) => {
             setAsking(null);
-            tools.acted('The extension is granted.');
+            tools.acted(
+              `The extension is granted. The hold now goes before a senior officer on ${granted.expires_on}.`,
+            );
           }}
         />
       ) : null}

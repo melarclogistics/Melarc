@@ -788,6 +788,70 @@ export function parseRecipientSearch(body: unknown): RecipientSearchView | undef
   return { results, truncated: body.recipient_calls_truncated === true };
 }
 
+/** What stands between a reader and the one extension, as the rule its refusal names (the contract's `extension_offer.blocked_by`): the caller's standing first, then the parcel's facts. */
+export const EXTENSION_BLOCKERS = [
+  'authority',
+  'senior',
+  'hold_settings',
+  'not_held',
+  'extension_needs_vendor',
+  'extension_used',
+  'extension_deadline_passed',
+] as const;
+export type ExtensionBlocker = (typeof EXTENSION_BLOCKERS)[number];
+
+/**
+ * The server's decision on a held parcel's one extension (Batch 13, A2): `can_grant` is true only where the grant would be accepted now for **this reader**, and `blocked_by` names the first thing in the way. The dates say what a grant would
+ * change and are present where the parcel's facts allow one. **A date limit on the parcel is no authority**: it exists only once an extension was granted, so the screen never reads it as one.
+ */
+export interface ExtensionOfferView {
+  readonly can_grant: boolean;
+  readonly blocked_by: ExtensionBlocker | null;
+  /** The day the hold would go before Senior Ops if the extension were granted now. */
+  readonly review_on_if_granted: string | null;
+  /** The last day a new delivery day may be agreed now, without the extension. */
+  readonly delivery_window_ends_on: string | null;
+  /** The last day it could be agreed with the extension, where that part is still open. */
+  readonly delivery_date_limit_if_granted: string | null;
+}
+
+function parseExtensionOffer(body: unknown): ExtensionOfferView | undefined {
+  if (!isRecord(body) || typeof body.can_grant !== 'boolean') return undefined;
+  const blocked = body.blocked_by ?? null;
+  if (!(blocked === null || isOneOf(EXTENSION_BLOCKERS, blocked))) return undefined;
+  // An offer that contradicts itself is no offer: a grant is possible exactly where nothing is in the way.
+  if (body.can_grant !== (blocked === null)) return undefined;
+  const review = nullableDay(body.review_on_if_granted);
+  const window = nullableDay(body.delivery_window_ends_on);
+  const limit = nullableDay(body.delivery_date_limit_if_granted);
+  if (review === undefined || window === undefined || limit === undefined) return undefined;
+  return {
+    can_grant: body.can_grant,
+    blocked_by: blocked,
+    review_on_if_granted: review,
+    delivery_window_ends_on: window,
+    delivery_date_limit_if_granted: limit,
+  };
+}
+
+/** What a granted extension did, as the grant answered it: the day the hold now goes before Senior Ops, and the last day a new delivery day may be agreed where that part was still open. */
+export interface ExtensionGrantedView {
+  readonly order_id: string;
+  readonly expires_on: string;
+  readonly delivery_date_limit: string | null;
+}
+
+export function parseExtensionGranted(body: unknown): ExtensionGrantedView | undefined {
+  if (!isRecord(body)) return undefined;
+  const order = uuidOf(body.order_id);
+  const expires = nullableDay(body.expires_on);
+  const limit = nullableDay(body.delivery_date_limit);
+  if (order === undefined || expires === undefined || expires === null || limit === undefined) {
+    return undefined;
+  }
+  return { order_id: order, expires_on: expires, delivery_date_limit: limit };
+}
+
 /** A held parcel (R3, R4) as the list says it: never a number in full, **a number typed into its name, its reason, its next step or the note of its follow-up masked** (B9-07). */
 export interface HeldParcelView {
   readonly order_id: string;
@@ -811,6 +875,8 @@ export interface HeldParcelView {
   readonly extension_expires_on: string | null;
   readonly extension_date_limit: string | null;
   readonly review_on: string | null;
+  /** The server's decision on the one extension for this reader (never worked out from the dates above). */
+  readonly extension_offer: ExtensionOfferView;
   readonly issue: (typeof HELD_ISSUES)[number] | null;
   readonly senior_review: { readonly reason_code: ReviewReason; readonly opened_at: string } | null;
   readonly next_step: string;
@@ -834,6 +900,7 @@ export function parseHeldParcel(body: unknown): HeldParcelView | undefined {
   const expires = nullableDay(body.extension_expires_on);
   const limit = nullableDay(body.extension_date_limit);
   const review = nullableDay(body.review_on);
+  const offer = parseExtensionOffer(body.extension_offer);
   const next = listLine(body.next_step);
   const age = body.age_days === null || body.age_days === undefined ? null : count(body.age_days);
   const failed = count(body.failed_days);
@@ -853,6 +920,7 @@ export function parseHeldParcel(body: unknown): HeldParcelView | undefined {
     expires === undefined ||
     limit === undefined ||
     review === undefined ||
+    offer === undefined ||
     next === undefined ||
     age === undefined ||
     failed === undefined ||
@@ -911,6 +979,7 @@ export function parseHeldParcel(body: unknown): HeldParcelView | undefined {
     extension_expires_on: expires,
     extension_date_limit: limit,
     review_on: review,
+    extension_offer: offer,
     issue: issue,
     senior_review,
     next_step: next,

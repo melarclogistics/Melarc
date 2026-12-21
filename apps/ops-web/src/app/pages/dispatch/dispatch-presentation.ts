@@ -3,7 +3,9 @@ import type {
   ActorType,
   AttemptOutcome,
   CallerView,
+  ExtensionBlocker,
   HeldCategory,
+  HeldParcelView,
   MorningNoticeState,
   ReviewReason,
 } from '../../../platform/dispatch/confirmation-shape';
@@ -86,6 +88,42 @@ export const ISSUE_WORDS: Readonly<Record<string, string>> = {
   FEE_DISPUTED: 'Fee disputed',
   ORDER_DENIED: 'Order denied',
 };
+
+/**
+ * Why a held parcel's one extension is not on offer, in plain words (Batch 13, A2): the server's own reasons, the caller's standing first and then the parcel's facts. Drafts for the Product Owner; they name no key and no
+ * person. The judge refuses a reason the contract does not name, so the table has words for every one that can arrive.
+ */
+export const EXTENSION_BLOCKER_WORDS: Readonly<Record<ExtensionBlocker, string>> = {
+  authority: 'This account can’t grant it for this hub.',
+  senior: 'Only a senior officer can grant it.',
+  hold_settings: 'It can’t be granted yet: the days of the holding area are not set for this hub.',
+  not_held: 'It can’t be granted: the parcel is not held for a call.',
+  extension_needs_vendor:
+    'It can’t be granted: the sender is an individual, and there is no Vendor to agree to it.',
+  extension_used: 'It has been used: a parcel has one extension, and there is no second.',
+  extension_deadline_passed: 'It can’t be granted: the days of this hold have run out.',
+};
+
+/** The words of the reason the extension is not on offer; undefined where it is. */
+export function extensionWhy(item: HeldParcelView): string | undefined {
+  const blocked = item.extension_offer.blocked_by;
+  return blocked === null ? undefined : EXTENSION_BLOCKER_WORDS[blocked];
+}
+
+/**
+ * What granting the extension would change, from what the server told and nothing worked out here: the day the hold goes before a senior officer, and the last day a new delivery day may be agreed. Undefined where
+ * the server told no date (the parcel's facts do not allow a grant).
+ */
+export function extensionChange(item: HeldParcelView): string | undefined {
+  const offer = item.extension_offer;
+  if (offer.review_on_if_granted === null) return undefined;
+  const review = `If it is granted, the hold goes before a senior officer on ${offer.review_on_if_granted}${item.review_on === null ? '' : `, not ${item.review_on}`}.`;
+  if (offer.delivery_date_limit_if_granted === null) {
+    return `${review} The last day for a new delivery day does not change.`;
+  }
+  const days = `A new delivery day can then be agreed up to ${offer.delivery_date_limit_if_granted}${offer.delivery_window_ends_on === null ? '' : `, not ${offer.delivery_window_ends_on}`}.`;
+  return `${review} ${days}`;
+}
 
 export const OUTCOME_WORDS: Readonly<Record<AttemptOutcome, string>> = {
   confirmed: 'Confirmed',
