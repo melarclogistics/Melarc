@@ -145,6 +145,8 @@ const released = async (runId: string): Promise<number> =>
 
 describe('the release for confirmation', () => {
   // Break caught: a release that begins no calls, one that shows the rider more than the calls, or a retry that writes it twice.
+  // AC-SLICE-002-52: releasing begins the rider’s calls once; the notice in the app and the silence towards customers are not walked here.
+  // AC-SLICE-002-09: clause: releasing is its own act, the calls begin only at the release and a retry changes nothing.
   it('begins the rider’s calls once, and a retry changes nothing', async () => {
     const rider = await readyRider();
     const made = await orders(2);
@@ -170,6 +172,7 @@ describe('the release for confirmation', () => {
   });
 
   // Break caught: calls begun for a rider who is not ready, with no rider, on another day, or with nothing to call about.
+  // AC-SLICE-002-52: clause: a draft with no eligible rider cannot be released.
   it('refuses a run without a ready rider, work to call about, or today as its date', async () => {
     const made = await orders(1);
     const bare = await arrangedDeliveryRun(routes.admin, { orders: made, date: days.today });
@@ -212,6 +215,7 @@ describe('the release for confirmation', () => {
   });
 
   // Break caught: a reported bike releasing calls, or a clearance not asked of the current bike.
+  // AC-SLICE-002-53: clause: the readiness of the bike is checked at the release.
   it('refuses a release over a reported motorcycle', async () => {
     const rider = await readyRider();
     const [bike] = await routes.rows<{ registration: string }>(
@@ -238,6 +242,7 @@ describe('the release for confirmation', () => {
   });
 
   // Break caught: a swap that leaves the old rider its access, hands a released run to an unready rider, or forgets the release.
+  // AC-SLICE-002-12: clause: the calls move to the new rider at once and an unready rider is refused; the withdrawal of the approval is in delivery-run-approval.db.test.ts.
   it('moves a released run’s calls to a ready rider at once, and refuses an unready one', async () => {
     const [first, second] = [await readyRider(), await readyRider()];
     const made = await orders(1);
@@ -262,6 +267,7 @@ describe('the release for confirmation', () => {
 
 describe('the rider’s plan', () => {
   // Break caught: the rider shown a number before the release, the fee, another rider's run, or nothing of its own draft.
+  // AC-SLICE-002-09: clause: the assigned rider reads its draft as planning work and holds no number and no call before the release.
   it('reads its draft as planning work, with numbers and calls only once released', async () => {
     const rider = await readyRider();
     const made = await orders(2);
@@ -312,6 +318,8 @@ describe('the rider’s plan', () => {
   });
 
   // Break caught: a reorder that moves a skipped stop, takes a partial list, accepts a stale token or another rider.
+  // AC-SLICE-002-55: the rider reorders its pending stops, the skipped stop keeps its place and a stale or foreign request is refused.
+  // AC-SLICE-002-10: clause: the rider’s reorder of its pending stops is accepted and recorded and a skipped stop keeps its place; the arrival half is SLICE-003’s.
   it('reorders its pending stops, keeping a skipped one at its place', async () => {
     const rider = await readyRider();
     const made = await orders(3);

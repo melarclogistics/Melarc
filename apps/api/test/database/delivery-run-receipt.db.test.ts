@@ -149,6 +149,7 @@ const events = (code: string, runId: string) =>
 
 describe('the rider receives the load Ops approved', () => {
   // Break caught: a receipt that dispatches without assigning, assigns without recording the amounts, or starts the run with it.
+  // AC-SLICE-002-61: clause: the receipt establishes the dispatch (the run DISPATCHED, the orders ASSIGNED) and starting is a separate act.
   it('dispatches the run, assigns every order and records the amounts expected in one act, and starts nothing', async () => {
     // The sender pays for the third parcel in full: its order is prepaid (a fixture of the commercial gate), so that nothing is due at its door.
     const ready = await confirmedRun([
@@ -259,6 +260,7 @@ describe('the rider receives the load Ops approved', () => {
   });
 
   // Break caught: a read that shows the rider the fee, or the amounts of the receipt as cash, or the officer's name.
+  // AC-SLICE-002-67: clause: the amounts expected are told to staff and the delivery fee is never shown to the rider.
   it('tells staff the amounts expected and the rider only that its load was received, never a fee', async () => {
     const approved = await approvedRun([recipientPays, recipientPays]);
     const { ready } = approved;
@@ -289,6 +291,7 @@ describe('the rider receives the load Ops approved', () => {
   });
 
   // Break caught: the parcel's original details lost, shown as the card, or a difference not marked, or two parcels of one recipient counted apart.
+  // AC-SLICE-002-67: the original written details stand beside the current ones with the differences marked, and the parcels of one recipient are counted.
   it('shows each parcel beside what was written on it, marks a difference and counts the parcels for one recipient', async () => {
     const twin = parcel({
       ...recipientPays,
@@ -395,6 +398,7 @@ describe('the rider receives the load Ops approved', () => {
   });
 
   // Break caught: a lost response answered by a refusal as stale, or by a second receipt.
+  // AC-SLICE-002-61: clause: a repeated acknowledgement returns the same receipt.
   it('answers a retry with the receipt that stands, however stale its token', async () => {
     const approved = await approvedRun();
     const { ready } = approved;
@@ -425,6 +429,7 @@ describe('the rider receives the load Ops approved', () => {
 
 describe('an officer records the receipt on the rider’s own word', () => {
   // Break caught: an assisted receipt that starts the run, forgets who recorded it, or leaves the rider's own acknowledgement open beside it.
+  // AC-SLICE-002-63: the officer’s receipt names the officer, the method and the reason, and the rider still starts.
   it('records it in the officer’s name with the method and the reason, and starts nothing', async () => {
     const approved = await approvedRun();
     const { ready } = approved;
@@ -503,6 +508,7 @@ describe('an officer records the receipt on the rider’s own word', () => {
   });
 
   // Break caught: an assisted receipt without the rider's own word, a supervisor's relay, or a reason outside the two.
+  // AC-SLICE-002-63: clause: an officer records a receipt only on the rider’s own word, for one of two reasons.
   it('asks for the rider’s own word, its method and one of the two reasons', async () => {
     const approved = await approvedRun();
     const { ready } = approved;
@@ -655,6 +661,7 @@ describe('a load that is no longer the one Ops approved', () => {
   });
 
   // Break caught: a stale digest that receives, or one that ends an approval that is still true.
+  // AC-SLICE-002-61: clause: a list that is not the approved one is refused.
   it('asks the rider to read again where the digest it was shown is not the load’s, and keeps the approval', async () => {
     const approved = await approvedRun();
     const { ready } = approved;
@@ -733,6 +740,7 @@ describe('a load that is no longer the one Ops approved', () => {
   });
 
   // Break caught: a rider or an officer that bypasses a rider who may not work (the checks are the approval's, again).
+  // AC-SLICE-002-63: clause: a suspended rider cannot be bypassed.
   it('never bypasses a suspended rider, whoever asks', async () => {
     const approved = await approvedRun();
     const { ready } = approved;

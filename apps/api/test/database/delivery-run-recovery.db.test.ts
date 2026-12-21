@@ -176,6 +176,7 @@ async function movedCommitment(order: string, date: string): Promise<void> {
 describe('a cancelled run holds the parcels it carried to a later day (H4)', () => {
   // Break caught: a carried parcel that a fresh same-day confirmation puts back in the pool, in a new run, in the reopened one or in an approval, an
   // ordinary parcel held with it, a parcel carried by an approval that had already ended escaping the hold, or a promise rewritten.
+  // AC-SLICE-002-57: clause: cancelling a run holds the parcels its approval carried conditionally to the next eligible day.
   it('holds the carried parcel through the day and keeps the ordinary ones available, even when the approval had ended', async () => {
     const ready = await releasedRun([parcel(), parcel(), parcel()]);
     const [ordinary, conditional, restorable] = ready.orders as [string, string, string];

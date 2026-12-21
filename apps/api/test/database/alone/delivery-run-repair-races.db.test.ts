@@ -184,6 +184,7 @@ describe('the cancellation of an approved load and its receipt (X39, X43)', () =
   }
 
   // Break caught: a cancellation that leaves a receipt behind it (a run cancelled with a rider holding its load) or a receipt that lands on a cancelled run.
+  // AC-SLICE-002-57: clause: a cancellation invalidates the pending receipt of an approved load.
   it('cancels the run when the cancellation reached it first, and refuses the receipt with nothing recorded', async () => {
     const { cancelled, received, approved } = await raced('cancel');
     expect(cancelled.status, cancelled.text).toBe(200);
@@ -203,6 +204,7 @@ describe('the cancellation of an approved load and its receipt (X39, X43)', () =
   });
 
   // Break caught: a receipt followed by a cancellation that takes the received load off the run, instead of a recall.
+  // AC-SLICE-002-57: clause: if the receipt succeeded first, the recall applies and not the cancellation.
   it('keeps the receipt when it reached the run first, and refuses the cancellation: a received load is recalled', async () => {
     const { cancelled, received, approved } = await raced('receipt');
     expect(received.status, received.text).toBe(200);

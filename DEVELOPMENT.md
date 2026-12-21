@@ -853,3 +853,5 @@ The figures of the last run are in [the slice's capacity report](delivery/planni
   are made from the repository and held to it by a test, and the walk of its four scripts and the signature are the owner’s.
 - `node scripts/slice-009-citations.ts` and `node scripts/slice-009-acceptance.ts --write` do the same for the rider and staff administration slice: the tables of [its acceptance record](delivery/planning/SLICE-009-ACCEPTANCE.md)
   are made from the repository and held to it by a test, and the walk of its four scripts and the signature are the owner’s.
+- `node scripts/slice-002-citations.ts` and `node scripts/slice-002-acceptance.ts --write` do the same for the recipient confirmation and dispatch slice: the tables of [its acceptance record](delivery/planning/SLICE-002-ACCEPTANCE.md)
+  are made from the repository and held to it by a test (`--fold` moved the hand-kept columns into notes once), a criterion that no test that counts names fails the inventory, and the walk of its rows and the signature are the owner’s.

@@ -175,6 +175,7 @@ describe('a hub that has set no end of day', () => {
 
 describe('a day that has not ended', () => {
   // Break caught: a draft cancelled before the hub's day ended (the cutoff read as midnight, or the day's start), or a draft of a day to come expired.
+  // AC-SLICE-002-56: clause: a future draft is untouched and a draft of today is left until its cutoff.
   it('leaves a draft of today alone before its cutoff and a draft of a day to come always', async () => {
     await setDayEnd('23:59');
     const ready = await releasedRun([parcel(recipientPays)]);
@@ -199,6 +200,7 @@ describe('a day that has not ended', () => {
 
 describe('a draft whose day has ended', () => {
   // Break caught (X42, X44): a draft left to stand after its day (a stale approval), the approval left live, a parcel left on no day, a promise erased, or a second rollover by a lane that ran twice.
+  // AC-SLICE-002-56: an undispatched draft is cancelled by the system at the end of its day and its parcels go to the next eligible day.
   it('is cancelled by the system once, its approval ended, its parcels moved to the next day with the original promise kept, and one event written', async () => {
     const approved = await approvedRun(3);
     const { ready } = approved;
@@ -309,6 +311,7 @@ describe('a draft whose day has ended', () => {
   });
 
   // Break caught: a parcel held by a dispute, a hold or a report moved as if it were ordinary, an incident claim released with the draft, or a report left unseen by Senior Ops.
+  // AC-SLICE-002-56: clause: a held parcel stays held.
   it('keeps an incident’s claim and a held parcel where they are, hands the report to Senior Ops and moves only the ordinary parcels', async () => {
     const approved = await approvedRun(4);
     const { ready } = approved;
@@ -377,6 +380,7 @@ describe('a draft whose day has ended', () => {
   });
 
   // Break caught: an empty draft left standing, a received load cancelled by the day (a rider holding parcels with no run), or a receipt that lands on a run the day ended.
+  // AC-SLICE-002-56: clauses: a dispatched run is untouched and the receipt ends at the same boundary as the draft.
   it('cancels an empty draft, leaves a received load alone, and refuses the receipt of the load it expired', async () => {
     const empty = (await arrangedDeliveryRun(routes.admin, { orders: [], date: days.today })).id;
     // A load received before the lane looked stays received (set the end later so the receipt may be made, then move it back).

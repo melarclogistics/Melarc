@@ -99,6 +99,7 @@ const envelopes = async (order: string): Promise<string[]> =>
     )
   ).map((row) => row.event_type);
 
+// AC-SLICE-002-22: clause: after two unsuccessful eligible service days the Vendor is asked for assistance.
 describe('the first and the second failed eligible day (AC-SLICE-002-42)', () => {
   // Break caught: a parcel left on a day that has ended, a hold whose age a requeue restarts, a sender told twice or of a routine missed call, a second day that does not ask for help, or a rider left ringing.
   it('queues the next day’s call, then asks the sender and moves the call to Ops until a new avenue opens', async () => {
@@ -275,6 +276,7 @@ describe('reminders and the senior queue (AC-SLICE-002-04, AC-SLICE-002-43)', ()
   });
 });
 
+// AC-SLICE-002-22: clause: a refusal is told to the Vendor at once.
 describe('a refusal (AC-SLICE-002-39)', () => {
   // Break caught: a refusal lifted by one party, by the Vendor's request alone or by a call from the queue, or a refusal not told at once.
   it('is told at once and lifted only by the recipient’s agreement and the Vendor’s confirmation together', async () => {

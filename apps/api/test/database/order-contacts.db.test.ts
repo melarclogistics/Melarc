@@ -91,6 +91,7 @@ const LINE = {
 
 describe('adding a contact', () => {
   // Break caught: a number stored as typed (two forms of one number, a duplicate by spacing), a contact that moves the official number, the place, the call or the promise, or a number in an event.
+  // AC-SLICE-002-38: clause: a contact is kept with the parcel and redirects nothing; the OTP that only the official number receives is SLICE-003’s.
   it('keeps the number in its canonical form beside the form it was given in, redirects nothing and leaves no number in the event', async () => {
     const ready = await releasedRun([parcel(), parcel()]);
     const [order, other] = ready.orders as [string, string];
@@ -266,6 +267,7 @@ describe('adding a contact', () => {
   });
 
   // Break caught (X68, X76): a receiver named by anyone but the recipient, a rider that records a Vendor's word, or one that adds to a parcel whose call it does not hold; another hub's officer reaching the parcel.
+  // AC-SLICE-002-38: clause: a receiver is designated by the recipient alone.
   it('lets the recipient alone designate a receiver, a rider record only what the recipient told it, and no one reach a parcel that is not theirs', async () => {
     const ready = await releasedRun([parcel()]);
     const [order] = ready.orders as [string];
@@ -342,6 +344,7 @@ describe('adding a contact', () => {
 
 describe('reading and ending contacts', () => {
   // Break caught: a rider offered a contact nobody reconfirmed for the day or one an officer ended, an officer shown less than the whole, a number told to a caller that does not hold the call.
+  // AC-SLICE-002-38: clause: receiving arrangements are reconfirmed each delivery day.
   it('offers the rider only the active contacts reconfirmed for the day, shows the officer all, and lets an officer end one once', async () => {
     const ready = await releasedRun([parcel()]);
     const [order] = ready.orders as [string];

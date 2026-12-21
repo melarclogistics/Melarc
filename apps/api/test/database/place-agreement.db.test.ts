@@ -164,6 +164,8 @@ describe('the recipient says “I leave the office at 2 PM”', () => {
   });
 
   // Break caught (X67): a second phone call, a return to the queue, or a rider with nothing to show for the agreement, because the address changed.
+  // AC-SLICE-002-05: clause: a place agreed on the call is applied by rule (APPLIED_BY_RULE), the order stays ready and its number is unchanged.
+  // AC-SLICE-002-47: clause: a place agreed on the call is applied by rule before dispatch and confirmed by that one call; the original kept is read in the record test below.
   it('office will not work, the new place agreed: applied by rule and confirmed by this one call, the load approved', async () => {
     const ready = await oneRun();
     const [order] = ready.orders as [string];
@@ -208,6 +210,7 @@ describe('the recipient says “I leave the office at 2 PM”', () => {
   });
 
   // Break caught: a receiver not recorded, the official number changed, the delivery code's destination moved.
+  // AC-SLICE-002-47: clause: a recipient-designated receiver is kept and the official number is unchanged.
   it('names Kofi to receive at the office: the receiver and the agreement kept, the official number unchanged', async () => {
     const ready = await oneRun();
     const [order] = ready.orders as [string];
@@ -498,6 +501,7 @@ describe('what needs Ops, and what Ops honours', () => {
   });
 
   // Break caught: a second call demanded after Ops accepted exactly what was agreed the same day, or the request left open.
+  // AC-SLICE-002-05: clause: another zone is reviewed by Ops.
   it('another zone: held for Ops, and Ops’s approval of exactly the agreed place honours this one call', async () => {
     const ready = await oneRun();
     const [order] = ready.orders as [string];
@@ -545,6 +549,7 @@ describe('what needs Ops, and what Ops honours', () => {
   });
 
   // Break caught: a zone change applied by rule, or a price that moved without the checker.
+  // AC-SLICE-002-05: clause: a dearer destination is not accepted by rule (the controlled repricing from a call has no test of its own).
   it('a dearer destination is never applied by rule: it waits, at its price', async () => {
     const ready = await oneRun();
     const [order] = ready.orders as [string];
@@ -612,6 +617,7 @@ describe('what needs Ops, and what Ops honours', () => {
   });
 
   // Break caught (X68): a helper redirecting, or a speaker who is not the recipient taken as it.
+  // AC-SLICE-002-47: clause: a directions helper can never redirect.
   it('refuses a helper that tries to redirect', async () => {
     const ready = await oneRun();
     const [order] = ready.orders as [string];
@@ -689,6 +695,8 @@ describe('what needs Ops, and what Ops honours', () => {
 describe('the record of a call-agreed change', () => {
   // Break caught: the platform's own writer of an agreed place (the one arm of the amendment guard that is no officer's act) recording a recipient the order
   // never had, or moving more than the place.
+  // AC-SLICE-002-47: clause: the record of an agreed change says what the recipient was (the original kept) and moves the place alone.
+  // AC-SLICE-002-05: clause: the original destination is kept when the place moves.
   it('says what the recipient was and moves the place alone, for every writer', async () => {
     const ready = await oneRun();
     const [order] = ready.orders as [string];

@@ -338,6 +338,7 @@ describe('opening a draft', () => {
   });
 
   // Break caught: one refused order accepted with the rest, or a refusal that names too little to correct the list.
+  // AC-SLICE-002-08: clause: the creation judges every order again and names each failed rule.
   it('refuses the whole list, naming every order and rule, and creates nothing', async () => {
     const [good, uncleared, otherDay, claimed] = await orders([
       someone(26),
@@ -526,6 +527,7 @@ describe('the order of the stops and the rider', () => {
   });
 
   // Break caught: a list filter ignored, or the unassigned drafts lost from view.
+  // AC-SLICE-002-51: clause: unassigned work stays visible.
   it('lists the runs by day, state and whether they have a rider', async () => {
     const made = await orders([someone(46, { date: days.nextDay })]);
     const response = await create(officer, {

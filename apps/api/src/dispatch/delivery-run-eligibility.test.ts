@@ -42,6 +42,7 @@ const rules = (orders: readonly DeliveryOrderFacts[], ids?: readonly string[]) =
 
 describe('which orders a delivery run takes', () => {
   // Break caught: a rule that refuses a good order: an unconfirmed, awaiting-call, ready, fixture-outbound or confirmed order is plannable.
+  // AC-SLICE-002-07: clause: an outbound (THIRD_PARTY_HANDOFF) order, arranged by the fixture, is plannable beside doorstep orders; the carriers and the run approved as one are owed.
   it('takes a cleared order of the day whether its recipient was called or not', () => {
     const orders = [
       order(1),
@@ -187,6 +188,7 @@ describe('which orders a delivery run takes', () => {
   });
 
   // Break caught: a claim refusal that names no run, so that Ops cannot find where the order is.
+  // AC-SLICE-002-11: a claimed order is refused naming the run and the stop that hold it.
   it('names the run and the stop that hold a claimed order', () => {
     const [violation] = assess([
       order(1, { claim_run_id: id(90), claim_stop_id: id(91) }),
@@ -214,6 +216,7 @@ describe('the order of a run’s stops', () => {
   const judge = (ordered: readonly string[], stops = [stop(1), stop(2), stop(3)]) =>
     judgeRunStopOrder({ ordered, stops }).map((v) => `${v.pointer} ${v.rule}`);
 
+  // AC-SLICE-002-10: clause: the sequence of a draft is a plan, accepted in any order of its stops.
   it('takes every stop once, in any order', () => {
     expect(judge([id(3), id(1), id(2)])).toEqual([]);
   });

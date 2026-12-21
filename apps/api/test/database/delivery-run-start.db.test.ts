@@ -392,6 +392,8 @@ describe('what stands in the way of a start', () => {
   });
 
   // Break caught: a start that does not ask again whether the rider, its device and its bike are fit.
+  // AC-SLICE-002-53: clause: readiness is judged again at the start (a bike reported, a rider suspended).
+  // AC-SLICE-002-20: clause: a motorcycle reported after the approval blocks the start.
   it('judges the rider again at the moment of the start: a bike reported, a rider suspended', async () => {
     const reported = await receivedLoad(1);
     const bike = await reported.ready.rider.client.post(
@@ -445,6 +447,8 @@ describe('what stands in the way of a start', () => {
   });
 
   // Break caught (R4 §4.4.1): a replacement bike that forces a new receipt, or a reported bike that is given out again.
+  // AC-SLICE-002-20: clause: the same rider and load continue on a checked substitute without a new dispatch.
+  // AC-SLICE-002-53: clause: a checked substitute lets the same rider and load go out on the same receipt.
   it('lets a checked replacement bike, with the same rider and load, go out on the same receipt, and keeps the reported bike reported', async () => {
     const approved = await receivedLoad(1);
     const { ready } = approved;

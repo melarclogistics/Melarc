@@ -259,6 +259,7 @@ const liveApprovals = async (runId: string): Promise<number> =>
 
 describe('before the hub has set the end of its operating day', () => {
   // Break caught: an approval judged against an assumed midnight, or a refusal that leaves no trace.
+  // AC-SLICE-002-14: a refused approval keeps its attempt with its blockers and writes dispatch.run.rollback once.
   it('keeps the approval closed, shows why and keeps the refused attempt', async () => {
     await unsetHubSetting(routes.admin, HUB_A, 'delivery_operating_day_end');
     const ready = await confirmedRun([parcel()]);
@@ -374,6 +375,8 @@ describe('once the hub has set the end of its day', () => {
   });
 
   // Break caught: only the first failure told, a hold passed over, or an attempt not kept.
+  // AC-SLICE-002-14: a refused approval is kept with every violation and the facts it judged.
+  // AC-SLICE-002-60: every blocker is shown together with its next action and can be read before an approval is attempted (the several runs judged apart, the counts and the collection are not this test’s).
   it('refuses with every violation at once and keeps the facts judged', async () => {
     const ready = await releasedRun([parcel(), parcel(), parcel()]);
     const [confirmedOne, unanswered, held] = ready.orders as [string, string, string];
@@ -451,6 +454,7 @@ describe('once the hub has set the end of its day', () => {
   });
 
   // Break caught: a disputed fee carried over, or a rider's confirmation asked of nobody.
+  // AC-SLICE-002-29: a parcel awaiting an Ops decision (held_for_ops) refuses the approval and has no override.
   it('offers no override of a hold', async () => {
     const ready = await releasedRun([parcel()]);
     const [disputed] = ready.orders as [string];
@@ -500,6 +504,7 @@ describe('what an approval refuses', () => {
   beforeAll(() => dayEndsAt2359(routes));
 
   // Break caught: an officer's confirmation standing in for the rider's delivery-day call, or a parcel never called let out.
+  // AC-SLICE-002-29: a parcel never called refuses the approval (DISPATCH_NOT_CLEARED), and taking it off lets the rest be approved.
   it('asks the rider’s own call, and lets the rest go once the uncalled parcel is taken off', async () => {
     const ready = await releasedRun([parcel(), parcel()]);
     const [officerOnly, uncalled] = ready.orders as [string, string];
@@ -537,6 +542,7 @@ describe('what an approval refuses', () => {
   });
 
   // Break caught: a commercial gate closed since planning, passed over (the gate closed by a real act).
+  // AC-SLICE-002-13: one parcel whose commercial gate closed refuses the whole approval.
   it('refuses the whole run once a payer correction closes one parcel’s commercial gate', async () => {
     const ready = await confirmedRun([parcel(), parcel()]);
     const [order] = ready.orders as [string];
@@ -565,6 +571,7 @@ describe('what an approval refuses', () => {
   });
 
   // Break caught: an outbound parcel let out while no paid state exists (no act makes one yet, so the order is turned outbound in the fixture).
+  // AC-SLICE-002-17: an outbound parcel is refused OUTBOUND_CHARGE_UNPAID at the approval whatever the credit; the paid half is owed to SLICE-005 and SLICE-007.
   it('fails closed on an outbound parcel', async () => {
     const ready = await confirmedRun([parcel()]);
     await routes.admin.query('set session_replication_role = replica');
@@ -582,6 +589,8 @@ describe('what an approval refuses', () => {
   });
 
   // Break caught: a bike reported before the approval passed over, or a checked spare that does not clear the blocker.
+  // AC-SLICE-002-20: a reported motorcycle refuses the approval (NO_SERVICEABLE_MOTORCYCLE) until a checked substitute is given; the automatic detection is SLICE-011’s.
+  // AC-SLICE-002-53: the readiness of the bike is checked at the approval: a reported bike refuses it until an authorised officer gives a checked substitute.
   it('refuses a reported motorcycle until an authorised officer gives a checked spare', async () => {
     const ready = await confirmedRun([parcel()]);
     const report = await ready.rider.client.post(
@@ -657,6 +666,8 @@ describe('a change of what was judged ends the approval', () => {
   beforeAll(() => dayEndsAt2359(routes));
 
   // Break caught: a writer that moves a judged fact and leaves the approval standing, or one that withdraws on a mere reorder.
+  // AC-SLICE-002-55: clause: a reorder leaves the approval standing.
+  // AC-SLICE-002-10: clause: a reorder leaves the approved load and its approval unchanged (the rider’s reorder itself is in delivery-run-release.db.test.ts).
   it('stands through a reorder and ends when a stop is taken off, naming the officer who did it', async () => {
     const ready = await confirmedRun([parcel(), parcel()]);
     await approved(ready.run.id);
@@ -725,6 +736,7 @@ describe('a change of what was judged ends the approval', () => {
   });
 
   // Break caught: a rider replaced, its bike reported or a parcel found damaged, and the approval left.
+  // AC-SLICE-002-12: clause: swapping the rider withdraws a live approval of the load.
   it('ends on a rider change, a bike report and a parcel hold', async () => {
     const swapped = await confirmedRun([parcel()]);
     await approved(swapped.run.id);
@@ -824,6 +836,7 @@ describe('a change of what was judged ends the approval', () => {
   });
 
   // Break caught: a callback that returns a parcel to an approved draft, or the run cancelled, leaving the approval standing.
+  // AC-SLICE-002-57: clause: cancelling the run ends its approval.
   it('ends on a callback that brings a parcel back, and on the run cancelled', async () => {
     const ready = await releasedRun([parcel(), parcel()]);
     const [unreached, sure] = ready.orders as [string, string];

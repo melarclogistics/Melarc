@@ -230,6 +230,7 @@ describe('adding parcels to a draft', () => {
   });
 
   // Break caught: a list with one bad order partly added, or its refusals told without their places.
+  // AC-SLICE-002-08: adding a stop judges the order again and names the check that failed.
   it('adds nothing when one order is refused, telling each at its place', async () => {
     const [a, taken, otherDay] = await orders([
       someone(4),
@@ -249,6 +250,7 @@ describe('adding parcels to a draft', () => {
   });
 
   // Break caught: work put on a day that has passed.
+  // AC-SLICE-002-08: clause: the date is judged again on adding.
   it('adds nothing to a run of a day that has passed', async () => {
     const [a] = await orders([someone(7, { date: days.past })]);
     const arranged = await arrangedDeliveryRun(routes.admin, { orders: [], date: days.past });
@@ -261,6 +263,7 @@ describe('adding parcels to a draft', () => {
 
 describe('taking parcels off a draft', () => {
   // Break caught: a stop deleted or left claiming, a visit half removed, the order left out of the pool, or the act untold.
+  // AC-SLICE-002-27: a stop taken off a draft is skipped, never deleted, with its reason, and its claim released.
   it('takes a visit off with one reason, releasing each claim and keeping the history', async () => {
     const [a, aToo, other] = await orders([someone(10), someone(10), someone(11)]);
     const { run, etag } = await opened([a ?? '', aToo ?? '', other ?? '']);
@@ -295,6 +298,7 @@ describe('taking parcels off a draft', () => {
   });
 
   // Break caught: an act without its reason, a note skipped where the reason asks, or a stop of another run taken off.
+  // AC-SLICE-002-27: clause: a removal needs a reason of the list (and its note where it asks one).
   it('refuses a removal without a reason of the list or its note, and another run’s stop', async () => {
     const [a, b] = await orders([someone(12), someone(13)]);
     const { run, etag } = await opened([a ?? '']);

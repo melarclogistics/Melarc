@@ -135,6 +135,7 @@ describe('the check-in of the day and the bike of the pool', () => {
   });
 
   // Break caught: one bike held by two riders, a race between two riders for one spare, or a bike kept overnight given out again.
+  // AC-SLICE-002-53: clause: one motorcycle serves one rider, across days.
   it('gives one bike to one rider, across the day too', async () => {
     const [first, second, third] = [await aRider(), await aRider(), await aRider()];
     const spare = nextPlate();
@@ -156,6 +157,7 @@ describe('the check-in of the day and the bike of the pool', () => {
   });
 
   // Break caught: a change of bike made by the rider or by an officer without the key, or slipped past as a return and a new issue.
+  // AC-SLICE-002-53: clause: a substitution is an officer’s act.
   it('takes a change of bike only from an officer who may substitute, and never from the rider', async () => {
     const rider = await aRider();
     const [first, second] = [nextPlate(), nextPlate()];
@@ -225,6 +227,8 @@ describe('a reported motorcycle', () => {
     );
 
   // Break caught: a report that does not block at once, a substitute that clears it, or a clearance by anyone but Senior Ops.
+  // AC-SLICE-002-53: clause: a reported motorcycle is blocked at once and cleared only by Senior Ops.
+  // AC-SLICE-002-20: clause: a reported motorcycle is blocked at once (the manual report).
   it('blocks the bike at once, is not cleared by a substitute, and only by Senior Ops', async () => {
     const rider = await aRider();
     const [bike, spare] = [nextPlate(), nextPlate()];

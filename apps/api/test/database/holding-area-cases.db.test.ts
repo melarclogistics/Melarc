@@ -199,6 +199,7 @@ async function approvedPayerCorrection(order: string): Promise<void> {
   expect(approved.status, approved.text).toBe(200);
 }
 
+// AC-SLICE-002-22: clause: a routine missed call tells the Vendor nothing, and a parcel kept from going out is told once.
 describe('a Vendor with many calls missed the same day (AC-SLICE-002-69)', () => {
   // Break caught: a sender told of a call that a later call made good, or a status sent for a parcel that went out.
   it('is told of only the two parcels still unanswered when the day ends, after six of eight confirmed', async () => {
@@ -504,6 +505,7 @@ describe('a notice whose text fails (AC-SLICE-002-70)', () => {
   });
 });
 
+// AC-SLICE-002-22: clause: a fee dispute is told to the Vendor at once.
 describe('a disputed fee (AC-SLICE-002-40)', () => {
   // Break caught: a disputed parcel that a later call confirms dropping out of the holding area though it still cannot leave, its reminders stopping, or
   // anything but the approved correction that answers it closing the dispute.

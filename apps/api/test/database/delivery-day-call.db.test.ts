@@ -448,6 +448,7 @@ describe('carrying a parcel nobody confirmed', () => {
 
 describe('who is calling, and one conversation over a visit', () => {
   // Break caught: two people ringing one recipient unaware, a rider taking a call over, a takeover unrecorded, or a claim that blocks a call.
+  // AC-SLICE-002-34: clause: who is calling is shown on every order of the visit, an officer may take the call over and the attempt records the actual caller; the NEXT-STOP introduction is SLICE-003’s.
   it('shows the caller on every order of the visit, lets an officer take over, and records the takeover on the call', async () => {
     const shared = parcel();
     const [a, aToo] = (await orders([shared, { ...shared }])) as [string, string];
@@ -479,6 +480,7 @@ describe('who is calling, and one conversation over a visit', () => {
   });
 
   // Break caught: a conversation spreading to another visit or another caller, or a shared number alone taken for one visit.
+  // AC-SLICE-002-35: one conversation covers the parcels of one visit and no other.
   it('covers the parcels of one visit under one conversation, and no other', async () => {
     const shared = parcel();
     const sameNumberElsewhere = parcel({ phone: shared.phone });

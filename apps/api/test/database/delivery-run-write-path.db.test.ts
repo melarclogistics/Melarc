@@ -160,6 +160,7 @@ describe('the API’s own login', () => {
 
 describe('a run and a stop, for every writer', () => {
   // Break caught: a run born dispatched or with a rider, or a stop born skipped or onto a run that left the hub.
+  // AC-SLICE-002-51: clause: a draft with no rider is allowed.
   it('are born a draft with no rider and a pending stop on a draft', async () => {
     expect(
       await refusal(
@@ -213,6 +214,8 @@ describe('a run and a stop, for every writer', () => {
   });
 
   // Break caught: two officers taking one order onto two runs, or one of the two left half made.
+  // AC-SLICE-002-11: two officers racing for one order make one run and leave nothing of the other.
+  // AC-SLICE-002-51: clause: the first saved assignment reserves the parcel.
   it('give a claimed order to one of two officers who race, and leave nothing of the other', async () => {
     const order = await orderFor();
     const create = (caller: Actor) =>
