@@ -223,6 +223,42 @@ describe('what counts and what is listed apart (E9)', () => {
     ]);
   });
 
+  // Break caught (Batch 13, F6): a comment that says a journey does NOT walk a criterion, or that another slice owes it, counted as evidence of the criterion (AC-SLICE-002-18 was counted by two journeys that said so).
+  it('lists apart a narrative exclusion: what a journey says it does not walk, or that another slice owes, and counts the positive citation beside it', () => {
+    const journey = 'e2e/harness/journeys/walks.ts';
+    const text = [
+      '/**',
+      ' * A journey that walks the approval (AC-SLICE-002-01).',
+      ' *',
+      " * **What it does not walk, and why.** The Rider app's notice and push (none exists: `SLICE-016`, `AC-SLICE-002-18` is owed there); the door (`SLICE-003`).",
+      ' */',
+      'export const walk = 1;',
+    ].join('\n');
+    assert.deepEqual(mentions(text, journey, true), [
+      '01 comment counts',
+      '18 comment narrative exclusion',
+    ]);
+    // A list of numbers that one clause says are owed is excluded as one clause.
+    const list =
+      "// What it covers: (`AC-SLICE-002-15` and `-18` are owed there).\nit('x', () => {});\n";
+    assert.deepEqual(mentions(list), [
+      '15 comment narrative exclusion',
+      '18 comment narrative exclusion',
+    ]);
+  });
+
+  // Break caught (Batch 13, F6): a positive citation lost because another sentence of its comment says that a different half is owed, or a title excluded for the words it contains.
+  it('counts a positive citation whose comment says in another sentence that something else is owed, and never reads a title as an exclusion', () => {
+    const mixed = [
+      '// AC-SLICE-002-10: clause: stop one before stop three. The arrival half is owed to SLICE-003.',
+      "it('x', () => {});",
+    ].join('\n');
+    assert.deepEqual(mentions(mixed), ['10 comment counts']);
+    assert.deepEqual(mentions("it('is not walked (AC-SLICE-002-01)', () => {});"), [
+      '01 title counts',
+    ]);
+  });
+
   // Break caught: a comment that merely says "it" or "test" read as a commented-out test, which would hide a citation that is real.
   it('does not read an ordinary comment as a commented-out test', () => {
     const text =

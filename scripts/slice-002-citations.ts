@@ -132,9 +132,10 @@ export const SLICE_002_MODEL: SliceModel = {
     ],
     'AC-SLICE-002-18': [
       {
-        clause: 'the operator’s retry of a dead-lettered notice',
+        clause:
+          'the rider’s own notice, its failure surface (DELIVERY_CHANNEL_FAILED) and the operator’s retry of a dead-lettered notice',
         to: ['SLICE-013', 'SLICE-016'],
-        where: 'section 4: the operator’s retry of a notice',
+        where: 'section 4: the rider’s notice and the operator’s retry of a notice',
       },
     ],
     'AC-SLICE-002-20': [
@@ -395,7 +396,12 @@ export function definitionProblems(
 
 export type Context = 'title' | 'comment' | 'data' | 'other';
 export type ApartReason =
-  'metadata' | 'commented-out test' | 'data' | 'unregistered journey' | 'skipped';
+  | 'metadata'
+  | 'commented-out test'
+  | 'data'
+  | 'unregistered journey'
+  | 'skipped'
+  | 'narrative exclusion';
 
 /** One naming of a criterion in a test file or a journey module, with how its test runs and whether it counts. */
 export interface Mention {
@@ -530,6 +536,48 @@ function contextOfToken(source: ts.SourceFile, at: number): Context {
 
 const lineOf = (text: string, at: number): number => text.slice(0, at).split('\n').length;
 
+/**
+ * **A narrative exclusion is not a citation** (Batch 13, F6 of the second audit). A comment that says what a journey or a test does NOT walk, and names a criterion to say that another slice owes it, is the
+ * opposite of evidence for that criterion: `AC-SLICE-002-18` was counted by two journeys whose "What it does not walk" paragraphs say that the notice and push of the Rider app (SLICE-016) are owed. A mention is
+ * such an exclusion when its paragraph opens with "What it does not walk" (or cover, or prove), or when the clause it is in (up to the end of its sentence) says the criterion is owed, is not walked or is not
+ * proved. Nothing here reads a title: a test that is named for a criterion is a positive citation, whatever its comment says.
+ */
+const EXCLUDING_HEAD = /^\W*what it does not\b/i;
+const EXCLUDING_CLAUSE =
+  /\b(?:is|are) owed\b|\bowed (?:there|to|elsewhere|by)\b|\b(?:is|are) not (?:walked|proved|built|covered)\b|\bdoes not (?:walk|prove|cover)\b|\bnone exists\b/i;
+function isNarrativeExclusion(
+  text: string,
+  block: { pos: number; end: number },
+  at: number,
+): boolean {
+  const comment = text.slice(block.pos, block.end);
+  const lines = comment.split('\n');
+  const bare = (line: string): string => line.replace(/^\s*(?:\/\/+|\/\*+|\*+\/?)?\s*/, '').trim();
+  let offset = block.pos;
+  let at_line = 0;
+  for (const [index, line] of lines.entries()) {
+    if (at < offset + line.length + 1) {
+      at_line = index;
+      break;
+    }
+    offset += line.length + 1;
+  }
+  let first = at_line;
+  while (first > 0 && bare(lines[first - 1] ?? '') !== '') first -= 1;
+  const paragraph = lines
+    .slice(first)
+    .map(bare)
+    .join(' ')
+    .split(/\s{2,}|\s(?=\S)/)
+    .join(' ');
+  // The paragraph of the mention begins where the blank line before it ends, and its first words are what it is about.
+  const opening = paragraph.replace(/^\W+/, '');
+  if (EXCLUDING_HEAD.test(opening)) return true;
+  // The clause of the mention: from it to the end of its sentence.
+  const clause = text.slice(at, block.end).split(/[.;](?:\s|$)/)[0] ?? '';
+  return EXCLUDING_CLAUSE.test(clause.slice(0, 240));
+}
+
 /** The mentions of the slice's criteria in one file, each with its place, how its test runs and whether it counts. */
 export function mentionsOfFile(
   file: string,
@@ -565,6 +613,8 @@ export function mentionsOfFile(
     else if (context === 'data') apart = 'data';
     else if (journey && !options.journeyRuns) apart = 'unregistered journey';
     else if (standing.standing === 'SKIPPED') apart = 'skipped';
+    else if (block !== undefined && isNarrativeExclusion(text, block, at))
+      apart = 'narrative exclusion';
     return {
       criterion,
       file,

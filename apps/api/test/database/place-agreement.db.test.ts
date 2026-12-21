@@ -235,6 +235,74 @@ describe('the recipient says “I leave the office at 2 PM”', () => {
     expect((await record(order)).state).toBe('CONFIRMED');
   });
 
+  // Break caught (Batch 13, B1; X68): a receiver the recipient named earlier who cannot redirect the parcel by its own call, or whose word changes the official number; an ended receiver, another parcel's or an unknown contact taken for one.
+  // AC-SLICE-002-38: clause: a receiver the recipient named speaks for the place by its own contact, and the official number is not changed by it.
+  // AC-SLICE-002-47: clause: a place agreed by a designated receiver is applied by rule and confirmed by that one call; an ended receiver, another parcel's receiver and an unknown contact are refused.
+  it('applies the place a designated receiver agreed to, by its own contact, and refuses an ended receiver, another parcel’s receiver and an unknown one', async () => {
+    const ready = await oneRun(2);
+    const [order, other] = ready.orders as [string, string];
+    const phone = (await orderOf(order))?.phone;
+    // The recipient names Kofi for this parcel, and Esi for the other (a receiver is designated by the recipient alone: the contact is the recipient's word, kept with the parcel).
+    for (const [which, name, number] of [
+      [order, 'Kofi Owusu', '0245550177'],
+      [other, 'Esi Mensah', '0245550178'],
+    ] as const) {
+      const named = await officer.client.post(
+        `${API}/orders/${which}/contacts`,
+        { purpose: 'DESIGNATED_RECEIVER', phone: number, name, source: 'RECIPIENT' },
+        { origin: OPS, headers: { 'Idempotency-Key': randomUUID() } },
+      );
+      expect(named.status, named.text).toBe(201);
+    }
+    const contactOf = async (parcel: string): Promise<string> =>
+      (
+        await rows<{ id: string }>(
+          `select id from order_contact where order_id = $1 and purpose = 'DESIGNATED_RECEIVER'`,
+          [parcel],
+        )
+      )[0]?.id ?? '';
+    const kofi = await contactOf(order);
+    const esi = await contactOf(other);
+    const byReceiver = (id: string, more: Record<string, unknown> = {}) => ({
+      outcome: 'address_correction',
+      corrected_address: OFFICE,
+      agreement: {
+        agreed_by: 'DESIGNATED_RECEIVER',
+        receiver_contact_id: id,
+        route_workable: true,
+        ...more,
+      },
+    });
+    // Another parcel's receiver, an unknown contact and a recipient's own agreement carrying a contact are not Kofi.
+    for (const refused of [esi, randomUUID()]) {
+      const tried = await call(ready.rider, order, byReceiver(refused));
+      expect(tried.status, tried.text).toBeGreaterThanOrEqual(400);
+      expect(tried.status, tried.text).toBeLessThan(500);
+    }
+    expect((await orderOf(order))?.address).not.toBe(OFFICE.address);
+    // Kofi, by his own contact: the place is applied by rule and the call confirms it, and the official number is the recipient's still.
+    const agreed = await call(ready.rider, order, byReceiver(kofi));
+    expect(agreed.status, agreed.text).toBe(201);
+    expect((await orderOf(order))?.address).toBe(OFFICE.address);
+    expect((await orderOf(order))?.phone).toBe(phone);
+    expect(
+      await rows(
+        `select 1 from recipient_agreement where order_id = $1 and agreed_by = 'DESIGNATED_RECEIVER' and receiver_contact_id = $2 and route_workable`,
+        [order, kofi],
+      ),
+    ).toHaveLength(1);
+    // A receiver the recipient has since ended agrees to nothing more.
+    const ended = await officer.client.post(
+      `${API}/orders/${order}/contacts/${kofi}/end`,
+      {},
+      { origin: OPS, headers: { 'Idempotency-Key': randomUUID() } },
+    );
+    expect(ended.status, ended.text).toBe(200);
+    const late = await call(ready.rider, order, byReceiver(kofi, { route_workable: true }));
+    expect(late.status, late.text).toBeGreaterThanOrEqual(400);
+    expect(late.status, late.text).toBeLessThan(500);
+  });
+
   // Break caught (X64): tomorrow confirmed by today's call, the parcel left on today's draft, the place not moved with the day.
   it('agrees to tomorrow at the office: day and place moved, today’s draft left, tomorrow’s own confirmation still needed', async () => {
     const ready = await oneRun(2);

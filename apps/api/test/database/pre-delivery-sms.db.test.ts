@@ -367,6 +367,7 @@ describe('the delivery-morning SMS (X80, X81; AC-SLICE-002-48, -72)', () => {
   });
 
   // Break caught: a lost answer sent again, an attempt cut short sent again, or a failed text holding up the approval.
+  // AC-SLICE-002-18: clause: a notice that fails (here the recipient's morning text, refused by the provider or lost) never blocks or reverses the approval of the load; the rider's own notice, its failure surface (DELIVERY_CHANNEL_FAILED) and the operator's retry are owed to SLICE-013 and SLICE-016.
   it('never sends an uncertain text again, and a text that fails blocks no approval', async () => {
     await clear();
     const lost = await loads.confirmedRun([parcel()]);
@@ -392,6 +393,13 @@ describe('the delivery-morning SMS (X80, X81; AC-SLICE-002-48, -72)', () => {
       { 'If-Match': shown.etag },
     );
     expect(approved.status, approved.text).toBe(200);
+    // The failed text reversed nothing: the load stands approved, and its parcels are still the draft's own.
+    expect(
+      await routes.rows(
+        `select state from delivery_run_approval where delivery_run_id = $1 order by approved_at desc limit 1`,
+        [refusedByProvider.run.id],
+      ),
+    ).toEqual([{ state: 'APPROVED' }]);
 
     // An attempt cut short after its place was reserved: what became of it is unknown, and it is not sent again.
     answer = undefined;

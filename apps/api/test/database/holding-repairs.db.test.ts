@@ -707,6 +707,7 @@ describe('the one extension is offered by the server (Batch 13, A2; AC-SLICE-002
   }
 
   // Break caught: an offer that waits for a date only a first grant gives, a grant that does not record what was offered, or a second offer after the grant.
+  // AC-SLICE-002-44: clause: the one extension is granted for a first time from what the list offered, with the dates it offered, and no second is possible.
   it('offers the first grant from the list, grants it as offered, and offers no second', async () => {
     const order = await heldFor(1, 1);
     const before = await area.listed(order, senior);

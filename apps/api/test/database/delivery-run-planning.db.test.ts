@@ -187,6 +187,7 @@ const events = async (code: string, objectId: string) =>
 
 describe('the ready pool', () => {
   // Break caught: a parcel offered that cannot be taken (uncleared, held, promised another day, claimed), or one left out that can be.
+  // AC-SLICE-002-50: clause: the pool offers each parcel promised that day with the visit it belongs to and its priority, and only the parcels that are cleared, unheld and unclaimed.
   it('offers the cleared, unheld, unclaimed doorstep orders promised that day, with their visits and priority', async () => {
     const [ama, amaAgain, kofiSameNumber, premium, vendorPays, otherDay, held, claimed] =
       await orders([
@@ -229,6 +230,7 @@ describe('the ready pool', () => {
   });
 
   // Break caught: a filter that widens instead of narrowing, or a page that skips or repeats an order.
+  // AC-SLICE-002-50: clause: the pool narrows by zone and pages without skipping or repeating a parcel.
   it('narrows by zone and pages without skipping or repeating', async () => {
     const made = await orders([
       someone(11, { zone: OTHER_ZONE }),
@@ -339,6 +341,7 @@ describe('opening a draft', () => {
 
   // Break caught: one refused order accepted with the rest, or a refusal that names too little to correct the list.
   // AC-SLICE-002-08: clause: the creation judges every order again and names each failed rule.
+  // AC-SLICE-002-49: clause: a draft's date is its orders' committed date: an order promised another day is refused as date_mismatch and nothing is created.
   it('refuses the whole list, naming every order and rule, and creates nothing', async () => {
     const [good, uncleared, otherDay, claimed] = await orders([
       someone(26),
@@ -376,6 +379,7 @@ describe('opening a draft', () => {
   });
 
   // Break caught: a run for a day nothing is delivered on, or a courier or an oversize list accepted.
+  // AC-SLICE-002-49: clause: a draft may be made for an operating day that is not past: a past day and a Sunday are refused.
   it('refuses a past day, a Sunday, a courier and a list over the limit', async () => {
     const [order] = await orders([someone(30)]);
     for (const service_date of [days.past, days.sunday]) {
