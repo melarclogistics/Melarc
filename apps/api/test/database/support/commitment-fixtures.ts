@@ -51,6 +51,18 @@ export function weekdayOf(date: string): number {
   return day === 0 ? 7 : day;
 }
 
+/**
+ * The days that probe a limit of the hub's window (Batch 14's repairs): the last operating day at or inside the limit, and the first operating day strictly after it. The hub does not work on a Sunday, so a probe that lands on one is
+ * refused as `not_an_operating_day` (Sunday's own refusal) and never as `beyond_window`: with the limit on a Saturday the day after it is a Sunday, and the first operating day after it is the Monday.
+ */
+export function windowProbes(limit: string): { within: string; beyond: string } {
+  let within = limit;
+  while (weekdayOf(within) === 7) within = addDays(within, -1);
+  let beyond = addDays(limit, 1);
+  while (weekdayOf(beyond) === 7) beyond = addDays(beyond, 1);
+  return { within, beyond };
+}
+
 /** The first day after `date` that falls on the weekday (1 Monday to 7 Sunday), at least `from` days on. */
 export function nextWeekday(date: string, weekday: number, from = 1): string {
   let candidate = addDays(date, from);

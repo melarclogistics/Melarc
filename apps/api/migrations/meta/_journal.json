@@ -1807,6 +1807,13 @@
       "when": 1797893777084,
       "tag": "0257_consent_stays_with_its_request",
       "breakpoints": true
+    },
+    {
+      "idx": 258,
+      "version": "7",
+      "when": 1797895037980,
+      "tag": "0258_settlement_tells_a_place_the_same_way",
+      "breakpoints": true
     }
   ]
 }

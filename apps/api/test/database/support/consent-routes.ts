@@ -95,6 +95,13 @@ export const operatingAfter = (date: string, from: number): string => {
   return candidate;
 };
 
+/** What the tests read of a parcel's confirmation record. */
+export interface RecordRead {
+  readonly state: string;
+  readonly contact_version: string;
+  readonly delivery_day?: { readonly call_required: boolean; readonly confirmed_by_rider: boolean };
+}
+
 /** A decision body's optional parts: the Vendor's consent, a note, and the key and `ETag` to send it with. */
 export interface DecisionOptions {
   readonly key?: string;
@@ -108,10 +115,10 @@ export function consentKit(world: Pick<ConsentWorld, 'routes' | 'officer' | 'sen
   const rows = <T extends object>(text: string, values: unknown[] = []) =>
     routes.rows<T>(text, values);
 
-  const record = async (order: string): Promise<{ state: string; contact_version: string }> => {
+  const record = async (order: string): Promise<RecordRead> => {
     const response = await officer.client.get(`${API}/orders/${order}/confirmation`);
     expect(response.status, response.text).toBe(200);
-    return response.json() as { state: string; contact_version: string };
+    return response.json() as RecordRead;
   };
   /** A call recorded through the route, about the facts as they stand. */
   const call = async (
@@ -247,6 +254,18 @@ export function consentKit(world: Pick<ConsentWorld, 'routes' | 'officer' | 'sen
     expect(decided.status, decided.text).toBe(200);
     return id;
   };
+  /** The order's fulfilment state, and its agreements with the version each was applied to. */
+  const fulfilmentOf = async (order: string): Promise<string | undefined> =>
+    (
+      await rows<{ s: string }>(`select fulfilment_state as s from "order" where id = $1`, [order])
+    )[0]?.s;
+  const agreementsOf = (order: string) =>
+    rows<{ applied: string | null; newest: string }>(
+      `select g.applied_version_id as applied,
+              (select v.id from recipient_contact_version v where v.order_id = g.order_id order by v.generation desc limit 1) as newest
+         from recipient_agreement g where g.order_id = $1 order by g.recorded_at`,
+      [order],
+    );
   /** What a change stores of the portions it moves, and what became of it. */
   const changeOf = async (id: string) =>
     (
@@ -275,6 +294,8 @@ export function consentKit(world: Pick<ConsentWorld, 'routes' | 'officer' | 'sen
   };
 
   return {
+    officer,
+    senior,
     rows,
     record,
     call,
@@ -288,6 +309,8 @@ export function consentKit(world: Pick<ConsentWorld, 'routes' | 'officer' | 'sen
     standing,
     priceOfKasoa,
     correctPayer,
+    fulfilmentOf,
+    agreementsOf,
     changeOf,
     ruleOf,
     refusedFor,

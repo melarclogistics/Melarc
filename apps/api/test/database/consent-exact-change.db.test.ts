@@ -5,7 +5,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { BUNDLE_IDS } from '../../src/tools/seed/bundles.js';
 import { SERVICE_ZONES } from '../../src/tools/seed/hub-configuration.js';
 import type { TestResponse } from '../../src/test-support/test-client.js';
-import { addDays, setRescheduleWindow, weekdayOf } from './support/commitment-fixtures.js';
+import {
+  addDays,
+  setRescheduleWindow,
+  weekdayOf,
+  windowProbes,
+} from './support/commitment-fixtures.js';
 import { dayEndsAt2359, loadArrangements, type Ready } from './support/load-approvals.js';
 import { manifestDays, type ManifestDays } from './support/manifest-days.js';
 import { seedHubConfiguration } from './support/seeded.js';
@@ -352,6 +357,12 @@ describe('the recipient agrees to pay more: whose word, which day, which place',
       ]),
     ).toHaveLength(1);
     expect((await standing(order))?.recipient).toBe(String(due));
+    // The same conversation settled it (Batch 14's repairs, B; `consent-same-conversation.db.test.ts` holds the matrix): the request is applied and not declined, the call confirms the parcel, and no second call is owed.
+    expect((await requestsOf(order)).map((request) => request.decision)).toEqual([
+      'APPLIED_BY_CHANGE',
+    ]);
+    expect((await record(order)).state).toBe('CONFIRMED');
+    expect(await attemptsOf(order)).toBe(1);
   });
 
   // Break caught (Batch 14, 01): the two consents of a change that raises both shares are asked on their own, and neither stands for the other. FUNCTION-LEVEL, with the arguments a decision would pass: no intent of the
@@ -448,10 +459,11 @@ describe('the facts of the decision, beside the change', () => {
       draft: { code: run?.code, service_date: run?.day, state: 'DRAFT' },
       recipient_agreement: { state: 'MISSING' },
     });
-    // The last day is the one the judgement of a new day holds to: on it a new day is not "beyond the window", the day after it is.
+    // The last day is the one the judgement of a new day holds to: an operating day at or inside it is eligible, the first operating day after it is "beyond the window", and a Sunday keeps its own refusal. The probes
+    // are the operating days around the limit, whatever weekday it falls on (`windowProbes`: with the limit on a Saturday the day after it is a Sunday).
     const last = told.decision_facts?.last_new_day ?? '';
-    const [within, beyond] =
-      weekdayOf(last) === 7 ? [addDays(last, -1), addDays(last, 2)] : [last, addDays(last, 1)];
+    expect(last).not.toBe('');
+    const { within, beyond } = windowProbes(last);
     const judged = async (day: string): Promise<string | null> =>
       (
         await rows<{ verdict: string | null }>(
@@ -459,9 +471,27 @@ describe('the facts of the decision, beside the change', () => {
           [order, day],
         )
       )[0]?.verdict ?? null;
-    expect(await judged(within)).not.toBe('beyond_window');
-    expect(await judged(beyond)).toBe('beyond_window');
+    expect(await judged(within), 'an operating day inside the window').toBeNull();
+    expect(await judged(beyond), 'the first operating day after it').toBe('beyond_window');
+    let sunday = addDays(last, 1);
+    while (weekdayOf(sunday) !== 7) sunday = addDays(sunday, 1);
+    expect(await judged(sunday), 'a Sunday keeps its own refusal').toBe('not_an_operating_day');
   });
+
+  // The probes of the window do not depend on the weekday of the limit: written down for days of the calendar, so that the case above cannot pass on one weekday and fail on another.
+  it.each([
+    ['a Friday', '2026-12-25', '2026-12-25', '2026-12-26'],
+    ['a Saturday', '2026-12-26', '2026-12-26', '2026-12-28'],
+    ['a Sunday', '2026-12-27', '2026-12-26', '2026-12-28'],
+    ['a Monday', '2026-12-28', '2026-12-28', '2026-12-29'],
+  ])(
+    'probes the window with operating days when the limit falls on %s',
+    (_weekday, limit, within, beyond) => {
+      expect(windowProbes(limit)).toEqual({ within, beyond });
+      expect(weekdayOf(windowProbes(limit).within)).not.toBe(7);
+      expect(weekdayOf(windowProbes(limit).beyond)).not.toBe(7);
+    },
+  );
 
   // Break caught (Batch 14, 06): a dearer place no call asked for told as if an agreement were missing, when the approval asks for none: the checker is told that nothing asks for it.
   it('tells a dearer place that no call is behind as one for which no agreement is asked', async () => {
