@@ -346,20 +346,17 @@ describe('a day that changes the price', () => {
     );
     const approved = await approve(change);
     expect(approved.status, approved.text).toBe(200);
-    expect(
-      await rows(
-        `select resulting_allocation, vendor_consent from order_terms_change where id = $1`,
-        [change.id],
-      ),
-    ).toEqual([
-      {
-        resulting_allocation: expect.objectContaining({
-          sender_minor: 3500,
-          recipient_minor: proposed.payer_allocation.recipient_minor,
-        }),
-        vendor_consent: null,
-      },
+    const [written] = await rows<{
+      resulting_allocation: { sender_minor: number; recipient_minor: number };
+      vendor_consent: unknown;
+    }>(`select resulting_allocation, vendor_consent from order_terms_change where id = $1`, [
+      change.id,
     ]);
+    expect(written?.resulting_allocation.sender_minor).toBe(3500);
+    expect(written?.resulting_allocation.recipient_minor).toBe(
+      proposed.payer_allocation.recipient_minor,
+    );
+    expect(written?.vendor_consent).toBeNull();
   });
 
   // Break caught (Batch 13, B3): the recipient asked to agree to a price the sender pays whole, or the sender's consent waived.
