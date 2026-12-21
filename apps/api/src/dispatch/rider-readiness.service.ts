@@ -451,7 +451,13 @@ export class RiderReadiness {
         key: request.idempotencyKey,
       } as const;
       const replay = await this.#begin<TaggedReport>(handle, scope, request.fingerprint);
-      if (replay !== undefined) return replay;
+      if (replay !== undefined) {
+        // A retry is told the report it made only while its officer reaches the hub of it: a session that has since lost the hub is told what a fresh key would be told (the review of Batch 12, Part D1).
+        if (actor.type === 'STAFF' && !(await this.#readsReport(handle, replay.report.id))) {
+          throw coded(ErrorCode.HubScopeViolation, 'The record is outside your hubs', undefined);
+        }
+        return replay;
+      }
       const id = randomUUIDv7(clock);
       try {
         await tx.execute(sql`
@@ -570,6 +576,14 @@ export class RiderReadiness {
       { ...row, rider_id: riderId, responsible_hub_id: hubId, created_at_text: '' },
       serviceDate,
     );
+  }
+
+  /** Whether the caller reads the report now, under the hubs of its own grant. */
+  async #readsReport(handle: TransactionHandle, id: string): Promise<boolean> {
+    const read = await transactionOf(handle).execute(
+      sql`select 1 as found from motorcycle_report where id = ${id}::uuid`,
+    );
+    return read.rows.length > 0;
   }
 
   async #reportRow(handle: TransactionHandle, id: string): Promise<ReportRow> {

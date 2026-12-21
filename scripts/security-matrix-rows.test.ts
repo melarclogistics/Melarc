@@ -20,10 +20,11 @@ export function rowsThatRun(matrix: string): string[] {
     ['### 31.2c', '**Not run, and why (S8.29).**'],
     ['### 31.2d', '**Not run, and why (S9.32).**'],
     ['### 31.2e', '**Not run, and why (E7).**'],
+    ['### 31.2f', '**Not run, and why (E7-2).**'],
   ] as const) {
     const start = matrix.indexOf(heading);
     const end = matrix.indexOf(closing, start);
-    // Section 31.2a is the rule's own; 31.2b, 31.2c, 31.2d and 31.2e are the slices' (the repository's matrix is held to having them below).
+    // Section 31.2a is the rule's own; 31.2b to 31.2f are the slices' (the repository's matrix is held to having them below).
     if (start < 0 && heading !== '### 31.2a') continue;
     if (start < 0 || end < 0) throw new Error(`section ${heading.slice(4)} is not where it was`);
     rows.push(...rowsOfSection(matrix.slice(start, end)));
@@ -122,6 +123,8 @@ describe('the rows the security matrix lists as running (section 31.2a)', () => 
     );
     // The table of the recipient's side of SLICE-002 (E7) is there and lists the envelope, idempotency and worker rows it cites.
     assert.ok(rows.includes('H1') && rows.includes('I6') && rows.includes('Y8'), 'section 31.2e');
+    // The table of the run's side of SLICE-002 (E7-2) is there and lists the rider-assignment and scope-mutation rows the recipient's side does not.
+    assert.ok(rows.includes('D4') && rows.includes('D7') && rows.includes('F6'), 'section 31.2f');
     const text = testText();
     const missing = rows.filter((row) => !new RegExp(`GBT-${row}(?![0-9])`).test(text));
     assert.deepEqual(missing, []);
@@ -267,5 +270,85 @@ describe('the rows of section 31.2e are cited by the files that carry them (E7)'
       'no-such-file.db.test.ts is not one file of the repository',
     ]);
     assert.deepEqual(problemsOf({ rows: ['H1'], files: [] }), ['a row of 31.2e names no file: H1']);
+  });
+});
+
+describe('the rows of section 31.2f are cited by the files that carry them (E7-2)', () => {
+  const matrix = readFileSync(join(root, 'standards', 'security-test-matrix.md'), 'utf8');
+  const start = matrix.indexOf('### 31.2f');
+  const end = matrix.indexOf('**Not run, and why (E7-2).**', start);
+  const section = start < 0 || end < 0 ? '' : matrix.slice(start, end);
+  const lines = section
+    .split('\n')
+    .filter(
+      (line) => line.startsWith('| ') && !line.startsWith('| Family') && !line.startsWith('|---'),
+    )
+    .map((line) => ({
+      rows: rowsOfSection(line),
+      files: [...(line.split('|')[3] ?? '').matchAll(/`([^`]+)`/g)].map((match) => match[1] ?? ''),
+    }));
+
+  /** What is wrong with a line of the table: a file that is not one file of the repository, or that does not cite one of the line's rows by its identifier. */
+  const problemsOf = (line: { readonly rows: string[]; readonly files: string[] }): string[] => {
+    const problems: string[] = [];
+    if (line.files.length === 0)
+      problems.push(`a row of 31.2f names no file: ${line.rows.join(', ')}`);
+    for (const name of line.files) {
+      const paths = testFilesNamed(name);
+      if (paths.length !== 1) {
+        problems.push(`${name} is not one file of the repository`);
+        continue;
+      }
+      const text = readFileSync(paths[0] ?? '', 'utf8');
+      for (const row of line.rows) {
+        if (!new RegExp(`GBT-${row}(?![0-9])`).test(text)) {
+          problems.push(`${name} does not cite GBT-${row}`);
+        }
+      }
+    }
+    return problems;
+  };
+
+  // Break caught: a section that is not there, or lists a row for the run's side that no file of its cell cites.
+  it('lists the run’s side rows, and each file named for a row cites that row by its identifier', () => {
+    assert.ok(section !== '', 'section 31.2f is not where it was');
+    assert.deepEqual(
+      [...new Set(lines.flatMap((line) => line.rows))].toSorted(),
+      [
+        'D4',
+        'D5',
+        'D7',
+        'D8',
+        'F4',
+        'F6',
+        'GS14',
+        'H1',
+        'H2',
+        'I1',
+        'I3',
+        'I4',
+        'I5',
+        'I6',
+        'Y5',
+        'Y8',
+      ],
+      'the rows the slice claims',
+    );
+    assert.deepEqual(
+      lines.flatMap((line) => problemsOf(line)),
+      [],
+    );
+  });
+
+  // Break caught: a check that reads nothing and so passes (a file that is not there, a row nobody cites).
+  it('fails for a file that does not cite a row, and for a file that is not in the repository', () => {
+    assert.deepEqual(
+      problemsOf({ rows: ['D6'], files: ['delivery-planning-negative-access.db.test.ts'] }),
+      ['delivery-planning-negative-access.db.test.ts does not cite GBT-D6'],
+    );
+    assert.deepEqual(problemsOf({ rows: ['D4'], files: ['no-such-file.db.test.ts'] }), [
+      'no-such-file.db.test.ts is not one file of the repository',
+    ]);
+    assert.deepEqual(problemsOf({ rows: ['D4'], files: [] }), ['a row of 31.2f names no file: D4']);
   });
 });

@@ -177,6 +177,17 @@ export async function completeCommand(
   });
 }
 
+/**
+ * Whether the caller reads the run now, under the hubs of its own grant. **A retry of a command that made a run is told the stored answer only while its officer still reaches that run** (the review of Batch 12,
+ * Part D1): a session of the same officer that has since lost the hub is answered as a fresh key would be, never with the run it made.
+ */
+export async function readsRun(handle: TransactionHandle, id: string): Promise<boolean> {
+  const found = await transactionOf(handle).execute(
+    sql`select 1 as found from delivery_run where id = ${id}::uuid`,
+  );
+  return found.rows.length > 0;
+}
+
 /** The run as staff read it, which a run just locked or written is. */
 export async function rereadRun(handle: TransactionHandle, id: string): Promise<ReadRun> {
   const read = await readDeliveryRun(handle, id, true);

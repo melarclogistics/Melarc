@@ -28,6 +28,7 @@ import {
   lockedOrders,
   lockedRun,
   notFound,
+  readsRun,
   refusalOfPlan,
   requirePriorityReason,
   rereadRun,
@@ -135,7 +136,20 @@ export class DeliveryRunPlanning {
         scope,
         request.fingerprint,
       );
-      if (replay !== undefined) return replay;
+      if (replay !== undefined) {
+        // A retry is told the run it made only while its officer reaches it: a session that has since lost the hub is told what a fresh key would be told, that the parcels are not available to it.
+        if (await readsRun(handle, replay.run.id)) return replay;
+        const refused = assessOrders({
+          ids,
+          serviceDate: body.service_date,
+          found: await lockedOrders(handle, ids),
+        });
+        if (refused.violations.length === 0) throw notFound();
+        const code = refusalOfAssessment(refused.violations) as ErrorCode;
+        throw new ApiException(code, statusOf(code), 'An order cannot go on this run', {
+          violations: refused.violations,
+        });
+      }
 
       const day = await hubToday(handle);
       if (body.service_date < day || !isOperatingDay(body.service_date)) {
