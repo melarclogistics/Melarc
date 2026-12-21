@@ -574,7 +574,7 @@ An operation is **`CRITICAL_WRITE`** when it changes or confirms **custody · mo
 | `decideAdjustmentResolution`| `CRITICAL_WRITE`| privileged approval that moves money out, and it resolves the adjustment — the class `decideRoadExpense` already holds, for the same reason|
 | `decideDeliveryLocationChange`| `CRITICAL_WRITE`| authorised change to the delivery obligation|
 | `decideRoadExpense`| `CRITICAL_WRITE`| privileged approval of money|
-| `dispatchDeliveryRun`| `CRITICAL_WRITE`| atomic dispatch — one failed gate rolls the run back|
+| `dispatchDeliveryRun`| `CRITICAL_WRITE`| atomic dispatch — one failed gate rolls the run back. **In the contract and served by nothing** (stated 21 December 2026): the commit is the assigned rider's receipt of an approved load (`acknowledgeDeliveryRunLoad`, `CRITICAL_WRITE` all or none), and a refusal of the approval or the receipt writes `dispatch.run.rollback`|
 | `disableVendorAllowance`| `CRITICAL_WRITE`| withdraws a financial standing — the commercial gate reads it on the next priced order|
 | `dispatchManifest`| `CRITICAL_WRITE`| dispatch allocation, atomic|
 | `escalatePickupRequest`| `NORMAL`| —|
