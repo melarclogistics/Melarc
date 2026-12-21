@@ -396,7 +396,7 @@ Every one of these commands is replay-safe. §36.9 requires that "replayed payme
 
 **Proposed for the Product Owner's signature: approval, receipt and recall** (14 December 2026, `SLICE-002`, C0 group 3; R3 §3.2, R4 §4.1, §4.2). **Not in force until signed**: the rows above stand until then, and a signed row replaces the one it names. The start stays the Rider's alone (`ASSIGNED → OUT_FOR_DELIVERY`, unchanged).
 
-**Signature of each row below, as of 14 December 2026: one is signed and in force** — `AWAITING_RECIPIENT_CONFIRMATION → READY_FOR_DISPATCH` by the **System** when the commercial gate opens (D-02-26). **Every other row of this table is a proposal and is not in force**, the Rider's delivery-day return among them (B6), which has the same endpoints as the signed reset row above and a different trigger.
+**Signature of each row below, as of 14 December 2026: one is signed and in force** — `AWAITING_RECIPIENT_CONFIRMATION → READY_FOR_DISPATCH` by the **System** when the commercial gate opens (D-02-26). **Every other row of this table is a proposal and is not in force**, the Rider's delivery-day return among them (B6), which has the same endpoints as the signed reset row above and a different trigger. **Read again on 21 December 2026 (Batch 12): no row has been signed since, and one proposed row was added on 20 December, in §11, for a record whose last call named no day and no place (migration `0244`).**
 
 | Transition| Actor| Guard| Effects| Replaces or adds|
 |---|---|---|---|---|
