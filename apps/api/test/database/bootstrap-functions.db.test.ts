@@ -462,6 +462,8 @@ describe('who can reach the bootstrap, and by what', () => {
       'melarc.read_morning_notice',
       // SLICE-002, Batch 14, item 05 (migration 0255): whether an officer's early send would be accepted now, judged as the read of the text is.
       'melarc.morning_text_may_go_now',
+      // SLICE-002, Batch 14, item 06 (migration 0256): the facts a checker decides a change of terms on, for the change's own order (judged as the names of a change are).
+      'melarc.terms_change_decision_facts',
       // SLICE-002, task B10 (migration 0233): the queue's facts and its search.
       'melarc.recipient_queue_facts',
       'melarc.search_recipient_calls',

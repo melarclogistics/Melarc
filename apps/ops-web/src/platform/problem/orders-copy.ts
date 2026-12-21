@@ -953,11 +953,56 @@ export const ORDERS_WORDS = {
      * is guessed or worked out here**. **Drafts for the Product Owner.**
      */
     notShown: {
-      lead: 'Not shown here, and not guessed: the day the order was first promised for, the last day a new day can be agreed, whether a draft run holds the parcel, and whether the recipient has agreed to the new amount.',
+      /** Said where the API gave no facts for a change that waits (the read could not make them): nothing is guessed in their place. */
+      lead: 'The facts this decision rests on could not be read: the day the order was first promised for, the last day a new day can be agreed, the draft run that holds the parcel, and what the recipient has agreed. They are not guessed here. Read the change again before you decide.',
       order: 'The order shows its promises and their history.',
       call: 'The call shows what the recipient agreed.',
       openOrder: 'Open the order',
       openCall: 'Open the call',
+      readAgain: 'Read the change again',
+    },
+    /**
+     * **What the decision rests on, beside the change** (Batch 14, item 06): the first promise, the last day a new day can be agreed, the draft run that holds the parcel and what the approval would find of the
+     * recipient's agreement now, as the API told them (`decision_facts`). **Nothing is worked out here**, a missing fact is told as missing and never as zero or as an acceptable value, and the next step follows the
+     * API's own word for the agreement. **Drafts for the Product Owner.**
+     */
+    decisionFacts: {
+      title: 'What the decision rests on',
+      firstPromise: 'First promised for',
+      lastNewDay: 'Last day a new day can be agreed',
+      draft: 'Draft run',
+      agreement: 'The recipient’s agreement',
+      next: 'What it needs next',
+      notRecorded: 'Not recorded',
+      windowUnset: 'Not known: the hub has set no window for a new day',
+      noDraft: 'On no draft run',
+      draftIs: (code: string, day: string, state: string): string =>
+        `${code}, for ${day} (${state})`,
+      agreementIs: {
+        NOT_NEEDED: 'Not needed: the recipient’s share does not go up.',
+        NOT_ASKED:
+          'Not asked for: no call or day is behind this change, so the approval does not ask for it. The recipient’s share goes up and the recipient is told after.',
+        GIVEN: (by: string, amount: string, day: string): string =>
+          `${by} agreed to pay ${amount} for ${day}.`,
+        SPOKEN_BY_RECEIVER: (amount: string, day: string): string =>
+          `Only a receiver the recipient named spoke, and was told ${amount} for ${day}. That never raises what the recipient pays.`,
+        DECLINED: 'Not given: the place was declined.',
+        MISSING:
+          'Not recorded: no agreement of the recipient stands for this amount, this day and this place.',
+      },
+      by: { RECIPIENT: 'The recipient', DESIGNATED_RECEIVER: 'A receiver the recipient named' },
+      nextStep: {
+        NOT_NEEDED: 'Nothing more is needed from the recipient: decide the change.',
+        NOT_ASKED:
+          'Decide the change knowing that the recipient has not agreed to the higher amount. To have the agreement first, record it on a call.',
+        GIVEN: 'The recipient’s agreement stands: decide the change.',
+        SPOKEN_BY_RECEIVER:
+          'The approval will be refused. The recipient is to agree to this amount on a call of their own.',
+        DECLINED:
+          'The approval will be refused. The recipient is to agree to this amount for a place that stands, on a call.',
+        MISSING:
+          'The approval will be refused. Record the recipient’s agreement to this amount on a call first.',
+      },
     },
     needs: {
       sender:

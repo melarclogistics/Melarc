@@ -31,10 +31,10 @@ let senior: Actor;
 let parcel: ReturnType<typeof loadArrangements>['parcel'];
 let releasedRun: ReturnType<typeof loadArrangements>['releasedRun'];
 
-const [HOME_ZONE] = SERVICE_ZONES.filter((zone) => zone.serviceArea === 'ACCRA_TEMA');
+const [HOME_ZONE, OTHER_ZONE] = SERVICE_ZONES.filter((zone) => zone.serviceArea === 'ACCRA_TEMA');
 const CORRIDOR = SERVICE_ZONES.find((zone) => zone.serviceArea === 'KASOA_CORRIDOR');
-if (HOME_ZONE === undefined || CORRIDOR === undefined) {
-  throw new Error('The seed has an Accra zone and a Kasoa corridor zone');
+if (HOME_ZONE === undefined || OTHER_ZONE === undefined || CORRIDOR === undefined) {
+  throw new Error('The seed has two Accra zones and a Kasoa corridor zone');
 }
 
 beforeAll(async () => {
@@ -42,6 +42,7 @@ beforeAll(async () => {
   await seedHubConfiguration(routes.database);
   for (const [alias, zone] of [
     ['office tower', HOME_ZONE],
+    ['harbour depot', OTHER_ZONE],
     ['kasoa junction', CORRIDOR],
   ] as const) {
     await routes.admin.query(
@@ -382,5 +383,189 @@ describe('the recipient agrees to pay more: whose word, which day, which place',
     expect(await blocker(due + 100, consent)).toBe('recipient_agreement_required');
     // Both, each for what it is about.
     expect(await blocker(due, consent)).toBeNull();
+  });
+});
+
+/**
+ * Batch 14, item 06: **the checker is given the facts of the decision together.** The detail read of a change that waits for a decision carries the original promise, the last day a new day can be agreed, the draft
+ * that holds the parcel and what the approval would find of the recipient's agreement now, for the change's own order and under the keys that read the change. Each case is the real route over a real PostgreSQL.
+ */
+describe('the facts of the decision, beside the change', () => {
+  interface Facts {
+    readonly original_promise: string | null;
+    readonly last_new_day: string | null;
+    readonly draft: { code: string; service_date: string; state: string } | null;
+    readonly recipient_agreement: {
+      state: string;
+      agreed_by?: string;
+      amount_due?: { amount_minor: number };
+      service_date?: string;
+    };
+  }
+  /** A change asked by the officer and not yet decided, and the detail read of it as the checker has it. */
+  async function waiting(order: string, address: string) {
+    const read = await officer.client.get(`${API}/orders/${order}`);
+    const asked = await officer.client.post(
+      `${API}/orders/${order}/terms-change`,
+      { location: { address }, note: 'The recipient asked on the call' },
+      {
+        origin: OPS,
+        headers: { 'If-Match': read.header('etag') ?? '', 'Idempotency-Key': randomUUID() },
+      },
+    );
+    expect(asked.status, asked.text).toBe(201);
+    const { id } = asked.json() as { id: string };
+    return {
+      id,
+      read: async () => {
+        const shown = await senior.client.get(`${API}/order-terms-changes/${id}`);
+        expect(shown.status, shown.text).toBe(200);
+        return shown.json() as { state: string; decision_facts?: Facts };
+      },
+    };
+  }
+
+  // Break caught (Batch 14, 06): the checker told to look elsewhere for the first promise, the last day a new day can be agreed, the draft and the recipient's agreement.
+  it('gives the first promise, the last day for a new day, the draft and a missing agreement beside a dearer place', async () => {
+    const ready = await oneRun();
+    const [order] = ready.orders as [string];
+    const [first] = await rows<{ day: string }>(
+      `select to_char(committed_date, 'YYYY-MM-DD') as day from delivery_commitment where order_id = $1 and sequence = 1`,
+      [order],
+    );
+    const [run] = await rows<{ code: string; day: string }>(
+      `select code, to_char(service_date, 'YYYY-MM-DD') as day from delivery_run where id = $1`,
+      [ready.run.id],
+    );
+    // A call asked for the place and agreed to no amount, so the change is behind a call and the agreement is missing.
+    expect((await call(ready.rider, order, toKasoa())).status).toBe(201);
+    const change = await waiting(order, KASOA_PLACE);
+    const told = await change.read();
+    expect(told.state).toBe('REQUESTED');
+    expect(told.decision_facts).toEqual({
+      original_promise: first?.day,
+      last_new_day: addDays(first?.day ?? '', 14),
+      draft: { code: run?.code, service_date: run?.day, state: 'DRAFT' },
+      recipient_agreement: { state: 'MISSING' },
+    });
+    // The last day is the one the judgement of a new day holds to: on it a new day is not "beyond the window", the day after it is.
+    const last = told.decision_facts?.last_new_day ?? '';
+    const [within, beyond] =
+      weekdayOf(last) === 7 ? [addDays(last, -1), addDays(last, 2)] : [last, addDays(last, 1)];
+    const judged = async (day: string): Promise<string | null> =>
+      (
+        await rows<{ verdict: string | null }>(
+          `select melarc.reschedule_judgement($1, $2::date) as verdict`,
+          [order, day],
+        )
+      )[0]?.verdict ?? null;
+    expect(await judged(within)).not.toBe('beyond_window');
+    expect(await judged(beyond)).toBe('beyond_window');
+  });
+
+  // Break caught (Batch 14, 06): a dearer place no call asked for told as if an agreement were missing, when the approval asks for none: the checker is told that nothing asks for it.
+  it('tells a dearer place that no call is behind as one for which no agreement is asked', async () => {
+    const ready = await oneRun();
+    const [order] = ready.orders as [string];
+    const told = await (await waiting(order, KASOA_PLACE)).read();
+    expect(told.decision_facts?.recipient_agreement).toEqual({ state: 'NOT_ASKED' });
+  });
+
+  // Break caught (Batch 14, 06): the recipient's agreement told as given when only a receiver spoke, or told without what was agreed; the place declined told as missing.
+  it('tells the agreement as the approval would find it: given by the recipient, with what was agreed', async () => {
+    const ready = await oneRun();
+    const [order] = ready.orders as [string];
+    const due = await priceOfKasoa(order);
+    expect((await call(ready.rider, order, toKasoa({ amount_due_minor: due }))).status).toBe(201);
+    const day = (await standing(order))?.day;
+    const change = await waiting(order, KASOA_PLACE);
+    expect((await change.read()).decision_facts?.recipient_agreement).toEqual({
+      state: 'GIVEN',
+      agreed_by: 'RECIPIENT',
+      amount_due: { amount_minor: due, currency: 'GHS' },
+      service_date: day,
+    });
+  });
+
+  // A row an earlier build stored as a receiver's, built by hand because no route makes one now: told as a receiver's, with its amount, and never as given (the approval refuses it).
+  it('tells a receiver’s stored word as a receiver’s, never as given', async () => {
+    const ready = await oneRun();
+    const [order] = ready.orders as [string];
+    const due = await priceOfKasoa(order);
+    const agreed = await call(
+      ready.rider,
+      order,
+      toKasoa({ amount_due_minor: due, receiver: { name: 'Kofi', phone: '024 555 0617' } }),
+    );
+    expect(agreed.status, agreed.text).toBe(201);
+    await routes.admin.query(
+      `update recipient_agreement set agreed_by = 'DESIGNATED_RECEIVER' where order_id = $1`,
+      [order],
+    );
+    const change = await waiting(order, KASOA_PLACE);
+    expect((await change.read()).decision_facts?.recipient_agreement).toMatchObject({
+      state: 'SPOKEN_BY_RECEIVER',
+      agreed_by: 'DESIGNATED_RECEIVER',
+      amount_due: { amount_minor: due },
+    });
+  });
+
+  it('tells a place Ops declined as declined, and a change that raises nothing as needing no agreement', async () => {
+    const ready = await oneRun();
+    const [order] = ready.orders as [string];
+    const due = await priceOfKasoa(order);
+    expect((await call(ready.rider, order, toKasoa({ amount_due_minor: due }))).status).toBe(201);
+    const list = await officer.client.get(`${API}/orders/${order}/delivery-location-change`);
+    const [request] = (list.json() as { items: { id: string }[] }).items;
+    const declined = await officer.client.put(
+      `${API}/orders/${order}/delivery-location-change`,
+      { request_id: request?.id, decision: 'DECLINE', note: 'Not today' },
+      {
+        origin: OPS,
+        headers: { 'If-Match': list.header('etag') ?? '', 'Idempotency-Key': randomUUID() },
+      },
+    );
+    expect(declined.status, declined.text).toBe(200);
+    expect(
+      (await (await waiting(order, KASOA_PLACE)).read()).decision_facts?.recipient_agreement.state,
+    ).toBe('DECLINED');
+    // Another place of the same zone and price: the recipient's share does not rise, so no agreement is needed.
+    const same = await oneRun();
+    const [flat] = same.orders as [string];
+    expect(
+      (await (await waiting(flat, 'Harbour Depot, gate two')).read()).decision_facts
+        ?.recipient_agreement,
+    ).toEqual({ state: 'NOT_NEEDED' });
+  });
+
+  // Facts are told for a change that waits for its decision and for nothing else: the decided change and the lists carry none.
+  it('tells no facts of a change once it is decided, and none in a list', async () => {
+    const ready = await oneRun();
+    const [order] = ready.orders as [string];
+    const due = await priceOfKasoa(order);
+    expect((await call(ready.rider, order, toKasoa({ amount_due_minor: due }))).status).toBe(201);
+    const change = await waiting(order, KASOA_PLACE);
+    expect((await change.read()).decision_facts).toBeDefined();
+    const listed = await senior.client.get(`${API}/order-terms-changes?state=REQUESTED`);
+    expect(listed.status, listed.text).toBe(200);
+    for (const item of (listed.json() as { items: object[] }).items) {
+      expect(item).not.toHaveProperty('decision_facts');
+    }
+    const shown = await senior.client.get(`${API}/order-terms-changes/${change.id}`);
+    const decided = await senior.client.post(
+      `${API}/order-terms-changes/${change.id}/decision`,
+      {
+        decision: 'APPROVE',
+        reviewed_terms: (shown.json() as { reviewed_terms: string }).reviewed_terms,
+      },
+      {
+        origin: OPS,
+        headers: { 'If-Match': shown.header('etag') ?? '', 'Idempotency-Key': randomUUID() },
+      },
+    );
+    expect(decided.status, decided.text).toBe(200);
+    expect(decided.json()).not.toHaveProperty('decision_facts');
+    expect((await change.read()).state).toBe('APPROVED');
+    expect((await change.read()).decision_facts).toBeUndefined();
   });
 });

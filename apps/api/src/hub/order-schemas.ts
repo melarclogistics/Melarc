@@ -873,6 +873,46 @@ export const ORDER_TERMS_CHANGE_SCHEMA = described({
     reviewed_terms: { type: 'string' },
     notice_required: { type: 'boolean' },
     notices: { type: 'array', items: ORDER_TERMS_NOTICE_SCHEMA },
+    decision_facts: {
+      type: 'object',
+      required: ['original_promise', 'last_new_day', 'draft', 'recipient_agreement'],
+      additionalProperties: false,
+      properties: {
+        original_promise: { type: ['string', 'null'], format: 'date' },
+        last_new_day: { type: ['string', 'null'], format: 'date' },
+        draft: {
+          type: ['object', 'null'],
+          required: ['code', 'service_date', 'state'],
+          additionalProperties: false,
+          properties: {
+            code: { type: 'string' },
+            service_date: { type: 'string', format: 'date' },
+            state: { type: 'string' },
+          },
+        },
+        recipient_agreement: {
+          type: 'object',
+          required: ['state'],
+          additionalProperties: false,
+          properties: {
+            state: {
+              type: 'string',
+              enum: [
+                'NOT_NEEDED',
+                'NOT_ASKED',
+                'GIVEN',
+                'SPOKEN_BY_RECEIVER',
+                'DECLINED',
+                'MISSING',
+              ],
+            },
+            agreed_by: { type: 'string', enum: ['RECIPIENT', 'DESIGNATED_RECEIVER'] },
+            amount_due: MONEY,
+            service_date: { type: 'string', format: 'date' },
+          },
+        },
+      },
+    },
     resulting_allocation: { oneOf: [PAYER_ALLOCATION, { type: 'null' }] },
     resulting_commercial_state: { type: ['string', 'null'] },
     sequence: { type: ['integer', 'null'] },

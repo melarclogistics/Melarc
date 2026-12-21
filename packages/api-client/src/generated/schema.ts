@@ -2,8 +2,8 @@
  * GENERATED FILE - DO NOT EDIT.
  *
  * Wire types for the Melarc API, generated from contracts/openapi.yaml:
- *   Melarc Platform API 5.200.0
- *   SHA-256 ecf249a4a35fbac14fd310eb49084ad3da3061ec28acbee3dabe34b232e9b6ab (of the contract, line endings normalized to LF)
+ *   Melarc Platform API 5.201.0
+ *   SHA-256 35bf94959e8c021676679136eaf86f11d63c9297fa14a75b41cd01434e14291e (of the contract, line endings normalized to LF)
  * Generator: openapi-typescript 7.13.0
  * Regenerate with: pnpm run api-client:generate
  */
@@ -13509,6 +13509,28 @@ export interface components {
             reviewed_terms: string;
             /** @description Whether an approval writes a notice to an affected party (the price changes). A route that keeps the price raises no financial notice. */
             notice_required: boolean;
+            /** @description **What a checker decides the change on, beside it** (5.201.0): told by the detail read (`getOrderTermsChange`) of a change that waits for a decision, for the change's own order and under the keys that read the change (no new permission), and by nothing else (not by a list, not by a decided change). Never a number, a name or an address. `original_promise` is the order's first promise; `last_new_day` the last day a new day can be agreed (the original promise plus the hub's reschedule window, or the limit fixed when the one extension was granted, whichever is later), null where the hub's window is not set; `draft` the draft that holds the parcel, null where none does; `recipient_agreement` what the approval would find of the recipient's agreement now (asked of the same check): `NOT_NEEDED` where the recipient's share does not rise, `DECLINED` where the place was declined, `NOT_ASKED` where it rises and no call or day is behind the change, so that the approval asks for no agreement of the recipient, `GIVEN` where an agreement the recipient spoke stands for exactly this change, `SPOKEN_BY_RECEIVER` where only a receiver the recipient named spoke (it never raises what the recipient pays), `MISSING` otherwise, with what was agreed (who spoke, the amount, the day) where one was recorded. The decision judges everything again. */
+            decision_facts?: {
+                /** Format: date */
+                original_promise: string | null;
+                /** Format: date */
+                last_new_day: string | null;
+                draft: {
+                    code: string;
+                    /** Format: date */
+                    service_date: string;
+                    state: string;
+                } | null;
+                recipient_agreement: {
+                    /** @enum {string} */
+                    state: "NOT_NEEDED" | "NOT_ASKED" | "GIVEN" | "SPOKEN_BY_RECEIVER" | "DECLINED" | "MISSING";
+                    /** @enum {string} */
+                    agreed_by?: "RECIPIENT" | "DESIGNATED_RECEIVER";
+                    amount_due?: components["schemas"]["Money"];
+                    /** Format: date */
+                    service_date?: string;
+                };
+            };
             /** @description What became of the notices an approval wrote (5.124.0): the sender's, and the recipient's when the recipient's own portion changed. Empty for a change not yet approved, for a route that keeps the price and for a change with nothing to say. It is read beside the change and is no part of the `ETag`. */
             notices: components["schemas"]["OrderTermsNotice"][];
             /** @description What an approval wrote to the order, in actual amounts; null until approved and for a rejection. */

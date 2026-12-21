@@ -10,6 +10,7 @@ import type { UserEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { ORDERS_WORDS } from '../../../platform/problem/orders-copy';
+import { serviceDateText } from '../pickup/pickup-presentation';
 import { installFakeApi, json, type FakeApi, type Handler } from '../../../test-support/fake-api';
 import { INTAKE_HUB_ID } from '../../../test-support/hub-intake-fixture';
 import {
@@ -1157,4 +1158,153 @@ describeInterfaceStates('the queue of the changes of address', {
       expect(screen.queryByText(ROUTE.order_code as string)).toBeNull();
     },
   },
+});
+
+/**
+ * **What the decision rests on, beside the change** (Batch 14, item 06). The first promise, the last day a new day can be agreed, the draft that holds the parcel and what the approval would find of the
+ * recipient's agreement now come with the one read of the change that waits, as the API told them (`decision_facts`); the page works out none of them, fetches nothing for each row, says where they were not
+ * given and reads the change again (and the facts with it) after a refusal as stale. **The real read** is `terms-change-reprice-read` (captured from the API); each other state of the agreement is that read
+ * with only `recipient_agreement` changed, and says so.
+ */
+describe('what the decision rests on, beside the change', () => {
+  const WAITING = captured('terms-change-reprice-read');
+  const WID = WAITING.id as string;
+  const WREAD = `GET /order-terms-changes/${WID}`;
+  const WDECIDE = `POST /order-terms-changes/${WID}/decision`;
+  const D = ORDERS_WORDS.terms.decisionFacts;
+  const FACTS = WAITING.decision_facts as Record<string, unknown>;
+  const day = (text: string): string => serviceDateText(text);
+  /** The real read, with the recipient's agreement told another way: a SYNTHETIC variation, of that member alone. */
+  const told = (agreement: Record<string, unknown>) => ({
+    ...WAITING,
+    decision_facts: { ...FACTS, recipient_agreement: agreement },
+  });
+  const at = () => ({ path: `/order-terms-changes/${WID}` });
+
+  it('tells the first promise, the last day for a new day, the draft and the agreement beside the change, from the real read', async () => {
+    open({ [WREAD]: () => json(200, WAITING, { ETag: '"w1"' }) }, CHECKER, at().path);
+    expect(await screen.findByRole('heading', { name: D.title })).toBeVisible();
+    expect(factOf(D.firstPromise)).toHaveTextContent(day(FACTS.original_promise as string));
+    expect(factOf(D.lastNewDay)).toHaveTextContent(day(FACTS.last_new_day as string));
+    expect(factOf(D.draft)).toHaveTextContent(D.noDraft);
+    // No call is behind this change: the approval asks for no agreement, and the page says so instead of saying that one is missing.
+    expect(factOf(D.agreement)).toHaveTextContent(D.agreementIs.NOT_ASKED);
+    expect(factOf(D.next)).toHaveTextContent(D.nextStep.NOT_ASKED);
+    // The general sentence, which could not tell whether the agreement was recorded, is not said where the API told.
+    expect(screen.queryByText(ORDERS_WORDS.terms.needs.recipient)).toBeNull();
+    expect(screen.queryByText(ORDERS_WORDS.terms.notShown.lead)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Approve' })).toBeVisible();
+    // The facts name no number, no name and no address.
+    expect(document.body.textContent).not.toMatch(/\+233|0\d{9}/);
+  });
+
+  it.each([
+    [
+      'given by the recipient',
+      {
+        state: 'GIVEN',
+        agreed_by: 'RECIPIENT',
+        amount_due: { amount_minor: 8000, currency: 'GHS' },
+        service_date: '2026-12-22',
+      },
+      D.agreementIs.GIVEN(D.by.RECIPIENT, 'GH₵80.00', day('2026-12-22')),
+      D.nextStep.GIVEN,
+    ],
+    [
+      'spoken by a receiver alone',
+      {
+        state: 'SPOKEN_BY_RECEIVER',
+        agreed_by: 'DESIGNATED_RECEIVER',
+        amount_due: { amount_minor: 8000, currency: 'GHS' },
+        service_date: '2026-12-22',
+      },
+      D.agreementIs.SPOKEN_BY_RECEIVER('GH₵80.00', day('2026-12-22')),
+      D.nextStep.SPOKEN_BY_RECEIVER,
+    ],
+    ['declined', { state: 'DECLINED' }, D.agreementIs.DECLINED, D.nextStep.DECLINED],
+    ['missing', { state: 'MISSING' }, D.agreementIs.MISSING, D.nextStep.MISSING],
+    ['not needed', { state: 'NOT_NEEDED' }, D.agreementIs.NOT_NEEDED, D.nextStep.NOT_NEEDED],
+  ])(
+    'tells the agreement as %s, and what it needs next',
+    async (_name, agreement, agreementText, nextText) => {
+      open({ [WREAD]: () => json(200, told(agreement), { ETag: '"w1"' }) }, CHECKER, at().path);
+      expect(await screen.findByRole('heading', { name: D.title })).toBeVisible();
+      expect(factOf(D.agreement)).toHaveTextContent(agreementText);
+      expect(factOf(D.next)).toHaveTextContent(nextText);
+    },
+  );
+
+  // Break caught: a facts block drawn from nothing, a guess in its place, or a decision offered with no way to read the facts again.
+  it('says that the facts could not be read where the API gave none, guesses none, and reads the change again', async () => {
+    let reads = 0;
+    const { user } = open(
+      {
+        [WREAD]: () => {
+          reads += 1;
+          // The first read is the change without its facts (a read that could not make them); the second has them.
+          return reads === 1
+            ? json(200, { ...WAITING, decision_facts: undefined }, { ETag: '"w1"' })
+            : json(200, WAITING, { ETag: '"w2"' });
+        },
+      },
+      CHECKER,
+      at().path,
+    );
+    expect(await screen.findByText(ORDERS_WORDS.terms.notShown.lead)).toBeVisible();
+    expect(screen.queryByRole('heading', { name: D.title })).toBeNull();
+    expect(screen.queryByText(D.noDraft)).toBeNull();
+    // The general sentence about the recipient's agreement is the one said when the page could not be told.
+    expect(screen.getByText(ORDERS_WORDS.terms.needs.recipient)).toBeVisible();
+    await user.click(screen.getByRole('button', { name: ORDERS_WORDS.terms.notShown.readAgain }));
+    expect(await screen.findByRole('heading', { name: D.title })).toBeVisible();
+    expect(reads).toBe(2);
+  });
+
+  // Break caught: the facts shown to a reader who may not decide as if they could, or the call offered to one who cannot read it.
+  it('tells the facts to a reader who may not decide, with no act and no way to the call they cannot open', async () => {
+    open({ [WREAD]: () => json(200, WAITING, { ETag: '"w1"' }) }, ASKER, at().path);
+    expect(await screen.findByRole('heading', { name: D.title })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
+    expect(screen.getByText(ORDERS_WORDS.terms.mayNotDecide)).toBeVisible();
+    expect(screen.queryByRole('link', { name: ORDERS_WORDS.terms.notShown.openCall })).toBeNull();
+    expect(screen.getByRole('link', { name: ORDERS_WORDS.terms.notShown.openOrder })).toBeVisible();
+  });
+
+  // Break caught: the facts of the change as it was when the checker opened it, kept after the agreement moved: a refusal as stale reads the change again, and the facts with it.
+  it('shows the facts of the change as it is read again after a decision is refused as stale', async () => {
+    let reads = 0;
+    const { user } = open(
+      {
+        [WREAD]: () => {
+          reads += 1;
+          return reads === 1
+            ? json(200, told({ state: 'MISSING' }), { ETag: '"w1"' })
+            : json(
+                200,
+                told({
+                  state: 'GIVEN',
+                  agreed_by: 'RECIPIENT',
+                  amount_due: { amount_minor: 8000, currency: 'GHS' },
+                  service_date: '2026-12-22',
+                }),
+                { ETag: '"w2"' },
+              );
+        },
+        [WDECIDE]: () => refusal(409, 'STATE_CONFLICT', { rule: 'stale' }),
+      },
+      CHECKER,
+      at().path,
+    );
+    expect(await screen.findByRole('heading', { name: D.title })).toBeVisible();
+    expect(factOf(D.agreement)).toHaveTextContent(D.agreementIs.MISSING);
+    await user.click(await screen.findByRole('button', { name: 'Approve' }));
+    const dialog = within(await screen.findByRole('alertdialog'));
+    await user.click(dialog.getByRole('button', { name: 'Yes, approve' }));
+    expect(await dialog.findByText(/decided or changed after you opened it/)).toBeVisible();
+    await user.click(dialog.getByRole('button', { name: 'Reload the record' }));
+    await waitFor(() => {
+      expect(factOf(D.agreement)).toHaveTextContent(/agreed to pay/);
+    });
+    expect(factOf(D.next)).toHaveTextContent(D.nextStep.GIVEN);
+  });
 });

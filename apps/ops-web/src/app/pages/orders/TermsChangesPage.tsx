@@ -381,16 +381,11 @@ function shareText(
 }
 
 /** What an approval needs before a share goes up, said beside a change that waits: from the two figures the API gave. */
-/**
- * What this page cannot show of a change, and the pages that can (Batch 13, B3): the change's read carries the places, the day, the prices and who pays what, and not the first promise, the window and its
- * extension, the draft that holds the parcel or the recipient's recorded agreement. They are said as not shown and never worked out here; the way to them is a link to a page the session may open (the call is
- * the record of what the recipient agreed, and is offered to a session that reads the calls).
- */
-function NotShown({ change }: { readonly change: TermsChangeView }) {
+/** The ways to the order and to the call: the order shows the promises and their history, and the call, offered to a session that reads the calls, shows what the recipient agreed. */
+function WhereToLook({ change }: { readonly change: TermsChangeView }) {
   const me = useSignedInSession();
   return (
-    <div className="orders-note">
-      <p>{K.notShown.lead}</p>
+    <>
       <p>
         {K.notShown.order} <Link to={orderPath(change.order_id)}>{K.notShown.openOrder}</Link>.
       </p>
@@ -400,7 +395,95 @@ function NotShown({ change }: { readonly change: TermsChangeView }) {
           <Link to={`/pre-dispatch-confirmation/${change.order_id}`}>{K.notShown.openCall}</Link>.
         </p>
       ) : null}
-    </div>
+    </>
+  );
+}
+
+/**
+ * **What the decision rests on, beside the change** (Batch 14, item 06): the first promise, the last day a new day can be agreed, the draft that holds the parcel and what the approval would find of the
+ * recipient's agreement now, as the API told them for the change that waits (`decision_facts`). Nothing is worked out here and nothing is fetched for each row: they come with the one read of the change,
+ * which is read again (and the facts with it) whenever a decision is refused as stale. Where the API gave none the page says so, **never guesses them**, and offers to read the change again.
+ */
+function DecisionFacts({
+  change,
+  reload,
+}: {
+  readonly change: TermsChangeView;
+  readonly reload: () => Promise<unknown>;
+}) {
+  const facts = change.decision_facts;
+  if (facts === null) {
+    return (
+      <Alert variant="danger">
+        <p>{K.notShown.lead}</p>
+        <Button
+          type="button"
+          variant="secondary"
+          onClick={() => {
+            void reload();
+          }}
+        >
+          {K.notShown.readAgain}
+        </Button>
+        <WhereToLook change={change} />
+      </Alert>
+    );
+  }
+  const W = K.decisionFacts;
+  const agreement = facts.recipient_agreement;
+  const amount =
+    agreement.amount_due_minor === undefined
+      ? undefined
+      : formatMinor(agreement.amount_due_minor, 'GHS');
+  const day =
+    agreement.service_date === undefined ? undefined : serviceDateText(agreement.service_date);
+  const agreementText = ((): string => {
+    switch (agreement.state) {
+      case 'GIVEN':
+        return W.agreementIs.GIVEN(
+          W.by[agreement.agreed_by ?? 'RECIPIENT'],
+          amount ?? W.notRecorded,
+          day ?? W.notRecorded,
+        );
+      case 'SPOKEN_BY_RECEIVER':
+        return W.agreementIs.SPOKEN_BY_RECEIVER(amount ?? W.notRecorded, day ?? W.notRecorded);
+      default:
+        return W.agreementIs[agreement.state];
+    }
+  })();
+  return (
+    <Panel title={W.title} headingLevel={3}>
+      <DescriptionList
+        items={[
+          {
+            label: W.firstPromise,
+            value:
+              facts.original_promise === null
+                ? W.notRecorded
+                : serviceDateText(facts.original_promise),
+          },
+          {
+            label: W.lastNewDay,
+            value:
+              facts.last_new_day === null ? W.windowUnset : serviceDateText(facts.last_new_day),
+          },
+          {
+            label: W.draft,
+            value:
+              facts.draft === null
+                ? W.noDraft
+                : W.draftIs(
+                    facts.draft.code,
+                    serviceDateText(facts.draft.service_date),
+                    facts.draft.state.toLowerCase().replaceAll('_', ' '),
+                  ),
+          },
+          { label: W.agreement, value: agreementText },
+          { label: W.next, value: W.nextStep[agreement.state] },
+        ]}
+      />
+      <WhereToLook change={change} />
+    </Panel>
   );
 }
 
@@ -409,7 +492,10 @@ function Needs({ change }: { readonly change: TermsChangeView }) {
   return (
     <>
       {moves.sender === 'rises' ? <p className="orders-note">{K.needs.sender}</p> : null}
-      {moves.recipient === 'rises' ? <p className="orders-note">{K.needs.recipient}</p> : null}
+      {/* Where the API told the recipient's agreement, the block beside it says what stands; the general words are for a read that gave none. */}
+      {moves.recipient === 'rises' && change.decision_facts === null ? (
+        <p className="orders-note">{K.needs.recipient}</p>
+      ) : null}
     </>
   );
 }
@@ -673,7 +759,7 @@ function Body({
         ]}
       />
       {waiting ? <Needs change={change} /> : null}
-      {waiting ? <NotShown change={change} /> : null}
+      {waiting ? <DecisionFacts change={change} reload={reload} /> : null}
       {earlier === undefined ? null : (
         <Panel title={K.earlier.title} headingLevel={3}>
           <p className="orders-note">{K.earlier.lead}</p>

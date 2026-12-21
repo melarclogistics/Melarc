@@ -1,13 +1,13 @@
 {
-  "id": "01a124d3-7400-74d6-bbc6-62ab0d1dba97",
-  "order_id": "01a124d3-7400-7a05-be82-e13133cf3f7e",
-  "order_code": "ACC-OR-MXP8FD",
+  "id": "01a124d3-7400-7bce-aa3e-2639648460df",
+  "order_id": "01a124d3-7400-79f9-85a0-836ad45ce607",
+  "order_code": "ACC-OR-7NFC7F",
   "kind": "REPRICE",
   "state": "APPROVED",
   "new_committed_date": null,
-  "requested_by": "f3cdd21f-e5ef-4fc3-ae4f-1e830130b764",
+  "requested_by": "c0fd89e2-035c-42c7-8084-cd0af92b79b6",
   "requested_by_name": "Ama Mensah",
-  "approved_by": "c449b7d8-e540-4c27-a89f-1902822847a5",
+  "approved_by": "f757221c-59b4-4756-b1d0-5d499fd202c6",
   "approved_by_name": "Ama Mensah",
   "previous": {
     "destination_zone_snapshot": {
@@ -57,7 +57,7 @@
     },
     "commercial_state": "NO_VENDOR_CHARGE"
   },
-  "reviewed_terms": "1d9917bc579b80347338bd1e479ed51b4dbf239d5a824e602fac6687b3926b21",
+  "reviewed_terms": "6896a436aa26b8c83592d4dcae0817d7157f7a72da36eefba7c08a58409b4657",
   "notice_required": true,
   "notices": [
     {
@@ -75,6 +75,6 @@
   "sequence": 1,
   "note": "The recipient gave the address again",
   "decision_note": null,
-  "created_at": "2026-12-19T11:23:42.463Z",
-  "decided_at": "2026-12-19T11:23:43.043Z"
+  "created_at": "2026-12-21T18:15:40.586Z",
+  "decided_at": "2026-12-21T18:15:40.824Z"
 }

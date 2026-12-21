@@ -1788,6 +1788,89 @@ export interface TermsChangeView {
   readonly decision_note: string | null;
   readonly created_at: string;
   readonly decided_at: string | null;
+  /**
+   * What the checker decides the change on, beside it (contract 5.201.0; Batch 14, item 06): told by the detail read of a change that waits and by nothing else, so **null is "the API did not give them"**
+   * (a list, a decided change, or a read that could not make them), never a fact. The page says it is unavailable and offers to read again; it works out none of them.
+   */
+  readonly decision_facts: DecisionFactsView | null;
+}
+
+export const AGREEMENT_STATES = [
+  'NOT_NEEDED',
+  'NOT_ASKED',
+  'GIVEN',
+  'SPOKEN_BY_RECEIVER',
+  'DECLINED',
+  'MISSING',
+] as const;
+export type AgreementState = (typeof AGREEMENT_STATES)[number];
+
+/** The facts a checker decides on, as the API told them: days, a draft and what the recipient agreed, never a number, a name or an address. */
+export interface DecisionFactsView {
+  readonly original_promise: string | null;
+  readonly last_new_day: string | null;
+  readonly draft: {
+    readonly code: string;
+    readonly service_date: string;
+    readonly state: string;
+  } | null;
+  readonly recipient_agreement: {
+    readonly state: AgreementState;
+    readonly agreed_by?: 'RECIPIENT' | 'DESIGNATED_RECEIVER';
+    /** What the recipient agreed to pay, in pesewas. */
+    readonly amount_due_minor?: number;
+    readonly service_date?: string;
+  };
+}
+
+function parseDecisionFacts(body: unknown): DecisionFactsView | undefined {
+  if (!isRecord(body)) return undefined;
+  const original = optional(body.original_promise, dayOf);
+  const last = optional(body.last_new_day, dayOf);
+  const agreement = body.recipient_agreement;
+  if (
+    original === undefined ||
+    last === undefined ||
+    !('original_promise' in body) ||
+    !('last_new_day' in body) ||
+    !('draft' in body) ||
+    !isRecord(agreement) ||
+    !isOneOf(AGREEMENT_STATES, agreement.state)
+  ) {
+    return undefined;
+  }
+  let draft: DecisionFactsView['draft'] = null;
+  if (body.draft !== null) {
+    if (!isRecord(body.draft)) return undefined;
+    const code = codeOf(body.draft.code);
+    const day = dayOf(body.draft.service_date);
+    const state = lineOf(body.draft.state);
+    if (code === undefined || day === undefined || state === undefined) return undefined;
+    draft = { code, service_date: day, state };
+  }
+  const by =
+    agreement.agreed_by === undefined
+      ? null
+      : agreement.agreed_by === 'RECIPIENT' || agreement.agreed_by === 'DESIGNATED_RECEIVER'
+        ? agreement.agreed_by
+        : undefined;
+  const amount = agreement.amount_due === undefined ? null : parseSignedMoney(agreement.amount_due);
+  const agreedDay = agreement.service_date === undefined ? null : dayOf(agreement.service_date);
+  if (by === undefined || amount === undefined || agreedDay === undefined) return undefined;
+  // What was agreed is told for an agreement that exists, and for no other: the answer says one thing.
+  const recorded = agreement.state === 'GIVEN' || agreement.state === 'SPOKEN_BY_RECEIVER';
+  if (!recorded && (by !== null || amount !== null || agreedDay !== null)) return undefined;
+  return {
+    original_promise: original,
+    last_new_day: last,
+    draft,
+    recipient_agreement: {
+      state: agreement.state,
+      ...(by === null ? {} : { agreed_by: by }),
+      ...(amount === null ? {} : { amount_due_minor: amount }),
+      ...(agreedDay === null ? {} : { service_date: agreedDay }),
+    },
+  };
 }
 
 /** The pesewas of a debit or a credit: a whole number, either sign, and bounded. */
@@ -1853,8 +1936,10 @@ export function parseTermsChange(body: unknown): TermsChangeView | undefined {
   const decisionNote = optional(body.decision_note, noteOf);
   const createdAt = instantOf(body.created_at);
   const decidedAt = optional(body.decided_at, instantOf);
+  const facts = body.decision_facts === undefined ? null : parseDecisionFacts(body.decision_facts);
   if (
     id === undefined ||
+    facts === undefined ||
     notices === undefined ||
     orderId === undefined ||
     orderCode === undefined ||
@@ -1909,6 +1994,7 @@ export function parseTermsChange(body: unknown): TermsChangeView | undefined {
     decision_note: decisionNote,
     created_at: createdAt,
     decided_at: decidedAt,
+    decision_facts: facts,
   };
 }
 

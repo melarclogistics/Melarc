@@ -35,7 +35,7 @@ import {
  *
  * - **It always asserts**: each answer has every member the contract's schema requires and none it does not name; `new_committed_date` is `null` for a change of the place and the day the change names for a change of
  *   the day, and once that change is approved the order is promised for that very day, while a change of the place leaves the day it is promised for as it was.
- * - **It writes only when it is asked to.** With `MELARC_CAPTURE_TERMS_CHANGE_FIXTURES=<an existing directory>` the last test writes the nine answers there, all of them or none, as two-space JSON with a trailing newline
+ * - **It writes only when it is asked to.** With `MELARC_CAPTURE_TERMS_CHANGE_FIXTURES=<an existing directory>` the last test writes the ten answers there, all of them or none, as two-space JSON with a trailing newline
  *   (the way the fixtures are kept); without the variable it writes nothing. Each answer is kept in memory by the test that held it to the contract and is written only when every test has: a failed test leaves
  *   every fixture as it was. A fixture is never written by hand: this is how it is made.
  *
@@ -49,6 +49,7 @@ const FIXTURES = [
   'terms-change-route-read',
   'terms-change-route-decided',
   'terms-change-reprice-requested',
+  'terms-change-reprice-read',
   'terms-change-reprice-decided',
   'terms-change-reprice-held',
   'terms-change-reprice-sent',
@@ -184,6 +185,13 @@ interface Change {
     readonly payer_allocation: { readonly sender_minor: number; readonly recipient_minor: number };
   };
   readonly notices: readonly Notice[];
+  /** The facts a checker decides on, beside a change that waits (Batch 14, item 06). */
+  readonly decision_facts?: {
+    readonly original_promise: string | null;
+    readonly last_new_day: string | null;
+    readonly draft: unknown;
+    readonly recipient_agreement: { readonly state: string };
+  };
 }
 
 const custodyMoment = (): Date => new Date(Date.now() - 3 * 60 * 60 * 1000);
@@ -459,6 +467,13 @@ describe('a change of the place (the day the order is promised for stays as it w
     expect(requested.state).toBe('REQUESTED');
     expect(requested.notice_required).toBe(true);
     expect(requested.proposed.price_delta.amount_minor).not.toBe(0);
+    // The detail read of a change that waits (the page the checker decides on): the facts of the decision beside it (Batch 14, item 06). No call is behind this change, so the approval asks for no agreement.
+    const waiting = changeOf(await readChange(requested.id), 200);
+    expect(waiting.decision_facts).toMatchObject({
+      original_promise: day,
+      recipient_agreement: { state: 'NOT_ASKED' },
+    });
+    expect(waiting.decision_facts?.last_new_day).toMatch(DAY);
 
     const decided = changeOf(await approve(requested), 200);
     staysOnItsDay(decided);
@@ -494,6 +509,7 @@ describe('a change of the place (the day the order is promised for stays as it w
     ]);
 
     stage('terms-change-reprice-requested', requested);
+    stage('terms-change-reprice-read', waiting);
     stage('terms-change-reprice-decided', decided);
     stage('terms-change-reprice-held', held);
     stage('terms-change-reprice-sent', sent);

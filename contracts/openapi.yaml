@@ -111,7 +111,7 @@ openapi: 3.1.0
 
 info:
   title: Melarc Platform API
-  version: 5.200.0
+  version: 5.201.0
   summary: Pickup request through hub itemization.
   description: |
     Authoritative FE–BE contract per §39.1. Neither frontend nor backend may independently
@@ -21188,6 +21188,38 @@ components:
         notice_required:
           type: boolean
           description: Whether an approval writes a notice to an affected party (the price changes). A route that keeps the price raises no financial notice.
+        decision_facts:
+          type: object
+          required: [original_promise, last_new_day, draft, recipient_agreement]
+          additionalProperties: false
+          description: >-
+            **What a checker decides the change on, beside it** (5.201.0): told by the detail read (`getOrderTermsChange`) of a change that waits for a decision, for the change's own order and under the keys that read the
+            change (no new permission), and by nothing else (not by a list, not by a decided change). Never a number, a name or an address. `original_promise` is the order's first promise; `last_new_day` the last day a new day
+            can be agreed (the original promise plus the hub's reschedule window, or the limit fixed when the one extension was granted, whichever is later), null where the hub's window is not set; `draft` the draft that holds
+            the parcel, null where none does; `recipient_agreement` what the approval would find of the recipient's agreement now (asked of the same check): `NOT_NEEDED` where the recipient's share does not rise,
+            `DECLINED` where the place was declined, `NOT_ASKED` where it rises and no call or day is behind the change, so that the approval asks for no agreement of the recipient, `GIVEN` where an agreement the
+            recipient spoke stands for exactly this change, `SPOKEN_BY_RECEIVER` where only a receiver the recipient named spoke (it never raises what the recipient pays), `MISSING` otherwise, with what was agreed (who
+            spoke, the amount, the day) where one was recorded. The decision judges everything again.
+          properties:
+            original_promise: { type: [string, 'null'], format: date }
+            last_new_day: { type: [string, 'null'], format: date }
+            draft:
+              type: [object, 'null']
+              required: [code, service_date, state]
+              additionalProperties: false
+              properties:
+                code: { type: string }
+                service_date: { type: string, format: date }
+                state: { type: string }
+            recipient_agreement:
+              type: object
+              required: [state]
+              additionalProperties: false
+              properties:
+                state: { type: string, enum: [NOT_NEEDED, NOT_ASKED, GIVEN, SPOKEN_BY_RECEIVER, DECLINED, MISSING] }
+                agreed_by: { type: string, enum: [RECIPIENT, DESIGNATED_RECEIVER] }
+                amount_due: { $ref: '#/components/schemas/Money' }
+                service_date: { type: string, format: date }
         notices:
           type: array
           items: { $ref: '#/components/schemas/OrderTermsNotice' }

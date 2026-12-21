@@ -103,7 +103,56 @@ export interface OrderTermsChangeView {
   readonly decision_note: string | null;
   readonly created_at: string;
   readonly decided_at: string | null;
+  /** What a checker decides on beside the change (Batch 14, item 06): told by the detail read of a change that waits for a decision, and by nothing else. */
+  readonly decision_facts?: TermsDecisionFacts;
 }
+
+/** The facts of one change's decision (`OrderTermsChange.decision_facts`, contract 5.201.0): a day, a draft and what the recipient agreed, never a number, a name or an address. */
+export interface TermsDecisionFacts {
+  readonly original_promise: string | null;
+  readonly last_new_day: string | null;
+  readonly draft: {
+    readonly code: string;
+    readonly service_date: string;
+    readonly state: string;
+  } | null;
+  readonly recipient_agreement: {
+    readonly state:
+      'NOT_NEEDED' | 'NOT_ASKED' | 'GIVEN' | 'SPOKEN_BY_RECEIVER' | 'DECLINED' | 'MISSING';
+    readonly agreed_by?: 'RECIPIENT' | 'DESIGNATED_RECEIVER';
+    readonly amount_due?: Money;
+    readonly service_date?: string;
+  };
+}
+
+interface DecisionFactsRow {
+  readonly out_original_promise: string | null;
+  readonly out_last_new_day: string | null;
+  readonly out_draft_code: string | null;
+  readonly out_draft_day: string | null;
+  readonly out_draft_state: string | null;
+  readonly out_agreement: TermsDecisionFacts['recipient_agreement']['state'];
+  readonly out_agreed_by: 'RECIPIENT' | 'DESIGNATED_RECEIVER' | null;
+  readonly out_agreed_amount_minor: number | string | null;
+  readonly out_agreed_day: string | null;
+}
+
+const decisionFactsOf = (row: DecisionFactsRow): TermsDecisionFacts => ({
+  original_promise: row.out_original_promise,
+  last_new_day: row.out_last_new_day,
+  draft:
+    row.out_draft_code === null || row.out_draft_day === null || row.out_draft_state === null
+      ? null
+      : { code: row.out_draft_code, service_date: row.out_draft_day, state: row.out_draft_state },
+  recipient_agreement: {
+    state: row.out_agreement,
+    ...(row.out_agreed_by === null ? {} : { agreed_by: row.out_agreed_by }),
+    ...(row.out_agreed_amount_minor === null
+      ? {}
+      : { amount_due: money(Number(row.out_agreed_amount_minor)) }),
+    ...(row.out_agreed_day === null ? {} : { service_date: row.out_agreed_day }),
+  },
+});
 
 export interface TermsChangeAnswer {
   readonly change: OrderTermsChangeView;
@@ -1013,7 +1062,24 @@ export class OrderTermsChanges {
       const names = await this.#namesOf(tx, [row]);
       const notices = await this.#noticesOf(tx, [row]);
       const view = termsChangeViewOf(row, names, notices);
-      return { change: view, etag: termsChangeEtagOf(row) };
+      // The facts the checker decides on, beside the change that waits for a decision (the one detail read: a list asks no such thing for each row).
+      const facts =
+        row.state === 'REQUESTED'
+          ? (
+              await tx.execute(
+                sql`select out_original_promise::text as out_original_promise, out_last_new_day::text as out_last_new_day, out_draft_code, out_draft_day::text as out_draft_day,
+                           out_draft_state, out_agreement, out_agreed_by, out_agreed_amount_minor, out_agreed_day::text as out_agreed_day
+                      from melarc.terms_change_decision_facts(${changeId}::uuid)`,
+              )
+            ).rows[0]
+          : undefined;
+      return {
+        change:
+          facts === undefined
+            ? view
+            : { ...view, decision_facts: decisionFactsOf(facts as unknown as DecisionFactsRow) },
+        etag: termsChangeEtagOf(row),
+      };
     });
   }
 
