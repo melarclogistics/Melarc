@@ -1800,6 +1800,13 @@
       "when": 1797874643695,
       "tag": "0256_terms_change_decision_facts",
       "breakpoints": true
+    },
+    {
+      "idx": 257,
+      "version": "7",
+      "when": 1797893777084,
+      "tag": "0257_consent_stays_with_its_request",
+      "breakpoints": true
     }
   ]
 }

@@ -1,0 +1,298 @@
+import { randomUUID } from 'node:crypto';
+
+import { expect } from 'vitest';
+
+import { BUNDLE_IDS } from '../../../src/tools/seed/bundles.js';
+import { SERVICE_ZONES } from '../../../src/tools/seed/hub-configuration.js';
+import type { TestResponse } from '../../../src/test-support/test-client.js';
+import { addDays, setRescheduleWindow, weekdayOf } from './commitment-fixtures.js';
+import { dayEndsAt2359, loadArrangements, type Ready } from './load-approvals.js';
+import { manifestDays, type ManifestDays } from './manifest-days.js';
+import { seedHubConfiguration } from './seeded.js';
+import { API, HUB_A, OPS, type Actor } from './staff-routes.js';
+import { startVendorRoutes, type ArrangedVendor, type VendorRoutes } from './vendor-routes.js';
+
+/**
+ * The world and the routes the consent cases of SLICE-002 walk (Batch 14's repairs): a real application over a real PostgreSQL with the seeded hub, three place aliases (a home zone, another Accra zone and the Kasoa
+ * corridor), an officer, a senior officer and the arrangements of a released draft. **Each test file that starts one has sessions of its own**: the limiter counts a session's requests (120 a minute), and a file that
+ * shares an officer with another runs out of them.
+ */
+export const KASOA_PLACE = 'Kasoa Junction, filling station';
+export const HARBOUR_PLACE = 'Harbour Depot, gate two';
+
+const [HOME_ZONE, OTHER_ZONE] = SERVICE_ZONES.filter((zone) => zone.serviceArea === 'ACCRA_TEMA');
+const CORRIDOR = SERVICE_ZONES.find((zone) => zone.serviceArea === 'KASOA_CORRIDOR');
+if (HOME_ZONE === undefined || OTHER_ZONE === undefined || CORRIDOR === undefined) {
+  throw new Error('The seed has two Accra zones and a Kasoa corridor zone');
+}
+// Narrowed here, once: a function declaration below does not see the narrowing of the constants above.
+const ZONES = { home: HOME_ZONE, other: OTHER_ZONE, corridor: CORRIDOR } as const;
+
+/** What an order holds of money, promise and place, and the stops of it still on a draft: a refusal must leave all of it as it was. */
+export interface Standing {
+  readonly recipient: string;
+  readonly sender: string;
+  readonly day: string;
+  readonly address: string;
+  readonly on_draft: string;
+}
+
+export interface ConsentWorld {
+  readonly routes: VendorRoutes;
+  readonly vendor: ArrangedVendor;
+  readonly days: ManifestDays;
+  readonly officer: Actor;
+  readonly senior: Actor;
+  readonly parcel: ReturnType<typeof loadArrangements>['parcel'];
+  readonly releasedRun: ReturnType<typeof loadArrangements>['releasedRun'];
+  /** The routes of a new officer and a new senior officer, with sessions of their own: the limiter counts a session's requests, so a test that makes many asks for these. */
+  readonly freshKit: () => Promise<ReturnType<typeof consentKit>>;
+  readonly stop: () => Promise<void>;
+}
+
+/** Starts the world: the seeded hub configuration, the three aliases, the days, a vendor, an officer and a senior officer, and a reschedule window of 14 days. */
+export async function startConsentWorld(): Promise<ConsentWorld> {
+  const routes = await startVendorRoutes();
+  await seedHubConfiguration(routes.database);
+  for (const [alias, zone] of [
+    ['office tower', ZONES.home],
+    ['harbour depot', ZONES.other],
+    ['kasoa junction', ZONES.corridor],
+  ] as const) {
+    await routes.admin.query(
+      `insert into service_zone_alias (id, hub_id, zone_id, alias, kind) values ($1, $2, $3, $4, 'AREA')`,
+      [randomUUID(), HUB_A, zone.id, alias],
+    );
+  }
+  const days = await manifestDays(routes.admin);
+  const vendor = await routes.vendor();
+  const officer = await routes.actor(BUNDLE_IDS.opsStaff, HUB_A);
+  const senior = await routes.actor(BUNDLE_IDS.seniorOps, HUB_A);
+  const { parcel, releasedRun } = loadArrangements(routes, vendor, days, officer);
+  await dayEndsAt2359(routes);
+  await setRescheduleWindow(routes, 14);
+  return {
+    routes,
+    vendor,
+    days,
+    officer,
+    senior,
+    parcel,
+    releasedRun,
+    freshKit: async () =>
+      consentKit({
+        routes,
+        officer: await routes.actor(BUNDLE_IDS.opsStaff, HUB_A),
+        senior: await routes.actor(BUNDLE_IDS.seniorOps, HUB_A),
+      }),
+    stop: () => routes.stop(),
+  };
+}
+
+export const operatingAfter = (date: string, from: number): string => {
+  let candidate = addDays(date, from);
+  while (weekdayOf(candidate) === 7) candidate = addDays(candidate, 1);
+  return candidate;
+};
+
+/** A decision body's optional parts: the Vendor's consent, a note, and the key and `ETag` to send it with. */
+export interface DecisionOptions {
+  readonly key?: string;
+  readonly etag?: string;
+  readonly note?: string;
+  readonly vendorConsent?: { readonly channel: string; readonly given_by: string };
+}
+
+export function consentKit(world: Pick<ConsentWorld, 'routes' | 'officer' | 'senior'>) {
+  const { routes, officer, senior } = world;
+  const rows = <T extends object>(text: string, values: unknown[] = []) =>
+    routes.rows<T>(text, values);
+
+  const record = async (order: string): Promise<{ state: string; contact_version: string }> => {
+    const response = await officer.client.get(`${API}/orders/${order}/confirmation`);
+    expect(response.status, response.text).toBe(200);
+    return response.json() as { state: string; contact_version: string };
+  };
+  /** A call recorded through the route, about the facts as they stand. */
+  const call = async (
+    caller: Pick<Actor, 'client'>,
+    order: string,
+    body: Record<string, unknown>,
+  ): Promise<TestResponse> =>
+    caller.client.post(
+      `${API}/orders/${order}/confirmation/attempts`,
+      { contact_version: (await record(order)).contact_version, ...body },
+      { headers: { 'Idempotency-Key': randomUUID() } },
+    );
+  const attemptsOf = async (order: string): Promise<number> =>
+    (await rows(`select 1 from recipient_contact_attempt where order_id = $1`, [order])).length;
+  const requestsOf = (order: string) =>
+    rows<{ decision: string | null }>(
+      `select decision from location_change_request where order_id = $1 order by recorded_at`,
+      [order],
+    );
+  /** The recipient agreed to the corridor place (workable on the route), with whatever more the case says. */
+  const toKasoa = (more: Record<string, unknown> = {}, address: string = KASOA_PLACE) => ({
+    outcome: 'address_correction',
+    corrected_address: { address },
+    agreement: { agreed_by: 'RECIPIENT', route_workable: true, ...more },
+  });
+
+  /** A change of the order's place asked by an officer, on the version of the order the officer read. */
+  const asks = async (order: string, location: { address: string; landmark?: string }) => {
+    const read = await officer.client.get(`${API}/orders/${order}`);
+    const asked = await officer.client.post(
+      `${API}/orders/${order}/terms-change`,
+      { location, note: 'The recipient asked on the call' },
+      {
+        origin: OPS,
+        headers: { 'If-Match': read.header('etag') ?? '', 'Idempotency-Key': randomUUID() },
+      },
+    );
+    expect(asked.status, asked.text).toBe(201);
+    return asked.json() as { id: string; reviewed_terms: string };
+  };
+  /** The senior officer's decision of a change, on the change's own `ETag` as it stands unless one is given. */
+  const decides = async (
+    change: { id: string; reviewed_terms: string },
+    decision: 'APPROVE' | 'REJECT',
+    more: DecisionOptions = {},
+  ): Promise<TestResponse> => {
+    const shown = await senior.client.get(`${API}/order-terms-changes/${change.id}`);
+    return senior.client.post(
+      `${API}/order-terms-changes/${change.id}/decision`,
+      {
+        decision,
+        reviewed_terms: change.reviewed_terms,
+        ...(decision === 'REJECT' ? { note: more.note ?? 'Later' } : {}),
+        ...(more.vendorConsent === undefined ? {} : { vendor_consent: more.vendorConsent }),
+      },
+      {
+        origin: OPS,
+        headers: {
+          'If-Match': more.etag ?? shown.header('etag') ?? '',
+          'Idempotency-Key': more.key ?? randomUUID(),
+        },
+      },
+    );
+  };
+  /** A change of the order's place asked and decided, answering the decision. */
+  const terms = async (order: string, address: string, decision: 'APPROVE' | 'REJECT') => {
+    const requested = await asks(order, { address });
+    return { requested, decided: await decides(requested, decision) };
+  };
+  /** Ops's answer to the recipient's request for a place (accept, or decline with its reason). */
+  const answerRequest = async (order: string, decision: 'ACCEPT' | 'DECLINE'): Promise<void> => {
+    const list = await officer.client.get(`${API}/orders/${order}/delivery-location-change`);
+    const [asked] = (list.json() as { items: { id: string }[] }).items;
+    const decided = await officer.client.put(
+      `${API}/orders/${order}/delivery-location-change`,
+      { request_id: asked?.id, decision, ...(decision === 'DECLINE' ? { note: 'Not today' } : {}) },
+      {
+        origin: OPS,
+        headers: { 'If-Match': list.header('etag') ?? '', 'Idempotency-Key': randomUUID() },
+      },
+    );
+    expect(decided.status, decided.text).toBe(200);
+  };
+
+  const standing = async (order: string): Promise<Standing | undefined> =>
+    (
+      await rows<Standing>(
+        `select o.payer_allocation ->> 'recipient_minor' as recipient, o.payer_allocation ->> 'sender_minor' as sender,
+                to_char(c.committed_date, 'YYYY-MM-DD') as day, o.recipient -> 'location' ->> 'address' as address,
+                (select count(*) from delivery_stop s where s.order_id = o.id and s.released_at is null)::text as on_draft
+           from "order" o join delivery_commitment c on c.order_id = o.id and c.superseded_at is null where o.id = $1`,
+        [order],
+      )
+    )[0];
+  /** What the recipient would pay at the corridor, learned from a change that is asked and rejected (a rejection writes nothing to the order). */
+  const priceOfKasoa = async (order: string): Promise<number> => {
+    const priced = await terms(order, KASOA_PLACE, 'REJECT');
+    expect(priced.decided.status, priced.decided.text).toBe(200);
+    return Number(
+      (
+        await rows<{ amount: string }>(
+          `select proposed_terms #>> '{payer_allocation,recipient_minor}' as amount from order_terms_change where id = $1`,
+          [priced.requested.id],
+        )
+      )[0]?.amount,
+    );
+  };
+  /** The payer arrangement of an order corrected through the existing step: an officer asks on the order's `ETag`, a senior officer approves. Returns the correction's identifier. */
+  const correctPayer = async (
+    order: string,
+    proposed: Record<string, unknown>,
+  ): Promise<string> => {
+    const read = await officer.client.get(`${API}/orders/${order}`);
+    const asked = await officer.client.post(
+      `${API}/orders/${order}/payer-correction`,
+      { proposed, note: 'The vendor will fund the first part of the price' },
+      {
+        origin: OPS,
+        headers: { 'If-Match': read.header('etag') ?? '', 'Idempotency-Key': randomUUID() },
+      },
+    );
+    expect(asked.status, asked.text).toBe(201);
+    const { id } = asked.json() as { id: string };
+    const shown = await senior.client.get(`${API}/payer-corrections/${id}`);
+    const decided = await senior.client.post(
+      `${API}/payer-corrections/${id}/decision`,
+      { decision: 'APPROVE' },
+      {
+        origin: OPS,
+        headers: { 'If-Match': shown.header('etag') ?? '', 'Idempotency-Key': randomUUID() },
+      },
+    );
+    expect(decided.status, decided.text).toBe(200);
+    return id;
+  };
+  /** What a change stores of the portions it moves, and what became of it. */
+  const changeOf = async (id: string) =>
+    (
+      await rows<{
+        state: string;
+        sender_from: number;
+        sender_to: number;
+        recipient_from: number;
+        recipient_to: number;
+      }>(
+        `select state, (previous_terms #>> '{payer_allocation,sender_minor}')::int as sender_from, (proposed_terms #>> '{payer_allocation,sender_minor}')::int as sender_to,
+                (previous_terms #>> '{payer_allocation,recipient_minor}')::int as recipient_from, (proposed_terms #>> '{payer_allocation,recipient_minor}')::int as recipient_to
+           from order_terms_change where id = $1`,
+        [id],
+      )
+    )[0];
+
+  const ruleOf = (response: TestResponse): string | undefined =>
+    (response.json() as { details?: { rule?: string } }).details?.rule;
+  const refusedFor = (decided: TestResponse, rule: string): void => {
+    expect(decided.status, decided.text).toBe(409);
+    expect(ruleOf(decided), decided.text).toBe(rule);
+  };
+  const refusedForWantOfAgreement = (decided: TestResponse): void => {
+    refusedFor(decided, 'recipient_agreement_required');
+  };
+
+  return {
+    rows,
+    record,
+    call,
+    attemptsOf,
+    requestsOf,
+    toKasoa,
+    asks,
+    decides,
+    terms,
+    answerRequest,
+    standing,
+    priceOfKasoa,
+    correctPayer,
+    changeOf,
+    ruleOf,
+    refusedFor,
+    refusedForWantOfAgreement,
+  };
+}
+
+export type { Ready };

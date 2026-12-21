@@ -64,6 +64,12 @@ export const orderTermsChange = pgTable(
     newDateParty: text('new_date_party'),
     /** The sender's consent recorded before its own portion grows: the channel, who gave it and the officer who recorded it. */
     vendorConsent: jsonb('vendor_consent'),
+    /**
+     * The request for a place that was waiting for Ops when this change was asked (SLICE-002, Batch 14's repairs): **a change a call governs stays governed** when that request is declined, applied or replaced, so
+     * that closing it never turns the change into a free-standing correction that raises a price with nothing agreed. Null where no request waited (a correction an officer makes on their own). Written by the guard
+     * from the order's waiting request (never by a writer), and no reference to its table: the hub does not name the dispatch's schema.
+     */
+    governingRequestId: uuid('governing_request_id'),
     previousTerms: jsonb('previous_terms').notNull(),
     proposedTerms: jsonb('proposed_terms').notNull(),
     /** The digest of what the checker reviews; computed by the database. */

@@ -459,7 +459,8 @@ describe('what needs Ops, and what Ops honours', () => {
     expect((waiting.decided.json() as { details: { rule: string } }).details.rule).toBe(
       'recipient_agreement_required',
     );
-    // Declined, the change then needs no agreement to be approved: the call still agreed to nothing higher.
+    // Declined, the change that was asked while the request waited is still behind that call (Batch 14's repairs, A): closing the request frees nothing, so the second approval is refused as the first was and the
+    // call still agreed to nothing higher. This case used to expect 200 here, which raised the recipient's share with nothing agreed; `consent-declined-request.db.test.ts` holds the whole of it.
     await answerRequest(order, 'DECLINE');
     const shown = await senior.client.get(`${API}/order-terms-changes/${waiting.requested.id}`);
     const applied = await senior.client.post(
@@ -470,7 +471,10 @@ describe('what needs Ops, and what Ops honours', () => {
         headers: { 'If-Match': shown.header('etag') ?? '', 'Idempotency-Key': randomUUID() },
       },
     );
-    expect(applied.status, applied.text).toBe(200);
+    expect(applied.status, applied.text).toBe(409);
+    expect((applied.json() as { details: { rule: string } }).details.rule).toBe(
+      'recipient_agreement_required',
+    );
     expect((await record(order)).state).toBe('AWAITING_ATTEMPT');
   });
 
