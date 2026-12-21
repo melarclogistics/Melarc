@@ -29,12 +29,15 @@ import {
   buildAttempt,
   CALL_CHOICES,
   callBasisOf,
+  cedisText,
   changeCallForm,
   detailsChangedSince,
   draftIsStale,
   EMPTY_CALL_FORM,
   isEmptyCallForm,
+  pesewasOf,
   reviewCallEvidence,
+  type AmountAnswer,
   type CallBasis,
   type CallChoice,
   type CallErrors,
@@ -58,6 +61,16 @@ export interface CallReasons {
 }
 
 /**
+ * The receivers the recipient named earlier for this parcel, as the form may name one as the speaker (Batch 13, B1): **active designated receivers of this parcel only** (an ended one, another parcel's and a helper are
+ * never offered), each by name and never by number. Read with the parcel's contacts: where they are not read, the call can still be recorded as the recipient's, and the form says so.
+ */
+export interface CallReceivers {
+  readonly status: 'pending' | 'error' | 'success';
+  readonly list: readonly { readonly id: string; readonly name: string | null }[];
+  readonly refetch: () => void;
+}
+
+/**
  * What the officer has typed, and **the details it was typed about**: the version of the record the call began under. **A call is bound when it is started or taken over**, with nothing typed yet
  * (an empty form of a call that began is not the empty form of no call: it goes out of date when the record moves), and, for a call nobody started, at the first thing chosen or typed. A form of no
  * call has no basis, and the next first change takes the version the record has then. The call is sent under the basis and never under a newer version the page has read since.
@@ -74,10 +87,13 @@ const CHANGED_TITLE = 'The details changed after you began this call';
 const CHANGE_NAMES: Readonly<Record<DetailChange['what'], string>> = {
   number: 'The number',
   place: 'The place',
+  landmark: 'The landmark',
   day: 'The promised day',
 };
 const changeText = (change: DetailChange): string =>
-  `${CHANGE_NAMES[change.what]} was ${change.then} and is now ${change.now}.`;
+  change.what === 'landmark'
+    ? `The landmark was ${change.then === '' ? 'not given' : change.then} and is now ${change.now === '' ? 'not given' : change.now}. The address is the same.`
+    : `${CHANGE_NAMES[change.what]} was ${change.then} and is now ${change.now}.`;
 const NEW_CALL = 'Start a new call about the details as they are now';
 const EARLIER_CALL = 'Record what I typed as a call about the earlier details';
 /** What a call whose first answer never came is told when the second says it was kept as history: said before the refusal's own words, and not "you can try again". */
@@ -91,14 +107,72 @@ const errorOf = (
   return message === undefined ? {} : { error: message };
 };
 
+/** The label of a receiver the recipient named: their name, and a number's last digits only where two cannot be told apart. */
+const receiverLabel = (receiver: CallReceivers['list'][number]): string =>
+  receiver.name === null || receiver.name === ''
+    ? CALL_WORDS.agreed.receiverUnnamed
+    : CALL_WORDS.agreed.receiverNamed(receiver.name);
+
+/** Who agreed to the place: the recipient, or a receiver the recipient named earlier (Batch 13, B1). Someone else who answered agrees to nothing, and the form says what to record instead. */
+function SpeakerChoice({
+  form,
+  receivers,
+  change,
+}: {
+  readonly form: CallForm;
+  readonly receivers: CallReceivers;
+  readonly change: (patch: Partial<CallForm>) => void;
+}) {
+  if (receivers.status === 'pending') {
+    return <p className="dispatch-call__facts">{CALL_WORDS.agreed.receiversLoading}</p>;
+  }
+  if (receivers.status === 'error') {
+    return (
+      <Alert
+        variant="danger"
+        action={
+          <Button type="button" variant="secondary" onClick={receivers.refetch}>
+            {CALL_WORDS.agreed.tryAgain}
+          </Button>
+        }
+      >
+        {CALL_WORDS.agreed.receiversFailed}
+      </Alert>
+    );
+  }
+  if (receivers.list.length === 0) {
+    return <p className="dispatch-call__facts">{CALL_WORDS.agreed.someoneElse}</p>;
+  }
+  return (
+    <>
+      <RadioGroup
+        legend={CALL_WORDS.agreed.speakerLegend}
+        name="speaker"
+        value={form.speakerId ?? 'RECIPIENT'}
+        onChange={(value) => {
+          change({ speakerId: value === 'RECIPIENT' ? null : value });
+        }}
+        options={[
+          { value: 'RECIPIENT', label: CALL_WORDS.agreed.recipient },
+          ...receivers.list.map((each) => ({ value: each.id, label: receiverLabel(each) })),
+        ]}
+      />
+      <p className="dispatch-call__facts">{CALL_WORDS.agreed.someoneElse}</p>
+    </>
+  );
+}
+
 /**
- * What the recipient agreed on the call besides the place: a receiver they named (a name and a number: the parcel's designated receiver, never the recipient's own number), the amount they were told, and,
- * where a place was given, whether the route of the day can reach it. Filled in only for what was agreed: **an address alone is a request, never an agreement.**
+ * What was agreed on the call besides the place: who agreed to the place, a receiver the recipient named (a name and a number: the parcel's designated receiver, never the recipient's own number), the amount they
+ * agreed to pay, and, where a place was given, whether the route of the day can reach it. Filled in only for what was agreed: **an address alone is a request, never an agreement**, and **a quote is not a consent**: an
+ * amount is sent only with the recipient's yes (Batch 13, B2). **A receiver the recipient named agrees to the place and to nothing else**, so while one is chosen the fields for naming another receiver and for an
+ * amount are not drawn (what was typed in them is kept, held, for the recipient's own agreement).
  */
 function AgreedFields({
   form,
   errors,
   withRoute,
+  receivers,
   change,
   onReview,
 }: {
@@ -106,12 +180,15 @@ function AgreedFields({
   readonly errors: CallErrors;
   /** The route can be told reached only where a place was given. */
   readonly withRoute: boolean;
+  readonly receivers: CallReceivers;
   readonly change: (patch: Partial<CallForm>) => void;
   /** The officer says the amount and the receiver they entered still apply. */
   readonly onReview: () => void;
 }) {
   const routeRemoved = withRoute && form.routeCleared;
   const held = form.amountUnreviewed || form.receiverUnreviewed;
+  const receiverSpeaks = withRoute && form.speakerId !== null;
+  const figure = pesewasOf(form.amountTold);
   return (
     <>
       {routeRemoved || held ? (
@@ -135,39 +212,65 @@ function AgreedFields({
           {form.receiverUnreviewed ? <p>{CALL_WORDS.review.receiverHeld}</p> : null}
         </Alert>
       ) : null}
-      <Field label="A receiver named on the call: name" {...errorOf(errors, 'receiverName')}>
-        <Input
-          name="receiver-name"
-          value={form.receiverName}
-          maxLength={120}
-          onChange={(event) => {
-            change({ receiverName: event.target.value });
-          }}
-        />
-      </Field>
-      <Field label="A receiver named on the call: number" {...errorOf(errors, 'receiverPhone')}>
-        <Input
-          name="receiver-phone"
-          inputMode="tel"
-          autoComplete="off"
-          value={form.receiverPhone}
-          maxLength={32}
-          onChange={(event) => {
-            change({ receiverPhone: event.target.value });
-          }}
-        />
-      </Field>
-      <Field label="The amount the recipient was told, in cedis" {...errorOf(errors, 'amountTold')}>
-        <Input
-          name="amount-told"
-          inputMode="decimal"
-          value={form.amountTold}
-          maxLength={10}
-          onChange={(event) => {
-            change({ amountTold: event.target.value });
-          }}
-        />
-      </Field>
+      {withRoute ? <SpeakerChoice form={form} receivers={receivers} change={change} /> : null}
+      {receiverSpeaks ? (
+        <p className="dispatch-call__facts">{CALL_WORDS.agreed.receiverHelp}</p>
+      ) : (
+        <>
+          <Field label="A receiver named on the call: name" {...errorOf(errors, 'receiverName')}>
+            <Input
+              name="receiver-name"
+              value={form.receiverName}
+              maxLength={120}
+              onChange={(event) => {
+                change({ receiverName: event.target.value });
+              }}
+            />
+          </Field>
+          <Field label="A receiver named on the call: number" {...errorOf(errors, 'receiverPhone')}>
+            <Input
+              name="receiver-phone"
+              inputMode="tel"
+              autoComplete="off"
+              value={form.receiverPhone}
+              maxLength={32}
+              onChange={(event) => {
+                change({ receiverPhone: event.target.value });
+              }}
+            />
+          </Field>
+          <Field
+            label="The amount the recipient was told, in cedis"
+            {...errorOf(errors, 'amountTold')}
+          >
+            <Input
+              name="amount-told"
+              inputMode="decimal"
+              value={form.amountTold}
+              maxLength={10}
+              onChange={(event) => {
+                change({ amountTold: event.target.value });
+              }}
+            />
+          </Field>
+          {figure !== undefined && !form.amountUnreviewed ? (
+            <RadioGroup
+              legend={CALL_WORDS.agreed.amountLegend(cedisText(figure))}
+              name="amount-answer"
+              required
+              value={form.amountAnswer}
+              onChange={(value) => {
+                change({ amountAnswer: value as AmountAnswer });
+              }}
+              options={[
+                { value: 'AGREED', label: CALL_WORDS.agreed.amountYes },
+                { value: 'NOT_AGREED', label: CALL_WORDS.agreed.amountNo },
+              ]}
+              {...errorOf(errors, 'amountAnswer')}
+            />
+          ) : null}
+        </>
+      )}
       {withRoute ? (
         <Checkbox
           name="route-workable"
@@ -197,6 +300,7 @@ export function CallSection({
   record,
   canWork,
   reasons,
+  receivers,
   onRecorded,
   onReload,
 }: {
@@ -204,6 +308,8 @@ export function CallSection({
   /** The session holds the key of the calls: without it the section is a reading only. */
   readonly canWork: boolean;
   readonly reasons: CallReasons;
+  /** The receivers the recipient named earlier, who may be named as the one who agreed to a place. */
+  readonly receivers: CallReceivers;
   readonly onRecorded: (record: ConfirmationRecordView) => void;
   readonly onReload: () => unknown;
 }) {
@@ -609,6 +715,7 @@ export function CallSection({
                       form={form}
                       errors={errors}
                       withRoute={outcome === 'address_correction' || hasPlace}
+                      receivers={receivers}
                       change={change}
                       onReview={reviewEvidence}
                     />
@@ -641,6 +748,7 @@ export function CallSection({
                     form={form}
                     errors={errors}
                     withRoute={false}
+                    receivers={receivers}
                     change={change}
                     onReview={reviewEvidence}
                   />

@@ -55,7 +55,20 @@ export interface CallForm {
   readonly amountUnreviewed: boolean;
   /** The same of the receiver, whose name and number go together. */
   readonly receiverUnreviewed: boolean;
+  /**
+   * Who agreed to the place (Batch 13, B1): nobody named, which is the recipient, or the id of **a receiver the recipient named earlier** (an active designated receiver of this parcel, chosen from the parcel's own
+   * contacts). A helper, the sender and an unknown answerer are never chosen here: they agree to nothing.
+   */
+  readonly speakerId: string | null;
+  /**
+   * What the recipient said to the amount they were told (Batch 13, B2): **a quote is not a consent**. A figure typed with no answer is not ready to send, and a figure that was not agreed to is not sent as an agreement.
+   * An answer is about the figure, the place, the day and the speaker it was given for: a change of any of them takes it away.
+   */
+  readonly amountAnswer: AmountAnswer | null;
 }
+
+/** What the recipient said to an amount they were told: that they agree to pay it, or not (no, or not yet). */
+export type AmountAnswer = 'AGREED' | 'NOT_AGREED';
 
 export const EMPTY_CALL_FORM: CallForm = {
   outcome: null,
@@ -72,6 +85,8 @@ export const EMPTY_CALL_FORM: CallForm = {
   routeCleared: false,
   amountUnreviewed: false,
   receiverUnreviewed: false,
+  speakerId: null,
+  amountAnswer: null,
 };
 
 /** Whether nothing was chosen and nothing typed: a form with no call begun in it. */
@@ -98,6 +113,7 @@ export function changeCallForm(form: CallForm, patch: Partial<CallForm>): CallFo
   const changed =
     next.outcome !== form.outcome ||
     next.requestedDate !== form.requestedDate ||
+    next.speakerId !== form.speakerId ||
     placeKey(next) !== placeKey(form);
   const ticked = patch.routeWorkable === true;
   const holdsAmount = next.amountTold.trim() !== '';
@@ -107,6 +123,13 @@ export function changeCallForm(form: CallForm, patch: Partial<CallForm>): CallFo
     next.receiverName !== form.receiverName || next.receiverPhone !== form.receiverPhone;
   return {
     ...next,
+    // The answer to an amount is about that figure, for that place, day, outcome and speaker: any change of them takes it away, and only the officer's own choice of an answer sets it.
+    amountAnswer:
+      patch.amountAnswer !== undefined
+        ? next.amountAnswer
+        : changed || amountEdited
+          ? null
+          : next.amountAnswer,
     routeWorkable: changed && !ticked ? false : next.routeWorkable,
     routeCleared: ticked ? false : changed && form.routeWorkable ? true : next.routeCleared,
     amountUnreviewed: holdsAmount && !amountEdited && (form.amountUnreviewed || changed),
@@ -128,7 +151,8 @@ export type CallField =
   | 'address'
   | 'receiverName'
   | 'receiverPhone'
-  | 'amountTold';
+  | 'amountTold'
+  | 'amountAnswer';
 
 export type CallErrors = Partial<Record<CallField, string>>;
 
@@ -153,6 +177,8 @@ export const CALL_FORM_WORDS = {
   receiverName: 'Enter the receiver’s name.',
   receiverPhone: 'Enter the receiver’s number.',
   amountTold: 'Enter the amount as a figure, for example 35.50.',
+  /** Said of the amount, with its figure, by `CALL_WORDS.agreed.amountNeedsAnswer`: this is the form's fallback. */
+  amountAnswer: 'Say whether the recipient agreed to pay the amount.',
 } as const satisfies Record<CallField, string>;
 
 type Agreement = NonNullable<ConfirmationAttemptBody['agreement']>;
@@ -166,17 +192,38 @@ function placeOf(form: CallForm): Place | undefined {
   return { address, ...(landmark === '' ? {} : { landmark }) };
 }
 
+/** A figure in whole pesewas as the officer reads it back, `GHS 45.00`: integer arithmetic only, no float is ever made of money. */
+export const cedisText = (pesewas: number): string =>
+  `GHS ${String(Math.floor(pesewas / 100))}.${String(pesewas % 100).padStart(2, '0')}`;
+
 /**
- * What the recipient settled on the call: **who agreed is always the recipient** on this form, a receiver they named (a name and a number, both or neither), whether the place they gave can be reached
- * on the day's route (only where a place was given, and only when the officer ticks it) and the amount they were told. **Nothing is inferred**: an address alone is no agreement, so none is sent unless
- * the officer filled one of the three. The receiver is the parcel's designated receiver, never the recipient's number, which no call replaces. It names no time. **An amount or a receiver entered before
- * the place, the day or the answer changed is held** (`changeCallForm`): it is not sent, and the call is not made until the officer has looked at it.
+ * What was settled on the call: **who agreed**, a receiver named on the call (a name and a number, both or neither), whether the place they gave can be reached on the day's route (only where a place was given,
+ * and only when the officer ticks it) and the amount they agreed to pay. **Nothing is inferred**: an address alone is no agreement, so none is sent unless the officer filled one of the three.
+ *
+ * **Who spoke is the recipient unless the officer chose a receiver the recipient named earlier** (Batch 13, B1), and only for a place that was given: that receiver agrees to where the parcel goes, and the agreement is
+ * theirs (`DESIGNATED_RECEIVER` and that contact's id, never a name or a number the officer typed). **A receiver agrees to nothing else**: it never names another receiver and never agrees to an amount, so what was typed
+ * for those is not sent while it speaks. The recipient's own agreement is as it was, with one rule more (B2): **a quote is not a consent**. A figure is sent as agreed only when the officer says the recipient agreed
+ * to pay it; a figure with no answer is not ready, and a figure that was not agreed to is not an agreement (the note says what was said). The receiver is the parcel's designated receiver, never the recipient's
+ * number, which no call replaces. It names no time. **An amount or a receiver entered before the place, the day, the answer or the speaker changed is held** (`changeCallForm`): it is not sent, and the call
+ * is not made until the officer has looked at it.
  */
 function agreementOf(
   form: CallForm,
   withPlace: boolean,
   errors: CallErrors,
+  note: string,
 ): Agreement | undefined {
+  const route = withPlace && form.routeWorkable;
+  // A receiver the recipient named earlier speaks for the place: it agrees to where the parcel goes and to nothing else.
+  if (withPlace && form.speakerId !== null) {
+    return route
+      ? {
+          agreed_by: 'DESIGNATED_RECEIVER',
+          receiver_contact_id: form.speakerId,
+          route_workable: true,
+        }
+      : undefined;
+  }
   const name = form.receiverName.trim();
   const phone = form.receiverPhone.trim();
   const told = form.amountTold.trim();
@@ -184,16 +231,26 @@ function agreementOf(
   const receiverHeld = (name !== '' || phone !== '') && form.receiverUnreviewed;
   if (amountHeld) errors.amountTold = CALL_WORDS.review.amountNeedsCheck;
   if (receiverHeld) errors.receiverName = CALL_WORDS.review.receiverNeedsCheck;
-  const amount = told === '' || amountHeld ? undefined : pesewasOf(told);
-  if (told !== '' && !amountHeld && amount === undefined) {
+  const figure = told === '' || amountHeld ? undefined : pesewasOf(told);
+  if (told !== '' && !amountHeld && figure === undefined) {
     errors.amountTold = CALL_FORM_WORDS.amountTold;
+  }
+  // A quote is not a consent: the figure is the agreement's only if the recipient said yes to it.
+  let amount: number | undefined;
+  if (figure !== undefined) {
+    if (form.amountAnswer === null) {
+      errors.amountAnswer = CALL_WORDS.agreed.amountNeedsAnswer(cedisText(figure));
+    } else if (form.amountAnswer === 'AGREED') {
+      amount = figure;
+    } else if (note === '') {
+      errors.note = CALL_WORDS.agreed.amountNotAgreedNote;
+    }
   }
   if ((name !== '' || phone !== '') && !receiverHeld) {
     if (name === '') errors.receiverName = CALL_FORM_WORDS.receiverName;
     if (phone === '' || !PHONE.test(phone)) errors.receiverPhone = CALL_FORM_WORDS.receiverPhone;
   }
   const receiver = name !== '' && phone !== '' && !receiverHeld ? { name, phone } : undefined;
-  const route = withPlace && form.routeWorkable;
   if (receiver === undefined && amount === undefined && !route) return undefined;
   return {
     agreed_by: 'RECIPIENT',
@@ -238,7 +295,7 @@ export function buildAttempt(
     const place = form.refinedPlace.trim();
     if (place !== '') body.refined_location_note = place;
     // A confirmed call has no changed place: whatever a different place was typed under another outcome stays there.
-    const agreement = agreementOf(form, false, errors);
+    const agreement = agreementOf(form, false, errors, note);
     if (agreement !== undefined) body.agreement = agreement;
   }
 
@@ -254,7 +311,7 @@ export function buildAttempt(
       errors.address = CALL_FORM_WORDS.address;
     }
     if (place !== undefined) body.corrected_address = place;
-    const agreement = agreementOf(form, place !== undefined, errors);
+    const agreement = agreementOf(form, place !== undefined, errors, note);
     if (agreement !== undefined) body.agreement = agreement;
   }
 
@@ -267,7 +324,11 @@ export function buildAttempt(
 /** What a call was about, as the officer could see it: the number as the authorised record shows it, the place the parcel goes to and the day it is promised for. */
 export interface CallAbout {
   readonly phone: string;
+  /** The place as the officer read it: the address and its landmark. */
   readonly place: string;
+  /** The address alone, and the landmark alone: **a landmark at the same address is not another place** (Batch 13, B1), and a change of either is told as what it is. */
+  readonly address: string;
+  readonly landmark: string;
   readonly day: string;
 }
 
@@ -286,6 +347,8 @@ const aboutOf = (record: ConfirmationRecordView): CallAbout => ({
   place: [record.card.destination.address, record.card.destination.landmark]
     .filter((part): part is string => part !== undefined && part !== '')
     .join(', '),
+  address: record.card.destination.address,
+  landmark: record.card.destination.landmark ?? '',
   day: record.card.committed_date,
 });
 
@@ -301,7 +364,7 @@ export const draftIsStale = (
 ): boolean => basis !== undefined && basis.version !== record.contact_version;
 
 export interface DetailChange {
-  readonly what: 'number' | 'place' | 'day';
+  readonly what: 'number' | 'place' | 'landmark' | 'day';
   readonly then: string;
   readonly now: string;
 }
@@ -316,8 +379,11 @@ export function detailsChangedSince(
   if (basis.about.phone !== now.phone) {
     changes.push({ what: 'number', then: basis.about.phone, now: now.phone });
   }
-  if (basis.about.place !== now.place) {
+  if (basis.about.address !== now.address) {
     changes.push({ what: 'place', then: basis.about.place, now: now.place });
+  } else if (basis.about.landmark !== now.landmark) {
+    // The same address with another landmark is a refinement of the same destination, told apart from a change of address.
+    changes.push({ what: 'landmark', then: basis.about.landmark, now: now.landmark });
   }
   if (basis.about.day !== now.day) {
     changes.push({ what: 'day', then: basis.about.day, now: now.day });

@@ -250,6 +250,8 @@ test.describe('a call that changes the place', () => {
     await page.getByRole('radio', { name: 'Gave another address' }).check();
     await page.getByLabel('The address they gave').fill('Office Tower, fourth floor');
     await page.getByLabel('The amount the recipient was told, in cedis').fill('35.00');
+    // A quote is not a consent: the figure is sent as agreed only with the officer's yes (Batch 13, B2).
+    await page.getByRole('radio', { name: 'Yes, they agreed to pay it' }).check();
     await page.getByLabel('The place they agreed can be reached on the day’s route').check();
     await page.getByRole('button', { name: 'Record the call' }).click();
   }

@@ -345,6 +345,31 @@ export const CALL_WORDS = {
     receiverNeedsCheck:
       'Check the receiver: it was entered before the change. Say it still applies, change it or clear it.',
   },
+  /**
+   * Who agreed, and whether the amount was agreed (Batch 13, B1 and B2 of the second audit): drafts for the Product Owner. **A quote is not a consent**: a figure is sent as agreed only with the recipient's yes, and
+   * a receiver the recipient named earlier agrees to where the parcel goes and to nothing else (the recipient names another receiver and agrees to an amount, and no helper, sender or unknown answerer agrees to a change).
+   */
+  agreed: {
+    speakerLegend: 'Who agreed to the place?',
+    recipient: 'The recipient',
+    receiverNamed: (name: string): string => `${name}, a receiver the recipient named`,
+    receiverUnnamed: 'A receiver the recipient named',
+    receiverHelp:
+      'A receiver the recipient named can agree to where the parcel goes. Only the recipient can name another receiver or agree to an amount.',
+    someoneElse:
+      'Someone else who answered cannot agree to a change. Record that call as one that did not get through, with the reason “Someone else answered”, and say who in the note.',
+    receiversLoading: 'Reading the receivers the recipient named…',
+    receiversFailed:
+      'The receivers the recipient named could not be read. The call can be recorded as the recipient’s.',
+    tryAgain: 'Try again',
+    amountLegend: (amount: string): string => `Did the recipient agree to pay ${amount}?`,
+    amountYes: 'Yes, they agreed to pay it',
+    amountNo: 'No, or not yet. It is not recorded as agreed',
+    amountNeedsAnswer: (amount: string): string =>
+      `Say whether the recipient agreed to pay ${amount}.`,
+    amountNotAgreedNote:
+      'Write what the recipient said about the amount. It is not recorded as agreed.',
+  },
   begun: {
     about: 'You began this call about the earlier details, not the ones on the record now.',
     newCall: 'A new call is about the details as they are now.',

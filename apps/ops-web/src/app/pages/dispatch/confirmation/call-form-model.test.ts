@@ -23,7 +23,17 @@ const REASONS = [
   { code: 'NO_ANSWER', label: 'No answer', requiresNote: false },
   { code: 'THIRD_PARTY_ANSWERED', label: 'Someone else answered', requiresNote: true },
 ];
-const form = (more: Partial<CallForm>): CallForm => ({ ...EMPTY_CALL_FORM, ...more });
+/**
+ * A form of the tests. **A figure typed with no answer is given the recipient's yes**, because the tests of the body's shape (whole pesewas, which outcome carries what) are about the figure; the rule that a quote is no
+ * consent has its own tests below, which give the answer themselves.
+ */
+const form = (more: Partial<CallForm>): CallForm => ({
+  ...EMPTY_CALL_FORM,
+  ...(more.amountTold !== undefined && more.amountTold.trim() !== ''
+    ? { amountAnswer: 'AGREED' as const }
+    : {}),
+  ...more,
+});
 
 /** The body of a call that built, or a failure of the test when the form was refused. */
 function bodyOf(built: ReturnType<typeof buildAttempt>) {
@@ -471,6 +481,8 @@ describe('what a call was about', () => {
       about: {
         phone: '+233240123567',
         place: '12 Palm Road, Accra, Opposite the pharmacy',
+        address: '12 Palm Road, Accra',
+        landmark: 'Opposite the pharmacy',
         day: '2026-12-19',
       },
     });
@@ -515,6 +527,40 @@ describe('what a call was about', () => {
         }),
       ),
     ).toEqual([{ what: 'number', then: '+233240123567', now: '+233244999888' }]);
+  });
+
+  // Break caught (Batch 13, B1): a landmark at the same address told as a change of the place, or an address change told as a landmark.
+  it('tells another landmark at the same address as a change of the landmark, and another address as a change of the place', () => {
+    const then = callBasisOf(view());
+    const landmarkOnly = view({
+      contact_version: '5e6f7081-92a3-4e1f-8a3b-4c5d6e7f8091',
+      card: fullCard({
+        destination: { address: '12 Palm Road, Accra', landmark: 'By the church' },
+      }),
+    });
+    expect(detailsChangedSince(then, landmarkOnly)).toEqual([
+      { what: 'landmark', then: 'Opposite the pharmacy', now: 'By the church' },
+    ]);
+    const landmarkTakenOut = view({
+      contact_version: '5e6f7081-92a3-4e1f-8a3b-4c5d6e7f8091',
+      card: fullCard({ destination: { address: '12 Palm Road, Accra' } }),
+    });
+    expect(detailsChangedSince(then, landmarkTakenOut)).toEqual([
+      { what: 'landmark', then: 'Opposite the pharmacy', now: '' },
+    ]);
+    const anotherAddress = view({
+      contact_version: '5e6f7081-92a3-4e1f-8a3b-4c5d6e7f8091',
+      card: fullCard({
+        destination: { address: '9 Palm Close, Accra', landmark: 'By the church' },
+      }),
+    });
+    expect(detailsChangedSince(then, anotherAddress)).toEqual([
+      {
+        what: 'place',
+        then: '12 Palm Road, Accra, Opposite the pharmacy',
+        now: '9 Palm Close, Accra, By the church',
+      },
+    ]);
   });
 
   // Break caught (B9-02): a version that moved for a reason the officer cannot see (who pays) told as a change of the number or the place.
@@ -771,8 +817,15 @@ describe('what the evidence of a call was said for', () => {
   });
 
   // Break caught (finding 03): a review that does not release what it reviewed, or one that sends the tick of the first place with it.
-  it('sends what the officer says still applies, and never the tick', () => {
-    const body = bodyOf(buildAttempt(reviewCallEvidence(held()), VERSION, REASONS));
+  it('sends what the officer says still applies, once the recipient’s yes to the amount is given again, and never the tick', () => {
+    const reviewed = reviewCallEvidence(held());
+    // The place changed, so the recipient's yes to the amount went with it: the figure is not ready until the officer says what the recipient said to it.
+    expect(buildAttempt(reviewed, VERSION, REASONS)).toEqual({
+      errors: { amountAnswer: CALL_WORDS.agreed.amountNeedsAnswer('GHS 35.00') },
+    });
+    const body = bodyOf(
+      buildAttempt(changeCallForm(reviewed, { amountAnswer: 'AGREED' }), VERSION, REASONS),
+    );
     expect(body).toEqual({
       contact_version: VERSION,
       outcome: 'address_correction',
@@ -811,5 +864,175 @@ describe('what the evidence of a call was said for', () => {
         buildAttempt({ ...held(), outcome: 'no_arrangement', note: 'Not today' }, VERSION, REASONS),
       ),
     ).toEqual({ contact_version: VERSION, outcome: 'reschedule', note: 'Not today' });
+  });
+});
+
+/**
+ * Who agreed, and whether the amount was agreed (Batch 13, B1 and B2 of the second audit). **A quote is not a consent**: a figure is sent as agreed only with the recipient's yes. **A receiver the recipient named
+ * earlier agrees to the place and to nothing else**, as itself and by its own contact (never a name or a number the officer typed), and only for a place that was given.
+ */
+describe('who agreed, and whether the amount was agreed', () => {
+  const place = {
+    outcome: 'address_correction',
+    addressText: '9 Palm Close',
+    landmark: 'By the school',
+  } as const;
+  const KOFI = '5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c8d';
+
+  // Break caught (B2): a quoted figure sent as an agreement, one with no answer sent, or one the recipient did not agree to sent.
+  it('does not take a quote for a consent: a figure with no answer is not ready, and one that was not agreed to is not sent', () => {
+    expect(
+      buildAttempt(form({ ...place, amountTold: '45', amountAnswer: null }), VERSION, REASONS),
+    ).toEqual({ errors: { amountAnswer: CALL_WORDS.agreed.amountNeedsAnswer('GHS 45.00') } });
+    // Not agreed: the note says what was said, and no figure is an agreement.
+    expect(
+      buildAttempt(
+        form({ ...place, amountTold: '45', amountAnswer: 'NOT_AGREED' }),
+        VERSION,
+        REASONS,
+      ),
+    ).toEqual({ errors: { note: CALL_WORDS.agreed.amountNotAgreedNote } });
+    expect(
+      bodyOf(
+        buildAttempt(
+          form({
+            ...place,
+            amountTold: '45',
+            amountAnswer: 'NOT_AGREED',
+            note: 'Told GHS 45; she wants to ask her sister',
+          }),
+          VERSION,
+          REASONS,
+        ),
+      ),
+    ).not.toHaveProperty('agreement');
+    expect(
+      bodyOf(
+        buildAttempt(
+          form({
+            ...place,
+            amountTold: '45',
+            amountAnswer: 'NOT_AGREED',
+            note: 'Told GHS 45; not agreed',
+            routeWorkable: true,
+          }),
+          VERSION,
+          REASONS,
+        ),
+      ).agreement,
+    ).toEqual({ agreed_by: 'RECIPIENT', route_workable: true });
+    // Agreed: the figure, in whole pesewas.
+    expect(
+      bodyOf(
+        buildAttempt(
+          form({ ...place, amountTold: '45', amountAnswer: 'AGREED' }),
+          VERSION,
+          REASONS,
+        ),
+      ).agreement,
+    ).toEqual({ agreed_by: 'RECIPIENT', amount_due_minor: 4500 });
+  });
+
+  // Break caught (B2): the answer about one figure, place, day, outcome or speaker carried to another.
+  it('takes the answer away when the figure, the place, the day, the outcome or the speaker changes, and never gives it back', () => {
+    const answered = changeCallForm(
+      form({ ...place, amountTold: '45', routeWorkable: true, amountAnswer: null }),
+      { amountAnswer: 'AGREED' },
+    );
+    expect(answered.amountAnswer).toBe('AGREED');
+    for (const patch of [
+      { amountTold: '46' },
+      { addressText: '10 Palm Close' },
+      { requestedDate: '2026-12-22' },
+      { outcome: 'reschedule' as const },
+      { speakerId: KOFI },
+    ]) {
+      expect(changeCallForm(answered, patch).amountAnswer, JSON.stringify(patch)).toBeNull();
+    }
+    // A space typed after the address is no change of place.
+    expect(changeCallForm(answered, { addressText: '  9   Palm Close ' }).amountAnswer).toBe(
+      'AGREED',
+    );
+    // The review of what is held does not answer for the officer.
+    const held = changeCallForm(answered, { addressText: '10 Palm Close' });
+    expect(reviewCallEvidence(held).amountAnswer).toBeNull();
+  });
+
+  // Break caught (B1): a receiver's word sent as the recipient's, or with the recipient's own fields.
+  it('sends a receiver the recipient named as the one who agreed, for the place, and nothing a receiver may not agree to', () => {
+    const body = bodyOf(
+      buildAttempt(
+        form({
+          ...place,
+          speakerId: KOFI,
+          routeWorkable: true,
+          amountTold: '45',
+          amountAnswer: 'AGREED',
+          receiverName: 'Esi',
+          receiverPhone: '0244000111',
+        }),
+        VERSION,
+        REASONS,
+      ),
+    );
+    expect(body.agreement).toEqual({
+      agreed_by: 'DESIGNATED_RECEIVER',
+      receiver_contact_id: KOFI,
+      route_workable: true,
+    });
+    expect(JSON.stringify(body)).not.toContain('amount_due_minor');
+    expect(JSON.stringify(body)).not.toContain('"receiver"');
+    // Nothing ticked: a receiver's word is kept only for what it agreed to, so no agreement is sent.
+    expect(
+      bodyOf(buildAttempt(form({ ...place, speakerId: KOFI }), VERSION, REASONS)),
+    ).not.toHaveProperty('agreement');
+  });
+
+  // Break caught (B1): the receiver's authority carried to a call that gave no place.
+  it('takes a receiver as the speaker only for a place that was given', () => {
+    expect(
+      bodyOf(
+        buildAttempt(
+          form({ outcome: 'confirmed', speakerId: KOFI, routeWorkable: true }),
+          VERSION,
+          REASONS,
+        ),
+      ),
+    ).not.toHaveProperty('agreement');
+    expect(
+      bodyOf(
+        buildAttempt(
+          form({
+            outcome: 'reschedule',
+            requestedDate: '2026-12-21',
+            speakerId: KOFI,
+            routeWorkable: true,
+          }),
+          VERSION,
+          REASONS,
+        ),
+      ),
+    ).not.toHaveProperty('agreement');
+  });
+
+  // Break caught (B1): a change of who spoke carrying the tick, the amount and the receiver of the other speaker.
+  it('takes the tick away and holds the amount and the receiver when who spoke changes, and gives nothing back', () => {
+    const recipient = form({
+      ...place,
+      routeWorkable: true,
+      amountTold: '45',
+      receiverName: 'Esi',
+      receiverPhone: '0244000111',
+    });
+    const receiver = changeCallForm(recipient, { speakerId: KOFI });
+    expect(receiver).toMatchObject({
+      routeWorkable: false,
+      routeCleared: true,
+      amountUnreviewed: true,
+      receiverUnreviewed: true,
+    });
+    const back = changeCallForm(receiver, { speakerId: null });
+    expect(back.routeWorkable).toBe(false);
+    expect(back.amountUnreviewed).toBe(true);
   });
 });

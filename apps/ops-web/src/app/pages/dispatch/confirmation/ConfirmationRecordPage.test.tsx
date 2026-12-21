@@ -293,6 +293,8 @@ describe('the call of a parcel', () => {
       screen.getByRole('textbox', { name: /amount the recipient was told/i }),
       '35.5',
     );
+    // A quote is not a consent: the figure is sent as agreed only with the officer's yes.
+    await user.click(screen.getByRole('radio', { name: 'Yes, they agreed to pay it' }));
     // A confirmed call has no changed place, so it has no route to say is reached.
     expect(
       screen.queryByRole('checkbox', { name: /can be reached on the day’s route/ }),

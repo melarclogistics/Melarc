@@ -126,6 +126,17 @@ export function ConfirmationRecordBody({
                     void reasons.refetch();
                   },
                 }}
+                receivers={{
+                  status: contacts.status,
+                  list: (contacts.data?.items ?? [])
+                    .filter(
+                      (each) => each.purpose === 'DESIGNATED_RECEIVER' && each.state === 'ACTIVE',
+                    )
+                    .map((each) => ({ id: each.id, name: each.name })),
+                  refetch: () => {
+                    void contacts.refetch();
+                  },
+                }}
                 onRecorded={recorded}
                 onReload={readAgain}
               />

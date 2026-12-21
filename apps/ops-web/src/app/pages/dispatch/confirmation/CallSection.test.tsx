@@ -115,6 +115,15 @@ const tickRoute = (user: User) => {
   if (tick === null) throw new Error('The route tick is not on the form.');
   return user.click(tick);
 };
+/** Types the amount the recipient was told and says what the recipient said to it: a quote is not a consent, so a figure is sent as agreed only with the officer's "yes". */
+async function typeAmount(
+  user: User,
+  amount: string,
+  answer = 'Yes, they agreed to pay it',
+): Promise<void> {
+  await user.type(amountField(), amount);
+  await user.click(screen.getByRole('radio', { name: answer }));
+}
 /** Types a day into the date field: the digits of day, month and year, which the field puts its slashes into. */
 async function typeDay(user: User, digits: string): Promise<void> {
   const group = screen.getByRole('group', { name: /The day they asked for/ });
@@ -132,7 +141,7 @@ describe('a change of place the recipient settled on the call', () => {
     await choose(user, 'Gave another address');
     await user.type(addressField(), 'Office Tower, fourth floor');
     await user.type(landmarkField(), 'Next to the bank');
-    await user.type(amountField(), '35.00');
+    await typeAmount(user, '35.00');
     await tickRoute(user);
     await recordTheCall(user);
     await waitFor(() => {
@@ -214,7 +223,7 @@ describe('a change of place the recipient settled on the call', () => {
       'Office Tower, fourth floor',
     );
     await tickRoute(user);
-    await user.type(amountField(), '35');
+    await typeAmount(user, '35');
     await recordTheCall(user);
     await waitFor(() => {
       expect(sent(ATTEMPT)).toHaveLength(1);
@@ -261,7 +270,7 @@ describe('a change of place the recipient settled on the call', () => {
     await typeDay(user, '21122026');
     await user.type(receiverName(), 'Esi Owusu');
     await user.type(receiverNumber(), '0244000111');
-    await user.type(amountField(), '35');
+    await typeAmount(user, '35');
     await recordTheCall(user);
     await waitFor(() => {
       expect(sent(ATTEMPT)).toHaveLength(1);
@@ -333,7 +342,7 @@ describe('what a call that is not about a place leaves out', () => {
     );
     await user.type(receiverName(), 'Esi Owusu');
     await user.type(receiverNumber(), '0244000111');
-    await user.type(amountField(), '35.5');
+    await typeAmount(user, '35.5');
     await recordTheCall(user);
     await waitFor(() => {
       expect(sent(ATTEMPT)).toHaveLength(1);
@@ -357,7 +366,7 @@ describe('what a call that is not about a place leaves out', () => {
     await choose(user, 'Confirmed');
     await user.type(receiverName(), 'Esi Owusu');
     await user.type(receiverNumber(), '0244000111');
-    await user.type(amountField(), '35');
+    await typeAmount(user, '35');
     await choose(user, 'Gave another address');
     await user.type(addressField(), 'Office Tower, fourth floor');
     await tickRoute(user);
@@ -921,7 +930,7 @@ describe('a call that reached the recipient and agreed nothing', () => {
       'Office Tower, fourth floor',
     );
     await tickRoute(user);
-    await user.type(amountField(), '35');
+    await typeAmount(user, '35');
     await user.type(receiverName(), 'Esi Owusu');
     await user.type(receiverNumber(), '0244000111');
     await choose(user, 'No arrangement agreed');
@@ -1602,7 +1611,7 @@ describe('what a call settled is about the place and the day it was said for', (
     await page();
     await choose(user, 'Gave another address');
     await user.type(addressField(), 'First');
-    await user.type(amountField(), '35.00');
+    await typeAmount(user, '35.00');
     await tickRoute(user);
     expect(routeTick()).toBeChecked();
     await replaceAddress(user, 'Second');
@@ -1615,8 +1624,13 @@ describe('what a call settled is about the place and the day it was said for', (
     await recordTheCall(user);
     expect(await screen.findByText(CALL_WORDS.review.amountNeedsCheck)).toBeVisible();
     expect(sent(ATTEMPT)).toHaveLength(0);
-    // The officer says the amount still applies: it goes, with the second place and no tick.
+    // The officer says the amount still applies. The recipient's yes went with the first place, so the figure is not ready until the officer says what the recipient said to it for this one.
     await user.click(stillApplies());
+    await recordTheCall(user);
+    expect(await screen.findByText(CALL_WORDS.agreed.amountNeedsAnswer('GHS 35.00'))).toBeVisible();
+    expect(sent(ATTEMPT)).toHaveLength(0);
+    // Then it goes, with the second place and no tick.
+    await user.click(screen.getByRole('radio', { name: 'Yes, they agreed to pay it' }));
     await recordTheCall(user);
     await waitFor(() => {
       expect(sent(ATTEMPT)).toHaveLength(1);
@@ -1659,7 +1673,7 @@ describe('what a call settled is about the place and the day it was said for', (
     await page();
     await choose(user, 'Gave another address');
     await user.type(addressField(), 'Office Tower');
-    await user.type(amountField(), '35');
+    await typeAmount(user, '35');
     await tickRoute(user);
     await choose(user, 'Confirmed');
     await choose(user, 'Gave another address');
@@ -1755,7 +1769,7 @@ describe('what a call settled is about the place and the day it was said for', (
     await page();
     await choose(user, 'Gave another address');
     await user.type(addressField(), 'Office Tower');
-    await user.type(amountField(), '35');
+    await typeAmount(user, '35');
     await tickRoute(user);
     await user.type(addressField(), '  ');
     expect(routeTick()).toBeChecked();
@@ -1794,7 +1808,7 @@ describe('a call whose answer was lost', () => {
     await page();
     await choose(user, 'Gave another address');
     await user.type(addressField(), 'Office Tower');
-    await user.type(amountField(), '35.00');
+    await typeAmount(user, '35.00');
     await tickRoute(user);
     await recordTheCall(user);
     await alertSaying(/We could not confirm whether this was done/);
@@ -1969,5 +1983,223 @@ describe('a hold in which no arrangement was agreed', () => {
     expect(await screen.findByRole('radio', { name: 'Confirmed' })).toBeEnabled();
     expect(followUp()).toBeNull();
     expect(screen.queryByText(CALL_WORDS.held.awaitsOffice)).toBeNull();
+  });
+});
+
+/**
+ * Who agreed, and whether the amount was agreed (Batch 13, B1 and B2 of the second audit), on the real call form. **A quote is not a consent**: the figure the recipient was told is sent as an agreement only when
+ * the officer says the recipient agreed to pay it, and the question is asked in the same call, with the figure in it. **A receiver the recipient named earlier agrees to the place and to nothing else**, by its own
+ * contact: the form offers the parcel's active designated receivers by name, never a helper, an ended receiver or a number.
+ */
+describe('who agreed, and whether the amount was agreed', () => {
+  const KOFI = '5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c8d';
+  const receiver = (more: Record<string, unknown> = {}) => ({
+    id: KOFI,
+    purpose: 'DESIGNATED_RECEIVER',
+    name: 'Kofi Boateng',
+    phone: '+233245550613',
+    source: 'RECIPIENT',
+    recorded_at: '2026-12-18T09:00:00.000Z',
+    state: 'ACTIVE',
+    reconfirmed_for_date: false,
+    ...more,
+  });
+  const withReceivers = (items: readonly unknown[]) => ({
+    [CONTACTS]: () => contactsList(items),
+    [ATTEMPT]: () => json(201, record()),
+  });
+  const speakerGroup = () => screen.queryByRole('group', { name: /Who agreed to the place\?/ });
+  /** The form of the call: the contacts of the record beside it are another section. */
+  const callForm = (): HTMLElement => {
+    const form = screen.getByRole('button', { name: 'Record the call' }).closest('form');
+    if (form === null) throw new Error('The call form is not on the page.');
+    return form;
+  };
+  const yes = () => screen.getByRole('radio', { name: 'Yes, they agreed to pay it' });
+  const no = () =>
+    screen.getByRole('radio', { name: 'No, or not yet. It is not recorded as agreed' });
+
+  // Break caught (B2): a quoted figure sent as the recipient's agreement without anyone saying the recipient agreed.
+  it('asks, with the figure in the question, whether the recipient agreed to pay it, and sends nothing until it is answered', async () => {
+    const { user } = open(WORK_KEYS, { [ATTEMPT]: () => json(201, record()) });
+    await page();
+    await choose(user, 'Gave another address');
+    await user.type(addressField(), 'Office Tower, fourth floor');
+    expect(screen.queryByRole('group', { name: /Did the recipient agree to pay/ })).toBeNull();
+    await user.type(amountField(), '45');
+    expect(
+      screen.getByRole('group', { name: /Did the recipient agree to pay GHS 45\.00\?/ }),
+    ).toBeVisible();
+    await recordTheCall(user);
+    expect(await screen.findByText(CALL_WORDS.agreed.amountNeedsAnswer('GHS 45.00'))).toBeVisible();
+    expect(sent(ATTEMPT)).toHaveLength(0);
+  });
+
+  // Break caught (B2): a figure the recipient did not agree to sent as an agreement, or lost with nothing said of it.
+  it('does not send a figure that was not agreed to, asks for the note that says what was said, and sends the call without it', async () => {
+    const { user } = open(WORK_KEYS, { [ATTEMPT]: () => json(201, record()) });
+    await page();
+    await choose(user, 'Gave another address');
+    await user.type(addressField(), 'Office Tower, fourth floor');
+    await user.type(amountField(), '45');
+    await user.click(no());
+    await recordTheCall(user);
+    expect(await screen.findByText(CALL_WORDS.agreed.amountNotAgreedNote)).toBeVisible();
+    expect(sent(ATTEMPT)).toHaveLength(0);
+    await user.type(noteField(), 'Told GHS 45; she will ask her sister');
+    await recordTheCall(user);
+    await waitFor(() => {
+      expect(sent(ATTEMPT)).toHaveLength(1);
+    });
+    const body = await bodyOf();
+    expect(body).toEqual({
+      contact_version: VERSION_A,
+      outcome: 'address_correction',
+      corrected_address: { address: 'Office Tower, fourth floor' },
+      note: 'Told GHS 45; she will ask her sister',
+    });
+    expect(JSON.stringify(body)).not.toContain('amount_due_minor');
+  });
+
+  // Break caught (B2): an old yes carried to another figure, so that a new quote is taken as agreed.
+  it('takes the yes away when the figure is changed, and asks again', async () => {
+    const { user } = open(WORK_KEYS, { [ATTEMPT]: () => json(201, record()) });
+    await page();
+    await choose(user, 'Gave another address');
+    await user.type(addressField(), 'Office Tower, fourth floor');
+    await user.type(amountField(), '45');
+    await user.click(yes());
+    expect(yes()).toBeChecked();
+    await user.clear(amountField());
+    await user.type(amountField(), '50');
+    expect(
+      screen.getByRole('group', { name: /Did the recipient agree to pay GHS 50\.00\?/ }),
+    ).toBeVisible();
+    expect(yes()).not.toBeChecked();
+    expect(no()).not.toBeChecked();
+    await recordTheCall(user);
+    expect(await screen.findByText(CALL_WORDS.agreed.amountNeedsAnswer('GHS 50.00'))).toBeVisible();
+    expect(sent(ATTEMPT)).toHaveLength(0);
+  });
+
+  // Break caught (B1): a receiver's word sent as the recipient's, the receiver given as a name or a number, or the recipient's own fields offered to a receiver.
+  it('sends a receiver the recipient named as the one who agreed to the place, by its contact, and offers it no amount and no other receiver to name', async () => {
+    const { user } = open(WORK_KEYS, withReceivers([receiver()]));
+    await page();
+    await choose(user, 'Gave another address');
+    await user.type(addressField(), 'Office Tower, fourth floor');
+    // The recipient is the default: nobody else is named unless the officer says so.
+    expect(await screen.findByRole('radio', { name: 'The recipient' })).toBeChecked();
+    await user.click(
+      screen.getByRole('radio', { name: 'Kofi Boateng, a receiver the recipient named' }),
+    );
+    expect(screen.queryByRole('textbox', { name: /amount the recipient was told/i })).toBeNull();
+    expect(screen.queryByRole('textbox', { name: /A receiver named on the call/ })).toBeNull();
+    expect(screen.getByText(CALL_WORDS.agreed.receiverHelp)).toBeVisible();
+    await tickRoute(user);
+    await recordTheCall(user);
+    await waitFor(() => {
+      expect(sent(ATTEMPT)).toHaveLength(1);
+    });
+    const body = await bodyOf();
+    expect(body).toEqual({
+      contact_version: VERSION_A,
+      outcome: 'address_correction',
+      corrected_address: { address: 'Office Tower, fourth floor' },
+      agreement: {
+        agreed_by: 'DESIGNATED_RECEIVER',
+        receiver_contact_id: KOFI,
+        route_workable: true,
+      },
+    });
+    // The receiver is known by its contact: its number is nowhere on the call form or in the body (the contacts of the record are the authorised place for it).
+    expect(JSON.stringify(body)).not.toContain('0613');
+    expect(callForm().textContent).not.toContain('0613');
+  });
+
+  // Break caught (B1): the receiver's tick and the recipient's typed amount carried across a change of who spoke.
+  it('takes the tick away and holds what was typed for the recipient when the speaker changes', async () => {
+    const { user } = open(WORK_KEYS, withReceivers([receiver()]));
+    await page();
+    await choose(user, 'Gave another address');
+    await user.type(addressField(), 'Office Tower, fourth floor');
+    await typeAmount(user, '45');
+    await tickRoute(user);
+    await screen.findByRole('radio', { name: 'The recipient' });
+    await user.click(
+      screen.getByRole('radio', { name: 'Kofi Boateng, a receiver the recipient named' }),
+    );
+    expect(routeTick()).not.toBeChecked();
+    expect(screen.getByText(CALL_WORDS.review.routeRemoved)).toBeVisible();
+    // Back to the recipient: the figure is still typed, held, and not agreed until the officer says so again.
+    await user.click(screen.getByRole('radio', { name: 'The recipient' }));
+    expect(amountField()).toHaveValue('45');
+    expect(screen.getByText(CALL_WORDS.review.amountHeld)).toBeVisible();
+    expect(routeTick()).not.toBeChecked();
+  });
+
+  // Break caught (B1): an ended receiver, another parcel's contact, a helper or an alternative line offered as someone who may agree; the unread receivers passed over in silence.
+  it('offers only the receivers the recipient named that are still active, never a helper or an ended one, and says what to do for someone else', async () => {
+    const { user } = open(
+      WORK_KEYS,
+      withReceivers([
+        receiver(),
+        receiver({ id: '6b7c8d9e-0f1a-4b2c-9d3e-4f5a6b7c8d9e', name: 'Esi Owusu', state: 'ENDED' }),
+        receiver({
+          id: '7c8d9e0f-1a2b-4c3d-8e4f-5a6b7c8d9e0f',
+          name: 'Yaw Mensah',
+          purpose: 'DIRECTIONS_HELPER',
+        }),
+        receiver({
+          id: '8d9e0f1a-2b3c-4d4e-8f5a-6b7c8d9e0f1a',
+          name: 'Ama Line',
+          purpose: 'ALTERNATIVE_LINE',
+        }),
+      ]),
+    );
+    await page();
+    await choose(user, 'Gave another address');
+    await user.type(addressField(), 'Office Tower, fourth floor');
+    const group = await screen.findByRole('group', { name: /Who agreed to the place\?/ });
+    expect(
+      within(group)
+        .getAllByRole('radio')
+        .map((each) => each.getAttribute('value')),
+    ).toEqual(['RECIPIENT', KOFI]);
+    expect(screen.getByText(CALL_WORDS.agreed.someoneElse)).toBeVisible();
+    // A confirmed call is not a change of place: nobody is asked who agreed to one.
+    await choose(user, 'Confirmed');
+    expect(speakerGroup()).toBeNull();
+  });
+
+  // Break caught (B1): the choice drawn where there is nobody to choose, or the failure of the read passed over so that the officer thinks nobody was named.
+  it('says what to do where no receiver was named, and says so, with a way to try again, where they could not be read', async () => {
+    const none = open(WORK_KEYS, withReceivers([]));
+    await page();
+    await choose(none.user, 'Gave another address');
+    await none.user.type(addressField(), 'Office Tower, fourth floor');
+    expect(await screen.findByText(CALL_WORDS.agreed.someoneElse)).toBeVisible();
+    expect(speakerGroup()).toBeNull();
+  });
+
+  it('tells where the receivers could not be read, and offers to read them again', async () => {
+    let reads = 0;
+    const { user } = open(WORK_KEYS, {
+      [CONTACTS]: () => {
+        reads += 1;
+        return reads === 1
+          ? json(500, { code: 'INTERNAL_ERROR', message: 'x', requestId: 'req-contacts' })
+          : contactsList([receiver()]);
+      },
+      [ATTEMPT]: () => json(201, record()),
+    });
+    await page();
+    await choose(user, 'Gave another address');
+    await user.type(addressField(), 'Office Tower, fourth floor');
+    expect(await screen.findByText(CALL_WORDS.agreed.receiversFailed)).toBeVisible();
+    await user.click(within(callForm()).getByRole('button', { name: CALL_WORDS.agreed.tryAgain }));
+    expect(
+      await screen.findByRole('radio', { name: 'Kofi Boateng, a receiver the recipient named' }),
+    ).toBeVisible();
   });
 });
