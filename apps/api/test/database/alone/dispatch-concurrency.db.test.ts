@@ -62,7 +62,7 @@ import {
 } from '../support/vendor-routes.js';
 
 /**
- * SLICE-002, Batch 12, Part D2 of E7 (the owner's 20 December 2026 assignment; acceptance record section 3, "The races, pair by pair"; `AC-SLICE-002-11`, `-51`, `-53`, `-57`, `-59`, `-61`, `-65`, `-66`, `-72`): the races of the
+ * SLICE-002, Batch 12, Part D2 of E7 (the owner's 20 December 2026 assignment; acceptance record section 3, "The races, pair by pair"; `AC-SLICE-002-11`, `-16`, `-28`, `-29`, `-36`, `-48`, `-51`, `-53`, `-54`, `-59`, `-61`, `-63`, `-65`, `-66`, `-71`): the races of the
  * run's side, **each pair on two real connections of the application behind a lock a third connection holds** (`support/dispatch-races.ts`), the first of the two seen waiting before the second is sent, both
  * seen waiting at once (two server processes, each in its own transaction) before the lock is let go, and **each order the pair can arrive in made to happen**, not left to the machine. What each pair must show:
  * exactly one winner where the outcomes exclude each other, the answer the loser is told (status, code and rule), the state the database holds afterwards, one audit event for each accepted act and none for
@@ -267,7 +267,7 @@ describe('two officers approve one run on one ETag', () => {
   }
 
   // Break caught: a request that is repeated while its first is still in flight and makes a second approval, or one told the run has moved, or an event for each.
-  // AC-SLICE-002-61: clause: a replay of an approval returns the approval it made.
+  // A request repeated while the first is in flight is told the first answer and makes one approval (no criterion states it; the contract does).
   it('answers the repeat of one request, sent while the first is in flight, with what the first answered, and makes one approval', async () => {
     const { ready, answers, meeting, keys } = await raced('one', true);
     expect(answers.one?.status, answers.one?.text).toBe(200);
@@ -461,7 +461,7 @@ describe('the receipt of an approved load against each change that ends its appr
   for (const change of changes) {
     for (const first of ['change', 'receipt'] as const) {
       // Break caught: a receipt that lands on a load the change has since made untrue (a load nobody approved is in the rider's hands), or a change that lands on a load already received (the rider holds a load that is no longer the list).
-      // AC-SLICE-002-57, -61: clause: if an invalidating change commits first the stale load cannot be received; if the receipt commits first the post-receipt rules apply.
+      // AC-SLICE-002-59, -61: clause: a superseded approval cannot be received; if an invalidating change commits first the stale load is refused, and if the receipt commits first the post-receipt rules apply.
       it(`${change.title} and the receipt of the load: ${first === 'change' ? 'the change reaching the run first ends the approval and the receipt is refused' : 'the receipt reaching the run first is kept and the change is refused'}`, async () => {
         const approved = await approvedRunOf(2);
         const { ready } = approved;
@@ -966,7 +966,7 @@ describe('a transfer between two drafts and the cancellation of either', () => {
   for (const which of ['source', 'destination'] as const) {
     for (const first of ['transfer', 'cancel'] as const) {
       // Break caught: a parcel moved onto a run that is cancelled in the same moment (a claim on a cancelled run, or a parcel nobody holds), or a parcel left on both runs, or a cancellation that loses the parcel it released.
-      // AC-SLICE-002-57: clause: a transfer racing the cancellation of either run leaves one valid claim for each parcel and a consistent history of stops.
+      // AC-SLICE-002-54, -28: clause: a transfer is one act that leaves both drafts as they were if any part fails; a cancelled draft releases its parcels; a transfer racing the cancellation of either run leaves one valid claim for each parcel and a consistent history of stops.
       it(
         first === 'transfer'
           ? 'the transfer reaching the lock first moves the stop and the cancellation of the ' +
@@ -1088,7 +1088,7 @@ describe('two opposite transfers between the same two drafts', () => {
 
   for (const first of ['one', 'other'] as const) {
     // Break caught: two opposite transfers that both stand (a parcel on both runs, or on neither), that deadlock on the two runs, or a loser that is told anything but that its runs have moved.
-    // AC-SLICE-002-57: clause: opposite transfers leave one valid active claim for each parcel and a consistent history of stops.
+    // AC-SLICE-002-54: clause: a transfer is one act; opposite transfers leave one valid active claim for each parcel and a consistent history of stops.
     it(`moves the stop of the officer who reached the lower run first, refuses the other on its stale read, and loses and duplicates no parcel (${first} first)`, async () => {
       const { orders, left, right, answers, meeting } = await raced(first);
       const loser = first === 'one' ? 'other' : 'one';
@@ -1134,7 +1134,7 @@ describe('two opposite transfers between the same two drafts', () => {
 describe('two officers on one ETag of a draft', () => {
   for (const first of ['one', 'other'] as const) {
     // Break caught: two changes asked on one read that both stand (a second officer's change written over the first's), or a loser told anything but that the run has moved, or its key spent.
-    // AC-SLICE-002-51: clause: a change of a run is made on the version the officer read; a second change on the same version is refused.
+    // A change of a run is made on the version the officer read and a second change on the same version is refused (the contract's If-Match; no criterion states it).
     it(`makes the first change and tells the second officer the run has moved, whichever reached the run first (${first} first)`, async () => {
       const orders = await plannableOrders(3);
       const draft = await draftOf(orders);
@@ -1419,7 +1419,7 @@ describe('an early send of the morning text against the scheduler’s own', () =
 
   for (const first of ['early', 'scheduler'] as const) {
     // Break caught: the officer's early send and the scheduler's both writing the text (two notices, two envelopes, two messages to one recipient), or one of them refused for the other's, or an event for the one that wrote nothing.
-    // AC-SLICE-002-72, X81: clause: an early send followed (or overtaken) by the scheduler leaves one text for the parcel and the day.
+    // AC-SLICE-002-48: clause: Ops may send the morning text earlier, which replaces the scheduled send; an early send followed (or overtaken) by the scheduler leaves one text for the parcel and the day.
     it(`leaves one notice and one text for the parcel and the day, in the name of whoever reached the parcel first (${first} first)`, async () => {
       const { order, overtaken, answers, meeting } = await raced(first);
       const early = answers.early as TestResponse;
@@ -1522,7 +1522,7 @@ describe('two officers applying one instruction of a sender', () => {
 
   for (const first of ['one', 'other'] as const) {
     // Break caught: an instruction applied twice (two contacts kept, two events, the second officer told it was done), or the loser's contact kept after its refusal.
-    // AC-SLICE-002-44: clause: two officers applying one instruction apply it once.
+    // AC-SLICE-002-71: clause: an instruction is applied once, and only while it is current; two officers applying one instruction apply it once.
     it(`applies the instruction once, for the officer who reached the parcel first, and refuses the other with nothing kept (${first} first)`, async () => {
       const { order, instruction, keys, answers, meeting } = await raced(first);
       const loser = first === 'one' ? 'other' : 'one';
@@ -1612,7 +1612,7 @@ describe('a call and a correction of the same parcel, over an approved load', ()
 
   for (const first of ['call', 'correction'] as const) {
     // Break caught: a call about the old number counted as the evidence of the new one (or one that vanishes from the history), a confirmation left standing for a number that has changed, or an approval left live over a parcel whose facts moved.
-    // AC-SLICE-002-36, -57: clause: only current evidence counts; a superseded call stays in the history; the state is reconciled and the approval of the load ends.
+    // AC-SLICE-002-36, -59: clause: only current evidence counts; a superseded call stays in the history; the state is reconciled and the approval of the load ends.
     it(`keeps the history and counts only the current facts, and ends the approval once (${first} first)`, async () => {
       const { approved, order, version, answers, meeting } = await raced(first);
       const run = approved.ready.run.id;
@@ -1811,7 +1811,7 @@ describe('a change of who pays and the approval of the load', () => {
 
   for (const first of ['approval', 'change'] as const) {
     // Break caught: an approval that stands over an amount that is about to change (a rider acknowledging 70.00 of cash for a parcel whose payer moved), or a change asked and forgotten because the approval was in flight, or a refusal that leaves a trace.
-    // AC-SLICE-002-12, -13: clause: a payer change waiting for its decision ends a live approval and refuses a new one; the amount received is the amount now due.
+    // AC-SLICE-002-59, -65: clause: an amount that changes with the same membership withdraws the approval, and a payer change waiting for its decision refuses a new one; the amount recorded at the receipt is the amount now due.
     it(`leaves no live approval over a payer change that is waiting, and the amount of cash expected after it is decided is the amount now due (${first} first)`, async () => {
       const { ready, order, answers, meeting } = await raced(first);
       const run = ready.run.id;
