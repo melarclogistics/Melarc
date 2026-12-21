@@ -94,7 +94,16 @@ export const ISSUE_WORDS: Readonly<Record<string, string>> = {
  * says nothing new about that. The reason of a held parcel is never the reason of its latest call unless the parcel is held for that call. Drafts for the Product Owner.
  */
 export const ARRANGEMENT_WHY = 'The recipient was reached and no arrangement was agreed';
-export const latestCallText = (reason: string): string => sentenceOf(reason);
+/**
+ * The words of the latest call. A wrong number is told as one that needs correcting (**the number is made official only by the correction of the order**, so another call to it would reach the same place), and
+ * someone else who answered as someone who agreed to nothing (Batch 14, item 03); every other reason is told as the catalogue words it. The server holds the parcel the same way whichever it is.
+ */
+export const latestCallText = (reason: string): string =>
+  reason === 'NUMBER_INCORRECT'
+    ? 'Number incorrect. It needs correcting before another call'
+    : reason === 'THIRD_PARTY_ANSWERED'
+      ? 'Someone else answered and agreed to nothing'
+      : sentenceOf(reason);
 
 /**
  * Why a held parcel's one extension is not on offer, in plain words (Batch 13, A2): the server's own reasons, the caller's standing first and then the parcel's facts. Drafts for the Product Owner; they name no key and no

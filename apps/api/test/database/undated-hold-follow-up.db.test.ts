@@ -68,8 +68,8 @@ if (HOME_ZONE === undefined || OTHER_ZONE === undefined) {
   throw new Error('The seed has two Accra zones');
 }
 
-const DRAFTED = 18;
-const FREE = 14;
+const DRAFTED = 20;
+const FREE = 20;
 
 beforeAll(async () => {
   routes = await startVendorRoutes();
@@ -1026,5 +1026,163 @@ describe('one conversation counts once, for every writer', () => {
     // Nothing of either was kept.
     expect(await stateOf(undated)).toBe('DETAILS_CORRECTION_REQUIRED');
     expect(await stateOf(dated)).toBe('DETAILS_CORRECTION_REQUIRED');
+  });
+});
+
+describe('Ops follows up and the number is wrong, or someone else answers (Batch 14, 03)', () => {
+  /** Everything a person or a process reads of a parcel and could act on, taken together so that a follow-up that must leave the hold alone can be told to have. */
+  async function standing(order: string) {
+    return {
+      list: await area.listed(order),
+      views: await queueViews(order),
+      state: await stateOf(order),
+      fulfilment: await fulfilmentOf(order),
+      blockers: await blockersOf(order),
+      pool: (await poolOrders()).includes(order),
+      commitments: await commitmentsOf(order),
+      requests: await requestsOf(order),
+      agreements: await agreementsOf(order),
+      stops: await stopsOf(order),
+      messages: (await rows(`select 1 from notification where subject_id = $1`, [order])).length,
+      notices: (await rows(`select 1 from vendor_contact_notice where order_id = $1`, [order]))
+        .length,
+      escalations: (await rows(`select 1 from recipient_escalation where order_id = $1`, [order]))
+        .length,
+    };
+  }
+  const WRONG_NUMBER = {
+    outcome: 'unreachable',
+    reason_code: 'NUMBER_INCORRECT',
+    note: 'The number rings a laundry',
+  } as const;
+  const SOMEONE_ELSE = {
+    outcome: 'unreachable',
+    reason_code: 'THIRD_PARTY_ANSWERED',
+    note: 'A neighbour answered and does not know where she is',
+  } as const;
+
+  // Break caught (Batch 14, 03): a follow-up to a number that is wrong, or that someone else answers, taken as a routine missed call (ATTEMPTED_NO_ANSWER) on a hold that names nothing, so that the arrangement the recipient
+  // spoke of (restriction, reason, owner, next action) was gone from the held list and the queue, the rider was to call the wrong number again, and the clock then reset the record. Reproduced on the real routes first.
+  // AC-SLICE-002-41: clause: a held parcel keeps its reason, its age and its next step, with the worklist telling each one, through follow-up calls that reach nobody; no missed day, return, fee or message follows from them.
+  it('keeps the hold, its age, its owner and its next step through a wrong number and a third party, repeated and retried, and tells each call as the latest call', async () => {
+    const order = onDraft();
+    await heldWithNothingAgreed(order, ops());
+    const stood = await standing(order);
+    expect(stood.list).toMatchObject({
+      category: 'ARRANGEMENT',
+      contact_owner: 'OPS',
+      next_step: 'DECIDE_ARRANGEMENT',
+      failed_days: 0,
+    });
+
+    // The first follow-up, once with a lost answer retried under its key, then someone else answers, then the wrong number once more.
+    const key = randomUUID();
+    const version = (await record(order)).contact_version;
+    const caller = ops();
+    const first = await call(caller, order, WRONG_NUMBER, { key, version });
+    expect(first.status, first.text).toBe(201);
+    const retried = await call(caller, order, WRONG_NUMBER, { key, version });
+    expect(retried.status, retried.text).toBe(201);
+    expect(retried.text).toBe(first.text);
+    expect((await call(ops(), order, SOMEONE_ELSE)).status).toBe(201);
+    expect((await call(ops(), order, WRONG_NUMBER)).status).toBe(201);
+    expect((await attemptsOf(order)).map((a) => [a.by, a.outcome, a.reason, a.superseded])).toEqual(
+      [
+        ['OPS', 'reschedule', null, false],
+        ['OPS', 'unreachable', 'NUMBER_INCORRECT', false],
+        ['OPS', 'unreachable', 'THIRD_PARTY_ANSWERED', false],
+        ['OPS', 'unreachable', 'NUMBER_INCORRECT', false],
+      ],
+    );
+
+    // The hold is what it was, the latest call is told apart from it, and nothing was agreed, asked for, decided, applied, queued or sent.
+    const after = await standing(order);
+    expect(after.state).toBe('DETAILS_CORRECTION_REQUIRED');
+    expect((await record(order)).held_for_arrangement).toBe(true);
+    expect(after.list).toMatchObject({
+      category: 'ARRANGEMENT',
+      contact_owner: 'OPS',
+      next_step: 'DECIDE_ARRANGEMENT',
+      held_since: stood.list?.held_since,
+      failed_days: 0,
+    });
+    expect((after.list as unknown as { last_reason: string | null }).last_reason).toBe(
+      'NUMBER_INCORRECT',
+    );
+    expect({ ...after, list: undefined }).toEqual({ ...stood, list: undefined });
+    // The rider is still refused: it is Ops's to arrange, and the rider is not made to call a number said to be wrong.
+    const riderTry = await call(drafted.rider, order, WRONG_NUMBER);
+    expect(ruleOf(riderTry)).toBe('awaits_ops');
+
+    // Days pass and the clock looks: the same hold, older, with no missed day counted and no return or fee, and the fourteenth day counts from the first hold.
+    await area.age(order, 3);
+    await area.tick();
+    expect(await stateOf(order)).toBe('DETAILS_CORRECTION_REQUIRED');
+    expect(await area.listed(order)).toMatchObject({
+      category: 'ARRANGEMENT',
+      contact_owner: 'OPS',
+      next_step: 'DECIDE_ARRANGEMENT',
+      age_days: 3,
+      failed_days: 0,
+    });
+    expect((await standing(order)).messages).toBe(stood.messages);
+    await area.age(order, 11);
+    await area.tick();
+    expect(await stateOf(order)).toBe('ESCALATED');
+    expect(
+      await rows<{ reason_code: string }>(
+        `select reason_code from recipient_escalation where order_id = $1`,
+        [order],
+      ),
+    ).toEqual([{ reason_code: 'HOLD_REVIEW_14_DAYS' }]);
+  });
+
+  // Break caught (Batch 14, 03): the later valid resolution lost, or an independent restriction taken for a miss, after calls to a wrong number and to a third party.
+  it('still takes what Ama then agrees, a refusal or a fee disputed, after those calls', async () => {
+    const agreed = onNoRun();
+    const refused = onNoRun();
+    const disputed = onNoRun();
+    for (const order of [agreed, refused, disputed]) {
+      await heldWithNothingAgreed(order, ops());
+      expect((await call(ops(), order, WRONG_NUMBER)).status).toBe(201);
+      expect((await call(ops(), order, SOMEONE_ELSE)).status).toBe(201);
+      expect(await stateOf(order)).toBe('DETAILS_CORRECTION_REQUIRED');
+    }
+    expect((await call(ops(), agreed, { outcome: 'confirmed', note: CALLED_BACK })).status).toBe(
+      201,
+    );
+    expect(await stateOf(agreed)).toBe('CONFIRMED');
+    expect(await area.listed(agreed)).toBeUndefined();
+    const declined = await call(ops(), refused, {
+      outcome: 'unreachable',
+      reason_code: 'RECIPIENT_DECLINED',
+      note: 'Says she no longer wants it',
+    });
+    expect(declined.status, declined.text).toBe(201);
+    expect(await stateOf(refused)).toBe('REFUSED');
+    const fee = await call(ops(), disputed, {
+      outcome: 'unreachable',
+      reason_code: 'FEE_DISPUTED',
+      note: 'Says the shop pays for delivery',
+    });
+    expect(fee.status, fee.text).toBe(201);
+    expect(await area.listed(disputed)).toMatchObject({
+      category: 'DISPUTE',
+      issue: 'FEE_DISPUTED',
+    });
+  });
+
+  // The routine count of a parcel that names no arrangement is untouched: a wrong number or a third party on a parcel not held is the missed call it always was, owned by the rider, to be called again.
+  it('leaves the ordinary count of a parcel that is not held as it was', async () => {
+    for (const body of [WRONG_NUMBER, SOMEONE_ELSE]) {
+      const order = onNoRun();
+      expect((await call(ops(), order, body)).status).toBe(201);
+      expect(await stateOf(order)).toBe('ATTEMPTED_NO_ANSWER');
+      expect(await area.listed(order)).toMatchObject({
+        category: 'CONTACT',
+        contact_owner: 'RIDER',
+        next_step: 'CALL_AGAIN',
+      });
+    }
   });
 });

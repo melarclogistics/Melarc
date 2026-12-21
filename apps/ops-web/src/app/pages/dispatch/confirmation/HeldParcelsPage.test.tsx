@@ -333,6 +333,45 @@ describe('a parcel held for arrangement (Batch 13, A1)', () => {
     ).toBeVisible();
     expect(other.queryByText('Latest call')).toBeNull();
   });
+
+  // Break caught (Batch 14, 03): a wrong number told as a missed call, so that an officer rings it again; a stranger who answered told as if the recipient had said something.
+  it('tells a wrong number as one that needs correcting, and someone else who answered as agreeing to nothing, with the hold as it was', async () => {
+    const { user } = open('/held-parcels', () =>
+      heldPage([
+        heldParcel({
+          order_id: ORDER_A,
+          order_code: 'ACC-OR-7KQ2MZ',
+          recipient_name: 'Ama Mensah',
+          category: 'ARRANGEMENT',
+          confirmation_state: 'DETAILS_CORRECTION_REQUIRED',
+          contact_owner: 'OPS',
+          next_step: 'DECIDE_ARRANGEMENT',
+          last_reason: 'NUMBER_INCORRECT',
+        }),
+        heldParcel({
+          order_id: ORDER_B,
+          order_code: 'ACC-OR-8LR3NA',
+          recipient_name: 'Kofi Boateng',
+          category: 'ARRANGEMENT',
+          confirmation_state: 'DETAILS_CORRECTION_REQUIRED',
+          contact_owner: 'OPS',
+          next_step: 'DECIDE_ARRANGEMENT',
+          last_reason: 'THIRD_PARTY_ANSWERED',
+        }),
+      ]),
+    );
+    const wrong = await openRow(user);
+    expect(
+      wrong.getByText('Number incorrect. It needs correcting before another call'),
+    ).toBeVisible();
+    expect(
+      wrong.getByText('The recipient was reached and no arrangement was agreed.'),
+    ).toBeVisible();
+    expect(wrong.getByText('Decide the arrangement')).toBeVisible();
+    const other = await openRow(user, 'ACC-OR-8LR3NA', 'Kofi Boateng');
+    expect(other.getByText('Someone else answered and agreed to nothing')).toBeVisible();
+    expect(other.getByText('Decide the arrangement')).toBeVisible();
+  });
 });
 
 describe('the one extension is the server’s to offer', () => {
