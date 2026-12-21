@@ -78,13 +78,19 @@ export function limitOf(item: HeldParcelView): string | undefined {
   return undefined;
 }
 
-/** A hold the extension would lift nothing of: a refusal, a dispute or a physical hold (the screen's own restriction, kept as it was: the database's judgement of the parcel does not name them). */
+/**
+ * A hold the extension would lift nothing of: a refusal, a dispute (a fee disputed or an order denied) or a physical hold. The screen's own restriction (the database's judgement of the parcel does not name them: it
+ * offers and grants the extension for every kind of hold, `holding-repairs.db.test.ts`), **told by the issue as well as by the category**, because a parcel the fourteenth day's review has placed with Senior Ops is
+ * `ESCALATED` whatever holds it, and its issue stays beside it: the rule is the same under the dispute and after the review (Batch 14, 04: an order denied was withheld under `DISPUTE` and offered under `ESCALATED`,
+ * beside the words that it stays held).
+ */
 export const extensionLiftsNothing = (item: HeldParcelView): boolean =>
   item.category === 'REFUSAL' ||
   item.category === 'DISPUTE' ||
   item.category === 'PHYSICAL' ||
   item.issue === 'REFUSAL' ||
-  item.issue === 'FEE_DISPUTED';
+  item.issue === 'FEE_DISPUTED' ||
+  item.issue === 'ORDER_DENIED';
 
 /**
  * Whether the row offers the one extension: **the server says this reader can grant it now** (`extension_offer.can_grant`: the key, Senior Ops' standing, the hub, the Vendor, a first grant, the hold's days and the hub's

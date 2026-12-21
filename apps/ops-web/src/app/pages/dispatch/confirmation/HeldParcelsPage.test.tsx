@@ -449,6 +449,31 @@ describe('the one extension is the server’s to offer', () => {
     ).toBeVisible();
   });
 
+  // Break caught (Batch 14, 04): an order denied withheld under the dispute and offered once the fourteenth day's review had placed it with Senior Ops, beside the words that it stays held. Built from the real reads of both
+  // (`held-denied.senior`, `held-denied-reviewed.senior`: the server offers the grant in both, and the screen's rule is the same in both).
+  it.each(['held-denied.senior', 'held-denied-reviewed.senior'])(
+    'withholds it from an order denied, whether the parcel is under the dispute or after the review, and tells the denial and the reason together (%s)',
+    async (name) => {
+      const real = capturedHeld(name);
+      expect(real).toMatchObject({ issue: 'ORDER_DENIED', extension_offer: { can_grant: true } });
+      const { panel } = openCaptured(name);
+      const shown = await panel();
+      expect(shown.queryByRole('button', { name: 'Grant the one extension' })).toBeNull();
+      expect(
+        shown.getByText(
+          'This order was denied. It stays held until an authorised decision is made: it is not closed here yet.',
+        ),
+      ).toBeVisible();
+      expect(
+        shown.getByText(
+          'Not offered here: an extension lifts neither a refusal, a dispute nor a physical hold.',
+        ),
+      ).toBeVisible();
+      // The other acts are still the officer's.
+      expect(shown.getByRole('button', { name: 'Record a follow-up' })).toBeVisible();
+    },
+  );
+
   // Break caught: a stale offer granted anyway, or a refusal worded as a failure of the page.
   it('tells the refusal of a grant the server no longer accepts, sends it once and keeps the parcel as it is', async () => {
     const { user } = open('/held-parcels', () => heldPage([heldParcel()]), WORK_KEYS, {

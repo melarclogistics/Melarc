@@ -664,6 +664,12 @@ describe('the one extension’s limits (finding 5; AC-SLICE-002-44)', () => {
  * parcel, one wins) are held by `holding-area-cases.db.test.ts` ("one extension per parcel under two grants at once").
  */
 describe('the one extension is offered by the server (Batch 13, A2; AC-SLICE-002-44, AC-SLICE-002-45)', () => {
+  // The describes before this one have used the minute's budget of the file's officer and senior (a session is allowed 120 requests a minute, and `area.listed` pages through every held parcel the file has made so far): the
+  // tests of the extension ask their own sessions, as the file's last describe, so that how long the earlier ones took never decides whether these are answered.
+  beforeAll(async () => {
+    officer = await routes.actor(BUNDLE_IDS.opsStaff, HUB_A);
+    senior = await routes.actor(BUNDLE_IDS.seniorOps, HUB_A);
+  });
   const CAPTURE_TO = process.env.MELARC_CAPTURE_HELD_PARCEL_FIXTURES;
   /** With `MELARC_CAPTURE_HELD_PARCEL_FIXTURES=<an existing directory>` the real item of the list is written there, as the page it came in, for the portal's tests to parse. */
   const capture = (name: string, item: unknown): void => {
@@ -838,5 +844,100 @@ describe('the one extension is offered by the server (Batch 13, A2; AC-SLICE-002
       delivery_date_limit_if_granted: null,
     });
     expect(await refusedAsOffered(order, senior)).toBe('extension_deadline_passed');
+  });
+
+  // OBSERVATION (Batch 14, 04): the categories the server offers and grants the one extension for TODAY, as the real read tells them, so that what a screen withholds is told apart from what the server refuses. The writer refuses
+  // none of them (a refusal, a dispute and a physical hold included): the screen's own restriction keeps them from being offered, and **whether the writer should refuse them is the Product Owner's to rule** (not decided
+  // anywhere in the retained specifications; AC-SLICE-002-44 says the extension lifts neither a refusal nor a dispute, which is the screen's rule). Nothing here changes the server's policy.
+  // AC-SLICE-002-44: clause: the one extension is offered and granted from the server's own terms for a hold of any kind within the hold's days, and the list tells the category and the issue beside the offer.
+  it('offers and grants the one extension for every kind of hold the list tells, an order denied before and after the review included', async () => {
+    // This test makes eleven parcels and many requests: it asks them of sessions of its own, since a session is allowed 120 a minute and the rest of the file shares its officer and its senior.
+    const own = await routes.actor(BUNDLE_IDS.opsStaff, HUB_A);
+    const boss = await routes.actor(BUNDLE_IDS.seniorOps, HUB_A);
+    const heldAlone = async (): Promise<string> => {
+      const { order } = await held();
+      await missed(order, own);
+      await area.age(order, 1);
+      await fixture(
+        `update delivery_commitment set committed_date = $2::date, default_date = $2::date where order_id = $1 and sequence = 1`,
+        [order, fromToday(-1)],
+      );
+      return order;
+    };
+    const deny = async (order: string, reason: string): Promise<void> => {
+      const made = await call(
+        order,
+        { outcome: 'unreachable', reason_code: reason, note: 'Said so' },
+        own,
+      );
+      expect(made.status, made.text).toBe(201);
+    };
+    const kinds: Record<string, readonly [number, (order: string) => Promise<void>]> = {
+      contact: [0, () => Promise.resolve()],
+      arrangement: [
+        0,
+        async (order) => {
+          const made = await call(order, { outcome: 'reschedule', note: 'Nothing agreed' }, own);
+          expect(made.status, made.text).toBe(201);
+        },
+      ],
+      refusal: [0, (order) => deny(order, 'RECIPIENT_DECLINED')],
+      fee: [0, (order) => deny(order, 'FEE_DISPUTED')],
+      denied: [0, (order) => deny(order, 'ORDER_DENIED')],
+      deniedReviewed: [13, (order) => deny(order, 'ORDER_DENIED')],
+      feeReviewed: [13, (order) => deny(order, 'FEE_DISPUTED')],
+      refusalReviewed: [13, (order) => deny(order, 'RECIPIENT_DECLINED')],
+      contactReviewed: [13, () => Promise.resolve()],
+      contactEscalated: [
+        0,
+        async (order) => {
+          const escalated = await post(own, `/orders/${order}/confirmation/escalate`, {
+            reason_code: 'RECIPIENT_NO_DATE',
+            note: 'Will not say when',
+          });
+          expect(escalated.status, escalated.text).toBe(200);
+        },
+      ],
+      physical: [
+        0,
+        async (order) => {
+          await routes.admin.query(
+            `insert into parcel_hold (id, order_id, responsible_hub_id, kind, accountable_holder_type, accountable_holder_id, incident_reference, recorded_by)
+             values ($1, $2, $3, 'MISSING', 'RIDER', $4, 'INC-OFFER-1', $5)`,
+            [randomUUID(), order, HUB_A, rider.id, officer.identity.id],
+          );
+        },
+      ],
+    };
+    const observed: Record<string, unknown> = {};
+    for (const [kind, [more, arrange]] of Object.entries(kinds)) {
+      const order = await heldAlone();
+      await arrange(order);
+      if (more > 0) await pass(order, more);
+      const item = await area.listed(order, boss);
+      // The two reads the screen's rule is judged on: an order denied under the dispute, and the same parcel after the review.
+      if (kind === 'denied') capture('held-denied.senior', item);
+      if (kind === 'deniedReviewed') capture('held-denied-reviewed.senior', item);
+      const granted = await grant(boss, order);
+      observed[kind] = [
+        item?.category,
+        item?.issue,
+        item?.extension_offer.can_grant,
+        granted.status,
+      ];
+    }
+    expect(observed).toEqual({
+      contact: ['CONTACT', null, true, 201],
+      arrangement: ['ARRANGEMENT', null, true, 201],
+      refusal: ['REFUSAL', 'REFUSAL', true, 201],
+      fee: ['DISPUTE', 'FEE_DISPUTED', true, 201],
+      denied: ['DISPUTE', 'ORDER_DENIED', true, 201],
+      deniedReviewed: ['ESCALATED', 'ORDER_DENIED', true, 201],
+      feeReviewed: ['ESCALATED', 'FEE_DISPUTED', true, 201],
+      refusalReviewed: ['ESCALATED', 'REFUSAL', true, 201],
+      contactReviewed: ['ESCALATED', null, true, 201],
+      contactEscalated: ['ESCALATED', null, true, 201],
+      physical: ['PHYSICAL', null, true, 201],
+    });
   });
 });

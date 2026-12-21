@@ -1,0 +1,39 @@
+{
+  "items": [
+    {
+      "order_id": "35198dc4-873f-4752-a2b8-ed39a8573ee2",
+      "order_code": "ORD-D1DC633",
+      "hub_id": "5eed0100-0000-4000-8000-000000000001",
+      "recipient_name": "Repair 6",
+      "category": "ESCALATED",
+      "confirmation_state": "ESCALATED",
+      "fulfilment_state": "AWAITING_RECIPIENT_CONFIRMATION",
+      "held_since": "2026-12-07T16:50:01.130Z",
+      "age_days": 14,
+      "failed_days": 0,
+      "contact_owner": "OPS",
+      "committed_date": "2026-12-07",
+      "last_reason": "ORDER_DENIED",
+      "follow_up": null,
+      "extension_expires_on": null,
+      "extension_date_limit": null,
+      "review_on": "2026-12-21",
+      "extension_offer": {
+        "can_grant": true,
+        "blocked_by": null,
+        "review_on_if_granted": "2026-12-28",
+        "delivery_window_ends_on": "2026-12-21",
+        "delivery_date_limit_if_granted": "2026-12-28"
+      },
+      "issue": "ORDER_DENIED",
+      "senior_review": {
+        "reason_code": "HOLD_REVIEW_14_DAYS",
+        "opened_at": "2026-12-21T16:50:02.275Z"
+      },
+      "next_step": "SENIOR_REVIEW_RETURN_RECOMMENDED",
+      "custody": "HUB",
+      "instruction": null
+    }
+  ],
+  "next_page_token": null
+}
