@@ -725,10 +725,13 @@ describe('who agreed on a call', () => {
   };
 
   it('is read from the real record: a receiver, by its contact, beside the day it asked for', () => {
+    // The day is the one the capture holds (a capture is made on the day it is made and asks a day in relation to it): the record keeps it as it was told, and a capture made again does not break this.
+    const [asked] = real().confirmation_attempts as { requested_date?: string }[];
+    expect(asked?.requested_date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     const [call] = parseRecord(real())?.confirmation_attempts ?? [];
     expect(call).toMatchObject({
       outcome: 'reschedule',
-      requested_date: '2026-12-23',
+      requested_date: asked?.requested_date,
       agreed_by: 'DESIGNATED_RECEIVER',
     });
     expect(call?.receiver_contact_id).toMatch(/^[0-9a-f-]{36}$/);

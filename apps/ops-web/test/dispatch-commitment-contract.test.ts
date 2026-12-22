@@ -303,9 +303,14 @@ describe('the request for a day that changes the price (B10-02)', () => {
     ];
     // What the page never causes: a day always comes with the one day, its party and its reason, which the form completes before the review opens.
     const NEVER_CAUSED_BY_THE_PAGE = ['one_change_at_a_time', 'required'];
+    // What only the record of the recipient's agreement raises (`recordOrderTermsAgreement`, which the same service holds, the owner's decision 1 of 22 December 2026): a change that raises no share, and an amount that is not the share.
+    const ONLY_THE_RECORD_OF_AN_AGREEMENT = ['agreement_not_needed', 'amount'];
     const reachable = new Set(
       [...fromDatabase, ...fromService].filter(
-        (rule) => !ONLY_FOR_AN_ADDRESS.includes(rule) && !NEVER_CAUSED_BY_THE_PAGE.includes(rule),
+        (rule) =>
+          !ONLY_FOR_AN_ADDRESS.includes(rule) &&
+          !NEVER_CAUSED_BY_THE_PAGE.includes(rule) &&
+          !ONLY_THE_RECORD_OF_AN_AGREEMENT.includes(rule),
       ),
     );
     expect(reachable.size).toBeGreaterThanOrEqual(8);
