@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { deferWhileTheHubIsClosed } from '../../src/test-support/hub-day.js';
 import { SystemClock } from '../../src/platform/auth/clock/system.clock.adapter.js';
 import type { TextMessageSender } from '../../src/platform/auth/ports/text-message-sender.port.js';
 import { serverErrorIn } from '../../src/platform/database/database-failures.js';
@@ -403,6 +404,8 @@ describe('the one extension (AC-SLICE-002-44)', () => {
 describe('a change of rider', () => {
   // Break caught: a hold made young again by a reassignment, or a parcel left readable by the rider that no longer holds it.
   it('keeps the age of the hold and moves the call with the run', async () => {
+    // The calendar first (decision 5 of 22 December 2026): this case needs a day the hub works, and is deferred before it arranges anything on a day it does not.
+    deferWhileTheHubIsClosed(days.today);
     const { run, order } = await held();
     expect((await area.call(first, order, noAnswer)).status).toBe(201);
     await area.age(order, 1);

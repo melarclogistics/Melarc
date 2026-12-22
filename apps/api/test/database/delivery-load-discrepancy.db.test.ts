@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { deferWhileTheHubIsClosed } from '../../src/test-support/hub-day.js';
 import { BUNDLE_IDS } from '../../src/tools/seed/bundles.js';
 import type { TestResponse } from '../../src/test-support/test-client.js';
 import { bundleThatApproves, dayEndsAt2359, loadArrangements } from './support/load-approvals.js';
@@ -217,6 +218,8 @@ describe('a rider reports against the load it was shown, before the receipt', ()
 
   // Break caught (AC-SLICE-002-62): a missing parcel put back in the pool or on another run; a corrected list received without a new approval.
   it('has Ops remove a missing parcel and hold it, never back in the pool nor on a run, and receive the corrected list on a new approval', async () => {
+    // The calendar first (decision 5 of 22 December 2026): this case needs a day the hub works, and is deferred before it arranges anything on a day it does not.
+    deferWhileTheHubIsClosed(days.today);
     const approved = await approvedRun(3);
     const { ready } = approved;
     const [kept1, missing, kept2] = ready.orders as [string, string, string];

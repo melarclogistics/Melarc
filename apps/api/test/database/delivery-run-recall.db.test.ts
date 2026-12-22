@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { deferWhileTheHubIsClosed } from '../../src/test-support/hub-day.js';
 import { BUNDLE_IDS } from '../../src/tools/seed/bundles.js';
 import type { TestResponse } from '../../src/test-support/test-client.js';
 import {
@@ -365,6 +366,8 @@ describe('a recall where parcels are not handed back', () => {
   // Break caught (X105, X109): an escalation that clears a parcel, a recall that completes with a parcel neither verified nor held, a parcel not recovered that loses its claim,
   // its expectation or its hold; two live expectations for a parcel; the former receipt that starts or creates anything for the next rider.
   it('keeps two missing parcels with their claim, hold and open expectation through a changed rider and a fresh receipt', async () => {
+    // The calendar first (decision 5 of 22 December 2026): this case needs a day the hub works, and is deferred before it arranges anything on a day it does not.
+    deferWhileTheHubIsClosed(days.today);
     const approved = await receivedLoad(4);
     const { ready } = approved;
     const [p1, p2, p3, p4] = ready.orders as [string, string, string, string];

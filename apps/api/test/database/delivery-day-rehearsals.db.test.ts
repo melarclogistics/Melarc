@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { deferWhileTheHubIsClosed } from '../../src/test-support/hub-day.js';
 import { nextOperatingDay } from '../../src/pickup/booking-rules.js';
 import { SystemClock } from '../../src/platform/auth/clock/system.clock.adapter.js';
 import type { TextMessageSender } from '../../src/platform/auth/ports/text-message-sender.port.js';
@@ -76,7 +77,7 @@ import { startVendorRoutes, type VendorRoutes } from './support/vendor-routes.js
  * - **5. A case that outlives its alert and its counters** (§4.3h, Batch 13, F7): the alert has cleared and the process has restarted, and a parcel is held, a load was approved and never received, a report is open and a parcel is
  *   not recovered. The metrics say nothing of any of them; the officer's reads of the runbook find all four after the restart, and each leaves the lookup by the act that ends it and by no clock.
  *
- * **Today's arrangement is the hub's operating day**: none of this file runs on a Sunday (the calls of a parcel need an open service day), like the files of the load. The day-end rehearsal is the last of the file and puts
+ * **A closed day (decision 5 of 22 December 2026):** the rehearsal of an unreconciled parcel (the first case of rehearsal 4) makes a run through the planning route for today, which the hub refuses on a day it does not work, so that one case defers itself first, with its reason, on such a day; every other rehearsal arranges fixtures and runs on every day. The day-end rehearsal is the last of the file and puts
  * the hub's cutoff back where it found it.
  *
  * `pnpm --filter @melarc/api exec vitest run --project database test/database/delivery-day-rehearsals.db.test.ts`
@@ -631,6 +632,8 @@ describe('rehearsal 3: a conflicting receipt (section 4.3g, step 2)', () => {
 describe('rehearsal 4: an unreconciled parcel (section 4.3g, step 3)', () => {
   // Rehearsed incident: a parcel missing at the receipt. The report is the alert, the resolution is the runbook's, and the parcel stays held and accountable whatever happens to the alert.
   it('is reported, resolved by the officer with an incident, and stays held, not available and accountable, when the alert has gone', async () => {
+    // The calendar first (decision 5 of 22 December 2026): this case needs a day the hub works, and is deferred before it arranges anything on a day it does not.
+    deferWhileTheHubIsClosed(days.today);
     const load = await approved(3);
     const { ready } = load;
     const [kept1 = '', missing = '', kept2 = ''] = ready.orders;

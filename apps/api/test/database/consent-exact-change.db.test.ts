@@ -11,6 +11,7 @@ import {
   weekdayOf,
   windowProbes,
 } from './support/commitment-fixtures.js';
+import { moveTheCorridorsFlatFeeToSunday } from './support/corridor-days.js';
 import { dayEndsAt2359, loadArrangements, type Ready } from './support/load-approvals.js';
 import { manifestDays, type ManifestDays } from './support/manifest-days.js';
 import { seedHubConfiguration } from './support/seeded.js';
@@ -55,6 +56,8 @@ beforeAll(async () => {
       [randomUUID(), HUB_A, zone.id, alias],
     );
   }
+  // The corridor is the dearer place on every day the hub serves, Friday's batch day included (decision 5 of 22 December 2026): a case that asks for an agreement to a dearer price means the same on any day of the week.
+  await moveTheCorridorsFlatFeeToSunday(routes.admin);
   days = await manifestDays(routes.admin);
   vendor = await routes.vendor();
   officer = await routes.actor(BUNDLE_IDS.opsStaff, HUB_A);

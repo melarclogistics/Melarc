@@ -52,7 +52,7 @@ import {
  * `delivery_notices_withheld_total`, `delivery_day_end_parts_total` and `delivery_hold_clock_parcels_total` (OBSERVABILITY_AND_RECOVERY.md section 3 and section 4.3g). The words are drafts: this file's lane reads a
  * test-only approval of them, and nothing here approves a word of the product.
  *
- * **Today's arrangement is the hub's operating day**: none of this file runs on a Sunday (a parcel's call needs an open service day).
+ * **A closed day (decision 5 of 22 December 2026):** its runs are fixtures dated today and no case makes a run through the planning route, so **every case runs on every day, a Sunday included** (shown on 22 December 2026 by reading today as a closed day: nothing failed and nothing is deferred).
  *
  * `pnpm --filter @melarc/api exec vitest run --project database test/database/delivery-notice-signals.db.test.ts`
  */

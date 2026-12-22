@@ -71,7 +71,7 @@ import {
  * file that lists them fails when a title is gone.
  *
  * **Fixture-only authority.** `dispatch.run.dispatch` is granted to no real bundle: the approvers here hold a fixture copy of Operations Staff's grants and that key, as the receipt, recall and start tests do.
- * **An operating day is needed**: a released run, an approval, a receipt and a start can be made on a day the hub works (Monday to Saturday); on a Sunday the arrangements of these tests are refused.
+ * **A closed day (decision 5 of 22 December 2026):** the runs of these races are fixtures dated today and no case makes a run through the planning route (which the hub refuses on a day it does not work), so **every case runs on every day, a Sunday included**: with today read as a closed day, on 22 December 2026, all 61 cases still passed and none was deferred.
  */
 const RUNS = `${API}/delivery-runs`;
 const REMOVAL = 'FIXTURE_RACE_REMOVAL';

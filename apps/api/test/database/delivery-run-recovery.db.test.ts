@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { deferWhileTheHubIsClosed } from '../../src/test-support/hub-day.js';
 import { BUNDLE_IDS } from '../../src/tools/seed/bundles.js';
 import type { TestResponse } from '../../src/test-support/test-client.js';
 import { arrangedDeliveryRun } from './support/delivery-runs.js';
@@ -178,6 +179,8 @@ describe('a cancelled run holds the parcels it carried to a later day (H4)', () 
   // ordinary parcel held with it, a parcel carried by an approval that had already ended escaping the hold, or a promise rewritten.
   // AC-SLICE-002-57: clause: cancelling a run holds the parcels its approval carried conditionally to the next eligible day.
   it('holds the carried parcel through the day and keeps the ordinary ones available, even when the approval had ended', async () => {
+    // The calendar first (decision 5 of 22 December 2026): this case needs a day the hub works, and is deferred before it arranges anything on a day it does not.
+    deferWhileTheHubIsClosed(days.today);
     const ready = await releasedRun([parcel(), parcel(), parcel()]);
     const [ordinary, conditional, restorable] = ready.orders as [string, string, string];
     const [, conditionalStop] = ready.run.stops as [string, string, string];
@@ -291,6 +294,8 @@ describe('a cancelled run holds the parcels it carried to a later day (H4)', () 
   // approval for conditional travel, the rider's later callback and a normal approval leave the cancelled run's parcel free to enter the same day;
   // a parcel the run no longer held held by it; a repeat writing twice; a promise rewritten.
   it('holds a parcel an earlier approval carried though its rider then confirmed it and a later approval cleared it', async () => {
+    // The calendar first (decision 5 of 22 December 2026): this case needs a day the hub works, and is deferred before it arranges anything on a day it does not.
+    deferWhileTheHubIsClosed(days.today);
     const ready = await releasedRun([parcel(), parcel(), parcel()]);
     const [carried, ordinary, moved] = ready.orders as [string, string, string];
     const [carriedStop, , movedStop] = ready.run.stops as [string, string, string];

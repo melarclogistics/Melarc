@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { deferWhileTheHubIsClosed } from '../../src/test-support/hub-day.js';
 import type { SecurityContext } from '../../src/platform/database/transaction-context.js';
 import { BUNDLE_IDS } from '../../src/tools/seed/bundles.js';
 import type { TestResponse } from '../../src/test-support/test-client.js';
@@ -229,6 +230,8 @@ async function resolved(attemptId: string, order: string): Promise<void> {
 describe('a dispute stays until it is resolved (H1)', () => {
   // Break caught: a fee dispute erased by the next ordinary confirmation, so that the parcel is carried or planned over a fee nobody settled.
   it('is not settled by a later confirmation, in the record, the pool, a new run or the approval', async () => {
+    // The calendar first (decision 5 of 22 December 2026): this case needs a day the hub works, and is deferred before it arranges anything on a day it does not.
+    deferWhileTheHubIsClosed(days.today);
     const ready = await releasedRun([parcel(), parcel()]);
     const [a, b] = ready.orders as [string, string];
     await called(ready.rider, a, unreachable('FEE_DISPUTED'));

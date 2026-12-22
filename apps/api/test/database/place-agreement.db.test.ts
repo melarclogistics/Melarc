@@ -6,6 +6,7 @@ import { BUNDLE_IDS } from '../../src/tools/seed/bundles.js';
 import { SERVICE_ZONES } from '../../src/tools/seed/hub-configuration.js';
 import type { TestResponse } from '../../src/test-support/test-client.js';
 import { addDays, setRescheduleWindow, weekdayOf } from './support/commitment-fixtures.js';
+import { moveTheCorridorsFlatFeeToSunday } from './support/corridor-days.js';
 import {
   bundleThatApproves,
   dayEndsAt2359,
@@ -57,6 +58,8 @@ beforeAll(async () => {
       [randomUUID(), HUB_A, zone.id, alias],
     );
   }
+  // The corridor is the dearer place on every day the hub serves, Friday's batch day included (decision 5 of 22 December 2026): a case that asks for an agreement to a dearer price means the same on any day of the week.
+  await moveTheCorridorsFlatFeeToSunday(routes.admin);
   days = await manifestDays(routes.admin);
   vendor = await routes.vendor();
   officer = await routes.actor(BUNDLE_IDS.opsStaff, HUB_A);

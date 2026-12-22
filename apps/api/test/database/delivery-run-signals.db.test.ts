@@ -40,7 +40,7 @@ import {
  * `delivery_load_discrepancies_reported_total` and `delivery_load_discrepancies_resolved_total` (OBSERVABILITY_AND_RECOVERY.md section 3 and section 4.3g). **`dispatch.run.dispatch` is granted to no bundle**, so the
  * officers that hold it here are fixture bundles, as in the files of the load.
  *
- * **Today's arrangement is the hub's operating day**, as the files of the load arrange it: none of this file runs on a Sunday (the rider's calls of a parcel need an open service day).
+ * **A closed day (decision 5 of 22 December 2026):** its runs are fixtures dated today and no case makes a run through the planning route, so **every case runs on every day, a Sunday included** (shown on 22 December 2026 by reading today as a closed day: nothing failed and nothing is deferred).
  *
  * `pnpm --filter @melarc/api exec vitest run --project database test/database/delivery-run-signals.db.test.ts`
  */

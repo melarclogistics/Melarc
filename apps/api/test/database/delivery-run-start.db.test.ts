@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { deferWhileTheHubIsClosed } from '../../src/test-support/hub-day.js';
 import { BUNDLE_IDS } from '../../src/tools/seed/bundles.js';
 import type { TestResponse } from '../../src/test-support/test-client.js';
 import { doorstepOrders } from './support/doorstep-orders.js';
@@ -136,6 +137,8 @@ const events = (code: string, runId: string) =>
 describe('the whole path to a departure, by real calls (S1 to S8)', () => {
   // Break caught: a path that needs a fixture where the plan says an operation, a start that moves a stop or sends a message, or a second start.
   it('takes two recipient-paid parcels from intake to the rider’s start, and starts nothing the rider did not', async () => {
+    // The calendar first (decision 5 of 22 December 2026): this case needs a day the hub works, and is deferred before it arranges anything on a day it does not.
+    deferWhileTheHubIsClosed(days.today);
     // FIXTURES: the vendor and the pickup run handed over, the parcels' check-in and itemization (the database's functions) and the rider's handset.
     const orders = await doorstepOrders(routes, vendor, days, [
       parcel(recipientPays),

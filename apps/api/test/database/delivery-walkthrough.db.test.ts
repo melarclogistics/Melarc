@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { deferWhileTheHubIsClosed } from '../../src/test-support/hub-day.js';
 import { BUNDLE_IDS } from '../../src/tools/seed/bundles.js';
 import type { TestResponse } from '../../src/test-support/test-client.js';
 import { doorstepOrders } from './support/doorstep-orders.js';
@@ -121,6 +122,8 @@ async function custodyUnmoved(): Promise<void> {
 describe('from intake to a planned day, through the platform', () => {
   // Break caught: any act of planning, release or editing that moves custody, or a step of the day that the platform cannot make.
   it('plans, releases, edits, moves, cancels and reopens, and moves no custody', async () => {
+    // The calendar first (decision 5 of 22 December 2026): this case needs a day the hub works, and is deferred before it arranges anything on a day it does not.
+    deferWhileTheHubIsClosed(days.today);
     const [one, two, three] = orders as [string, string, string];
     expect(await pool()).toEqual(expect.arrayContaining([one, two, three]));
 
@@ -321,6 +324,8 @@ describe('from a released day to an approved load, and back', () => {
   // Break caught: a step from release to approval the platform cannot make, a change that leaves an approval standing, a refusal that leaves work
   // half done, or anything of it moving custody.
   it('calls, approves, ends on a corrected number, restores, reorders, approves again and withdraws', async () => {
+    // The calendar first (decision 5 of 22 December 2026): this case needs a day the hub works, and is deferred before it arranges anything on a day it does not.
+    deferWhileTheHubIsClosed(days.today);
     const { ids, driver, runId } = await releasedDay(
       [
         { name: 'Walk Four', phone: '+233240500004', address: '4 Walk Street', date: days.today },
@@ -396,6 +401,8 @@ describe('from a released day to an approved load, and back', () => {
 
   // Break caught: a hold carried over, a conditional parcel taken without Ops's explicit choice, or a refused choice leaving work half done.
   it('never carries a held parcel, and carries an unreached one only on Ops’s choice', async () => {
+    // The calendar first (decision 5 of 22 December 2026): this case needs a day the hub works, and is deferred before it arranges anything on a day it does not.
+    deferWhileTheHubIsClosed(days.today);
     const { ids, driver, runId } = await releasedDay(
       [
         { name: 'Walk Six', phone: '+233240500006', address: '6 Walk Street', date: days.today },
@@ -488,6 +495,8 @@ describe('from a released day to an approved load, and back', () => {
   // Break caught: a dispute before receipt that the approval survives or that a removal and a reapproval carry past; a carried parcel that a fresh
   // confirmation puts back in the same day; the ordinary parcels held with it; or anything of it moving custody.
   it('holds a dispute before receipt, cancels a mixed load and keeps the carried parcel out of the day', async () => {
+    // The calendar first (decision 5 of 22 December 2026): this case needs a day the hub works, and is deferred before it arranges anything on a day it does not.
+    deferWhileTheHubIsClosed(days.today);
     const { ids, driver, runId } = await releasedDay(
       [
         { name: 'Walk Nine', phone: '+233240500009', address: '9 Walk Street', date: days.today },

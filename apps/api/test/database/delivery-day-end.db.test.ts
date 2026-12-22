@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { deferWhileTheHubIsClosed } from '../../src/test-support/hub-day.js';
 import { SystemClock } from '../../src/platform/auth/clock/system.clock.adapter.js';
 import { serverErrorIn } from '../../src/platform/database/database-failures.js';
 import { WORKER_RUNTIME_ROLE } from '../../src/platform/database/technical-roles.js';
@@ -600,6 +601,8 @@ describe('whether a hub’s day has ended', () => {
 describe('the end of the day applies to eligibility before any lane has run', () => {
   // Break caught: a parcel of a day that has ended still offered, planned or added to a draft while the worker is late or down.
   it('offers nothing of an ended day, opens no run for it and adds nothing to its draft, until the day is open again', async () => {
+    // The calendar first (decision 5 of 22 December 2026): this case needs a day the hub works, and is deferred before it arranges anything on a day it does not.
+    deferWhileTheHubIsClosed(days.today);
     await setDayEnd('23:59');
     const [ready, spare] = await doorstepOrders(routes, vendor, days, [
       parcel(recipientPays),

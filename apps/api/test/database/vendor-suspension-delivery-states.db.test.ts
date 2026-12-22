@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { deferWhileTheHubIsClosed, hubWorksOn } from '../../src/test-support/hub-day.js';
 import { BUNDLE_IDS } from '../../src/tools/seed/bundles.js';
 import type { TestResponse } from '../../src/test-support/test-client.js';
 import { doorstepOrders } from './support/doorstep-orders.js';
@@ -46,7 +47,7 @@ import {
  * **The disposition the rules accept for an item at rider custody is `CONTINUE_HOLD`**, the one the operation has: a return to the vendor is refused for every held item until the return record exists (it is `SLICE-006`'s), and
  * this file shows that refusal on the item with the rider; no return and no release of a hold is made or invented.
  *
- * **Today's arrangement is the hub's operating day: this file does not run on a Sunday** (the receipt, the approval and the calls of a run need an open service day, like the files of the load).
+ * **A closed day (decision 5 of 22 December 2026):** the run of each case is made through the planning route for today, which the hub refuses on a day it does not work (`SERVICE_DATE_NOT_PERMITTED`, `not_operating`), so **each of its four cases defers itself first, with its reason (`deferWhileTheHubIsClosed`), on such a day, and the two worlds they share are not built on it**; on every other day they run. A deferral is a skipped case, never a pass, and it takes part again by itself.
  *
  * `pnpm --filter @melarc/api exec vitest run --project database test/database/vendor-suspension-delivery-states.db.test.ts`
  */
@@ -305,6 +306,8 @@ describe('AC-VSUSP-04: every non-terminal item of a suspended vendor is held and
   let suspended: TestResponse;
 
   beforeAll(async () => {
+    // A day the hub does not work builds nothing: every case below defers itself first (decision 5 of 22 December 2026).
+    if (!hubWorksOn(days.today)) return;
     vendor = await routes.vendor();
     const loads = loadArrangements(routes, vendor, days, officer);
     // One closed intake of three parcels. The first is promised for a later day, as the officer's calls before the day are (`recipient-calls`), and is put on no run, so that it stays in the pool.
@@ -347,6 +350,8 @@ describe('AC-VSUSP-04: every non-terminal item of a suspended vendor is held and
   }, 240_000);
 
   it('holds the order that is ready, the one assigned and the one out for delivery: each accountable to the hub that answers for it, and located where it actually is', async () => {
+    // The calendar first (decision 5 of 22 December 2026): this case needs a day the hub works, and is deferred before it arranges anything on a day it does not.
+    deferWhileTheHubIsClosed(days.today);
     expect(outcomeOf(suspended)).toEqual([200, undefined]);
     const holds = await holdsOf(vendor);
     const hold = (order: string) => holds.find((each) => each.order_id === order);
@@ -383,6 +388,8 @@ describe('AC-VSUSP-04: every non-terminal item of a suspended vendor is held and
   });
 
   it('holds none for a DELIVERED order, and no hold but those three (fixture-only: no doorstep completion exists to make the order)', async () => {
+    // The calendar first (decision 5 of 22 December 2026): this case needs a day the hub works, and is deferred before it arranges anything on a day it does not.
+    deferWhileTheHubIsClosed(days.today);
     expect(outcomeOf(suspended)).toEqual([200, undefined]);
     // FIXTURE-ONLY: `delivered` is arranged by the test kit. It is PREPAID, not CLOSED, so only its delivered state keeps it from being held.
     expect(await stateOf(delivered)).toBe('DELIVERED');
@@ -413,6 +420,8 @@ describe('AC-VSUSP-09: a disposition is refused outside the hub that answers for
   let eventsBefore: number;
 
   beforeAll(async () => {
+    // A day the hub does not work builds nothing: every case below defers itself first (decision 5 of 22 December 2026).
+    if (!hubWorksOn(days.today)) return;
     vendor = await routes.vendor();
     const loads = loadArrangements(routes, vendor, days, officer);
     const [made = ''] = await doorstepOrders(routes, vendor, days, [loads.parcel(recipientPays)]);
@@ -430,6 +439,8 @@ describe('AC-VSUSP-09: a disposition is refused outside the hub that answers for
 
   // The two tests below take the same hold in this order: the refusal leaves it as it was, which is what lets the acceptance that follows use the version it was read at.
   it('refuses a Senior Ops authorised at the second hub alone with PERMISSION_DENIED, and the hold stays HELD with nothing written', async () => {
+    // The calendar first (decision 5 of 22 December 2026): this case needs a day the hub works, and is deferred before it arranges anything on a day it does not.
+    deferWhileTheHubIsClosed(days.today);
     // The Given: the order is accountable to the first hub; its hold records rider custody; its run is in progress and the parcel has left with the rider.
     expect(await hubOf(order)).toBe(HUB_A);
     expect(item).toMatchObject({
@@ -468,6 +479,8 @@ describe('AC-VSUSP-09: a disposition is refused outside the hub that answers for
   });
 
   it('accepts the Senior Ops of the hub that answers for it: it continues the hold, which stays HELD, though the parcel is with the rider (the return to the vendor is refused, and nothing is returned or released)', async () => {
+    // The calendar first (decision 5 of 22 December 2026): this case needs a day the hub works, and is deferred before it arranges anything on a day it does not.
+    deferWhileTheHubIsClosed(days.today);
     // The existing rules, on this item: a return is refused for every held item until the return record exists, whoever the officer is and wherever the parcel is, and writes nothing.
     const returned = await decide(seniorA, item, {
       outcome: 'RETURN_TO_VENDOR',

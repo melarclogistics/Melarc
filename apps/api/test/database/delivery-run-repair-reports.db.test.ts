@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { deferWhileTheHubIsClosed } from '../../src/test-support/hub-day.js';
 import { BUNDLE_IDS } from '../../src/tools/seed/bundles.js';
 import type { TestResponse } from '../../src/test-support/test-client.js';
 import { doorstepOrders } from './support/doorstep-orders.js';
@@ -374,6 +375,8 @@ describe('one load, several faults (A1)', () => {
 describe('a parcel under an open report (A2)', () => {
   // Break caught: a parcel under report that Ops can take off, send to another draft, approve around or cancel away, with the block told differently by the page and the refusal.
   it('stays on its run, out of every move, and is a blocker of the page and of the approval alike', async () => {
+    // The calendar first (decision 5 of 22 December 2026): this case needs a day the hub works, and is deferred before it arranges anything on a day it does not.
+    deferWhileTheHubIsClosed(days.today);
     const approved = await approvedRun(3);
     const { ready } = approved;
     const [p1, p2] = ready.orders as [string, string, string];

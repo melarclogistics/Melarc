@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { deferWhileTheHubIsClosed } from '../../../src/test-support/hub-day.js';
 import { BUNDLE_IDS } from '../../../src/tools/seed/bundles.js';
 import { liftProviderCeiling } from '../support/provider-ceiling.js';
 import { doorstepOrders } from '../support/doorstep-orders.js';
@@ -60,6 +61,8 @@ afterAll(async () => {
 
 describe(`a load of ${String(MAX_RUN_ORDERS)} parcels, from the draft to the departure`, () => {
   it('is approved, received and started, and reports the time of each step', async () => {
+    // The calendar first (decision 5 of 22 December 2026): this case needs a day the hub works, and is deferred before it arranges anything on a day it does not.
+    deferWhileTheHubIsClosed(days.today);
     const steps: Record<string, number> = {};
     const timed = async <T>(name: string, work: () => Promise<T>): Promise<T> => {
       const started = performance.now();
@@ -146,6 +149,8 @@ describe(`a load of ${String(MAX_RUN_ORDERS)} parcels, from the draft to the dep
 describe('the transfer of the largest run (A9: the audit bound of the related identifiers)', () => {
   // Break caught: the event of the largest transfer refused for its size (the route answering 500 and the transfer rolled back with it), or truncated, or an identifier of it lost.
   it('moves 63 parcels into a draft that holds one, names every one of them in its event, whole, and is told by that event alone', async () => {
+    // The calendar first (decision 5 of 22 December 2026): this case needs a day the hub works, and is deferred before it arranges anything on a day it does not.
+    deferWhileTheHubIsClosed(days.today);
     const orders = await doorstepOrders(
       routes,
       vendor,
