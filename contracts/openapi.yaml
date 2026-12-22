@@ -4874,8 +4874,8 @@ paths:
       # (5.208.0, the owner's decision 1 of 22 December 2026) **Each payer whose own share rises agrees to it, whatever the change is behind**: an officer's own
       # correction, with no call, no day and no request, is refused for want of the Vendor's consent (`vendor_consent_required`) or the recipient's agreement
       # (`recipient_agreement_required`) exactly as a change a call asked for is. The recipient's agreement is the one a call carries or the one an authorised officer
-      # recorded for this change (`recordOrderTermsAgreement`); the officer who decides is not the one who recorded it, unless a Platform Admin
-      # (`SELF_APPROVAL_FORBIDDEN`, rule `agreement_self_recorded`).
+      # recorded for this change (`recordOrderTermsAgreement`); the officer who decides is not the one who made it (the call that carries it, or the record), unless a
+      # Platform Admin (`SELF_APPROVAL_FORBIDDEN`, rule `agreement_self_recorded`); a refusal or a dispute of the price said after it ends its standing.
       x-permission: pricing.correction.approve
       x-error-codes:
         [
@@ -4918,8 +4918,9 @@ paths:
         that stands for exactly this change (the amount, the day, the place and the facts in force): the one a call
         carries, or the one an authorised officer recorded for it (`recordOrderTermsAgreement`). A portion that is
         unchanged or reduced asks for nothing. A refusal changes nothing: the order, the portions, the notices and the
-        stored answers are as they were. The officer who decides is not the officer who recorded the agreement the
-        approval rests on, unless a Platform Admin (`SELF_APPROVAL_FORBIDDEN`, rule `agreement_self_recorded`).
+        stored answers are as they were. The officer who decides is not the officer who made the agreement the approval
+        rests on, whether the call that carries it or the record of one, unless a Platform Admin (`SELF_APPROVAL_FORBIDDEN`,
+        rule `agreement_self_recorded`). A refusal or a dispute of the price said after an agreement ends its standing.
       parameters:
         - { $ref: '#/components/parameters/IdempotencyKey' }
         - { $ref: '#/components/parameters/IfMatch' }
@@ -4979,17 +4980,19 @@ paths:
         officer who recorded it (taken from the session, never from the request), the database's own time, the version of
         the recipient's facts in force and the terms the checker reviews. It is for **this change** and no other: a later
         material change (another amount, another request, other facts) needs the agreement again, and the record stands for
-        nothing once the facts it was made about have moved (it is then recorded again: one for each change and version of
-        the facts). The record is never changed or removed.
+        nothing once the facts it was made about have moved, or once the recipient has refused or disputed the price after
+        it was given (the same ends the agreement a call carried): it is then recorded again. The record is never changed
+        or removed.
 
         `If-Match` is the `ETag` of the change as read (`getOrderTermsChange`), so the officer records it against the terms
         and the facts they were shown (`stale` otherwise); a retry under the same `Idempotency-Key` is answered as the
         first. The answer is the change as it now stands, with its facts: `recipient_agreement` is then `GIVEN`, with how and
         by whom it was recorded. **Refused:** a change that is not `REQUESTED` (`already_decided`), one that keeps the
         price (`ROUTE_ONLY`) or whose recipient's share does not rise (`agreement_not_needed`), an amount that is not the
-        recipient's share the change proposes (`VALIDATION_FAILED` on `/recipient_amount`), and a second record for the
-        same change and facts (`agreement_recorded`). The officer who decides the change is not the officer who recorded
-        the agreement it rests on, unless a Platform Admin (`decideOrderTermsChange`).
+        recipient's share the change proposes (`VALIDATION_FAILED` on `/recipient_amount`), and a record while an agreement
+        already stands for the change, a call's or an earlier record (`agreement_recorded`). The officer who decides the
+        change is not the officer who made the agreement it rests on, whether on a call or by a record, unless a Platform
+        Admin (`decideOrderTermsChange`).
       parameters:
         - { $ref: '#/components/parameters/IdempotencyKey' }
         - { $ref: '#/components/parameters/IfMatch' }

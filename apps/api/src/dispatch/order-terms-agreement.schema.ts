@@ -3,11 +3,11 @@ import {
   bigint,
   check,
   foreignKey,
+  index,
   pgTable,
   type PgTableExtraConfigValue,
   text,
   timestamp,
-  unique,
   uuid,
 } from 'drizzle-orm/pg-core';
 
@@ -35,8 +35,8 @@ const quoted = (values: readonly string[]): string =>
  * - **It is for one change and its exact terms**: the change, the recipient's own new amount, the terms the checker reviews (`terms_digest`, the database's) and the version of the recipient's facts in force. A later
  *   material change (another amount, another request, other facts) is another change or a version that moved, and the record then stands for nothing.
  * - **Who, how, when**: the payer's role (`RECIPIENT`), the channel the officer received it over (`PHONE_CALL` or `WHATSAPP`, never the one for the other), the authenticated officer who recorded it and the database's
- *   own time. One for each change and version of the facts (a version that moved is a new record, never a changed one); it is never changed or removed, and the officer who decides the change is not the one who
- *   recorded the agreement it rests on, unless a Platform Admin.
+ *   own time. It is never changed or removed: a version of the facts that moved, or a refusal or a dispute of the price said since, ends its standing and the officer records another (the one that stands is the latest that
+ *   nothing has overtaken, `melarc.agreement_standing`), and the officer who decides the change is not the one who recorded the agreement it rests on, unless a Platform Admin.
  * - Written only by `melarc.record_terms_agreement`; read only by the functions that judge the approval (`melarc.agreement_standing`), as the owner; no login holds a grant on it.
  */
 export const orderTermsAgreement = pgTable(
@@ -77,9 +77,8 @@ export const orderTermsAgreement = pgTable(
       columns: [table.baseVersionId, table.orderId],
       foreignColumns: [recipientContactVersion.id, recipientContactVersion.orderId],
     }).onDelete('restrict'),
-    unique('order_terms_agreement_change_version_key')
-      .on(table.changeId, table.baseVersionId)
-      .nullsNotDistinct(),
+    // More than one record may exist for a change (a refusal said since ends one, and the officer records another); the one that stands is the latest that nothing has overtaken (`melarc.agreement_standing`).
+    index('order_terms_agreement_change_idx').on(table.changeId, table.recordedAt),
     check(
       'order_terms_agreement_payer_closed',
       sql.raw(`"order_terms_agreement"."agreed_by" IN (${quoted(TERMS_AGREEMENT_PAYERS)})`),

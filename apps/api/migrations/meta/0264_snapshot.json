@@ -1,5 +1,5 @@
 {
-  "id": "dc2fb732-48bc-4170-b646-641fd0b42d3e",
+  "id": "3fe8747d-a011-4ee7-8038-2b7e9e3a7dc8",
   "prevId": "ad827e71-9124-457e-a9b0-0e20d5a34042",
   "version": "7",
   "dialect": "postgresql",
@@ -16955,7 +16955,29 @@
           "default": "now()"
         }
       },
-      "indexes": {},
+      "indexes": {
+        "order_terms_agreement_change_idx": {
+          "name": "order_terms_agreement_change_idx",
+          "columns": [
+            {
+              "expression": "change_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "recorded_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "order_terms_agreement_order_fkey": {
           "name": "order_terms_agreement_order_fkey",
@@ -17002,16 +17024,7 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "order_terms_agreement_change_version_key": {
-          "name": "order_terms_agreement_change_version_key",
-          "nullsNotDistinct": true,
-          "columns": [
-            "change_id",
-            "base_version_id"
-          ]
-        }
-      },
+      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
         "order_terms_agreement_payer_closed": {

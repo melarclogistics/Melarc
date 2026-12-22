@@ -9,9 +9,10 @@
 --     of the terms the checker reviews. It is financial consent only: no call, no attempt and no confirmation of the delivery is made or implied (the delivery's own call and code are as they were).
 --   * ONE ANSWER TO "WHICH AGREEMENT STANDS" (melarc.agreement_standing): the call's agreement of 0259 (the recipient's own word, to exactly this amount, day and place, about the facts in force) or the officer's record for this change,
 --     this amount and these facts. The blocker, the checker's facts and the follow-up of 0260 all ask it, so that the approval, what the checker is told and the reachable next step cannot part.
---   * SEPARATION: the officer who decides a change is not the one who recorded the agreement it rests on, unless a Platform Admin (the guard, for every writer), beside the maker-checker rule, which stays as it was.
---   * A LATER MATERIAL CHANGE needs the agreement again: a record is for one change (its terms never move), one amount and one version of the recipient's facts, and a version that moved makes it stand for nothing (another record may
---     then be made for the same change: one for each change and version).
+--   * SEPARATION: the officer who decides a change is not the one who recorded the agreement it rests on, whether on a call (the officer who made the call that carries it) or by the officer's record, unless a Platform Admin (the
+--     guard, for every writer), beside the maker-checker rule, which stays as it was.
+--   * A LATER MATERIAL CHANGE needs the agreement again: a record is for one change (its terms never move), one amount and one version of the recipient's facts; a version that moved, and a refusal or a dispute of the price said
+--     after the agreement (a call's or an officer's), end its standing, and the officer then records another. The one that stands is the latest that nothing has overtaken.
 -- Restated from the LAST definitions: the guard from 0257, the blocker and the facts from 0259, the follow-up from 0260 and the names of a change from 0129.
 -- THE TABLE (generated from src/dispatch/order-terms-agreement.schema.ts).
 CREATE TABLE "order_terms_agreement" (
@@ -26,7 +27,6 @@ CREATE TABLE "order_terms_agreement" (
 	"terms_digest" text NOT NULL,
 	"recorded_by" uuid NOT NULL,
 	"recorded_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "order_terms_agreement_change_version_key" UNIQUE NULLS NOT DISTINCT("change_id","base_version_id"),
 	CONSTRAINT "order_terms_agreement_payer_closed" CHECK ("order_terms_agreement"."agreed_by" IN ('RECIPIENT')),
 	CONSTRAINT "order_terms_agreement_channel_closed" CHECK ("order_terms_agreement"."channel" IN ('PHONE_CALL', 'WHATSAPP')),
 	CONSTRAINT "order_terms_agreement_amount" CHECK ("order_terms_agreement"."recipient_amount_minor" > 0)
@@ -34,7 +34,8 @@ CREATE TABLE "order_terms_agreement" (
 --> statement-breakpoint
 ALTER TABLE "order_terms_agreement" ADD CONSTRAINT "order_terms_agreement_order_fkey" FOREIGN KEY ("order_id","responsible_hub_id") REFERENCES "public"."order"("id","responsible_hub_id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "order_terms_agreement" ADD CONSTRAINT "order_terms_agreement_change_fkey" FOREIGN KEY ("change_id") REFERENCES "public"."order_terms_change"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "order_terms_agreement" ADD CONSTRAINT "order_terms_agreement_base_version_fkey" FOREIGN KEY ("base_version_id","order_id") REFERENCES "public"."recipient_contact_version"("id","order_id") ON DELETE restrict ON UPDATE no action;
+ALTER TABLE "order_terms_agreement" ADD CONSTRAINT "order_terms_agreement_base_version_fkey" FOREIGN KEY ("base_version_id","order_id") REFERENCES "public"."recipient_contact_version"("id","order_id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "order_terms_agreement_change_idx" ON "order_terms_agreement" USING btree ("change_id","recorded_at");
 --> statement-breakpoint
 ALTER TABLE "order_terms_agreement" OWNER TO melarc_owner;
 --> statement-breakpoint
@@ -57,10 +58,12 @@ CREATE POLICY "order_terms_agreement_system_delivery_plan_record" ON "order_term
   END
 );
 --> statement-breakpoint
--- WHICH AGREEMENT OF THE RECIPIENT STANDS FOR EXACTLY THIS CHANGE: the one answer the blocker, the checker's facts and the follow-up share. The agreement a call carries (melarc.consenting_agreement, 0259: the recipient's own word, to
--- this amount, day and place, about the facts in force) or, where no call carries one, the record an officer made for this change (this change, this amount, the facts in force). Nothing where neither stands.
+-- WHICH AGREEMENT OF THE RECIPIENT STANDS FOR EXACTLY THIS CHANGE: the one answer the blocker, the checker's facts and the follow-up share. The agreement a call carries (melarc.consenting_agreement, 0259: the recipient's own
+-- word, to this amount, day and place, about the facts in force) or, where no call carries one, the record an officer made for this change (this change, this amount, the facts in force): the latest that nothing has overtaken.
+-- **Either ends where the recipient refused, or disputed the price, after it was given** (RECIPIENT_DECLINED, FEE_DISPUTED, ORDER_DENIED on a call that was not superseded): the recipient who agreed and then refused has not agreed now.
+-- It also says who made it: the staff member who made the call that carries it, or who recorded it (never the rider, who is no staff member), which the change's guard holds to the separation of duties. Nothing where neither stands.
 CREATE FUNCTION melarc.agreement_standing(p_order uuid, p_day date, p_location jsonb, p_recipient_after bigint, p_change uuid)
-RETURNS TABLE (out_source text, out_agreed_by text, out_amount_minor bigint, out_day date, out_channel text, out_recorded_by uuid, out_recorded_at timestamptz)
+RETURNS TABLE (out_source text, out_agreed_by text, out_amount_minor bigint, out_day date, out_channel text, out_made_by uuid, out_made_at timestamptz)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
   previous_type text := coalesce(pg_catalog.current_setting('melarc.principal_type', true), '');
@@ -72,7 +75,7 @@ DECLARE
   found_amount bigint;
   found_day date;
   found_channel text;
-  found_recorder uuid;
+  found_maker uuid;
   found_at timestamptz;
 BEGIN
   -- The call's agreement asks for its own context and restores it.
@@ -80,20 +83,30 @@ BEGIN
   PERFORM pg_catalog.set_config('melarc.principal_type', 'SYSTEM', true);
   PERFORM pg_catalog.set_config('melarc.task_capability', 'delivery_plan', true);
   IF call_agreement IS NOT NULL THEN
-    SELECT 'CALL', g.agreed_by, g.recipient_amount_minor, g.service_date, NULL::text, NULL::uuid, g.recorded_at
-      INTO found_source, found_by, found_amount, found_day, found_channel, found_recorder, found_at
-      FROM public.recipient_agreement AS g WHERE g.id = call_agreement;
-  ELSIF p_change IS NOT NULL THEN
+    SELECT 'CALL', g.agreed_by, g.recipient_amount_minor, g.service_date, NULL::text, CASE WHEN x.performed_by_actor_type = 'OPS' THEN x.performed_by END, g.recorded_at
+      INTO found_source, found_by, found_amount, found_day, found_channel, found_maker, found_at
+      FROM public.recipient_agreement AS g
+      JOIN public.recipient_contact_attempt AS x ON x.id = g.attempt_id
+     WHERE g.id = call_agreement
+       AND NOT EXISTS (SELECT 1 FROM public.recipient_contact_attempt AS z
+                        WHERE z.order_id = p_order AND NOT z.superseded AND z.reason_snapshot ->> 'reason_code' IN ('RECIPIENT_DECLINED', 'FEE_DISPUTED', 'ORDER_DENIED')
+                          AND z.performed_at > x.performed_at);
+  END IF;
+  IF found_source IS NULL AND p_change IS NOT NULL THEN
     SELECT v.* INTO in_force FROM public.recipient_contact_version AS v WHERE v.order_id = p_order ORDER BY v.generation DESC LIMIT 1;
     SELECT 'RECORDED', e.agreed_by, e.recipient_amount_minor, coalesce(p_day, in_force.committed_date), e.channel, e.recorded_by, e.recorded_at
-      INTO found_source, found_by, found_amount, found_day, found_channel, found_recorder, found_at
+      INTO found_source, found_by, found_amount, found_day, found_channel, found_maker, found_at
       FROM public.order_terms_agreement AS e
-     WHERE e.change_id = p_change AND e.order_id = p_order AND e.recipient_amount_minor = p_recipient_after AND e.base_version_id IS NOT DISTINCT FROM in_force.id;
+     WHERE e.change_id = p_change AND e.order_id = p_order AND e.recipient_amount_minor = p_recipient_after AND e.base_version_id IS NOT DISTINCT FROM in_force.id
+       AND NOT EXISTS (SELECT 1 FROM public.recipient_contact_attempt AS z
+                        WHERE z.order_id = p_order AND NOT z.superseded AND z.reason_snapshot ->> 'reason_code' IN ('RECIPIENT_DECLINED', 'FEE_DISPUTED', 'ORDER_DENIED')
+                          AND z.performed_at > e.recorded_at)
+     ORDER BY e.recorded_at DESC, e.id DESC LIMIT 1;
   END IF;
   PERFORM pg_catalog.set_config('melarc.principal_type', previous_type, true);
   PERFORM pg_catalog.set_config('melarc.task_capability', previous_capability, true);
   IF found_source IS NOT NULL THEN
-    RETURN QUERY SELECT found_source, found_by, found_amount, found_day, found_channel, found_recorder, found_at;
+    RETURN QUERY SELECT found_source, found_by, found_amount, found_day, found_channel, found_maker, found_at;
   END IF;
 END
 $$;
@@ -187,18 +200,14 @@ BEGIN
     RAISE EXCEPTION 'there is no such change in the officer''s hubs' USING ERRCODE = '42501';
   END IF;
   SELECT v.* INTO in_force FROM public.recipient_contact_version AS v WHERE v.order_id = chg.order_id ORDER BY v.generation DESC LIMIT 1;
-  -- (A facts version is NULL for an order whose confirmation is not opened yet: the comparison is NULL-safe, and so is the table's own uniqueness.)
-  IF EXISTS (SELECT 1 FROM public.order_terms_agreement AS e WHERE e.change_id = chg.id AND e.base_version_id IS NOT DISTINCT FROM in_force.id) THEN
-    RAISE EXCEPTION 'an agreement is already recorded for this change and the facts in force' USING ERRCODE = '23514', DETAIL = 'reason=STATE_CONFLICT', HINT = 'rule=agreement_recorded';
+  -- An agreement that already stands for this change (a call's, or a record that nothing has overtaken) is not recorded again: a version that moved, or a refusal or a dispute said since, ended the one that stood, and
+  -- another may then be recorded. (A facts version is NULL for an order whose confirmation is not opened yet.)
+  IF EXISTS (SELECT 1 FROM melarc.agreement_standing(chg.order_id, chg.new_committed_date, chg.proposed_location, (chg.proposed_terms #>> '{payer_allocation,recipient_minor}')::bigint, chg.id)) THEN
+    RAISE EXCEPTION 'an agreement already stands for this change and the facts in force' USING ERRCODE = '23514', DETAIL = 'reason=STATE_CONFLICT', HINT = 'rule=agreement_recorded';
   END IF;
-  BEGIN
-    INSERT INTO public.order_terms_agreement (id, order_id, responsible_hub_id, change_id, agreed_by, channel, recipient_amount_minor, base_version_id, terms_digest, recorded_by)
-    VALUES (made, chg.order_id, chg.responsible_hub_id, chg.id, 'RECIPIENT', p_channel, p_amount, in_force.id, chg.terms_digest, recorder)
-    RETURNING recorded_at INTO stamp;
-  EXCEPTION WHEN unique_violation THEN
-    -- Two officers recording at once: the second is told what the first made.
-    RAISE EXCEPTION 'an agreement is already recorded for this change and the facts in force' USING ERRCODE = '23514', DETAIL = 'reason=STATE_CONFLICT', HINT = 'rule=agreement_recorded';
-  END;
+  INSERT INTO public.order_terms_agreement (id, order_id, responsible_hub_id, change_id, agreed_by, channel, recipient_amount_minor, base_version_id, terms_digest, recorded_by)
+  VALUES (made, chg.order_id, chg.responsible_hub_id, chg.id, 'RECIPIENT', p_channel, p_amount, in_force.id, chg.terms_digest, recorder)
+  RETURNING recorded_at INTO stamp;
   PERFORM pg_catalog.set_config('melarc.principal_type', previous_type, true);
   PERFORM pg_catalog.set_config('melarc.task_capability', previous_capability, true);
   RETURN QUERY SELECT made, stamp;
@@ -375,11 +384,12 @@ BEGIN
       IF blocker IS NOT NULL THEN
         RAISE EXCEPTION 'a portion that grows is agreed by the one that pays it first' USING ERRCODE = '23514', DETAIL = 'reason=STATE_CONFLICT', HINT = 'rule=' || blocker;
       END IF;
-      -- THE ONE WHO DECIDES IS NOT THE ONE WHO RECORDED THE AGREEMENT the approval rests on, unless a Platform Admin (the owner's decision 7): a checker cannot make the acceptance they approve on.
+      -- THE ONE WHO DECIDES IS NOT THE ONE WHO MADE THE AGREEMENT the approval rests on, unless a Platform Admin (the owner's decision 7): a checker cannot make the acceptance they approve on, whether they made the call that
+      -- carries it or recorded it themselves.
       IF EXISTS (SELECT 1 FROM melarc.agreement_standing(OLD.order_id, OLD.new_committed_date, OLD.proposed_location, (NEW.resulting_allocation ->> 'recipient_minor')::bigint, OLD.id) AS s
-                  WHERE s.out_recorded_by IS NOT DISTINCT FROM NEW.decided_by)
+                  WHERE s.out_made_by IS NOT DISTINCT FROM NEW.decided_by)
          AND NOT melarc.staff_holds_at_tier_p(NEW.decided_by, 'pricing.reprice.approve') THEN
-        RAISE EXCEPTION 'the approver of a change is not the officer who recorded the agreement it rests on, unless a Platform Admin' USING ERRCODE = '23514', DETAIL = 'reason=SELF_APPROVAL_FORBIDDEN', HINT = 'rule=agreement_self_recorded';
+        RAISE EXCEPTION 'the approver of a change is not the officer who made the agreement it rests on, unless a Platform Admin' USING ERRCODE = '23514', DETAIL = 'reason=SELF_APPROVAL_FORBIDDEN', HINT = 'rule=agreement_self_recorded';
       END IF;
     END IF;
     IF NEW.sequence IS DISTINCT FROM ord.terms_changes + 1 THEN
@@ -477,7 +487,7 @@ BEGIN
     verdict := 'NOT_NEEDED';
   ELSE
     -- The agreement that stands for exactly this change, from the same answer the approval asks (a call's, or the record an officer made).
-    SELECT s.out_source, s.out_agreed_by, s.out_amount_minor, s.out_day, s.out_channel, s.out_recorded_by, s.out_recorded_at
+    SELECT s.out_source, s.out_agreed_by, s.out_amount_minor, s.out_day, s.out_channel, s.out_made_by, s.out_made_at
       INTO standing_source, by_whom, told_amount, told_day, told_channel, told_recorder, told_at
       FROM melarc.agreement_standing(chg.order_id, chg.new_committed_date, chg.proposed_location, after_amount, chg.id) AS s;
     SELECT v.* INTO now_version FROM public.recipient_contact_version AS v WHERE v.order_id = chg.order_id ORDER BY v.generation DESC LIMIT 1;
@@ -515,15 +525,15 @@ BEGIN
                       CASE WHEN verdict IN ('GIVEN', 'SPOKEN_BY_RECEIVER') THEN by_whom END,
                       CASE WHEN verdict IN ('GIVEN', 'SPOKEN_BY_RECEIVER') THEN told_amount END,
                       CASE WHEN verdict IN ('GIVEN', 'SPOKEN_BY_RECEIVER') THEN told_day END,
-                      CASE WHEN verdict = 'GIVEN' THEN told_channel END,
-                      CASE WHEN verdict = 'GIVEN' THEN told_recorder END,
-                      CASE WHEN verdict = 'GIVEN' THEN told_at END,
+                      CASE WHEN verdict = 'GIVEN' AND standing_source = 'RECORDED' THEN told_channel END,
+                      CASE WHEN verdict = 'GIVEN' AND standing_source = 'RECORDED' THEN told_recorder END,
+                      CASE WHEN verdict = 'GIVEN' AND standing_source = 'RECORDED' THEN told_at END,
                       pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(pg_catalog.jsonb_build_object(
                         'original', original, 'limit', limit_day, 'unknown', limit_unknown, 'draft', pg_catalog.jsonb_build_array(stop_code, stop_day, stop_state),
                         'agreement', verdict, 'by', CASE WHEN verdict IN ('GIVEN', 'SPOKEN_BY_RECEIVER') THEN by_whom END,
                         'amount', CASE WHEN verdict IN ('GIVEN', 'SPOKEN_BY_RECEIVER') THEN told_amount END, 'day', CASE WHEN verdict IN ('GIVEN', 'SPOKEN_BY_RECEIVER') THEN told_day END,
-                        'channel', CASE WHEN verdict = 'GIVEN' THEN told_channel END, 'recorded_by', CASE WHEN verdict = 'GIVEN' THEN told_recorder END,
-                        'recorded_at', CASE WHEN verdict = 'GIVEN' THEN told_at END,
+                        'channel', CASE WHEN verdict = 'GIVEN' AND standing_source = 'RECORDED' THEN told_channel END, 'recorded_by', CASE WHEN verdict = 'GIVEN' AND standing_source = 'RECORDED' THEN told_recorder END,
+                        'recorded_at', CASE WHEN verdict = 'GIVEN' AND standing_source = 'RECORDED' THEN told_at END, 'made_by', told_recorder, 'source', standing_source,
                         'held', held)::text, 'UTF8')), 'hex');
 END
 $$;

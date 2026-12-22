@@ -254,6 +254,95 @@ describe('for one change and its exact terms', () => {
   });
 });
 
+/**
+ * CONSTRUCTED: the routes refuse a call on a parcel already held for Ops, and the agreement a call carries leaves its parcel held for Ops, so a later refusal of the price on such a parcel is built by hand: a call copied
+ * from the order's first (without its request), written with the triggers of its table out of the way, in a transaction of its own that is rolled back if it fails (`terms-change-decision.db.test.ts` builds its own the same way).
+ */
+async function constructRefusal(
+  order: string,
+  reason: 'RECIPIENT_DECLINED' | 'FEE_DISPUTED',
+): Promise<void> {
+  await world.routes.admin.query('begin');
+  try {
+    await world.routes.admin.query('set local session_replication_role = replica');
+    await world.routes.admin.query(
+      `insert into recipient_contact_attempt
+         select (jsonb_populate_record(null::recipient_contact_attempt, to_jsonb(a) || $2::jsonb)).*
+           from (select * from recipient_contact_attempt where order_id = $1 order by performed_at limit 1) a`,
+      [
+        order,
+        JSON.stringify({
+          id: randomUUID(),
+          performed_at: new Date(Date.now() + 60_000).toISOString(),
+          location_change_request_id: null,
+          outcome: 'UNSUCCESSFUL',
+          pre_dispatch_outcome: 'unreachable',
+          reason_snapshot: {
+            reason_code: reason,
+            label: 'Said so on the call',
+            attribution: 'RECIPIENT',
+          },
+        }),
+      ],
+    );
+    await world.routes.admin.query('commit');
+  } catch (error) {
+    await world.routes.admin.query('rollback');
+    throw error;
+  }
+}
+
+describe('a refusal or a dispute of the price said after the agreement ends it', () => {
+  const said = (reason: 'RECIPIENT_DECLINED' | 'FEE_DISPUTED') => ({
+    outcome: 'unreachable',
+    reason_code: reason,
+    note: 'Said so on the call',
+  });
+
+  // Break caught (the security review of 22 December 2026): an agreement recorded and then taken back (the recipient refused, or disputed the price, on a later call) approving the change as if the recipient still
+  // agreed. Another record, made after, stands.
+  it.each([
+    ['a refusal', 'RECIPIENT_DECLINED'],
+    ['a dispute of the price', 'FEE_DISPUTED'],
+  ] as const)(
+    'ends the officer’s record: %s said since is told as such, and another record then stands',
+    async (_name, reason) => {
+      const { ready, order, requested } = await dearerChange();
+      expect((await kit.agrees(requested)).status).toBe(201);
+      expect((await kit.factsOf(requested))?.state).toBe('GIVEN');
+      const call = await kit.call(ready.rider, order, said(reason));
+      expect(call.status, call.text).toBe(201);
+      expect((await kit.factsOf(requested))?.state, 'what the record said before the refusal').toBe(
+        'PRICE_REFUSED',
+      );
+      const before = await kit.standing(order);
+      kit.refusedForWantOfAgreement(await kit.decides(requested, 'APPROVE'));
+      expect(await kit.standing(order)).toEqual(before);
+      // The recipient agrees again, to the officer: the new record stands (it is later than the refusal), and the first stays as it was written.
+      expect((await kit.agrees(requested, { channel: 'WHATSAPP' })).status).toBe(201);
+      expect((await kit.factsOf(requested))?.recorded?.channel).toBe('WHATSAPP');
+      expect(await kit.evidenceOf(order)).toHaveLength(2);
+    },
+  );
+
+  // Break caught: the agreement a call carried standing after the recipient refused on a later call (the sibling of the record). CONSTRUCTED: no route records that later call on a parcel held for Ops.
+  it('ends the agreement a call carried, the same way', async () => {
+    const ready = await oneRun();
+    const [order] = ready.orders as [string];
+    const due = await kit.priceOfKasoa(order);
+    expect(
+      (await kit.call(ready.rider, order, kit.toKasoa({ amount_due_minor: due }))).status,
+    ).toBe(201);
+    const requested = await kit.asks(order, { address: KASOA_PLACE });
+    expect((await kit.factsOf(requested))?.state).toBe('GIVEN');
+    // The route that would record it refuses (the parcel is held for Ops): the later call is built by hand.
+    expect((await kit.call(ready.rider, order, said('RECIPIENT_DECLINED'))).status).toBe(409);
+    await constructRefusal(order, 'RECIPIENT_DECLINED');
+    expect((await kit.factsOf(requested))?.state).toBe('PRICE_REFUSED');
+    kit.refusedForWantOfAgreement(await kit.decides(requested, 'APPROVE'));
+  });
+});
+
 describe('separation of duties', () => {
   // Break caught (the owner's decision 7): a checker who records the agreement and then approves on it, which would let one officer make the acceptance and approve it.
   it('does not let the officer who recorded the agreement decide the change, unless a Platform Admin', async () => {
@@ -280,6 +369,46 @@ describe('separation of duties', () => {
     );
     expect(approved.status, approved.text).toBe(200);
     expect((await kit.evidenceOf(order))[0]?.recorded_by).toBe(kit.senior.identity.id);
+  });
+
+  // Break caught (the security review of 22 December 2026): the officer who made the call that carries the agreement approving the change on it, while the officer who recorded the same agreement could not.
+  it('does not let the officer who made the call that carries the agreement decide the change either', async () => {
+    const ready = await oneRun();
+    const [order] = ready.orders as [string];
+    const due = await kit.priceOfKasoa(order);
+    expect((await kit.call(ready.rider, order, kit.toKasoa())).status).toBe(201);
+    const requested = await kit.asks(order, { address: KASOA_PLACE });
+    // The senior officer rings the recipient themselves (the follow-up call on a parcel held for Ops) and records what they agreed.
+    const body = {
+      contact_version: (await kit.record(order)).contact_version,
+      ...kit.toKasoa({ amount_due_minor: due }),
+    };
+    const rang = await kit.senior.client.post(
+      `${API}/orders/${order}/confirmation/attempts`,
+      body,
+      {
+        origin: OPS,
+        headers: { 'Idempotency-Key': randomUUID() },
+      },
+    );
+    expect(rang.status, rang.text).toBe(201);
+    expect((await kit.factsOf(requested))?.state).toBe('GIVEN');
+    const refused = await kit.decides(requested, 'APPROVE');
+    expect(refused.status, refused.text).toBe(422);
+    expect(kit.ruleOf(refused)).toBe('agreement_self_recorded');
+    expect((await kit.changeOf(requested.id))?.state).toBe('REQUESTED');
+    // Another senior officer decides it.
+    const another = await world.routes.actor(BUNDLE_IDS.seniorOps, HUB_A);
+    const shown = await another.client.get(`${API}/order-terms-changes/${requested.id}`);
+    const approved = await another.client.post(
+      `${API}/order-terms-changes/${requested.id}/decision`,
+      { decision: 'APPROVE', reviewed_terms: requested.reviewed_terms },
+      {
+        origin: OPS,
+        headers: { 'If-Match': shown.header('etag') ?? '', 'Idempotency-Key': randomUUID() },
+      },
+    );
+    expect(approved.status, approved.text).toBe(200);
   });
 
   it('lets the maker record what they were told, and a Platform Admin who asked, recorded and decides stand as the exception it is', async () => {
