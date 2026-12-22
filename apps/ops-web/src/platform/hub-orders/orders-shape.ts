@@ -1799,16 +1799,21 @@ export const AGREEMENT_STATES = [
   'NOT_NEEDED',
   'NOT_ASKED',
   'GIVEN',
-  'SPOKEN_BY_RECEIVER',
+  'PRICE_REFUSED',
   'DECLINED',
+  'SPOKEN_BY_RECEIVER',
   'MISSING',
 ] as const;
+export const LAST_DAY_UNKNOWN = ['WINDOW_UNSET', 'WINDOW_INVALID', 'NO_PROMISE'] as const;
+export type LastDayUnknown = (typeof LAST_DAY_UNKNOWN)[number];
 export type AgreementState = (typeof AGREEMENT_STATES)[number];
 
 /** The facts a checker decides on, as the API told them: days, a draft and what the recipient agreed, never a number, a name or an address. */
 export interface DecisionFactsView {
   readonly original_promise: string | null;
   readonly last_new_day: string | null;
+  /** Why the last day could not be worked out (contract 5.202.0): told only where `last_new_day` is null. */
+  readonly last_new_day_unknown?: LastDayUnknown;
   readonly draft: {
     readonly code: string;
     readonly service_date: string;
@@ -1857,12 +1862,17 @@ function parseDecisionFacts(body: unknown): DecisionFactsView | undefined {
   const amount = agreement.amount_due === undefined ? null : parseSignedMoney(agreement.amount_due);
   const agreedDay = agreement.service_date === undefined ? null : dayOf(agreement.service_date);
   if (by === undefined || amount === undefined || agreedDay === undefined) return undefined;
+  // Why no last day can be told is told for a last day that is not told, and for no other.
+  const unknown = body.last_new_day_unknown;
+  if (unknown !== undefined && (!isOneOf(LAST_DAY_UNKNOWN, unknown) || last !== null))
+    return undefined;
   // What was agreed is told for an agreement that exists, and for no other: the answer says one thing.
   const recorded = agreement.state === 'GIVEN' || agreement.state === 'SPOKEN_BY_RECEIVER';
   if (!recorded && (by !== null || amount !== null || agreedDay !== null)) return undefined;
   return {
     original_promise: original,
     last_new_day: last,
+    ...(unknown === undefined ? {} : { last_new_day_unknown: unknown }),
     draft,
     recipient_agreement: {
       state: agreement.state,

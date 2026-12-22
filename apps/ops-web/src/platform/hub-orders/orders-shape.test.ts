@@ -21,6 +21,7 @@ import {
   parseSummary,
   parseTerms,
   parseTermsChange,
+  AGREEMENT_STATES,
   parseTermsChangePage,
   parseWorklist,
   shareMove,
@@ -995,6 +996,65 @@ describe('a change of where a confirmed order goes (S1.39g)', () => {
     const needless = order();
     needless.terms_in_force.adjustments_next_page_token = 'earlier';
     expect(parseOrder(needless)).toBeUndefined();
+  });
+});
+
+/**
+ * What a checker decides a change on (contract 5.202.0, Batch 14's repairs, C). The real read is `terms-change-reprice-read`, captured from the API; each other body below is that read with only its facts changed, and says so
+ * (SYNTHETIC variations of one member). A body that tells the facts inconsistently is refused whole: nothing is read in its place.
+ */
+describe('the facts a checker decides a change on', () => {
+  const read = (): Record<string, unknown> =>
+    structuredClone(captured('terms-change-reprice-read'));
+  const withFacts = (change: Record<string, unknown>, more: Record<string, unknown>) => ({
+    ...change,
+    decision_facts: { ...(change.decision_facts as Record<string, unknown>), ...more },
+  });
+
+  it('reads the real read, and the reason a last day cannot be told where it cannot', () => {
+    expect(parseTermsChange(read())?.decision_facts).toMatchObject({
+      recipient_agreement: { state: 'NOT_ASKED' },
+    });
+    for (const reason of ['WINDOW_UNSET', 'WINDOW_INVALID', 'NO_PROMISE']) {
+      expect(
+        parseTermsChange(withFacts(read(), { last_new_day: null, last_new_day_unknown: reason }))
+          ?.decision_facts,
+      ).toMatchObject({ last_new_day: null, last_new_day_unknown: reason });
+    }
+  });
+
+  it.each([
+    ['a reason beside a day', { last_new_day_unknown: 'WINDOW_UNSET' }],
+    ['a reason it does not know', { last_new_day: null, last_new_day_unknown: 'THE_HUB_FORGOT' }],
+    [
+      'a state of the agreement it does not know',
+      { recipient_agreement: { state: 'NOT_A_STATE' } },
+    ],
+    [
+      'evidence beside a refusal of the price',
+      { recipient_agreement: { state: 'PRICE_REFUSED', agreed_by: 'RECIPIENT' } },
+    ],
+  ])('refuses the whole change that tells %s', (_name, more) => {
+    expect(parseTermsChange(withFacts(read(), more))).toBeUndefined();
+  });
+
+  it('reads each state of the agreement the contract names', () => {
+    for (const state of AGREEMENT_STATES) {
+      const evidence =
+        state === 'GIVEN'
+          ? {
+              agreed_by: 'RECIPIENT',
+              amount_due: { amount_minor: 8000, currency: 'GHS' },
+              service_date: '2026-12-22',
+            }
+          : state === 'SPOKEN_BY_RECEIVER'
+            ? { agreed_by: 'DESIGNATED_RECEIVER', service_date: '2026-12-22' }
+            : {};
+      expect(
+        parseTermsChange(withFacts(read(), { recipient_agreement: { state, ...evidence } }))
+          ?.decision_facts?.recipient_agreement.state,
+      ).toBe(state);
+    }
   });
 });
 

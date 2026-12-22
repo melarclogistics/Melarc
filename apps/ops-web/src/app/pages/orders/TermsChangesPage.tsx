@@ -446,7 +446,7 @@ function DecisionFacts({
           day ?? W.notRecorded,
         );
       case 'SPOKEN_BY_RECEIVER':
-        return W.agreementIs.SPOKEN_BY_RECEIVER(amount ?? W.notRecorded, day ?? W.notRecorded);
+        return W.agreementIs.SPOKEN_BY_RECEIVER(amount, day ?? W.notRecorded);
       default:
         return W.agreementIs[agreement.state];
     }
@@ -465,7 +465,11 @@ function DecisionFacts({
           {
             label: W.lastNewDay,
             value:
-              facts.last_new_day === null ? W.windowUnset : serviceDateText(facts.last_new_day),
+              facts.last_new_day === null
+                ? facts.last_new_day_unknown === undefined
+                  ? W.lastNewDayNotTold
+                  : W.lastNewDayUnknown[facts.last_new_day_unknown]
+                : serviceDateText(facts.last_new_day),
           },
           {
             label: W.draft,

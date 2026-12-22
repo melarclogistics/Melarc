@@ -111,7 +111,7 @@ openapi: 3.1.0
 
 info:
   title: Melarc Platform API
-  version: 5.201.0
+  version: 5.202.0
   summary: Pickup request through hub itemization.
   description: |
     Authoritative FE–BE contract per §39.1. Neither frontend nor backend may independently
@@ -4843,7 +4843,10 @@ paths:
         debit or credit, the portions of the payers and the commercial state each would give), who asked and why,
         whether a notice to an affected party goes with an approval (`notice_required`), and, once decided, who
         decided and what was written. A `REPRICE` change is `PERMISSION_DENIED` for a session that holds neither
-        reprice key.
+        reprice key. **5.202.0:** for a change that waits for a decision the `ETag` also covers the facts the
+        checker decides on (`decision_facts`) and whether the parcel is held: a fact that moved between the read
+        and the decision (the evidence of the recipient's agreement, the last day a new day can be agreed, the
+        draft that holds the parcel, a hold) makes the decision `stale`, and the officer reads and reviews again.
       responses:
         '200':
           description: OK
@@ -4866,6 +4869,8 @@ paths:
       # `recipient_agreement_required`); a change of the day moves the promise in the same transaction. (5.196.0) The agreement the approval
       # takes is the recipient's for THAT change: the same amount, the day the change moves to, the place it goes to (or the place in force),
       # made about the facts in force, by a receiver that still stands, whose request was not declined and which no applied version has used.
+      # (5.202.0) A change asked while a request for a place waited for Ops stays governed by that call whatever Ops answered, and so does a change
+      # to a place Ops declined; the `If-Match` is the ETag of the read, which covers the facts the checker decided on (a fact that moved is `stale`).
       x-permission: pricing.correction.approve
       x-error-codes:
         [
@@ -21193,16 +21198,20 @@ components:
           required: [original_promise, last_new_day, draft, recipient_agreement]
           additionalProperties: false
           description: >-
-            **What a checker decides the change on, beside it** (5.201.0): told by the detail read (`getOrderTermsChange`) of a change that waits for a decision, for the change's own order and under the keys that read the
-            change (no new permission), and by nothing else (not by a list, not by a decided change). Never a number, a name or an address. `original_promise` is the order's first promise; `last_new_day` the last day a new day
-            can be agreed (the original promise plus the hub's reschedule window, or the limit fixed when the one extension was granted, whichever is later), null where the hub's window is not set; `draft` the draft that holds
-            the parcel, null where none does; `recipient_agreement` what the approval would find of the recipient's agreement now (asked of the same check): `NOT_NEEDED` where the recipient's share does not rise,
-            `DECLINED` where the place was declined, `NOT_ASKED` where it rises and no call or day is behind the change, so that the approval asks for no agreement of the recipient, `GIVEN` where an agreement the
-            recipient spoke stands for exactly this change, `SPOKEN_BY_RECEIVER` where only a receiver the recipient named spoke (it never raises what the recipient pays), `MISSING` otherwise, with what was agreed (who
-            spoke, the amount, the day) where one was recorded. The decision judges everything again.
+            **What a checker decides the change on, beside it** (5.201.0; 5.202.0): told by the detail read (`getOrderTermsChange`) of a change that waits for a decision, for the change's own order, by a key of the change's own kind
+            and within the officer's hubs (no new permission), and by nothing else (not by a list, not by a decided change). Never a number, a name or an address. `original_promise` is the order's first promise; `last_new_day` the last
+            day a new day can be agreed (the original promise plus the hub's reschedule window, or the limit fixed when the one extension was granted, whichever is later, worked out as the judgement of a new day works it out, a grant
+            made before its limit was kept included), null where it cannot be worked out, and then `last_new_day_unknown` says why (`WINDOW_UNSET`: the hub has set no window; `WINDOW_INVALID`: what it set is not a usable number;
+            `NO_PROMISE`: the order has no first promise); `draft` the draft that holds the parcel, null where none does; `recipient_agreement` what the approval would find of the recipient's agreement now, asked of the same
+            check: `NOT_NEEDED` where the recipient's share does not rise, `NOT_ASKED` where it rises and no call, day or request for a place is behind the change, so that the approval asks for no agreement of the recipient,
+            `GIVEN` where an agreement the recipient spoke stands for exactly this change, and no other row supplies it, then, where none stands, the reason in the order of what is most true now: `PRICE_REFUSED` (the recipient
+            refused or disputed the price and nothing since has settled it), `DECLINED` (Ops declined the place the recipient asked for and no request waits now), `SPOKEN_BY_RECEIVER` (a receiver the recipient named proposed this place:
+            it never raises what the recipient pays, and an amount is told only if one was recorded) and `MISSING` (no evidence for this change), with what was agreed (who spoke, the amount, the day) where one was recorded. The
+            decision judges everything again.
           properties:
             original_promise: { type: [string, 'null'], format: date }
             last_new_day: { type: [string, 'null'], format: date }
+            last_new_day_unknown: { type: string, enum: [WINDOW_UNSET, WINDOW_INVALID, NO_PROMISE] }
             draft:
               type: [object, 'null']
               required: [code, service_date, state]
@@ -21216,7 +21225,7 @@ components:
               required: [state]
               additionalProperties: false
               properties:
-                state: { type: string, enum: [NOT_NEEDED, NOT_ASKED, GIVEN, SPOKEN_BY_RECEIVER, DECLINED, MISSING] }
+                state: { type: string, enum: [NOT_NEEDED, NOT_ASKED, GIVEN, PRICE_REFUSED, DECLINED, SPOKEN_BY_RECEIVER, MISSING] }
                 agreed_by: { type: string, enum: [RECIPIENT, DESIGNATED_RECEIVER] }
                 amount_due: { $ref: '#/components/schemas/Money' }
                 service_date: { type: string, format: date }

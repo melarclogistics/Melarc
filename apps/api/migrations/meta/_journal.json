@@ -1814,6 +1814,13 @@
       "when": 1797895037980,
       "tag": "0258_settlement_tells_a_place_the_same_way",
       "breakpoints": true
+    },
+    {
+      "idx": 259,
+      "version": "7",
+      "when": 1797896034572,
+      "tag": "0259_checker_is_given_one_decision",
+      "breakpoints": true
     }
   ]
 }

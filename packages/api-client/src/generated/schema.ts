@@ -2,8 +2,8 @@
  * GENERATED FILE - DO NOT EDIT.
  *
  * Wire types for the Melarc API, generated from contracts/openapi.yaml:
- *   Melarc Platform API 5.201.0
- *   SHA-256 35bf94959e8c021676679136eaf86f11d63c9297fa14a75b41cd01434e14291e (of the contract, line endings normalized to LF)
+ *   Melarc Platform API 5.202.0
+ *   SHA-256 3107c46ea8677567be969617239965a377542ee87392cf068905d40056d523f3 (of the contract, line endings normalized to LF)
  * Generator: openapi-typescript 7.13.0
  * Regenerate with: pnpm run api-client:generate
  */
@@ -2987,7 +2987,10 @@ export interface paths {
          *     debit or credit, the portions of the payers and the commercial state each would give), who asked and why,
          *     whether a notice to an affected party goes with an approval (`notice_required`), and, once decided, who
          *     decided and what was written. A `REPRICE` change is `PERMISSION_DENIED` for a session that holds neither
-         *     reprice key.
+         *     reprice key. **5.202.0:** for a change that waits for a decision the `ETag` also covers the facts the
+         *     checker decides on (`decision_facts`) and whether the parcel is held: a fact that moved between the read
+         *     and the decision (the evidence of the recipient's agreement, the last day a new day can be agreed, the
+         *     draft that holds the parcel, a hold) makes the decision `stale`, and the officer reads and reviews again.
          */
         get: operations["getOrderTermsChange"];
         put?: never;
@@ -13509,12 +13512,14 @@ export interface components {
             reviewed_terms: string;
             /** @description Whether an approval writes a notice to an affected party (the price changes). A route that keeps the price raises no financial notice. */
             notice_required: boolean;
-            /** @description **What a checker decides the change on, beside it** (5.201.0): told by the detail read (`getOrderTermsChange`) of a change that waits for a decision, for the change's own order and under the keys that read the change (no new permission), and by nothing else (not by a list, not by a decided change). Never a number, a name or an address. `original_promise` is the order's first promise; `last_new_day` the last day a new day can be agreed (the original promise plus the hub's reschedule window, or the limit fixed when the one extension was granted, whichever is later), null where the hub's window is not set; `draft` the draft that holds the parcel, null where none does; `recipient_agreement` what the approval would find of the recipient's agreement now (asked of the same check): `NOT_NEEDED` where the recipient's share does not rise, `DECLINED` where the place was declined, `NOT_ASKED` where it rises and no call or day is behind the change, so that the approval asks for no agreement of the recipient, `GIVEN` where an agreement the recipient spoke stands for exactly this change, `SPOKEN_BY_RECEIVER` where only a receiver the recipient named spoke (it never raises what the recipient pays), `MISSING` otherwise, with what was agreed (who spoke, the amount, the day) where one was recorded. The decision judges everything again. */
+            /** @description **What a checker decides the change on, beside it** (5.201.0; 5.202.0): told by the detail read (`getOrderTermsChange`) of a change that waits for a decision, for the change's own order, by a key of the change's own kind and within the officer's hubs (no new permission), and by nothing else (not by a list, not by a decided change). Never a number, a name or an address. `original_promise` is the order's first promise; `last_new_day` the last day a new day can be agreed (the original promise plus the hub's reschedule window, or the limit fixed when the one extension was granted, whichever is later, worked out as the judgement of a new day works it out, a grant made before its limit was kept included), null where it cannot be worked out, and then `last_new_day_unknown` says why (`WINDOW_UNSET`: the hub has set no window; `WINDOW_INVALID`: what it set is not a usable number; `NO_PROMISE`: the order has no first promise); `draft` the draft that holds the parcel, null where none does; `recipient_agreement` what the approval would find of the recipient's agreement now, asked of the same check: `NOT_NEEDED` where the recipient's share does not rise, `NOT_ASKED` where it rises and no call, day or request for a place is behind the change, so that the approval asks for no agreement of the recipient, `GIVEN` where an agreement the recipient spoke stands for exactly this change, and no other row supplies it, then, where none stands, the reason in the order of what is most true now: `PRICE_REFUSED` (the recipient refused or disputed the price and nothing since has settled it), `DECLINED` (Ops declined the place the recipient asked for and no request waits now), `SPOKEN_BY_RECEIVER` (a receiver the recipient named proposed this place: it never raises what the recipient pays, and an amount is told only if one was recorded) and `MISSING` (no evidence for this change), with what was agreed (who spoke, the amount, the day) where one was recorded. The decision judges everything again. */
             decision_facts?: {
                 /** Format: date */
                 original_promise: string | null;
                 /** Format: date */
                 last_new_day: string | null;
+                /** @enum {string} */
+                last_new_day_unknown?: "WINDOW_UNSET" | "WINDOW_INVALID" | "NO_PROMISE";
                 draft: {
                     code: string;
                     /** Format: date */
@@ -13523,7 +13528,7 @@ export interface components {
                 } | null;
                 recipient_agreement: {
                     /** @enum {string} */
-                    state: "NOT_NEEDED" | "NOT_ASKED" | "GIVEN" | "SPOKEN_BY_RECEIVER" | "DECLINED" | "MISSING";
+                    state: "NOT_NEEDED" | "NOT_ASKED" | "GIVEN" | "PRICE_REFUSED" | "DECLINED" | "SPOKEN_BY_RECEIVER" | "MISSING";
                     /** @enum {string} */
                     agreed_by?: "RECIPIENT" | "DESIGNATED_RECEIVER";
                     amount_due?: components["schemas"]["Money"];

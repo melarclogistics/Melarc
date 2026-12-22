@@ -880,6 +880,10 @@ export const ORDER_TERMS_CHANGE_SCHEMA = described({
       properties: {
         original_promise: { type: ['string', 'null'], format: 'date' },
         last_new_day: { type: ['string', 'null'], format: 'date' },
+        last_new_day_unknown: {
+          type: 'string',
+          enum: ['WINDOW_UNSET', 'WINDOW_INVALID', 'NO_PROMISE'],
+        },
         draft: {
           type: ['object', 'null'],
           required: ['code', 'service_date', 'state'],
@@ -901,8 +905,9 @@ export const ORDER_TERMS_CHANGE_SCHEMA = described({
                 'NOT_NEEDED',
                 'NOT_ASKED',
                 'GIVEN',
-                'SPOKEN_BY_RECEIVER',
+                'PRICE_REFUSED',
                 'DECLINED',
+                'SPOKEN_BY_RECEIVER',
                 'MISSING',
               ],
             },

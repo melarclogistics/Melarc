@@ -111,6 +111,8 @@ export interface OrderTermsChangeView {
 export interface TermsDecisionFacts {
   readonly original_promise: string | null;
   readonly last_new_day: string | null;
+  /** Why the last day could not be worked out (contract 5.202.0): present only where `last_new_day` is null. */
+  readonly last_new_day_unknown?: 'WINDOW_UNSET' | 'WINDOW_INVALID' | 'NO_PROMISE';
   readonly draft: {
     readonly code: string;
     readonly service_date: string;
@@ -118,7 +120,13 @@ export interface TermsDecisionFacts {
   } | null;
   readonly recipient_agreement: {
     readonly state:
-      'NOT_NEEDED' | 'NOT_ASKED' | 'GIVEN' | 'SPOKEN_BY_RECEIVER' | 'DECLINED' | 'MISSING';
+      | 'NOT_NEEDED'
+      | 'NOT_ASKED'
+      | 'GIVEN'
+      | 'PRICE_REFUSED'
+      | 'DECLINED'
+      | 'SPOKEN_BY_RECEIVER'
+      | 'MISSING';
     readonly agreed_by?: 'RECIPIENT' | 'DESIGNATED_RECEIVER';
     readonly amount_due?: Money;
     readonly service_date?: string;
@@ -128,6 +136,7 @@ export interface TermsDecisionFacts {
 interface DecisionFactsRow {
   readonly out_original_promise: string | null;
   readonly out_last_new_day: string | null;
+  readonly out_last_new_day_unknown: TermsDecisionFacts['last_new_day_unknown'] | null;
   readonly out_draft_code: string | null;
   readonly out_draft_day: string | null;
   readonly out_draft_state: string | null;
@@ -135,11 +144,16 @@ interface DecisionFactsRow {
   readonly out_agreed_by: 'RECIPIENT' | 'DESIGNATED_RECEIVER' | null;
   readonly out_agreed_amount_minor: number | string | null;
   readonly out_agreed_day: string | null;
+  /** The database's digest of what the facts tell and of whether the parcel is held: it goes into the `ETag`, and is never told. */
+  readonly out_digest: string;
 }
 
 const decisionFactsOf = (row: DecisionFactsRow): TermsDecisionFacts => ({
   original_promise: row.out_original_promise,
   last_new_day: row.out_last_new_day,
+  ...(row.out_last_new_day_unknown === null
+    ? {}
+    : { last_new_day_unknown: row.out_last_new_day_unknown }),
   draft:
     row.out_draft_code === null || row.out_draft_day === null || row.out_draft_state === null
       ? null
@@ -331,9 +345,18 @@ export function termsChangeViewOf(
   };
 }
 
-/** The `ETag` of a change as it is read: the digest of its view **without the names of the officers** (a name is read beside it and is no part of what a decision is made on) and of its `version`. */
-export const termsChangeEtagOf = (row: ChangeRow): string =>
-  orderEtagOf(termsChangeViewOf(row, new Map()), Number(row.version));
+/**
+ * The `ETag` of a change as it is read: the digest of its view **without the names of the officers** (a name is read beside it and is no part of what a decision is made on) and of its `version`, and, for a change that
+ * waits for a decision, **of the facts it is decided on** (contract 5.202.0: the database's digest of the evidence of the recipient's agreement, the last day a new day can be agreed, the draft and whether the parcel is held), so
+ * that a fact that moved between the read and the decision makes the decision stale and the officer reviews again.
+ */
+export const termsChangeEtagOf = (row: ChangeRow, factsDigest = ''): string =>
+  orderEtagOf(
+    factsDigest === ''
+      ? termsChangeViewOf(row, new Map())
+      : { ...termsChangeViewOf(row, new Map()), facts_digest: factsDigest },
+    Number(row.version),
+  );
 
 /**
  * The hubs the keys of repricing of a session reach, taken from the scopes of **those grants** and never from the grant that opens the list or the detail (`pricing.correction.create` may be broader): every hub for
@@ -744,7 +767,12 @@ export class OrderTermsChanges {
       const before = await this.#row(tx, changeId);
       if (before === undefined) throw ApiException.of(ErrorCode.NotFound, 'Not found');
       const beforeView = termsChangeViewOf(before, new Map());
-      if (!orderEtagMatches(request.ifMatch, termsChangeEtagOf(before))) {
+      if (
+        !orderEtagMatches(
+          request.ifMatch,
+          termsChangeEtagOf(before, await this.#factsDigestOf(tx, before)),
+        )
+      ) {
         throw conflict('stale', 'The change has changed since it was read');
       }
       if (before.state !== 'REQUESTED') {
@@ -1067,8 +1095,8 @@ export class OrderTermsChanges {
         row.state === 'REQUESTED'
           ? (
               await tx.execute(
-                sql`select out_original_promise::text as out_original_promise, out_last_new_day::text as out_last_new_day, out_draft_code, out_draft_day::text as out_draft_day,
-                           out_draft_state, out_agreement, out_agreed_by, out_agreed_amount_minor, out_agreed_day::text as out_agreed_day
+                sql`select out_original_promise::text as out_original_promise, out_last_new_day::text as out_last_new_day, out_last_new_day_unknown, out_draft_code, out_draft_day::text as out_draft_day,
+                           out_draft_state, out_agreement, out_agreed_by, out_agreed_amount_minor, out_agreed_day::text as out_agreed_day, out_digest
                       from melarc.terms_change_decision_facts(${changeId}::uuid)`,
               )
             ).rows[0]
@@ -1078,7 +1106,10 @@ export class OrderTermsChanges {
           facts === undefined
             ? view
             : { ...view, decision_facts: decisionFactsOf(facts as unknown as DecisionFactsRow) },
-        etag: termsChangeEtagOf(row),
+        etag: termsChangeEtagOf(
+          row,
+          facts === undefined ? '' : (facts as unknown as DecisionFactsRow).out_digest,
+        ),
       };
     });
   }
@@ -1120,10 +1151,19 @@ export class OrderTermsChanges {
     const notices = await this.#noticesOf(tx, [row]);
     const view = termsChangeViewOf(row, names, notices);
     return {
-      answer: { change: view, etag: termsChangeEtagOf(row) },
+      answer: { change: view, etag: termsChangeEtagOf(row, await this.#factsDigestOf(tx, row)) },
       view,
       hub: row.responsible_hub_id,
     };
+  }
+
+  /** The digest of the facts a change that waits for a decision is decided on (the database's), which is part of its `ETag`; nothing for a change that is decided. */
+  async #factsDigestOf(tx: ReturnType<typeof transactionOf>, row: ChangeRow): Promise<string> {
+    if (row.state !== 'REQUESTED') return '';
+    const found = await tx.execute(
+      sql`select out_digest from melarc.terms_change_decision_facts(${row.id}::uuid)`,
+    );
+    return (found.rows[0] as { out_digest?: string } | undefined)?.out_digest ?? '';
   }
 
   async #namesOf(

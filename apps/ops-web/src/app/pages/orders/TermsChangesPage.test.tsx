@@ -1221,6 +1221,18 @@ describe('what the decision rests on, beside the change', () => {
       D.agreementIs.SPOKEN_BY_RECEIVER('GH₵80.00', day('2026-12-22')),
       D.nextStep.SPOKEN_BY_RECEIVER,
     ],
+    [
+      'a receiver\u2019s proposal with no amount recorded',
+      { state: 'SPOKEN_BY_RECEIVER', agreed_by: 'DESIGNATED_RECEIVER', service_date: '2026-12-22' },
+      D.agreementIs.SPOKEN_BY_RECEIVER(undefined, day('2026-12-22')),
+      D.nextStep.SPOKEN_BY_RECEIVER,
+    ],
+    [
+      'a price the recipient refused',
+      { state: 'PRICE_REFUSED' },
+      D.agreementIs.PRICE_REFUSED,
+      D.nextStep.PRICE_REFUSED,
+    ],
     ['declined', { state: 'DECLINED' }, D.agreementIs.DECLINED, D.nextStep.DECLINED],
     ['missing', { state: 'MISSING' }, D.agreementIs.MISSING, D.nextStep.MISSING],
     ['not needed', { state: 'NOT_NEEDED' }, D.agreementIs.NOT_NEEDED, D.nextStep.NOT_NEEDED],
@@ -1233,6 +1245,70 @@ describe('what the decision rests on, beside the change', () => {
       expect(factOf(D.next)).toHaveTextContent(nextText);
     },
   );
+
+  // Break caught (Batch 14's repairs, C): a receiver told as if quoted a price nobody recorded, the words of "not recorded" standing where "no amount was ever told" is the fact.
+  it('does not imply that a receiver was quoted an amount when none was recorded', async () => {
+    open(
+      {
+        [WREAD]: () =>
+          json(
+            200,
+            told({
+              state: 'SPOKEN_BY_RECEIVER',
+              agreed_by: 'DESIGNATED_RECEIVER',
+              service_date: '2026-12-22',
+            }),
+            { ETag: '"w1"' },
+          ),
+      },
+      CHECKER,
+      at().path,
+    );
+    expect(await screen.findByRole('heading', { name: D.title })).toBeVisible();
+    expect(factOf(D.agreement)).toHaveTextContent(/No amount was recorded/);
+    expect(factOf(D.agreement)).not.toHaveTextContent(/GH₵|was told/);
+  });
+
+  // The words of each state say what the approval will do: refused for every state in which no agreement of the recipient stands where one is asked, and not refused where one stands or none is asked. (The route case of
+  // the database holds that the state is the approval's own answer.)
+  it.each([
+    ['NOT_NEEDED', false],
+    ['NOT_ASKED', false],
+    ['GIVEN', false],
+    ['PRICE_REFUSED', true],
+    ['DECLINED', true],
+    ['SPOKEN_BY_RECEIVER', true],
+    ['MISSING', true],
+  ] as const)('tells the next step of %s as refused: %s', (state, refused) => {
+    expect(D.nextStep[state].includes('will be refused')).toBe(refused);
+  });
+
+  // Break caught (Batch 14's repairs, C): every last day that could not be worked out told as the hub having set no window.
+  it.each([
+    ['WINDOW_UNSET', D.lastNewDayUnknown.WINDOW_UNSET],
+    ['WINDOW_INVALID', D.lastNewDayUnknown.WINDOW_INVALID],
+    ['NO_PROMISE', D.lastNewDayUnknown.NO_PROMISE],
+  ])('tells a last day that cannot be told by its reason: %s', async (reason, text) => {
+    open(
+      {
+        [WREAD]: () =>
+          json(
+            200,
+            {
+              ...WAITING,
+              decision_facts: { ...FACTS, last_new_day: null, last_new_day_unknown: reason },
+            },
+            { ETag: '"w1"' },
+          ),
+      },
+      CHECKER,
+      at().path,
+    );
+    expect(await screen.findByRole('heading', { name: D.title })).toBeVisible();
+    expect(factOf(D.lastNewDay)).toHaveTextContent(text);
+    if (reason !== 'WINDOW_UNSET')
+      expect(factOf(D.lastNewDay)).not.toHaveTextContent(/set no window/);
+  });
 
   // Break caught: a facts block drawn from nothing, a guess in its place, or a decision offered with no way to read the facts again.
   it('says that the facts could not be read where the API gave none, guesses none, and reads the change again', async () => {

@@ -974,7 +974,12 @@ export const ORDERS_WORDS = {
       agreement: 'The recipient’s agreement',
       next: 'What it needs next',
       notRecorded: 'Not recorded',
-      windowUnset: 'Not known: the hub has set no window for a new day',
+      lastNewDayUnknown: {
+        WINDOW_UNSET: 'Not known: the hub has set no window for a new day',
+        WINDOW_INVALID: 'Not known: the hub’s window for a new day is not a usable number',
+        NO_PROMISE: 'Not known: this order has no first promise',
+      },
+      lastNewDayNotTold: 'Not known: the API did not say why',
       noDraft: 'On no draft run',
       draftIs: (code: string, day: string, state: string): string =>
         `${code}, for ${day} (${state})`,
@@ -984,9 +989,14 @@ export const ORDERS_WORDS = {
           'Not asked for: no call or day is behind this change, so the approval does not ask for it. The recipient’s share goes up and the recipient is told after.',
         GIVEN: (by: string, amount: string, day: string): string =>
           `${by} agreed to pay ${amount} for ${day}.`,
-        SPOKEN_BY_RECEIVER: (amount: string, day: string): string =>
-          `Only a receiver the recipient named spoke, and was told ${amount} for ${day}. That never raises what the recipient pays.`,
-        DECLINED: 'Not given: the place was declined.',
+        SPOKEN_BY_RECEIVER: (amount: string | undefined, day: string): string =>
+          amount === undefined
+            ? `A receiver the recipient named proposed this place for ${day}. No amount was recorded for them, and what a receiver says never raises what the recipient pays.`
+            : `A receiver the recipient named spoke for ${day}, and the record holds ${amount} beside it. What a receiver says never raises what the recipient pays.`,
+        PRICE_REFUSED:
+          'Not given: the recipient refused or disputed the price, and nothing since has settled it.',
+        DECLINED:
+          'Not given: Ops declined the place the recipient asked for, and no request waits now.',
         MISSING:
           'Not recorded: no agreement of the recipient stands for this amount, this day and this place.',
       },
@@ -998,6 +1008,8 @@ export const ORDERS_WORDS = {
         GIVEN: 'The recipient’s agreement stands: decide the change.',
         SPOKEN_BY_RECEIVER:
           'The approval will be refused. The recipient is to agree to this amount on a call of their own.',
+        PRICE_REFUSED:
+          'The approval will be refused while the refusal stands. Reject this change, or have the refusal settled first.',
         DECLINED:
           'The approval will be refused. The recipient is to agree to this amount for a place that stands, on a call.',
         MISSING:
