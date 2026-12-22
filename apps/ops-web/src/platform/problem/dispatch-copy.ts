@@ -384,6 +384,19 @@ export const CALL_WORDS = {
    * reached the recipient and agreed nothing, and nothing waits for Ops), where an officer's call is taken again; it claims nothing but what happened. `awaitsOffice` is said instead of the form for every other held
    * parcel, which waits for the office: the words of the refusal the server gives a call there (`awaits_ops`), so that the officer is not led to a form that would be refused.
    */
+  /**
+   * **The one call a held parcel takes while a change waits for the recipient's agreement** (Batch 14's repairs, C2). The amount, the place and the day are the API's own; the officer says only that the recipient agreed to
+   * exactly that. **Drafts for the Product Owner.**
+   */
+  agreementFollowUp: {
+    title: 'A change is waiting for the recipient\u2019s agreement',
+    askPlace: (amount: string, place: string, day: string): string =>
+      `The recipient is to agree to pay ${amount} for the delivery to ${place} on ${day}. The change that raises what they pay cannot be approved without it.`,
+    askDay: (amount: string, day: string): string =>
+      `The recipient is to agree to pay ${amount} for the delivery on ${day}. The change that raises what they pay cannot be approved without it.`,
+    only: 'If the recipient has just agreed to exactly this on a call, record it here. Nothing else of the parcel changes: the request that is waiting stays as it is, and a senior officer decides the change. Any other call on this parcel waits for the office.',
+    act: (amount: string): string => `The recipient agreed to pay ${amount}`,
+  },
   held: {
     followUp:
       'A call reached the recipient and nothing was agreed. Record what is agreed on this call.',

@@ -223,6 +223,30 @@ export const RECIPIENT_CONFIRMATION_SCHEMA = described({
     current_caller: CURRENT_CALLER,
     replacement_unreached: { type: 'boolean', enum: [true] },
     held_for_arrangement: { type: 'boolean', enum: [true] },
+    agreement_follow_up: {
+      type: 'object',
+      required: ['terms_change_id', 'place', 'amount_due', 'service_date', 'moves_day'],
+      additionalProperties: false,
+      properties: {
+        terms_change_id: { type: 'string', format: 'uuid' },
+        place: {
+          type: 'object',
+          required: ['address'],
+          additionalProperties: false,
+          properties: { address: { type: 'string' }, landmark: { type: 'string' } },
+        },
+        amount_due: {
+          type: 'object',
+          required: ['amount_minor', 'currency'],
+          properties: {
+            amount_minor: { type: 'integer' },
+            currency: { type: 'string', enum: ['GHS'] },
+          },
+        },
+        service_date: { type: 'string', format: 'date' },
+        moves_day: { type: 'boolean' },
+      },
+    },
     morning_notice: MORNING_NOTICE_SCHEMA,
     card: DELIVERY_CARD_SCHEMA,
   },

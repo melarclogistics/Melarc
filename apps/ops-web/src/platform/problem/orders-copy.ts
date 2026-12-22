@@ -1007,13 +1007,13 @@ export const ORDERS_WORDS = {
           'Decide the change knowing that the recipient has not agreed to the higher amount. To have the agreement first, record it on a call.',
         GIVEN: 'The recipient’s agreement stands: decide the change.',
         SPOKEN_BY_RECEIVER:
-          'The approval will be refused. The recipient is to agree to this amount on a call of their own.',
+          'The approval will be refused. The recipient is to agree to this amount themselves: record it on the parcel’s call page.',
         PRICE_REFUSED:
           'The approval will be refused while the refusal stands. Reject this change, or have the refusal settled first.',
         DECLINED:
           'The approval will be refused. The recipient is to agree to this amount for a place that stands, on a call.',
         MISSING:
-          'The approval will be refused. Record the recipient’s agreement to this amount on a call first.',
+          'The approval will be refused. Record the recipient’s agreement to this amount on the parcel’s call page first: a parcel held for the office offers the follow-up for exactly this change.',
       },
     },
     needs: {
@@ -2038,7 +2038,7 @@ export const ORDERS_COPY: readonly CopyRule[] = [
     operation: 'decideOrderTermsChange',
     context: 'recipient_agreement_required',
     code: 'STATE_CONFLICT',
-    text: 'The recipient’s own agreement to the new amount is not recorded yet, so nothing was changed. An officer records it on a call with the recipient; it cannot be given from this page. Approve again once it is recorded.',
+    text: 'The recipient’s own agreement to the new amount is not recorded yet, so nothing was changed. An officer records it on the parcel’s call page (a parcel held for the office offers the follow-up for exactly this change); it cannot be given from this page. Approve again once it is recorded.',
   },
   {
     operation: 'decideOrderTermsChange',

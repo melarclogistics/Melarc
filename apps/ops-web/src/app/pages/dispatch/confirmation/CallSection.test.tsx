@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -2341,5 +2344,103 @@ describe('who agreed, and whether the amount was agreed', () => {
       outcome: 'address_correction',
       corrected_address: { address: 'Office Tower, fourth floor' },
     });
+  });
+});
+
+/**
+ * **The one call a held parcel takes while a change waits for the recipient's agreement** (SLICE-002, Batch 14's repairs, C2). The record says so (`agreement_follow_up`, the member of the real record the API
+ * captured in `record-agreement-follow-up`, set on the builder's held record: SYNTHETIC record, REAL member); the page draws the one act and no form, sends exactly the body the follow-up is, and tells every
+ * other outcome in the server's words.
+ */
+describe('a change waits for the recipient’s agreement on a held parcel', () => {
+  const FOLLOW_UP = (
+    JSON.parse(
+      readFileSync(
+        resolve(
+          import.meta.dirname,
+          '../../../../../test/fixtures/confirmation/record-agreement-follow-up.json',
+        ),
+        'utf8',
+      ),
+    ) as { agreement_follow_up: Record<string, unknown> }
+  ).agreement_follow_up;
+  const W = CALL_WORDS.agreementFollowUp;
+  const waiting = (more: Record<string, unknown> = {}) =>
+    recordHeldForOps({ agreement_follow_up: { ...FOLLOW_UP, ...more } });
+  const answered = () => json(201, recordHeldForOps());
+
+  it('draws the one act with the amount, the place and the day the API gave, and no form', async () => {
+    open(WORK_KEYS, {}, waiting());
+    await page();
+    expect(await screen.findByText(W.title)).toBeVisible();
+    expect(
+      screen.getByText(/The recipient is to agree to pay GHS 80\.00 for the delivery to/),
+    ).toBeVisible();
+    expect(screen.getByText(/Kasoa Junction, filling station/)).toBeVisible();
+    expect(screen.getByRole('button', { name: W.act('GHS 80.00') })).toBeVisible();
+    // Nothing of the call form is drawn: no outcome to choose, no amount to type, no place to change.
+    expect(screen.queryByRole('radiogroup', { name: /How did the call go/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Record the call' })).toBeNull();
+    expect(screen.queryByRole('textbox', { name: /amount the recipient was told/i })).toBeNull();
+    expect(screen.getByText(CALL_WORDS.held.awaitsOffice)).toBeVisible();
+  });
+
+  it('sends exactly the follow-up of a place: the version, an address correction at that place and the recipient’s agreement to that amount, under one key', async () => {
+    const { user } = open(WORK_KEYS, { [ATTEMPT]: answered }, waiting());
+    await page();
+    await user.click(await screen.findByRole('button', { name: W.act('GHS 80.00') }));
+    await waitFor(() => {
+      expect(sent(ATTEMPT)).toHaveLength(1);
+    });
+    expect(await bodyOf()).toEqual({
+      contact_version: VERSION_A,
+      outcome: 'address_correction',
+      corrected_address: { address: 'Kasoa Junction, filling station' },
+      agreement: { agreed_by: 'RECIPIENT', amount_due_minor: 8000 },
+    });
+    expect(sent(ATTEMPT)[0]?.headers.get('Idempotency-Key') ?? '').toMatch(KEY);
+    // The agreement stands now: the record no longer tells a follow-up, and says the call is recorded.
+    expect(await screen.findByText(/The call is recorded/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: W.act('GHS 80.00') })).toBeNull();
+  });
+
+  it('sends a reschedule to the day when the change moves the day, and no place', async () => {
+    const { user } = open(
+      WORK_KEYS,
+      { [ATTEMPT]: answered },
+      waiting({ moves_day: true, service_date: '2026-12-28' }),
+    );
+    await page();
+    await user.click(await screen.findByRole('button', { name: W.act('GHS 80.00') }));
+    await waitFor(() => {
+      expect(sent(ATTEMPT)).toHaveLength(1);
+    });
+    expect(await bodyOf()).toEqual({
+      contact_version: VERSION_A,
+      outcome: 'reschedule',
+      requested_date: '2026-12-28',
+      agreement: { agreed_by: 'RECIPIENT', amount_due_minor: 8000 },
+    });
+  });
+
+  // Break caught: a refusal of the server told in the page's words, or the record left as the page read it: the officer is told what the server said (the parcel is not as the page read it) and reads the record again.
+  it('tells a refusal in the server’s words and offers to read the record again', async () => {
+    const { user } = open(
+      WORK_KEYS,
+      { [ATTEMPT]: () => refusal(409, 'STATE_CONFLICT', { rule: 'awaits_ops' }) },
+      waiting(),
+    );
+    await page();
+    await user.click(await screen.findByRole('button', { name: W.act('GHS 80.00') }));
+    await alertSaying(/./);
+    expect(sent(ATTEMPT)).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Read the record again' })).toBeVisible();
+  });
+
+  it('draws nothing of it for a session that may not call: it reads the record only', async () => {
+    open(['dispatch.read'], {}, waiting());
+    await page();
+    expect(screen.queryByText(W.title)).toBeNull();
+    expect(screen.queryByRole('button', { name: W.act('GHS 80.00') })).toBeNull();
   });
 });

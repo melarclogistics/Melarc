@@ -1,0 +1,74 @@
+{
+  "order_id": "08674dac-1046-4b26-9b55-994782d9136e",
+  "state": "DETAILS_CORRECTION_REQUIRED",
+  "contact_version": "01a29d22-8041-729b-93da-28da44e318fe",
+  "confirmation_attempts": [
+    {
+      "attempted_at": "2026-12-22T09:43:35.302Z",
+      "actor_id": "4a6b3f7a-c895-4f17-bd91-dca0e3a842e5",
+      "performed_by_actor_type": "RIDER",
+      "outcome": "address_correction",
+      "reason_code": null,
+      "reason_label": null,
+      "superseded": false,
+      "attempt_id": "c9680077-6ec0-45f3-811f-ced8f38358db",
+      "delivery_run_id": "88323654-9f5d-4d5b-88e8-cbaf24b18d2d",
+      "takeover": false,
+      "requested_date": null,
+      "requested_window": null,
+      "restoration": null
+    }
+  ],
+  "refined_location_note": null,
+  "escalated_at": null,
+  "delivery_day": {
+    "date": "2026-12-22",
+    "call_required": false,
+    "confirmed_by_rider": false,
+    "confirmed_by_ops": false,
+    "carry_paths": [],
+    "carry_holds": [
+      "ADDRESS_CORRECTION"
+    ],
+    "qualifying_attempt_ids": []
+  },
+  "current_caller": null,
+  "agreement_follow_up": {
+    "terms_change_id": "01a124d3-7400-7a35-8f20-3a8f0999e41b",
+    "place": {
+      "address": "Kasoa Junction, filling station"
+    },
+    "amount_due": {
+      "amount_minor": 8000,
+      "currency": "GHS"
+    },
+    "service_date": "2026-12-22",
+    "moves_day": false
+  },
+  "morning_notice": {
+    "service_date": "2026-12-22",
+    "state": "BLOCKED",
+    "reason": "AWAITS_OPS",
+    "may_send_now": false
+  },
+  "card": {
+    "order_id": "08674dac-1046-4b26-9b55-994782d9136e",
+    "order_code": "ORD-DAFD0C3",
+    "sender_name": "Vendor 9370ecd8 Ltd",
+    "recipient_name": "Load 1",
+    "destination": {
+      "address": "1 Load Street",
+      "landmark": "Near the market"
+    },
+    "refined_location_note": null,
+    "zone_name": "Tema",
+    "committed_date": "2026-12-22",
+    "payer": "RECIPIENT",
+    "amount_due_minor": 3500,
+    "payment_state": "DUE_AT_DOOR",
+    "size_class": "SMALL",
+    "handling_flags": [],
+    "recipient_phone": "+233240710001",
+    "parcel_photo_evidence_id": "ebcd8d49-fa7a-461a-83f1-dfaffc10c705"
+  }
+}

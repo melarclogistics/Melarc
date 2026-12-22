@@ -663,6 +663,49 @@ export interface ConfirmationRecordView {
    * call is taken again. The server tells staff and only when so; **missing is false**, and the judge only reads it: it is no state and opens nothing but what `callOfferOf` says.
    */
   readonly held_for_arrangement: boolean;
+  /**
+   * **A change that waits for the recipient's agreement on this held parcel** (contract 5.203.0): told to staff, and only when so; **missing is null**. It names the change, the place it goes to, the amount the recipient
+   * is to agree to and the day it is for, and opens the one follow-up call (`callOfferOf`): the page works out none of it and the server judges the call.
+   */
+  readonly agreement_follow_up: AgreementFollowUpView | null;
+}
+
+/** The change that waits for the recipient's agreement, as the API told it: what the officer asks the recipient to agree to. */
+export interface AgreementFollowUpView {
+  readonly terms_change_id: string;
+  readonly place: LocationView;
+  /** What the recipient is to agree to pay, in pesewas. */
+  readonly amount_due_minor: number;
+  readonly service_date: string;
+  /** The change moves the day: the follow-up call is the day's (a reschedule to `service_date`), and otherwise the place's. */
+  readonly moves_day: boolean;
+}
+
+function parseAgreementFollowUp(body: unknown): AgreementFollowUpView | null | undefined {
+  if (body === undefined || body === null) return null;
+  if (!isRecord(body)) return undefined;
+  const change = uuidOf(body.terms_change_id);
+  const place = parseLocation(body.place);
+  const money = body.amount_due;
+  const day = calendarDateOf(body.service_date);
+  if (
+    change === undefined ||
+    place === undefined ||
+    !isRecord(money) ||
+    !wholeMinor(money.amount_minor) ||
+    money.currency !== 'GHS' ||
+    day === undefined ||
+    typeof body.moves_day !== 'boolean'
+  ) {
+    return undefined;
+  }
+  return {
+    terms_change_id: change,
+    place,
+    amount_due_minor: money.amount_minor,
+    service_date: day,
+    moves_day: body.moves_day,
+  };
 }
 
 export function parseRecord(body: unknown): ConfirmationRecordView | undefined {
@@ -677,10 +720,12 @@ export function parseRecord(body: unknown): ConfirmationRecordView | undefined {
   const caller = parseCaller(body.current_caller);
   const list = body.confirmation_attempts ?? [];
   const arranging = body.held_for_arrangement;
+  const following = parseAgreementFollowUp(body.agreement_follow_up);
   if (
     order_id === undefined ||
     card?.order_id !== order_id ||
     (arranging !== undefined && typeof arranging !== 'boolean') ||
+    following === undefined ||
     morning === undefined ||
     version === undefined ||
     !isOneOf(CONFIRMATION_STATES, body.state) ||
@@ -711,6 +756,7 @@ export function parseRecord(body: unknown): ConfirmationRecordView | undefined {
     delivery_day: day,
     current_caller: caller,
     held_for_arrangement: arranging === true,
+    agreement_follow_up: following,
   };
 }
 

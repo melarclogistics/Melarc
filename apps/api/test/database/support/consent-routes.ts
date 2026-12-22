@@ -131,6 +131,13 @@ export function consentKit(world: Pick<ConsentWorld, 'routes' | 'officer' | 'sen
       { contact_version: (await record(order)).contact_version, ...body },
       { headers: { 'Idempotency-Key': randomUUID() } },
     );
+  /** A call recorded by the officer (staff), about the facts as they stand: the staff's own door, with the origin of the Ops Portal. */
+  const officerCall = async (order: string, body: Record<string, unknown>): Promise<TestResponse> =>
+    officer.client.post(
+      `${API}/orders/${order}/confirmation/attempts`,
+      { contact_version: (await record(order)).contact_version, ...body },
+      { origin: OPS, headers: { 'Idempotency-Key': randomUUID() } },
+    );
   const attemptsOf = async (order: string): Promise<number> =>
     (await rows(`select 1 from recipient_contact_attempt where order_id = $1`, [order])).length;
   const requestsOf = (order: string) =>
@@ -299,6 +306,7 @@ export function consentKit(world: Pick<ConsentWorld, 'routes' | 'officer' | 'sen
     rows,
     record,
     call,
+    officerCall,
     attemptsOf,
     requestsOf,
     toKasoa,

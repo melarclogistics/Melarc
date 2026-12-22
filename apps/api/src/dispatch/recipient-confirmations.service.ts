@@ -177,6 +177,8 @@ export interface RecipientConfirmationView {
   readonly replacement_unreached?: true;
   /** Told to staff, and only when so: the record is held, the recipient was reached and asked for no day and no place, so nothing waits for Ops and an officer may record the callback (migration 0244). */
   readonly held_for_arrangement?: true;
+  /** Told to staff where a change waits for the recipient's agreement on this held parcel (contract 5.203.0): the one follow-up call an officer may record. */
+  readonly agreement_follow_up?: AgreementFollowUpView;
   /** Told to staff where a delivery-morning SMS is due for the promised day (SLICE-002, B8). */
   readonly morning_notice?: MorningNoticeView;
   /** The card with the number to dial (task B10): the record's, never a staff list's. */
@@ -208,6 +210,36 @@ const morningNoticeViewOf = (row: NoticeStateRow): MorningNoticeView => ({
   ...(row.out_reason === null ? {} : { reason: row.out_reason }),
   ...(row.out_at === null ? {} : { at: instant(row.out_at) }),
   may_send_now: row.out_may_send,
+});
+
+/** openapi.yaml `ConfirmationRecord.agreement_follow_up` (contract 5.203.0): the change that waits for the recipient's agreement on this held parcel, and the one call an officer may record for it. */
+export interface AgreementFollowUpView {
+  readonly terms_change_id: string;
+  readonly place: { readonly address: string; readonly landmark?: string };
+  readonly amount_due: { readonly amount_minor: number; readonly currency: 'GHS' };
+  readonly service_date: string;
+  readonly moves_day: boolean;
+}
+
+/** What `melarc.agreement_follow_up_of` answers. */
+interface AgreementFollowUpRow {
+  readonly out_change: string;
+  readonly out_address: string;
+  readonly out_landmark: string | null;
+  readonly out_amount_minor: number | string;
+  readonly out_service_date: string;
+  readonly out_moves_day: boolean;
+}
+
+const agreementFollowUpOf = (row: AgreementFollowUpRow): AgreementFollowUpView => ({
+  terms_change_id: row.out_change,
+  place: {
+    address: row.out_address,
+    ...(row.out_landmark === null ? {} : { landmark: row.out_landmark }),
+  },
+  amount_due: { amount_minor: Number(row.out_amount_minor), currency: 'GHS' },
+  service_date: row.out_service_date,
+  moves_day: row.out_moves_day,
 });
 
 /** What a call answers: the record, or (to a rider whose own call moved the parcel off its draft) the state and version alone. */
@@ -1401,6 +1433,15 @@ export class RecipientConfirmationsService {
         (await tx.execute(sql`select melarc.undated_hold(${orderId}::uuid) as open`)).rows[0] as
           { open: boolean } | undefined
       )?.open === true;
+    // The change that waits for the recipient's agreement on this held parcel, and the one call an officer may record for it (migration 0260): told to staff, and only when so.
+    const following =
+      authorized.session.principalType === 'STAFF'
+        ? ((
+            await tx.execute(
+              sql`select out_change, out_address, out_landmark, out_amount_minor, out_service_date::text as out_service_date, out_moves_day from melarc.agreement_follow_up_of(${orderId}::uuid)`,
+            )
+          ).rows[0] as unknown as AgreementFollowUpRow | undefined)
+        : undefined;
     return {
       hub: row.responsible_hub_id,
       confirmation: {
@@ -1413,6 +1454,7 @@ export class RecipientConfirmationsService {
         ...facts,
         ...(unreached ? { replacement_unreached: true as const } : {}),
         ...(arranging ? { held_for_arrangement: true as const } : {}),
+        ...(following === undefined ? {} : { agreement_follow_up: agreementFollowUpOf(following) }),
         ...(noticed === undefined
           ? {}
           : { morning_notice: morningNoticeViewOf(noticed as unknown as NoticeStateRow) }),

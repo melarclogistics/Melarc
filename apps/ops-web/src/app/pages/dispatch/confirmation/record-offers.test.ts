@@ -12,9 +12,21 @@ import { callOfferOf, earlySendOffered } from './record-offers';
  * the call (the claim, the takeover and the form) and the delivery text asked for early. The page offers what the held keys and the record's state allow and decides nothing else: the server judges every request.
  */
 describe('what the call section offers', () => {
-  const held = (state: ConfirmationState, arranging = false) => ({
+  const WAITING = {
+    terms_change_id: '01a124d3-7400-7d83-9f69-10dc5eb439ca',
+    place: { address: 'Kasoa Junction, filling station' },
+    amount_due_minor: 8000,
+    service_date: '2026-12-22',
+    moves_day: false,
+  };
+  const held = (
+    state: ConfirmationState,
+    arranging = false,
+    following: typeof WAITING | null = null,
+  ) => ({
     state,
     held_for_arrangement: arranging,
+    agreement_follow_up: following,
   });
 
   // Break caught: a session without the key of the calls offered a claim or a form that the server would refuse, or a reading of the call lost, in any state and whatever the record says of a hold.
@@ -33,6 +45,21 @@ describe('what the call section offers', () => {
 
   // Break caught (finding A): a hold that names nothing offered no call, so that a recipient who rings back cannot be recorded; or a hold that waits for Ops (a day or a place asked for) offered the form
   // that the server then refuses with awaits_ops.
+  // Break caught (Batch 14's repairs, C2): the checker told an officer to record the recipient's agreement on a call and the held parcel offered no way to: the one follow-up is offered where the record says a change waits for it,
+  // to a session that holds the key of the calls, and a hold that names nothing keeps its own offer.
+  it('offers the follow-up of a change that waits for the recipient\u2019s agreement, to a session that can call, and nothing else on a held parcel', () => {
+    expect(callOfferOf(held('DETAILS_CORRECTION_REQUIRED', false, WAITING), true)).toBe(
+      'agreement-follow-up',
+    );
+    expect(callOfferOf(held('DETAILS_CORRECTION_REQUIRED', false, WAITING), false)).toBe(
+      'read-only',
+    );
+    expect(callOfferOf(held('DETAILS_CORRECTION_REQUIRED', true, WAITING), true)).toBe('follow-up');
+    // Told for no other state: a parcel that is not held for Ops opens the call as it always did.
+    expect(callOfferOf(held('AWAITING_ATTEMPT', false, WAITING), true)).toBe('open');
+    expect(callOfferOf(held('REFUSED', false, WAITING), true)).toBe('refused');
+  });
+
   it('opens the call for a held parcel only when the record says the hold names nothing, and otherwise says it waits for the office', () => {
     expect(callOfferOf(held('DETAILS_CORRECTION_REQUIRED', true), true)).toBe('follow-up');
     expect(callOfferOf(held('DETAILS_CORRECTION_REQUIRED', false), true)).toBe('awaits-office');

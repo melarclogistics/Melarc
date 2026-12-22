@@ -15,19 +15,23 @@ import type {
  * - `awaits-office`: the parcel is held and **waits for Ops** (a day or a place asked for and not yet decided): the server refuses a call there (`awaits_ops`), so no form is drawn and the words say it;
  * - `follow-up`: the parcel is held because **a call reached the recipient and agreed nothing** (`held_for_arrangement`, told to staff and only when so): an officer's call is taken again, exactly as from the
  *   first call, so the form is drawn with the words of the hold above it;
+ * - `agreement-follow-up`: the parcel is held for Ops and **a change that raises what the recipient pays waits for exactly the recipient's agreement** (`agreement_follow_up`, told to staff and only when so, Batch 14's repairs, C2): the
+ *   one call an officer may record is offered, and no form: the server refuses every other call on a held parcel (`awaits_ops`);
  * - `open`: the claim, the takeover and the form. **`open` is not a promise that the server takes a call** (a senior decision is a senior officer's, a confirmed parcel may be confirmed already): it answers in its own words.
  * **Only a held parcel is decided by the field**: it opens nothing else, whatever it says.
  */
-export type CallOffer = 'read-only' | 'refused' | 'awaits-office' | 'follow-up' | 'open';
+export type CallOffer =
+  'read-only' | 'refused' | 'awaits-office' | 'follow-up' | 'agreement-follow-up' | 'open';
 
 export function callOfferOf(
-  record: Pick<ConfirmationRecordView, 'state' | 'held_for_arrangement'>,
+  record: Pick<ConfirmationRecordView, 'state' | 'held_for_arrangement' | 'agreement_follow_up'>,
   canWork: boolean,
 ): CallOffer {
   if (!canWork) return 'read-only';
   if (record.state === 'REFUSED') return 'refused';
   if (record.state === 'DETAILS_CORRECTION_REQUIRED') {
-    return record.held_for_arrangement ? 'follow-up' : 'awaits-office';
+    if (record.held_for_arrangement) return 'follow-up';
+    return record.agreement_follow_up === null ? 'awaits-office' : 'agreement-follow-up';
   }
   return 'open';
 }

@@ -2,8 +2,8 @@
  * GENERATED FILE - DO NOT EDIT.
  *
  * Wire types for the Melarc API, generated from contracts/openapi.yaml:
- *   Melarc Platform API 5.202.0
- *   SHA-256 3107c46ea8677567be969617239965a377542ee87392cf068905d40056d523f3 (of the contract, line endings normalized to LF)
+ *   Melarc Platform API 5.203.0
+ *   SHA-256 688547a6553bd5a2c0c38d2f39e0209918cd03ab02612ac9532b667ed1108c05 (of the contract, line endings normalized to LF)
  * Generator: openapi-typescript 7.13.0
  * Regenerate with: pnpm run api-client:generate
  */
@@ -5276,7 +5276,10 @@ export interface paths {
          *     confirmation clears the order; a place or a day agreed is judged by the rules above (so a day that moves still needs that day's own call); another disagreement holds the record again; a
          *     missed call, a refusal and a disputed fee are recorded as ever. **Nothing else is opened**: the Rider's call on such a record is still `awaits_ops`, and so is every other held record (a day or
          *     a place asked for and not yet decided, a refusal that stands, the senior queue, which keeps its own exit), and nothing that is not a call (a date revised, an edit of the recipient, the
-         *     passing of days) confirms it.
+         *     passing of days) confirms it. **(5.203.0) One more call is opened on a held record, and only to an officer: the follow-up of a change that waits for the recipient's agreement** (`ConfirmationRecord.agreement_follow_up`
+         *     says so): the recipient's own word, to exactly the amount of the pending change of terms, for exactly its place (an `address_correction` at that place) or its day (a `reschedule` to that day), about the version in force. It
+         *     applies no place and no day, leaves the request that waits as it is, and every other call on the held parcel (another place, another amount, no amount, a receiver's word, a call that did not reach the recipient, a
+         *     confirmation, the Rider's) is still `awaits_ops`.
          *
          *     **There is NO fixed contact-attempt ceiling**. Retry whenever it is
          *     operationally useful - a Vendor-supplied number, an alternative contact, another try
@@ -17834,6 +17837,19 @@ export interface components {
              * @enum {boolean}
              */
             replacement_unreached?: true;
+            /** @description Told to staff, and only when so (5.203.0): a change of the terms of this order that raises what the recipient pays waits for the recipient's own agreement, a call is behind it, and the record is held for Ops (`DETAILS_CORRECTION_REQUIRED`), so that no call but this one is taken. It names the change (`terms_change_id`), the place it goes to, the amount the recipient is to agree to and the day it is for (`service_date`; `moves_day` says the change moves the day, so that the call is the day's: a `reschedule` to `service_date`, and otherwise an `address_correction` at `place`). An officer who holds the key of the calls records it with `recordConfirmationAttempt` and an `agreement` of the recipient (`agreed_by: RECIPIENT`, `amount_due_minor` exactly this amount). Absent once an agreement stands, and where no change waits. */
+            agreement_follow_up?: {
+                /** Format: uuid */
+                terms_change_id: string;
+                place: {
+                    address: string;
+                    landmark?: string;
+                };
+                amount_due: components["schemas"]["Money"];
+                /** Format: date */
+                service_date: string;
+                moves_day: boolean;
+            };
             /**
              * @description Told to staff, and only when so (5.191.0): the record is `DETAILS_CORRECTION_REQUIRED` with nothing for Ops to decide, because its last call that counts reached the recipient and asked for no day and no place, no request for a place is waiting and no refusal stands. An officer may record the callback (`recordConfirmationAttempt`); the Rider's call on it is still `awaits_ops`. Absent otherwise.
              * @enum {boolean}

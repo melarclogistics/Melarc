@@ -421,6 +421,8 @@ export const APPROVED_DEFINER_EXECUTE: Readonly<Record<string, readonly string[]
     'melarc.morning_text_may_go_now',
     // SLICE-002, Batch 14, item 06 (migration 0256): the facts a checker decides a change of terms on, for the change's own order (judged as the names of a change are).
     'melarc.terms_change_decision_facts',
+    // SLICE-002, Batch 14's repairs, C2 (migration 0260): the change that waits for the recipient's agreement on a held parcel, told to the staff who read the record (judged as the read of the record is).
+    'melarc.agreement_follow_up_of',
     // SLICE-002, task B10 (migration 0233): the calls of the officer's hubs for the queue's views, and their search by a name, a reference or an exact number (each judges its caller first).
     'melarc.recipient_queue_facts',
     'melarc.search_recipient_calls',

@@ -229,7 +229,7 @@ describe('the words of the conflicts', () => {
     [
       'decideOrderTermsChange',
       'recipient_agreement_required',
-      /recipient’s own agreement to the new amount is not recorded yet, so nothing was changed\. An officer records it on a call with the recipient; it cannot be given from this page\./,
+      /recipient’s own agreement to the new amount is not recorded yet, so nothing was changed\. An officer records it on the parcel’s call page \(a parcel held for the office offers the follow-up for exactly this change\); it cannot be given from this page\./,
     ],
     [
       'decideOrderTermsChange',

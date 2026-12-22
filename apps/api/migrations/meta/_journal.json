@@ -1821,6 +1821,13 @@
       "when": 1797896034572,
       "tag": "0259_checker_is_given_one_decision",
       "breakpoints": true
+    },
+    {
+      "idx": 260,
+      "version": "7",
+      "when": 1797925359193,
+      "tag": "0260_agreement_follow_up",
+      "breakpoints": true
     }
   ]
 }

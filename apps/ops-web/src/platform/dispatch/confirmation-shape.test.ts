@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -639,5 +642,62 @@ describe('the field that says a hold names nothing', () => {
     expect(parseRecord(record({ state: 'CONFIRMED', held_for_arrangement: true }))?.state).toBe(
       'CONFIRMED',
     );
+  });
+});
+
+/**
+ * The change that waits for the recipient's agreement on a held parcel (contract 5.203.0, Batch 14's repairs, C2). **The real record** is `record-agreement-follow-up`, captured from the API by
+ * `agreement-follow-up.db.test.ts`; each other body is that record with only its follow-up changed, and says so (SYNTHETIC variations of one member). An answer that tells it inconsistently is refused whole.
+ */
+describe('the follow-up of a change that waits for the recipient’s agreement', () => {
+  const real = (): Record<string, unknown> =>
+    JSON.parse(
+      readFileSync(
+        resolve(
+          import.meta.dirname,
+          '../../../test/fixtures/confirmation/record-agreement-follow-up.json',
+        ),
+        'utf8',
+      ),
+    ) as Record<string, unknown>;
+  const withFollowUp = (more: unknown): Record<string, unknown> => ({
+    ...real(),
+    agreement_follow_up: more,
+  });
+  const told = (): Record<string, unknown> =>
+    structuredClone(real().agreement_follow_up as Record<string, unknown>);
+
+  it('is read from the real record: the change, the place, the amount in pesewas and the day', () => {
+    const view = parseRecord(real());
+    expect(view?.state).toBe('DETAILS_CORRECTION_REQUIRED');
+    expect(view?.agreement_follow_up).toMatchObject({
+      place: { address: 'Kasoa Junction, filling station' },
+      amount_due_minor: 8000,
+      moves_day: false,
+    });
+    expect(view?.agreement_follow_up?.terms_change_id).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  it('is none where the record tells none, and where the member is null', () => {
+    expect(parseRecord(record())?.agreement_follow_up).toBeNull();
+    expect(parseRecord(withFollowUp(null))?.agreement_follow_up).toBeNull();
+  });
+
+  it.each([
+    [
+      'an amount that is not whole',
+      { ...told(), amount_due: { amount_minor: 80.5, currency: 'GHS' } },
+    ],
+    ['a negative amount', { ...told(), amount_due: { amount_minor: -1, currency: 'GHS' } }],
+    ['another currency', { ...told(), amount_due: { amount_minor: 8000, currency: 'USD' } }],
+    ['no amount', { ...told(), amount_due: undefined }],
+    ['no place', { ...told(), place: undefined }],
+    ['an empty place', { ...told(), place: { address: '' } }],
+    ['a day that is not a day', { ...told(), service_date: 'soon' }],
+    ['a change that is not an identifier', { ...told(), terms_change_id: 'the change' }],
+    ['a day flag that is not a boolean', { ...told(), moves_day: 'yes' }],
+    ['a member that is not an object', 'follow up'],
+  ])('refuses the whole record that tells %s', (_name, member) => {
+    expect(parseRecord(withFollowUp(member))).toBeUndefined();
   });
 });

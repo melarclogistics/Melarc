@@ -814,9 +814,9 @@ describe('a price that raises a share (review of Batch 11, finding D)', () => {
     });
 
     // Break caught: the recipient's agreement given or taken for granted by this page (an entry for it, a button that records it), words that say a role or a key, or a link to a call page the session may not open.
-    it('says the recipient’s own agreement is recorded on a call, gives no way to record it here, and links the call only to a session that may open it', async () => {
+    it('says the recipient’s own agreement is recorded on the parcel’s call page, gives no way to record it here, and links the call only to a session that may open it', async () => {
       const AGREEMENT =
-        'The recipient’s own agreement to the new amount is not recorded yet, so nothing was changed. An officer records it on a call with the recipient; it cannot be given from this page. Approve again once it is recorded.';
+        'The recipient’s own agreement to the new amount is not recorded yet, so nothing was changed. An officer records it on the parcel’s call page (a parcel held for the office offers the follow-up for exactly this change); it cannot be given from this page. Approve again once it is recorded.';
       const view = openChange(
         RECIPIENT_RISE,
         {

@@ -47,6 +47,7 @@ import {
   type DetailChange,
 } from './call-form-model';
 import { callerText, CARRY_PATH_WORDS, OUTCOME_WORDS } from '../dispatch-presentation';
+import { AgreementFollowUp } from './AgreementFollowUp';
 import { callOfferOf } from './record-offers';
 
 interface AttemptCommand {
@@ -569,7 +570,23 @@ export function CallSection({
 
         {offer === 'read-only' ? (
           <p>{cannotText('dispatch.recipient_confirmation.work')} You can read this record.</p>
-        ) : offer === 'refused' ? null : offer === 'awaits-office' ? (
+        ) : offer === 'refused' ? null : offer === 'agreement-follow-up' &&
+          record.agreement_follow_up !== null ? (
+          // A held parcel with a change that waits for the recipient's agreement: the one call the server takes, and nothing else of the form.
+          <>
+            {recordedAlert}
+            <p>{CALL_WORDS.held.awaitsOffice}</p>
+            <AgreementFollowUp
+              record={record}
+              followUp={record.agreement_follow_up}
+              onRecorded={(next) => {
+                setDone(true);
+                onRecorded(next);
+              }}
+              onReload={onReload}
+            />
+          </>
+        ) : offer === 'awaits-office' ? (
           // A held parcel that waits for the office: the call that was just recorded is told, and the words say why no form is drawn.
           <>
             {recordedAlert}
