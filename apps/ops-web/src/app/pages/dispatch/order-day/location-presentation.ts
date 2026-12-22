@@ -52,9 +52,19 @@ export const placeItems = (place: {
   { label: LOCATION_WORDS.places.landmark, value: place.landmark },
 ];
 
-/** Who asked, who recorded it and when, and the note that came with it. */
+/**
+ * The party the request is for, who spoke on the call, who recorded it and when, and the note that came with it. **The party is the order's side, never the person who spoke**: a receiver the recipient
+ * named may have spoken for the recipient, and the call is the only evidence of who did (`agreement.agreed_by`), so a request with no agreement says that it is not recorded.
+ */
 export const askedItems = (request: LocationChangeView): DescriptionItem[] => [
-  { label: LOCATION_WORDS.facts.asked, value: LOCATION_WORDS.askedBy[request.requested_by] },
+  { label: LOCATION_WORDS.facts.party, value: LOCATION_WORDS.party[request.requested_by] },
+  {
+    label: LOCATION_WORDS.facts.spoke,
+    value:
+      request.agreement === null
+        ? LOCATION_WORDS.spoke.notRecorded
+        : LOCATION_WORDS.spoke[request.agreement.agreed_by],
+  },
   {
     label: LOCATION_WORDS.facts.recorded,
     value: LOCATION_WORDS.recordedAt(

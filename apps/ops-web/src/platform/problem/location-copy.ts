@@ -190,11 +190,19 @@ export const LOCATION_WORDS = {
     address: 'Address',
     landmark: 'Landmark',
   },
-  askedBy: { RECIPIENT: 'The recipient', VENDOR: 'The sender' },
+  /** The party the request is for (`requested_by`): the business side of the order, **never the person who spoke** (that is `spoke`, from what the call recorded). */
+  party: { RECIPIENT: 'The recipient', VENDOR: 'The sender' },
+  /** Who spoke on the call, as the call recorded it (the agreement's speaker): what the call does not record is told as not recorded, and never as the recipient. */
+  spoke: {
+    RECIPIENT: 'The recipient',
+    DESIGNATED_RECEIVER: 'A receiver the recipient named',
+    notRecorded: 'Not recorded',
+  },
   recordedBy: { RIDER: 'The rider', OPS: 'The office' },
   decidedBy: { SYSTEM: 'the system', STAFF: 'an officer' },
   facts: {
-    asked: 'Asked by',
+    party: 'On behalf of',
+    spoke: 'Who spoke on the call',
     recorded: 'Recorded',
     note: 'Note',
     noNote: 'No note was given',

@@ -121,7 +121,7 @@ describe('a request that waits for a decision', () => {
     expect(screen.getByText('Opposite the pharmacy')).toBeVisible();
     expect(screen.getByText('4 Cedar Lane, Labone, Accra')).toBeVisible();
     expect(screen.getByText('By the blue gate')).toBeVisible();
-    expect(fact('Asked by').getByText('The recipient')).toBeVisible();
+    expect(fact('On behalf of').getByText('The recipient')).toBeVisible();
     expect(fact('Recorded').getByText('The rider, 19 Dec, 08:30')).toBeVisible();
     expect(fact('Note').getByText('The recipient is at the shop from now on.')).toBeVisible();
     expect(screen.getByText('Nobody has decided this yet.')).toBeVisible();
@@ -131,7 +131,7 @@ describe('a request that waits for a decision', () => {
   it('tells a request the sender made, and one the office recorded, in their own words', async () => {
     open([locationChange({ requested_by: 'VENDOR', recorded_by_type: 'OPS', note: null })]);
     await page();
-    expect(fact('Asked by').getByText('The sender')).toBeVisible();
+    expect(fact('On behalf of').getByText('The sender')).toBeVisible();
     expect(fact('Recorded').getByText('The office, 19 Dec, 08:30')).toBeVisible();
     expect(fact('Note').getByText('No note was given')).toBeVisible();
   });
@@ -191,6 +191,47 @@ describe('a request that waits for a decision', () => {
     await page();
     expect(fact('Agreed by').getByText('A receiver the recipient named')).toBeVisible();
     expect(fact('Route to the new place').getByText('Not said')).toBeVisible();
+  });
+
+  // Break caught (Batch 14's repairs, D2): "Asked by: The recipient" beside "Agreed by: A receiver the recipient named", the request's party read as the person who spoke, so that an officer takes a receiver's word for the recipient's.
+  it('tells the party the request is for apart from who spoke on the call, and says it was a receiver who spoke', async () => {
+    open([
+      locationChange({
+        attempt_id: LOCATION_ATTEMPT_ID,
+        agreement: { agreed_by: 'DESIGNATED_RECEIVER', service_date: '2026-12-19', applied: false },
+      }),
+    ]);
+    await page();
+    expect(fact('On behalf of').getByText('The recipient')).toBeVisible();
+    expect(fact('Who spoke on the call').getByText('A receiver the recipient named')).toBeVisible();
+    // Nothing says that the recipient asked.
+    expect(screen.queryByText('Asked by', { selector: 'dt' })).toBeNull();
+    expect(fact('Who spoke on the call').queryByText('The recipient')).toBeNull();
+  });
+
+  it('tells the recipient as the one who spoke only where the call recorded it', async () => {
+    open([
+      locationChange({
+        attempt_id: LOCATION_ATTEMPT_ID,
+        agreement: {
+          agreed_by: 'RECIPIENT',
+          route_workable: null,
+          service_date: '2026-12-19',
+          applied: false,
+        },
+      }),
+    ]);
+    await page();
+    expect(fact('Who spoke on the call').getByText('The recipient')).toBeVisible();
+  });
+
+  // Unknown history stays unknown: a request nobody recorded a speaker for is not told as the recipient's own word.
+  it('says that who spoke was not recorded for a request that has no agreement, and does not take it for the recipient', async () => {
+    open([locationChange({ recorded_by_type: 'RIDER' })]);
+    await page();
+    expect(fact('On behalf of').getByText('The recipient')).toBeVisible();
+    expect(fact('Who spoke on the call').getByText('Not recorded')).toBeVisible();
+    expect(fact('Who spoke on the call').queryByText('The recipient')).toBeNull();
   });
 
   it('says that no agreement was recorded when none was', async () => {
