@@ -2345,6 +2345,264 @@ describe('who agreed, and whether the amount was agreed', () => {
       corrected_address: { address: 'Office Tower, fourth floor' },
     });
   });
+
+  // ---- Batch 14's repairs, D3 and D4: who spoke is told apart, and the choice is never a hidden one ----
+
+  /** The receivers' ending digits as the form shows them, and whether a receiver can be chosen. */
+  const radioOf = (name: string) => screen.getByRole('radio', { name });
+
+  // Break caught (Batch 14's repairs, D3): two receivers named alike by a name that has no word of three letters ("Ko"), offered as the same person, so that the one who spoke could not be told.
+  it('tells receivers with the same short name apart by the last digits of their numbers, and never shows a number', async () => {
+    const { user } = open(
+      WORK_KEYS,
+      withReceivers([
+        receiver({ name: 'Ko', phone: '+233245550613' }),
+        receiver({ id: MENSAH, name: 'Ko', phone: '+233245550777' }),
+      ]),
+    );
+    await page();
+    await choose(user, 'Gave another address');
+    await user.type(addressField(), 'Office Tower, fourth floor');
+    const first = await screen.findByRole('radio', {
+      name: 'Ko, a receiver the recipient named (number ends 613)',
+    });
+    const second = radioOf('Ko, a receiver the recipient named (number ends 777)');
+    expect(first).toBeEnabled();
+    expect(second).toBeEnabled();
+    const text = callForm().textContent;
+    for (const digits of ['0613', '0777', '24555']) expect(text).not.toContain(digits);
+    // The one chosen is the one sent.
+    await user.click(second);
+    await recordTheCall(user);
+    await waitFor(() => {
+      expect(sent(ATTEMPT)).toHaveLength(1);
+    });
+    expect(((await bodyOf()) as { agreement: Record<string, unknown> }).agreement).toEqual({
+      agreed_by: 'DESIGNATED_RECEIVER',
+      receiver_contact_id: MENSAH,
+    });
+  });
+
+  // Break caught (Batch 14's repairs, D3): names that look different to a rule of words (a nickname and its name, or a name with another spelling) taken for different people, with nothing to tell them apart.
+  it('gives each receiver its last digits whenever there is more than one to choose from, whatever their names are', async () => {
+    const { user } = open(
+      WORK_KEYS,
+      withReceivers([
+        receiver({ name: 'Ko', phone: '+233245550613' }),
+        receiver({ id: MENSAH, name: 'Kofi Mensah', phone: '+233245550777' }),
+        receiver({ id: NAMELESS, name: 'Ama Serwaa', phone: '+233245550888' }),
+      ]),
+    );
+    await page();
+    await choose(user, 'Gave another address');
+    await user.type(addressField(), 'Office Tower, fourth floor');
+    expect(
+      await screen.findByRole('radio', {
+        name: 'Ko, a receiver the recipient named (number ends 613)',
+      }),
+    ).toBeEnabled();
+    expect(radioOf('Kofi Mensah, a receiver the recipient named (number ends 777)')).toBeEnabled();
+    expect(radioOf('Ama Serwaa, a receiver the recipient named (number ends 888)')).toBeEnabled();
+  });
+
+  // Break caught (Batch 14's repairs, D3): two receivers with the same name and the same last digits offered as two choices that read alike, so that an agreement could be recorded as the wrong one's.
+  it('does not offer two receivers that nothing on the form tells apart: it says so, and the recipient can still be chosen', async () => {
+    const { user } = open(
+      WORK_KEYS,
+      withReceivers([
+        receiver({ name: 'Kofi', phone: '+233245550613' }),
+        receiver({ id: MENSAH, name: 'kofi ', phone: '+233201110613' }),
+      ]),
+    );
+    await page();
+    await choose(user, 'Gave another address');
+    await user.type(addressField(), 'Office Tower, fourth floor');
+    expect(await screen.findByText(CALL_WORDS.agreed.receiversAlike)).toBeVisible();
+    const receivers = screen
+      .getAllByRole('radio')
+      .filter(
+        (each) =>
+          each.getAttribute('name') === 'speaker' && each.getAttribute('value') !== 'RECIPIENT',
+      );
+    expect(receivers).toHaveLength(2);
+    for (const each of receivers) expect(each).toBeDisabled();
+    for (const digits of ['0613', '24555', '20111']) {
+      expect(callForm().textContent).not.toContain(digits);
+    }
+    // Nothing of them can be sent: the recipient is the one choice, and what was typed for the place stays.
+    expect(screen.getByRole('radio', { name: 'The recipient' })).toBeEnabled();
+    await recordTheCall(user);
+    await waitFor(() => {
+      expect(sent(ATTEMPT)).toHaveLength(1);
+    });
+    expect((await bodyOf()).agreement).toBeUndefined();
+  });
+
+  it('offers the receiver that is left once the one that is not in use is ended', async () => {
+    let items: readonly unknown[] = [
+      receiver({ name: 'Kofi', phone: '+233245550613' }),
+      receiver({ id: MENSAH, name: 'Kofi', phone: '+233201110613' }),
+    ];
+    const { user } = open(WORK_KEYS, {
+      [CONTACTS]: () => contactsList(items),
+      [ATTEMPT]: () => json(201, record()),
+    });
+    await page();
+    await choose(user, 'Gave another address');
+    await user.type(addressField(), 'Office Tower, fourth floor');
+    expect(await screen.findByText(CALL_WORDS.agreed.receiversAlike)).toBeVisible();
+    items = [
+      receiver({ name: 'Kofi', phone: '+233245550613' }),
+      receiver({ id: MENSAH, name: 'Kofi', phone: '+233201110613', state: 'ENDED' }),
+    ];
+    await user.click(screen.getByRole('button', { name: 'Read again' }));
+    const left = await screen.findByRole('radio', { name: 'Kofi, a receiver the recipient named' });
+    expect(left).toBeEnabled();
+    expect(screen.queryByText(CALL_WORDS.agreed.receiversAlike)).toBeNull();
+    await user.click(left);
+    await recordTheCall(user);
+    await waitFor(() => {
+      expect(sent(ATTEMPT)).toHaveLength(1);
+    });
+    expect(((await bodyOf()) as { agreement: Record<string, unknown> }).agreement).toEqual({
+      agreed_by: 'DESIGNATED_RECEIVER',
+      receiver_contact_id: KOFI,
+    });
+  });
+
+  // Break caught (Batch 14's repairs, D5): a long name pushed out of its row, or cut, so that two receivers cannot be read apart on a narrow screen.
+  it('draws a long name whole and lets it wrap in its row', async () => {
+    const long = `${'Nana Kwame Asamoah-Boateng '.repeat(4)}Junior`.trim();
+    const { user } = open(WORK_KEYS, withReceivers([receiver({ name: long })]));
+    await page();
+    await choose(user, 'Gave another address');
+    await user.type(addressField(), 'Office Tower, fourth floor');
+    expect(
+      await screen.findByRole('radio', { name: `${long}, a receiver the recipient named` }),
+    ).toBeVisible();
+    // jsdom draws no layout: the rule that lets the label wrap is the kit's stylesheet.
+    const css = readFileSync(
+      resolve(import.meta.dirname, '../../../../components/ui/radio/radio.css'),
+      'utf8',
+    );
+    expect(css).toMatch(/\.ui-radio__label\s*\{[^}]*overflow-wrap:\s*anywhere/u);
+    expect(css).toMatch(/grid-template-columns:\s*auto\s+minmax\(0,\s*1fr\)/u);
+  });
+
+  /** A receiver is chosen for the place, then ended elsewhere and the receivers are read again: the choice is gone from the form and its error is told. */
+  async function receiverChosenThenEnded() {
+    let items: readonly unknown[] = [receiver()];
+    const { user } = open(WORK_KEYS, {
+      [CONTACTS]: () => contactsList(items),
+      [ATTEMPT]: () => json(201, record()),
+    });
+    await page();
+    await choose(user, 'Gave another address');
+    await user.type(addressField(), 'Office Tower, fourth floor');
+    await user.click(await screen.findByRole('radio', { name: KOFI_NAME }));
+    items = [receiver({ state: 'ENDED' })];
+    await user.click(screen.getByRole('button', { name: 'Read again' }));
+    expect(await screen.findByText(CALL_FORM_WORDS.speaker)).toBeVisible();
+    return { user };
+  }
+
+  // Break caught (Batch 14's repairs, D4): the receiver that was chosen and then removed, still held after the call was turned to one that agrees nothing, so that it stopped a call that had nothing to do with it.
+  it('is not stopped by a receiver that was chosen and removed when the call becomes one that was not reached', async () => {
+    const { user } = await receiverChosenThenEnded();
+    await choose(user, 'Not reached');
+    expect(screen.queryByText(CALL_FORM_WORDS.speaker)).toBeNull();
+    await user.selectOptions(
+      await screen.findByLabelText(/Why it did not get through/),
+      'NO_ANSWER',
+    );
+    await recordTheCall(user);
+    await waitFor(() => {
+      expect(sent(ATTEMPT)).toHaveLength(1);
+    });
+    expect(await bodyOf()).toEqual({
+      contact_version: VERSION_A,
+      outcome: 'unreachable',
+      reason_code: 'NO_ANSWER',
+    });
+  });
+
+  it('is not stopped by a receiver that was chosen and removed when the call becomes one where no arrangement was agreed', async () => {
+    const { user } = await receiverChosenThenEnded();
+    await choose(user, 'No arrangement agreed');
+    await user.type(noteField(), 'The recipient leaves the office at two.');
+    await recordTheCall(user);
+    await waitFor(() => {
+      expect(sent(ATTEMPT)).toHaveLength(1);
+    });
+    expect(await bodyOf()).toEqual({
+      contact_version: VERSION_A,
+      outcome: 'reschedule',
+      note: 'The recipient leaves the office at two.',
+    });
+  });
+
+  it('is not stopped by a receiver that was chosen and removed when the call becomes a confirmed one, and sends no agreement of anyone', async () => {
+    const { user } = await receiverChosenThenEnded();
+    await choose(user, 'Confirmed');
+    await recordTheCall(user);
+    await waitFor(() => {
+      expect(sent(ATTEMPT)).toHaveLength(1);
+    });
+    expect(await bodyOf()).toEqual({ contact_version: VERSION_A, outcome: 'confirmed' });
+  });
+
+  // Break caught (Batch 14's repairs, D4): a receiver chosen for one answer carried into another, so that who spoke for a place was taken to have spoken for what came after the answer changed.
+  it('does not carry a receiver chosen for a place into a call that agrees nothing, and asks again when the place comes back', async () => {
+    const { user } = open(WORK_KEYS, withReceivers([receiver()]));
+    await page();
+    await choose(user, 'Gave another address');
+    await user.type(addressField(), 'Office Tower, fourth floor');
+    await user.click(await screen.findByRole('radio', { name: KOFI_NAME }));
+    await choose(user, 'Confirmed');
+    expect(speakerGroup()).toBeNull();
+    await choose(user, 'Gave another address');
+    // Nobody is chosen for the new answer but the recipient, whom the form says plainly it is; the receiver is chosen again by the officer.
+    expect(screen.getByRole('radio', { name: 'The recipient' })).toBeChecked();
+    expect(radioOf(KOFI_NAME)).not.toBeChecked();
+  });
+
+  // Break caught (Batch 14's repairs, D4): a receiver gone from the parcel, with the call turned into one that sends nobody's agreement, still sent as the recipient's agreement for a place the receiver gave.
+  it('never sends the recipient in the place of a receiver that was removed, and puts the focus where it is corrected', async () => {
+    const { user } = await receiverChosenThenEnded();
+    // Nobody is chosen: the recipient is not ticked for the officer.
+    expect(screen.getByRole('radio', { name: 'The recipient' })).not.toBeChecked();
+    await tickRoute(user);
+    await recordTheCall(user);
+    expect(sent(ATTEMPT)).toHaveLength(0);
+    // The error is told where the choice is made, and the focus goes to that group and not to the button that was pressed.
+    const group = screen.getByRole('group', { name: /Who agreed to the place\?/ });
+    expect(within(group).getByRole('radio', { name: 'The recipient' })).toHaveFocus();
+    await user.click(within(group).getByRole('radio', { name: 'The recipient' }));
+    await recordTheCall(user);
+    await waitFor(() => {
+      expect(sent(ATTEMPT)).toHaveLength(1);
+    });
+  });
+
+  // Break caught (Batch 14's repairs, D4): a tick or a figure kept when the speaker moved from one receiver to another, so that what the first was heard to say was taken for what the second said.
+  it('takes the tick away whenever the speaker changes, from a receiver to another as well', async () => {
+    const { user } = open(
+      WORK_KEYS,
+      withReceivers([
+        receiver({ name: 'Kofi Boateng' }),
+        receiver({ id: MENSAH, name: 'Esi Owusu', phone: '+233245550777' }),
+      ]),
+    );
+    await page();
+    await choose(user, 'Gave another address');
+    await user.type(addressField(), 'Office Tower, fourth floor');
+    await user.click(await screen.findByRole('radio', { name: /^Kofi Boateng, a receiver/ }));
+    await tickRoute(user);
+    expect(routeTick()).toBeChecked();
+    await user.click(screen.getByRole('radio', { name: /^Esi Owusu, a receiver/ }));
+    expect(routeTick()).not.toBeChecked();
+    expect(screen.getByText(CALL_WORDS.review.routeRemoved)).toBeVisible();
+  });
 });
 
 /**

@@ -28,7 +28,6 @@ import { todayText } from '../../../../platform/time/format-time';
 import {
   buildAttempt,
   CALL_CHOICES,
-  CALL_FORM_WORDS,
   callBasisOf,
   cedisText,
   changeCallForm,
@@ -36,8 +35,10 @@ import {
   draftIsStale,
   EMPTY_CALL_FORM,
   isEmptyCallForm,
+  outcomeAsksWhoAgreed,
   pesewasOf,
   reviewCallEvidence,
+  SPEAKER_PROBLEM_WORDS,
   type AmountAnswer,
   type CallBasis,
   type CallChoice,
@@ -49,6 +50,7 @@ import {
 import { callerText, CARRY_PATH_WORDS, OUTCOME_WORDS } from '../dispatch-presentation';
 import { AgreementFollowUp } from './AgreementFollowUp';
 import { callOfferOf } from './record-offers';
+import { receiverChoicesOf, speakerProblemOf } from './receiver-choices';
 
 interface AttemptCommand {
   readonly body: ConfirmationAttemptBody;
@@ -64,7 +66,7 @@ export interface CallReasons {
 
 /**
  * The receivers the recipient named earlier for this parcel, as the form may name one as the speaker (Batch 13, B1): **active designated receivers of this parcel only** (an ended one, another parcel's and a helper are
- * never offered), each by name and never by number; **a name that is missing or like another's is told apart by the last digits of the number the officer is authorised to read** (`hint`, Batch 14, item 02). Read with
+ * never offered), each by name and never by number; **each shows the last digits of the number the officer is authorised to read (`hint`) whenever there is more than one, and one with no name always does; two that still read alike cannot be chosen** (`receiver-choices.ts`, Batch 14's repairs, D3). Read with
  * the parcel's contacts: where they are not read, the call can still be recorded as the recipient's, and the form says so.
  */
 export interface CallReceivers {
@@ -115,35 +117,6 @@ const errorOf = (
   return message === undefined ? {} : { error: message };
 };
 
-/** The words of a name, to tell whether two receivers' names could be taken for each other: a word they share (of three letters or more) is enough. */
-const wordsOf = (name: string | null): readonly string[] =>
-  (name ?? '')
-    .toLowerCase()
-    .split(/[^\p{L}\p{N}]+/u)
-    .filter((word) => word.length >= 3);
-
-/** The label of a receiver the recipient named: their name, and **the last digits of their number where the name is missing or could be taken for another receiver's** (never the number). */
-function receiverLabel(
-  receiver: CallReceivers['list'][number],
-  all: CallReceivers['list'],
-): string {
-  const named = (each: CallReceivers['list'][number]): string | null =>
-    each.name !== null && each.name.trim() !== '' ? each.name : null;
-  const mine = named(receiver);
-  const base =
-    mine === null ? CALL_WORDS.agreed.receiverUnnamed : CALL_WORDS.agreed.receiverNamed(mine);
-  const confusable =
-    mine === null ||
-    all.some((other) => {
-      if (other.id === receiver.id) return false;
-      const theirs = named(other);
-      return theirs === null || wordsOf(theirs).some((word) => wordsOf(mine).includes(word));
-    });
-  return confusable && receiver.hint !== null
-    ? `${base} (${CALL_WORDS.agreed.receiverHint(receiver.hint)})`
-    : base;
-}
-
 /** Who agreed to the place: the recipient, or a receiver the recipient named earlier (Batch 13, B1). Someone else who answered agrees to nothing, and the form says what to record instead. */
 function SpeakerChoice({
   form,
@@ -178,6 +151,7 @@ function SpeakerChoice({
   if (receivers.list.length === 0 && form.speakerId === null) {
     return <p className="dispatch-call__facts">{CALL_WORDS.agreed.someoneElse}</p>;
   }
+  const choices = receiverChoicesOf(receivers.list);
   return (
     <>
       <RadioGroup
@@ -189,11 +163,14 @@ function SpeakerChoice({
         }}
         options={[
           { value: 'RECIPIENT', label: CALL_WORDS.agreed.recipient },
-          ...receivers.list.map((each) => ({
+          ...choices.map((each) => ({
             value: each.id,
-            label: receiverLabel(each, receivers.list),
+            label: each.label,
+            // Two receivers that read alike cannot be chosen: nothing on the form says which of them spoke.
+            disabled: each.alike,
           })),
         ]}
+        {...(choices.some((each) => each.alike) ? { help: CALL_WORDS.agreed.receiversAlike } : {})}
         {...(error === undefined ? {} : { error })}
       />
       <p className="dispatch-call__facts">{CALL_WORDS.agreed.someoneElse}</p>
@@ -233,12 +210,12 @@ function AgreedFields({
   const routeRemoved = withRoute && form.routeCleared;
   const held = form.amountUnreviewed || form.receiverUnreviewed;
   const receiverSpeaks = withSpeaker && form.speakerId !== null;
-  // The receiver chosen is no longer one of the parcel's (ended, or the contacts changed since it was chosen): said where the choice is made, before anything is sent.
-  const speakerGone =
-    receiverSpeaks &&
-    receivers.status === 'success' &&
-    !receivers.list.some((each) => each.id === form.speakerId);
-  const speakerError = speakerGone ? CALL_FORM_WORDS.speaker : errors.speaker;
+  // The receiver chosen is no longer one of the parcel's (ended, or the contacts changed since it was chosen), or now reads like another: said where the choice is made, before anything is sent.
+  const speakerProblem = withSpeaker
+    ? speakerProblemOf(form.speakerId, receivers.status, receivers.list)
+    : undefined;
+  const speakerError =
+    speakerProblem === undefined ? errors.speaker : SPEAKER_PROBLEM_WORDS[speakerProblem];
   const figure = pesewasOf(form.amountTold);
   return (
     <>
@@ -388,6 +365,8 @@ export function CallSection({
   /** The question of a takeover is open, and **the details the officer saw when they asked to take the call over**: what the call is about once it is taken, whatever the page reads meanwhile. */
   const [takingOver, setTakingOver] = useState<CallBasis | undefined>(undefined);
   const [freshCalls, setFreshCalls] = useState(0);
+  /** How many times the call was pressed and could not be sent for what is wrong on the form: the focus goes to the first thing to correct each time. */
+  const [pressedWithErrors, setPressedWithErrors] = useState(0);
   const formElement = useRef<HTMLFormElement>(null);
 
   /** The draft is spent: the server has it as a call kept as history, so there is nothing left to send. */
@@ -430,6 +409,12 @@ export function CallSection({
     if (command.phase === 'refused')
       formElement.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
   }, [command.phase]);
+  // A call pressed with something wrong on the form is not sent, and the focus goes to the first thing to correct, never to the button that was pressed or to nothing that is drawn.
+  useEffect(() => {
+    if (pressedWithErrors > 0) {
+      formElement.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+    }
+  }, [pressedWithErrors]);
   // A new call begun from the warning has no button left to hold the focus: it goes to the first thing to answer.
   useEffect(() => {
     if (freshCalls > 0) {
@@ -487,18 +472,19 @@ export function CallSection({
 
   /** The draft as it stands, under the version it began about: **the one place a call is built**, so that nothing sends a draft under another. */
   function send(): void {
-    // Revalidated against the receivers as they are read now: a receiver ended or removed since it was chosen speaks for nothing, and nothing is sent until the officer chooses again (the server refuses it as well).
-    if (
-      form.speakerId !== null &&
-      receivers.status === 'success' &&
-      !receivers.list.some((each) => each.id === form.speakerId)
-    ) {
-      setErrors({ speaker: CALL_FORM_WORDS.speaker });
+    // Revalidated against the receivers as they are read now: a receiver ended or removed since it was chosen speaks for nothing, and nothing is sent until the officer chooses again (the server refuses it as well). Only a call that asks who agreed is held to it: a receiver let go with the answer is no choice at all.
+    const speakerProblem = outcomeAsksWhoAgreed(form.outcome)
+      ? speakerProblemOf(form.speakerId, receivers.status, receivers.list)
+      : undefined;
+    if (speakerProblem !== undefined) {
+      setErrors({ speaker: SPEAKER_PROBLEM_WORDS[speakerProblem] });
+      setPressedWithErrors((count) => count + 1);
       return;
     }
     const built = buildAttempt(form, basis?.version ?? record.contact_version, reasons.reasons);
     if ('errors' in built) {
       setErrors(built.errors);
+      setPressedWithErrors((count) => count + 1);
       return;
     }
     setErrors({});

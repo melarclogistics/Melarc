@@ -5,6 +5,7 @@ import type {
 } from '../../../../platform/dispatch/confirmation-shape';
 import { CALL_WORDS } from '../../../../platform/problem/dispatch-copy';
 import type { ReasonChoice } from '../../../../platform/reasons/reason-definitions';
+import type { SpeakerProblem } from './receiver-choices';
 
 /**
  * How the officer says the call went: **the contract's four outcomes and, beside them, a call that reached the recipient and agreed nothing** (`no_arrangement`, Batch 11: the recipient answered, and no day,
@@ -89,6 +90,13 @@ export const EMPTY_CALL_FORM: CallForm = {
   amountAnswer: null,
 };
 
+/**
+ * Whether the call, as the officer says it went, asks who agreed (Batch 14's repairs, D4): a place was given or a day was asked for. **A call that did not get through, one where no arrangement was agreed and a
+ * confirmed call carry no agreement of anyone**, so nobody is asked who agreed to them and nobody is named: a receiver chosen for another answer is never kept under them.
+ */
+export const outcomeAsksWhoAgreed = (outcome: CallChoice | null): boolean =>
+  outcome === 'address_correction' || outcome === 'reschedule';
+
 /** Whether nothing was chosen and nothing typed: a form with no call begun in it. */
 export function isEmptyCallForm(form: CallForm): boolean {
   return (Object.keys(EMPTY_CALL_FORM) as (keyof CallForm)[]).every(
@@ -106,10 +114,15 @@ const placeKey = (form: CallForm): string =>
  * A material change (the place: its address or its landmark, compared as words; the day, the first day chosen included; or how the call went) **takes the route tick away** and **holds the amount and the
  * receiver**: their text stays, because it is the officer's own words, and is not sent until they say it still applies (`reviewCallEvidence`), change it or clear it. A held thing is never given back by
  * typing the old place again or choosing the old answer again, because nothing remembers what the tick was for: the officer ticks it again, for the place as it is now. An edit of the amount is the
- * officer's word for the amount (and an edit of the receiver for the receiver), and a field with nothing in it holds nothing.
+ * officer's word for the amount (and an edit of the receiver for the receiver), and a field with nothing in it holds nothing. **Who agreed is let go when the answer carries no place and no day**
+ * (`outcomeAsksWhoAgreed`: a call that was not reached, one where no arrangement was agreed and a confirmed one name nobody), so that a receiver chosen for one answer is never kept, hidden, under another.
  */
 export function changeCallForm(form: CallForm, patch: Partial<CallForm>): CallForm {
-  const next: CallForm = { ...form, ...patch };
+  const merged: CallForm = { ...form, ...patch };
+  // Who agreed is about the place or the day: an answer that carries neither leaves nobody named, and the choice is made again by the officer when a place or a day comes back.
+  const next: CallForm = outcomeAsksWhoAgreed(merged.outcome)
+    ? merged
+    : { ...merged, speakerId: null };
   const changed =
     next.outcome !== form.outcome ||
     next.requestedDate !== form.requestedDate ||
@@ -182,6 +195,13 @@ export const CALL_FORM_WORDS = {
   amountAnswer: 'Say whether the recipient agreed to pay the amount.',
   speaker: 'Choose who agreed. The receiver you chose is no longer one of this parcel’s receivers.',
 } as const satisfies Record<CallField, string>;
+
+/** What is wrong with a receiver chosen as the one who agreed, as `speakerProblemOf` says it: it is no longer one of the parcel's, or it now reads like another (the same name and the same last digits). */
+export const SPEAKER_PROBLEM_WORDS = {
+  gone: CALL_FORM_WORDS.speaker,
+  alike:
+    'Choose who agreed. The receiver you chose now reads like another of this parcel’s receivers: the same name and the same last digits.',
+} as const satisfies Record<SpeakerProblem, string>;
 
 type Agreement = NonNullable<ConfirmationAttemptBody['agreement']>;
 type Place = NonNullable<ConfirmationAttemptBody['corrected_address']>;
