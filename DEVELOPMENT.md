@@ -556,6 +556,8 @@ no check, retries nothing, shards nothing and gives no timeout more time. Neithe
      `MELARC_DB_WORKERS`): at Vitest's default the suites left this machine with no free memory and failed tests that
      pass alone. Never set `VITEST_MAX_WORKERS`: Vitest applies it to every project, so the API's one-at-a-time tests
      would run side by side. The API's configuration refuses it, and the gate and the affected run remove it.
+     The hosted unit job sets `MELARC_TEST_WORKERS` to 2 (the same command, tests and timeouts): the four package suites run at the same
+     time on a runner of 4 cores, and at four workers each the tests that build the whole application took 18 to 24 s against their 20 s.
    - The record. One log per stage and a `summary.txt`, in `melarc-gate/<name>/` below the operating system's temporary
      folder (`--name` names it; the default is the date and time). Exit code 0 means every stage passed on a tree that
      stayed the same, 1 a check failed, 2 it would not start, 3 the tree changed and 130 it was stopped. Each test stage
