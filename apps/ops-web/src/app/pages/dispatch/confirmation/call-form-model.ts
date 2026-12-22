@@ -62,6 +62,11 @@ export interface CallForm {
    */
   readonly speakerId: string | null;
   /**
+   * The receiver whose number the officer says they checked under "Other contacts" (decision 9 of 22 December 2026): asked only where the receiver chosen still reads like another of the same name after the most digits the form
+   * may write. It is of that contact alone, so choosing another takes it away.
+   */
+  readonly receiverChecked: string | null;
+  /**
    * What the recipient said to the amount they were told (Batch 13, B2): **a quote is not a consent**. A figure typed with no answer is not ready to send, and a figure that was not agreed to is not sent as an agreement.
    * An answer is about the figure, the place, the day and the speaker it was given for: a change of any of them takes it away.
    */
@@ -87,6 +92,7 @@ export const EMPTY_CALL_FORM: CallForm = {
   amountUnreviewed: false,
   receiverUnreviewed: false,
   speakerId: null,
+  receiverChecked: null,
   amountAnswer: null,
 };
 
@@ -120,9 +126,14 @@ const placeKey = (form: CallForm): string =>
 export function changeCallForm(form: CallForm, patch: Partial<CallForm>): CallForm {
   const merged: CallForm = { ...form, ...patch };
   // Who agreed is about the place or the day: an answer that carries neither leaves nobody named, and the choice is made again by the officer when a place or a day comes back.
-  const next: CallForm = outcomeAsksWhoAgreed(merged.outcome)
+  const asked: CallForm = outcomeAsksWhoAgreed(merged.outcome)
     ? merged
     : { ...merged, speakerId: null };
+  // The check is of one contact: another speaker, or nobody, takes it away.
+  const next: CallForm =
+    patch.receiverChecked === undefined && asked.speakerId !== form.speakerId
+      ? { ...asked, receiverChecked: null }
+      : asked;
   const changed =
     next.outcome !== form.outcome ||
     next.requestedDate !== form.requestedDate ||
@@ -199,8 +210,8 @@ export const CALL_FORM_WORDS = {
 /** What is wrong with a receiver chosen as the one who agreed, as `speakerProblemOf` says it: it is no longer one of the parcel's, or it now reads like another (the same name and the same last digits). */
 export const SPEAKER_PROBLEM_WORDS = {
   gone: CALL_FORM_WORDS.speaker,
-  alike:
-    'Choose who agreed. The receiver you chose now reads like another of this parcel’s receivers: the same name and the same last digits.',
+  unchecked:
+    'Check this receiver’s number under “Other contacts” and say you checked, or choose another. The call is recorded as the contact you chose.',
   unread:
     'The receiver you chose cannot be shown until the receivers are read again, so the call is not sent. Read them again.',
 } as const satisfies Record<SpeakerProblem, string>;

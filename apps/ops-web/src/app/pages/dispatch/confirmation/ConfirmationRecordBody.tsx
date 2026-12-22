@@ -149,6 +149,7 @@ export function ConfirmationRecordBody({
                       id: each.id,
                       name: each.name,
                       hint: numberEnding(each.phone),
+                      digits: each.phone.replace(/\D/gu, ''),
                     })),
                   names: receiverNames,
                   refetch: () => {

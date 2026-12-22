@@ -362,9 +362,10 @@ export const CALL_WORDS = {
     receiverUnnamed: 'A receiver the recipient named',
     /** Said beside a receiver wherever there is more than one to choose from, or the name is missing, from the last digits of the number the officer is authorised to read: never the number. */
     receiverHint: (digits: string): string => `number ends ${digits}`,
-    /** Said when two receivers have the same name and the same last digits (Batch 14's repairs, D3): nothing on the form tells them apart, so neither can be chosen as the one who spoke, and the way to settle it is in the contacts. */
-    receiversAlike:
-      'Two receivers the recipient named have the same name and the same last digits, so the form cannot tell which of them spoke, and neither can be chosen. Check their numbers in “Other contacts” and end the one that is not in use. If one of them spoke before then, leave the route and the amount unticked: the place is recorded as a request and the office decides.',
+    /** Said when two receivers have the same name and still read alike after the most digits the form may write (decision 9 of 22 December 2026): the call is recorded as the contact chosen, and the officer checks which in the contacts. */
+    receiversCheck:
+      'Two receivers the recipient named have the same name and the same number ending. Check their numbers under “Other contacts”, choose the one who spoke and say you checked: the call is recorded as that contact.',
+    receiverChecked: 'I checked this receiver’s number under “Other contacts”',
     receiverHelp:
       'A receiver the recipient named can agree to where the parcel goes. Only the recipient can name another receiver or agree to an amount.',
     /** Said while a receiver speaks for a new day (Batch 14, item 02): the day is the recipient's to give, so the call is kept as the receiver's and Ops decides. */

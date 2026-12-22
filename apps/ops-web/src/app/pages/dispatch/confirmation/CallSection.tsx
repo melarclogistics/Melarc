@@ -77,6 +77,8 @@ export interface CallReceivers {
     readonly name: string | null;
     /** The last digits of the receiver's number, or nothing: never the number. */
     readonly hint: string | null;
+    /** The digits of the number the officer is authorised to read, from which the form draws no more than six of the last, and only where receivers of one name need them (`receiver-choices.ts`). */
+    readonly digits?: string | null;
   }[];
   /** Every receiver of the parcel by contact, an ended one too (the call was its own): a call a receiver spoke on is told with its name. */
   readonly names: ReceiverNames;
@@ -173,14 +175,11 @@ function SpeakerChoice({
         }}
         options={[
           { value: 'RECIPIENT', label: CALL_WORDS.agreed.recipient },
-          ...choices.map((each) => ({
-            value: each.id,
-            label: each.label,
-            // Two receivers that read alike cannot be chosen: nothing on the form says which of them spoke.
-            disabled: each.alike,
-          })),
+          ...choices.map((each) => ({ value: each.id, label: each.label })),
         ]}
-        {...(choices.some((each) => each.alike) ? { help: CALL_WORDS.agreed.receiversAlike } : {})}
+        {...(choices.some((each) => each.unresolved)
+          ? { help: CALL_WORDS.agreed.receiversCheck }
+          : {})}
         {...(error === undefined ? {} : { error })}
       />
       <p className="dispatch-call__facts">{CALL_WORDS.agreed.someoneElse}</p>
@@ -222,11 +221,19 @@ function AgreedFields({
   const receiverSpeaks = withSpeaker && form.speakerId !== null;
   // The receiver chosen is no longer one of the parcel's (ended, or the contacts changed since it was chosen), or now reads like another: said where the choice is made, before anything is sent.
   const speakerProblem = withSpeaker
-    ? speakerProblemOf(form.speakerId, receivers.status, receivers.list)
+    ? speakerProblemOf(form.speakerId, receivers.status, receivers.list, form.receiverChecked)
     : undefined;
+  // A receiver that reads like another of the same name, after the most digits the form may write, is chosen after its number is checked in the contacts: the check is asked beside the choice.
+  const needsCheck =
+    receiverSpeaks &&
+    receivers.status === 'success' &&
+    receiverChoicesOf(receivers.list).some((each) => each.id === form.speakerId && each.unresolved);
   // Judged as the receivers read now, at every drawing and never kept: a problem that reading them again has mended goes with it.
+  // The choice itself is faulty where the receiver is gone or the read failed; a receiver that is not yet checked is told at the check, which is where it is mended.
   const speakerError =
-    speakerProblem === undefined ? undefined : SPEAKER_PROBLEM_WORDS[speakerProblem];
+    speakerProblem === undefined || speakerProblem === 'unchecked'
+      ? undefined
+      : SPEAKER_PROBLEM_WORDS[speakerProblem];
   const figure = pesewasOf(form.amountTold);
   return (
     <>
@@ -258,6 +265,22 @@ function AgreedFields({
           change={change}
           {...(speakerError === undefined ? {} : { error: speakerError })}
         />
+      ) : null}
+      {needsCheck ? (
+        <>
+          <Checkbox
+            name="receiver-checked"
+            label={CALL_WORDS.agreed.receiverChecked}
+            checked={form.receiverChecked === form.speakerId}
+            {...(speakerProblem === 'unchecked' ? { 'aria-invalid': true } : {})}
+            onChange={(event) => {
+              change({ receiverChecked: event.target.checked ? form.speakerId : null });
+            }}
+          />
+          {speakerProblem === 'unchecked' ? (
+            <Alert variant="danger">{SPEAKER_PROBLEM_WORDS.unchecked}</Alert>
+          ) : null}
+        </>
       ) : null}
       {receiverSpeaks ? (
         <p className="dispatch-call__facts">
@@ -487,7 +510,7 @@ export function CallSection({
   function send(): void {
     // Revalidated against the receivers as they are read now: a receiver ended or removed since it was chosen speaks for nothing, and nothing is sent until the officer chooses again (the server refuses it as well). Only a call that asks who agreed is held to it: a receiver let go with the answer is no choice at all.
     const speakerProblem = outcomeAsksWhoAgreed(form.outcome)
-      ? speakerProblemOf(form.speakerId, receivers.status, receivers.list)
+      ? speakerProblemOf(form.speakerId, receivers.status, receivers.list, form.receiverChecked)
       : undefined;
     if (speakerProblem !== undefined) {
       // It is told where the choice is made, from the receivers as they read now (`AgreedFields`), and the focus goes there.

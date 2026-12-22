@@ -160,7 +160,7 @@ let noActKeys: Actor;
  */
 const VENDOR_SESSIONS = 3;
 const RIDER_SESSIONS = 3;
-let vendorSessions: { cookie: string; csrf: string }[] = [];
+const vendorSessions: { cookie: string; csrf: string }[] = [];
 let vendorTurn = 0;
 const nextVendor = (): { cookie: string; csrf: string } => {
   const found = vendorSessions[vendorTurn % vendorSessions.length];
@@ -168,7 +168,7 @@ const nextVendor = (): { cookie: string; csrf: string } => {
   if (found === undefined) throw new Error('no Vendor session');
   return found;
 };
-let riderTokens: string[] = [];
+const riderTokens: string[] = [];
 let riderTurn = 0;
 const nextRiderToken = (): string => {
   const found = riderTokens[riderTurn % riderTokens.length];

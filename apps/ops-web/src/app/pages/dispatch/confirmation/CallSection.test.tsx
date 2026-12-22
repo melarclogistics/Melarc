@@ -2405,8 +2405,9 @@ describe('who agreed, and whether the amount was agreed', () => {
     expect(radioOf('Ama Serwaa, a receiver the recipient named (number ends 888)')).toBeEnabled();
   });
 
-  // Break caught (Batch 14's repairs, D3): two receivers with the same name and the same last digits offered as two choices that read alike, so that an agreement could be recorded as the wrong one's.
-  it('does not offer two receivers that nothing on the form tells apart: it says so, and the recipient can still be chosen', async () => {
+  // Decision 9 of 22 December 2026 (identical receiving contacts): the masked ending first, then more of the same number's digits where the officer is already authorised to read the contact (this form is part of the authorised record), never the
+  // whole number, and never a reason to end a contact that is valid.
+  it('tells two receivers of the same name and the same last digits apart by more of their digits, and never shows a number in full', async () => {
     const { user } = open(
       WORK_KEYS,
       withReceivers([
@@ -2417,20 +2418,105 @@ describe('who agreed, and whether the amount was agreed', () => {
     await page();
     await choose(user, 'Gave another address');
     await user.type(addressField(), 'Office Tower, fourth floor');
-    expect(await screen.findByText(CALL_WORDS.agreed.receiversAlike)).toBeVisible();
-    const receivers = screen
-      .getAllByRole('radio')
-      .filter(
-        (each) =>
-          each.getAttribute('name') === 'speaker' && each.getAttribute('value') !== 'RECIPIENT',
-      );
-    expect(receivers).toHaveLength(2);
-    for (const each of receivers) expect(each).toBeDisabled();
-    for (const digits of ['0613', '24555', '20111']) {
+    const first = await screen.findByRole('radio', {
+      name: 'Kofi, a receiver the recipient named (number ends 50613)',
+    });
+    const second = radioOf('kofi, a receiver the recipient named (number ends 10613)');
+    expect(first).toBeEnabled();
+    expect(second).toBeEnabled();
+    // Nothing says a contact is to be ended, and no number is written in full.
+    expect(callForm().textContent).not.toMatch(
+      /\b(end|ending|deactivate|remove)\s+(a|the|this|that|one|either|any)\b[^.]{0,30}\bcontact|end the one/i,
+    );
+    for (const digits of ['233245550613', '233201110613', '245550613', '201110613']) {
       expect(callForm().textContent).not.toContain(digits);
     }
-    // Nothing of them can be sent: the recipient is the one choice, and what was typed for the place stays.
-    expect(screen.getByRole('radio', { name: 'The recipient' })).toBeEnabled();
+    // No check is asked: the digits already tell them apart, and the one chosen is the one sent, by its contact.
+    await user.click(second);
+    expect(screen.queryByRole('checkbox', { name: CALL_WORDS.agreed.receiverChecked })).toBeNull();
+    await recordTheCall(user);
+    await waitFor(() => {
+      expect(sent(ATTEMPT)).toHaveLength(1);
+    });
+    expect((await bodyOf()).agreement).toEqual({
+      agreed_by: 'DESIGNATED_RECEIVER',
+      receiver_contact_id: MENSAH,
+    });
+  });
+
+  // Break caught (decision 9): two receivers that nothing allowed on the form separates (the same name and the same last six digits) sent as whichever the officer happened to touch, so that an agreement was recorded as the wrong one's.
+  it('asks for the number to be checked in the contacts when no digit allowed tells two receivers apart, binds the contact chosen, and never blocks the recipient', async () => {
+    const { user } = open(
+      WORK_KEYS,
+      withReceivers([
+        receiver({ name: 'Kofi', phone: '+233245550613' }),
+        receiver({ id: MENSAH, name: 'Kofi', phone: '+233246550613' }),
+      ]),
+    );
+    await page();
+    await choose(user, 'Gave another address');
+    await user.type(addressField(), 'Office Tower, fourth floor');
+    const both = await screen.findAllByRole('radio', {
+      name: 'Kofi, a receiver the recipient named (number ends 550613)',
+    });
+    expect(both).toHaveLength(2);
+    for (const each of both) expect(each).toBeEnabled();
+    const [one, other] = both;
+    if (one === undefined || other === undefined) throw new Error('Two receivers are drawn.');
+    // It says where to check them and that the call is recorded as the one chosen; it asks nobody to end a contact.
+    expect(screen.getByText(CALL_WORDS.agreed.receiversCheck)).toBeVisible();
+    expect(callForm().textContent).not.toMatch(
+      /\b(end|ending|deactivate|remove)\s+(a|the|this|that|one|either|any)\b[^.]{0,30}\bcontact|end the one/i,
+    );
+    for (const digits of ['233245550613', '233246550613', '245550613']) {
+      expect(callForm().textContent).not.toContain(digits);
+    }
+    // The first is chosen and nothing is ticked: the call is not sent, the reason is told where it is mended, and the focus goes to it.
+    await user.click(one);
+    const tick = screen.getByRole('checkbox', { name: CALL_WORDS.agreed.receiverChecked });
+    expect(tick).not.toBeChecked();
+    await recordTheCall(user);
+    expect(sent(ATTEMPT)).toHaveLength(0);
+    expect(await screen.findByText(SPEAKER_PROBLEM_WORDS.unchecked)).toBeVisible();
+    expect(tick).toHaveFocus();
+    expect(tick).toHaveAttribute('aria-invalid', 'true');
+    // Ticked for this receiver, it goes as that contact's; choosing the other takes the tick away, as the check was of the first.
+    await user.click(tick);
+    expect(screen.queryByText(SPEAKER_PROBLEM_WORDS.unchecked)).toBeNull();
+    await user.click(other);
+    expect(
+      screen.getByRole('checkbox', { name: CALL_WORDS.agreed.receiverChecked }),
+    ).not.toBeChecked();
+    await user.click(one);
+    expect(
+      screen.getByRole('checkbox', { name: CALL_WORDS.agreed.receiverChecked }),
+    ).not.toBeChecked();
+    await user.click(screen.getByRole('checkbox', { name: CALL_WORDS.agreed.receiverChecked }));
+    await recordTheCall(user);
+    await waitFor(() => {
+      expect(sent(ATTEMPT)).toHaveLength(1);
+    });
+    expect((await bodyOf()).agreement).toEqual({
+      agreed_by: 'DESIGNATED_RECEIVER',
+      receiver_contact_id: KOFI,
+    });
+  });
+
+  it('keeps the recipient separately selectable, and sends them with no check, beside receivers that read alike', async () => {
+    const { user } = open(
+      WORK_KEYS,
+      withReceivers([
+        receiver({ name: 'Kofi', phone: '+233245550613' }),
+        receiver({ id: MENSAH, name: 'Kofi', phone: '+233246550613' }),
+      ]),
+    );
+    await page();
+    await choose(user, 'Gave another address');
+    await user.type(addressField(), 'Office Tower, fourth floor');
+    await screen.findAllByRole('radio', {
+      name: 'Kofi, a receiver the recipient named (number ends 550613)',
+    });
+    expect(screen.getByRole('radio', { name: 'The recipient' })).toBeChecked();
     await recordTheCall(user);
     await waitFor(() => {
       expect(sent(ATTEMPT)).toHaveLength(1);
@@ -2438,10 +2524,10 @@ describe('who agreed, and whether the amount was agreed', () => {
     expect((await bodyOf()).agreement).toBeUndefined();
   });
 
-  it('offers the receiver that is left once the one that is not in use is ended', async () => {
+  it('does not ask for the check of a receiver the contacts read as one again once the other has gone from the list', async () => {
     let items: readonly unknown[] = [
       receiver({ name: 'Kofi', phone: '+233245550613' }),
-      receiver({ id: MENSAH, name: 'Kofi', phone: '+233201110613' }),
+      receiver({ id: MENSAH, name: 'Kofi', phone: '+233246550613' }),
     ];
     const { user } = open(WORK_KEYS, {
       [CONTACTS]: () => contactsList(items),
@@ -2450,21 +2536,21 @@ describe('who agreed, and whether the amount was agreed', () => {
     await page();
     await choose(user, 'Gave another address');
     await user.type(addressField(), 'Office Tower, fourth floor');
-    expect(await screen.findByText(CALL_WORDS.agreed.receiversAlike)).toBeVisible();
+    expect(await screen.findByText(CALL_WORDS.agreed.receiversCheck)).toBeVisible();
     items = [
       receiver({ name: 'Kofi', phone: '+233245550613' }),
-      receiver({ id: MENSAH, name: 'Kofi', phone: '+233201110613', state: 'ENDED' }),
+      receiver({ id: MENSAH, name: 'Kofi', phone: '+233246550613', state: 'ENDED' }),
     ];
     await user.click(screen.getByRole('button', { name: 'Read again' }));
     const left = await screen.findByRole('radio', { name: 'Kofi, a receiver the recipient named' });
-    expect(left).toBeEnabled();
-    expect(screen.queryByText(CALL_WORDS.agreed.receiversAlike)).toBeNull();
+    expect(screen.queryByText(CALL_WORDS.agreed.receiversCheck)).toBeNull();
     await user.click(left);
+    expect(screen.queryByRole('checkbox', { name: CALL_WORDS.agreed.receiverChecked })).toBeNull();
     await recordTheCall(user);
     await waitFor(() => {
       expect(sent(ATTEMPT)).toHaveLength(1);
     });
-    expect(((await bodyOf()) as { agreement: Record<string, unknown> }).agreement).toEqual({
+    expect((await bodyOf()).agreement).toEqual({
       agreed_by: 'DESIGNATED_RECEIVER',
       receiver_contact_id: KOFI,
     });
