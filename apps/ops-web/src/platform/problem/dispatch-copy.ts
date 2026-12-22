@@ -207,6 +207,12 @@ export const DISPATCH_COPY: readonly CopyRule[] = [
     'The parcel has no usable number for the recipient, so no text can go.',
   ),
   ...ruled('sendPreDeliverySms', 'day_ended', 'The delivery day has ended, so no text can go.'),
+  // The scheduled decision of this parcel's text failed and nothing has decided it since (Batch 14's repairs, E): the record tells it as missed and does not offer the send, and the send is refused the same way.
+  ...ruled(
+    'sendPreDeliverySms',
+    'text_missed',
+    'The check that decides this text failed for this parcel, so no text can go from here. Tell the recipient yourself on the call.',
+  ),
   // The three rules of the contract's nine that had no words (a hub that has set no time is asked for the early send like any other, and a rule with no words is told as "this record changed").
   ...ruled(
     'sendPreDeliverySms',

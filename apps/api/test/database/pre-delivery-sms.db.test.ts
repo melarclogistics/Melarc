@@ -193,6 +193,20 @@ const hold = async (order: string): Promise<void> => {
   );
 };
 
+/** Makes every decision of one parcel's notice fail, as a defect would, until the returned call removes it. */
+const refusing = async (...orders: string[]): Promise<() => Promise<void>> => {
+  await routes.admin.query(
+    `create function public.test_refuse_notice() returns trigger language plpgsql as
+     $fn$ begin if new.order_id = any (array['${orders.join("','")}']::uuid[]) then raise exception 'refused by the test'; end if; return new; end $fn$;
+     create trigger test_refuse_notice before insert on recipient_notice for each row execute function public.test_refuse_notice()`,
+  );
+  return async () => {
+    await routes.admin.query(
+      'drop trigger test_refuse_notice on recipient_notice; drop function public.test_refuse_notice()',
+    );
+  };
+};
+
 describe('the delivery-morning SMS (X80, X81; AC-SLICE-002-48, -72)', () => {
   // Break caught: a release that texts the recipient, a text before the hub's time, a second text for the parcel and day, or a later addition never sent.
   it('goes once for each parcel of today’s draft from the hub’s time, to the recipient, with their own amount, and releasing sends nothing', async () => {
@@ -445,20 +459,6 @@ describe('the delivery-morning SMS (X80, X81; AC-SLICE-002-48, -72)', () => {
     ).toEqual([]);
     expect((await messagesOf(order)).map((message) => message.audience)).toEqual(['RECIPIENT']);
   });
-
-  /** Makes every decision of one parcel's notice fail, as a defect would, until the returned call removes it. */
-  const refusing = async (...orders: string[]): Promise<() => Promise<void>> => {
-    await routes.admin.query(
-      `create function public.test_refuse_notice() returns trigger language plpgsql as
-       $fn$ begin if new.order_id = any (array['${orders.join("','")}']::uuid[]) then raise exception 'refused by the test'; end if; return new; end $fn$;
-       create trigger test_refuse_notice before insert on recipient_notice for each row execute function public.test_refuse_notice()`,
-    );
-    return async () => {
-      await routes.admin.query(
-        'drop trigger test_refuse_notice on recipient_notice; drop function public.test_refuse_notice()',
-      );
-    };
-  };
 
   /** The day's other failed decisions, written directly (their parcels are not made): as many as the lane once remembered at most, a hundred, and the test then fails one more. */
   const seedMisses = async (count: number): Promise<void> => {
@@ -995,6 +995,105 @@ describe('the early send is offered only where it can go (Batch 14, item 05; AC-
     } finally {
       await setting('delivery_morning_sms_time', '00:00');
     }
+  });
+
+  const missesOf = (order: string) =>
+    routes.rows<{ ended: boolean }>(
+      'select resolved_at is not null as ended from recipient_notice_miss where order_id = $1',
+      [order],
+    );
+
+  // Break caught (Batch 14's repairs, E): a failed decision left a miss that the offer takes as decided (told as missed, no early send) while the command wrote a notice anyway, so that the offer, the command and the lane's
+  // retry told three stories, and the old miss stood open for good beside a text that had gone. The lane's retry is the rule: a miss stands until a later check decides the parcel, and it ends once.
+  // AC-SLICE-002-48: clause: an officer may send the morning text earlier than its time, which replaces the scheduled send; it goes once, and a text of another day is not sent.
+  it('refuses the early send for a parcel whose decision failed, as the offer says, and leaves it to the next check, which decides it once', async () => {
+    await clear();
+    await setting('delivery_morning_sms_time', '00:00');
+    const [order] = (await loads.releasedRun([parcel()])).orders as [string];
+    expect(await noticeOf(order)).toMatchObject({ state: 'DUE', may_send_now: true });
+    // One pre-send decision fails, as a defect would: a miss, told as missed and not offered.
+    const allow = await refusing(order);
+    try {
+      await sweep();
+    } finally {
+      await allow();
+    }
+    expect(await noticeOf(order)).toMatchObject({ state: 'MISSED', may_send_now: false });
+    expect(await missesOf(order)).toEqual([{ ended: false }]);
+    // The officer's request, with the page's earlier offer in hand, is refused for the reason the offer is not made: nothing is written and nothing is sent.
+    const refused = await askedBy(order);
+    expect(refused.status, refused.text).toBe(409);
+    expect(ruleOfAsk(refused)).toBe('text_missed');
+    expect(await noticesOf(order)).toEqual([]);
+    await deliver();
+    expect(await textsOf(order)).toEqual([]);
+    expect(await missesOf(order)).toEqual([{ ended: false }]);
+    // The next check decides it: the one notice and the one text, and the miss ends, once.
+    await sweep();
+    await deliver();
+    expect(await noticesOf(order)).toHaveLength(1);
+    expect(await textsOf(order)).toHaveLength(1);
+    expect(await missesOf(order)).toEqual([{ ended: true }]);
+    expect(await noticeOf(order)).toMatchObject({ state: 'ACCEPTED', may_send_now: false });
+    // Asked again, and checked again: nothing more is decided or sent.
+    expect((await askedBy(order)).status).toBe(200);
+    await sweep();
+    await deliver();
+    expect(await noticesOf(order)).toHaveLength(1);
+    expect(await textsOf(order)).toHaveLength(1);
+  });
+
+  // The parcel that is held back is told as held back whether or not a decision failed before: the rule the officer reads is the one the record shows.
+  it('tells a held parcel whose decision failed the reason it is held, not that the check failed', async () => {
+    await clear();
+    await setting('delivery_morning_sms_time', '00:00');
+    const [order] = (await loads.releasedRun([parcel()])).orders as [string];
+    const allow = await refusing(order);
+    try {
+      await sweep();
+    } finally {
+      await allow();
+    }
+    await hold(order);
+    expect(await noticeOf(order)).toMatchObject({
+      state: 'BLOCKED',
+      reason: 'HELD',
+      may_send_now: false,
+    });
+    const refused = await askedBy(order);
+    expect(refused.status, refused.text).toBe(409);
+    expect(ruleOfAsk(refused)).toBe('held');
+  });
+
+  // Break caught (Batch 14's repairs, E): a text whose outcome is not known, after a failed decision was retried, sent again by the officer's ask or by a later check.
+  it('never sends an uncertain text again after a failed decision was retried, whoever asks', async () => {
+    await clear();
+    await setting('delivery_morning_sms_time', '00:00');
+    const [order] = (await loads.releasedRun([parcel()])).orders as [string];
+    const allow = await refusing(order);
+    try {
+      await sweep();
+    } finally {
+      await allow();
+    }
+    answer = { outcome: 'UNKNOWN' };
+    await sweep();
+    await deliver();
+    await deliver();
+    expect(await textsOf(order)).toHaveLength(1);
+    expect(await noticeOf(order)).toMatchObject({ state: 'UNCERTAIN', may_send_now: false });
+    const asked = await askedBy(order);
+    expect(asked.status, asked.text).toBe(200);
+    expect(asked.json()).toMatchObject({ state: 'UNCERTAIN', may_send_now: false });
+    // Nothing the provider does next, and nothing a later check or ask does, sends it again.
+    answer = undefined;
+    await sweep();
+    await deliver();
+    expect((await askedBy(order)).status).toBe(200);
+    await deliver();
+    expect(await textsOf(order)).toHaveLength(1);
+    expect(await noticesOf(order)).toHaveLength(1);
+    expect(await messagesOf(order)).toHaveLength(1);
   });
 
   // Break caught: an offer for a text that is held back, decided or not known, which the send would refuse or replace.

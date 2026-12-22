@@ -2,8 +2,8 @@
  * GENERATED FILE - DO NOT EDIT.
  *
  * Wire types for the Melarc API, generated from contracts/openapi.yaml:
- *   Melarc Platform API 5.204.0
- *   SHA-256 41cd805cb7c4f9ca4bc91c20e26e446f9c3c279bf8cf30d916ad88135edab352 (of the contract, line endings normalized to LF)
+ *   Melarc Platform API 5.205.0
+ *   SHA-256 29b783751331ecc968bd91359032a340c1ce19f4e4c82b7d001f720fe597af51 (of the contract, line endings normalized to LF)
  * Generator: openapi-typescript 7.13.0
  * Regenerate with: pnpm run api-client:generate
  */
@@ -5370,7 +5370,9 @@ export interface paths {
          *     (R5 section 5.3 decision 2): it is decided with the lane's own key, one for a parcel and a delivery day, so the lane sends nothing more (replaced, never doubled), and a second request answers what
          *     was decided. It is judged as the lane judges it, at the moment it is decided and again at the send: a parcel on a pending stop of today's draft run, released or not, cleared and promised for
          *     today, held by nothing, with its amount resolved and an official number. Otherwise `STATE_CONFLICT` naming the rule: `not_on_a_run`, `not_promised_today`, `not_cleared`, `not_doorstep`,
-         *     `held`, `awaits_ops`, `amount_unresolved`, `no_number` or `day_ended`.
+         *     `held`, `awaits_ops`, `amount_unresolved`, `no_number`, `day_ended` or `text_missed`. **`text_missed`** (5.205.0): the lane's scheduled decision of this parcel's text failed and no check has decided it
+         *     since (the record tells it `MISSED` and does not offer the send, `may_send_now`): the send is refused for the reason it is not offered, and the next scheduled check decides the parcel and ends
+         *     the miss, once. No recovery by an officer is offered.
          *
          *     **The text is the recipient's own and says nothing else**: the parcel's reference, the recipient's own outstanding amount in whole pesewas or that none is due, and a call to expect; no number, code,
          *     link or payment method. Its words are drafts: a real provider is asked for none of them until the owner approves them. **A text is never a confirmation, custody, a collection record or a condition of

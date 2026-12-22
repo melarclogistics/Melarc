@@ -1828,6 +1828,13 @@
       "when": 1797925359193,
       "tag": "0260_agreement_follow_up",
       "breakpoints": true
+    },
+    {
+      "idx": 261,
+      "version": "7",
+      "when": 1797936680868,
+      "tag": "0261_a_missed_text_is_decided_by_the_next_check",
+      "breakpoints": true
     }
   ]
 }

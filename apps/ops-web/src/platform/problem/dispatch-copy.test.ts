@@ -123,8 +123,8 @@ describe('the words of the confirmation screens', () => {
 });
 
 /**
- * The refusals of the delivery text asked for early (`sendPreDeliverySms`), SLICE-002, Batch 12 (finding F3): the contract names **nine** rules (`not_on_a_run`, `not_promised_today`, `not_cleared`,
- * `not_doorstep`, `held`, `awaits_ops`, `amount_unresolved`, `no_number`, `day_ended`), and a hub that has set no time is asked for the early send like any other, so each is worded by what is true of the parcel.
+ * The refusals of the delivery text asked for early (`sendPreDeliverySms`), SLICE-002, Batch 12 (finding F3): the contract names **ten** rules (`not_on_a_run`, `not_promised_today`, `not_cleared`,
+ * `not_doorstep`, `held`, `awaits_ops`, `amount_unresolved`, `no_number`, `day_ended`, and since Batch 14's repairs `text_missed`), and a hub that has set no time is asked for the early send like any other, so each is worded by what is true of the parcel.
  * A rule with no words of its own is told as the general conflict ("This record changed after you opened it"), which is not what happened, and a text that cannot go is never told as one that goes later.
  */
 describe('the refusals of the delivery text asked for early', () => {
@@ -138,12 +138,13 @@ describe('the refusals of the delivery text asked for early', () => {
     'amount_unresolved',
     'no_number',
     'day_ended',
+    'text_missed',
   ] as const;
   const told = (rule: string): string =>
     problemOf(failure(409, 'STATE_CONFLICT', rule), { operation: 'sendPreDeliverySms' }).message;
 
   // Break caught (finding F3): a rule of the contract with no words, told as the general conflict, so that an officer is sent to "reload" a parcel that did not change; or two rules told in one sentence.
-  it('word each of the nine rules the contract names by its own sentence, never as the general conflict', () => {
+  it('word each of the ten rules the contract names by its own sentence, never as the general conflict', () => {
     const sentences = RULES.map(told);
     for (const [index, sentence] of sentences.entries()) {
       expect(sentence, RULES[index]).not.toMatch(/changed after you opened it|Reload it/);
