@@ -29,9 +29,7 @@
     "confirmed_by_rider": false,
     "confirmed_by_ops": false,
     "carry_paths": [],
-    "carry_holds": [
-      "RESCHEDULE"
-    ],
+    "carry_holds": ["RESCHEDULE"],
     "qualifying_attempt_ids": []
   },
   "current_caller": null,
