@@ -425,6 +425,8 @@ export const APPROVED_DEFINER_EXECUTE: Readonly<Record<string, readonly string[]
     // SLICE-002, Batch 14's repairs, C2 (migration 0260): the change that waits for the recipient's agreement on a held parcel, told to the staff who read the record (judged as the read of the record is).
     'melarc.agreement_follow_up_of',
     // SLICE-002, the owner's decisions 1 and 7 of 22 December 2026 (migration 0264): an officer's record of the recipient's agreement to a dearer change (judges its caller, the key and the hub first).
+    // The lock the record takes before it reads the facts it rests on (migration 0264, the same decisions): the change's and then the order's, in the order the decision takes them, for the officer who may ask for a repricing.
+    'melarc.lock_change_for_agreement',
     'melarc.record_terms_agreement',
     // SLICE-002, task B10 (migration 0233): the calls of the officer's hubs for the queue's views, and their search by a name, a reference or an exact number (each judges its caller first).
     'melarc.recipient_queue_facts',

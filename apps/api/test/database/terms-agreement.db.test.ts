@@ -11,6 +11,7 @@ import {
   type consentKit,
 } from './support/consent-routes.js';
 import { API, HUB_A, HUB_B, OPS } from './support/staff-routes.js';
+import { clientFor } from './support/test-database.js';
 
 /**
  * SLICE-002, the owner's decisions 1 and 7 of 22 December 2026 (contract 5.208.0, migration `0264`): **an officer who received the recipient's agreement to a dearer change records it**
@@ -254,9 +255,28 @@ describe('for one change and its exact terms', () => {
   });
 });
 
+/** The statement of a refusal built by hand: a call copied from the order's first (without its request), written with the triggers of its table out of the way. */
+const REFUSAL_STATEMENT = `insert into recipient_contact_attempt
+         select (jsonb_populate_record(null::recipient_contact_attempt, to_jsonb(a) || $2::jsonb)).*
+           from (select * from recipient_contact_attempt where order_id = $1 order by performed_at limit 1) a`;
+const refusalValues = (order: string, reason: 'RECIPIENT_DECLINED' | 'FEE_DISPUTED'): unknown[] => [
+  order,
+  JSON.stringify({
+    id: randomUUID(),
+    performed_at: new Date(Date.now() + 60_000).toISOString(),
+    location_change_request_id: null,
+    outcome: 'UNSUCCESSFUL',
+    pre_dispatch_outcome: 'unreachable',
+    reason_snapshot: {
+      reason_code: reason,
+      label: 'Said so on the call',
+      attribution: 'RECIPIENT',
+    },
+  }),
+];
 /**
- * CONSTRUCTED: the routes refuse a call on a parcel already held for Ops, and the agreement a call carries leaves its parcel held for Ops, so a later refusal of the price on such a parcel is built by hand: a call copied
- * from the order's first (without its request), written with the triggers of its table out of the way, in a transaction of its own that is rolled back if it fails (`terms-change-decision.db.test.ts` builds its own the same way).
+ * CONSTRUCTED: the routes refuse a call on a parcel already held for Ops, and the agreement a call carries leaves its parcel held for Ops, so a later refusal of the price on such a parcel is built by hand, in a
+ * transaction of its own that is rolled back if it fails (`terms-change-decision.db.test.ts` builds its own the same way).
  */
 async function constructRefusal(
   order: string,
@@ -265,26 +285,7 @@ async function constructRefusal(
   await world.routes.admin.query('begin');
   try {
     await world.routes.admin.query('set local session_replication_role = replica');
-    await world.routes.admin.query(
-      `insert into recipient_contact_attempt
-         select (jsonb_populate_record(null::recipient_contact_attempt, to_jsonb(a) || $2::jsonb)).*
-           from (select * from recipient_contact_attempt where order_id = $1 order by performed_at limit 1) a`,
-      [
-        order,
-        JSON.stringify({
-          id: randomUUID(),
-          performed_at: new Date(Date.now() + 60_000).toISOString(),
-          location_change_request_id: null,
-          outcome: 'UNSUCCESSFUL',
-          pre_dispatch_outcome: 'unreachable',
-          reason_snapshot: {
-            reason_code: reason,
-            label: 'Said so on the call',
-            attribution: 'RECIPIENT',
-          },
-        }),
-      ],
-    );
+    await world.routes.admin.query(REFUSAL_STATEMENT, refusalValues(order, reason));
     await world.routes.admin.query('commit');
   } catch (error) {
     await world.routes.admin.query('rollback');
@@ -340,6 +341,82 @@ describe('a refusal or a dispute of the price said after the agreement ends it',
     await constructRefusal(order, 'RECIPIENT_DECLINED');
     expect((await kit.factsOf(requested))?.state).toBe('PRICE_REFUSED');
     kit.refusedForWantOfAgreement(await kit.decides(requested, 'APPROVE'));
+  });
+});
+
+describe('recording waits for the call or the decision that holds the order', () => {
+  /** Backends that are waiting for a lock the database's other sessions hold: how a test knows that an act has reached its wait, and never a sleep that hopes. */
+  async function waitForWaiters(count: number): Promise<void> {
+    for (let attempt = 0; attempt < 200; attempt += 1) {
+      const { rows } = await world.routes.admin.query<{ n: number }>(
+        `select count(*)::int as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock' and pid <> pg_backend_pid()`,
+      );
+      if ((rows[0]?.n ?? 0) >= count) return;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    throw new Error(`no ${String(count)} act reached its wait for the order's lock`);
+  }
+
+  /** A session of its own that holds the order's lock, as an act that is being made holds it, until the test lets it go: whatever reaches the order meanwhile waits behind it, in the order it came. */
+  async function holdingTheOrder(order: string) {
+    const holder = clientFor(world.routes.database.urlFor('postgres'));
+    await holder.connect();
+    await holder.query('begin');
+    await holder.query('select 1 from "order" where id = $1 for update', [order]);
+    return {
+      release: async () => holder.query('rollback'),
+      end: async () => {
+        await holder.query('rollback').catch(() => undefined);
+        await holder.end();
+      },
+    };
+  }
+
+  // Break caught (the security review of 22 December 2026): the record's check and its insert made with no lock on the order, so that a refusal the recipient gave while the officer was recording was not seen: the officer's
+  // agreement, read against facts from before the refusal, then stood after it. The record takes the change's lock and the order's, as the decision does, and reads the facts again once it holds them.
+  it('is told the change is not current when a refusal was recorded while it waited, and records nothing', async () => {
+    const { ready, order, requested } = await dearerChange();
+    const read = await kit.senior.client.get(`${API}/order-terms-changes/${requested.id}`);
+    const etag = read.header('etag') ?? '';
+    const held = await holdingTheOrder(order);
+    try {
+      // The recipient refuses the price on a call that is being recorded; the officer's record reaches the order after it.
+      const refusing = kit.call(ready.rider, order, {
+        outcome: 'unreachable',
+        reason_code: 'RECIPIENT_DECLINED',
+        note: 'Said so on the call',
+      });
+      await waitForWaiters(1);
+      const recording = kit.agrees(requested, { etag });
+      await waitForWaiters(2);
+      await held.release();
+      const [refused, answered] = await Promise.all([refusing, recording]);
+      expect(refused.status, refused.text).toBe(201);
+      expect(answered.status, answered.text).toBe(409);
+      expect(kit.ruleOf(answered)).toBe('stale');
+      expect(await kit.evidenceOf(order)).toHaveLength(0);
+    } finally {
+      await held.end();
+    }
+  });
+
+  // Break caught: two officers recording the same agreement at once, each passing the check that none stands before either had inserted, so that two records stand (the table has no unique constraint: what stands is judged).
+  it('records one agreement when two officers record it at once, and the other is told the change is not current', async () => {
+    const { order, requested } = await dearerChange();
+    const read = await kit.senior.client.get(`${API}/order-terms-changes/${requested.id}`);
+    const etag = read.header('etag') ?? '';
+    const held = await holdingTheOrder(order);
+    try {
+      const first = kit.agrees(requested, { etag });
+      const second = kit.agrees(requested, { etag, by: kit.senior });
+      await waitForWaiters(2);
+      await held.release();
+      const answers = await Promise.all([first, second]);
+      expect(answers.map((each) => each.status).toSorted()).toEqual([201, 409]);
+      expect(await kit.evidenceOf(order)).toHaveLength(1);
+    } finally {
+      await held.end();
+    }
   });
 });
 

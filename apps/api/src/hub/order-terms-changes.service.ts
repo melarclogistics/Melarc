@@ -945,6 +945,12 @@ export class OrderTermsChanges {
       const replay = await this.#begin(handle, scope, request.fingerprint);
       if (replay !== undefined) return replay;
 
+      // The change's lock and then the order's, before anything is read: a refusal that is being recorded, a decision or another record is waited for, and everything below reads what it committed, so that the officer's
+      // `If-Match` is judged against the facts as they are and one agreement stands (the migration `0264` says why). A change that is not there, or not of the officer's hubs, is not found.
+      const locked = (
+        await tx.execute(sql`select melarc.lock_change_for_agreement(${changeId}::uuid) as locked`)
+      ).rows[0] as { locked?: boolean } | undefined;
+      if (locked?.locked !== true) throw ApiException.of(ErrorCode.NotFound, 'Not found');
       const before = await this.#row(tx, changeId);
       if (before === undefined) throw ApiException.of(ErrorCode.NotFound, 'Not found');
       // What can never take an agreement is told first, whatever version was read: a route that keeps the price changes no portion, and a decided change takes none.

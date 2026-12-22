@@ -796,7 +796,7 @@ export const CAPABILITY_ACCESS: Readonly<Record<TaskCapability, CapabilityAccess
       ...on(
         ['OrderTermsAgreement'],
         ['SELECT', 'INSERT'],
-        'only inside melarc.record_terms_agreement, melarc.agreement_standing and melarc.terms_change_names, as the owner: one record for a change and a version of the facts, never changed or removed; no login holds a grant on it',
+        'only inside melarc.record_terms_agreement, melarc.agreement_standing and melarc.terms_change_names, as the owner: records for a change and a version of the facts, made one at a time under the change\u2019s lock and the order\u2019s (melarc.lock_change_for_agreement), never changed or removed; no login holds a grant on it',
       ),
       // SLICE-002, task B8 (migration 0232): the recipient's texts before delivery.
       ...on(

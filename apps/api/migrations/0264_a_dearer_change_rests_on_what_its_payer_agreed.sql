@@ -13,6 +13,8 @@
 --     guard, for every writer), beside the maker-checker rule, which stays as it was.
 --   * A LATER MATERIAL CHANGE needs the agreement again: a record is for one change (its terms never move), one amount and one version of the recipient's facts; a version that moved, and a refusal or a dispute of the price said
 --     after the agreement (a call's or an officer's), end its standing, and the officer then records another. The one that stands is the latest that nothing has overtaken.
+--   * RECORDING WAITS FOR WHOEVER HOLDS THE ORDER (melarc.lock_change_for_agreement): the record takes the change's lock and then the order's before it reads the facts, so that a refusal, a decision or another record
+--     committed while it waited is seen, and one agreement stands (the table has no unique constraint: what stands is judged, and a refusal ends it).
 -- Restated from the LAST definitions: the guard from 0257, the blocker and the facts from 0259, the follow-up from 0260 and the names of a change from 0129.
 -- THE TABLE (generated from src/dispatch/order-terms-agreement.schema.ts).
 CREATE TABLE "order_terms_agreement" (
@@ -176,6 +178,59 @@ GRANT EXECUTE ON FUNCTION melarc.order_terms_agreement_guard() TO melarc_owner;
 CREATE TRIGGER "order_terms_agreement_guard" BEFORE INSERT OR UPDATE OR DELETE ON "order_terms_agreement"
   FOR EACH ROW EXECUTE FUNCTION melarc.order_terms_agreement_guard();
 --> statement-breakpoint
+-- THE LOCK OF A RECORD, taken before anything the record rests on is read. A record is made against the facts an officer was shown, and those facts are changed by the calls that hold the order (a refusal of the price, a new
+-- day, a new number) and by the decision, which holds the change and then the order. Taking the change's lock and then the order's, in the order the decision takes them (its change, its run, its order: the record needs no
+-- run), makes a record wait for whoever holds either and read everything after they are released: a refusal that was committed while it waited is seen (the change is then told as not current), a record made meanwhile is
+-- found standing, and a decision made meanwhile is told. It takes no lock the decision does not take before it, so the two never wait for each other, and a call, which takes the run and the order and never the change, waits for
+-- it at the order alone. The policy admits THE LOCK of the officer who may ask for a repricing, for the hubs of their grant, and nothing that changes a row (its WITH CHECK admits nobody): the table is changed only by the
+-- request and the decision, as before.
+CREATE POLICY "order_terms_change_agreement_lock" ON "order_terms_change" FOR UPDATE USING (
+  CASE melarc.principal_type()
+    WHEN 'STAFF' THEN current_user = 'melarc_owner'
+      AND coalesce(current_setting('melarc.authorization_key', true), '') = 'pricing.reprice.request'
+      AND (melarc.hub_scope_mode() = 'ALL' OR "order_terms_change"."responsible_hub_id" = ANY (melarc.authorized_hub_ids()))
+    ELSE false
+  END
+) WITH CHECK (
+  CASE melarc.principal_type()
+    WHEN 'STAFF' THEN false
+    ELSE false
+  END
+);
+--> statement-breakpoint
+CREATE FUNCTION melarc.lock_change_for_agreement(p_change uuid)
+RETURNS boolean
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  previous_type text := coalesce(pg_catalog.current_setting('melarc.principal_type', true), '');
+  previous_capability text := coalesce(pg_catalog.current_setting('melarc.task_capability', true), '');
+  act_key text := coalesce(pg_catalog.current_setting('melarc.authorization_key', true), '');
+  held_order uuid;
+BEGIN
+  IF melarc.principal_type() IS DISTINCT FROM 'STAFF' OR act_key <> 'pricing.reprice.request' THEN
+    RAISE EXCEPTION 'an agreement to a dearer change is recorded by the officer who may ask for a repricing' USING ERRCODE = '42501';
+  END IF;
+  SELECT c.order_id INTO held_order FROM public.order_terms_change AS c WHERE c.id = p_change FOR UPDATE;
+  IF NOT FOUND THEN
+    RETURN false;
+  END IF;
+  PERFORM pg_catalog.set_config('melarc.principal_type', 'SYSTEM', true);
+  PERFORM pg_catalog.set_config('melarc.task_capability', 'delivery_plan', true);
+  PERFORM 1 FROM public."order" AS o WHERE o.id = held_order FOR UPDATE;
+  PERFORM pg_catalog.set_config('melarc.principal_type', previous_type, true);
+  PERFORM pg_catalog.set_config('melarc.task_capability', previous_capability, true);
+  RETURN true;
+END
+$$;
+--> statement-breakpoint
+ALTER FUNCTION melarc.lock_change_for_agreement(uuid) OWNER TO melarc_owner;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION melarc.lock_change_for_agreement(uuid) FROM PUBLIC;
+--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION melarc.lock_change_for_agreement(uuid) TO melarc_owner;
+--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION melarc.lock_change_for_agreement(uuid) TO melarc_api_runtime;
+--> statement-breakpoint
 -- THE ONE WRITER OF A RECORD: the officer who may ask for a repricing, for a change of the hubs of their grant that waits, once for the facts in force. The rest is the guard's.
 CREATE FUNCTION melarc.record_terms_agreement(p_change uuid, p_channel text, p_amount bigint)
 RETURNS TABLE (out_id uuid, out_recorded_at timestamptz)
@@ -192,6 +247,10 @@ DECLARE
 BEGIN
   IF melarc.principal_type() IS DISTINCT FROM 'STAFF' OR act_key <> 'pricing.reprice.request' THEN
     RAISE EXCEPTION 'an agreement to a dearer change is recorded by the officer who may ask for a repricing' USING ERRCODE = '42501';
+  END IF;
+  -- The change's lock and then the order's, before anything is read (the lock function says why); every statement below reads what was committed while this one waited.
+  IF NOT melarc.lock_change_for_agreement(p_change) THEN
+    RAISE EXCEPTION 'there is no such change in the officer''s hubs' USING ERRCODE = '42501';
   END IF;
   PERFORM pg_catalog.set_config('melarc.principal_type', 'SYSTEM', true);
   PERFORM pg_catalog.set_config('melarc.task_capability', 'delivery_plan', true);
