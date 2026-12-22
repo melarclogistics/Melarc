@@ -564,9 +564,9 @@ The rows of the walk name every criterion but none. A citation is an inventory, 
 | `AC-SLICE-002-42`| recipient-confirmation| Two unsuccessful eligible service days move the contact to Ops| cited| X36, X71| database 3| —| metadata 1| not run|
 | `AC-SLICE-002-43`| recipient-confirmation| Immediate notice, grouped reminders and four instructions| cited| X30, X31, X34, X72, X93| database 3| —| metadata 2| not run|
 | `AC-SLICE-002-44`| recipient-confirmation| The 14-day review and one extension| cited| X10, X31, X32, X34, X65| database 2| —| metadata 1| not run|
-| `AC-SLICE-002-45`| recipient-confirmation| A routine reschedule is applied by rule, inside its window| cited| X11, X64, X65| database 1, journey (registered) 1| —| —| not run|
+| `AC-SLICE-002-45`| recipient-confirmation| A routine reschedule is applied by rule, inside its window| cited| X11, X64, X65| database 2, journey (registered) 1| —| —| not run|
 | `AC-SLICE-002-46`| recipient-confirmation| A price change is never applied by rule| cited| X66| database 2, component 1, journey (registered) 1| —| metadata 1| not run|
-| `AC-SLICE-002-47`| recipient-confirmation| A change of place in one zone at the same price is accepted before dispatch| cited| X11, X67, X68| database 3| —| —| not run|
+| `AC-SLICE-002-47`| recipient-confirmation| A change of place in one zone at the same price is accepted before dispatch| cited| X11, X67, X68| database 4| —| —| not run|
 | `AC-SLICE-002-48`| recipient-confirmation| The delivery-morning SMS is mandatory and never proves availability| cited| N3c, X80, X81| database 2, journey (registered) 2| —| metadata 5| not run|
 | `AC-SLICE-002-69`| recipient-confirmation| A routine missed call tells the Vendor nothing| cited| X69, X70| database 1| —| metadata 1| not run|
 | `AC-SLICE-002-70`| recipient-confirmation| Assistance and immediate notices go by the sender's channel| cited| X71, X72, X73, X74, X111, X119| database 1, journey (registered) 1| —| metadata 4| not run|
