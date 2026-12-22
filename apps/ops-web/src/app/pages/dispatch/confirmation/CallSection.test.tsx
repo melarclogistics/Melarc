@@ -5,7 +5,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { CALL_WORDS } from '../../../../platform/problem/dispatch-copy';
-import { CALL_FORM_WORDS } from './call-form-model';
+import { CALL_FORM_WORDS, SPEAKER_PROBLEM_WORDS } from './call-form-model';
 import {
   ORDER_A,
   SENDER_KEYS,
@@ -2581,6 +2581,106 @@ describe('who agreed, and whether the amount was agreed', () => {
     await recordTheCall(user);
     await waitFor(() => {
       expect(sent(ATTEMPT)).toHaveLength(1);
+    });
+  });
+
+  // Break caught (Batch 14's repairs, D4): a receiver chosen and then the receivers failing to be read again, the choice hidden behind the failure and the call sent as that receiver's without the officer seeing who.
+  it('does not send a receiver the form can no longer show: the failed read is told where the choice is made, the focus goes to reading again, and the call goes once they are read', async () => {
+    let reads = 0;
+    const { user } = open(WORK_KEYS, {
+      [CONTACTS]: () => {
+        reads += 1;
+        return reads === 2
+          ? json(500, { code: 'INTERNAL_ERROR', message: 'x', requestId: 'req-contacts' })
+          : contactsList([receiver()]);
+      },
+      [ATTEMPT]: () => json(201, record()),
+    });
+    await page();
+    await choose(user, 'Gave another address');
+    await user.type(addressField(), 'Office Tower, fourth floor');
+    await user.click(await screen.findByRole('radio', { name: KOFI_NAME }));
+    await user.click(screen.getByRole('button', { name: 'Read again' }));
+    expect(await screen.findByText(CALL_WORDS.agreed.receiversFailed)).toBeVisible();
+    await recordTheCall(user);
+    expect(sent(ATTEMPT)).toHaveLength(0);
+    expect(await screen.findByText(SPEAKER_PROBLEM_WORDS.unread)).toBeVisible();
+    const again = within(callForm()).getByRole('button', { name: CALL_WORDS.agreed.tryAgain });
+    expect(again).toHaveFocus();
+    // Read again, the receivers are back with the choice as it was, and the call goes as that receiver's.
+    await user.click(again);
+    expect(await screen.findByRole('radio', { name: KOFI_NAME })).toBeChecked();
+    expect(screen.queryByText(SPEAKER_PROBLEM_WORDS.unread)).toBeNull();
+    await recordTheCall(user);
+    await waitFor(() => {
+      expect(sent(ATTEMPT)).toHaveLength(1);
+    });
+    expect((await bodyOf()).agreement).toEqual({
+      agreed_by: 'DESIGNATED_RECEIVER',
+      receiver_contact_id: KOFI,
+    });
+  });
+
+  // D5 (Batch 14's repairs): the receiver who spoke is part of the call as it was sent, so a lost answer sends it again unchanged and under the same key, and nothing can be changed while the answer is in doubt.
+  it('sends the receiver who spoke again, unchanged and under the same key, when the answer of the call was lost', async () => {
+    let calls = 0;
+    const { user } = open(WORK_KEYS, {
+      [CONTACTS]: () => contactsList([receiver()]),
+      [ATTEMPT]: () => {
+        calls += 1;
+        return calls === 1
+          ? Promise.reject(new TypeError('Failed to fetch'))
+          : Promise.resolve(json(201, record()));
+      },
+    });
+    await page();
+    await choose(user, 'Gave another address');
+    await user.type(addressField(), 'Office Tower, fourth floor');
+    await user.click(await screen.findByRole('radio', { name: KOFI_NAME }));
+    await recordTheCall(user);
+    await alertSaying(/We could not confirm whether this was done/);
+    expect(radioOf(KOFI_NAME)).toBeChecked();
+    expect(radioOf(KOFI_NAME)).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => {
+      expect(sent(ATTEMPT)).toHaveLength(2);
+    });
+    expect(await bodyOf(ATTEMPT, 1)).toEqual(await bodyOf(ATTEMPT, 0));
+    expect((await bodyOf(ATTEMPT, 1)).agreement).toEqual({
+      agreed_by: 'DESIGNATED_RECEIVER',
+      receiver_contact_id: KOFI,
+    });
+    expect(sent(ATTEMPT)[1]?.headers.get('Idempotency-Key')).toBe(
+      sent(ATTEMPT)[0]?.headers.get('Idempotency-Key'),
+    );
+  });
+
+  // D5 (Batch 14's repairs): a read that finds the details moved under a call keeps the receiver chosen and the place typed, says what changed, and sends the call only about the details it began with.
+  it('keeps the receiver chosen and the place typed when the details change under the call, and records it about the details it began with', async () => {
+    let now: 'A' | 'B' = 'A';
+    const { user } = open(WORK_KEYS, {
+      [RECORD]: () => json(200, now === 'A' ? record() : movedRecord()),
+      [CONTACTS]: () => contactsList([receiver()]),
+      [ATTEMPT]: () => refusal(409, 'STATE_CONFLICT', { rule: 'contact_superseded' }),
+    });
+    await page();
+    await choose(user, 'Gave another address');
+    await user.type(addressField(), 'Office Tower, fourth floor');
+    await user.click(await screen.findByRole('radio', { name: KOFI_NAME }));
+    now = 'B';
+    await user.click(screen.getByRole('button', { name: 'Read again' }));
+    await screen.findByText(`The number was ${NUMBER_A} and is now ${NUMBER_B}.`);
+    expect(radioOf(KOFI_NAME)).toBeChecked();
+    expect(addressField()).toHaveValue('Office Tower, fourth floor');
+    await user.click(screen.getByRole('button', { name: EARLIER }));
+    await waitFor(() => {
+      expect(sent(ATTEMPT)).toHaveLength(1);
+    });
+    expect(await bodyOf()).toEqual({
+      contact_version: VERSION_A,
+      outcome: 'address_correction',
+      corrected_address: { address: 'Office Tower, fourth floor' },
+      agreement: { agreed_by: 'DESIGNATED_RECEIVER', receiver_contact_id: KOFI },
     });
   });
 

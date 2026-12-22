@@ -58,19 +58,24 @@ export function receiverChoicesOf(offers: readonly ReceiverOffer[]): readonly Re
   });
 }
 
-/** What is wrong with the receiver chosen as the speaker, as the receivers read now: it is no longer one of the parcel's, or it now reads like another. Nothing is wrong with nobody chosen (the recipient). */
-export type SpeakerProblem = 'gone' | 'alike';
+/**
+ * What is wrong with the receiver chosen as the speaker, as the receivers read now: it is no longer one of the parcel's, it now reads like another, or **the receivers could not be read again and the form cannot show
+ * who is chosen** (a choice hidden behind a failure is never sent). Nothing is wrong with nobody chosen (the recipient).
+ */
+export type SpeakerProblem = 'gone' | 'alike' | 'unread';
 
 /**
- * Whether the receiver chosen to have spoken can still be sent as the one who spoke. Judged only on receivers that were read: a read that is still on its way or failed says nothing of them (the server
- * judges the receiver as well, and refuses one that is not the parcel's).
+ * Whether the receiver chosen to have spoken can still be sent as the one who spoke. Judged on the receivers as they were read: a read that is still on its way says nothing of them yet (the server judges the
+ * receiver as well, and refuses one that is not the parcel's), and **a read that failed hides the choice, so what is chosen is not sent until they are read again**.
  */
 export function speakerProblemOf(
   speakerId: string | null,
   status: 'pending' | 'error' | 'success',
   offers: readonly ReceiverOffer[],
 ): SpeakerProblem | undefined {
-  if (speakerId === null || status !== 'success') return undefined;
+  if (speakerId === null) return undefined;
+  if (status === 'error') return 'unread';
+  if (status !== 'success') return undefined;
   const chosen = receiverChoicesOf(offers).find((each) => each.id === speakerId);
   if (chosen === undefined) return 'gone';
   return chosen.alike ? 'alike' : undefined;

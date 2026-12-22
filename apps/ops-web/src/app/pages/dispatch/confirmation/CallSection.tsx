@@ -141,12 +141,19 @@ function SpeakerChoice({
       <Alert
         variant="danger"
         action={
-          <Button type="button" variant="secondary" onClick={receivers.refetch}>
+          // What is to be corrected is to read them again: the focus of a call that cannot be sent for this comes here.
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={receivers.refetch}
+            {...(error === undefined ? {} : { 'data-correction': 'true' })}
+          >
             {CALL_WORDS.agreed.tryAgain}
           </Button>
         }
       >
-        {CALL_WORDS.agreed.receiversFailed}
+        <p>{CALL_WORDS.agreed.receiversFailed}</p>
+        {error === undefined ? null : <p>{error}</p>}
       </Alert>
     );
   }
@@ -217,8 +224,9 @@ function AgreedFields({
   const speakerProblem = withSpeaker
     ? speakerProblemOf(form.speakerId, receivers.status, receivers.list)
     : undefined;
+  // Judged as the receivers read now, at every drawing and never kept: a problem that reading them again has mended goes with it.
   const speakerError =
-    speakerProblem === undefined ? errors.speaker : SPEAKER_PROBLEM_WORDS[speakerProblem];
+    speakerProblem === undefined ? undefined : SPEAKER_PROBLEM_WORDS[speakerProblem];
   const figure = pesewasOf(form.amountTold);
   return (
     <>
@@ -415,7 +423,9 @@ export function CallSection({
   // A call pressed with something wrong on the form is not sent, and the focus goes to the first thing to correct, never to the button that was pressed or to nothing that is drawn.
   useEffect(() => {
     if (pressedWithErrors > 0) {
-      formElement.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+      formElement.current
+        ?.querySelector<HTMLElement>('[aria-invalid="true"], [data-correction="true"]')
+        ?.focus();
     }
   }, [pressedWithErrors]);
   // A new call begun from the warning has no button left to hold the focus: it goes to the first thing to answer.
@@ -480,7 +490,8 @@ export function CallSection({
       ? speakerProblemOf(form.speakerId, receivers.status, receivers.list)
       : undefined;
     if (speakerProblem !== undefined) {
-      setErrors({ speaker: SPEAKER_PROBLEM_WORDS[speakerProblem] });
+      // It is told where the choice is made, from the receivers as they read now (`AgreedFields`), and the focus goes there.
+      setErrors({});
       setPressedWithErrors((count) => count + 1);
       return;
     }

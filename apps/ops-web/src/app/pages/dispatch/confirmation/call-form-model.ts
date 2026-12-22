@@ -201,6 +201,8 @@ export const SPEAKER_PROBLEM_WORDS = {
   gone: CALL_FORM_WORDS.speaker,
   alike:
     'Choose who agreed. The receiver you chose now reads like another of this parcel’s receivers: the same name and the same last digits.',
+  unread:
+    'The receiver you chose cannot be shown until the receivers are read again, so the call is not sent. Read them again.',
 } as const satisfies Record<SpeakerProblem, string>;
 
 type Agreement = NonNullable<ConfirmationAttemptBody['agreement']>;
