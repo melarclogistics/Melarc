@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { SystemClock } from '../../src/platform/auth/clock/system.clock.adapter.js';
 import { WORKER_RUNTIME_ROLE } from '../../src/platform/database/technical-roles.js';
@@ -52,9 +52,15 @@ beforeAll(async () => {
   senior = await routes.actor(BUNDLE_IDS.seniorOps, HUB_A);
   rider = await arrangedRider(routes.kit, routes.admin, HUB_A);
   work = buildService(routes.database, { poolMax: 3, login: WORKER_RUNTIME_ROLE });
+  // The record is read once for every call the file makes, and a session is allowed 120 requests a minute: the reads are answered by four sessions in turn (run 51083283528 failed three cases on RATE_LIMITED, which the
+  // call then reported as a body with no `contact_version`).
+  const readers = await Promise.all(
+    Array.from({ length: 4 }, () => routes.actor(BUNDLE_IDS.opsStaff, HUB_A)),
+  );
   area = holdingArea({
     routes,
     officer,
+    readers,
     lane: new DeliveryDayEnd({ database: work.service, clock: new SystemClock() }),
   });
 }, 300_000);
@@ -664,9 +670,9 @@ describe('the one extension’s limits (finding 5; AC-SLICE-002-44)', () => {
  * parcel, one wins) are held by `holding-area-cases.db.test.ts` ("one extension per parcel under two grants at once").
  */
 describe('the one extension is offered by the server (Batch 13, A2; AC-SLICE-002-44, AC-SLICE-002-45)', () => {
-  // The describes before this one have used the minute's budget of the file's officer and senior (a session is allowed 120 requests a minute, and `area.listed` pages through every held parcel the file has made so far): the
+  // Each test asks sessions of its own: the describes before this one have used the minute's budget of the file's officer and senior (a session is allowed 120 requests a minute, and `area.listed` pages through every held parcel the file has made so far): the
   // tests of the extension ask their own sessions, as the file's last describe, so that how long the earlier ones took never decides whether these are answered.
-  beforeAll(async () => {
+  beforeEach(async () => {
     officer = await routes.actor(BUNDLE_IDS.opsStaff, HUB_A);
     senior = await routes.actor(BUNDLE_IDS.seniorOps, HUB_A);
   });

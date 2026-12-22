@@ -63,15 +63,27 @@ export const post = (
 export function holdingArea(parts: {
   readonly routes: VendorRoutes;
   readonly officer: Actor;
+  /**
+   * More officers whose sessions read the version a call names, **in turn with the first**: a session is allowed 120 requests a minute, and a file that makes a call after call reads the record once for each, so that a
+   * file of many calls gives the sessions that read as well as the ones that call. A file that makes few passes none, and the first officer reads alone as it always did.
+   */
+  readonly readers?: readonly Actor[];
   readonly lane: DeliveryDayEnd;
 }) {
   const { routes, officer, lane } = parts;
+  const readers = [officer, ...(parts.readers ?? [])];
+  let reading = 0;
+  const nextReader = (): Actor => {
+    const found = readers[reading % readers.length];
+    reading += 1;
+    return found ?? officer;
+  };
   const rows = <T extends object>(text: string, values: unknown[] = []) =>
     routes.rows<T>(text, values);
 
   const versionOf = async (order: string): Promise<string> =>
     (
-      (await officer.client.get(`${API}/orders/${order}/confirmation`)).json() as {
+      (await nextReader().client.get(`${API}/orders/${order}/confirmation`)).json() as {
         contact_version: string;
       }
     ).contact_version;
