@@ -44,6 +44,23 @@ export function hubDayDeferral(now: Date, needs: DayNeeds): string | undefined {
   return `Deferred and NOT run: this journey needs ${minutesWords(needs.minutes)} of the hub's day and ${minutesWords(Math.floor(left / 60_000))} are left of ${describeDay(today)} (the hub's day ends at midnight, Africa/Accra, UTC+0, and a walk begun in its last minutes would be refused for the clock and not for what it shows). Nothing was made and nothing waited for: a skip is not a pass. It is next eligible from ${describeDay(next)} 00:00 hub time.`;
 }
 
+/**
+ * **The identifier of a journey, from its title**: `SLICE-002 E6.2b the normal path, ...` is `SLICE-002 E6.2b`, the case an owner finds in the acceptance record. A title that does not begin as a journey's does is
+ * told whole, so that a deferral is never nameless.
+ */
+export function journeyIdOf(title: string): string {
+  const found = /^SLICE-\d+ E\d+\.\d+[a-z]?/.exec(title);
+  return found === null ? title : found[0];
+}
+
+/**
+ * **The line a deferral leaves in the log**: the journey by its identifier and the reason, so that what was deferred is found by name in the output of the run (the `list` reporter prints a skip without its reason). A deferral is
+ * informational and is counted apart from a pass (a skipped test, never a passed one); the journey takes part again by itself on the next eligible day.
+ */
+export function deferredLine(title: string, reason: string): string {
+  return `DEFERRED (calendar) ${journeyIdOf(title)}: ${reason}`;
+}
+
 /* ------------------------------------------------------------------------------------------------ the words of a failure */
 
 const A_UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;

@@ -7,6 +7,7 @@ import { readTexts } from '../messages.ts';
 import { signInAs } from './actions.ts';
 import {
   answerWords,
+  deferredLine,
   failureHeadline,
   hubDayDeferral,
   pathWords,
@@ -208,6 +209,18 @@ export function itCannotBeWalkedToday(today: string, committed: string | undefin
 }
 
 /**
+ * **A journey that cannot be walked today is deferred, and the log says so**: the line names the journey by its identifier and the reason (`deferredLine`; the `list` reporter prints a skip without its reason), then the
+ * journey is skipped before it has made anything. A deferral is informational and counted apart from a pass (a skipped test, never a passed one), it is decided from the calendar and the minutes of the hub's day and from
+ * nothing a page, an answer or a refusal said, and the journey takes part again by itself on the next eligible day.
+ */
+function deferJourney(condition: boolean, reason: string | undefined): void {
+  if (!condition) return;
+  const why = reason ?? 'deferred for the hub’s day';
+  process.stdout.write(`${deferredLine(test.info().title, why)}\n`);
+  test.skip(true, why);
+}
+
+/**
  * The journey on the hub's day, with the step it was at, how long it had been there and the page it was on added to a failure, and with the seconds of each step printed when it ends (the recorders are off, as the
  * secret specs' are: **what a page said and what an answer held is never repeated**, `walkFailureWords`). It **skips, with its reason, on a Sunday**: the hub works Monday to Saturday, no order made today is promised
  * for a day it does not work, and a run starts only on its own day, so there is nothing to walk. And **it is deferred, before it makes anything, when the hub's day has not the minutes it needs** (`hubDayDeferral`):
@@ -220,16 +233,16 @@ export async function onTheHubDay(
   needs: HubDay = { minutes: A_DAY_FOR_A_DELIVERY_JOURNEY_MINUTES },
 ): Promise<void> {
   const today = hubToday();
-  // The calendar first: a day the journey cannot be walked on is a skip whatever the time of it.
+  // The calendar first: a day the journey cannot be walked on is a skip whatever the time of it, **said in the log by the journey's identifier and its reason** (`deferJourney`).
   if (needs.fromTheRelease !== undefined) {
     const committed = needs.fromTheRelease();
-    test.skip(
+    deferJourney(
       committed !== undefined && committed !== today,
       itCannotBeWalkedToday(today, committed),
     );
-    test.skip(!hubRunsOn(today), itCannotBeWalkedToday(today, undefined));
+    deferJourney(!hubRunsOn(today), itCannotBeWalkedToday(today, undefined));
   } else if (needs.anyDay !== true) {
-    test.skip(
+    deferJourney(
       !hubRunsOn(today),
       `The hub does not run on ${today}, a Sunday: it works Monday to Saturday (MSC-DEC-149), an order made today is promised for the first served day after it, and a run starts only on its own day, so this journey has nothing to walk today. It is not passed; it runs on every other day.`,
     );
@@ -248,7 +261,7 @@ export async function onTheHubDay(
       minutes,
       needsAServedDay: needs.anyDay !== true,
     });
-    test.skip(deferral !== undefined, deferral);
+    deferJourney(deferral !== undefined, deferral);
   }
   const steps = keepSteps();
   try {

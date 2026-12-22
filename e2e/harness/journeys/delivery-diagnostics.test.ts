@@ -5,8 +5,10 @@ import { describe, expect, it } from 'vitest';
 
 import {
   answerWords,
+  deferredLine,
   failureHeadline,
   hubDayDeferral,
+  journeyIdOf,
   pathWords,
   poolWords,
   safeLine,
@@ -288,5 +290,30 @@ describe('the delivery walk says nothing a page said or an answer held (finding 
     expect(text, 'a number compared by a matcher that prints both').not.toMatch(
       /\.to(?:Be|Equal|StrictEqual)\([^;]*?(?:e164|Phone|PHONE|phone)/,
     );
+  });
+});
+
+describe('a deferral is said in the log by the journey’s identifier and its reason (the owner’s decision 5 of 22 December 2026)', () => {
+  const TITLE =
+    'SLICE-002 E6.2b the normal path, from the release on (N3b to N9): the run is released, the delivery text is sent early by Ops and read in the capture sink';
+
+  // Break caught: a deferral told by the whole title (a line no one can search for) or by nothing (a skip the `list` reporter prints without its reason).
+  it.each([
+    [TITLE, 'SLICE-002 E6.2b'],
+    ['SLICE-002 E6.0 the prelude of the delivery journeys: a Senior Ops', 'SLICE-002 E6.0'],
+    ['SLICE-002 E6.1a the D3 smoke check, the planning half', 'SLICE-002 E6.1a'],
+    ['SLICE-002 E6.6 the walk IDs that E6 does not walk', 'SLICE-002 E6.6'],
+    ['a journey of another family', 'a journey of another family'],
+  ])('names %s as %s', (title, id) => {
+    expect(journeyIdOf(title)).toBe(id);
+  });
+
+  // Break caught: a line that drops the reason (the next officer cannot tell a Sunday from a short day) or the word that says what it is (a skip is not a pass).
+  it('words the line as a deferral of the calendar, with the journey and the reason', () => {
+    const reason =
+      "This half of the walk stands on the orders' own day and has NOT run on the real stack: the hub does not run on Sunday 27 December 2026, a Sunday (it works Monday to Saturday, MSC-DEC-149)";
+    expect(deferredLine(TITLE, reason)).toBe(`DEFERRED (calendar) SLICE-002 E6.2b: ${reason}`);
+    expect(deferredLine(TITLE, reason)).toContain('a Sunday');
+    expect(deferredLine(TITLE, reason)).toContain('NOT run');
   });
 });

@@ -64,6 +64,17 @@ const PARCEL: ParcelSpec = {
   landmark: 'Beside the water tank',
   zone: 'Kasoa Corridor',
 };
+/**
+ * **The second parcel of the collection, which the walk does not use**: a pickup is for two packages at least (`pickup_request_minimum_packages`, a pickup request of one package needs an exception), so the arranged collection of
+ * this journey carries two, and the second is an ordinary home-zone parcel that is only checked in and ordered with the first (the first hosted run of this journey, 22 December 2026, was refused the arrangement for one).
+ */
+const COMPANION: ParcelSpec = {
+  name: 'Yaw Antwi',
+  phone: '024 410 2802',
+  address: '14 Weija Junction Road, by the lorry park',
+  size: 'Small',
+  landmark: 'Beside the water tank',
+};
 /** The note the maker writes for the senior officer: words only, no number and no address. */
 const MAKER_NOTE = 'The recipient asked for the Monday after her corridor day';
 /** The words of the refusal the checker is told while no agreement is recorded (the page's own: `recipient_agreement_required`). */
@@ -197,11 +208,11 @@ async function walk(journey: JourneyContext, today: string, step: Step): Promise
   const { world, parcels } = await collectTheParcels(
     journey,
     step,
-    { place: PLACE, specs: [PARCEL] },
+    { place: PLACE, specs: [PARCEL, COMPANION] },
     today,
   );
   const [parcel] = parcels;
-  if (parcel === undefined) throw new Error('one parcel was made');
+  if (parcel === undefined) throw new Error('the corridor parcel was made');
   const { dana: checker, fay: maker } = world;
   expect(checker, 'the maker and the checker are two people').not.toBe(maker);
 
