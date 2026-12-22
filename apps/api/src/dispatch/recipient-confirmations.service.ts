@@ -127,6 +127,12 @@ export interface ConfirmationAttemptView {
     readonly end: string;
     readonly strict: boolean;
   } | null;
+  /**
+   * Who agreed on the call, as the call recorded it (the agreement's speaker; contract 5.204.0): **told to staff, and only when the call recorded one**. A call that stated nobody has none, and is never told as the
+   * recipient's own word. A receiver is named by its contact.
+   */
+  readonly agreed_by?: 'RECIPIENT' | 'DESIGNATED_RECEIVER';
+  readonly receiver_contact_id?: string;
   /** For a callback after a removal: whether the parcel came back to its draft, or why not. */
   readonly restoration: string | null;
 }
@@ -351,6 +357,9 @@ interface AttemptRow {
   readonly window_end: string | null;
   readonly window_strict: boolean | null;
   readonly restoration: string | null;
+  /** The speaker of the agreement the call recorded: only the record read joins it. */
+  readonly agreed_by?: 'RECIPIENT' | 'DESIGNATED_RECEIVER' | null;
+  readonly receiver_contact_id?: string | null;
 }
 
 /** A row of `melarc.record_recipient_call` (migrations 0194, 0200 and 0208). */
@@ -442,7 +451,7 @@ const notFound = (): ApiException => ApiException.of(ErrorCode.NotFound, 'Not fo
 /** The order's hub, read through the probe policy of migration 0112, for a staff member's miss: another hub's order is told as such. */
 const orderProbe = createScopeProbe({ order: { schema: 'public', table: 'order' } });
 
-function attemptViewOf(row: AttemptRow): ConfirmationAttemptView {
+function attemptViewOf(row: AttemptRow, staff: boolean): ConfirmationAttemptView {
   const reason = row.reason_snapshot;
   return {
     attempted_at: instant(row.performed_at),
@@ -462,6 +471,15 @@ function attemptViewOf(row: AttemptRow): ConfirmationAttemptView {
         ? null
         : { start: row.window_start, end: row.window_end, strict: row.window_strict },
     restoration: row.restoration,
+    // Who agreed is staff's to read: a call that recorded nobody says nothing of it.
+    ...(staff && row.agreed_by != null
+      ? {
+          agreed_by: row.agreed_by,
+          ...(row.receiver_contact_id == null
+            ? {}
+            : { receiver_contact_id: row.receiver_contact_id }),
+        }
+      : {}),
   };
 }
 
@@ -1392,8 +1410,10 @@ export class RecipientConfirmationsService {
     const attempts = await tx.execute(sql`
       select a.order_id, a.performed_at, a.performed_by, a.performed_by_actor_type, a.pre_dispatch_outcome, a.reason_snapshot, a.note, a.superseded,
              a.id, a.delivery_run_id, a.takeover, a.requested_date::text as requested_date, to_char(a.requested_window_start, 'HH24:MI') as window_start,
-             to_char(a.requested_window_end, 'HH24:MI') as window_end, a.window_strict, a.restoration
+             to_char(a.requested_window_end, 'HH24:MI') as window_end, a.window_strict, a.restoration,
+             ag.agreed_by, ag.receiver_contact_id
         from recipient_contact_attempt as a
+        left join recipient_agreement as ag on ag.attempt_id = a.id
        where a.order_id = ${orderId}::uuid and a.checkpoint = 'PRE_DISPATCH'
        order by a.performed_at, a.id`);
     const card = await tx.execute(sql`
@@ -1448,7 +1468,9 @@ export class RecipientConfirmationsService {
         order_id: row.order_id,
         state: row.state,
         contact_version: versionOrFault(version, row.order_id),
-        confirmation_attempts: (attempts.rows as unknown as AttemptRow[]).map(attemptViewOf),
+        confirmation_attempts: (attempts.rows as unknown as AttemptRow[]).map((each) =>
+          attemptViewOf(each, authorized.session.principalType === 'STAFF'),
+        ),
         refined_location_note: row.refined_location_note,
         escalated_at: row.escalated_at === null ? null : instant(row.escalated_at),
         ...facts,

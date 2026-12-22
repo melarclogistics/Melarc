@@ -51,6 +51,7 @@ import { callerText, CARRY_PATH_WORDS, OUTCOME_WORDS } from '../dispatch-present
 import { AgreementFollowUp } from './AgreementFollowUp';
 import { callOfferOf } from './record-offers';
 import { receiverChoicesOf, speakerProblemOf } from './receiver-choices';
+import { ReceiverDayNotice, type ReceiverNames } from './ReceiverDay';
 
 interface AttemptCommand {
   readonly body: ConfirmationAttemptBody;
@@ -77,6 +78,8 @@ export interface CallReceivers {
     /** The last digits of the receiver's number, or nothing: never the number. */
     readonly hint: string | null;
   }[];
+  /** Every receiver of the parcel by contact, an ended one too (the call was its own): a call a receiver spoke on is told with its name. */
+  readonly names: ReceiverNames;
   readonly refetch: () => void;
 }
 
@@ -561,6 +564,7 @@ export function CallSection({
           // A held parcel with a change that waits for the recipient's agreement: the one call the server takes, and nothing else of the form.
           <>
             {recordedAlert}
+            <ReceiverDayNotice record={record} names={receivers.names} />
             <p>{CALL_WORDS.held.awaitsOffice}</p>
             <AgreementFollowUp
               record={record}
@@ -576,6 +580,7 @@ export function CallSection({
           // A held parcel that waits for the office: the call that was just recorded is told, and the words say why no form is drawn.
           <>
             {recordedAlert}
+            <ReceiverDayNotice record={record} names={receivers.names} />
             <p>{CALL_WORDS.held.awaitsOffice}</p>
           </>
         ) : (

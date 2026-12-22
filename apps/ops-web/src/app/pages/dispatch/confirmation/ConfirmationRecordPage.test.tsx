@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -971,5 +974,146 @@ describe('a call that reached the recipient and agreed nothing, as the record te
     await page();
     expect(await screen.findByText('Ama Mensah. Confirmed.')).toBeVisible();
     expect(screen.queryByText(`Ama Mensah. ${CALL_WORDS.noArrangement.sentence}`)).toBeNull();
+  });
+});
+
+/**
+ * **A day a receiver asked for, as the next officer reads it** (Batch 14's repairs, D2; contract 5.204.0). The call is kept as the receiver's and the parcel is held for the office, so the record has to say, with no
+ * query of the database: who asked for the day, which day, and the promise that still stands. The member that says who (`agreed_by`, `receiver_contact_id`) is the REAL one of `record-receiver-day`, captured from the API by
+ * `receiver-redirect.db.test.ts`, set on the builder's held record (a SYNTHETIC record, a REAL member). **What a call did not record is not the recipient's**, and a day is told as asked and never as accepted or moved.
+ */
+describe('a day a receiver asked for, as the record tells it', () => {
+  const [REAL_CALL = {}] = (
+    JSON.parse(
+      readFileSync(
+        resolve(
+          import.meta.dirname,
+          '../../../../../test/fixtures/confirmation/record-receiver-day.json',
+        ),
+        'utf8',
+      ),
+    ) as { confirmation_attempts: Record<string, unknown>[] }
+  ).confirmation_attempts;
+  const KOFI = REAL_CALL.receiver_contact_id as string;
+  const receiver = (more: Record<string, unknown> = {}) => ({
+    id: KOFI,
+    purpose: 'DESIGNATED_RECEIVER',
+    name: 'Kofi Owusu',
+    phone: '+233245550613',
+    source: 'RECIPIENT',
+    recorded_at: '2026-12-18T09:00:00.000Z',
+    state: 'ACTIVE',
+    reconfirmed_for_date: false,
+    ...more,
+  });
+  const asked = (more: Record<string, unknown> = {}) =>
+    attempt({
+      outcome: 'reschedule',
+      reason_code: null,
+      reason_label: null,
+      requested_date: '2026-12-23',
+      agreed_by: REAL_CALL.agreed_by,
+      receiver_contact_id: KOFI,
+      ...more,
+    });
+  const held = (calls: Record<string, unknown>[], more: Record<string, unknown> = {}) => ({
+    state: 'DETAILS_CORRECTION_REQUIRED',
+    confirmation_attempts: calls,
+    card: fullCard({ committed_date: '2026-12-19' }),
+    ...more,
+  });
+  const calls = () => within(screen.getByRole('list', { name: 'Calls to this recipient' }));
+  const W = CALL_WORDS.receiverDay;
+
+  // Break caught (D2): a day a receiver asked for read as "Asked for 2026-12-23" with nobody named, so that the next officer took it for the recipient's own and nothing said which promise stood.
+  it('tells who asked for the day, which day and the promise that stands, and that nothing was moved', async () => {
+    open(WORK_KEYS, { [CONTACTS]: () => contactsList([receiver()]) }, held([asked()]));
+    await page();
+    expect(await screen.findByText(W.title)).toBeVisible();
+    expect(
+      screen.getByText('A receiver the recipient named (Kofi Owusu) asked for Wed 23 Dec 2026.'),
+    ).toBeVisible();
+    expect(
+      screen.getByText(
+        'The day is the recipient’s to give, so nothing was moved: the parcel is still promised for Sat 19 Dec 2026. The office decides the day.',
+      ),
+    ).toBeVisible();
+    // The call is told in the calls so far with the same who, beside the day it asked for.
+    const [only] = calls().getAllByRole('listitem');
+    expect(only).toHaveTextContent('Asked for 2026-12-23.');
+    expect(only).toHaveTextContent('A receiver the recipient named (Kofi Owusu) asked for it.');
+    // It is a request that waits: the page never says it was accepted, applied or moved to the new day.
+    expect(screen.queryByText(/accepted|applied|promised for Wed 23/i)).toBeNull();
+  });
+
+  it('says a receiver asked for the day without a name where the contacts do not name it, and still names an ended one', async () => {
+    open(WORK_KEYS, { [CONTACTS]: () => contactsList([]) }, held([asked()]));
+    await page();
+    expect(
+      await screen.findByText('A receiver the recipient named asked for Wed 23 Dec 2026.'),
+    ).toBeVisible();
+    expect(calls().getAllByRole('listitem')[0]).toHaveTextContent(
+      'A receiver the recipient named asked for it.',
+    );
+  });
+
+  it('names a receiver who has since been ended, because the call was theirs', async () => {
+    open(
+      WORK_KEYS,
+      { [CONTACTS]: () => contactsList([receiver({ state: 'ENDED' })]) },
+      held([asked()]),
+    );
+    await page();
+    expect(
+      await screen.findByText(
+        'A receiver the recipient named (Kofi Owusu) asked for Wed 23 Dec 2026.',
+      ),
+    ).toBeVisible();
+  });
+
+  // Unknown history stays unknown: a call that recorded nobody is not told as the recipient's, and the recipient's own call is told as theirs.
+  it('tells a call that recorded nobody as not recorded, and a call of the recipient as the recipient’s, and draws no notice for either', async () => {
+    open(
+      WORK_KEYS,
+      {},
+      held([
+        asked({ attempt_id: ATTEMPT_A, agreed_by: null, receiver_contact_id: null }),
+        asked({
+          attempt_id: ATTEMPT_B,
+          attempted_at: '2026-12-19T09:00:00.000Z',
+          agreed_by: 'RECIPIENT',
+          receiver_contact_id: null,
+        }),
+      ]),
+    );
+    await page();
+    const [newest, older] = calls().getAllByRole('listitem');
+    expect(newest).toHaveTextContent(CALL_WORDS.history.askedByRecipient);
+    expect(older).toHaveTextContent(CALL_WORDS.history.askedByNobodyRecorded);
+    expect(older).not.toHaveTextContent(/the recipient asked/i);
+    expect(screen.queryByText(W.title)).toBeNull();
+  });
+
+  it.each([
+    ['a call kept as history', held([asked({ superseded: true })])],
+    ['a parcel that is not held for the office', held([asked()], { state: 'AWAITING_ATTEMPT' })],
+    [
+      'a later call that stands',
+      held([
+        asked(),
+        attempt({
+          attempt_id: ATTEMPT_B,
+          attempted_at: '2026-12-19T09:00:00.000Z',
+          outcome: 'reschedule',
+          reason_code: null,
+          reason_label: null,
+          requested_date: null,
+        }),
+      ]),
+    ],
+  ])('draws no notice for %s', async (_name, state) => {
+    open(WORK_KEYS, { [CONTACTS]: () => contactsList([receiver()]) }, state);
+    await page();
+    expect(screen.queryByText(W.title)).toBeNull();
   });
 });

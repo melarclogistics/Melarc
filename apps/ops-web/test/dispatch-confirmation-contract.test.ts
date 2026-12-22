@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ACTOR_TYPES,
   ATTEMPT_OUTCOMES,
+  ATTEMPT_SPEAKERS,
   CARRY_PATHS,
   CONFIRMATION_STATES,
   CONFIRMATION_VIEWS,
@@ -84,6 +85,10 @@ describe('the enumerations of the confirmation screens', () => {
     sameAs(CONFIRMATION_VIEWS, at('QueueEntry', 'views', '[]'));
     sameAs(ATTEMPT_OUTCOMES, at('RecipientConfirmationItem', 'last_outcome'));
     sameAs(ACTOR_TYPES, at('RecipientCurrentCaller', 'actor_type'));
+    sameAs(
+      ATTEMPT_SPEAKERS,
+      at('RecipientConfirmation', 'confirmation_attempts', '[]', 'agreed_by'),
+    );
     sameAs(PAYERS, at('MaskedDeliveryCard', 'payer'));
     sameAs(PAYMENT_STATES, at('MaskedDeliveryCard', 'payment_state'));
     sameAs(CARRY_PATHS, at('RecipientDeliveryDay', 'carry_paths', '[]'));

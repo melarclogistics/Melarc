@@ -1,0 +1,64 @@
+{
+  "order_id": "1f550249-12eb-4572-9f55-f7d01a9651a9",
+  "state": "DETAILS_CORRECTION_REQUIRED",
+  "contact_version": "01a29d50-789e-7091-afbd-ca031e2e896c",
+  "confirmation_attempts": [
+    {
+      "attempted_at": "2026-12-22T10:33:46.858Z",
+      "actor_id": "7ab4b902-3490-4e8b-9f86-a78e6ce427d7",
+      "performed_by_actor_type": "RIDER",
+      "outcome": "reschedule",
+      "reason_code": null,
+      "reason_label": null,
+      "superseded": false,
+      "attempt_id": "f8504e24-30e3-4cd2-9d3e-770358a74963",
+      "delivery_run_id": "b7bc4f1f-bcaf-42b1-b02f-1eb92afc9ca4",
+      "takeover": false,
+      "requested_date": "2026-12-23",
+      "requested_window": null,
+      "restoration": null,
+      "agreed_by": "DESIGNATED_RECEIVER",
+      "receiver_contact_id": "01a124d3-7400-7513-82c4-74bfa2c721b1"
+    }
+  ],
+  "refined_location_note": null,
+  "escalated_at": null,
+  "delivery_day": {
+    "date": "2026-12-22",
+    "call_required": false,
+    "confirmed_by_rider": false,
+    "confirmed_by_ops": false,
+    "carry_paths": [],
+    "carry_holds": [
+      "RESCHEDULE"
+    ],
+    "qualifying_attempt_ids": []
+  },
+  "current_caller": null,
+  "morning_notice": {
+    "service_date": "2026-12-22",
+    "state": "BLOCKED",
+    "reason": "AWAITS_OPS",
+    "may_send_now": false
+  },
+  "card": {
+    "order_id": "1f550249-12eb-4572-9f55-f7d01a9651a9",
+    "order_code": "ORD-DBC3A58",
+    "sender_name": "Vendor 84115328 Ltd",
+    "recipient_name": "Load 3",
+    "destination": {
+      "address": "3 Load Street",
+      "landmark": "Near the market"
+    },
+    "refined_location_note": null,
+    "zone_name": "Tema",
+    "committed_date": "2026-12-22",
+    "payer": "RECIPIENT",
+    "amount_due_minor": 3500,
+    "payment_state": "DUE_AT_DOOR",
+    "size_class": "SMALL",
+    "handling_flags": [],
+    "recipient_phone": "+233240710003",
+    "parcel_photo_evidence_id": "cec90d8c-5f6e-461c-ad75-146108ff7e5f"
+  }
+}

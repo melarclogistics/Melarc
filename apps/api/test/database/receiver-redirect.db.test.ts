@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -21,6 +23,12 @@ import {
  * and nothing more: not the recipient's amount (`consent-exact-change.db.test.ts`) and not the recipient's day. Each case is the real call and the real routes over a real PostgreSQL, with the sessions of this file alone
  * (the limiter counts a session's requests).
  */
+/**
+ * With `MELARC_CAPTURE_CONFIRMATION_FIXTURES=<an existing directory>` the real record of a receiver's day is written there (the portal's tests are built from it); without it nothing is written. The numbers in it are
+ * the fixtures' own.
+ */
+const CAPTURE_TO = process.env.MELARC_CAPTURE_CONFIRMATION_FIXTURES;
+
 let routes: VendorRoutes;
 let vendor: ArrangedVendor;
 let days: ManifestDays;
@@ -56,9 +64,10 @@ const rows = <T extends object>(text: string, values: unknown[] = []) =>
 interface Record_ {
   readonly state: string;
   readonly contact_version: string;
+  readonly confirmation_attempts: readonly Record<string, unknown>[];
 }
-const record = async (order: string): Promise<Record_> => {
-  const response = await officer.client.get(`${API}/orders/${order}/confirmation`);
+const record = async (order: string, reader: Pick<Actor, 'client'> = officer): Promise<Record_> => {
+  const response = await reader.client.get(`${API}/orders/${order}/confirmation`);
   expect(response.status, response.text).toBe(200);
   return response.json() as Record_;
 };
@@ -257,6 +266,27 @@ describe('a designated receiver the recipient named: the place it directs, and n
         [order, tomorrow],
       ),
     ).toHaveLength(1);
+    // Batch 14's repairs, D2: the next officer reads who asked for the day from the record itself, with no query: the call carries who agreed, a receiver by its contact, beside the day it asked for.
+    expect((await record(order)).confirmation_attempts).toEqual([
+      expect.objectContaining({
+        outcome: 'reschedule',
+        requested_date: tomorrow,
+        agreed_by: 'DESIGNATED_RECEIVER',
+        receiver_contact_id: kofi,
+      }),
+    ]);
+    if (CAPTURE_TO !== undefined) {
+      const real = await officer.client.get(`${API}/orders/${order}/confirmation`);
+      writeFileSync(
+        join(CAPTURE_TO, 'record-receiver-day.json'),
+        `${JSON.stringify(real.json(), null, 2)}\n`,
+      );
+    }
+    // The rider is told none of it: who agreed on an officer's call is staff's to read.
+    const [seenByRider] = (await record(order, ready.rider)).confirmation_attempts;
+    expect(seenByRider).toMatchObject({ outcome: 'reschedule', requested_date: tomorrow });
+    expect(seenByRider).not.toHaveProperty('agreed_by');
+    expect(seenByRider).not.toHaveProperty('receiver_contact_id');
   });
 
   // The day the recipient set on a call of her own stands when the receiver then directs the place: the receiver's call names no day, so it asks for none, and the promise, its revision and who asked for it are as they were.
@@ -269,6 +299,11 @@ describe('a designated receiver the recipient named: the place it directs, and n
     // The recipient herself moves the day: a routine request, by rule, as the party RECIPIENT.
     const own = await call(ready.rider, order, { outcome: 'reschedule', requested_date: tomorrow });
     expect(own.status, own.text).toBe(201);
+    // A call that stated nobody carries nobody: unknown history stays unknown, and is never told as the recipient's own word.
+    const [stated] = (await record(order)).confirmation_attempts;
+    expect(stated).toMatchObject({ outcome: 'reschedule', requested_date: tomorrow });
+    expect(stated).not.toHaveProperty('agreed_by');
+    expect(stated).not.toHaveProperty('receiver_contact_id');
     expect(await promisesOf(order)).toEqual([
       expect.objectContaining({ sequence: 1, day: days.today }),
       expect.objectContaining({

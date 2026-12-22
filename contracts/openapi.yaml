@@ -111,7 +111,7 @@ openapi: 3.1.0
 
 info:
   title: Melarc Platform API
-  version: 5.203.0
+  version: 5.204.0
   summary: Pickup request through hub itemization.
   description: |
     Authoritative FE–BE contract per §39.1. Neither frontend nor backend may independently
@@ -26941,6 +26941,19 @@ components:
                   end: { type: string, pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$' }
                   strict: { type: boolean }
               restoration: { type: [string, 'null'] }
+              agreed_by:
+                type: string
+                enum: [RECIPIENT, DESIGNATED_RECEIVER]
+                description: >-
+                  **Who agreed on the call, as the call recorded it** (5.204.0): the recipient, or a receiver the
+                  recipient had named (`receiver_contact_id`). **Told to staff, and only where the call recorded one**:
+                  a call that stated nobody has none, and is never to be read as the recipient's own word. A day a
+                  receiver asked for (`requested_date`) is kept as the receiver's and waits for Ops, so the office reads
+                  who asked for it here and never from the database.
+              receiver_contact_id:
+                type: string
+                format: uuid
+                description: The receiver (`agreed_by` is `DESIGNATED_RECEIVER`) the call recorded as having agreed.
               superseded:
                 type: boolean
                 description: >-

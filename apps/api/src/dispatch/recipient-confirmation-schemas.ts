@@ -214,6 +214,8 @@ export const RECIPIENT_CONFIRMATION_SCHEMA = described({
           requested_date: { type: ['string', 'null'], format: 'date' },
           requested_window: { ...WINDOW, type: ['object', 'null'] },
           restoration: { type: ['string', 'null'] },
+          agreed_by: { type: 'string', enum: ['RECIPIENT', 'DESIGNATED_RECEIVER'] },
+          receiver_contact_id: UUID,
         },
       },
     },

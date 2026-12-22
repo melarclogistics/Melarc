@@ -2,8 +2,8 @@
  * GENERATED FILE - DO NOT EDIT.
  *
  * Wire types for the Melarc API, generated from contracts/openapi.yaml:
- *   Melarc Platform API 5.203.0
- *   SHA-256 688547a6553bd5a2c0c38d2f39e0209918cd03ab02612ac9532b667ed1108c05 (of the contract, line endings normalized to LF)
+ *   Melarc Platform API 5.204.0
+ *   SHA-256 41cd805cb7c4f9ca4bc91c20e26e446f9c3c279bf8cf30d916ad88135edab352 (of the contract, line endings normalized to LF)
  * Generator: openapi-typescript 7.13.0
  * Regenerate with: pnpm run api-client:generate
  */
@@ -17895,6 +17895,16 @@ export interface components {
                     strict: boolean;
                 } | null;
                 restoration?: string | null;
+                /**
+                 * @description **Who agreed on the call, as the call recorded it** (5.204.0): the recipient, or a receiver the recipient had named (`receiver_contact_id`). **Told to staff, and only where the call recorded one**: a call that stated nobody has none, and is never to be read as the recipient's own word. A day a receiver asked for (`requested_date`) is kept as the receiver's and waits for Ops, so the office reads who asked for it here and never from the database.
+                 * @enum {string}
+                 */
+                agreed_by?: "RECIPIENT" | "DESIGNATED_RECEIVER";
+                /**
+                 * Format: uuid
+                 * @description The receiver (`agreed_by` is `DESIGNATED_RECEIVER`) the call recorded as having agreed.
+                 */
+                receiver_contact_id?: string;
                 /** @description Whether the facts had changed when the call was recorded: kept as what happened, and counting for nothing. **False does not mean the call is about the facts now in force**: a call made before they last changed, or before versions existed, is not superseded and counts for nothing against them. */
                 superseded: boolean;
             }[];

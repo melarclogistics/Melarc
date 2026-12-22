@@ -406,6 +406,26 @@ export const CALL_WORDS = {
     awaitsOffice: AWAITS_OPS,
   },
   /**
+   * **A day a receiver asked for** (Batch 14's repairs, D2; contract 5.204.0): kept as the receiver's and held for the office (the day is the recipient's to give), told to the next officer from the record alone: who
+   * asked for it, which day, and the promise that still stands. **Drafts for the Product Owner.** A receiver is named only where the contacts name it, and what the call did not record is told as not recorded,
+   * never as the recipient.
+   */
+  receiverDay: {
+    title: 'A receiver asked for another day',
+    /** The receiver, as the contacts name it: the name beside the part it plays, or the part alone. */
+    who: (name: string | null): string =>
+      name === null ? 'A receiver the recipient named' : `A receiver the recipient named (${name})`,
+    asked: (who: string, day: string): string => `${who} asked for ${day}.`,
+    standing: (promised: string): string =>
+      `The day is the recipient’s to give, so nothing was moved: the parcel is still promised for ${promised}. The office decides the day.`,
+  },
+  /** What the calls so far say of who asked for the day a call named (Batch 14's repairs, D2): as the call recorded it, and never the recipient for a call that recorded nobody. */
+  history: {
+    askedByRecipient: 'The recipient asked for it.',
+    askedBy: (who: string): string => `${who} asked for it.`,
+    askedByNobodyRecorded: 'Who asked for it was not recorded.',
+  },
+  /**
    * How the queue tells a reschedule as the last call of a parcel (Batch 12): **a queue item carries the outcome and no day**, so the last call may have asked for another day or reached the recipient and
    * agreed nothing. The words are true of both; the record, which carries each call's day, tells which.
    */

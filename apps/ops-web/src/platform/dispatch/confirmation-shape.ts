@@ -600,7 +600,17 @@ export interface AttemptView {
   readonly takeover: boolean;
   readonly requested_date: string | null;
   readonly superseded: boolean;
+  /**
+   * **Who agreed on the call, as the call recorded it** (contract 5.204.0): the recipient, or a receiver the recipient had named, by its contact. Told to staff, and only where the call recorded one: **missing is
+   * null, and unknown is never the recipient**. A day a receiver asked for is the receiver's, and waits for Ops.
+   */
+  readonly agreed_by: AttemptSpeaker | null;
+  readonly receiver_contact_id: string | null;
 }
+
+/** The speakers a call can record as having agreed: the contract's own two (`recipient_agreement.agreed_by`). */
+export const ATTEMPT_SPEAKERS = ['RECIPIENT', 'DESIGNATED_RECEIVER'] as const;
+export type AttemptSpeaker = (typeof ATTEMPT_SPEAKERS)[number];
 
 function parseAttempt(body: unknown): AttemptView | undefined {
   if (!isRecord(body)) return undefined;
@@ -610,6 +620,11 @@ function parseAttempt(body: unknown): AttemptView | undefined {
   const label = nullableLine(body.reason_label);
   const note = noteOf(body.note);
   const date = nullableDay(body.requested_date);
+  const speaker = body.agreed_by ?? null;
+  const receiver =
+    body.receiver_contact_id === undefined || body.receiver_contact_id === null
+      ? null
+      : uuidOf(body.receiver_contact_id);
   if (
     at === undefined ||
     id === undefined ||
@@ -619,7 +634,11 @@ function parseAttempt(body: unknown): AttemptView | undefined {
     date === undefined ||
     !isOneOf(ACTOR_TYPES, body.performed_by_actor_type) ||
     !isOneOf(ATTEMPT_OUTCOMES, body.outcome) ||
-    typeof body.superseded !== 'boolean'
+    typeof body.superseded !== 'boolean' ||
+    !(speaker === null || isOneOf(ATTEMPT_SPEAKERS, speaker)) ||
+    receiver === undefined ||
+    // A receiver is named by its contact, and nobody else is: a body that says otherwise is refused whole.
+    (speaker === 'DESIGNATED_RECEIVER') !== (receiver !== null)
   ) {
     return undefined;
   }
@@ -634,6 +653,8 @@ function parseAttempt(body: unknown): AttemptView | undefined {
     takeover: body.takeover === true,
     requested_date: date,
     superseded: body.superseded,
+    agreed_by: speaker,
+    receiver_contact_id: receiver,
   };
 }
 

@@ -701,3 +701,60 @@ describe('the follow-up of a change that waits for the recipient’s agreement',
     expect(parseRecord(withFollowUp(member))).toBeUndefined();
   });
 });
+
+/**
+ * **Who agreed on a call** (contract 5.204.0, Batch 14's repairs, D2). **The real record** is `record-receiver-day`, captured from the API by `receiver-redirect.db.test.ts`: a day a receiver asked for, kept as the
+ * receiver's and held for Ops. Each other body is that record with only the speaker changed, and says so (SYNTHETIC variations of one member). **No speaker is no speaker**: a call that recorded nobody is never read as the
+ * recipient's, and a body that names a receiver with no contact, or a contact with no receiver, is refused whole.
+ */
+describe('who agreed on a call', () => {
+  const real = (): Record<string, unknown> =>
+    JSON.parse(
+      readFileSync(
+        resolve(
+          import.meta.dirname,
+          '../../../test/fixtures/confirmation/record-receiver-day.json',
+        ),
+        'utf8',
+      ),
+    ) as Record<string, unknown>;
+  const withCall = (more: Record<string, unknown>): Record<string, unknown> => {
+    const body = real();
+    const [first] = body.confirmation_attempts as Record<string, unknown>[];
+    return { ...body, confirmation_attempts: [{ ...first, ...more }] };
+  };
+
+  it('is read from the real record: a receiver, by its contact, beside the day it asked for', () => {
+    const [call] = parseRecord(real())?.confirmation_attempts ?? [];
+    expect(call).toMatchObject({
+      outcome: 'reschedule',
+      requested_date: '2026-12-23',
+      agreed_by: 'DESIGNATED_RECEIVER',
+    });
+    expect(call?.receiver_contact_id).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  it('is nobody where the call recorded nobody, and never the recipient', () => {
+    const body = withCall({ agreed_by: undefined, receiver_contact_id: undefined });
+    const [call] = parseRecord(body)?.confirmation_attempts ?? [];
+    expect(call).toMatchObject({ agreed_by: null, receiver_contact_id: null });
+    expect(parseRecord(withCall({ agreed_by: null, receiver_contact_id: null }))).toBeDefined();
+  });
+
+  it('reads the recipient as the one who agreed, with no receiver', () => {
+    const body = withCall({ agreed_by: 'RECIPIENT', receiver_contact_id: undefined });
+    const [call] = parseRecord(body)?.confirmation_attempts ?? [];
+    expect(call).toMatchObject({ agreed_by: 'RECIPIENT', receiver_contact_id: null });
+  });
+
+  it.each([
+    ['a receiver with no contact', { receiver_contact_id: undefined }],
+    ['the recipient with a receiver’s contact', { agreed_by: 'RECIPIENT' }],
+    ['nobody with a contact', { agreed_by: undefined }],
+    ['a speaker the contract does not have', { agreed_by: 'THE_SENDER' }],
+    ['a contact that is not an identifier', { receiver_contact_id: 'Kofi' }],
+    ['a speaker that is not text', { agreed_by: 7 }],
+  ])('refuses the whole record that tells %s', (_name, change) => {
+    expect(parseRecord(withCall(change))).toBeUndefined();
+  });
+});

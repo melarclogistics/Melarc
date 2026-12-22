@@ -27,6 +27,7 @@ import {
   MorningTextSection,
   ParcelFacts,
 } from './RecordSections';
+import type { ReceiverNames } from './ReceiverDay';
 import { SenderSection } from './SenderSection';
 
 /**
@@ -66,6 +67,12 @@ export function ConfirmationRecordBody({
   const exception = useContactException(orderId, canReadException && record.isSuccess);
   const reasons = useCallReasons(canWork && record.isSuccess);
   if (me === undefined) return null;
+  // Every receiver of the parcel by contact, an ended one too: a call a receiver spoke on is told with its name, and the calls of an ended receiver are still its own.
+  const receiverNames: ReceiverNames = new Map(
+    (contacts.data?.items ?? [])
+      .filter((each) => each.purpose === 'DESIGNATED_RECEIVER')
+      .map((each) => [each.id, each.name] as const),
+  );
 
   const changed = (): void => {
     void refreshSummary();
@@ -143,6 +150,7 @@ export function ConfirmationRecordBody({
                       name: each.name,
                       hint: numberEnding(each.phone),
                     })),
+                  names: receiverNames,
                   refetch: () => {
                     void contacts.refetch();
                   },
@@ -156,7 +164,7 @@ export function ConfirmationRecordBody({
                 onChanged={() => void readAgain()}
                 onReload={readAgain}
               />
-              <AttemptsList record={view} />
+              <AttemptsList record={view} receiverNames={receiverNames} />
               <SenderSection
                 orderId={orderId}
                 exception={exception}

@@ -39,6 +39,7 @@ import {
   REVIEW_REASON_WORDS,
 } from '../dispatch-presentation';
 import { earlySendOffered } from './record-offers';
+import { askedByText, type ReceiverNames } from './ReceiverDay';
 
 /** The parcel and where it goes: **the number to dial is here and in no list**. The label of the card is the read's own; no original is claimed that no read gives. */
 export function ParcelFacts({ record }: { readonly record: ConfirmationRecordView }) {
@@ -110,7 +111,7 @@ export function callSentenceOf(record: ConfirmationRecordView): string {
   return CALL_SENTENCE[record.state] ?? '';
 }
 
-function attemptEntry(attempt: AttemptView): TimelineEntry {
+function attemptEntry(attempt: AttemptView, names: ReceiverNames): TimelineEntry {
   const when = formatInstant(attempt.attempted_at) ?? attempt.attempted_at;
   // A reschedule that names no day is a reached call with no arrangement agreed: not "asked for another day", and never a missed call, a refusal or a charge.
   const none = reachedWithNoArrangement(attempt);
@@ -128,7 +129,12 @@ function attemptEntry(attempt: AttemptView): TimelineEntry {
         </span>
         {none ? <span> {CALL_WORDS.noArrangement.historyDetail}</span> : null}
         {none && !attempt.superseded ? <span> {CALL_WORDS.noArrangement.historyHeld}</span> : null}
-        {attempt.requested_date === null ? null : <span> Asked for {attempt.requested_date}.</span>}
+        {attempt.requested_date === null ? null : (
+          <span>
+            {' '}
+            Asked for {attempt.requested_date}. {askedByText(attempt, names)}
+          </span>
+        )}
         {attempt.note === null || attempt.note === '' ? null : <span> {attempt.note}</span>}
         {attempt.superseded ? (
           <span> This call was about earlier details, so it counts for nothing now.</span>
@@ -139,14 +145,24 @@ function attemptEntry(attempt: AttemptView): TimelineEntry {
 }
 
 /** Every call of the parcel, newest first, **a call about earlier details kept and said**. */
-export function AttemptsList({ record }: { readonly record: ConfirmationRecordView }) {
+export function AttemptsList({
+  record,
+  receiverNames,
+}: {
+  readonly record: ConfirmationRecordView;
+  /** The receivers of the parcel by contact: a call a receiver spoke on is told with the receiver's name where the contacts give it. */
+  readonly receiverNames: ReceiverNames;
+}) {
   const attempts = [...record.confirmation_attempts].reverse();
   return (
     <Section title="Calls so far">
       {attempts.length === 0 ? (
         <p>Nobody has called this recipient yet.</p>
       ) : (
-        <Timeline label="Calls to this recipient" entries={attempts.map(attemptEntry)} />
+        <Timeline
+          label="Calls to this recipient"
+          entries={attempts.map((each) => attemptEntry(each, receiverNames))}
+        />
       )}
     </Section>
   );
