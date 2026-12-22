@@ -148,6 +148,12 @@ const DELIVERY_PLAN_KEYS = [
 const READINESS_KEYS = ['dispatch.readiness.record'] as const;
 const MOTORCYCLE_KEYS = ['dispatch.motorcycle.clear', 'dispatch.motorcycle.substitute'] as const;
 
+/**
+ * The keys of a delivery promise (SLICE-002; `DELIVERY_COMMITMENT_GRANTS` of the seed, permissions.md section 7; the owner's approval of 16 December 2026): `delivery.commitment.revise` and `delivery.read` for Ops Staff and
+ * Senior Ops at their hub and the Platform Admin at every hub. The Rider's and the Vendor's `delivery.read` are of their fixed policies, not of a staff bundle.
+ */
+const DELIVERY_COMMITMENT_KEYS = ['delivery.commitment.revise', 'delivery.read'] as const;
+
 export const BUNDLE_KEY_SETS = {
   'Ops Staff': [
     'dispatch.read',
@@ -164,6 +170,7 @@ export const BUNDLE_KEY_SETS = {
     ...RECIPIENT_CALL_KEYS,
     ...DELIVERY_PLAN_KEYS,
     ...READINESS_KEYS,
+    ...DELIVERY_COMMITMENT_KEYS,
   ],
   'Senior Ops': [
     ...OPS_STAFF_KEYS_001,
@@ -184,6 +191,7 @@ export const BUNDLE_KEY_SETS = {
     ...DELIVERY_PLAN_KEYS,
     ...READINESS_KEYS,
     ...MOTORCYCLE_KEYS,
+    ...DELIVERY_COMMITMENT_KEYS,
     'dispatch.read',
     'permission.assignable_bundle.read',
     'settings.reason.read',
@@ -235,6 +243,7 @@ export const BUNDLE_KEY_SETS = {
     ...DELIVERY_PLAN_KEYS,
     ...READINESS_KEYS,
     ...MOTORCYCLE_KEYS,
+    ...DELIVERY_COMMITMENT_KEYS,
   ],
   'Finance/Reconciliation': ['pricing.read', 'vendor.read'],
 } as const satisfies Record<string, readonly string[]>;
