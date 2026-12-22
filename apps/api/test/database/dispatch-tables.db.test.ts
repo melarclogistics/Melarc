@@ -101,18 +101,44 @@ interface RunFacts {
   readonly hub?: string;
   readonly state?: 'DRAFT' | 'DISPATCHED';
   readonly rider?: string | null;
+  /** Released for calls (task C1's gate): without it the rider holds no call of the draft. */
+  readonly released?: boolean;
 }
+/** A run opened as the guards of migration 0203 hold it: a draft, its rider set on it, and moved to DISPATCHED with the triggers off, because no operation makes that move yet. */
 async function run(facts: RunFacts = {}): Promise<string> {
   const id = randomUUID();
-  const state = facts.state ?? 'DRAFT';
-  const rider = facts.rider ?? null;
   await routes.admin.query(
-    `insert into delivery_run (id, code, responsible_hub_id, service_date, state, assigned_rider_id, assigned_at, dispatched_at, created_by)
-     values ($1, $2, $3, '2026-12-10', $4, $5::uuid, case when $5::uuid is null then null else now() end,
-             case when $4 = 'DISPATCHED' then now() end, $6)`,
-    [id, codeOf('DR'), facts.hub ?? HUB_A, state, rider, randomUUID()],
+    `insert into delivery_run (id, code, responsible_hub_id, service_date, created_by)
+     values ($1, $2, $3, (clock_timestamp() at time zone 'Africa/Accra')::date + 2, $4)`,
+    [id, codeOf('DR'), facts.hub ?? HUB_A, randomUUID()],
   );
+  if (facts.rider !== undefined && facts.rider !== null) {
+    await routes.admin.query(
+      `update delivery_run set assigned_rider_id = $2, assigned_at = now() where id = $1`,
+      [id, facts.rider],
+    );
+  }
+  if (facts.released === true) {
+    await routes.admin.query(
+      `update delivery_run set released_for_confirmation_at = now(), released_for_confirmation_by = $2 where id = $1`,
+      [id, randomUUID()],
+    );
+  }
+  if (facts.state === 'DISPATCHED') await dispatch(id);
   return id;
+}
+
+/** A run moved to DISPATCHED with the triggers off: no operation makes that move yet (task D2). */
+async function dispatch(id: string): Promise<void> {
+  await routes.admin.query(`set session_replication_role = replica`);
+  try {
+    await routes.admin.query(
+      `update delivery_run set state = 'DISPATCHED', dispatched_at = now() where id = $1`,
+      [id],
+    );
+  } finally {
+    await routes.admin.query(`reset session_replication_role`);
+  }
 }
 
 async function stop(
@@ -357,8 +383,12 @@ describe('one order, one path (section 35.7.5): a stop is the claim on its order
 describe('the run, its code and its facts', () => {
   // Break caught: a code outside the format of MSC-DEC-202, or a draft or a cancelled draft that says it was dispatched.
   it('takes a code of the run family and the facts of its state', async () => {
-    const insert = `insert into delivery_run (id, code, responsible_hub_id, service_date, state, assigned_rider_id, assigned_at, dispatched_at, created_by)
-                    values ($1, $2, $3, '2026-12-10', $4, $5, $6, $7, $8)`;
+    // The checks of the table itself, with the triggers off: the insert guard of migration 0203 would refuse these rows first.
+    await routes.admin.query(`set session_replication_role = replica`);
+    const insert = `insert into delivery_run (id, code, responsible_hub_id, service_date, state, assigned_rider_id, assigned_at, dispatched_at, created_by,
+                                             cancelled_at, cancellation_snapshot)
+                    values ($1, $2, $3, '2026-12-10', $4, $5, $6, $7, $8, case when $4 = 'CANCELLED' then now() end,
+                            case when $4 = 'CANCELLED' then '{"reason_code":"X"}'::jsonb end)`;
     expect(
       await refusal(insert, [
         randomUUID(),
@@ -409,6 +439,7 @@ describe('the run, its code and its facts', () => {
         randomUUID(),
       ]),
     ).toMatchObject({ code: '23514', constraint: 'delivery_run_assignment_pair' });
+    await routes.admin.query(`reset session_replication_role`);
   });
 });
 
@@ -427,8 +458,9 @@ describe('nothing changes state yet, for any writer (each move arrives with its 
       ),
     ).toMatchObject({
       code: '23514',
+      // Since task D2 (migration 0213) a run is dispatched, and only by the receipt of its approved load: the guard says so.
       message:
-        'a delivery run does not change its state yet: each move arrives with the operation that makes it',
+        'a delivery run is dispatched by the receipt of its approved load and by nothing else',
     });
     expect(
       await refusal(`update delivery_run set code = $2 where id = $1`, [runId, codeOf('DR')]),
@@ -437,14 +469,21 @@ describe('nothing changes state yet, for any writer (each move arrives with its 
       message: 'a delivery run keeps its identity, its hub and its service date',
     });
     expect(
+      await refusal(`update delivery_stop set state = 'ARRIVED' where id = $1`, [stopId]),
+    ).toMatchObject({
+      code: '23514',
+      message:
+        'a delivery stop does not change its state yet: each move arrives with the operation that makes it',
+    });
+    // The one move built (task C2) keeps its rule: a stop is skipped only with the release of its claim.
+    expect(
       await refusal(
         `update delivery_stop set state = 'SKIPPED', skip_snapshot = '{}' where id = $1`,
         [stopId],
       ),
     ).toMatchObject({
       code: '23514',
-      message:
-        'a delivery stop does not change its state yet: each move arrives with the operation that makes it',
+      message: 'a delivery stop taken off releases its claim in the same change',
     });
     expect(
       await refusal(`update delivery_stop set order_id = $2 where id = $1`, [
@@ -701,14 +740,15 @@ describe('who reads what (data-scope-registry.md: the Product Owner’s ruling A
       late: await confirmationFor(orders.late),
       b: await confirmationFor(orders.b, HUB_B),
     };
-    draft = await run({ rider: riderOne });
-    dispatched = await run({ rider: riderOne, state: 'DISPATCHED' });
+    draft = await run({ rider: riderOne, released: true });
+    dispatched = await run({ rider: riderOne });
     stops = {
       one: await stop(draft, orders.one, 1),
       two: await stop(draft, orders.two, 2),
       three: await stop(draft, orders.three, 3),
       late: await stop(dispatched, orders.late, 1),
     };
+    await dispatch(dispatched);
     attempts = { one: await attempt(orders.one), b: await attempt(orders.b, { hub: HUB_B }) };
   });
 

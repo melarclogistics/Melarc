@@ -36,12 +36,44 @@ export interface Template {
    * one, `templateOf`'s, and is used when no other fits. It is part of what an approval is bound to: the same words approved for another case are not approved.
    */
   readonly whenParameters?: Readonly<Record<string, string>>;
+  /**
+   * The fixed phrases this wording may be filled with (`contact-words.ts`), by `placeholder.KEY`: part of what an approval is bound to, so that a phrase edited after an approval makes the words a
+   * draft again. Names, dates and references are the parcel's own values and stay out of it.
+   */
+  readonly phrases?: Readonly<Record<string, string>>;
   /** Who approved the words and when: all three set, or none. A draft has none. */
   readonly approvedBy: string | null;
   readonly approvedOn: string | null;
   /** The digest of the words that were approved (`wordingDigest`): the approval holds for exactly those words and no others. */
   readonly approvedDigest: string | null;
 }
+
+/** The fixed phrases of the contact notices by the placeholder they fill: each contact wording binds those of its own placeholders, and no other. */
+const CONTACT_PHRASES: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  name: { UNKNOWN: 'the recipient' },
+  change: { DATE: 'New delivery date:', PLACE: 'The delivery location changed.' },
+  place: { MOVED: 'The delivery location changed.' },
+  issue: {
+    RECIPIENT_DECLINED: 'The recipient declined delivery.',
+    ORDER_DENIED: 'The recipient does not recognise this order.',
+    FEE_DISPUTED: 'The recipient disputes the delivery fee.',
+  },
+  action: {
+    CONTACT: 'Please send a working number or another contact.',
+    ARRANGEMENT: 'Please tell us how to proceed.',
+    RECIPIENT_DECLINED: 'Please check with the recipient and tell us how to proceed.',
+    ORDER_DENIED: 'Please verify the order and recipient details with Melarc.',
+    FEE_DISPUTED: 'Please check the agreed fee and tell us who should pay.',
+  },
+};
+const boundPhrases = (...placeholders: string[]): Readonly<Record<string, string>> =>
+  Object.fromEntries(
+    placeholders.flatMap((placeholder) =>
+      Object.entries(CONTACT_PHRASES[placeholder] ?? {}).map(
+        ([key, phrase]) => [`${placeholder}.${key}`, phrase] as const,
+      ),
+    ),
+  );
 
 export const TEMPLATES: readonly Template[] = [
   {
@@ -405,6 +437,338 @@ export const TEMPLATES: readonly Template[] = [
     approvedOn: '2026-12-06',
     approvedDigest: '239d11e010a9c19b1c26a1a839a2c00857ae38352bca010b8bea1707fed19558',
   },
+  // SLICE-002, B3: DRAFT words for the notices of a held or changed parcel, for the Product Owner to approve. None carries a telephone number, a code or an internal note.
+  {
+    kind: 'VENDOR_DELIVERY_CHANGED_FEED',
+    version: 1,
+    title: 'Delivery changed',
+    wording:
+      'The delivery of a parcel from your pickup {code} has changed. Open it to see the new date or place.',
+    placeholders: ['code'],
+    approvedBy: null,
+    approvedOn: null,
+    approvedDigest: null,
+  },
+  {
+    kind: 'VENDOR_PARCEL_HELD_FEED',
+    version: 1,
+    title: 'Parcel held',
+    wording:
+      'A parcel from your pickup {code} is held at our hub because we could not reach the recipient.',
+    placeholders: ['code'],
+    approvedBy: null,
+    approvedOn: null,
+    approvedDigest: null,
+  },
+  {
+    kind: 'VENDOR_ASSISTANCE_FEED',
+    version: 1,
+    title: 'Help needed with a parcel',
+    wording:
+      'We could not reach the recipient of a parcel from your pickup {code}. Please send us another number or contact.',
+    placeholders: ['code'],
+    approvedBy: null,
+    approvedOn: null,
+    approvedDigest: null,
+  },
+  {
+    kind: 'VENDOR_ASSISTANCE_SMS',
+    version: 1,
+    title: null,
+    wording:
+      'Melarc: we cannot reach {name} about order {order}. Please send us another number or contact in your Melarc account.',
+    placeholders: ['name', 'order'],
+    approvedBy: null,
+    approvedOn: null,
+    approvedDigest: null,
+  },
+  {
+    kind: 'VENDOR_PARCEL_ISSUE_FEED',
+    version: 1,
+    title: 'Problem with a parcel',
+    wording:
+      'The recipient of a parcel from your pickup {code} raised a problem. It is held until it is resolved.',
+    placeholders: ['code'],
+    approvedBy: null,
+    approvedOn: null,
+    approvedDigest: null,
+  },
+  {
+    kind: 'VENDOR_PARCEL_ISSUE_SMS',
+    version: 1,
+    title: null,
+    wording:
+      'Melarc: {name} raised a problem with order {order}. It is held at our hub. Please open your Melarc account.',
+    placeholders: ['name', 'order'],
+    approvedBy: null,
+    approvedOn: null,
+    approvedDigest: null,
+  },
+  {
+    kind: 'SENDER_PARCEL_ISSUE_SMS',
+    version: 1,
+    title: null,
+    wording:
+      'Melarc: {name} raised a problem with order {order}. It is held at our hub. Please contact us.',
+    placeholders: ['name', 'order'],
+    approvedBy: null,
+    approvedOn: null,
+    approvedDigest: null,
+  },
+  {
+    kind: 'VENDOR_HOLD_REMINDER_FEED',
+    version: 1,
+    title: 'Parcel still held',
+    wording:
+      'A parcel from your pickup {code} is still held at our hub. Please tell us what to do.',
+    placeholders: ['code'],
+    approvedBy: null,
+    approvedOn: null,
+    approvedDigest: null,
+  },
+  {
+    kind: 'VENDOR_HOLD_REMINDER_SMS',
+    version: 1,
+    title: null,
+    wording:
+      'Melarc: you have parcels still held at our hub. Please tell us what to do for each in your Melarc account.',
+    placeholders: [],
+    approvedBy: null,
+    approvedOn: null,
+    approvedDigest: null,
+  },
+  {
+    kind: 'SENDER_HOLD_REMINDER_SMS',
+    version: 1,
+    title: null,
+    wording: 'Melarc: order {order} for {name} is still held at our hub. Please contact us.',
+    placeholders: ['order', 'name'],
+    approvedBy: null,
+    approvedOn: null,
+    approvedDigest: null,
+  },
+  {
+    kind: 'SENDER_HELP_REQUIRED_SMS',
+    version: 1,
+    title: null,
+    wording:
+      'Melarc: we cannot reach {name} about order {order}. Please contact us with another number.',
+    placeholders: ['name', 'order'],
+    approvedBy: null,
+    approvedOn: null,
+    approvedDigest: null,
+  },
+  // SLICE-002, B3, version 2 (the Batch 6 review's proposed words, 16 December 2026): DRAFTS. Each names the order's reference and a safe form of the recipient's name, says one issue and asks one thing, from
+  // the parcel's own facts (`contact-words.ts`). Version 1 is superseded; none of either version is approved.
+  {
+    kind: 'VENDOR_DELIVERY_CHANGED_FEED',
+    version: 2,
+    title: 'Delivery changed',
+    wording:
+      'Order {order} for {name} has been updated. {change} Open the order to see the latest delivery details.',
+    placeholders: ['order', 'name', 'change'],
+    phrases: boundPhrases('name', 'change'),
+    approvedBy: null,
+    approvedOn: null,
+    approvedDigest: null,
+  },
+  {
+    kind: 'VENDOR_DELIVERY_CHANGED_FEED',
+    version: 2,
+    title: 'Delivery changed',
+    wording:
+      'Order {order} for {name} has been updated. {change} {place} Open the order to see the latest delivery details.',
+    placeholders: ['order', 'name', 'change', 'place'],
+    phrases: boundPhrases('name', 'change', 'place'),
+    whenParameters: { change: 'BOTH' },
+    approvedBy: null,
+    approvedOn: null,
+    approvedDigest: null,
+  },
+  {
+    kind: 'VENDOR_DELIVERY_CHANGED_FEED',
+    version: 2,
+    title: 'Delivery changed',
+    wording:
+      'Order {order} for {name} has been updated. Open the order to see the latest delivery details.',
+    placeholders: ['order', 'name'],
+    phrases: boundPhrases('name'),
+    whenParameters: { change: 'NONE' },
+    approvedBy: null,
+    approvedOn: null,
+    approvedDigest: null,
+  },
+  {
+    kind: 'VENDOR_PARCEL_HELD_FEED',
+    version: 2,
+    title: 'Parcel held',
+    wording:
+      "We could not reach {name}, so order {order} stayed at the hub. We'll try calling again on {next_date}.",
+    placeholders: ['name', 'order', 'next_date'],
+    phrases: boundPhrases('name'),
+    approvedBy: null,
+    approvedOn: null,
+    approvedDigest: null,
+  },
+  {
+    kind: 'VENDOR_PARCEL_HELD_FEED',
+    version: 2,
+    title: 'Parcel held',
+    wording: 'We could not reach {name}, so order {order} stayed at the hub.',
+    placeholders: ['name', 'order'],
+    phrases: boundPhrases('name'),
+    whenParameters: { date: 'UNKNOWN' },
+    approvedBy: null,
+    approvedOn: null,
+    approvedDigest: null,
+  },
+  {
+    kind: 'VENDOR_ASSISTANCE_FEED',
+    version: 2,
+    title: 'Help needed with a parcel',
+    wording:
+      'We could not reach {name} on two delivery days. Please open order {order} and send a working number or another contact.',
+    placeholders: ['name', 'order'],
+    phrases: boundPhrases('name'),
+    approvedBy: null,
+    approvedOn: null,
+    approvedDigest: null,
+  },
+  {
+    kind: 'VENDOR_ASSISTANCE_SMS',
+    version: 2,
+    title: null,
+    wording:
+      'Melarc could not reach {name} for order {order}. Please send another contact through your Melarc account or contact our team.',
+    placeholders: ['name', 'order'],
+    phrases: boundPhrases('name'),
+    approvedBy: null,
+    approvedOn: null,
+    approvedDigest: null,
+  },
+  {
+    kind: 'VENDOR_PARCEL_ISSUE_FEED',
+    version: 2,
+    title: 'Problem with a parcel',
+    wording: 'Order {order} for {name} is on hold. {issue} {action}',
+    placeholders: ['order', 'name', 'issue', 'action'],
+    phrases: boundPhrases('name', 'issue', 'action'),
+    approvedBy: null,
+    approvedOn: null,
+    approvedDigest: null,
+  },
+  {
+    kind: 'VENDOR_PARCEL_ISSUE_SMS',
+    version: 2,
+    title: null,
+    wording:
+      'Melarc has put order {order} for {name} on hold. {issue} Please open the order in your Melarc account.',
+    placeholders: ['order', 'name', 'issue'],
+    phrases: boundPhrases('name', 'issue'),
+    approvedBy: null,
+    approvedOn: null,
+    approvedDigest: null,
+  },
+  {
+    kind: 'SENDER_PARCEL_ISSUE_SMS',
+    version: 2,
+    title: null,
+    wording:
+      'Melarc has put order {order} for {name} on hold. {issue} Please call or WhatsApp Melarc about this order.',
+    placeholders: ['order', 'name', 'issue'],
+    phrases: boundPhrases('name', 'issue'),
+    approvedBy: null,
+    approvedOn: null,
+    approvedDigest: null,
+  },
+  {
+    kind: 'VENDOR_HOLD_REMINDER_FEED',
+    version: 2,
+    title: 'Parcel still held',
+    wording:
+      'Order {order} for {name} is still on hold. {action} Our team will review it on {review_date}.',
+    placeholders: ['order', 'name', 'action', 'review_date'],
+    phrases: boundPhrases('name', 'action'),
+    approvedBy: null,
+    approvedOn: null,
+    approvedDigest: null,
+  },
+  {
+    kind: 'VENDOR_HOLD_REMINDER_FEED',
+    version: 2,
+    title: 'Parcel still held',
+    wording: 'Order {order} for {name} is still on hold. {action}',
+    placeholders: ['order', 'name', 'action'],
+    phrases: boundPhrases('name', 'action'),
+    whenParameters: { review: 'UNKNOWN' },
+    approvedBy: null,
+    approvedOn: null,
+    approvedDigest: null,
+  },
+  {
+    kind: 'VENDOR_HOLD_REMINDER_SMS',
+    version: 2,
+    title: null,
+    wording:
+      'Melarc is waiting for your instructions. Please open your Melarc account and review the orders on hold.',
+    placeholders: [],
+    approvedBy: null,
+    approvedOn: null,
+    approvedDigest: null,
+  },
+  {
+    kind: 'SENDER_HOLD_REMINDER_SMS',
+    version: 2,
+    title: null,
+    wording:
+      'Melarc is still holding order {order} for {name}. Please call or WhatsApp Melarc with your instructions.',
+    placeholders: ['order', 'name'],
+    phrases: boundPhrases('name'),
+    approvedBy: null,
+    approvedOn: null,
+    approvedDigest: null,
+  },
+  {
+    kind: 'SENDER_HELP_REQUIRED_SMS',
+    version: 2,
+    title: null,
+    wording:
+      'Melarc could not reach {name} for order {order}. Please call or WhatsApp Melarc with another contact.',
+    placeholders: ['name', 'order'],
+    phrases: boundPhrases('name'),
+    approvedBy: null,
+    approvedOn: null,
+    approvedDigest: null,
+  },
+  {
+    // SLICE-002, B8 (R5 section 5.3): the delivery-morning SMS. A DRAFT on the owner's illustration: no real provider is asked until these exact words and phrases are approved. No payment method, number,
+    // code or link; the amount is the recipient's own, or the words say none is due.
+    kind: 'DELIVERY_MORNING_RECIPIENT',
+    version: 1,
+    title: null,
+    wording:
+      'Melarc Logistics plans to deliver parcel {order} today. {fee} Please expect a call from your rider.',
+    placeholders: ['order', 'fee'],
+    phrases: {
+      'fee.DUE': 'Delivery fee due from you is',
+      'fee.NONE': 'No delivery fee is due.',
+    },
+    approvedBy: null,
+    approvedOn: null,
+    approvedDigest: null,
+  },
+  {
+    // SLICE-002, B8 (D-02-52): the optional heads-up of a batch day. A DRAFT; its legal basis (OQ-028) is a go-live gate besides its approval.
+    kind: 'RECIPIENT_HEADS_UP',
+    version: 1,
+    title: null,
+    wording:
+      'Melarc Logistics has received your parcel {order} for {zone}. Delivery is scheduled for {date}.',
+    placeholders: ['order', 'zone', 'date'],
+    approvedBy: null,
+    approvedOn: null,
+    approvedDigest: null,
+  },
 ];
 
 export class TemplateError extends Error {
@@ -445,13 +809,13 @@ export function templateFor(
 }
 
 /**
- * The digest of the words of a template (kind, version, title, wording and placeholders, and the case a second wording is for): what an approval is bound to. A wording that is for
- * no particular case adds nothing to the digest, so the digests of the approvals made before the second wording existed still hold.
+ * The digest of the words of a template (kind, version, title, wording and placeholders, the case a second wording is for and the fixed phrases it may be filled with): what an approval is bound to. A wording
+ * that is for no particular case and binds no phrase adds nothing to the digest, so the digests of the approvals made before still hold.
  */
 export function wordingDigest(
   template: Pick<
     Template,
-    'kind' | 'version' | 'title' | 'wording' | 'placeholders' | 'whenParameters'
+    'kind' | 'version' | 'title' | 'wording' | 'placeholders' | 'whenParameters' | 'phrases'
   >,
 ): string {
   return createHash('sha256')
@@ -465,6 +829,9 @@ export function wordingDigest(
         ...(template.whenParameters === undefined
           ? []
           : [Object.entries(template.whenParameters).toSorted()]),
+        ...(template.phrases === undefined
+          ? []
+          : [['phrases', Object.entries(template.phrases).toSorted()]]),
       ]),
     )
     .digest('hex');

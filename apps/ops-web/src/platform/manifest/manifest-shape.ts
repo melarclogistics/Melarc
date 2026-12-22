@@ -68,10 +68,14 @@ export const FAILURE_CATEGORIES = [
 export const HANDOVER_STATES = ['PENDING', 'COMPLETED', 'FAILED'] as const;
 
 /**
- * The reasons a stop is skipped by the system and not by an officer: its request was cancelled, or its manifest was. They are the contract's
- * (`PickupStop.skipped`), carry no note, and are not codes of the `PICKUP_STOP_SKIP` catalogue.
+ * The reasons a stop is skipped by the system: its request was cancelled, its manifest was, or Ops took it off the draft before it went out. They are
+ * the contract's (`PickupStop.skipped`) and not codes of the `PICKUP_STOP_SKIP` catalogue; a removal carries the officer's note, the other two none.
  */
-export const SYSTEM_SKIP_REASONS = ['REQUEST_CANCELLED', 'MANIFEST_CANCELLED'] as const;
+export const SYSTEM_SKIP_REASONS = [
+  'REQUEST_CANCELLED',
+  'MANIFEST_CANCELLED',
+  'STOP_REMOVED',
+] as const;
 export type SystemSkipReason = (typeof SYSTEM_SKIP_REASONS)[number];
 
 /** What a rider is shown of a pickup, as far as Ops draws it: which pickup, whose, how many as declared, and the place. No contact. */
@@ -275,7 +279,7 @@ export const MANIFEST_FIELDS = {
   },
   PickupStop: {
     required: ['id', 'pickup_manifest_id', 'pickup_request_id', 'sequence', 'state'],
-    optional: ['arrived_at', 'failure_category', 'skipped', 'pickup_summary'],
+    optional: ['arrived_at', 'failure_category', 'skipped', 'claim_released', 'pickup_summary'],
     enums: { state: STOP_STATES, failure_category: FAILURE_CATEGORIES },
   },
   PickupStopSummary: {
@@ -312,7 +316,11 @@ export const MANIFEST_FIELDS = {
   },
 } as const;
 
-/** A manifest holds at most 64 stops (`PickupManifestCreate.pickup_request_ids`). */
+/**
+ * A manifest holds at most 64 **claims** (`PickupManifestCreate.pickup_request_ids`): stops that still hold their request. **A stop taken off is kept as history and is not a claim** (nothing is deleted), so the API
+ * answers a draft that holds its 64 and had one taken off with 65 stops, and one that had 33 taken off with more than 64 while it holds 32 (Batch 13, C1). The history has no bound of its own in the contract and none is
+ * invented here: what is not this API's is a draft that holds more than 64 claims.
+ */
 export const MAX_STOPS = 64;
 /** The most a page of either list can hold (the contract's largest `page_size`). */
 const MAX_PAGE_ITEMS = 100;
@@ -480,10 +488,12 @@ export function parseManifest(
   if (body.stops === undefined || body.stops === null) {
     if (stops === 'required') return undefined;
   } else {
-    if (!Array.isArray(body.stops) || body.stops.length > MAX_STOPS) return undefined;
+    if (!Array.isArray(body.stops)) return undefined;
     const list = body.stops.map(parseStop);
     if (list.some((stop) => stop === undefined)) return undefined;
     parsedStops = (list as StopView[]).toSorted((a, b) => a.sequence - b.sequence);
+    // A draft counts its claims and never its rows: the history of a draft is kept whole.
+    if (heldStopCount(parsedStops) > MAX_STOPS) return undefined;
     const seenIds = new Set<string>();
     const seenPlaces = new Set<number>();
     for (const stop of parsedStops) {
@@ -548,6 +558,64 @@ export function parseManifestPage(body: unknown): ManifestPageView | undefined {
     (entry) => parseManifest(entry, 'optional'),
     (item) => item.id,
   );
+}
+
+/**
+ * Whether a stop still holds its request. Staff are told when a stop's claim is released (a stop taken off a draft, or one of a cancelled run), and a stop that says nothing of it holds it: the
+ * API's own reading, which counts the claims a draft holds as the stops whose claim is not released (`claim_released !== true`).
+ */
+export const holdsItsRequest = (stop: StopView): boolean => stop.claim_released !== true;
+
+/** How many requests a draft holds, which is how many its 64 allow for (`PickupStopsAdd`): the stops that hold their request, and not those that were taken off. */
+export const heldStopCount = (stops: readonly StopView[]): number =>
+  stops.filter(holdsItsRequest).length;
+
+/**
+ * What `addPickupStops` answers (the whole draft), judged by what the act makes of it: each request listed is on **one** stop that holds it, pending, the stops follow every stop the draft already
+ * had (a request that was taken off and is listed again is on a new stop, and the one it left stays as history), and they take their places in the order the list had. Nothing is said of the
+ * stops that were there, which the act does not change. The stops the requests are on, in the order listed; nothing when the answer is not that, which is an answer that is not the API's.
+ */
+export function stopsAddedBy(
+  manifest: ManifestView,
+  requestIds: readonly string[],
+): readonly StopView[] | undefined {
+  const stops = manifest.stops ?? [];
+  const listed = requestIds.map((id) => id.toLowerCase());
+  if (listed.length === 0 || new Set(listed).size !== listed.length) return undefined;
+  const added: StopView[] = [];
+  for (const id of listed) {
+    const holding = stops.filter(
+      (stop) => stop.pickup_request_id.toLowerCase() === id && holdsItsRequest(stop),
+    );
+    const [only] = holding;
+    if (holding.length !== 1 || only?.state !== 'PENDING') return undefined;
+    added.push(only);
+  }
+  const inOrder = added.every(
+    (stop, at) => at === 0 || stop.sequence > (added[at - 1]?.sequence ?? 0),
+  );
+  const first = added[0]?.sequence ?? 0;
+  const afterTheRest = stops.every((stop) => added.includes(stop) || stop.sequence < first);
+  return inOrder && afterTheRest ? added : undefined;
+}
+
+/**
+ * What `removePickupStop` answers (the whole draft), judged by what the act makes of the stop: it is still there, as history, **skipped with the system's reason `STOP_REMOVED` and the officer's
+ * note**, and its claim on its request is released. Nothing is said of the request itself, which the answer does not carry. The stop, or nothing when the answer is not that.
+ */
+export function stopRemovedBy(manifest: ManifestView, stopId: string): StopView | undefined {
+  const stop = (manifest.stops ?? []).find(
+    (each) => each.id.toLowerCase() === stopId.toLowerCase(),
+  );
+  if (
+    stop?.state !== 'SKIPPED' ||
+    stop.skipped?.reason_code !== 'STOP_REMOVED' ||
+    stop.skipped.note === undefined ||
+    stop.claim_released !== true
+  ) {
+    return undefined;
+  }
+  return stop;
 }
 
 /** One custody handover, or nothing when it is not one the screens may show. */

@@ -22,6 +22,8 @@ export function QueueContinuityScope() {
     pickup: new QueueContinuity(LIST_PATHS.pickup, RECORD_PATHS.pickup),
     manifests: new QueueContinuity(LIST_PATHS.manifests, RECORD_PATHS.manifests),
     approvals: new QueueContinuity(LIST_PATHS.approvals, RECORD_PATHS.approvals),
+    confirmation: new QueueContinuity(LIST_PATHS.confirmation, RECORD_PATHS.confirmation),
+    runs: new QueueContinuity(LIST_PATHS.runs, RECORD_PATHS.runs),
   }));
   const { pathname } = useLocation();
   const binding = me === undefined ? undefined : bindingOf(me.session);

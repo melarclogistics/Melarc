@@ -141,6 +141,30 @@ export const PICKUP_MANIFEST_SCHEMA = described({
   },
 });
 
+/** The requests of a manifest, as a creation names them and as an addition to a draft does (`addPickupStops`). */
+export const MANIFEST_REQUEST_IDS = {
+  type: 'array',
+  minItems: 1,
+  maxItems: MAX_MANIFEST_STOPS,
+  items: { type: 'string', format: 'uuid' },
+} as const;
+
+/** The reason for each overdue request carried over, the same for a creation and an addition. */
+export const MANIFEST_CARRYOVER = {
+  type: 'array',
+  maxItems: MAX_MANIFEST_STOPS,
+  items: {
+    type: 'object',
+    required: ['pickup_request_id', 'reason_code'],
+    additionalProperties: false,
+    properties: {
+      pickup_request_id: { type: 'string', format: 'uuid' },
+      reason_code: { type: 'string' },
+      note: { type: 'string' },
+    },
+  },
+} as const;
+
 /**
  * The body of `createPickupManifest`: the requests, in the order of their stops, the day, and the reason each overdue request is carried
  * over for. No rider and no hub. An entry of `carryover` is given for a request of the manifest that was promised for an earlier day than
@@ -151,27 +175,9 @@ export const PICKUP_MANIFEST_CREATE_BODY = described({
   required: ['pickup_request_ids', 'service_date'],
   additionalProperties: false,
   properties: {
-    pickup_request_ids: {
-      type: 'array',
-      minItems: 1,
-      maxItems: MAX_MANIFEST_STOPS,
-      items: { type: 'string', format: 'uuid' },
-    },
+    pickup_request_ids: MANIFEST_REQUEST_IDS,
     service_date: { type: 'string', format: 'date' },
-    carryover: {
-      type: 'array',
-      maxItems: MAX_MANIFEST_STOPS,
-      items: {
-        type: 'object',
-        required: ['pickup_request_id', 'reason_code'],
-        additionalProperties: false,
-        properties: {
-          pickup_request_id: { type: 'string', format: 'uuid' },
-          reason_code: { type: 'string' },
-          note: { type: 'string' },
-        },
-      },
-    },
+    carryover: MANIFEST_CARRYOVER,
   },
 });
 

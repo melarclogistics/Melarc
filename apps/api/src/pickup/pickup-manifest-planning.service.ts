@@ -1,6 +1,8 @@
 import { sql } from 'drizzle-orm';
 
+import { randomUUIDv7 } from '../platform/auth/crypto/uuid-v7.js';
 import type { AuditWriter } from '../platform/auth/ports/audit-writer.port.js';
+import type { Clock } from '../platform/auth/ports/clock.port.js';
 import type { IdempotencyStore } from '../platform/auth/ports/idempotency-store.port.js';
 import type { TransactionHandle } from '../platform/auth/ports/unit-of-work.port.js';
 import type { AuthorizedRequest } from '../platform/authorization/authorized-request.js';
@@ -10,12 +12,26 @@ import { transactionOf } from '../platform/database/transaction-handle.js';
 import { ApiException } from '../platform/http/api-exception.js';
 import { ErrorCode } from '../platform/http/error-codes.js';
 import { isIdempotencyKey } from '../platform/idempotency/idempotency-scope.js';
+import type { ReasonValidator } from '../platform/settings/reason-validator.js';
+import { hubToday } from './pickup-hub-day.js';
+import type { CarryoverEntry } from './pickup-manifest-carryover.js';
+import {
+  alreadyManifested,
+  carryoverSnapshots,
+  claimsLost,
+  insertStops,
+  judgedAgain,
+  refusedBody,
+  requestsSeen,
+} from './pickup-manifest-claims.js';
+import { assessRequests } from './pickup-manifest-eligibility.js';
 import {
   loadManifest,
   requireCurrentManifest,
   type LoadedManifest,
 } from './pickup-manifest-loader.js';
 import { judgeStopOrder } from './pickup-manifest-order.js';
+import { MAX_MANIFEST_STOPS } from './pickup-manifest-schemas.js';
 import {
   MANIFEST_COLUMNS,
   STOP_COLUMNS,
@@ -29,15 +45,24 @@ import { requiredNote } from '../platform/audit/required-note.js';
 
 const ORDER = 'setManifestStopOrder';
 const CANCEL = 'cancelPickupManifest';
+const ADD = 'addPickupStops';
+const REMOVE = 'removePickupStop';
 
 /** The code of the skip a manifest's cancellation makes: the system's, never a code of the reason catalogue (as `REQUEST_CANCELLED` is). */
 export const MANIFEST_CANCELLED = 'MANIFEST_CANCELLED';
 const MANIFEST_CANCELLED_LABEL = 'Manifest cancelled';
 
+/** The code of the skip a removal from a draft makes (task C3): the system's too. */
+export const STOP_REMOVED = 'STOP_REMOVED';
+const STOP_REMOVED_LABEL = 'Stop removed';
+
 export interface PickupManifestPlanningOptions {
   readonly runner: Pick<OperationRunner, 'mutate'>;
   readonly audit: AuditWriter;
   readonly idempotency: IdempotencyStore;
+  /** The catalogue the carry-over reasons of an added request are put to (task C3). */
+  readonly reasons: Pick<ReasonValidator, 'validate'>;
+  readonly clock: Clock;
 }
 
 export interface PlannedManifest {
@@ -91,14 +116,23 @@ const idempotencyKeyRefused = (): ApiException =>
  * **The commitment, and the order of the locks** (the Product Owner's decision of 2 November 2026, OB-S1-35). A request is committed to a
  * rider while a stop with no `released_at` holds it on a manifest that has a rider, and at no other time; `rider_assigned` is that fact, kept
  * on the request because the cancellation of a request reads the request it has locked, and a read of the stop and the manifest through
- * row-level security could hide the very claim in question. These two acts are the only ones that change what it is made of, and each moves the
- * mark in its own transaction (migration `0064` holds the same rule for every writer). The acts that meet on a request take their locks in one
+ * row-level security could hide the very claim in question. The acts of this file that change what it is made of (assignment, cancellation, and
+ * the adding and taking off of a draft's requests) each move the mark in their own transaction (migrations `0064` and `0234` hold the same rule for
+ * every writer). The acts that meet on a request take their locks in one
  * order, **the manifest, then the requests it holds in the order of their ids, then their stops**, which is the order of the cancellation of a
  * request (the request, then its stop, and never the manifest): so the three of them, in any interleaving, wait for one another in a line and
  * never in a circle. The lock of the requests is taken before any stop is written, which is why it is a statement of its own.
  *
- * The audit of each is in the transaction of the act (`pickup.manifest.stops_ordered`, `.rider_assigned`, `.cancelled`, and one
- * `pickup.stop.skipped` for each stop the cancellation skips).
+ * - **`addPickupStops`** (task C3; `pickup.manifest.create`; `Idempotency-Key` and `If-Match`; a `DRAFT` alone, of a day not passed). Each request is
+ *   judged exactly as `createPickupManifest` judges one, now, against the manifest's hub and day; the manifest holds at most 64 claims; an
+ *   overdue request needs its reason. The requests follow the last stop, and where the manifest has a rider each one added is committed to it
+ *   in the same transaction. A refused list adds nothing.
+ * - **`removePickupStop`** (task C3; the same key and headers; a mandatory note; a `DRAFT` alone). What the cancellation does to every stop, for
+ *   one pending stop: it is skipped as `STOP_REMOVED` with the note, its claim released and its request's commitment ended. It is never deleted.
+ *   A cancellation of its request that commits while this waits for the request is left as it is (`STATE_CONFLICT`).
+ *
+ * The audit of each is in the transaction of the act (`pickup.manifest.stops_ordered`, `.rider_assigned`, `.cancelled`, `.stops_added`,
+ * `.stop_removed`, and one `pickup.stop.skipped` for each stop the cancellation or the removal skips).
  */
 export class PickupManifestPlanning {
   readonly #options: PickupManifestPlanningOptions;
@@ -233,12 +267,7 @@ export class PickupManifestPlanning {
       // raises it. They are locked first, in the order of their ids (the order of every act that takes more than one), and then marked. A
       // request that is no longer confirmed is not marked (a cancelled request is frozen), and one already marked is left as it is.
       await this.#lockHeldRequests(tx, manifest.id);
-      const marked = await tx.execute(sql`
-        update pickup_request set rider_assigned = true
-         where state = 'CONFIRMED' and rider_assigned = false
-           and id in (select pickup_request_id from pickup_stop
-                       where pickup_manifest_id = ${manifest.id}::uuid and released_at is null)
-        returning id`);
+      const marked = await this.#commitHeldRequests(tx, manifest.id);
 
       const stops = await tx.execute(sql`
         select ${STOP_COLUMNS} from pickup_stop where pickup_manifest_id = ${manifest.id}::uuid order by sequence, id`);
@@ -255,7 +284,7 @@ export class PickupManifestPlanning {
           previous === null
             ? { rider_id: riderId }
             : { rider_id: riderId, previous_rider_id: previous },
-        detail: { requests_marked: marked.rows.length },
+        detail: { requests_marked: marked },
       });
       return { manifest: view, etag: pickupManifestEtagOf(view, manifest.version) };
     });
@@ -305,10 +334,7 @@ export class PickupManifestPlanning {
       }
 
       // The instant is the database's, read after the locks: a skip is stamped no earlier than anything that committed to a stop meanwhile.
-      const instantRow = await tx.execute(sql`select clock_timestamp() as instant`);
-      const raw = (instantRow.rows[0] as { instant: string | Date } | undefined)?.instant;
-      if (raw === undefined) throw new Error('The database gave no time');
-      const instant = (raw instanceof Date ? raw : new Date(raw)).toISOString();
+      const instant = await this.#instant(tx);
       const snapshot = JSON.stringify({
         reason_code: MANIFEST_CANCELLED,
         label: MANIFEST_CANCELLED_LABEL,
@@ -399,6 +425,239 @@ export class PickupManifestPlanning {
       });
       return answer;
     });
+  }
+
+  async addStops(
+    authorized: AuthorizedRequest,
+    correlationId: string,
+    id: string,
+    request: {
+      readonly body: {
+        readonly pickup_request_ids: readonly string[];
+        readonly carryover?: readonly CarryoverEntry[];
+      };
+      readonly ifMatch: string | undefined;
+      readonly idempotencyKey: string;
+      readonly fingerprint: string;
+    },
+  ): Promise<PlannedManifest> {
+    const { runner, audit, idempotency, reasons, clock } = this.#options;
+    const actor = this.#actor(authorized);
+    if (!isIdempotencyKey(request.idempotencyKey)) throw idempotencyKeyRefused();
+    const named = request.body.pickup_request_ids;
+    const ids = named.map((each) => each.toLowerCase());
+
+    return runner.mutate(authorized, correlationId, async (handle) => {
+      const tx = transactionOf(handle);
+      const scope = {
+        principalType: 'STAFF',
+        principalId: actor,
+        operationId: ADD,
+        key: request.idempotencyKey,
+      } as const;
+      const replay = await this.#begin(handle, scope, request.fingerprint);
+      if (replay !== undefined) return replay;
+
+      const loaded = await this.#lockedManifest(handle, id);
+      requireCurrentManifest(request.ifMatch, loaded);
+      if (loaded.row.state !== 'DRAFT') {
+        throw ApiException.of(ErrorCode.StateConflict, 'Only a draft manifest gains requests');
+      }
+      const today = await hubToday(handle);
+      // A run whose day has passed is not sent out: its requests are planned again, on a run of a day to come.
+      if (loaded.row.service_date < today) {
+        throw ApiException.of(ErrorCode.StateConflict, 'The day of this manifest has passed', {
+          rule: 'past_day',
+        });
+      }
+      const hubId = loaded.row.responsible_hub_id;
+      const assess = async () =>
+        assessRequests({
+          ids: named,
+          serviceDate: loaded.row.service_date,
+          today,
+          found: await requestsSeen(handle, ids),
+          hubId,
+        });
+      const assessed = await assess();
+      const held = loaded.stops.filter((stop) => stop.claim_released !== true).length;
+      const violations = [
+        ...assessed.violations,
+        ...(held + ids.length > MAX_MANIFEST_STOPS
+          ? [{ in: 'body' as const, pointer: '/pickup_request_ids', rule: 'capacity' }]
+          : []),
+      ];
+      if (violations.length > 0) throw refusedBody(violations);
+      const carryover = await carryoverSnapshots(handle, {
+        reasons,
+        operationId: ADD,
+        ids,
+        carriedOver: assessed.carriedOver,
+        entries: request.body.carryover,
+      });
+
+      const last = loaded.stops.reduce((highest, stop) => Math.max(highest, stop.sequence), 0);
+      const placed = await insertStops(
+        handle,
+        { id: loaded.row.id, hubId },
+        ids.map((requestId, position) => ({
+          id: randomUUIDv7(clock),
+          requestId,
+          sequence: last + position + 1,
+        })),
+        carryover,
+      );
+      const lost = claimsLost(ids, placed);
+      if (lost.size > 0) throw alreadyManifested(ids, lost);
+      judgedAgain(ids, assessed, await assess());
+
+      // Committed to the manifest's rider as assignment commits those it holds: the manifest first, then the requests in the order of their ids.
+      let marked = 0;
+      if (loaded.row.assigned_rider_id !== null) {
+        await this.#lockHeldRequests(tx, loaded.row.id);
+        marked = await this.#commitHeldRequests(tx, loaded.row.id);
+      }
+      const answer = await this.#reread(handle, loaded.row);
+
+      await audit.write(handle, {
+        code: 'pickup.manifest.stops_added',
+        enhanced: false,
+        outcome: 'SUCCEEDED',
+        object: { type: 'PickupManifest', id: loaded.row.id },
+        responsibleHubId: hubId,
+        relatedIds: { pickup_request_ids: ids },
+        detail: {
+          added_count: ids.length,
+          carried_over: assessed.carriedOver.length,
+          requests_marked: marked,
+        },
+      });
+      await idempotency.complete(handle, scope, {
+        status: 200,
+        body: new TextEncoder().encode(JSON.stringify(answer satisfies StoredAnswer)),
+      });
+      return answer;
+    });
+  }
+
+  async removeStop(
+    authorized: AuthorizedRequest,
+    correlationId: string,
+    id: string,
+    request: {
+      readonly body: { readonly stop_id: string; readonly note: string };
+      readonly ifMatch: string | undefined;
+      readonly idempotencyKey: string;
+      readonly fingerprint: string;
+    },
+  ): Promise<PlannedManifest> {
+    const { runner, audit, idempotency } = this.#options;
+    const actor = this.#actor(authorized);
+    if (!isIdempotencyKey(request.idempotencyKey)) throw idempotencyKeyRefused();
+    // A removal says why, in the operator's own words: blank is `REASON_REQUIRED`, and a note the ledger would not keep is refused.
+    const note = requiredNote(request.body.note);
+    const stopId = request.body.stop_id.toLowerCase();
+
+    return runner.mutate(authorized, correlationId, async (handle) => {
+      const tx = transactionOf(handle);
+      const scope = {
+        principalType: 'STAFF',
+        principalId: actor,
+        operationId: REMOVE,
+        key: request.idempotencyKey,
+      } as const;
+      const replay = await this.#begin(handle, scope, request.fingerprint);
+      if (replay !== undefined) return replay;
+
+      const loaded = await this.#lockedManifest(handle, id);
+      requireCurrentManifest(request.ifMatch, loaded);
+      if (loaded.row.state !== 'DRAFT') {
+        throw ApiException.of(ErrorCode.StateConflict, 'Only a draft manifest loses a stop');
+      }
+      const stop = loaded.stops.find((each) => each.id.toLowerCase() === stopId);
+      if (stop === undefined) {
+        throw refusedBody([{ in: 'body', pointer: '/stop_id', rule: 'not_on_manifest' }]);
+      }
+      if (stop.state !== 'PENDING') {
+        throw ApiException.of(ErrorCode.StateConflict, 'Only a pending stop is taken off');
+      }
+
+      // The request, then its stop: the order of the cancellation of a request. One that commits while this waits has skipped the stop.
+      await tx.execute(
+        sql`select id from pickup_request where id = ${stop.pickup_request_id}::uuid for update`,
+      );
+      const instant = await this.#instant(tx);
+      const snapshot = JSON.stringify({
+        reason_code: STOP_REMOVED,
+        label: STOP_REMOVED_LABEL,
+        skipped_at: instant,
+        note,
+      });
+      const skipped = await tx.execute(sql`
+        update pickup_stop
+           set state = 'SKIPPED', resolved_at = ${instant}::timestamptz, skip_snapshot = ${snapshot}::jsonb, released_at = ${instant}::timestamptz
+         where id = ${stopId}::uuid and state = 'PENDING' and released_at is null
+        returning id`);
+      if (skipped.rows.length === 0) {
+        throw ApiException.of(ErrorCode.StateConflict, 'The stop was resolved meanwhile');
+      }
+      // The claim is released: a request still confirmed goes back to the pool, committed to no rider.
+      const ended = await tx.execute(sql`
+        update pickup_request set rider_assigned = false
+         where id = ${stop.pickup_request_id}::uuid and state = 'CONFIRMED' and rider_assigned
+        returning id`);
+      const answer = await this.#reread(handle, loaded.row);
+
+      await audit.write(handle, {
+        code: 'pickup.manifest.stop_removed',
+        enhanced: false,
+        outcome: 'SUCCEEDED',
+        object: { type: 'PickupManifest', id: loaded.row.id },
+        responsibleHubId: loaded.row.responsible_hub_id,
+        note,
+        relatedIds: { stop_id: stopId, pickup_request_id: stop.pickup_request_id },
+        detail: { commitment_ended: ended.rows.length > 0 },
+      });
+      await audit.write(handle, {
+        code: 'pickup.stop.skipped',
+        enhanced: false,
+        outcome: 'SUCCEEDED',
+        object: { type: 'PickupStop', id: stopId },
+        responsibleHubId: loaded.row.responsible_hub_id,
+        previousState: 'PENDING',
+        resultingState: 'SKIPPED',
+        reason: { code: STOP_REMOVED, label: STOP_REMOVED_LABEL },
+        relatedIds: {
+          pickup_request_id: stop.pickup_request_id,
+          pickup_manifest_id: loaded.row.id,
+        },
+        detail: { cause: 'STOP_REMOVAL' },
+      });
+      await idempotency.complete(handle, scope, {
+        status: 200,
+        body: new TextEncoder().encode(JSON.stringify(answer satisfies StoredAnswer)),
+      });
+      return answer;
+    });
+  }
+
+  /** The requests of the manifest's unreleased stops that are confirmed and not yet committed to its rider are; how many. */
+  async #commitHeldRequests(tx: DatabaseTransaction, manifestId: string): Promise<number> {
+    const marked = await tx.execute(sql`
+      update pickup_request set rider_assigned = true
+       where state = 'CONFIRMED' and rider_assigned = false
+         and id in (select pickup_request_id from pickup_stop
+                     where pickup_manifest_id = ${manifestId}::uuid and released_at is null)
+      returning id`);
+    return marked.rows.length;
+  }
+
+  /** The database's moment, read after the locks. */
+  async #instant(tx: DatabaseTransaction): Promise<string> {
+    const found = await tx.execute(sql`select clock_timestamp() as instant`);
+    const raw = (found.rows[0] as { instant: string | Date } | undefined)?.instant;
+    if (raw === undefined) throw new Error('The database gave no time');
+    return (raw instanceof Date ? raw : new Date(raw)).toISOString();
   }
 
   /**

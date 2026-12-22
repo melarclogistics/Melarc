@@ -384,6 +384,103 @@ describe('who can reach the bootstrap, and by what', () => {
       // SLICE-002, task B1 (migration 0194): the call card, and the recipient's call before dispatch.
       'melarc.delivery_cards',
       'melarc.record_recipient_call',
+      // SLICE-002, task C1 (migration 0203): the planning of a delivery run.
+      'melarc.ready_pool',
+      'melarc.lock_delivery_orders',
+      'melarc.create_delivery_run',
+      'melarc.lock_delivery_run',
+      'melarc.set_delivery_stop_order',
+      'melarc.assign_delivery_rider',
+      'melarc.rider_day_pickups',
+      // SLICE-002, task C4 (migration 0205): readiness, the motorcycle, the release, the rider's plan and its reorder; each judges its caller first.
+      'melarc.rider_readiness_failures',
+      'melarc.record_rider_readiness',
+      'melarc.report_motorcycle',
+      'melarc.clear_motorcycle_report',
+      'melarc.release_delivery_run',
+      'melarc.rider_draft_runs',
+      'melarc.rider_draft_stops',
+      'melarc.rider_is_assigned_to_run',
+      'melarc.lock_my_delivery_run',
+      'melarc.reorder_my_delivery_stops',
+      // SLICE-002, task C2 (migration 0207): the changes of a draft, under the key that builds runs.
+      'melarc.add_delivery_stops',
+      'melarc.remove_delivery_stops',
+      'melarc.transfer_delivery_stops',
+      'melarc.cancel_delivery_run',
+      'melarc.reopen_delivery_run',
+      // SLICE-002, task B6 (migration 0208): the facts a parcel not reached is judged on, and who is calling; each judges its caller first.
+      'melarc.carry_facts',
+      'melarc.claim_recipient_call',
+      // SLICE-002, task D1 (migration 0210): the blockers of a draft, the approval of its load and its withdrawal; each judges its caller first.
+      'melarc.delivery_run_blockers',
+      'melarc.approve_delivery_run_load',
+      'melarc.withdraw_load_approval',
+      // SLICE-002, the repair pass (migration 0211): whether the day of an approval has ended, and the digest of the facts an approval is asked with.
+      'melarc.approval_is_expired',
+      'melarc.delivery_run_review',
+      // SLICE-002, task D2 (migration 0213): the receipt of an approved load.
+      'melarc.receive_delivery_run_load',
+      'melarc.rider_load_approval',
+      'melarc.lock_run_for_receipt',
+      'melarc.report_load_discrepancy',
+      'melarc.resolve_load_discrepancy',
+      'melarc.recall_delivery_run_load',
+      'melarc.receipt_recorder_display',
+      'melarc.day_has_ended',
+      'melarc.next_service_day',
+      'melarc.append_delivery_commitment',
+      'melarc.expire_delivery_drafts',
+      'melarc.add_order_contact',
+      'melarc.end_order_contact',
+      'melarc.list_order_contacts',
+      'melarc.reschedule_judgement',
+      'melarc.apply_routine_reschedule',
+      'melarc.list_delivery_commitments',
+      'melarc.revise_delivery_commitment',
+      // SLICE-002, the Batch 5 corrections (migrations 0220 to 0222).
+      'melarc.call_made_by_rider',
+      'melarc.call_record_after',
+      'melarc.confirm_order_contact',
+      'melarc.decide_location_change',
+      'melarc.list_location_changes',
+      // SLICE-002, tasks B9, B2 and B3 (migrations 0226 and 0227).
+      'melarc.list_held_parcels',
+      'melarc.record_hold_follow_up',
+      'melarc.escalate_recipient_confirmation',
+      'melarc.decide_hold_extension',
+      'melarc.record_contact_instruction',
+      'melarc.record_vendor_hold_instruction',
+      'melarc.apply_contact_instruction',
+      'melarc.reinstate_refused_confirmation',
+      'melarc.order_contact_exception',
+      'melarc.official_number_unreached',
+      'melarc.start_delivery_run',
+      'melarc.delivery_card_originals',
+      // SLICE-002, task B8 (migration 0232): an officer's early send of the morning text and the read of what became of it.
+      'melarc.request_morning_notice',
+      'melarc.read_morning_notice',
+      // SLICE-002, Batch 14, item 05 (migration 0255): whether an officer's early send would be accepted now, judged as the read of the text is.
+      'melarc.morning_text_may_go_now',
+      // SLICE-002, Batch 14, item 06 (migration 0256): the facts a checker decides a change of terms on, for the change's own order (judged as the names of a change are).
+      'melarc.terms_change_decision_facts',
+      // SLICE-002, Batch 14's repairs, C2 (migration 0260): the change that waits for the recipient's agreement on a held parcel, told to the staff who read the record (judged as the read of the record is).
+      'melarc.agreement_follow_up_of',
+      'melarc.lock_change_for_agreement',
+      'melarc.record_terms_agreement',
+      // SLICE-002, task B10 (migration 0233): the queue's facts and its search.
+      'melarc.recipient_queue_facts',
+      'melarc.search_recipient_calls',
+      // SLICE-002, Batch 8 A5 (migration 0238): the call's state in effect.
+      'melarc.call_state_in_effect',
+      // SLICE-002, Batch 12, finding A (migration 0244): whether a held record names nothing for Ops to decide.
+      'melarc.undated_hold',
+      // SLICE-002, Batch 12, finding F1 (migration 0245): the revision of a parcel as the pool shows it.
+      'melarc.order_planning_revision',
+      // SLICE-002, Batch 12, finding B (migration 0246): whether the rider that holds the call of an order holds it on a run.
+      'melarc.rider_holds_call_on_run',
+      // SLICE-002, Batch 13, A2 (migration 0248): the judgement of a held parcel's one extension for a page of the holding area.
+      'melarc.hold_extension_offers',
     ]);
   });
 

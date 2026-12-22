@@ -37,7 +37,7 @@ import {
 // domain itself has been in the table since 0003); 0176 adds the three the Product Owner decided on 7 December 2026 (a phone switched off, not reachable, or gone to voicemail; SLICE-002, task
 // A3); 0183 adds the six of an officer's close of a run in the hub's name, approved by the Product Owner on 9 December 2026 (SLICE-001 Stage 5, 1c, D-CL2; the domain itself was admitted by 0182), with that act's key and its
 // grants; 0186 adds the one of the link to a staff member's first authenticator, approved by the Product Owner on 8 December 2026 (SLICE-009, D-09-22; the domain itself was admitted by 0184), with
-// that act's key and its grants. A database seeded earlier gets them in order.
+// that act's key and its grants; 0209 adds the three reasons of the delivery-day call (SLICE-002, task B6). A database seeded earlier gets them in order.
 const MIGRATIONS = [
   '0044_pickup_reason_domains.sql',
   '0054_pickup_reason_codes.sql',
@@ -45,6 +45,7 @@ const MIGRATIONS = [
   '0100_over_count_reasons.sql',
   '0171_recipient_contact_reasons.sql',
   '0176_phone_unreachable_reasons.sql',
+  '0209_delivery_day_call_data.sql',
   '0183_close_in_the_hubs_name_grants.sql',
   '0186_first_authenticator_grants.sql',
 ];
@@ -228,17 +229,20 @@ describe('a database seeded before SLICE-001 (the owner’s)', () => {
     );
     expect(rows.map((row) => [row.code, row.valid_checkpoints])).toEqual([
       ['CONTACT_NOT_POSSIBLE_MELARC', ['PRE_DISPATCH', 'NEXT_STOP', 'DOORSTEP']],
+      ['FEE_DISPUTED', ['PRE_DISPATCH']],
       ['NOT_REACHABLE', ['PRE_DISPATCH', 'NEXT_STOP', 'DOORSTEP']],
       ['NO_ANSWER', ['PRE_DISPATCH', 'NEXT_STOP', 'DOORSTEP']],
       ['NUMBER_INCORRECT', ['PRE_DISPATCH', 'NEXT_STOP', 'DOORSTEP']],
+      ['ORDER_DENIED', ['PRE_DISPATCH']],
       ['PHONE_SWITCHED_OFF', ['PRE_DISPATCH', 'NEXT_STOP', 'DOORSTEP']],
       ['RECIPIENT_DECLINED', ['PRE_DISPATCH', 'NEXT_STOP', 'DOORSTEP']],
       ['RECIPIENT_NOT_AT_LOCATION', ['DOORSTEP']],
+      ['THIRD_PARTY_ANSWERED', ['PRE_DISPATCH']],
       ['WENT_TO_VOICEMAIL', ['PRE_DISPATCH', 'NEXT_STOP', 'DOORSTEP']],
     ]);
   });
 
-  describe('once migrations 0044, 0054, 0061, 0100, 0171, 0176, 0183 and 0186 are applied', () => {
+  describe('once migrations 0044, 0054, 0061, 0100, 0171, 0176, 0183, 0186 and 0209 are applied', () => {
     beforeAll(async () => {
       await applyReasonMigrations(earlier);
     });
@@ -391,9 +395,11 @@ describe('a database seeded before SLICE-001 (the owner’s)', () => {
           true,
           false,
         ],
+        ['FEE_DISPUTED', 'Fee disputed', ['PRE_DISPATCH'], 'CUSTOMER', false, true],
         ['NOT_REACHABLE', 'Not reachable', everywhere, 'CUSTOMER', false, false],
         ['NO_ANSWER', 'No answer', everywhere, 'CUSTOMER', false, false],
         ['NUMBER_INCORRECT', 'Number incorrect', everywhere, 'EXTERNAL', false, false],
+        ['ORDER_DENIED', 'Order denied', ['PRE_DISPATCH'], 'EXTERNAL', false, true],
         ['PHONE_SWITCHED_OFF', 'Phone switched off', everywhere, 'CUSTOMER', false, false],
         ['RECIPIENT_DECLINED', 'Recipient declined', everywhere, 'CUSTOMER', true, true],
         [
@@ -402,6 +408,14 @@ describe('a database seeded before SLICE-001 (the owner’s)', () => {
           ['DOORSTEP'],
           'CUSTOMER',
           false,
+          false,
+        ],
+        [
+          'THIRD_PARTY_ANSWERED',
+          'Someone else answered',
+          ['PRE_DISPATCH'],
+          'CUSTOMER',
+          true,
           false,
         ],
         ['WENT_TO_VOICEMAIL', 'Went to voicemail', everywhere, 'CUSTOMER', false, false],

@@ -69,6 +69,10 @@ export const recipientConfirmation = pgTable(
     }).onDelete('restrict'),
     uniqueIndex('recipient_confirmation_order_key').on(table.orderId),
     index('recipient_confirmation_hub_idx').on(table.responsibleHubId, table.state),
+    // The holding area walks the parcels not confirmed, in identifier order (`hold_clock_candidates`): the confirmed history is not in it.
+    index('recipient_confirmation_unconfirmed_idx')
+      .on(table.orderId)
+      .where(sql`${table.state} <> 'CONFIRMED'`),
     check(
       'recipient_confirmation_state_closed',
       sql.raw(`"recipient_confirmation"."state" IN (${quoted(RECIPIENT_CONFIRMATION_STATES)})`),

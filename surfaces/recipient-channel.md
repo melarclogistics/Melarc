@@ -18,7 +18,7 @@ Ad-hoc senders share it. `CONFLICT-020` resolved them into one document because 
 
 It has no UI, so it is tempting to treat it as notification plumbing. It is not. It carries **two hard gates in the delivery path**:
 
-- **The delivery-day confirmation call is mandatory before a doorstep parcel leaves the hub, regardless of payer** (§20.2). It *is* the dispatch gate: since the Product Owner's rulings of 6 December 2026 a parcel may be planned onto a draft run before the call, and the run is not dispatched while it has not been called or its call awaits an Ops decision. **A call that got no answer may still go with the run when Ops keeps it** (Ops must choose for each), because most recipients call back: the `NEXT_STOP` call is its second chance.
+- **The delivery-day confirmation call is mandatory before a doorstep parcel leaves the hub, regardless of payer** (§20.2). It *is* the dispatch gate: a parcel may be planned onto a draft run before the call, and **the load is not approved without the rider's delivery-day confirmation or a carrying path Ops chose** for a recipient not reached (the Product Owner, 6 and 13 December 2026; [recipient-confirmation](../features/dispatch/recipient-confirmation.md) §5.1).
 - **A valid OTP is the ordinary mandated proof of delivery** (§20.2, §19.6). No name, no relationship, no signature, no photograph. **One exception exists and it is not the recipient's to invoke**: where verification genuinely fails and the recipient is present, the Rider may request an **Ops-assisted fallback**, which **authorised Ops** grants.
 
 A channel that gates dispatch and closes custody is a surface.
@@ -29,21 +29,33 @@ A channel that gates dispatch and closes custody is a surface.
 
 | Property| Rule|
 |---|---|
-| Trigger| Server-side **at itemization close**, if enabled|
+| Trigger| Server-side, for an eligible parcel with a confirmed future batch delivery date, **in a zone management has enabled** (the Product Owner, 14 December 2026, Round 5 §5.3; replaces *at itemization close, if enabled*)|
 | Frequency| **Once per parcel**|
 | Content| Informational. **No link and no code** (§20.2)|
 | On reschedule| **Must not repeat** merely because the delivery date moved|
-| Control| Global kill switch — `heads_up_sms_enabled`|
+| Control| The hub's kill switch `heads_up_sms_enabled` and a value for each zone, `heads_up_sms_zone` ([settings.md](../contracts/settings.md)); built (`SLICE-002` task B8), the words drafts and the legal basis (`OQ-028`) held|
+
+### 3.1a Delivery-morning SMS
+
+*Round 5 §5.3 (14 December 2026) and Round 1 §1.1; built (`SLICE-002` task B8, 17 December 2026). The words are drafts, so no real provider is asked for them; the time is the hub's `delivery_morning_sms_time`, unset until the owner sets it.*
+
+| Property| Rule|
+|---|---|
+| Trigger| Automatically each delivery day, before the rider's calls; Ops may send it earlier, which replaces the scheduled send|
+| Frequency| Once for a parcel and a delivery day|
+| Content| The exact outstanding delivery fee the recipient owes (their own portion less confirmed payments), or that none is due; no payment method, and no link or code|
+| Unresolved amount| Not sent; Ops is shown the issue|
+| Failure| Recorded for Ops; never blocks a dispatch, and delivery never proves availability|
 
 ### 3.2 Delivery-day confirmation call
 
-Worked by **the assigned Rider or authorised Ops on one canonical record** — **the rider makes the first call**, from the calls of a run assigned to it, a draft included, and Ops may call too from the pre-dispatch confirmation queue in the Ops Portal, and need not (the Product Owner's ruling of 6 December 2026); where Ops has confirmed, the rider does not call again. The recipient's side is a phone call. **It is checkpoint one of three**: `NEXT_STOP` and `DOORSTEP` follow, each a call to the same recorded number.
+Worked by **the assigned Rider and authorised Ops on one canonical record**. **The rider makes the delivery-day call, even after an Ops confirmation** (Round 1 §1.1), from a run released for calls; Ops may call in advance or on the day and may take a call over, which never satisfies the rider's duty. The recipient's side is a phone call. **It is checkpoint one of three**: `NEXT_STOP` and `DOORSTEP` follow, each a call to the same recorded number. Riders and Ops may record additional contacts (an alternative line, a directions helper, a designated receiver); **only the recorded number receives an OTP** (Round 1 §1.5).
 
 - **Mandatory before a doorstep parcel leaves the hub, regardless of payer.**
 - Records one of: **confirmed**, **reschedule**, **address correction**, **unreachable**.
 - May capture a **refined-location note** — which reaches the rider's stop detail (§19.3).
 - **Each attempt is logged.**
-- **There is no fixed call limit**. Where Ops judges the contact avenues exhausted the order enters a **senior decision queue**; where a Vendor can help — a corrected number, an alternative contact — the Vendor is notified with the recipient's name and asked.
+- **There is no fixed call limit**. Where Ops judges the contact avenues exhausted the order enters a **senior decision queue**; where a Vendor can help — a corrected number, an alternative contact — the Vendor is notified with the recipient's name and asked. What else a Vendor or an individual sender is told, and when, is [recipient-confirmation](../features/dispatch/recipient-confirmation.md) §5.8 (Round 5 §5.1): **a routine missed call tells nobody**.
 
 ### 3.3 Delivery and return OTP
 
@@ -64,6 +76,8 @@ Worked by **the assigned Rider or authorised Ops on one canonical record** — *
 §20.3 confirms seven customer milestones for Version 1 SMS:
 
 `Pickup confirmation` · `Parcel received and itemized` · `Out for delivery` · `Delivered` · `Failed delivery attempt` · `Return started` · `Return completed`
+
+**The recipient gets no routine out-for-delivery SMS** (Round 5 §5.3, 14 December 2026): the delivery-morning SMS of §3.1a is the only routine message before delivery.
 
 **Registered vendors receive the same applicable milestones in Melarc Vendor** as well as by the channel rules for their category. **Recipients receive only what is relevant to their own delivery** — payment, confirmation, OTP, failure or return context.
 
@@ -88,7 +102,7 @@ The nine states apply oddly to a channel with no screen, and forcing them would 
 | Concern| Requirement|
 |---|---|
 | Delivery failure| The provider may fail. `DELIVERY_CHANNEL_FAILED` surfaces to Ops, not to the recipient|
-| Deduplication| Heads-up SMS once per parcel; milestones must not repeat on reschedule|
+| Deduplication| Heads-up SMS once per parcel; morning SMS once per parcel and delivery day; milestones must not repeat on reschedule|
 | Kill switch active| §33.3 requires the active state be **visible to authorised operators** with a documented restoration procedure|
 | Wrong or reassigned number| **Three mandatory live contacts on the recorded number before any OTP is sent**, then the exhausted-contact path — see §6.1 below. **No door-side identity check**: §25.1 rules one out for Version 1|
 | Masking| Recipient data masked wherever full values are not required (§19.9)|
@@ -110,6 +124,8 @@ The nine states apply oddly to a channel with no screen, and forcing them would 
 
 **A reassigned number must survive three live phone calls before an OTP is ever sent to it.** That is the Version 1 answer, and it costs the doorstep nothing.
 
+*A parcel carried on a path of recipient-confirmation §5.1 (Round 1 §1.2) may leave without a live voice at the first checkpoint. Whether `MSC-DEC-384`'s accepted risk still holds for it is open (D-02-29, `SLICE-003`); nothing assumes it does.*
+
 **Residual risk is accepted at `MSC-DEC-384`** — recorded in a decision so it is owned, rather than carried in an interim policy nobody approved. A future version may revisit door-side verification through a deliberate update to this feature and its contracts, with its contract, capability and customer-facing policy costs stated.
 
 
@@ -119,16 +135,17 @@ The nine states apply oddly to a channel with no screen, and forcing them would 
 
 **The 13 September draft of this section described a push-notification retry cascade to the recipient — three push attempts, an SMS fallback, an in-app banner on next open.** None of it fits this channel. §1 above is explicit: recipients hold **no Melarc account**, **no UI**, **no authenticated portal** — there is no app to push to and no "Melarc-linked channel" for them to next open. The section also cited `vendor.contact_exception.notified` as its own audit event while describing the recipient as the notified party, when that event's own definition (`contracts/audit.md` §5.3) names the **Vendor**. **Superseded in full**, not narrowed — the mismatch was in the premise, not the numbers.
 
-**What this channel already does, correctly, is §6's own row above:** an SMS provider failure is `DELIVERY_CHANNEL_FAILED`, and it **surfaces to Ops, not to the recipient** — there is no recipient-side retry to perform, because there is no recipient-side surface to retry on. Where Ops's own contact attempts are exhausted and a Vendor can help — a corrected number, an alternative contact — **the Vendor is notified** with the recipient's name (§3.2, `MSC-DEC-348`), and that notification is `vendor.contact_exception.notified`. **This is the whole mechanism, and it was already fully specified before 13 September.**
+**What this channel already does, correctly, is §6's own row above:** an SMS provider failure is `DELIVERY_CHANNEL_FAILED`, and it **surfaces to Ops, not to the recipient** — there is no recipient-side retry to perform, because there is no recipient-side surface to retry on. Where Ops's own contact attempts are exhausted and a Vendor can help — a corrected number, an alternative contact — **the Vendor is notified** with the recipient's name (§3.2, `MSC-DEC-348`), and that notification is `vendor.contact_exception.notified`. **This is the whole mechanism, and it was already fully specified before 13 September.** *Rounds 1 and 5 (December 2026) add notices while a parcel is held, before any escalation ([recipient-confirmation](../features/dispatch/recipient-confirmation.md) §5.8).*
 
-**Whether the Vendor's own notification of that event should be actively pushed (through Melarc Vendor) rather than left to the existing pull-based `/orders/{id}/contact-exceptions` page is a real, separate, undecided question — registered as `OQ-117`, not resolved here or invented as a retry table with no settings key or decision behind it.**
+**Round 5 §5.1 (14 December 2026) answers this for a parcel held for contact failure, a refusal or a dispute: the Vendor portal, with an SMS when the Vendor must act.** For other events, whether the Vendor's notification should be pushed rather than left to the pull-based `/orders/{id}/contact-exceptions` page is `OQ-117`, not resolved here.
 
 ## 7. What this channel must never do
 
 - **Never send an OTP anywhere but the recorded number** for that parcel.
 - **Never log or display an OTP value** in an internal view, an audit event, or a provider log.
 - **Never repeat the heads-up SMS** because a date changed.
-- **Never let a doorstep parcel leave the hub without its call**, regardless of payer. Planning it onto a draft run before the call is allowed (the Product Owner's ruling of 6 December 2026); dispatching it uncalled, or with its call awaiting an Ops decision, is not. A call that got no answer may go with its run (the Product Owner's ruling of the same day).
+- **Never let a doorstep parcel leave the hub without its call**, regardless of payer. Planning it onto a draft run before the call is allowed; approving a load in which it lacks the rider's delivery-day confirmation and no carrying path Ops chose is not (the Product Owner, 6 and 13 December 2026).
+- **Never send a routine out-for-delivery SMS to a recipient** (Round 5 §5.3).
 - **Never require more than the OTP as proof.** §19.6 rules out name, relationship, signature and photograph — adding them is not extra safety, it is a departure from an approved decision.
 - **Never expose another party's context** — a recipient sees their own delivery, nothing about the vendor's other parcels.
 

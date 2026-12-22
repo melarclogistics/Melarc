@@ -6,6 +6,8 @@ import {
   parseHandover,
   parseManifest,
   parseStop,
+  stopRemovedBy,
+  stopsAddedBy,
   type HandoverView,
   type ManifestView,
   type StopView,
@@ -24,6 +26,9 @@ import {
  * and the only counts sent are what a receiver says they took and, in an officer's close in the hub's name, what the office declares (D-CL2).
  */
 export type NewManifest = components['schemas']['PickupManifestCreate'];
+
+/** What `addPickupStops` takes: the requests to add, in the order they are to follow the last stop, and the reason each overdue one is carried over. */
+export type StopsToAdd = components['schemas']['PickupStopsAdd'];
 
 /** A manifest with its stops, and the version the next act on it takes: the `ETag` of the answer, exactly as the server sent it. */
 export interface ManifestRecord {
@@ -107,6 +112,59 @@ export async function setManifestStopOrder(
     placed.length !== orderedStopIds.length ||
     placed.some((stopId, index) => stopId !== orderedStopIds[index]?.toLowerCase())
   ) {
+    throw unexpectedResponse(answer.status);
+  }
+  return record;
+}
+
+/**
+ * `addPickupStops` (`pickup.manifest.create`): one to 64 requests added to a draft, after its last stop and in the order listed, each judged as at creation, on the version read and under a key. The answer is the whole
+ * draft and its new version: a draft that holds each request listed on its own pending stop (`stopsAddedBy`). A refused list adds nothing, and the page sends no sequence, no rider and no state of its own.
+ */
+export async function addPickupStops(
+  client: ApiClient,
+  id: string,
+  version: string,
+  body: StopsToAdd,
+  idempotencyKey: string,
+): Promise<ManifestRecord> {
+  const answer = answerOf(
+    await client.POST('/pickup-manifests/{id}/add-stops', {
+      params: { path: { id }, header: { 'Idempotency-Key': idempotencyKey, 'If-Match': version } },
+      body,
+    }),
+  );
+  const record = manifestRecordOf(answer.data, answer.etag, answer.status, id);
+  if (
+    record.manifest.state !== 'DRAFT' ||
+    stopsAddedBy(record.manifest, body.pickup_request_ids) === undefined
+  ) {
+    throw unexpectedResponse(answer.status);
+  }
+  return record;
+}
+
+/**
+ * `removePickupStop` (`pickup.manifest.create`): one stop taken off a draft, with the note the contract makes mandatory, on the version read and under a key. The stop is never deleted: the answer is the whole
+ * draft with the stop kept as history, skipped as `STOP_REMOVED` with the note and its claim released (`stopRemovedBy`). **The answer says nothing of the request** (its state, or whether it is back in the pool):
+ * a screen that tells that reads the request.
+ */
+export async function removePickupStop(
+  client: ApiClient,
+  id: string,
+  version: string,
+  stopId: string,
+  note: string,
+  idempotencyKey: string,
+): Promise<ManifestRecord> {
+  const answer = answerOf(
+    await client.POST('/pickup-manifests/{id}/remove-stop', {
+      params: { path: { id }, header: { 'Idempotency-Key': idempotencyKey, 'If-Match': version } },
+      body: { stop_id: stopId, note },
+    }),
+  );
+  const record = manifestRecordOf(answer.data, answer.etag, answer.status, id);
+  if (record.manifest.state !== 'DRAFT' || stopRemovedBy(record.manifest, stopId) === undefined) {
     throw unexpectedResponse(answer.status);
   }
   return record;

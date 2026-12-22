@@ -1,8 +1,8 @@
 # Hub daily operating cycle
 
 > **Status:** ACTIVE SPECIFICATION — implementation status is stated separately
-> **Version:** 0.25 (SLICE-002 Stage A: the rider makes the first call from the draft's calls; a no-answer may go with its run)
-> **Date:** 4 October 2026; revised 6 December 2026
+> **Version:** 0.26 (14 December 2026, C0: the delivery-day call, release and receipt, the reference written at hub processing, and a day closed with a missing-parcel incident open; 0.25, SLICE-002 Stage A: the rider makes the first call from the draft's calls; a no-answer may go with its run)
+> **Date:** 4 October 2026; revised 6 December 2026 and 14 December 2026
 > **Owns:** the canonical rhythm of one Melarc operating day — what is reviewed at start of day, what each period must produce, and what must be true before the day closes
 > **Governed by:** [PROJECT_MASTER_SPECIFICATION.md](../../PROJECT_MASTER_SPECIFICATION.md) §21.1, §22, §24, §25, §26.3, §26.5, and `MSC-DEC-301`–`MSC-DEC-339`
 > **Slice:** cross-slice
@@ -39,15 +39,15 @@ The hub is open, its settings are configured — `booking_cutoff_time`, the four
 
 | Step||
 |---|---|
-| 1| **The assigned rider makes the first call** on every order planned onto today's draft runs, from the run's calls; Ops works the **pre-dispatch confirmation queue** alongside, and may call (the Product Owner's ruling of 6 December 2026)|
-| 2| **Either may make the call** — the same canonical record either way; where one has confirmed, the other does not call again|
-| 3| Each order resolves to **`CLEARED_FOR_DISPATCH`**, to **`HOLD_AT_HUB`** where its call awaits an Ops decision, or — after **no answer** — to a stop Ops keeps on the run or takes off|
-| 4| Vendors are notified of exceptions needing their help, **with the recipient's name**|
-| 5| Run finalisation includes **cleared parcels and the no-answer parcels Ops keeps**, whose `NEXT_STOP` call is their second chance (the Product Owner's ruling of 6 December 2026: most recipients call back); held parcels and unresolved exceptions stay at the hub, and return to the pool only when Ops has resolved them|
+| 1| Ops releases each saved run for calls; **the assigned rider makes the delivery-day call** to every recipient on it, **even where Ops confirmed in advance**; Ops works the **pre-dispatch confirmation queue** alongside, and may call or take a call over (the Product Owner, 13 December 2026)|
+| 2| **Either may make a call** — the same canonical record either way; **an Ops confirmation does not stand in for the rider's delivery-day call**|
+| 3| Each order resolves to cleared, to **held at hub** where it needs Ops, or — where the recipient is not reached — to a parcel Ops **chooses** to carry with a reason, on the paths of [recipient-confirmation](../dispatch/recipient-confirmation.md) §5.1, or takes off the run|
+| 4| A routine missed call alerts nobody; Vendors are told what they can act on, **with the recipient's name** (§5.8 of the same feature)|
+| 5| Ops approves each load whole; **the rider verifies and receives it**, which is the dispatch, and starts separately. Held parcels and unresolved exceptions stay at the hub and return to the pool only when what holds them is resolved|
 
 **Assigned to a run is not permitted to leave the hub**. A held parcel must be **visibly held** and never merely absent from a list — a parcel that quietly falls out of a load is one nobody chases.
 
-**A queue worked to empty is a run that can depart** — worked, not necessarily answered: a no-answer may go with its run, because most recipients call back and only a small fraction never do. Treating recipient confirmation as something that begins after the rider leaves is how a morning gets spent delivering to people who were never going to be there.
+**A queue worked to empty is a run that can depart** — worked, not necessarily answered: a parcel not reached may still go when Ops chooses it, because most recipients call back and only a small fraction never do. Treating recipient confirmation as something that begins after the rider leaves is how a morning gets spent delivering to people who were never going to be there.
 
 
 ### 5.1 Start of day
@@ -62,7 +62,7 @@ The hub is open, its settings are configured — `booking_cutoff_time`, the four
 | Parcels held at the hub| Custody that nobody has scheduled|
 | Failed deliveries awaiting Ops review| `MSC-DEC-311` — the rider does not reschedule, so this queue *is* the reattempt mechanism|
 | Returns awaiting formal initiation| `MSC-DEC-332` — a return has not started until Ops starts it|
-| Recipient confirmations outstanding| §24.2. A parcel cannot dispatch without one|
+| Recipient confirmations outstanding| §24.2. A parcel is not approved without the rider's delivery-day confirmation or Ops's choice to carry it|
 | Corridor work| `MSC-DEC-304`. A corridor service day is not tomorrow by default|
 | Platform and provider incidents| `MSC-DEC-328`. An outage decides whether cash fallback is even reachable today|
 
@@ -76,11 +76,11 @@ Normal cutoff at `booking_cutoff_time`; a settled vendor may book until the `ven
 
 Pickups executed within `pickup_service_window_start`–`pickup_service_window_end`, or under a recorded override. **Custody starts the delivery promise** — not hub arrival, not intake, not itemization.
 
-Then hub intake, itemization, and pricing/payment readiness.
+Then hub intake, itemization, and pricing/payment readiness. **During hub processing the Melarc order reference is handwritten on every parcel**, parcels for one recipient included (the Product Owner, 13 December 2026, Round 4 §4.2), until a label printer serves it.
 
 ### 5.4 Dispatch preparation
 
-Recipient confirmation, payer and payment gates, run assignment and dispatch. **Confirmation attempts are not delivery attempts**: a recipient may exhaust all three confirmation contacts here and still have zero physical attempts.
+Recipient confirmation, payer and payment gates, run assignment, release for calls, approval and receipt. **Confirmation attempts are not delivery attempts**: however many calls are made, a parcel not carried to a door has no physical attempt, and no contact count gates anything (`MSC-DEC-351`).
 
 ### 5.5 End of day
 
@@ -97,6 +97,8 @@ Recipient confirmation, payer and payment gates, run assignment and dispatch. **
 | Failed deliveries queued for Ops review| `MSC-DEC-311`|
 | Return reviews queued| `MSC-DEC-332`|
 | Unresolved incidents visible| —|
+
+**A missing parcel does not hold the day open** (the Product Owner, 13 December 2026, Round 1 §1.7): report it, investigate and escalate to Senior Ops; the day may close with the incident open, its custody unresolved, its run's reconciliation open and the next day seeing it. Cash rules stay independent. Newly held and returned parcels are reconciled one by one, the whole holding area is counted daily and every parcel is checked against its reference twice a week; **no slice owns those counts yet** (the `SLICE-002` plan's D-02-48).
 
 ### 5.6 What this feature must never do
 

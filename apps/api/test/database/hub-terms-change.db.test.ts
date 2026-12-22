@@ -19,6 +19,7 @@ import type { SecurityContext } from '../../src/platform/database/transaction-co
 import type { TestResponse } from '../../src/test-support/test-client.js';
 import { BUNDLE_IDS } from '../../src/tools/seed/bundles.js';
 import { SERVICE_ZONES } from '../../src/tools/seed/hub-configuration.js';
+import { moveTheCorridorsFlatFeeToSunday } from './support/corridor-days.js';
 import { handOver } from './support/handed-over.js';
 import { waitUntilBlocked } from './support/policy-fixtures.js';
 import { clientFor } from './support/test-database.js';
@@ -27,6 +28,7 @@ import { buildService, type BuiltService } from './support/service.js';
 import { manifestDays, type ManifestDays } from './support/manifest-days.js';
 import { seedHubConfiguration } from './support/seeded.js';
 import { API, HUB_A, HUB_B, OPS, type Actor } from './support/staff-routes.js';
+import { consentOf, recordsAgreementIfNeeded } from './support/terms-agreement.js';
 import {
   startVendorRoutes,
   type ArrangedVendor,
@@ -60,27 +62,6 @@ let senior: Actor;
 let admin: Actor;
 let worker: BuiltService;
 
-/**
- * The weekday of the Kasoa corridor's flat fee, moved to Sunday for these tests (found on Thursday 3 December 2026, when twelve of them failed that day and pass on every other). The seed prices the corridor at the flat fee of
- * Accra & Tema on its batch day, Friday, and at its own, higher off-day fee on any other day the hub serves, and an order is committed for the first day the hub serves after the day custody passed (here three hours ago): from Thursday
- * 03:00 UTC to Friday 03:00 UTC that day is a Friday, and a move into the corridor then costs what the order already cost, so nothing is repriced and no notice is written. The next version of the corridor's base fee is written with
- * the same amount for Sunday, a day the hub does not serve, so that every day it does serve is an off day for the corridor and the tests mean the same on every day of the week. The seed's own version stays as it was (settings are
- * versioned); the end-to-end arrangement `set-corridor-batch-day` does the same for the journeys.
- */
-async function moveTheCorridorsFlatFeeToSunday(): Promise<void> {
-  const made = await routes.admin.query(
-    `insert into hub_setting (id, hub_id, setting_key, scope_ref, version, value, unit, effective_from, created_by)
-     select gen_random_uuid(), s.hub_id, s.setting_key, s.scope_ref, s.version + 1,
-            jsonb_build_object('amount_minor', s.value -> 'amount_minor', 'days', jsonb_build_array('SUN'::text)),
-            s.unit, clock_timestamp(), s.created_by
-       from hub_setting as s
-      where s.hub_id = $1 and s.setting_key = 'service_area_base_fee' and s.scope_ref = 'KASOA_CORRIDOR'
-        and s.version = (select max(v.version) from hub_setting as v where v.hub_id = s.hub_id and v.setting_key = s.setting_key and v.scope_ref = s.scope_ref)`,
-    [HUB_A],
-  );
-  expect(made.rowCount).toBe(1);
-}
-
 beforeAll(async () => {
   routes = await startVendorRoutes({});
   await seedHubConfiguration(routes.database);
@@ -94,7 +75,7 @@ beforeAll(async () => {
       [randomUUID(), HUB_A, zone.id, alias],
     );
   }
-  await moveTheCorridorsFlatFeeToSunday();
+  await moveTheCorridorsFlatFeeToSunday(routes.admin);
   days = await manifestDays(routes.admin);
   vendor = await routes.vendor();
   worker = buildService(routes.database, { poolMax: 3, login: WORKER_RUNTIME_ROLE });
@@ -193,7 +174,10 @@ interface Change {
   readonly state: string;
   readonly reviewed_terms: string;
   readonly notice_required: boolean;
-  readonly previous: { price: { amount_minor: number } };
+  readonly previous: {
+    price: { amount_minor: number };
+    payer_allocation: { sender_minor: number; recipient_minor: number };
+  };
   readonly proposed: {
     price: { amount_minor: number };
     price_delta: { amount_minor: number };
@@ -266,6 +250,15 @@ async function confirmedOrder(
 const etagOf = async (actor: Actor, url: string): Promise<string> =>
   (await actor.client.get(url)).header('etag') ?? '';
 
+/**
+ * A repricing these cases ask is asked with what a rise needs (the owner's decision 1 of 22 December 2026): the recipient's agreement is recorded by the officer who asked, so that each case is about what it says and
+ * not about what a rise needs (`support/terms-agreement.ts`; the Vendor's consent goes with the decision, `decide`).
+ */
+async function agreedByRecipient(actor: Actor, response: TestResponse): Promise<TestResponse> {
+  if (response.status === 201) await recordsAgreementIfNeeded(actor, response.json() as Change);
+  return response;
+}
+
 const request = async (
   actor: Actor,
   orderId: string,
@@ -277,22 +270,25 @@ const request = async (
     authorization?: { zone_id: string; note: string };
   } = {},
 ): Promise<TestResponse> =>
-  actor.client.post(
-    `${ORDER(orderId)}/terms-change`,
-    {
-      location: { address },
-      note: over.note ?? 'The recipient gave the address again',
-      ...(over.authorization === undefined
-        ? {}
-        : { destination_zone_authorization: over.authorization }),
-    },
-    {
-      origin: OPS,
-      headers: {
-        'If-Match': over.etag ?? (await etagOf(actor, ORDER(orderId))),
-        'Idempotency-Key': over.key ?? randomUUID(),
+  agreedByRecipient(
+    actor,
+    await actor.client.post(
+      `${ORDER(orderId)}/terms-change`,
+      {
+        location: { address },
+        note: over.note ?? 'The recipient gave the address again',
+        ...(over.authorization === undefined
+          ? {}
+          : { destination_zone_authorization: over.authorization }),
       },
-    },
+      {
+        origin: OPS,
+        headers: {
+          'If-Match': over.etag ?? (await etagOf(actor, ORDER(orderId))),
+          'Idempotency-Key': over.key ?? randomUUID(),
+        },
+      },
+    ),
   );
 
 const decide = async (
@@ -309,6 +305,8 @@ const decide = async (
         ? { reviewed_terms: over.reviewed ?? change.reviewed_terms }
         : {}),
       ...(over.note === undefined ? {} : { note: over.note }),
+      // The sender's consent, named with the decision, where the sender's own share rises (the owner's decision 1).
+      ...(decision === 'APPROVE' ? consentOf(change) : {}),
     },
     {
       origin: OPS,

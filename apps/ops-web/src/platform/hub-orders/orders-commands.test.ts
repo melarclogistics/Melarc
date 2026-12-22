@@ -7,11 +7,13 @@ import {
   addressOfferOf,
   amendOrder,
   closeIntake,
+  decideOrderTermsChange,
   decidePayerCorrection,
   itemizeOrder,
   previewOrder,
   previewOrderAmendment,
   readDestinationZones,
+  requestOrderDayChange,
   requestOrderTermsChange,
   requestPayerCorrection,
   reverseOrderArrival,
@@ -237,6 +239,310 @@ describe('requestOrderTermsChange: the officer’s choice of a zone (D-CL63, OB-
     expect(addressOfferOf(other)).toBeUndefined();
     expect(addressOfferOf(new Error('not a refusal'))).toBeUndefined();
   });
+});
+
+describe('requestOrderDayChange: a day that changes the price, asked for as a change of terms (B10-02)', () => {
+  const MOVES_DAY = captured('terms-change-reprice-moves-day') as {
+    id: string;
+    order_id: string;
+    new_committed_date: string;
+  };
+  const PATH = `POST /orders/${MOVES_DAY.order_id}/terms-change`;
+  const DAY = {
+    committed_date: MOVES_DAY.new_committed_date,
+    change_reason_code: 'CUSTOMER_DEFERRED',
+    requested_by_party: 'RECIPIENT',
+  } as const;
+
+  // Break caught: the day asked for as an address (a fake one, to satisfy a form that has only an address), a member the contract has no place for, or the day sent together with a place: the request is a place or a
+  // day, never both (`one_change_at_a_time`), and the day's has its reason and the party that asked.
+  it('sends the day, the party that asked, the reason that is theirs and the note, and no address, under a key and the order’s own version', async () => {
+    api = installFakeApi({ [PATH]: () => json(201, MOVES_DAY, { ETag: '"t1"' }) });
+    const made = await requestOrderDayChange(
+      client(),
+      MOVES_DAY.order_id,
+      DAY,
+      'The recipient asked for the Monday',
+      VERSION,
+      KEY,
+    );
+    expect(last().method).toBe('POST');
+    expect(last().headers.get('Idempotency-Key')).toBe(KEY);
+    expect(last().headers.get('If-Match')).toBe(VERSION);
+    expect(await bodyOf()).toEqual({
+      committed_date: MOVES_DAY.new_committed_date,
+      change_reason_code: 'CUSTOMER_DEFERRED',
+      requested_by_party: 'RECIPIENT',
+      note: 'The recipient asked for the Monday',
+    });
+    const sent = (await bodyOf()) as Record<string, unknown>;
+    expect(sent).not.toHaveProperty('location');
+    expect(sent).not.toHaveProperty('destination_zone_authorization');
+    // What it answers is the request, as the API gave it: the day it would move the order to, the two prices and who pays.
+    expect(made.version).toBe('"t1"');
+    expect(made.change.new_committed_date).toBe(MOVES_DAY.new_committed_date);
+    expect(made.change.price_delta_minor).toBe(4500);
+    expect(made.change.proposed.payer_allocation).toEqual({
+      sender_minor: 0,
+      recipient_minor: 8000,
+    });
+  });
+
+  // Break caught: the two days of a corridor sent as two different requests: a premium day and a move back to the batch day are one request, with the day and nothing else changing, and the server tells which it is.
+  it('is one request for a premium day and for a move back to the batch day: the day alone changes', async () => {
+    const BACK = '2026-12-18';
+    const back = {
+      ...MOVES_DAY,
+      new_committed_date: BACK,
+      previous: (MOVES_DAY as unknown as { proposed: Record<string, unknown> }).proposed,
+      proposed: {
+        ...(MOVES_DAY as unknown as { previous: Record<string, unknown> }).previous,
+        price_delta: { amount_minor: -4500, currency: 'GHS' },
+      },
+    };
+    const bodies: unknown[] = [];
+    let which = 0;
+    api = installFakeApi({
+      [PATH]: async (request) => {
+        bodies.push(await request.clone().json());
+        which += 1;
+        return json(201, which === 1 ? MOVES_DAY : back, { ETag: '"t1"' });
+      },
+    });
+    await requestOrderDayChange(client(), MOVES_DAY.order_id, DAY, 'A premium day', VERSION, KEY);
+    const returned = await requestOrderDayChange(
+      client(),
+      MOVES_DAY.order_id,
+      { ...DAY, committed_date: BACK },
+      'Back to the batch day',
+      VERSION,
+      'key-0002',
+    );
+    expect(Object.keys(bodies[0] as object).toSorted()).toEqual(
+      Object.keys(bodies[1] as object).toSorted(),
+    );
+    expect(bodies[1]).toEqual({
+      committed_date: BACK,
+      change_reason_code: 'CUSTOMER_DEFERRED',
+      requested_by_party: 'RECIPIENT',
+      note: 'Back to the batch day',
+    });
+    // A credit is a difference of the other sign, as the server gave it: nothing is worked out.
+    expect(returned.change.price_delta_minor).toBe(-4500);
+  });
+
+  // Break caught: a success that is not the request for this order and this day taken as done, which a page would then tell as a request that was made (the outcome is then not known: the act may have been done).
+  it('refuses an answer that is for another order, for another day, or for no day', async () => {
+    const attempt = (answer: unknown) => {
+      api = installFakeApi({ [PATH]: () => json(201, answer, { ETag: '"t1"' }) });
+      return requestOrderDayChange(client(), MOVES_DAY.order_id, DAY, 'A reason', VERSION, KEY);
+    };
+    await expect(attempt({ ...MOVES_DAY, order_id: OTHER_ID })).rejects.toThrow();
+    await expect(attempt({ ...MOVES_DAY, new_committed_date: '2026-12-29' })).rejects.toThrow();
+    // A request for an address, answered to a request for a day.
+    await expect(attempt({ ...MOVES_DAY, new_committed_date: null })).rejects.toThrow();
+    await expect(attempt({ done: true })).rejects.toThrow();
+  });
+
+  // Break caught: an answer taken without the version the checker's page reads (no `ETag`), or a refusal told as a result.
+  it('refuses an answer that came with no version, and fails with the refusal of the API', async () => {
+    api = installFakeApi({ [PATH]: () => json(201, MOVES_DAY) });
+    await expect(
+      requestOrderDayChange(client(), MOVES_DAY.order_id, DAY, 'A reason', VERSION, KEY),
+    ).rejects.toThrow();
+    api = installFakeApi({
+      [PATH]: () =>
+        json(409, {
+          code: 'STATE_CONFLICT',
+          message: 'Diagnostic text that must never reach a screen.',
+          details: { rule: 'day_not_repriced' },
+        }),
+    });
+    await expect(
+      requestOrderDayChange(client(), MOVES_DAY.order_id, DAY, 'A reason', VERSION, KEY),
+    ).rejects.toMatchObject({ status: 409, code: 'STATE_CONFLICT', rule: 'day_not_repriced' });
+  });
+
+  // Break caught: the request for an address changed by the one for a day: it is as it was, byte for byte (the address, the landmark, the choice of a zone and the note).
+  it('leaves the request for an address as it was', async () => {
+    api = installFakeApi({ [PATH]: () => json(201, MOVES_DAY, { ETag: '"t1"' }) });
+    await requestOrderTermsChange(
+      client(),
+      MOVES_DAY.order_id,
+      { address: '1 Nowhere Lane', landmark: 'By the gate' },
+      'A reason',
+      VERSION,
+      KEY,
+    ).catch(() => undefined);
+    expect(await bodyOf()).toEqual({
+      location: { address: '1 Nowhere Lane', landmark: 'By the gate' },
+      note: 'A reason',
+    });
+  });
+});
+
+describe('decideOrderTermsChange: the sender’s consent, never inferred (review of Batch 11, finding D)', () => {
+  const CHANGE = captured('terms-change-reprice-requested') as {
+    id: string;
+    reviewed_terms: string;
+  };
+  const PATH = `POST /order-terms-changes/${CHANGE.id}/decision`;
+  const CONSENT = { channel: 'PHONE', given_by: 'The shop owner' } as const;
+  const decided = () =>
+    json(
+      200,
+      {
+        ...CHANGE,
+        state: 'APPROVED',
+        resulting_allocation: { sender_minor: 0, recipient_minor: 8000 },
+      },
+      { ETag: '"c-2"' },
+    );
+
+  // Break caught: a consent sent under another name or shape, as more than the channel and who gave it, or an approval that drops the consent the officer gave (the sender's share grows with nothing recorded).
+  it('sends the consent exactly as the contract names it with an approval, beside the digest that was read, under the version and a key', async () => {
+    api = installFakeApi({ [PATH]: decided });
+    await decideOrderTermsChange(
+      client(),
+      CHANGE.id,
+      'APPROVE',
+      CHANGE.reviewed_terms,
+      'Agreed with the shop',
+      '"c-1"',
+      KEY,
+      CONSENT,
+    );
+    expect(last().method).toBe('POST');
+    expect(last().headers.get('Idempotency-Key')).toBe(KEY);
+    expect(last().headers.get('If-Match')).toBe('"c-1"');
+    expect(await bodyOf()).toEqual({
+      decision: 'APPROVE',
+      reviewed_terms: CHANGE.reviewed_terms,
+      note: 'Agreed with the shop',
+      vendor_consent: { channel: 'PHONE', given_by: 'The shop owner' },
+    });
+  });
+
+  // Break caught: a consent invented for an approval that was given none (a default channel, the officer's own name), so that a share that grows is recorded as agreed when nobody said so.
+  it('sends no consent unless one was given', async () => {
+    api = installFakeApi({ [PATH]: decided });
+    await decideOrderTermsChange(
+      client(),
+      CHANGE.id,
+      'APPROVE',
+      CHANGE.reviewed_terms,
+      undefined,
+      '"c-1"',
+      KEY,
+    );
+    expect(await bodyOf()).toEqual({ decision: 'APPROVE', reviewed_terms: CHANGE.reviewed_terms });
+    expect(await bodyOf()).not.toHaveProperty('vendor_consent');
+  });
+
+  // Break caught: the consent of an approval carried onto a rejection (the server ignores it, but a page that sends it says it recorded one), or a digest named to reject.
+  it('sends no consent with a rejection, whatever it is given, and names no terms to reject', async () => {
+    api = installFakeApi({
+      [PATH]: () => json(200, { ...CHANGE, state: 'REJECTED' }, { ETag: '"c-2"' }),
+    });
+    await decideOrderTermsChange(
+      client(),
+      CHANGE.id,
+      'REJECT',
+      CHANGE.reviewed_terms,
+      undefined,
+      '"c-1"',
+      KEY,
+      CONSENT,
+    );
+    expect(await bodyOf()).toEqual({ decision: 'REJECT' });
+  });
+
+  // Break caught: a retry that is a second act (another key, another version, or a body that lost the consent): sent again with the same arguments it is the same request, byte for byte.
+  it('is the same request when it is sent again with the same arguments: the same key, the same version and the same body', async () => {
+    const bodies: unknown[] = [];
+    api = installFakeApi({
+      [PATH]: async (request) => {
+        bodies.push(await request.clone().json());
+        return decided();
+      },
+    });
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      await decideOrderTermsChange(
+        client(),
+        CHANGE.id,
+        'APPROVE',
+        CHANGE.reviewed_terms,
+        'Agreed',
+        '"c-1"',
+        KEY,
+        CONSENT,
+      );
+    }
+    expect(bodies).toHaveLength(2);
+    expect(bodies[1]).toEqual(bodies[0]);
+    const [first, second] = api.requests;
+    expect(second?.headers.get('Idempotency-Key')).toBe(first?.headers.get('Idempotency-Key'));
+    expect(second?.headers.get('If-Match')).toBe(first?.headers.get('If-Match'));
+  });
+
+  // Break caught: the decision of another change taken as this one's, which a page would then tell as done.
+  it('reads the answer of another change, or one with no version, as an answer that is not the API’s', async () => {
+    api = installFakeApi({
+      [PATH]: () => json(200, { ...CHANGE, id: OTHER_ID }, { ETag: '"c-2"' }),
+    });
+    await expect(
+      decideOrderTermsChange(
+        client(),
+        CHANGE.id,
+        'APPROVE',
+        CHANGE.reviewed_terms,
+        undefined,
+        '"c-1"',
+        KEY,
+        CONSENT,
+      ),
+    ).rejects.toMatchObject({ kind: 'unexpected-response' });
+    api = installFakeApi({ [PATH]: () => json(200, CHANGE) });
+    await expect(
+      decideOrderTermsChange(
+        client(),
+        CHANGE.id,
+        'APPROVE',
+        CHANGE.reviewed_terms,
+        undefined,
+        '"c-1"',
+        KEY,
+        CONSENT,
+      ),
+    ).rejects.toMatchObject({ kind: 'unexpected-response' });
+  });
+
+  // Break caught: the two refusals of what a rise needs read as the answer of a faulty page, or as a result: they are the rules the API declares (`vendor_consent_required`, `recipient_agreement_required`), and they fail the
+  // act with their rule, which the page words and acts on.
+  it.each(['vendor_consent_required', 'recipient_agreement_required'])(
+    'fails with the refusal of the rule %s and its rule, as the API names it',
+    async (rule) => {
+      api = installFakeApi({
+        [PATH]: () =>
+          json(409, {
+            code: 'STATE_CONFLICT',
+            message: 'Diagnostic text that must never reach a screen.',
+            details: { rule },
+          }),
+      });
+      await expect(
+        decideOrderTermsChange(
+          client(),
+          CHANGE.id,
+          'APPROVE',
+          CHANGE.reviewed_terms,
+          undefined,
+          '"c-1"',
+          KEY,
+        ),
+      ).rejects.toMatchObject({ status: 409, code: 'STATE_CONFLICT', rule });
+    },
+  );
 });
 
 describe('readDestinationZones (Run G1, D-S7-5)', () => {

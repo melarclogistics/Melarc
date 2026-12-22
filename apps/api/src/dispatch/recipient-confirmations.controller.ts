@@ -5,6 +5,7 @@ import {
   Controller,
   Get,
   Headers,
+  HttpCode,
   Inject,
   Optional,
   Param,
@@ -33,17 +34,24 @@ import {
 } from '../platform/openapi/operation-statements.js';
 import { RequiresPermission } from '../platform/routes/access-declaration.js';
 import {
+  CALL_CLAIM_BODY,
+  CALL_CLAIM_SCHEMA,
   CONFIRMATION_ATTEMPT_BODY,
+  MORNING_NOTICE_SCHEMA,
   RECIPIENT_CONFIRMATION_PAGE_SCHEMA,
   RECIPIENT_CONFIRMATION_SCHEMA,
 } from './recipient-confirmation-schemas.js';
 import { RECIPIENT_CONFIRMATION_STATES } from './recipient-confirmation.schema.js';
+import { QUEUE_VIEWS } from './recipient-queue.js';
 import { RECIPIENT_CONFIRMATIONS_SERVICE } from './recipient-confirmations-providers.js';
 import type {
+  CallClaimView,
   ConfirmationAttemptBody,
   RecipientConfirmationListFilter,
   RecipientConfirmationPage,
   RecipientConfirmationsService,
+  RecipientConfirmationAnswer,
+  MorningNoticeView,
   RecipientConfirmationView,
 } from './recipient-confirmations.service.js';
 
@@ -79,7 +87,11 @@ function filterOf(query: Record<string, unknown>): RecipientConfirmationListFilt
   const hubId = take('hub_id');
   const size = take('page_size');
   const pageToken = take('page_token');
+  const view = take('view');
+  const sameNumberAs = take('same_number_as');
   return {
+    ...(view === undefined ? {} : { view }),
+    ...(sameNumberAs === undefined ? {} : { sameNumberAs }),
     ...(states === undefined ? {} : { states }),
     ...(deliveryRunId === undefined ? {} : { deliveryRunId }),
     ...(escalated === undefined ? {} : { escalated }),
@@ -131,6 +143,8 @@ export class RecipientConfirmationsController {
     schema: { type: 'integer', minimum: 1, maximum: MAX_PAGE_SIZE, default: 25 },
   })
   @ApiQuery({ name: 'page_token', required: false, schema: { type: 'string' } })
+  @ApiQuery({ name: 'view', required: false, schema: { type: 'string', enum: [...QUEUE_VIEWS] } })
+  @ApiQuery({ name: 'same_number_as', required: false, schema: { type: 'string', format: 'uuid' } })
   @ApiResponse({ status: 200, schema: RECIPIENT_CONFIRMATION_PAGE_SCHEMA })
   @DescribeSecurity(['browserSession'], ['riderSession'])
   @DescribeErrors(ErrorCode.PermissionDenied, ErrorCode.SessionInvalid, ErrorCode.ValidationFailed)
@@ -183,8 +197,11 @@ export class RecipientConfirmationsController {
   @DescribeServers(RIDER_SERVERS)
   @DescribeErrors(
     ErrorCode.CsrfValidationFailed,
+    ErrorCode.DispatchNotCleared,
     ErrorCode.IdempotencyKeyConflict,
+    ErrorCode.InsufficientAuthority,
     ErrorCode.NotFound,
+    ErrorCode.OrderNotCommerciallyCleared,
     ErrorCode.PermissionDenied,
     ErrorCode.ReasonNotValidForCheckpoint,
     ErrorCode.ReasonRequired,
@@ -195,6 +212,8 @@ export class RecipientConfirmationsController {
   @RequiresPermission('dispatch.recipient_confirmation.work', {
     surfaces: ['OPS_PORTAL', 'RIDER_ANDROID'],
     activity: 'qualifying',
+    // A refusal or a dispute recorded here is told to the sender at once, by text where it must act (migration 0227): the sub-ceiling of the operations that can cause one.
+    providerInitiating: true,
   })
   record(
     @Authorized() authorized: AuthorizedRequest,
@@ -202,7 +221,7 @@ export class RecipientConfirmationsController {
     @Body() body: ConfirmationAttemptBody,
     @Headers('idempotency-key') idempotencyKey: string,
     @Req() request: Request,
-  ): Promise<RecipientConfirmationView> {
+  ): Promise<RecipientConfirmationAnswer> {
     if (this.service === undefined) {
       return Promise.reject(new OperationUnavailableError('recordConfirmationAttempt'));
     }
@@ -210,6 +229,75 @@ export class RecipientConfirmationsController {
       body,
       idempotencyKey,
       fingerprint: fingerprintOfRequest(request, 'recordConfirmationAttempt'),
+    });
+  }
+
+  /** `claimRecipientCall` (task B6): who is calling, shown to the other party; an officer may take it over. */
+  @Post('orders/:id/confirmation/claim')
+  @HttpCode(200)
+  @ContractOperation('claimRecipientCall')
+  @ApiParam({ name: 'id', schema: { type: 'string', format: 'uuid' } })
+  @ApiBody({ schema: CALL_CLAIM_BODY })
+  @ApiResponse({ status: 200, schema: CALL_CLAIM_SCHEMA })
+  @DescribeServers(RIDER_SERVERS)
+  @DescribeErrors(
+    ErrorCode.CsrfValidationFailed,
+    ErrorCode.NotFound,
+    ErrorCode.PermissionDenied,
+    ErrorCode.SessionInvalid,
+    ErrorCode.StateConflict,
+    ErrorCode.ValidationFailed,
+  )
+  @RequiresPermission('dispatch.recipient_confirmation.work', {
+    surfaces: ['OPS_PORTAL', 'RIDER_ANDROID'],
+    activity: 'qualifying',
+  })
+  claim(
+    @Authorized() authorized: AuthorizedRequest,
+    @Param('id') id: string,
+    @Body() body: { takeover?: boolean },
+  ): Promise<CallClaimView> {
+    if (this.service === undefined) {
+      return Promise.reject(new OperationUnavailableError('claimRecipientCall'));
+    }
+    return this.service.claim(authorized, correlation(), id, body);
+  }
+
+  /** `sendPreDeliverySms` (task B8): an officer sends the delivery-morning SMS before the hub's time; the lane then sends nothing more for the parcel and day. */
+  @Post('orders/:id/pre-delivery-sms')
+  @HttpCode(200)
+  @ContractOperation('sendPreDeliverySms')
+  @ApiParam({ name: 'id', schema: { type: 'string', format: 'uuid' } })
+  @ApiHeader({ name: 'Idempotency-Key', required: true, schema: IDEMPOTENCY_KEY_SCHEMA })
+  @ApiResponse({ status: 200, schema: MORNING_NOTICE_SCHEMA })
+  @DescribeErrors(
+    ErrorCode.CsrfValidationFailed,
+    ErrorCode.HubScopeViolation,
+    ErrorCode.IdempotencyKeyConflict,
+    ErrorCode.NotFound,
+    ErrorCode.PermissionDenied,
+    ErrorCode.SessionInvalid,
+    ErrorCode.StateConflict,
+    ErrorCode.ValidationFailed,
+  )
+  @RequiresPermission('dispatch.recipient_confirmation.work', {
+    surfaces: ['OPS_PORTAL'],
+    activity: 'qualifying',
+    // The text is the recipient's: the sub-ceiling of the operations that can cause a send.
+    providerInitiating: true,
+  })
+  sendPreDelivery(
+    @Authorized() authorized: AuthorizedRequest,
+    @Param('id') id: string,
+    @Headers('idempotency-key') idempotencyKey: string,
+    @Req() request: Request,
+  ): Promise<MorningNoticeView> {
+    if (this.service === undefined) {
+      return Promise.reject(new OperationUnavailableError('sendPreDeliverySms'));
+    }
+    return this.service.sendPreDeliverySms(authorized, correlation(), id, {
+      idempotencyKey,
+      fingerprint: fingerprintOfRequest(request, 'sendPreDeliverySms'),
     });
   }
 }

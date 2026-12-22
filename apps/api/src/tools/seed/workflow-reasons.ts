@@ -17,7 +17,7 @@ import type {
  * seeded earlier from migration 0054, and `seed-data.test.ts` holds this list to the document and to the list he approved.
  * `DELIVERY_FAILURE` and `HANDOFF_FAILURE` belong to later slices.
  *
- * **The eight recipient-contact reasons** (`RECIPIENT_CONTACT`; five by `MSC-DEC-409`, 25 September 2026, SLICE-002 task A0, and three by the Product Owner's decisions of
+ * **The eleven recipient-contact reasons** (`RECIPIENT_CONTACT`; five by `MSC-DEC-409`, 25 September 2026, SLICE-002 task A0, and three by the Product Owner's decisions of
  * 7 December 2026, task A3: `PHONE_SWITCHED_OFF`, `NOT_REACHABLE` and `WENT_TO_VOICEMAIL`, in his words, the customer's side, no note) are the reasons a contact with
  * a recipient that failed gives, at the checkpoint before dispatch, at the next stop and at the door. Unlike every other workflow domain they have
  * **checkpoints** (`valid_checkpoints` is mandatory and non-empty for this domain, and null for every other): seven are offered at all three, and
@@ -271,6 +271,29 @@ export const WORKFLOW_REASONS: readonly WorkflowReasonSeed[] = [
   recipientContact('PHONE_SWITCHED_OFF', EVERY_CHECKPOINT, 'CUSTOMER', {}, 'Phone switched off'),
   recipientContact('NOT_REACHABLE', EVERY_CHECKPOINT, 'CUSTOMER', {}, 'Not reachable'),
   recipientContact('WENT_TO_VOICEMAIL', EVERY_CHECKPOINT, 'CUSTOMER', {}, 'Went to voicemail'),
+  // SLICE-002, task B6 (R1 §1.2, §1.6): the three the delivery-day call adds, before dispatch alone; their words and attribution are proposed, not
+  // yet the Product Owner's (domain-model.md §3.9). A third party's answer says who in a note; a fee dispute and an order denied ask Ops's review.
+  recipientContact(
+    'THIRD_PARTY_ANSWERED',
+    ['PRE_DISPATCH'],
+    'CUSTOMER',
+    { note: true },
+    'Someone else answered',
+  ),
+  recipientContact(
+    'FEE_DISPUTED',
+    ['PRE_DISPATCH'],
+    'CUSTOMER',
+    { opsReview: true },
+    'Fee disputed',
+  ),
+  recipientContact(
+    'ORDER_DENIED',
+    ['PRE_DISPATCH'],
+    'EXTERNAL',
+    { opsReview: true },
+    'Order denied',
+  ),
 ];
 
 /** A workflow reason as the reference seed's database function takes it: the columns of `reason_code` by name. */

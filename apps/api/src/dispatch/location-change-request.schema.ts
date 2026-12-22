@@ -50,6 +50,13 @@ export const locationChangeRequest = pgTable(
     recordedBy: uuid('recorded_by').notNull(),
     recordedAt: timestamp('recorded_at', { withTimezone: true }).notNull().defaultNow(),
     note: text('note'),
+    /** The decision, written once: by rule in the call's own transaction, by an officer, or by the change that made the requested place the one in force. */
+    decision: text('decision'),
+    decidedAt: timestamp('decided_at', { withTimezone: true }),
+    decidedByType: text('decided_by_type'),
+    decidedBy: uuid('decided_by'),
+    decisionNote: text('decision_note'),
+    resolvedVersionId: uuid('resolved_version_id'),
   },
   (table): PgTableExtraConfigValue[] => [
     foreignKey({
@@ -78,6 +85,14 @@ export const locationChangeRequest = pgTable(
       ),
     ),
     // Both places are a place: an object with an address in words (openapi.yaml `Location`: coordinates are never required).
+    check(
+      'location_change_request_decision_closed',
+      sql`${table.decision} IS NULL OR ${table.decision} IN ('APPLIED_BY_RULE', 'ACCEPTED', 'DECLINED', 'APPLIED_BY_CHANGE')`,
+    ),
+    check(
+      'location_change_request_decision_facts',
+      sql`(${table.decision} IS NULL) = (${table.decidedAt} IS NULL) AND (${table.decision} IS NULL) = (${table.decidedByType} IS NULL) AND (${table.decision} IS DISTINCT FROM 'DECLINED' OR ${table.decisionNote} IS NOT NULL)`,
+    ),
     check(
       'location_change_request_places',
       sql`jsonb_typeof(${table.originalLocation}) = 'object' AND jsonb_typeof(${table.requestedLocation}) = 'object'

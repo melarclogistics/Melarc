@@ -6,6 +6,7 @@ import {
   ArrowUpDown,
   Bike,
   Binoculars,
+  Boxes,
   Building2,
   Calendar,
   Camera,
@@ -42,11 +43,13 @@ import {
   Moon,
   Motorbike,
   Package,
+  PhoneCall,
   PackagePlus,
   Plus,
   ReceiptText,
   RotateCcw,
   RotateCw,
+  Route,
   Scale,
   Search,
   Store,
@@ -105,6 +108,11 @@ export const ICONS = {
   // The changes of address of confirmed orders (S1.39g): where an order is sent now.
   'address-changes': MapPinned,
   'closed-vendors': Archive,
+  // The calls to recipients before dispatch (SLICE-002, E2): the queue's entry.
+  'recipient-confirmation': PhoneCall,
+  // Planning the day's deliveries (SLICE-002, E3): the parcels that are ready to be put on a run, and the runs of the day.
+  'ready-pool': Boxes,
+  'delivery-runs': Route,
   messages: MessageSquareText,
   staff: Users,
   'add-staff': UserPlus,

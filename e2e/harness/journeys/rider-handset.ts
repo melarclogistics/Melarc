@@ -125,7 +125,7 @@ export class RiderHandset {
    * (`If-Match`, `Idempotency-Key`). The answer carries the `ETag` it was given.
    */
   call(
-    method: 'GET' | 'POST',
+    method: 'GET' | 'POST' | 'PUT',
     path: string,
     token: string,
     options: { body?: unknown; headers?: Record<string, string> } = {},

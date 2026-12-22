@@ -8,17 +8,23 @@ import {
   REQUEST_ONE_ID,
   REQUEST_TWO_ID,
   STOP_ONE_ID,
+  STOP_THREE_ID,
   STOP_TWO_ID,
   stopFixture,
   summaryFixture,
 } from '../../test-support/manifest-fixture';
+import { capturedManifest } from '../../test-support/manifest-capture';
 import {
+  heldStopCount,
+  holdsItsRequest,
   parseHandover,
   parseHandoverPage,
   parseHubHandoverForm,
   parseManifest,
   parseManifestPage,
   parseStop,
+  stopRemovedBy,
+  stopsAddedBy,
 } from './manifest-shape';
 
 describe('the form of a close in the hub’s name (getHubHandoverForm; D-CL2)', () => {
@@ -435,5 +441,278 @@ describe('a custody handover', () => {
         next_page_token: null,
       }),
     ).toBeUndefined();
+  });
+});
+
+/**
+ * What the two acts on the stops of a draft answer (`addPickupStops`, `removePickupStop`; SLICE-002, task C3, R14): the whole draft, judged by what the act makes of it before a screen says
+ * the act was done. An answer that is not what the act makes is an answer that is not the API's.
+ */
+describe('what addPickupStops answers (AC-SLICE-002-30)', () => {
+  const FOUR = 'e46e7f8a-9b0c-4d1e-8f2a-3b4c5d6e7f80';
+  const FIVE = 'f57f8a9b-0c1d-4e2f-8a3b-4c5d6e7f8091';
+  const STOP_FOUR_ID = 'a68a9b0c-1d2e-4f3a-8b4c-5d6e7f8091a2';
+  const STOP_FIVE_ID = 'b79b0c1d-2e3f-4a4b-8c5d-6e7f8091a2b3';
+  const draft = (extra: ReturnType<typeof stopFixture>[]) => {
+    const parsed = parseManifest(
+      manifestFixture({
+        stops: [
+          stopFixture(),
+          stopFixture({ id: STOP_TWO_ID, pickup_request_id: REQUEST_TWO_ID, sequence: 2 }),
+          ...extra,
+        ],
+      }),
+      'required',
+    );
+    if (parsed === undefined) throw new Error('the fixture is a manifest');
+    return parsed;
+  };
+  const added = [
+    stopFixture({ id: STOP_FOUR_ID, pickup_request_id: FOUR, sequence: 3 }),
+    stopFixture({ id: STOP_FIVE_ID, pickup_request_id: FIVE, sequence: 4 }),
+  ];
+
+  // Break caught: an addition told as done on an answer that does not hold the requests that were listed, in the order they were listed, after the stops the draft already had.
+  it('finds each request listed on its own pending stop, in the order listed, after every other stop', () => {
+    expect(stopsAddedBy(draft(added), [FOUR, FIVE])?.map((stop) => stop.id)).toEqual([
+      STOP_FOUR_ID,
+      STOP_FIVE_ID,
+    ]);
+    // The answer is judged by the list that was sent: a list that leaves out a stop that follows its own is not the list the answer was made for.
+    expect(stopsAddedBy(draft(added), [FIVE])?.map((stop) => stop.id)).toEqual([STOP_FIVE_ID]);
+    expect(stopsAddedBy(draft(added), [FOUR])).toBeUndefined();
+  });
+
+  it('reads an id in any letter case, as the API sends it in lower case', () => {
+    expect(stopsAddedBy(draft(added), [FOUR.toUpperCase(), FIVE.toUpperCase()])).toHaveLength(2);
+  });
+
+  // Break caught: a request that was taken off earlier and listed again taken for the stop that was taken off, or the new stop for none.
+  it('takes the stop that holds a request that was taken off and put back, and not the one that was taken off', () => {
+    const back = draft([
+      stopFixture({
+        id: STOP_FOUR_ID,
+        pickup_request_id: FOUR,
+        sequence: 3,
+        state: 'SKIPPED',
+        skipped: {
+          reason_code: 'STOP_REMOVED',
+          note: 'Asked off',
+          skipped_at: '2026-11-03T09:00:00Z',
+        },
+        claim_released: true,
+      }),
+      stopFixture({
+        id: STOP_FIVE_ID,
+        pickup_request_id: FOUR,
+        sequence: 4,
+        claim_released: false,
+      }),
+    ]);
+
+    expect(stopsAddedBy(back, [FOUR])?.map((stop) => stop.id)).toEqual([STOP_FIVE_ID]);
+  });
+
+  // Break caught: each of the ways an answer can fail to be the addition that was asked for taken for it.
+  it.each([
+    [
+      'a request that has no stop',
+      [stopFixture({ id: STOP_FOUR_ID, pickup_request_id: FOUR, sequence: 3 })],
+      [FOUR, FIVE],
+    ],
+    ['a request listed twice', added, [FOUR, FOUR]],
+    [
+      'a stop that is not pending',
+      [
+        stopFixture({ id: STOP_FOUR_ID, pickup_request_id: FOUR, sequence: 3, state: 'ARRIVED' }),
+        added[1] ?? stopFixture(),
+      ],
+      [FOUR, FIVE],
+    ],
+    [
+      'a stop whose claim is released',
+      [
+        stopFixture({
+          id: STOP_FOUR_ID,
+          pickup_request_id: FOUR,
+          sequence: 3,
+          state: 'SKIPPED',
+          skipped: {
+            reason_code: 'STOP_REMOVED',
+            note: 'Asked off',
+            skipped_at: '2026-11-03T09:00:00Z',
+          },
+          claim_released: true,
+        }),
+      ],
+      [FOUR],
+    ],
+    [
+      'the requests in another order than they were listed',
+      [
+        stopFixture({ id: STOP_FOUR_ID, pickup_request_id: FOUR, sequence: 4 }),
+        stopFixture({ id: STOP_FIVE_ID, pickup_request_id: FIVE, sequence: 3 }),
+      ],
+      [FOUR, FIVE],
+    ],
+    [
+      'a request on two stops that hold it',
+      [
+        stopFixture({ id: STOP_FOUR_ID, pickup_request_id: FOUR, sequence: 3 }),
+        stopFixture({ id: STOP_FIVE_ID, pickup_request_id: FOUR, sequence: 4 }),
+      ],
+      [FOUR],
+    ],
+  ])('is not the answer with %s', (_name, extra, listed) => {
+    expect(stopsAddedBy(draft(extra), listed)).toBeUndefined();
+  });
+
+  // Break caught: a request put before the stops the draft had, or between them: the contract adds after the last stop.
+  it('is not the answer when a request was put before a stop the draft already had', () => {
+    const early = parseManifest(
+      manifestFixture({
+        stops: [
+          stopFixture({ id: STOP_FOUR_ID, pickup_request_id: FOUR, sequence: 1 }),
+          stopFixture({ id: STOP_ONE_ID, pickup_request_id: REQUEST_ONE_ID, sequence: 2 }),
+        ],
+      }),
+      'required',
+    );
+    if (early === undefined) throw new Error('the fixture is a manifest');
+    expect(stopsAddedBy(early, [FOUR])).toBeUndefined();
+  });
+});
+
+describe('what removePickupStop answers (AC-SLICE-002-31)', () => {
+  const removed = (overrides: Partial<ReturnType<typeof stopFixture>> = {}) =>
+    stopFixture({
+      id: STOP_TWO_ID,
+      pickup_request_id: REQUEST_TWO_ID,
+      sequence: 2,
+      state: 'SKIPPED',
+      skipped: {
+        reason_code: 'STOP_REMOVED',
+        note: 'The shop asked for another day',
+        skipped_at: '2026-11-03T09:00:00Z',
+      },
+      claim_released: true,
+      ...overrides,
+    });
+  const draftWith = (stop: ReturnType<typeof stopFixture>) => {
+    const parsed = parseManifest(manifestFixture({ stops: [stopFixture(), stop] }), 'required');
+    if (parsed === undefined) throw new Error('the fixture is a manifest');
+    return parsed;
+  };
+
+  // Break caught: a removal told as done on an answer that does not keep the stop as history, with the system's reason, the officer's note and its claim released.
+  it('finds the stop kept as history: skipped as taken off, with its note, its claim released', () => {
+    expect(stopRemovedBy(draftWith(removed()), STOP_TWO_ID)).toMatchObject({
+      id: STOP_TWO_ID,
+      state: 'SKIPPED',
+      skipped: { reason_code: 'STOP_REMOVED', note: 'The shop asked for another day' },
+      claim_released: true,
+    });
+    expect(stopRemovedBy(draftWith(removed()), STOP_TWO_ID.toUpperCase())).toBeDefined();
+  });
+
+  it.each([
+    [
+      'a stop that is still pending',
+      { state: 'PENDING' as const, skipped: null, claim_released: false },
+    ],
+    [
+      'a stop skipped for another reason',
+      {
+        skipped: {
+          reason_code: 'REQUEST_CANCELLED',
+          skipped_at: '2026-11-03T09:00:00Z',
+        },
+      },
+    ],
+    [
+      'a stop taken off with no note',
+      { skipped: { reason_code: 'STOP_REMOVED', skipped_at: '2026-11-03T09:00:00Z' } },
+    ],
+    ['a stop whose claim is not released', { claim_released: false }],
+    ['a stop that says nothing of its claim', { claim_released: undefined }],
+  ])('is not the answer with %s', (_name, overrides) => {
+    expect(stopRemovedBy(draftWith(removed(overrides)), STOP_TWO_ID)).toBeUndefined();
+  });
+
+  it('is not the answer for a stop the answer does not hold', () => {
+    expect(stopRemovedBy(draftWith(removed()), STOP_THREE_ID)).toBeUndefined();
+  });
+});
+
+describe('the stops of a draft that hold their request', () => {
+  // Break caught: the room a draft has counted from every stop it lists, taken-off ones too, so that a draft with taken-off stops looks full while it is not (the API counts the claims it holds).
+  it('counts the stops whose claim is not released, as the API counts the claims of a draft', () => {
+    const stops = [
+      parseStop(stopFixture({ claim_released: false })),
+      parseStop(stopFixture({ id: STOP_TWO_ID, sequence: 2 })),
+      parseStop(
+        stopFixture({
+          id: STOP_THREE_ID,
+          sequence: 3,
+          state: 'SKIPPED',
+          skipped: {
+            reason_code: 'STOP_REMOVED',
+            note: 'Asked off',
+            skipped_at: '2026-11-03T09:00:00Z',
+          },
+          claim_released: true,
+        }),
+      ),
+    ].filter((stop): stop is NonNullable<typeof stop> => stop !== undefined);
+
+    expect(stops.map(holdsItsRequest)).toEqual([true, true, false]);
+    expect(heldStopCount(stops)).toBe(2);
+  });
+});
+
+/**
+ * A draft counts its claims and never its rows (Batch 13, C1 of the second audit). A stop taken off is kept as history, so the API answers a draft of 64 claims that had one taken off with 65 stops, and the judge
+ * must read it: the answers below are the real ones (`test/fixtures/manifests`, captured by the database test that also asks the 65th claim and is refused). What is not the API's is more than 64 stops that
+ * still hold their request.
+ */
+describe('a draft that keeps its history', () => {
+  // Break caught (Batch 13, C1): a draft whose 65th row is a stop taken off refused as "not the API's", so that the page of a full draft that had a stop taken off could not be read.
+  it.each(['draft-64-held-1-taken-off', 'draft-32-held-33-taken-off'])(
+    'reads the answer the API gave for %s, and counts the claims it holds',
+    (name) => {
+      const body = capturedManifest(name);
+      const rows = (body.stops as { claim_released?: boolean }[]).length;
+      expect(rows).toBeGreaterThan(64);
+      const parsed = parseManifest(body, 'required');
+      expect(parsed?.stops).toHaveLength(rows);
+      expect(parsed === undefined ? 0 : heldStopCount(parsed.stops ?? [])).toBe(
+        (body.stops as { claim_released?: boolean }[]).filter(
+          (stop) => stop.claim_released !== true,
+        ).length,
+      );
+    },
+  );
+
+  // Break caught (Batch 13, C1): the ceiling dropped with the rows, so that a draft holding more than 64 requests, which no answer of this API is, is drawn.
+  it('is still refused with more than 64 stops that hold their request, whatever history comes with them', () => {
+    const history = Array.from({ length: 10 }, (_, index) =>
+      stopFixture({
+        id: `${String(index).padStart(8, '0')}-0000-4000-8000-0000000000aa`,
+        sequence: 100 + index,
+        claim_released: true,
+      }),
+    );
+    const held = Array.from({ length: 65 }, (_, index) =>
+      stopFixture({
+        id: `${String(index).padStart(8, '0')}-0000-4000-8000-000000000000`,
+        sequence: index + 1,
+      }),
+    );
+    expect(
+      parseManifest(manifestFixture({ stops: [...held, ...history] }), 'required'),
+    ).toBeUndefined();
+    expect(
+      parseManifest(manifestFixture({ stops: [...held.slice(0, 64), ...history] }), 'required'),
+    ).toBeDefined();
   });
 });

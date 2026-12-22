@@ -46,7 +46,16 @@ function Doer() {
       const verb = client[method];
       if (verb === undefined) return Promise.reject(new Error(`The client has no ${method}.`));
       return verb(path, {
-        params: { path: { id: ID, riderId: ID, stopId: ID, parcel_id: ID } },
+        params: {
+          path: {
+            id: ID,
+            riderId: ID,
+            stopId: ID,
+            parcel_id: ID,
+            contact_id: ID,
+            discrepancy_id: ID,
+          },
+        },
         body: {},
       });
     };
@@ -59,7 +68,9 @@ const concrete = (path: string): string =>
     .replaceAll('{id}', ID)
     .replaceAll('{riderId}', ID)
     .replaceAll('{stopId}', ID)
-    .replaceAll('{parcel_id}', ID);
+    .replaceAll('{parcel_id}', ID)
+    .replaceAll('{contact_id}', ID)
+    .replaceAll('{discrepancy_id}', ID);
 
 const summaryReads = () => api.requests.filter((request) => request.url.endsWith(SUMMARY)).length;
 

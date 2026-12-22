@@ -1,10 +1,11 @@
 {
-  "id": "01a124d3-7400-7662-b14a-23ce6e4b7a0b",
-  "order_id": "01a124d3-7400-72a5-978c-1960220ec438",
-  "order_code": "ACC-OR-EEARBJ",
+  "id": "01a124d3-7400-7017-be39-b40700e43c6a",
+  "order_id": "01a124d3-7400-7db1-9473-e1552c2d479c",
+  "order_code": "ACC-OR-HECWXT",
   "kind": "REPRICE",
   "state": "REQUESTED",
-  "requested_by": "ad2858c8-6c78-4d49-a9af-834037f6b817",
+  "new_committed_date": null,
+  "requested_by": "3b062016-1627-4833-bbb7-198119bdc7c2",
   "requested_by_name": "Ama Mensah",
   "approved_by": null,
   "approved_by_name": null,
@@ -25,10 +26,10 @@
       "currency": "GHS"
     },
     "payer_allocation": {
-      "sender_minor": 3500,
-      "recipient_minor": 0
+      "sender_minor": 0,
+      "recipient_minor": 3500
     },
-    "commercial_state": "PAYMENT_REQUIRED"
+    "commercial_state": "NO_VENDOR_CHARGE"
   },
   "proposed": {
     "destination_zone_snapshot": {
@@ -51,12 +52,12 @@
       "currency": "GHS"
     },
     "payer_allocation": {
-      "sender_minor": 8000,
-      "recipient_minor": 0
+      "sender_minor": 0,
+      "recipient_minor": 8000
     },
-    "commercial_state": "PAYMENT_REQUIRED"
+    "commercial_state": "NO_VENDOR_CHARGE"
   },
-  "reviewed_terms": "95b2526accb1845405dcc433c6169526460807adb2c37a6d9ede287fe6b8a03c",
+  "reviewed_terms": "9ad3a74d20dd3cb43822707751b02c509c1b079d50f76d28efb4c0e90fd00f16",
   "notice_required": true,
   "notices": [],
   "resulting_allocation": null,
@@ -64,6 +65,6 @@
   "sequence": null,
   "note": "The recipient gave the address again",
   "decision_note": null,
-  "created_at": "2026-11-27T12:15:43.315Z",
+  "created_at": "2026-12-22T17:47:23.660Z",
   "decided_at": null
 }

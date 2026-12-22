@@ -1,3 +1,4 @@
+import type { ConsentChannel } from '../hub-orders/orders-shape';
 import { cannotText } from './capability-words';
 import type { CopyRule } from './problem-copy';
 import { SENIOR_DECIDES } from './receiving-copy';
@@ -21,6 +22,14 @@ const PARCEL_MISSING_ORDER =
   'Parcel missing — this order will not go out unless the parcel is found.';
 const PARCEL_NOT_RECEIVED_ORDER =
   'Parcel not received — the order stays on record, with no price to pay, and will not go out.';
+
+/** How a sender's consent was given, in the floor's words, **one for each channel the contract names**: a `Record` of the contract's own type, so that a channel it adds or takes away is a compile error here (finding D; drafts for the Product Owner). */
+const CONSENT_CHANNEL_WORDS: Readonly<Record<ConsentChannel, string>> = {
+  PORTAL: 'In the vendor’s app',
+  PHONE: 'On a phone call',
+  WHATSAPP: 'On WhatsApp',
+  SMS: 'By text message',
+};
 
 export const ORDERS_WORDS = {
   common: {
@@ -854,12 +863,15 @@ export const ORDERS_WORDS = {
       // On a corridor's batch day a move into the corridor keeps the price, so the words never promise that it changes (the Product Owner, 6 December 2026, D-08-15).
       REPRICE: 'The new address is in another service area, so the price is worked out again.',
     },
+    /** A change that moves the delivery day (B9-08): the address may be the same, so the words never say it is in another service area. */
+    dayHelp: 'The delivery day changes, so the price for the new day is worked out again.',
     state: { REQUESTED: 'Waiting for a decision', APPROVED: 'Approved', REJECTED: 'Rejected' },
     facts: {
       order: 'Order',
       kind: 'What changes',
       goesNow: 'Goes now to',
       goesAfter: 'Would go to',
+      newDay: 'Would be delivered on',
       priceNow: 'Price now',
       priceAfter: 'Price after',
       difference: 'Difference',
@@ -916,6 +928,161 @@ export const ORDERS_WORDS = {
       line: (who: string, outcome: string, why: string | null): string =>
         why === null ? `${who} ${outcome}.` : `${who} ${outcome}: ${why}.`,
     },
+    /**
+     * **Who pays what, payer by payer, before anyone decides** (the review of Batch 11, finding D): for each payer the two figures the API gave, which way that payer's share moves (said by comparing them, never by
+     * working out an amount) and whether that payer is told when the change is approved. A proposed share is not a charge: nothing here says the sender or the recipient agrees to it or is charged it before the
+     * decision. **Drafts for the Product Owner.**
+     */
+    shares: {
+      // Labels that do not begin with the words of the notices (`The sender’s text`): a screen or a test that looks for a notice to the sender by those words never finds a share.
+      sender: 'Sender’s share',
+      recipient: 'Recipient’s share',
+      rises: (before: string, after: string): string => `Goes up, from ${before} to ${after}.`,
+      falls: (before: string, after: string): string => `Goes down, from ${before} to ${after}.`,
+      stays: (amount: string): string => `Stays at ${amount}.`,
+      willBeTold: 'Told when this is approved.',
+      notTold: 'Not told: this share does not change.',
+    },
+    /**
+     * **What an approval needs before a share goes up**, said from the two figures the API gave and not from a rule of the screen: to the officer who asked for a change of day, once the request is made, and beside the
+     * change for the one who decides. The recipient's own agreement is a record of a call; no screen of a change of address or of day gives it or takes it for granted. **Drafts for the Product Owner.**
+     */
+    /**
+     * What the checker's page does not carry (Batch 13, B3 of the second audit), said as what is not shown and where it is: the first promise of the order, the last day a new day can be agreed (the window and the
+     * extension the parcel may hold), whether a draft run holds the parcel and the recipient's recorded agreement are the order's and the call's to show. The change's own read carries none of them, and **nothing
+     * is guessed or worked out here**. **Drafts for the Product Owner.**
+     */
+    notShown: {
+      /** Said where the API gave no facts for a change that waits (the read could not make them): nothing is guessed in their place. */
+      lead: 'The facts this decision rests on could not be read: the day the order was first promised for, the last day a new day can be agreed, the draft run that holds the parcel, and what the recipient has agreed. They are not guessed here. Read the change again before you decide.',
+      order: 'The order shows its promises and their history.',
+      call: 'The call shows what the recipient agreed.',
+      openOrder: 'Open the order',
+      openCall: 'Open the call',
+      readAgain: 'Read the change again',
+    },
+    /**
+     * **What the decision rests on, beside the change** (Batch 14, item 06): the first promise, the last day a new day can be agreed, the draft run that holds the parcel and what the approval would find of the
+     * recipient's agreement now, as the API told them (`decision_facts`). **Nothing is worked out here**, a missing fact is told as missing and never as zero or as an acceptable value, and the next step follows the
+     * API's own word for the agreement. **Drafts for the Product Owner.**
+     */
+    decisionFacts: {
+      title: 'What the decision rests on',
+      firstPromise: 'First promised for',
+      lastNewDay: 'Last day a new day can be agreed',
+      draft: 'Draft run',
+      agreement: 'The recipient’s agreement',
+      next: 'What it needs next',
+      notRecorded: 'Not recorded',
+      lastNewDayUnknown: {
+        WINDOW_UNSET: 'Not known: the hub has set no window for a new day',
+        WINDOW_INVALID: 'Not known: the hub’s window for a new day is not a usable number',
+        NO_PROMISE: 'Not known: this order has no first promise',
+      },
+      lastNewDayNotTold: 'Not known: the API did not say why',
+      noDraft: 'On no draft run',
+      draftIs: (code: string, day: string, state: string): string =>
+        `${code}, for ${day} (${state})`,
+      agreementIs: {
+        NOT_NEEDED: 'Not needed: the recipient’s share does not go up.',
+        // The day is told where the record names one (an order not yet in the delivery pipeline has none): never a day that was not recorded.
+        GIVEN: (by: string, amount: string, day: string | undefined): string =>
+          day === undefined
+            ? `${by} agreed to pay ${amount}.`
+            : `${by} agreed to pay ${amount} for ${day}.`,
+        SPOKEN_BY_RECEIVER: (amount: string | undefined, day: string): string =>
+          amount === undefined
+            ? `A receiver the recipient named proposed this place for ${day}. No amount was recorded for them, and what a receiver says never raises what the recipient pays.`
+            : `A receiver the recipient named spoke for ${day}, and the record holds ${amount} beside it. What a receiver says never raises what the recipient pays.`,
+        PRICE_REFUSED:
+          'Not given: the recipient refused or disputed the price, and nothing since has settled it.',
+        DECLINED:
+          'Not given: Ops declined the place the recipient asked for, and no request waits now.',
+        MISSING:
+          'Not recorded: no agreement of the recipient stands for this amount, this day and this place.',
+      },
+      by: { RECIPIENT: 'The recipient', DESIGNATED_RECEIVER: 'A receiver the recipient named' },
+      nextStep: {
+        NOT_NEEDED: 'Nothing more is needed from the recipient: decide the change.',
+        GIVEN:
+          'The recipient’s agreement stands: decide the change. The officer who recorded it does not decide it.',
+        SPOKEN_BY_RECEIVER:
+          'The approval will be refused. The recipient is to agree to this amount themselves: an officer who received it from the recipient records it here, or on the parcel’s call page.',
+        PRICE_REFUSED:
+          'The approval will be refused while the refusal stands. Reject this change, have the refusal settled first, or record the recipient’s agreement here if they have now agreed.',
+        DECLINED:
+          'The approval will be refused. The recipient is to agree to this amount: an officer who received it by phone or on WhatsApp records it here, or it is agreed on a call.',
+        MISSING:
+          'The approval will be refused. An officer who received the recipient’s agreement to this amount by phone or on WhatsApp records it here, or it is recorded on the parcel’s call page. Another officer then decides.',
+      },
+      /** How the agreement an officer recorded was received, who recorded it and when: told beside the agreement and never for the agreement a call carries. */
+      recordedLabel: 'How it was recorded',
+      recordedAs: (how: string, who: string, when: string): string =>
+        `Received ${how}, recorded by ${who} on ${when}.`,
+      recordedHow: { PHONE_CALL: 'by phone call', WHATSAPP: 'in a message on WhatsApp' },
+      recordedByUnknown: 'an officer',
+    },
+    needs: {
+      sender:
+        'The sender’s share goes up, so the sender’s consent has to be recorded: how it was given, and who gave it. The senior officer who decides records it with the decision.',
+      recipient:
+        'The recipient’s share goes up, so the recipient’s own agreement to the new amount has to be recorded first: on a call, or by an officer who received it by phone or on WhatsApp, on this page. Where it is needed and missing, the approval is refused and nothing changes.',
+    },
+    /**
+     * **The recipient's agreement, recorded by the officer who received it** (the owner's decisions 1 and 7 of 22 December 2026; contract 5.208.0): how it was received, as it was (a message on WhatsApp is never a
+     * phone call), asked of the officer with nothing chosen for them, and kept with their name and the time. It is financial consent and nothing else: no call is made and the delivery is not confirmed. **Drafts for the Product Owner.**
+     */
+    record: {
+      title: 'Record the recipient’s agreement',
+      lead: (before: string, after: string): string =>
+        `This change raises what the recipient pays, from ${before} to ${after}. If the recipient has agreed to pay ${after} and you received that agreement yourself, record it here. It is kept with your name and the time. It is not a call, and it does not confirm the delivery.`,
+      channelLegend: 'How you received the agreement',
+      channelHelp:
+        'Nothing is chosen for you. A message on WhatsApp is not recorded as a phone call.',
+      channels: { PHONE_CALL: 'By phone call', WHATSAPP: 'In a message on WhatsApp' },
+      channelRequired: 'Choose how you received the agreement.',
+      act: 'Record the agreement',
+      confirmTitle: 'Record the recipient’s agreement?',
+      confirmBody: (amount: string, how: string): string =>
+        `You are recording that the recipient agreed to pay ${amount}, received ${how}. It is kept with your name and the time and cannot be changed. A different officer decides the change.`,
+      confirmYes: 'Yes, record it',
+      cancel: 'Not yet',
+      how: { PHONE_CALL: 'by phone call', WHATSAPP: 'in a message on WhatsApp' },
+      done: 'The recipient’s agreement is recorded. A different officer can now decide this change.',
+    },
+    /**
+     * **The sender's consent, entered by the officer who decides** (finding D): how it was given and who gave it, **nothing chosen and nothing filled in for the officer**, asked for only where the sender's own share
+     * goes up (and after the API says it is needed). It is the officer's record of something said outside this page; it changes nothing by itself, and the share becomes the new amount only when the change is approved.
+     * **Drafts for the Product Owner.**
+     */
+    consent: {
+      title: 'The sender’s consent',
+      lead: (before: string, after: string): string =>
+        `The sender’s share goes up, from ${before} to ${after}. Before you approve, record how the sender’s consent was given and who gave it. It is kept with your decision and changes nothing by itself.`,
+      channelLegend: 'How the consent was given',
+      channelHelp: 'Nothing is chosen for you.',
+      channels: CONSENT_CHANNEL_WORDS,
+      whoLabel: 'Who gave it',
+      whoHelp: 'The name of the person who gave the sender’s consent. Do not write a phone number.',
+      channelRequired: 'Choose how the consent was given.',
+      whoRequired: 'Write who gave the consent.',
+      whoNumber: 'Write the person’s name, not a phone number.',
+      /** Said when what the officer entered was for terms that are not the terms shown now: it is gone, and asked for again. */
+      cleared:
+        'The terms changed, so what you entered for the sender’s consent was cleared: it was for the earlier terms. Enter it again for the terms shown now.',
+    },
+    /** Where the recipient's own agreement is recorded, for a session that may open it. */
+    agreement: {
+      open: 'Open the call for this order',
+    },
+    /**
+     * **The terms changed while the checker looked** (finding D): the change was read again and its terms are not the ones that were opened. The terms now are shown, the earlier ones are kept beside them to
+     * compare, and nothing entered for the earlier terms is kept. **Drafts for the Product Owner.**
+     */
+    earlier: {
+      title: 'The terms you opened before',
+      lead: 'This change was read again and its terms are not the ones you opened. The terms now are shown above, and the earlier ones are here to compare. What you entered for the earlier terms is not kept.',
+    },
     acts: {
       request: 'Send to another address',
       approve: 'Approve',
@@ -956,6 +1123,9 @@ export const ORDERS_WORDS = {
         REPRICE:
           'The order goes to the new address and the difference is added beside the fixed price. The hub checks again whether payment is due.',
       },
+      /** A change that moves the day (B9-08, finding D): the order is promised for the new day, which is not a new address. */
+      approveBodyDay:
+        'The order is promised for the new day and the difference is added beside the fixed price. The hub checks again whether payment is due.',
       rejectBody: 'Nothing changes on the order.',
       reviewed: 'You are approving what is shown on this page, as it is now.',
       noteLabel: 'Note (optional)',
@@ -1860,6 +2030,52 @@ export const ORDERS_COPY: readonly CopyRule[] = [
   },
   { operation: 'decideOrderTermsChange', text: 'The decision was not saved.' },
   { operation: 'decideOrderTermsChange', code: 'PERMISSION_DENIED', text: SENIOR_DECIDES },
+  { operation: 'recordOrderTermsAgreement', text: 'The agreement was not recorded.' },
+  {
+    operation: 'recordOrderTermsAgreement',
+    code: 'PERMISSION_DENIED',
+    text: cannotText('pricing.reprice.request', 'record what the recipient agreed to pay'),
+  },
+  { operation: 'recordOrderTermsAgreement', code: 'NOT_FOUND', text: ORDERS_WORDS.terms.notFound },
+  {
+    operation: 'recordOrderTermsAgreement',
+    code: 'HUB_SCOPE_VIOLATION',
+    text: 'This change is at a hub your account does not work in.',
+  },
+  {
+    operation: 'recordOrderTermsAgreement',
+    code: 'STATE_CONFLICT',
+    text: 'This change is not as it was when you opened it, so the agreement was not recorded. Read it again.',
+  },
+  {
+    operation: 'recordOrderTermsAgreement',
+    context: 'stale',
+    code: 'STATE_CONFLICT',
+    text: ORDERS_WORDS.terms.stale,
+  },
+  {
+    operation: 'recordOrderTermsAgreement',
+    context: 'already_decided',
+    code: 'STATE_CONFLICT',
+    text: ORDERS_WORDS.terms.stale,
+  },
+  {
+    operation: 'recordOrderTermsAgreement',
+    context: 'agreement_not_needed',
+    code: 'STATE_CONFLICT',
+    text: 'This change does not raise what the recipient pays, so there is no agreement to record.',
+  },
+  {
+    operation: 'recordOrderTermsAgreement',
+    context: 'agreement_recorded',
+    code: 'STATE_CONFLICT',
+    text: 'An agreement is already recorded for this change. Read it again to see it.',
+  },
+  {
+    operation: 'recordOrderTermsAgreement',
+    code: 'VALIDATION_FAILED',
+    text: 'The amount is not the one this change asks the recipient to pay, so nothing was recorded. Read the change again.',
+  },
   { operation: 'decideOrderTermsChange', code: 'NOT_FOUND', text: ORDERS_WORDS.terms.notFound },
   {
     operation: 'decideOrderTermsChange',
@@ -1871,11 +2087,38 @@ export const ORDERS_COPY: readonly CopyRule[] = [
     code: 'STATE_CONFLICT',
     text: ORDERS_WORDS.terms.stale,
   },
+  // The terms the request was made on are not the terms in force now: the request itself is what is out of date, and reading it again shows the same request. It is rejected and asked for again (the review of Batch 11,
+  // finding D; this sentence was "Reload to see it as it is now", which led nowhere: a draft for the Product Owner).
   {
     operation: 'decideOrderTermsChange',
     context: 'terms_changed',
     code: 'STATE_CONFLICT',
-    text: 'The price or the way it is paid changed after this request was made, so nothing was saved. Reload to see it as it is now.',
+    text: 'The prices, the zones or the way this order is paid changed after the request was made, so nothing was saved. Reject this request and ask for it again, so that the new terms are looked at.',
+  },
+  {
+    operation: 'decideOrderTermsChange',
+    context: 'configuration_moved',
+    code: 'STATE_CONFLICT',
+    text: 'The prices or the zones changed while this was being decided, so nothing was saved. Reload and approve again. If it is refused again, reject this request and ask for it again at the new prices.',
+  },
+  // What a rise needs (finding D): the sender's consent, entered with the approval, and the recipient's own agreement, recorded on a call. Drafts for the Product Owner.
+  {
+    operation: 'decideOrderTermsChange',
+    context: 'vendor_consent_required',
+    code: 'STATE_CONFLICT',
+    text: 'The sender’s consent is needed before the sender’s share goes up, so nothing was changed. Close this, record how it was given and who gave it, then approve again.',
+  },
+  {
+    operation: 'decideOrderTermsChange',
+    context: 'recipient_agreement_required',
+    code: 'STATE_CONFLICT',
+    text: 'The recipient’s own agreement to the new amount is not recorded yet, so nothing was changed. An officer who received it by phone or on WhatsApp records it on this page, or it is recorded on the parcel’s call page. Approve again once it is recorded, and not by the officer who recorded it.',
+  },
+  {
+    operation: 'decideOrderTermsChange',
+    context: 'agreement_self_recorded',
+    code: 'SELF_APPROVAL_FORBIDDEN',
+    text: 'You recorded the recipient’s agreement this change rests on, so a different officer decides it. Nothing was changed.',
   },
   {
     operation: 'decideOrderTermsChange',

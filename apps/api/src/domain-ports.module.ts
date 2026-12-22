@@ -1,5 +1,6 @@
 import { Global, Module } from '@nestjs/common';
 
+import { recipientRecordLookupSources } from './dispatch/recipient-record-lookup.adapter.js';
 import { riderRecordLookupSources } from './dispatch/rider-record-lookup.adapter.js';
 import { FleetRunCustody } from './fleet/fleet-run-custody.adapter.js';
 import { hubQueueCounters } from './hub/hub-queue-counters.adapter.js';
@@ -64,6 +65,7 @@ import { vendorRecordLookupSources } from './vendor/vendor-record-lookup.adapter
         ...pickupRecordLookupSources(),
         ...vendorRecordLookupSources(),
         ...riderRecordLookupSources(),
+        ...recipientRecordLookupSources(),
         ...staffRecordLookupSources(),
       ],
     },

@@ -4,15 +4,20 @@ import type { ForbiddenKind } from '../../components/ui/forbidden-state/Forbidde
 import { OperationFailure, type Violation } from '../api/api-response';
 import { StaleSessionError } from '../session/session-boundary';
 import { refusalText } from './capability-words';
+import { COMMITMENT_COPY } from './commitment-copy';
+import { DISPATCH_COPY } from './dispatch-copy';
 import { HUB_INTAKE_COPY } from './hub-intake-copy';
+import { LOCATION_COPY } from './location-copy';
 import { RECEIVING_COPY } from './receiving-copy';
 import { SENDER_BLOCK_COPY } from './sender-block-copy';
 import { MANIFEST_COPY } from './manifest-copy';
 import { NOTIFICATION_COPY } from './notification-copy';
 import { ORDERS_COPY } from './orders-copy';
 import { PICKUP_COPY } from './pickup-copy';
+import { PLANNING_COPY } from './planning-copy';
 import { PICKUP_WORK_COPY } from './pickup-work-copy';
 import { RIDER_COPY } from './rider-copy';
+import { RUN_COPY } from './run-copy';
 import { STAFF_COPY } from './staff-copy';
 import { RATE_LIMITED_MESSAGE, rateLimitWaitSeconds } from './rate-limit';
 import { VENDOR_COPY } from './vendor-copy';
@@ -358,6 +363,11 @@ export const PROBLEM_COPY: readonly CopyRule[] = [
   ...RECEIVING_COPY,
   ...ORDERS_COPY,
   ...NOTIFICATION_COPY,
+  ...DISPATCH_COPY,
+  ...COMMITMENT_COPY,
+  ...PLANNING_COPY,
+  ...RUN_COPY,
+  ...LOCATION_COPY,
 ];
 
 const DEFAULT_MESSAGE: Readonly<Record<Exclude<ProblemKind, 'forbidden'>, string>> = {

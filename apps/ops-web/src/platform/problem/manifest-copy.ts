@@ -20,6 +20,87 @@ const OTHER_HUB_HANDOVER = 'This custody handover belongs to a hub your account 
 const CLOSE_REFUSED =
   'Your account can’t close a run in the hub’s name. Ask an administrator for access.';
 
+const count = (n: number, one: string, many: string): string =>
+  `${String(n)} ${n === 1 ? one : many}`;
+
+/**
+ * What the page of a draft pickup run says when requests are added to it and when a stop is taken off it (SLICE-002, R14; `AC-SLICE-002-30`, `-31`): drafts for the Product Owner, in plain words. **A rule is
+ * said where the choice is made** (before the act) **and the news says only what the answer shows**: an addition says the requests were added and, for a draft with a rider, that they are committed to it, which the
+ * answer shows by naming the rider; a removal says the stop was taken off and kept, and tells what became of its request only from a read of the request. Nothing is said of telling the rider (the Rider app's, SLICE-016),
+ * of a price, of a role or of a key.
+ */
+export const STOPS_WORDS = {
+  /** In the facts of the run, after its stops: "3 stops, 1 taken off". */
+  taken: (taken: number): string => `${String(taken)} taken off`,
+  add: {
+    title: 'Add requests',
+    pool: (hub: string): string =>
+      `These are the confirmed pickups of ${hub} that no pickup run holds. A pickup whose late booking waits for an Ops decision is not in it. Your choice is kept as you move between pages.`,
+    room: (held: number, most: number): string =>
+      `This pickup run holds ${String(held)} of at most ${String(most)} requests, so ${String(most - held)} more can be added.`,
+    full: (most: number): string =>
+      `This pickup run holds ${String(most)} requests, the most a pickup run takes. Use another pickup run for the rest.`,
+    pastDay:
+      'The day of this pickup run has passed, so no request can be added to it. Take stops off it, or cancel it and plan its requests again for a day that has not passed.',
+    ordering:
+      'The stops are being put in a new order. Save or discard that order before you add requests.',
+    chooseSome: 'Choose at least one request from the pool.',
+    listLabel: 'The requests to add, in order',
+    noneChosen: 'No request is chosen yet.',
+    chosen: (n: number): string =>
+      `${count(n, 'request', 'requests')} chosen. ${n === 1 ? 'It follows' : 'They follow'} the last stop${n === 1 ? '' : ', in this order'}.`,
+    emptyList: 'Choose requests from the pool to add them.',
+    withRider:
+      'This pickup run has a rider, so each request you add is committed to that rider, as the rest of the run is: the vendor can no longer cancel it themselves.',
+    button: 'Add to the pickup run',
+    checkRun: 'Check the pickup run',
+    reloadRun: 'Reload the pickup run',
+    onTheRun: 'Already on this pickup run.',
+    removeOnTheRun: 'Take out the requests marked as already on this pickup run, then add.',
+    capacity: (most: number): string =>
+      `A pickup run holds at most ${String(most)} requests, and this choice would take it over. Take some out of the choice.`,
+    truncated: (shown: number): string =>
+      `Only the first ${String(shown)} refusals are shown. Put those right and add again to see any others.`,
+    laterDay: 'Promised for a later day than this run’s',
+    choiceFull: (room: number): string =>
+      `This pickup run has room for ${String(room)} more, and that many are chosen. Use another pickup run for the rest.`,
+    refreshWaits: 'Refresh waits until the requests are added.',
+    noReasons:
+      'No carry-over reason is configured yet, so a pickup from an earlier day cannot be added to this pickup run. The reasons are added to the reason catalogue by an administrator of the settings.',
+    added: (n: number, committed: boolean): string =>
+      `${n === 1 ? '1 request is' : `${String(n)} requests are`} added after the last stop.${
+        committed
+          ? ` ${n === 1 ? 'It is' : 'They are'} committed to the rider of this pickup run.`
+          : ''
+      }`,
+  },
+  remove: {
+    button: 'Take off',
+    label: (sequence: number, code: string | undefined): string =>
+      `Take off stop ${String(sequence)}${code === undefined ? '' : `, ${code}`}`,
+    title: (sequence: number): string => `Take stop ${String(sequence)} off the pickup run?`,
+    consequence: (withRider: boolean): string =>
+      `The stop stays in the history of this pickup run, marked as taken off, with your note. Its request, if it is still confirmed, goes back to the pool${withRider ? ' and is no longer committed to the rider' : ''}. A request cancelled in the meantime stays cancelled.`,
+    noteLabel: 'Why it is taken off',
+    noteHelp: 'One line, kept with the stop. Leave out phone numbers and email addresses.',
+    confirm: 'Take the stop off',
+    /** From the answer alone: the stop was taken off and is kept. */
+    done: (sequence: number, code: string | undefined): string =>
+      `Stop ${String(sequence)}${code === undefined ? '' : ` (${code})`} is taken off the pickup run. It stays in the history of the run, with your note.`,
+    /**
+     * From a read of the request after the act: it is still confirmed, and taking the stop off released it (and, when the run has a rider and the read says so, no rider is committed to it). **What the read cannot
+     * prove it does not say**: the request carries no flag of being on a run, so whether another officer's draft has taken it again since is shown by the pool below and never told here (Batch 13, C1).
+     */
+    released: (uncommitted: boolean): string =>
+      uncommitted
+        ? 'The request is still confirmed, and taking the stop off released it: no rider is committed to it. The pool below shows whether another run holds it now.'
+        : 'The request is still confirmed, and taking the stop off released it. The pool below shows whether another run holds it now.',
+    /** From a read of the request after the act: cancelled meanwhile. */
+    cancelled:
+      'The request was cancelled in the meantime, so it keeps its status and the charge decision made when it was cancelled, and it does not go back to the pool.',
+  },
+} as const;
+
 export const MANIFEST_COPY: readonly CopyRule[] = [
   // The reads.
   { operation: 'listPickupManifests', text: 'The pickup runs could not be loaded.' },
@@ -138,6 +219,76 @@ export const MANIFEST_COPY: readonly CopyRule[] = [
     operation: 'setManifestStopOrder',
     code: 'VALIDATION_FAILED',
     text: 'That order was not accepted: a stop that is no longer to be worked keeps its place, and every stop is listed once. Reload the pickup run and arrange the stops again.',
+  },
+
+  // Adding requests to a draft (SLICE-002, R14; AC-SLICE-002-30). A refused list adds nothing, and what the officer chose is kept.
+  {
+    operation: 'addPickupStops',
+    text: 'The requests were not added. Nothing was changed: try again.',
+  },
+  {
+    operation: 'addPickupStops',
+    code: 'PERMISSION_DENIED',
+    text: 'Your account can’t add requests to a pickup run. Ask an administrator for access.',
+  },
+  { operation: 'addPickupStops', code: 'HUB_SCOPE_VIOLATION', text: OTHER_HUB },
+  { operation: 'addPickupStops', code: 'NOT_FOUND', text: NOT_FOUND },
+  {
+    operation: 'addPickupStops',
+    code: 'STATE_CONFLICT',
+    text: 'Nothing was added: the pickup run changed after you opened it, or it is no longer a draft. Reload it to see where it stands. Your choice is kept.',
+  },
+  {
+    operation: 'addPickupStops',
+    context: 'past_day',
+    code: 'STATE_CONFLICT',
+    text: 'The day of this pickup run has passed, so no request can be added to it and nothing was added. Take stops off it, or cancel it and plan its requests again for a day that has not passed.',
+  },
+  {
+    operation: 'addPickupStops',
+    code: 'ALREADY_MANIFESTED',
+    text: 'A request you chose is already on a pickup run, so none was added. The requests marked below are not available: refresh the pool and choose again.',
+  },
+  {
+    operation: 'addPickupStops',
+    code: 'VALIDATION_FAILED',
+    text: 'Some of what you chose was not accepted, so none was added. Each request that was refused is marked below, and the rest of your choice is kept.',
+  },
+  {
+    operation: 'addPickupStops',
+    code: 'REASON_REQUIRED',
+    text: 'A request carried over from an earlier day needs a reason, and a note where the reason asks for one, so none was added. Check the requests marked below.',
+  },
+  {
+    operation: 'addPickupStops',
+    code: 'REASON_NOT_ACTIVE',
+    text: 'A carry-over reason you chose can no longer be used, so none was added. Choose another for the requests marked below.',
+  },
+  {
+    operation: 'addPickupStops',
+    context: 'unknown-outcome',
+    text: 'We could not confirm whether the requests were added. Try again: the same list is sent again safely and is not added twice.',
+  },
+
+  // Taking a stop off a draft (SLICE-002, R14; AC-SLICE-002-31). The stop stays as history, with the note.
+  { operation: 'removePickupStop', text: 'The stop was not taken off.' },
+  {
+    operation: 'removePickupStop',
+    code: 'PERMISSION_DENIED',
+    text: 'Your account can’t take a stop off a pickup run. Ask an administrator for access.',
+  },
+  { operation: 'removePickupStop', code: 'HUB_SCOPE_VIOLATION', text: OTHER_HUB },
+  { operation: 'removePickupStop', code: 'NOT_FOUND', text: NOT_FOUND },
+  {
+    operation: 'removePickupStop',
+    code: 'STATE_CONFLICT',
+    text: 'The stop was not taken off: the pickup run changed after you opened it, or the stop was resolved meanwhile (a request on it may have been cancelled). Reload the pickup run to see where it stands.',
+  },
+  { operation: 'removePickupStop', code: 'REASON_REQUIRED', text: NOTE_NEEDED },
+  {
+    operation: 'removePickupStop',
+    code: 'VALIDATION_FAILED',
+    text: 'The stop was not taken off: the note was not accepted, or the stop is no longer on this pickup run. Check the note, and reload the pickup run if it is fine.',
   },
 
   // Assigning a rider.

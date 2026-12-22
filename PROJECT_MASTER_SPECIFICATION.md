@@ -225,7 +225,7 @@ The same final itemized-order payment gate applies to the one-package exception.
 ### 5.2.4 Delivery attempts and returns
 
 - A later delivery attempt creates no separate redelivery charge; the original payer allocation remains linked to the parcel.
-- After all approved delivery attempts fail, the original delivery fee is cancelled/reversed and the parcel enters return-to-vendor processing.
+- When authorised Ops commits a formal return, the original delivery fee is cancelled/reversed and the parcel enters return-to-vendor processing (`MSC-DEC-350`, written here 14 December 2026; amends "After all approved delivery attempts fail").
 - One standard configurable flat return fee becomes earned at formal return-workflow start.
 - Approved registered vendors receive the return fee on the next statement; an individual/ad-hoc sender must pay before physical return handover unless an approved auditable waiver or exception applies.
 - Ops may request a full or partial waiver under an approved reason; Senior Ops independently approves or rejects it, preserving the original charge and linked adjustment.
@@ -585,8 +585,8 @@ Customer Support and Warehouse Supervisor were evaluated and deliberately did no
 | Adjudicate Damaged/Dispute | No | Yes | Yes | No | No |
 | Request price correction | Yes | Yes | Yes | No | No |
 | Approve/reject price correction | No | Yes | Yes | No | No |
-| Work recipient confirmation queue | Yes | Yes | Yes | No | No |
-| Build/dispatch delivery run | Yes | Yes | Yes | No | No |
+| Work recipient confirmation queue | Yes | Yes | Yes | No | Delivery-day calls of its own released run only |
+| Build/dispatch delivery run | Yes | Yes | Yes | No | Receives the approved load of its own run |
 | Manage courier registry | No | Yes | Yes | No | No |
 | Perform courier handoff | No | No | No | No | Owned outbound run only |
 | Manage configurable reason pills | No | Yes | Yes | No | No |
@@ -595,7 +595,7 @@ Customer Support and Warehouse Supervisor were evaluated and deliberately did no
 | Escalate suspended-vendor held parcel to claims/security | No | No | Yes | No | No |
 | Suspend an Ops Staff member or Rider | No | Yes, hub-scoped with reason/audit | Yes, required if target is Senior Ops or Platform Admin | No | No |
 
-The Rider-column value on "Confirm/dispute own collection" ("Ad-hoc code-entry path only") is a Rider capability, not an Ad-hoc Sender one: Ad-hoc Sender has no authenticated portal role (Section 11.3) and holds no permission in this system. Per `OQ-009`/`MSC-DEC-115`, the collection code is sent by SMS to the ad-hoc sender, who gives it to the rider; the rider is the one who enters it. Every row above maps to one or more entries in the permission catalog defined in Section 11.6; this matrix is retained as the human-readable policy view, and the catalog is the enforcement-level source of truth.
+The Rider-column value on "Confirm/dispute own collection" ("Ad-hoc code-entry path only") is a Rider capability, not an Ad-hoc Sender one: Ad-hoc Sender has no authenticated portal role (Section 11.3) and holds no permission in this system. Per `OQ-009`/`MSC-DEC-115`, the collection code is sent by SMS to the ad-hoc sender, who gives it to the rider; the rider is the one who enters it. Every row above maps to one or more entries in the permission catalog defined in Section 11.6; this matrix is retained as the human-readable policy view, and the catalog is the enforcement-level source of truth. The Rider values on "Work recipient confirmation queue" and "Build/dispatch delivery run" (the Product Owner, 6, 13 and 14 December 2026; amends "No") are the rider's own acts: the delivery-day calls of the run released to it and the receipt of its approved load. A rider neither escalates, applies a change nor approves a load.
 
 ## 11.5 Remaining permission work
 
@@ -652,7 +652,7 @@ Melarc Platform’s first major release is a logistics operating ERP covering th
 
 - Vendor administration
 - Rider and staff administration
-- Fleet, fuel, and maintenance management, with motorcycles-only Melarc-owned assets and one permanent motorcycle assignment per rider until formal transfer
+- Fleet, fuel, and maintenance management, with motorcycles-only Melarc-owned assets and one permanent motorcycle assignment per rider until formal transfer (superseded 13 December 2026 by the shared pool of §34.10)
 - System settings and permissions
 - Operational, financial, vendor, rider, service-level, and fleet dashboards/reports
 
@@ -695,11 +695,11 @@ Version 1 launches with one active hub but must model multiple hubs without rede
 
 - A motorcycle-only operational fleet register
 - Melarc-owned motorcycles only
-- One permanent motorcycle assignment per active rider until formal transfer
+- One permanent motorcycle assignment per active rider until formal transfer (superseded 13 December 2026 by the shared pool of §34.10)
 - Active, serviceable unassigned motorcycles may be held as hub spares
-- Hub Senior Ops directly performs permanent transfers with a mandatory reason and audit history
-- A pre-run motorcycle breakdown is handled by reassigning the run to another available rider with a functioning assigned motorcycle
-- A rider-reported breakdown remains pending until hub Senior Ops confirms or rejects it; confirmation makes the motorcycle unavailable for new runs
+- Hub Senior Ops directly performs permanent transfers with a mandatory reason and audit history (superseded 13 December 2026, §34.10)
+- A pre-run motorcycle breakdown is handled by reassigning the run to another available rider with a functioning assigned motorcycle (superseded 13 December 2026: a checked spare for the same rider first, §34.10)
+- A rider-reported breakdown remains pending until hub Senior Ops confirms or rejects it; confirmation makes the motorcycle unavailable for new runs (superseded 13 December 2026: a reported motorcycle is blocked at once, §34.10)
 - An active-run breakdown uses an audited custody handover to a replacement rider, with return to the responsible hub where safe field handover is impossible
 - An authorized maintenance user records repair/inspection completion, and hub Senior Ops independently approves return to service
 - The motorcycle register requires internal asset ID, registration number/plate, make, model, model year, colour, chassis number, engine number, acquisition date, responsible hub, current rider assignment, odometer, and operational status
@@ -862,7 +862,7 @@ Customer Support and Warehouse Supervisor were evaluated and deliberately kept i
 
 - Provide a confirmation-call queue grouped/filterable by operationally useful dimensions.
 - Record confirmed, reschedule, address-correction, and unreachable outcomes.
-- Hold non-confirmed orders out of the run-ready pool.
+- Let an order join a draft run before its call, and keep it out of dispatch until its confirmation allows it; an order held by a call outcome stays held (Sections 24.2 and 24.3; the Product Owner, 14 December 2026, D-02-31, carrying the ruling of 6 December 2026; amends "Hold non-confirmed orders out of the run-ready pool").
 - Build lane-compatible delivery runs, reorder stops, assign rider/courier, and dispatch atomically.
 - Provide senior queues for unreachable recipients and courier issues.
 
@@ -1040,8 +1040,8 @@ For a doorstep-delivery stop, Melarc Rider must:
 3. Require the rider to enter a valid delivery OTP before the parcel can be marked delivered. The OTP is sent only to the recipient phone recorded by Melarc. The recorded recipient may forward it to another person receiving on their behalf.
 4. Treat the valid OTP as the sole Product Owner-mandated proof. Version 1 does not additionally require receiver name, relationship, signature, or delivery photograph.
 5. On failure, record the approved failure outcome and return the parcel to its responsible hub after the run. Riders may not retain parcels overnight.
-6. Show that a parcel is limited to one initial attempt and two approved reattempts.
-7. After attempts are exhausted, execute the assigned return-to-vendor work. Physical return handover closes only when the rider submits a valid return OTP sent to the vendor/sender contact recorded for that return; that contact may forward it to another receiver.
+6. Show the parcel's current attempt number; there is no fixed journey ceiling, and each further trip is a redelivery Ops approves (`MSC-DEC-350`, written here 14 December 2026; amends "limited to one initial attempt and two approved reattempts").
+7. When authorised Ops has committed a return (`MSC-DEC-350`; amends "After attempts are exhausted"), execute the assigned return-to-vendor work. Physical return handover closes only when the rider submits a valid return OTP sent to the vendor/sender contact recorded for that return; that contact may forward it to another receiver.
 
 Fully vendor/sender-paid deliveries skip recipient collection but still require the valid delivery OTP. Ad-hoc return handover remains blocked until any required return fee is paid or an approved auditable exception applies.
 
@@ -1091,22 +1091,30 @@ Recipients are not Melarc account holders in the current product baseline. Recip
 
 ### Heads-up SMS
 
-- Triggered server-side at itemization close if enabled.
+- Triggered server-side, in a delivery zone management has enabled, for an eligible parcel with a confirmed future batch delivery date, with the commitment's date and never one inferred from the destination (the Product Owner, 14 December 2026; amends "at itemization close if enabled").
 - Sent once per parcel.
 - Informational; the documented source says it contains no link or code.
 - Must not repeat merely because the delivery date is rescheduled.
-- Is governed by a global kill switch.
+- Is governed by a global kill switch and a setting for each zone (the Product Owner, 14 December 2026).
+
+### Delivery-morning SMS
+
+Added by the Product Owner, 13 and 14 December 2026.
+
+- Mandatory, and the only routine message before delivery: sent automatically before the rider's calls; Ops may send it earlier, which replaces the scheduled send for that parcel and delivery day.
+- States the exact outstanding delivery fee the recipient owes, with no payment method; where nothing is owed it says no fee is due; an unresolved amount is not guessed, and Ops is shown the issue.
+- A failure is recorded for Ops and never blocks a dispatch; a sent or delivered message never proves availability.
 
 ### Delivery-day confirmation call
 
-- Worked by authorized Ops users. The assigned Rider makes the first call, from the calls of a run assigned to it, a draft run included, and Ops may call too and need not (the Product Owner, 6 December 2026).
-- Is mandatory before a doorstep parcel leaves the hub, regardless of payer; a parcel may be planned onto a draft run before the call, and the run is not dispatched while it has not been called or its call awaits an Ops decision (the Product Owner, 6 December 2026; amends "enters a delivery run").
-- A call that got no answer may still go with its run when Ops keeps it, because most recipients call back; the next-stop call is its second chance. Ops must choose for each unanswered parcel, keep it or take it off, before the run is dispatched, and a parcel taken off returns to the ready pool only when Ops has resolved whatever holds it (the Product Owner, 6 December 2026).
+- Worked by authorized Ops users and the assigned Rider. The assigned Rider makes the delivery-day call, from the calls of a run released for calls, even where Ops has confirmed the order in advance or earlier that day; Ops may call and may take a call over, which never satisfies the rider's duty (the Product Owner, 13 and 14 December 2026; amends the ruling of 6 December 2026 that the rider makes the first call and Ops may call instead).
+- Is mandatory before a doorstep parcel leaves the hub, regardless of payer; a parcel may be planned onto a draft run before the call, and the load is not approved while the parcel has neither the rider's delivery-day confirmation nor a carrying path Ops has chosen (the Product Owner, 6 and 13 December 2026; amends "enters a delivery run").
+- A recipient not reached may still be carried only by Ops's explicit, reasoned choice: after at least two unsuccessful delivery-day attempts at least 15 minutes apart, one the rider's, where nobody reached the recipient; or with explicit authorisation where Ops reached them and the rider did not, or someone else answered and offered to receive. A switched-off or wrong number, a refusal, an unresolved location or fee, a postponement or a hold is never carried. A parcel taken off returns to the ready pool only when whatever holds it is resolved (the Product Owner, 13 December 2026; amends the ruling of 6 December 2026 that only an unanswered call may go).
 - Acts as the dispatch gate; authorized Ops handles unreachable exceptions.
 - Records confirmed, reschedule, address correction, or unreachable.
 - May capture a refined-location note.
 - Each attempt should be logged.
-- Orders exceeding the approved call-attempt limit enter a senior decision queue.
+- No call-attempt limit applies (`MSC-DEC-351`): an order enters the senior decision queue when Ops judges the contact avenues exhausted (`MSC-DEC-230`), never by a count (the Product Owner, 14 December 2026, D-02-31; amends "Orders exceeding the approved call-attempt limit enter a senior decision queue").
 
 ### Delivery OTP
 
@@ -1122,7 +1130,7 @@ Version 1 sends audience-appropriate SMS at the following applicable customer mi
 
 - Pickup confirmation.
 - Parcel received and itemized.
-- Out for delivery.
+- Out for delivery (no routine SMS to the recipient, whose only routine message before delivery is the delivery-morning SMS of §20.2; the Product Owner, 14 December 2026).
 - Delivered.
 - Failed delivery attempt.
 - Return started.
@@ -1498,12 +1506,12 @@ Dispatch management prepares a priced, hub-held order to leave Melarc custody on
 ## 24.2 Recipient confirmation queue
 
 - Orders enter with `delivery_confirmation_status = pending` at itemization close.
-- The assigned Rider makes the first call, from the calls of a run assigned to it, a draft run included; Ops may call too, and need not. Both record a fixed outcome on one record (the Product Owner, 6 December 2026; amends "Ops works call attempts").
+- The assigned Rider makes the delivery-day call, even after an Ops confirmation; Ops may call in advance or on the day (§20.2). Both record a fixed outcome on one record (the Product Owner, 6 and 13 December 2026; amends "The assigned Rider makes the first call ... and need not").
 - `confirmed` clears the order for dispatch (the Product Owner, 6 December 2026: confirmation gates dispatch, not planning).
 - A confirmation stands until something it confirmed changes (the committed delivery date, the destination or the recipient's contact), which returns it to pending; it never expires with time (the Product Owner, 6 December 2026).
-- Reschedule, address correction, and unreachable hold the order; an unreachable with no answer on a stop of a run may go with the run when Ops keeps it (Ops must choose for each, keep or take off), the next-stop call being its second chance, and a held order taken off a run returns to the pool only when Ops has resolved it (the Product Owner, 6 December 2026).
+- Reschedule, address correction, and unreachable hold the order unless a routine change is applied by rule; a recipient not reached may be carried only as §20.2 says, and a held order taken off a run returns to the pool only when what holds it is resolved (the Product Owner, 6 and 13 December 2026; amends "may go with the run when Ops keeps it").
 - Attempts are logged.
-- Unreachable after the approved cap enters a senior decision queue.
+- There is no cap on calls (`MSC-DEC-351`): an order whose contact avenues Ops judges exhausted enters the senior decision queue (`MSC-DEC-230`), held and not terminal (the Product Owner, 14 December 2026, D-02-31; amends "Unreachable after the approved cap enters a senior decision queue").
 - A refined-location note may be saved and copied onto the delivery stop.
 
 If the corrected address resolves to another zone after price freeze, Ops requests controlled repricing and hub Senior Ops approves or rejects it before the new price takes effect. Both price versions and payer impact remain auditable.
@@ -1512,34 +1520,36 @@ If the corrected address resolves to another zone after price freeze, Ops reques
 
 - Version 1 supports Melarc doorstep delivery and approved third-party courier/station handoff.
 - Authorized Ops selects or corrects the final lane after itemization using confirmed destination and serviceability.
-- Only payment-cleared or credit-approved, available orders appear in the doorstep ready pool; recipient confirmation is required regardless of payer, and is checked at dispatch, not here (the Product Owner, 6 December 2026: the rider makes the first call on the draft run; amends "confirmed" as a pool condition).
+- Only payment-cleared or credit-approved, available orders appear in the doorstep ready pool; recipient confirmation is required regardless of payer, and is checked when the load is approved, not here (the Product Owner, 6 and 13 December 2026; amends "confirmed" as a pool condition).
 - Pool may be filtered by lane and operational groupings.
-- Adding a stop rechecks the payment gate, availability, and lane compatibility (the Product Owner, 6 December 2026: confirmation is rechecked at dispatch).
+- Adding a stop rechecks the payment gate, availability, and lane compatibility (the Product Owner, 6 December 2026: contact is checked when the load is approved, 13 December 2026).
 - Lane changes and race conditions must fail visibly or follow a controlled, audited correction path.
 
 A courier run may mix registered and informal handoff-mode stops, and may mix `STATION_DROP` and `MELARC_COVERED_THIRD_PARTY_DELIVERY` commercial-mode stops — Ops is not required to build separate runs for either axis.
 
 ## 24.4 Delivery-run build
 
-- Ops creates a draft run.
-- Selects active rider.
+- Ops creates a draft run, with or without a rider, for today or a later operating day; each order's committed date equals the run's (the Product Owner, 13 December 2026).
+- Selects active rider and, before releasing the run for calls, confirms readiness: a daily check-in, a registered device and a serviceable motorcycle (13 December 2026).
 - Selects active registered courier where required by outbound mode.
 - Adds eligible stops.
 - Manually orders/reorders stops.
 - Copies refined-location notes to stops.
 - May safely swap riders, re-homing stop routing data according to the final domain design.
-- While the run is a draft, may add stops, take a stop off (it is skipped, never deleted, and its order released) or cancel the run; the same holds for a draft pickup manifest (the Product Owner, 6 December 2026).
+- Releases the saved, assigned run for calls: one notification to the rider in the app and no message to a customer (13 and 14 December 2026).
+- While the run is a draft, may add stops, take a stop off (it is skipped, never deleted, and its order released) or cancel the run; the same holds for a draft pickup manifest (the Product Owner, 6 December 2026). Ops may also move stops between drafts and reopen a cancelled run, and the system cancels an undispatched draft at the end of its operating day (13 December 2026).
 
 ## 24.5 Atomic dispatch
 
-Dispatch must be all-or-nothing:
+Dispatch must be all-or-nothing, in two steps: Ops approves the travelling list, and the assigned rider's receipt of that exact list establishes dispatch and custody (the Product Owner, 13 December 2026; amends a single Ops dispatch). The approval:
 
-- Revalidate rider activity.
+- Revalidate rider activity and readiness.
 - Revalidate courier activity where applicable.
-- Revalidate every order’s credit/payment gate, readiness, and availability, and every doorstep order's recipient call: confirmed, or no answer on a stop the dispatch keeps; never an unanswered stop Ops has not chosen for, uncalled, or awaiting an Ops decision (the Product Owner, 6 December 2026).
-- Commit run/order/stop state changes together: the orders become assigned at dispatch and out for delivery when the rider starts the run (the Product Owner, 6 December 2026).
+- Revalidate every order’s credit/payment gate, readiness, and availability, and every doorstep order's recipient contact: the rider's delivery-day confirmation, or a carrying path Ops chose with a reason; never an uncalled or held parcel (13 December 2026; amends "confirmed, or no answer on a stop the dispatch keeps").
+- Commit run/order/stop state changes together at the receipt: the orders become assigned then and out for delivery when the rider starts the run (the Product Owner, 6 and 13 December 2026).
 - Roll back all changes if one validation fails.
-- Send one run-level rider notification after success.
+- Tell the rider once, in the app, when the load is approved, and send no routine SMS (13 December 2026; amends "after success").
+- An approval stands until a material change, the end of the operating day or a withdrawal; reordering the same stops leaves it standing (13 December 2026).
 
 ## 24.6 Rider start and run state
 
@@ -1549,7 +1559,8 @@ Target run direction:
 DRAFT → DISPATCHED → IN_PROGRESS → COMPLETED
 ```
 
-- Dispatch is an Ops action.
+- Approval of the load is an Ops action; dispatch is established by the assigned rider's receipt of it, which Ops may record for the rider only on the rider's direct confirmation (the Product Owner, 13 December 2026; amends "Dispatch is an Ops action").
+- Before the start, Ops may recall a fully reconciled load (13 December 2026).
 - Start Run is a deliberate Rider action.
 - Completion requires all stops to reach approved terminal states.
 - Complete stop state machines remain missing for inbound delivery and onward courier outcome. See Section 36.9 for the more detailed non-final state sketch of the same lifecycle.
@@ -1622,10 +1633,12 @@ Fully vendor/sender-paid parcels skip recipient payment collection but never ski
 
 ## 25.3 Delivery attempts
 
-- Version 1 permits three total doorstep attempts: one initial attempt and up to two approved reattempts.
+- Version 1 fixes no maximum number of doorstep attempts: each further trip is a redelivery that authorised Ops approves (`MSC-DEC-350`, written here 14 December 2026; amends "three total doorstep attempts: one initial attempt and up to two approved reattempts").
 - A reattempt does not create a separate redelivery charge.
 - Attempt number, outcome, reason, rider, run, timestamps, contact attempts, and hub custody effects must remain auditable.
-- After the third unsuccessful attempt, the parcel cannot receive another ordinary doorstep attempt and must enter return-to-vendor processing.
+- A return starts only when authorised Ops commits it; no attempt count starts one (`MSC-DEC-350`; amends "After the third unsuccessful attempt, the parcel cannot receive another ordinary doorstep attempt and must enter return-to-vendor processing").
+
+> **Unresolved, for `SLICE-003` (delivery failure) with `SLICE-004` (payment):** §5.2.4, this section, §26.1, §28.3, §35.8, §43 and §48.2 say a later attempt creates no redelivery charge, while `MSC-DEC-350`, [settings.md](contracts/settings.md) (`redelivery_fee_minor`) and [delivery-failure](features/delivery/delivery-failure.md) §5.0.2 create one. Those fee sentences are not changed here.
 
 ## 25.4 Custody after an unsuccessful attempt
 
@@ -1639,9 +1652,11 @@ After every unsuccessful attempt:
 
 Exact after-hours handling, hub-receipt UI, storage-location fields, and offline synchronization are downstream design matters, but they may not contradict the mandatory hub-return rule.
 
+*The owner agreed on 13 December 2026 (Round 4 §4.3.6C) a rare exception to the overnight rule: a rider who cannot get back may keep the motorcycle and parcels safe overnight and return them the next day, remaining their recorded holder. It amends this section and the custody rules that repeat it together, which is `SLICE-003`'s; until then nothing is built on it.*
+
 ## 25.5 Return-to-vendor handover
 
-When all approved attempts are exhausted:
+When authorised Ops commits a formal return (no attempt count starts one, `MSC-DEC-350`; amends "When all approved attempts are exhausted"):
 
 - The parcel enters the digitally tracked return-to-vendor workflow.
 - The original delivery fee is cancelled/reversed.
@@ -1824,17 +1839,17 @@ Every material exception should define:
 
 ## 28.3 Failed delivery and return to hub
 
-Version 1 allows three total doorstep attempts. After each unsuccessful attempt:
+After each unsuccessful doorstep attempt (Version 1 fixes no maximum number, `MSC-DEC-350`; amends "allows three total doorstep attempts"):
 
 - the rider returns the parcel to its responsible hub after the run;
 - riders do not retain parcels overnight;
 - the hub records receipt and custody;
-- Ops either schedules the next approved attempt or, after the third failure, starts return-to-vendor processing; and
+- authorised Ops decides the next step: a hold, a redelivery it approves, or a formal return it commits (amends "after the third failure, starts return-to-vendor processing"); and
 - no separate redelivery fee is created.
 
 ## 28.4 Return to vendor/sender
 
-After the third unsuccessful delivery attempt:
+When authorised Ops commits a formal return (`MSC-DEC-350`; amends "After the third unsuccessful delivery attempt"):
 
 - The parcel enters the return-to-vendor workflow.
 - The original delivery fee is cancelled/reversed.
@@ -1845,7 +1860,7 @@ After the third unsuccessful delivery attempt:
 
 The flat return-fee amount is a hub-scoped setting (`MSC-DEC-218`): hub Senior Ops proposes a new value and Platform Admin independently approves or rejects it before the new amount takes effect for that hub. A waiver (Section 5.3, `MSC-DEC-031`) is limited to three confirmed reason categories — a Melarc-caused operational error, an unresolved documented dispute still open at return-workflow start, or a one-time goodwill/service-recovery exception for a vendor account in good standing — with no fixed numeric cap; Senior Ops still approves each waiver instance individually with a mandatory audit record. The amount is a confirmed setting (settings.md).
 
-This same OTP-based closure mechanism is reused, not replaced, when a return is triggered by vendor suspension rather than exhausted delivery attempts (Section 29.6). The return fee above applies to a suspension-triggered return exactly as it applies to any other return, with no cause-based carve-out.
+This same OTP-based closure mechanism is reused, not replaced, when a return is triggered by vendor suspension rather than failed delivery attempts (Section 29.6). The return fee above applies to a suspension-triggered return exactly as it applies to any other return, with no cause-based carve-out.
 
 The return record must preserve the failed-attempt chain, hub custody, return initiation, fee/reversal events, assigned return movement, OTP validation, and final terminal outcome.
 
@@ -2034,10 +2049,15 @@ Offboarding a staff member or rider immediately revokes system access and creden
 | Repricing (S1.39g, `MSC-DEC-207`) | The affected party of a confirmed order whose price changed because its delivery address moved to another service area: registered vendor in-app feed; ad-hoc sender SMS; the recipient by SMS; each only when that payer's own portion changes, and a text names the payer's own new amount. Written in the transaction of the decision; the six wordings were approved on 28 November 2026 and a text is sent only while it is still true (the payer's own portion is the amount it states and no later notice of the same payer was written for the order: otherwise it is held back as overtaken and the change says so). **An SMS names the order and the payer's own new amount, and no address and no link; the registered vendor's entry in the app names no amount.** What became of each notice is told on the change and on the correction |
 | Payer correction (S1.39, Run K) | Each payer of a confirmed order whose own portion of the price changed because an approved payer correction moved it: the recipient by SMS, the sender by SMS (an individual) or in the app feed (a registered vendor, which names no amount), written in the transaction of the approval; the wording is held until approved. A payer's own new amount is the one amount a text may say, and a payer whose portion did not move is told nothing |
 | Held-parcel escalation (SLICE-008, S8.23) | The vendor's business contact (the Product Owner, 3 December 2026: its registered business phone by text, or its registered business email where no phone is registered) and, where a delivery attempt had already started, the recipient by SMS, written in the transaction of the escalation to a manual claims/security hold (Platform Admin). **A notice names the order and nothing else: no reason, no grounds, no word of a suspension and no name of who decided.** The wording is held until approved; an email is captured and never delivered until an email provider exists (gate G3); a required notice that cannot be recorded refuses the escalation |
-| Recipient heads-up | Recipient SMS, once per parcel if enabled |
-| Delivery run dispatched | Rider run-level notification |
+| Recipient heads-up | Recipient SMS, once per parcel, for an eligible parcel with a confirmed future batch delivery date in a zone management has enabled (the Product Owner, 14 December 2026; amends "if enabled") |
+| Delivery morning (SLICE-002) | Recipient SMS, mandatory and the only routine one before delivery, once for a parcel and a delivery day, before the rider’s calls (an officer may send it earlier, which replaces the scheduled one): the recipient’s own amount due, or that none is due; no number, code, link or payment method (the Product Owner, 14 December 2026, R5 section 5.3). The words are drafts until approved |
+| Delivery run dispatched | Rider: one notification in the app when the load is approved; no routine SMS (the Product Owner, 13 December 2026) |
+| Delivery contact exception | The sender of a parcel held from going out (SLICE-002; the Product Owner’s rounds of 13 and 14 December 2026): a registered vendor in the in-app feed, with an SMS to its business contact when it must act (help asked after the failed days, a refusal or dispute, the reminders of an unresolved hold); an individual sender by SMS only when it must act. **A routine missed call tells nobody**; no message carries a telephone number, a code or an internal note |
+| Delivery date or place changed | Registered vendor: in-app feed (an official change of date or destination; an individual sender is told through the call and by Ops) |
 | Courier handoff | Vendor notification with approved courier information |
 | Pickup confirmation; received/itemized; out for delivery; delivered; failed attempt; return started/completed | Applicable customer SMS; registered vendor also receives applicable in-app milestone |
+
+The owner's rounds of 13 and 14 December 2026 add messages that have no row yet, each gaining its row when its words are written: notices to a Vendor or an individual sender when failed contact keeps a parcel back, on the second unsuccessful eligible service day, and at once on a refusal or a dispute; and grouped reminders 2, 7 and 12 days into a hold. A routine missed call tells nobody. [recipient-confirmation](features/dispatch/recipient-confirmation.md) §5.8 and §5.9 own the behaviour; every word is a draft until the owner approves it.
 
 ## 31.3 In-app notification feed
 
@@ -2195,7 +2215,7 @@ Settings must be stored and changed through a controlled mechanism with:
 | `station_drop_fee` | Hub-scoped; confirmed (settings.md) | Hub Senior Ops proposes and Platform Admin approves/rejects; changes are effective-dated, apply to new Station Drop charges only, and every charge snapshots the applied value/version. |
 | `MELARC_EXPRESS_SURCHARGE` | NOT APPLICABLE IN VERSION 1 | Express service is outside Version 1 and must not create a launch charge |
 | `cod_ceiling` | SUPERSEDED / NOT APPLICABLE | Merchandise COD is not supported; the legacy setting must not govern target behaviour |
-| `delivery_confirmation_max_attempts` | OPEN — operational/technical design | Define contact/confirmation attempt limits and escalation without changing the separate three doorstep-delivery-attempt rule |
+| `delivery_confirmation_max_attempts` | RETIRED by `MSC-DEC-351` — must not govern | No call ceiling exists and escalation is Ops's judgement (`MSC-DEC-230`). The name is kept as a retired key ([contracts/settings.md](contracts/settings.md) §7.6) and must not be repurposed as a retry throttle. This concerns calls only and changes no doorstep-delivery rule (the Product Owner, 14 December 2026, D-02-31; amends "OPEN — operational/technical design: define contact/confirmation attempt limits and escalation without changing the separate three doorstep-delivery-attempt rule") |
 | Motorcycle compliance warning lead times | OPEN — operational/technical design | Define advance-warning intervals, expiry-review SLA/escalation, reminder cadence, and responsible recipients |
 | Fuel-record governance | CONFIRMED | Melarc pays fuel; the system records each fuel expense for audit and reporting without a rider-reimbursement claim workflow |
 | Fuel-record exception thresholds | OPEN — operational/technical design | Define anomaly thresholds, review routing, correction controls, and reporting without introducing a rider claim/reimbursement workflow |
@@ -2283,8 +2303,8 @@ Melarc does not require a vendor SaaS tenancy model. The eventual architecture m
 | Station Drop | The prepaid mode in which Melarc earns its flat service fee at verified third-party handoff and the recipient separately pays the onward third-party charge at destination |
 | Melarc-Covered Third-Party Delivery | The prepaid combined waybill-plus-Melarc-fee mode in which the recipient pays nothing at destination and Melarc remains responsible through the recorded final external outcome |
 | Proof of Delivery | A valid recipient OTP recorded after any required recipient-paid delivery fee is backend-confirmed and before parcel handover; evidence retention remains a downstream policy/design item |
-| Failed Delivery | An unsuccessful doorstep attempt recorded with the approved reason/contact/evidence data, followed by return to the responsible hub; three total attempts are permitted before return-to-vendor processing begins |
-| Return | The controlled reverse journey to the vendor/sender after exhausted delivery attempts or another approved condition, with original delivery-fee reversal, separate flat return-fee treatment, and valid vendor/sender OTP for normal physical handover |
+| Failed Delivery | An unsuccessful doorstep attempt recorded with the approved reason/contact/evidence data, followed by return to the responsible hub; no attempt count starts a return (`MSC-DEC-350`) |
+| Return | The controlled reverse journey to the vendor/sender when authorised Ops commits it after failed delivery or another approved condition, with original delivery-fee reversal, separate flat return-fee treatment, and valid vendor/sender OTP for normal physical handover |
 
 ## 34.6 Commercial concepts
 
@@ -2331,21 +2351,21 @@ Before database implementation is finalized, create `DOMAIN_MODEL.md` containing
 
 - Version 1 operational fleet assets are Melarc-owned motorcycles only.
 - `Motorcycle` is the canonical fleet asset, with internal asset ID, registration plate, make, model, model year, colour, chassis number, engine number, acquisition date, responsible hub, current assignment, odometer, and operational status.
-- Each active rider has at most one active permanent motorcycle assignment; each motorcycle has at most one active permanently assigned rider.
+- Melarc's motorcycles form a shared pool: a serviceable motorcycle is assigned to a rider for the day's work and who used each, and when, is kept; one motorcycle serves one rider at a time (the Product Owner, 13 December 2026; amends a permanent one-to-one assignment).
 - A hub may hold active, serviceable motorcycles as unassigned spares.
-- Hub Senior Ops performs a permanent transfer with a mandatory reason, closes incompatible assignments, and preserves complete history.
+- Senior Ops or an authorised Ops officer approves a substitution, and the history of daily use is preserved (13 December 2026; amends "performs a permanent transfer").
 
 ### Breakdown and active-run custody
 
-- A rider report creates a pending `BreakdownIncident`; only hub Senior Ops confirmation makes the motorcycle unavailable for new runs.
-- Before a run begins, a confirmed breakdown causes run reassignment to another available rider with a functioning assigned motorcycle; it does not silently transfer the original motorcycle assignment.
+- A rider, Ops or Senior Ops may report a breakdown, which creates a `BreakdownIncident`; the reported motorcycle is blocked from new dispatches at once, and hub Senior Ops decides whether it is withdrawn from service (13 December 2026; amends "only hub Senior Ops confirmation makes the motorcycle unavailable for new runs").
+- Before a run begins, a checked spare may be substituted for the same rider, run and recipient arrangements; without a spare or a timely repair, management may redistribute or reschedule the work or use an approved delivery company, and no outside motorcycle joins the pool (13 December 2026; amends "causes run reassignment to another available rider").
 - During an active run, a `RunCustodyHandover` transfers affected parcels and remaining stops to a replacement rider, or routes them to the responsible hub where field handover is unsafe.
 - A rider-ID edit is never a substitute for the custody-handover record.
 
 ### Maintenance and return to service
 
 - A `MaintenanceScheduleItem` represents a due preventive activity.
-- The assigned rider completes the guided weekly routine check every Sunday.
+- The assigned rider completes the guided weekly routine check every Sunday. (With a shared pool, who owns a motorcycle's weekly check is open, `SLICE-011`.)
 - Oil changes become due at the earlier approved calendar or odometer trigger.
 - An overdue item blocks the motorcycle's next run until hub Senior Ops records the availability decision.
 - A `MaintenanceRecord` stores at minimum motorcycle, date, work completed, cost, repairer/vendor, and evidence.
@@ -2465,9 +2485,9 @@ The following rules consolidate the product's strongest behavioural constraints.
 3. Recipient Hubtel/MoMo pays Melarc directly; rider personal accounts are prohibited.
 4. Cash collected by a rider is reconciled at the responsible hub after the run or before workday close. Financial closure requires full reconciliation or an explicit variance exception.
 5. Approved-vendor statements are paid through Hubtel/mobile money only; bank transfer and cash-at-hub are not Version 1 statement channels.
-6. Version 1 allows three total doorstep attempts and creates no redelivery fee.
+6. Version 1 fixes no maximum number of doorstep attempts (`MSC-DEC-350`; amends "allows three total doorstep attempts") and creates no redelivery fee.
 7. After each failed attempt the parcel returns to its responsible hub; riders may not retain parcels overnight.
-8. After the third unsuccessful attempt, return processing starts, the original delivery fee reverses, and the flat vendor-paid return fee accrues.
+8. When authorised Ops commits a return, return processing starts, the original delivery fee reverses, and the flat vendor-paid return fee accrues (`MSC-DEC-350`; amends "After the third unsuccessful attempt").
 9. Physical return custody closes only after valid return OTP; ad-hoc return-fee payment gating follows PAY-027.
 10. No pricing, OTP, payment, cash-custody, statement, reversal, attempt, or return event may be silently overwritten.
 
@@ -2633,9 +2653,9 @@ The call/confirmation process must distinguish:
 - Confirmed
 - Details correction required
 - Refused/cancelled/escalated
-- Maximum attempts reached
+- Maximum attempts reached (a stored value kept for compatibility; no current rule enters it)
 
-The approved product policy references attempt limits but does not approve the complete state model.
+No contact-attempt limit applies: `MSC-DEC-351` retired the call ceiling, and an order reaches the senior queue only when Ops judges the contact avenues exhausted. This section fixes these distinctions and does not approve the complete state model; the transitions and their signature markers are [contracts/state-machines.md](contracts/state-machines.md) §11, where `MAX_ATTEMPTS_REACHED` stays in the closed list of states and no transition enters it (the Product Owner, 14 December 2026, D-02-31; amends "The approved product policy references attempt limits but does not approve the complete state model").
 
 ## 36.9 Delivery Run and Stop
 
@@ -2653,9 +2673,9 @@ OUT_FOR_DELIVERY
 ATTEMPT_FAILED
   ──return custody to responsible hub──> AT_HUB_AFTER_FAILURE
 AT_HUB_AFTER_FAILURE
-  ──attempt count < 3 and approved reattempt──> READY_FOR_REATTEMPT
+  ──approved redelivery──> READY_FOR_REATTEMPT
 AT_HUB_AFTER_FAILURE
-  ──attempt count = 3──> RETURN_TO_VENDOR_IN_PROGRESS
+  ──formal return committed──> RETURN_TO_VENDOR_IN_PROGRESS
 RETURN_TO_VENDOR_IN_PROGRESS
   ──return-fee gate where applicable + valid vendor OTP──> RETURNED_TO_VENDOR
 ```
@@ -2664,7 +2684,7 @@ Business invariants:
 
 - Delivery cannot close without valid recipient OTP.
 - A recipient-paid amount, when due, must be paid before delivery closure.
-- Attempt count cannot exceed three through ordinary workflow.
+- No attempt ceiling: each further trip is approved, and no count starts a return (`MSC-DEC-350`, written here 14 December 2026; amends "Attempt count cannot exceed three through ordinary workflow").
 - Failed-attempt custody must return to the responsible hub; no rider overnight hold state exists.
 - Return handover cannot close without valid vendor/sender OTP.
 - Replayed payment, OTP, failure, hub-return, or return-handover commands must not duplicate outcomes.
@@ -3354,7 +3374,9 @@ Then recipient payment is not required,
 But valid delivery OTP remains mandatory.
 ```
 
-### Three-attempt and hub-custody rule
+### Hub-custody and redelivery rule
+
+(`MSC-DEC-350`, written here 14 December 2026; amends the "Three-attempt and hub-custody rule".)
 
 ```text
 Given a doorstep attempt fails,
@@ -3362,10 +3384,14 @@ When the rider completes the active run,
 Then the parcel must be returned to its responsible hub,
 And the rider cannot retain it overnight.
 
-Given two earlier attempts have failed,
-When the third attempt also fails,
-Then the system blocks another ordinary reattempt,
-And starts the return-to-vendor workflow without creating a redelivery charge.
+Given a parcel back at the hub after any number of failed attempts,
+When authorised Ops approves a redelivery,
+Then the new trip is planned,
+And no attempt count blocks it or starts a return.
+
+Given a parcel back at the hub,
+When authorised Ops commits a formal return,
+Then the return-to-vendor workflow starts without creating a redelivery charge.
 ```
 
 ### OTP-only return handover
@@ -3903,7 +3929,7 @@ Every implementation-affecting assumption must identify its authority or owner, 
 - Greater Accra launch, one active hub, and multi-hub-capable ownership/access rules;
 - registered-vendor, ad-hoc sender, rider, recipient, Ops, Senior Ops, and Platform Admin responsibilities;
 - pickup booking, manifesting, collection proof, failed-pickup handling, blind hub receipt, OS&D, itemization, pricing, dispatch, delivery, return, and courier/station handoff;
-- recipient/vendor/split delivery-fee payer policy, no merchandise COD, no subscription pricing, three delivery attempts, no redelivery fee, return-fee treatment, vendor credit accounts, weekly statements, and Hubtel/mobile-money boundaries;
+- recipient/vendor/split delivery-fee payer policy, no merchandise COD, no subscription pricing, three delivery attempts (a ceiling later retired by `MSC-DEC-350`), no redelivery fee, return-fee treatment, vendor credit accounts, weekly statements, and Hubtel/mobile-money boundaries;
 - one shared Vendor account, registered rider device, privileged MFA, vendor ownership isolation, and hub-scoped access;
 - fleet, fuel, maintenance, notification, dashboard/report, application form-factor, OpenAPI, and non-functional targets; and
 - all registered source-contradiction resolutions through Stage 6.
@@ -4052,7 +4078,7 @@ This section lists only the remaining implementation-gating residue. It delibera
 ## 50.3 Terminology and configuration follow-ups
 
 - `OQ-037` remains assigned to UI/content design for final customer-facing labels. Stable machine terms in Section 51—especially `CORRIDOR_OFF_DAY` (replacing the withdrawn `NON_BATCH_RATE`), official application names, and no merchandise COD—must not be changed by display-copy choices.
-- Exact per-hub booking cutoff times, maintenance intervals, compliance warning lead times, failure backstop hours, recipient-confirmation attempt limits, and other approved operational settings must be configured before their affected slice launches.
+- Exact per-hub booking cutoff times, maintenance intervals, compliance warning lead times, failure backstop hours, and other approved operational settings must be configured before their affected slice launches. There is no recipient-confirmation attempt limit to configure: `MSC-DEC-351` retired it (the Product Owner, 14 December 2026, D-02-31; the list had named "recipient-confirmation attempt limits").
 
 ## 50.4 Change-control rule
 

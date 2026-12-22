@@ -477,6 +477,7 @@ describe('the authenticated Ops shell: where it is not', () => {
           'Changes of address',
         ],
       ],
+      ['Dispatch', ['Recipient confirmation', 'Ready pool', 'Delivery runs']],
       ['People and access', ['Staff', 'Riders', 'Vendors', 'Sessions']],
       ['System', ['Message log']],
     ]);

@@ -83,6 +83,20 @@ export const QUEUE_CHANGING_ACTS: readonly QueueChangingAct[] = [
   },
   {
     method: 'POST',
+    path: '/pickup-manifests/{id}/add-stops',
+    operation: 'addPickupStops',
+    queues: ['PICKUP_UNMANIFESTED_POOL'],
+    why: 'The requests added to a draft leave the pool.',
+  },
+  {
+    method: 'POST',
+    path: '/pickup-manifests/{id}/remove-stop',
+    operation: 'removePickupStop',
+    queues: ['PICKUP_UNMANIFESTED_POOL'],
+    why: 'The request of a stop taken off a draft is released: if it is still confirmed it returns to the pool.',
+  },
+  {
+    method: 'POST',
     path: '/pickup-manifests/{id}/assign-rider',
     operation: 'assignRider',
     queues: [],
@@ -246,6 +260,61 @@ export const QUEUE_NEUTRAL_CALLS: readonly QueueNeutralCall[] = [
       ['POST', '/pickup-requests/{id}/cancellation-charge/waiver', 'waiveCancellationCharge'],
     ],
   ),
+  // SLICE-002, E3 and E4: the day's delivery runs (the draft, its stops, its rider and release, the rider's check-in and the motorcycle, and the load's approval, receipt, discrepancies and recall). The queue
+  // summary counts the six queues of the pickup family and none of these.
+  ...neutral(
+    'Plans or works a delivery run or its load (a draft and its stops, its rider and release, the check-in and the motorcycle, the approval, the receipt, a discrepancy, the recall), which none of the six queues counts: the runs read their own state with their own lists.',
+    [
+      ['POST', '/delivery-runs', 'createDeliveryRun'],
+      ['PUT', '/delivery-runs/{id}/stops', 'setDeliveryStopOrder'],
+      ['POST', '/delivery-runs/{id}/add-stops', 'addDeliveryStops'],
+      ['POST', '/delivery-runs/{id}/remove-stop', 'removeDeliveryStop'],
+      ['POST', '/delivery-runs/{id}/transfer-stops', 'transferDeliveryStops'],
+      ['POST', '/delivery-runs/{id}/cancel', 'cancelDeliveryRun'],
+      ['POST', '/delivery-runs/{id}/reopen', 'reopenDeliveryRun'],
+      ['POST', '/delivery-runs/{id}/assign-rider', 'assignDeliveryRider'],
+      ['POST', '/delivery-runs/{id}/release', 'releaseDeliveryRunForConfirmation'],
+      ['PUT', '/riders/{id}/readiness', 'recordRiderReadiness'],
+      ['POST', '/motorcycle-reports', 'reportMotorcycleIssue'],
+      ['POST', '/motorcycle-reports/{id}/clear', 'clearMotorcycleForService'],
+      ['POST', '/delivery-runs/{id}/approve-load', 'approveDeliveryRunLoad'],
+      ['POST', '/delivery-runs/{id}/withdraw-approval', 'withdrawDeliveryRunApproval'],
+      ['POST', '/delivery-runs/{id}/record-receipt', 'recordDeliveryRunLoadReceipt'],
+      [
+        'POST',
+        '/delivery-runs/{id}/load-discrepancies/{discrepancy_id}/resolve',
+        'resolveLoadDiscrepancy',
+      ],
+      ['POST', '/delivery-runs/{id}/recall-load', 'recallDeliveryRunLoad'],
+    ],
+  ),
+  // SLICE-002, E5 R8: the day an order is promised for, moved on a request. The queue summary counts the six queues of the pickup family and none of the promises or the delivery days; the page reads its own history again, and the runs and the pool it moved the parcel out of (`useReadAgainAfterRevision`).
+  ...neutral(
+    'Moves the day an order is promised for on a request (a new promise is appended and the one before it is kept), which none of the six queues counts: the stop leaves the old day’s draft, and the runs, the pool and the calls read their own lists.',
+    [['POST', '/orders/{id}/delivery-commitment', 'reviseDeliveryCommitment']],
+  ),
+  // SLICE-002, E2: the calls to recipients and the holding area. The queue summary counts the six queues of the pickup family and none of these (the recipient queue's own counts are in its list, `counts_by_view`).
+  ...neutral(
+    'Works the call of a parcel before dispatch (a claim, a call, the early text, the contacts, the sender’s answer, a word of a refusal, an escalation, the follow-up and the extension of a hold), which none of the six queues counts: the queue of the calls reads its own counts with its list.',
+    [
+      ['POST', '/orders/{id}/confirmation/claim', 'claimRecipientCall'],
+      ['POST', '/orders/{id}/confirmation/attempts', 'recordConfirmationAttempt'],
+      ['POST', '/orders/{id}/pre-delivery-sms', 'sendPreDeliverySms'],
+      ['POST', '/orders/{id}/contacts', 'addOrderContact'],
+      ['POST', '/orders/{id}/contacts/{contact_id}/confirm', 'confirmOrderContact'],
+      ['POST', '/orders/{id}/contacts/{contact_id}/end', 'endOrderContact'],
+      ['POST', '/orders/{id}/contact-instructions', 'recordContactInstruction'],
+      ['POST', '/orders/{id}/confirmation/escalate', 'escalateRecipientConfirmation'],
+      ['POST', '/orders/{id}/confirmation/reinstate', 'reinstateRefusedConfirmation'],
+      ['POST', '/orders/{id}/hold-follow-up', 'recordHoldFollowUp'],
+      ['POST', '/orders/{id}/hold-extension', 'decideHoldExtension'],
+    ],
+  ),
+  // SLICE-002, E5 R7: the officer's decision of a place a recipient or a sender asked for.
+  ...neutral(
+    'Decides a request to change the place an order goes to (accepts it, or declines it and sends the parcel back to be called): none of the six queues counts the requests or the calls, and the queue of the calls reads its own counts with its list.',
+    [['PUT', '/orders/{id}/delivery-location-change', 'decideDeliveryLocationChange']],
+  ),
   ...neutral('Changes the order or the custody of a run, and no queue counts either.', [
     ['PUT', '/pickup-manifests/{id}/stops', 'setManifestStopOrder'],
     ['POST', '/pickup-manifests/{id}/custody-handover', 'initiateRunCustodyHandover'],
@@ -287,6 +356,8 @@ export const QUEUE_NEUTRAL_CALLS: readonly QueueNeutralCall[] = [
       ['POST', '/payer-corrections/{id}/decision', 'approvePayerCorrection'],
       ['POST', '/orders/{id}/terms-change', 'requestOrderTermsChange'],
       ['POST', '/order-terms-changes/{id}/decision', 'decideOrderTermsChange'],
+      // The officer's record of the recipient's agreement to a dearer change (contract 5.208.0): it moves no change into or out of a queue, and the change is still waiting for its decision.
+      ['POST', '/order-terms-changes/{id}/recipient-agreement', 'recordOrderTermsAgreement'],
     ],
   ),
   ...neutral(

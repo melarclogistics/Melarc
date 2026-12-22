@@ -1,8 +1,8 @@
 # Pickup Manifest
 
 > **Status:** ACTIVE SPECIFICATION — implementation status is stated separately
-> **Version:** 0.12 (SLICE-002 Stage A: a draft manifest gains and loses stops)
-> **Date:** 4 October 2026; revised 6 December 2026
+> **Version:** 0.13 (14 December 2026, C0: Round 3 §3.7's independent cancellation of delivery and pickup assignments, and the open question about predefined reasons; no criterion changed; 0.12, SLICE-002 Stage A: a draft manifest gains and loses stops)
+> **Date:** 4 October 2026; revised 6 December 2026 and 14 December 2026
 > **Domain:** `pickup`
 > **Owns:** the behaviour and acceptance criteria for planning a pickup run — building the manifest, ordering stops, assigning a rider, dispatching, starting and completing
 > **Governed by:** [PROJECT_MASTER_SPECIFICATION.md](../../PROJECT_MASTER_SPECIFICATION.md) §21.2, §35.3, §36.3, §36.4
@@ -162,7 +162,7 @@ Non-obvious: `assigned_rider_id` is **nullable** while `DRAFT`; `assigned_at` re
 
 ## 11. Audit events — *pointer*
 
-`pickup.manifest.created`, `pickup.manifest.stops_ordered` *(CRIT-09 audit remediation)*, `pickup.manifest.rider_assigned`, `pickup.manifest.dispatched`, `pickup.manifest.started`, `pickup.manifest.completed`, `pickup.stop.arrived`, `pickup.stop.skipped` — [audit.md](../../contracts/audit.md) §5.1. `pickup.manifest.stops_added` and `pickup.manifest.stop_removed` are designed there and join its table with their writer (SLICE-002). `pickup.stop.skipped` is written by Ops's skip (S1.23) and, with the system's reason `REQUEST_CANCELLED`, once for each stop the cancellation of a request skips, by the actor of the cancellation and after its own event.
+`pickup.manifest.created`, `pickup.manifest.stops_ordered` *(CRIT-09 audit remediation)*, `pickup.manifest.rider_assigned`, `pickup.manifest.dispatched`, `pickup.manifest.started`, `pickup.manifest.completed`, `pickup.stop.arrived`, `pickup.stop.skipped` — [audit.md](../../contracts/audit.md) §5.1. `pickup.manifest.stops_added` and `pickup.manifest.stop_removed` are written by the draft's additions and removals (SLICE-002, task C3). `pickup.stop.skipped` is written by Ops's skip (S1.23) and, with the system's reason `REQUEST_CANCELLED`, once for each stop the cancellation of a request skips, by the actor of the cancellation and after its own event.
 
 **Every identifier is spelled in full.** The suffix form — `` `.dispatched` `` after `` `pickup.manifest.created` `` — is not a resolvable identifier: no check can verify it, and it still reads correctly after the code it points at is renamed.
 
@@ -181,7 +181,7 @@ Non-obvious: `assigned_rider_id` is **nullable** while `DRAFT`; `assigned_at` re
 | `startRun`| Built (S1.22): `DISPATCHED` to `IN_PROGRESS`, the assigned rider only, `pickup.run.execute`, `If-Match` (the run as the rider read it, stops included); on the run's `service_date` on the hub's clock (`service_date_not_reached`, `service_date_passed`); records the moment and writes nothing else; refused with `MANIFEST_EMPTY` when no stop is left to be worked|
 | `arriveAtPickupStop`| Built (S1.22): `PENDING` to `ARRIVED`, in any order, on a run in progress, `pickup.run.execute`, `Idempotency-Key`; writes the stop and nothing else; `MANIFEST_NOT_STARTED` before the start|
 | `cancelPickupManifest`| Built (S1.21): `DRAFT` or `DISPATCHED` to `CANCELLED` with a note; the stops still to be worked are skipped and every claim released; `RUN_ALREADY_STARTED` after the start|
-| `addPickupStops`, `removePickupStop`| **Not built** (contracted in SLICE-002, Stage A, the Product Owner's decision of 6 December 2026): a `DRAFT` manifest gains requests judged as at creation, and loses a stop that is skipped with `STOP_REMOVED`, its claim released and its rider commitment ended; `pickup.manifest.create`, `If-Match`, `Idempotency-Key`|
+| `addPickupStops`, `removePickupStop`| Built (SLICE-002, task C3, 17 December 2026; the Product Owner's decision of 6 December 2026): a `DRAFT` manifest gains requests judged as at creation, each committed to its rider where it has one, and loses a pending stop that is skipped with `STOP_REMOVED` and a mandatory note, its claim released and its rider commitment ended; a manifest whose day has passed gains nothing; `pickup.manifest.create`, `If-Match`, `Idempotency-Key`. The database holds that a stop is added to, and taken off, a draft alone (migration `0234`). A draft is unseen by its rider, so a change of one is not told: the rider reads the run as edited when it is dispatched|
 | `getPickupStop`| Built (S1.22): the `ETag` read of a stop, `pickup.read`; the stop of the manifest read, member for member; staff by the hubs of the grant, a rider through its assigned and dispatched run, a vendor none (OB-S1-23); the stop operations take its `ETag` as `If-Match`|
 | `initiateRunCustodyHandover`, `acceptRunCustodyHandover`, `failRunCustodyHandover`, `listRunCustodyHandovers`, `getRunCustodyHandover`| Built (S1.24): the run custody handover of AC-67 and AC-68 (permission domain `fleet`, `src/fleet/`). One open handover per run; the origin is the run's custody holder, never sent; opening moves nothing; acceptance makes the receiver the holder and records a count that seeds nothing; the resolutions can complete a run with nothing collected by System. `getRunCustodyHandover` is the read whose `ETag` the acceptance and the failure take|
 | `skipPickupStop`| **Added `MSC-DEC-412`**, built (S1.23) — the Ops act that lets a run with an unresolvable stop reach `COMPLETED`: `pickup.stop.skip`, the stop's `ETag`, an `Idempotency-Key`, an active `PICKUP_STOP_SKIP` reason with a note where it requires one; the Vendor's notice is queued in the same transaction, **and an individual sender is texted instead** (D-CL11, Stage 5, 7a: the request and the day it was planned for, nothing of why, in words that are a draft until the owner approves them); the run is completed by System when this was its last stop to work and nothing was collected|
@@ -429,9 +429,10 @@ And the act is audited as pickup.manifest.stop_removed.
 
 | ID| What it blocks here| Type|
 |---|---|---|
-| —| None| —|
+| —| Nothing blocks `SLICE-001`'s criteria| —|
+| —| Whether taking a stop off a draft, or cancelling a manifest, takes a predefined reason as a delivery draft does (Round 3 §3.4 and §3.7 speak of delivery drafts); `AC-SLICE-002-31` keeps its note| `DECISION_NEEDED` (`SLICE-002`'s task C3)|
 
-No open question blocks this feature. The manifest operations are in the OpenAPI contract — see §12.
+The manifest operations are in the OpenAPI contract — see §12. **A pickup assignment and a delivery assignment are cancelled independently**, Ops being shown the related work (the Product Owner, 13 December 2026, Round 3 §3.7).
 
 ## 15. What this feature still owes its slice
 
@@ -449,7 +450,7 @@ No open question blocks this feature. The manifest operations are in the OpenAPI
 |---|---|---|
 | Melarc Ops| 🟡 API and screens built; the screens are not accepted| `createPickupManifest` (with the reason for each carried-over request), `listPickupManifests` and `getPickupManifest` exist and are verified in the API (1 and 2 November 2026), and the cancellation of a request resolves its stop (`cancelPickupRequest`). The ordering of the stops, the assignment of a rider and the cancellation of a manifest are built and verified in the API (S1.21, 2 November 2026). **Dispatch is built and verified in the API (S1.21, 2 November 2026):** it gives each stop still to be worked its pickup summary (§5.4) and queues the rider's text. The summary's mapping was decided on 2 November 2026, and the payload a rider reads, `reference` included, was accepted by the Product Owner the same day (OB-S1-21 is closed). **The API for planning and dispatch is complete in code, and the Ops screens for it are built (S1.25, 3 November 2026, not committed and not accepted by the Product Owner; their custody half is written from the contract and not yet proved against the API; the list is filtered by state and by service date, by the server, OB-S1-25, and keeps its place on the pickup queue's terms, [patterns §22f](../../design/COMPONENT_PATTERNS.md#22f-queuetable)); the manifest is not operationally released**: no real text may be sent before the controlled window and the owner's credentials, and the record of the office's contact with a rider, which the cancellation procedure needs, is designed and approved but not built (OB-S1-34). Start and arrival are built in the API for the rider (S1.22, 2 November 2026); every other stop act is not built|
 | Melarc Rider| 🟡 API built; the app is not| `startRun` and `arriveAtPickupStop` are built and verified in the API (S1.22, 2 November 2026); the Rider app is SLICE-016's|
-| Melarc Ops — adding and taking off a stop of a draft| ⚪ not built| `addPickupStops` and `removePickupStop` are contracted (SLICE-002, Stage A, 6 December 2026) and are `SLICE-002`'s to build, with `AC-SLICE-002-30` and `-31`|
+| Melarc Ops — adding and taking off a stop of a draft| 🟡 API and screen built; the screen is not accepted| `addPickupStops` and `removePickupStop` are built (SLICE-002, task C3; `AC-SLICE-002-30`, `-31`: `pickup-manifest-stops.db.test.ts`), and the manifest's own page offers both (Batch 12, R14: choose requests from the pool to add them in the order chosen, *Take off* on each pending stop of a draft with a note; words drafted). The answer of a take-off names the stop and not the request, so what became of the request is told only from a read made after the act. The rider's notice of a changed run is `SLICE-016`'s|
 | Melarc Vendor| N/A| Manifest is never vendor-visible|
 | Recipient channel| N/A| —|
 

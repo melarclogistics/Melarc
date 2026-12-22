@@ -2316,6 +2316,7 @@ Findings the Product Owner must decide: conflicts, provisional values, suggestio
 | D-14 | Records from other slices, and the slice's grants | **Decided 29 October 2026** | Owner, 29 October 2026 ([§11](#11-decisions-recorded)) |
 | 15 | The owner's open SLICE-000 items | **Awaited** | [SLICE-000 §1.2](SLICE-000-IMPLEMENTATION-PLAN.md#12-current-position) |
 | 16 | Checks this plan has not run | **Stated** | Nothing was run; the readiness check read the code and the documents |
+| 17 | The pickup addendum carried in from the owner's rounds of December 2026 (a supplementary pickup after departure, the call to the Vendor before a pickup, one stop's reassignment, the capacity remainder, the intermediate hub receipt, the bulky exception and the goods declined, the location model, a blocked motorcycle in the pickup's dispatch, the zone flag of the heads-up) | **Recorded on 14 December 2026, not scheduled; each owner decision it needs stays open** | [`SLICE-001` §10](../slices/SLICE-001.md#10-carried-in-from-slice-002-the-owners-rounds-of-december-2026); [the `SLICE-002` plan, Appendix E.9](SLICE-002-IMPLEMENTATION-PLAN.md#e9-the-pickup-family-booking-and-pricing-a-slice-001-addendum-slice-001-is-not-closed-and-these-change-what-it-built) |
 
 ## 11. Decisions recorded
 

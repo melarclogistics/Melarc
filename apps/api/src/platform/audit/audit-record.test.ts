@@ -418,6 +418,61 @@ describe('the audit record: what may be written into the facts', () => {
     expect(refusal(() => build({ beforeAfter: [1] as never })).code).toBe('AUDIT_DETAIL_REFUSED');
   });
 
+  // Break caught: the related identifiers of the largest delivery run refused as too large (the creation of a run of 64 orders answered 500), or the other structured facts given the same room.
+  it('lets the related identifiers carry what the largest delivery run names, and no more', () => {
+    const ids = (count: number, group: number): string[] =>
+      Array.from(
+        { length: count },
+        (_, index) =>
+          `019a${String(group)}000-${String(index).padStart(4, '0')}-7000-8000-00000000abcd`,
+      );
+    // The creation of a run of 64 orders names its orders and its stops; the transfer of a whole run names three lists and the run they go to.
+    const creation = { order_ids: ids(64, 1), stop_ids: ids(64, 2) };
+    expect(build({ relatedIds: creation }).relatedIds).toEqual(creation);
+    const transfer = {
+      target_run_id: OBJECT_ID,
+      order_ids: ids(64, 1),
+      stop_ids: ids(64, 2),
+      target_stop_ids: ids(64, 3),
+    };
+    expect(build({ relatedIds: transfer }).relatedIds).toEqual(transfer);
+    // Four lists of 64 are more than any act names, and the bound is still a bound.
+    const tooMany = { a: ids(64, 1), b: ids(64, 2), c: ids(64, 3), d: ids(64, 4) };
+    expect(refusal(() => build({ relatedIds: tooMany })).code).toBe('AUDIT_DETAIL_REFUSED');
+    // The room is for the related identifiers alone: the same lists as the before and after of an event keep the narrower bound.
+    expect(refusal(() => build({ beforeAfter: creation })).code).toBe('AUDIT_DETAIL_REFUSED');
+  });
+
+  // Break caught (A9 of the repairs): a bound that is a byte off (a related-identifier list that fits refused, or one past it let through), a bound that truncates, or the room of the related
+  // identifiers given to the other structured facts.
+  it('holds each bound at its byte: 8192 for the related identifiers, 4096 for the other structured facts, and truncates nothing', () => {
+    /** An object of `{"ids":[...]}` whose JSON text is exactly `bytes` long. */
+    const sized = (bytes: number): { ids: string[] } => {
+      const ids: string[] = [];
+      const wrapper = '{"ids":[]}'.length;
+      let used = wrapper;
+      while (used + 400 + 3 + 1 < bytes) {
+        ids.push('a'.repeat(400));
+        used += ids.length === 1 ? 402 : 403;
+      }
+      // One more string takes what is left (a string costs its length, two quotes and a comma after the first).
+      const comma = ids.length === 0 ? 0 : 1;
+      ids.push('a'.repeat(bytes - used - 2 - comma));
+      const value = { ids };
+      expect(Buffer.byteLength(JSON.stringify(value))).toBe(bytes);
+      return value;
+    };
+    const exact = sized(8192);
+    expect(build({ relatedIds: exact }).relatedIds).toEqual(exact);
+    expect(refusal(() => build({ relatedIds: sized(8193) })).code).toBe('AUDIT_DETAIL_REFUSED');
+    const narrow = sized(4096);
+    expect(build({ beforeAfter: narrow }).beforeAfter).toEqual(narrow);
+    expect(refusal(() => build({ beforeAfter: sized(4097) })).code).toBe('AUDIT_DETAIL_REFUSED');
+    // The two largest acts of the delivery run, in the numbers the bound was set from: 64 identifiers of 36 characters in a list cost 64 x 39 bytes.
+    const id = '019a1000-0000-7000-8000-00000000abcd';
+    expect(Buffer.byteLength(JSON.stringify({ order_ids: Array(64).fill(id) }))).toBeLessThan(2600);
+  });
+
   // Break caught: free text in the note bypassing the screening, or unbounded.
   it('scrubs and bounds the note', () => {
     expect(build({ note: 'Called the vendor.' }).note).toBe('Called the vendor.');

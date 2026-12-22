@@ -37,6 +37,15 @@ import {
   failureBackstopTask,
 } from './platform/delivery/backstop/failure-backstop.js';
 import {
+  DeliveryStateGauges,
+  deliveryCaseGauges,
+} from './platform/delivery/state-gauges/delivery-state-gauges.js';
+import {
+  DeliveryDayEnd,
+  deliveryDayEndTask,
+  textsUnjudgedGauges,
+} from './platform/delivery/day-end/delivery-day-end.js';
+import {
   unapprovedCredentialWordings,
   type CredentialWording,
 } from './platform/delivery/credential-message-words.js';
@@ -283,6 +292,8 @@ export interface RuntimeOptions {
   readonly evidenceSweepIntervalMs?: number;
   /** How often the failure backstop looks for a failure left undecided: the configuration's `PICKUP_BACKSTOP_INTERVAL_MINUTES` by default. A test gives a short one. */
   readonly backstopIntervalMs?: number;
+  /** How often the day-end lane looks for a draft whose day has ended: the configuration's `DELIVERY_DAY_END_INTERVAL_MINUTES` by default. A test gives a short one. */
+  readonly dayEndIntervalMs?: number;
   /** Where to look for the checkout the sink must stay out of: the working directory and the application's own folder by default. */
   readonly startingPoints?: readonly string[];
   /** What the check that the sink's folder is private reads of the file system: the real one by default. A test gives its own. */
@@ -434,6 +445,9 @@ export function createDeliveryWorkerRuntime(
   // The failure backstop (S1.28, D-A1): a lane of this process under its own capability, which escalates the failures left undecided beyond their hub's threshold and does nothing
   // else. How often it looks is the worker's configuration. What its latest check could not judge is the worker's health, read from here by the metrics endpoint.
   const failureBackstop = new FailureBackstop({ database, clock });
+  // The day-end lane (SLICE-002, task C5): a lane of this process under its own capability, which cancels the undispatched drafts whose operating day has ended and moves their ordinary parcels to the
+  // next day they are served, and does nothing else. How often it looks is the worker's configuration; the hubs it could not judge are the worker's health.
+  const deliveryDayEnd = new DeliveryDayEnd({ database, clock });
 
   const worker = new DeliveryWorker({
     queue,
@@ -481,6 +495,13 @@ export function createDeliveryWorkerRuntime(
         metrics,
         intervalMs: options.backstopIntervalMs ?? config.pickupBackstop.intervalMinutes * 60_000,
       }),
+      deliveryDayEndTask({
+        lane: deliveryDayEnd,
+        logger,
+        metrics,
+        clock,
+        intervalMs: options.dayEndIntervalMs ?? config.deliveryDayEnd.intervalMinutes * 60_000,
+      }),
     ],
   });
 
@@ -494,6 +515,9 @@ export function createDeliveryWorkerRuntime(
       const backlog = new WorkerJobStore({ database, cipher: workerCipher(config), clock });
       // The session standing check (D-09-23) over the worker's own login and its own capability: four counts and nothing of a person, read at every read.
       const sessionStanding = new SessionStandingCheck({ database, clock });
+      // The four state gauges of the delivery day (SLICE-002, the owner's decision 6 of 22 December 2026; OBSERVABILITY_AND_RECOVERY.md section 4.3h) over the worker's own login and its own capability: a count, the age of the
+      // oldest and the cases that cannot be dated, for each of four states and nothing of a case, read at every read in a read-only transaction bounded by a timeout.
+      const deliveryCases = new DeliveryStateGauges({ database, clock });
       const listener = await startProcessMetrics({
         endpoint: config.metrics,
         source: metrics,
@@ -514,8 +538,19 @@ export function createDeliveryWorkerRuntime(
           ...(failureBackstop.unusableHubs === undefined
             ? []
             : [{ name: 'pickup_backstop_unusable_hubs', value: failureBackstop.unusableHubs }]),
+          // The hubs the day-end lane could not judge at its latest check; absent until a check has run to its end.
+          ...(deliveryDayEnd.unjudgedHubs === undefined
+            ? []
+            : [{ name: 'delivery_day_end_unjudged_hubs', value: deliveryDayEnd.unjudgedHubs }]),
+          // What the latest check of the recipient's texts could not judge (a hub with no morning time, a value that is not usable, a zone with no value); absent until a check has looked.
+          ...(deliveryDayEnd.textsUnjudged === undefined
+            ? []
+            : textsUnjudgedGauges(deliveryDayEnd.textsUnjudged)),
           // The sessions that outlived their person's standing or bundle (D-09-23): zero in a working platform, served at every read; a read that fails makes the whole read 503, never a zero.
           ...sessionStandingGauges(await sessionStanding.read()),
+          // The cases still outstanding (parcels held, loads approved and never received, reports left open, parcels held as not recovered): states, which no alert window or restart of a process takes away. Served at every read
+          // for all four states (a zero is a read that found nothing); a read that fails makes the whole read `503` and is never a zero or the last value.
+          ...deliveryCaseGauges(await deliveryCases.read()),
         ],
         logger,
       });

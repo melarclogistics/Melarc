@@ -10,7 +10,12 @@ import {
   readInventory,
   type Citation,
 } from './slice-001-citations.ts';
-import { FIXTURE_VERIFIED, OWED_ELSEWHERE_008, SLICE_008 } from './slice-008-citations.ts';
+import {
+  FIXTURE_CLAUSES,
+  FIXTURE_VERIFIED,
+  OWED_ELSEWHERE_008,
+  SLICE_008,
+} from './slice-008-citations.ts';
 
 const root = resolve(import.meta.dirname, '..');
 const family = SLICE_008.family;
@@ -108,9 +113,20 @@ describe('the repository (S8.28)', () => {
     );
   });
 
-  // The two criteria that name an order out for delivery on a rider's run are proved on arranged orders, and the record says so.
+  // The delivered order of `AC-VSUSP-04` is arranged by the test kit (no doorstep completion exists), and the record says so beside the criterion and for which clause; `AC-VSUSP-09` was re-proved on orders the routes made (21 December 2026) and is not named.
   it('names the criteria that are fixture verified, and they are criteria of the slice that tests cite', () => {
+    // A clause that stays arranged belongs to a criterion that is fixture verified, and a criterion fixture verified for a clause only is named with it.
+    for (const criterion of Object.keys(FIXTURE_CLAUSES)) {
+      assert.ok(
+        criterion in FIXTURE_VERIFIED,
+        `${criterion} has a clause and is not fixture verified`,
+      );
+    }
     for (const criterion of Object.keys(FIXTURE_VERIFIED)) {
+      assert.ok(
+        criterion in FIXTURE_CLAUSES,
+        `${criterion} is fixture verified for no named clause`,
+      );
       assert.ok(inventory.criteria.includes(criterion), `${criterion} is not a criterion`);
       assert.ok(
         inventory.citations.some(

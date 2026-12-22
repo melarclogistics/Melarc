@@ -9,6 +9,12 @@ import { useEndSession, useSession, useSessionStore } from '../platform/session/
 import type { SessionState, SessionStore } from '../platform/session/session-store';
 import { errorResponse, installFakeApi, type FakeApi } from '../test-support/fake-api';
 import { sessionFixture } from '../test-support/session-fixture';
+import {
+  scopeKeyOf,
+  useUnsavedDrafts,
+  usePlanningScope,
+  type PlanningDrafts,
+} from './pages/dispatch/planning/planning-drafts';
 import { AppProviders } from './providers';
 
 /** Reports the query client the component can see each time it renders. */
@@ -169,6 +175,78 @@ describe('AppProviders and the end of a session', () => {
     const { handle } = await askAndMeetTheEnd(() => errorResponse(401, 'SESSION_SUPERSEDED'));
 
     expect(handle().session).toEqual({ status: 'signed-out' });
+  });
+
+  // Break caught: the runs an officer chose and did not save (they name recipients and addresses) staying in the page's memory
+  // after the person is signed out, to be found by whoever uses the tab next.
+  it('lets go of the runs the person chose and did not save', async () => {
+    api.on('GET /auth/session', () => errorResponse(401, 'SESSION_INVALID'));
+    let latest: Handle | undefined;
+    let drafts: PlanningDrafts | undefined;
+    let unsaved = false;
+    const handle = (): Handle => {
+      if (latest === undefined) throw new Error('not rendered');
+      return latest;
+    };
+    const key = scopeKeyOf('hub-1', '2026-12-20');
+    function Planning() {
+      drafts = usePlanningScope('session-1', 'hub-1', '2026-12-20').drafts;
+      unsaved = useUnsavedDrafts();
+      return null;
+    }
+    render(
+      <AppProviders>
+        <Handles
+          onHandles={(next) => {
+            latest = next;
+          }}
+        />
+        <Planning />
+      </AppProviders>,
+    );
+    act(() => {
+      handle().store.signedIn(sessionFixture());
+      drafts?.pickVisit(key, {
+        key: 'visit-1',
+        size: 1,
+        zone_id: 'zone-1',
+        zone_name: 'East Legon',
+        parcels: [
+          {
+            order_id: 'order-1',
+            order_code: 'TM-101',
+            recipient_name: 'Ama Mensah',
+            address: '12 Palm Road',
+            zone_id: 'zone-1',
+            zone_name: 'East Legon',
+            landmark: null,
+            note: null,
+            committed_date: '2026-12-20',
+            size_class: 'SMALL',
+            handling_flags: [],
+            priority_level: 1,
+            confirmation_state: 'CONFIRMED',
+            suggested_position: null,
+            revision: 'revision-of-order-1',
+          },
+        ],
+      });
+    });
+    expect(unsaved).toBe(true);
+
+    await act(async () => {
+      await handle()
+        .queryClient.query({
+          queryKey: ['x'],
+          queryFn: async () => answerOf(await handle().client.GET('/auth/session')).data,
+          retry: false,
+        })
+        .catch(() => undefined);
+    });
+
+    expect(handle().session).toEqual({ status: 'signed-out' });
+    expect(unsaved).toBe(false);
+    expect(drafts?.get(key).drafts.flatMap((draft) => draft.visits)).toEqual([]);
   });
 });
 

@@ -87,6 +87,8 @@ function open(
         [`GET /pickup-requests/${REQUEST_ONE_ID}`]: () => answer(ONE, 'r1'),
         [`GET /pickup-requests/${REQUEST_TWO_ID}`]: () => answer(TWO, 'r1'),
         [`GET /pickup-requests/${REQUEST_THREE_ID}`]: () => answer(THREE, 'r1'),
+        // The pool a draft offers to add to (R14): empty, so that the tests of the rest of the page are not about it (`ManifestDetailPage.add.test.tsx` is).
+        'GET /pickup-requests': () => answer({ items: [], next_page_token: null }),
         [`GET /ops/riders/${RIDER_ID}`]: () =>
           answer(riderDetailFixture(riderFixture(), []), 'rd1'),
         ...handlers,

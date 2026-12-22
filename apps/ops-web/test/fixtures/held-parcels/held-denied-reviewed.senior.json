@@ -1,0 +1,39 @@
+{
+  "items": [
+    {
+      "order_id": "d84c10a6-4fc3-46f1-866a-915ffa78f73d",
+      "order_code": "ORD-DBF9021",
+      "hub_id": "5eed0100-0000-4000-8000-000000000001",
+      "recipient_name": "Repair 38",
+      "category": "ESCALATED",
+      "confirmation_state": "ESCALATED",
+      "fulfilment_state": "AWAITING_RECIPIENT_CONFIRMATION",
+      "held_since": "2026-12-08T15:22:27.887Z",
+      "age_days": 14,
+      "failed_days": 0,
+      "contact_owner": "OPS",
+      "committed_date": "2026-12-08",
+      "last_reason": "ORDER_DENIED",
+      "follow_up": null,
+      "extension_expires_on": null,
+      "extension_date_limit": null,
+      "review_on": "2026-12-22",
+      "extension_offer": {
+        "can_grant": false,
+        "blocked_by": "extension_order_denied",
+        "review_on_if_granted": null,
+        "delivery_window_ends_on": null,
+        "delivery_date_limit_if_granted": null
+      },
+      "issue": "ORDER_DENIED",
+      "senior_review": {
+        "reason_code": "HOLD_REVIEW_14_DAYS",
+        "opened_at": "2026-12-22T15:22:28.624Z"
+      },
+      "next_step": "SENIOR_REVIEW_RETURN_RECOMMENDED",
+      "custody": "HUB",
+      "instruction": null
+    }
+  ],
+  "next_page_token": null
+}

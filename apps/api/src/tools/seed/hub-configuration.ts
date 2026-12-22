@@ -140,7 +140,19 @@ export const HUB_SETTINGS: readonly HubSettingSeed[] = [
   // The customer-facing delivery window (S1.36): the order's first commitment says it (domain-model.md DeliveryCommitment).
   wide('delivery_service_window_start', '10:00', 'time of day, Africa/Accra'),
   wide('delivery_service_window_end', '16:00', 'time of day, Africa/Accra'),
+  // The owner's decisions of 16 December 2026 (SLICE-002, D-02-19 and D-02-38; migration 0225 for a hub configured before): how many calendar days from the original scheduled date a delivery may be moved by rule
+  // or by an officer, and the instant a delivery operating day ends (the one boundary of approval, receipt, eligibility and the day-end expiry).
+  wide('delivery_reschedule_window_days', 14, 'days'),
+  wide('delivery_operating_day_end', '23:59', 'time of day, Africa/Accra'),
+  // The holding area's numbers (the owner, 16 December 2026; migration 0226 for a hub configured before): reminders on elapsed days of an uninterrupted hold, the senior review, the one extension, and the failed eligible
+  // service days after which the sender's help is asked and the call moves to Ops.
+  wide('hold_reminder_days', [2, 7, 12], 'elapsed calendar days'),
+  wide('hold_review_days', 14, 'days'),
+  wide('hold_extension_days', 7, 'days'),
+  wide('hold_persistent_failure_days', 2, 'eligible service days'),
   wide('rider_door_wait_minutes', 10, 'minutes'),
+  // 7.4 notification: the kill switch of the optional heads-up (read by the delivery worker since SLICE-002, B8); no zone is enabled by it.
+  wide('heads_up_sms_enabled', true, 'switch'),
 ];
 
 /**

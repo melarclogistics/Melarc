@@ -2,6 +2,10 @@ import { createHash } from 'node:crypto';
 
 import { sql } from 'drizzle-orm';
 
+import {
+  auditReconciliation,
+  type ReconciliationRow,
+} from '../platform/audit/audit-reconciliation.js';
 import { noteRefusal } from '../platform/audit/audit-record.js';
 import { requiredNote } from '../platform/audit/required-note.js';
 import { randomUUIDv7 } from '../platform/auth/crypto/uuid-v7.js';
@@ -11,10 +15,10 @@ import type { IdempotencyStore } from '../platform/auth/ports/idempotency-store.
 import type { TransactionHandle } from '../platform/auth/ports/unit-of-work.port.js';
 import type { AuthorizedRequest } from '../platform/authorization/authorized-request.js';
 import type { OperationRunner } from '../platform/authorization/operation-runner.js';
-import { guardReasonIn } from '../platform/database/database-failures.js';
+import { guardReasonIn, guardRuleIn } from '../platform/database/database-failures.js';
 import { transactionOf } from '../platform/database/transaction-handle.js';
 import { ApiException } from '../platform/http/api-exception.js';
-import { ErrorCode } from '../platform/http/error-codes.js';
+import { ErrorCode, statusOf } from '../platform/http/error-codes.js';
 import { isIdempotencyKey } from '../platform/idempotency/idempotency-scope.js';
 import { normalisePhone } from '../platform/lookup/normalise-phone.js';
 import { hubCodeOf, operationalCode } from '../platform/records/operational-code.js';
@@ -156,8 +160,29 @@ interface StoredLocation {
 /**
  * The body of `correctOrderRecipient` (Run F, D-S7-1): the recipient's name, phone and address as they are now to be, any of the three, and the reason in words. A member that is not given stays as it was.
  */
+/** The database's verdict on a sender's instruction applied by a correction (`melarc.apply_contact_instruction`): taken back with the correction. */
+function instructionRefusalOf(error: unknown): unknown {
+  const rule = guardRuleIn(error);
+  if (guardReasonIn(error) === 'STATE_CONFLICT') {
+    return new ApiException(
+      ErrorCode.StateConflict,
+      statusOf(ErrorCode.StateConflict),
+      'The instruction cannot be applied',
+      rule === undefined ? undefined : { rule },
+    );
+  }
+  if (guardReasonIn(error) === 'VALIDATION_FAILED') {
+    return new ApiException(ErrorCode.ValidationFailed, 400, 'The request is not valid', {
+      violations: [{ in: 'body', pointer: '/instruction_id', rule: rule ?? 'invalid' }],
+    });
+  }
+  return error;
+}
+
 export interface RecipientCorrectionBody {
   readonly note: string;
+  /** The sender's recorded instruction this correction applies (SLICE-002, B3), if it applies one. */
+  readonly instruction_id?: string;
   readonly recipient: {
     readonly name?: string;
     readonly phone?: string;
@@ -1361,17 +1386,27 @@ export class HubItemization {
             : { location: this.#correctedLocation(stored.location, patch.location) }),
         };
         const record = randomUUIDv7(clock);
-        let done: { version: number | string; changed: string[] } | undefined;
+        let done: ({ version: number | string; changed: string[] } & ReconciliationRow) | undefined;
         try {
           const result = await tx.execute(
-            sql`select version, changed from melarc.correct_order_recipient(${orderId}::uuid, ${Number(row.version)}::integer, ${record}::uuid, ${note}::text, ${JSON.stringify(corrected)}::jsonb)`,
+            sql`select * from melarc.correct_order_recipient(${orderId}::uuid, ${Number(row.version)}::integer, ${record}::uuid, ${note}::text, ${JSON.stringify(corrected)}::jsonb)`,
           );
           done = result.rows[0] as unknown as
-            { version: number | string; changed: string[] } | undefined;
+            ({ version: number | string; changed: string[] } & ReconciliationRow) | undefined;
         } catch (error) {
           throw receivingRefusalOf(error, '/note') ?? error;
         }
         if (done === undefined) throw new Error('A correction that was made left no version');
+        // A sender's instruction is applied by this act or not at all: a refusal takes the correction back.
+        if (request.body.instruction_id !== undefined) {
+          try {
+            await tx.execute(
+              sql`select melarc.apply_contact_instruction(${request.body.instruction_id.toLowerCase()}::uuid, ${orderId}::uuid, ${record}::uuid)`,
+            );
+          } catch (error) {
+            throw instructionRefusalOf(error);
+          }
+        }
         const after = await loadOrder(tx, orderId);
         if (after === undefined) throw new Error('A corrected order is not there to be read');
         const view = orderViewOf(after);
@@ -1397,6 +1432,14 @@ export class HubItemization {
             after_confirmation: true,
           },
         });
+        // The recipient's call follows the facts that changed (SLICE-002, task B4).
+        await auditReconciliation(
+          audit,
+          handle,
+          { id: orderId, hubId },
+          'RECIPIENT_CORRECTION',
+          done,
+        );
         const answer: AmendResult = { order: view, etag: orderEtagOf(view, Number(after.version)) };
         await idempotency.complete(handle, scope, {
           status: 200,

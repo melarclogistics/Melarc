@@ -19,6 +19,7 @@ import {
 } from '../execution/execution-budget.js';
 import { ApiException } from '../http/api-exception.js';
 import { ErrorCode } from '../http/error-codes.js';
+import { isUuid } from '../database/transaction-context.js';
 import { lookupQueryOf, maskedPhone } from './lookup-query.js';
 
 /**
@@ -41,6 +42,8 @@ export interface RecordLookupResultView {
 
 export interface RecordLookupView {
   readonly items: readonly RecordLookupResultView[];
+  /** Present where more parcels share the searched number than `items` holds: the queue lists every one (`same_number_as`). */
+  readonly recipient_calls_truncated?: true;
 }
 
 export interface RecordLookupServiceOptions {
@@ -175,13 +178,25 @@ export class RecordLookupService {
     authorized: AuthorizedRequest,
     correlationId: string,
     raw: unknown,
+    deliveryRunId?: unknown,
+    hubId?: unknown,
   ): Promise<RecordLookupView> {
     // The surface gate has refused any session but a staff member's before this runs; a service that answers about records does not rely on
     // that alone (the same two lines as the Ops surface: a session of another principal has no Ops lookup).
     if (authorized.session.principalType !== 'STAFF') {
       throw new ApiException(ErrorCode.PermissionDenied, 403, 'Permission denied');
     }
-    const query = lookupQueryOf(raw);
+    const parsed = lookupQueryOf(raw);
+    const run = chosenId('delivery_run_id', deliveryRunId);
+    const hub = chosenId('hub_id', hubId);
+    const query =
+      parsed === undefined
+        ? undefined
+        : {
+            ...parsed,
+            ...(run === undefined ? {} : { deliveryRunId: run }),
+            ...(hub === undefined ? {} : { hubId: hub }),
+          };
     if (query === undefined) {
       throw new ApiException(ErrorCode.ValidationFailed, 400, 'The request is not valid', {
         // The text is the field `q` of the body: a POST that changes nothing, so that a number typed in full is in no URL (`AC-LOOKUP-01`).
@@ -251,16 +266,19 @@ export class RecordLookupService {
     budget: ExecutionBudget | undefined,
   ): Promise<RecordLookupView> {
     let room = LOOKUP_IN_ALL;
+    // The kinds with a bound of their own that had more than it.
+    const cut = new Set<RecordLookupKind>();
     // The hubs other than the actor's own that the results represent, collected as the keys are searched and written down once, at the end.
     const foreign = new Set<string>();
     const found: { readonly kind: RecordLookupKind; readonly result: RecordLookupResultView }[] =
       [];
 
     for (const [key, allSources] of this.#groups) {
-      if (room <= 0) break;
       // Only the kinds that can answer this query are asked, and a key none of whose kinds can is not read for: a code, or a phone number typed
-      // in full, does not open a transaction for the key of a kind with nothing to find by it.
-      const sources = allSources.filter((source) => source.answers(query));
+      // in full, does not open a transaction for the key of a kind with nothing to find by it. Once the answer is full, only a kind with a bound of its own is.
+      const sources = allSources.filter(
+        (source) => source.answers(query) && (room > 0 || source.limitFor?.(query) !== undefined),
+      );
       if (sources.length === 0) continue;
       // A session whose bundle holds no grant of the key is not searched for these kinds, and the answer does not say so.
       const forKey = authorizationForKey(authorized, key);
@@ -272,12 +290,22 @@ export class RecordLookupService {
         // any failed read does.
         await this.#options.limitStatements(handle, statementBoundOf(budget));
         const mine: Taken[] = [];
+        const more: RecordLookupKind[] = [];
         let left = room;
         for (const source of sources) {
-          if (left <= 0) break;
-          const limit = Math.min(LOOKUP_PER_KIND, left);
-          const hits = (await source.search(handle, query, limit)).slice(0, limit);
-          left -= hits.length;
+          // A kind with a bound of its own for this question takes none of the answer's room (B10: every parcel of a shared number).
+          const own = source.limitFor?.(query);
+          if (own === undefined && left <= 0) continue;
+          const limit = own ?? Math.min(LOOKUP_PER_KIND, left);
+          // A kind with a bound of its own is asked for one more, so that the answer can say there are more than it holds.
+          const answered = await source.search(
+            handle,
+            query,
+            own === undefined ? limit : limit + 1,
+          );
+          const hits = answered.slice(0, limit);
+          if (own === undefined) left -= hits.length;
+          else if (answered.length > limit) more.push(source.kind);
           for (const hit of hits) mine.push({ kind: source.kind, hit });
         }
         // Which hubs these results are foreign to the actor, for the events to be written at the end; nothing is written here.
@@ -286,12 +314,14 @@ export class RecordLookupService {
         const names = await this.#namesOfHubs(handle, mine);
         return {
           used: room - left,
+          more,
           crossed,
           results: mine.map(({ kind, hit }) => ({ kind, result: resultOf(kind, hit, names) })),
         };
       });
       // Only now, with the transaction committed, does this read remember what it took and what it found.
       room -= outcome.used;
+      for (const kind of outcome.more) cut.add(kind);
       for (const hubId of outcome.crossed) foreign.add(hubId);
       found.push(...outcome.results);
     }
@@ -305,6 +335,7 @@ export class RecordLookupService {
       items: found
         .toSorted((a, b) => (order.get(a.kind) ?? 0) - (order.get(b.kind) ?? 0))
         .map(({ result }) => result),
+      ...(cut.has('RECIPIENT_CONFIRMATION') ? { recipient_calls_truncated: true as const } : {}),
     };
   }
 
@@ -364,6 +395,15 @@ export class RecordLookupService {
       }
     });
   }
+}
+
+/** A hub or a run the person chose, as sent: an identifier or nothing. */
+function chosenId(member: 'delivery_run_id' | 'hub_id', value: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value === 'string' && isUuid(value)) return value;
+  throw new ApiException(ErrorCode.ValidationFailed, 400, 'The request is not valid', {
+    violations: [{ in: 'body', pointer: `/${member}`, rule: 'format' }],
+  });
 }
 
 /**

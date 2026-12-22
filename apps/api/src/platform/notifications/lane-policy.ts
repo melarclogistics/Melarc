@@ -39,10 +39,12 @@ export interface LanePolicyOptions {
 export function createLanePolicy(options: LanePolicyOptions): LanePolicy {
   const { realProvider, settings } = options;
   return {
-    withhold: async ({ kind, template }) => {
+    withhold: async ({ kind, template, awaitsLegalBasis }) => {
       if (!(await settings.smsEnabled())) return 'KILL_SWITCH';
       if ((await settings.disabledKinds()).has(kind)) return 'KILL_SWITCH';
       if (realProvider && !isApproved(template)) return 'WORDING_NOT_APPROVED';
+      // A kind whose legal basis the owner has not cleared reaches no real provider even with approved words (OQ-028).
+      if (realProvider && awaitsLegalBasis === true) return 'LEGAL_BASIS_PENDING';
       return null;
     },
     limits: () => settings.limits(),

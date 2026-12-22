@@ -54,6 +54,15 @@ import {
   selfServiceStaffRecovery,
   vendorRecovery,
 } from './recovery-journeys.ts';
+import { deliveryBatch } from './delivery-batch-journey.ts';
+import { deliveryHeld } from './delivery-held-journey.ts';
+import { deliveryNormalPlanning, deliveryNormalWalk } from './delivery-normal-journey.ts';
+import { deliveryPriceDay } from './delivery-price-day-journey.ts';
+import { deliverySmokePlanning, deliverySmokeWalk } from './delivery-smoke-journey.ts';
+import { deliveryPrelude } from './delivery-world.ts';
+import { rowsThatCannotBeWalked } from './delivery-blocked-journey.ts';
+import { deliveryCarryFirstHalf, deliveryCarrySecondHalf } from './delivery-carry-journey.ts';
+import { deliveryFactsFirstHalf, deliveryFactsSecondHalf } from './delivery-facts-journey.ts';
 import { manifestsAndCustody } from './manifest-journeys.ts';
 import { ordersAndClose } from './order-journeys.ts';
 import { riderOnboarding } from './rider-onboarding-journey.ts';
@@ -61,6 +70,7 @@ import { riderStanding } from './rider-standing-journey.ts';
 import { staffBundleChange, staffPrivilegedBundleChange } from './staff-bundle-change-journey.ts';
 import { staffStanding } from './staff-standing-journey.ts';
 import { vendorOnboarding } from './vendor-onboarding-journey.ts';
+import { inGroup, type JourneyGroup } from './journey-groups.ts';
 import { countingRequests } from './request-count.ts';
 import { riderHandsets, vendorBrowsersAndSessions } from './rider-journeys.ts';
 import { introduce, worldOf } from './world.ts';
@@ -1012,9 +1022,81 @@ const JOURNEYS: readonly Journey[] = [
       'SLICE-009, Milestone D (2): a change that involves a privileged role is decided by a Platform Admin only, in either direction, a Platform Admin may decide their own proposal, a refusal changes nothing, and a decision on a change that moved is read again before anything is decided',
     run: staffPrivilegedBundleChange,
   },
+  {
+    title:
+      'SLICE-002 E6.0 the prelude of the delivery journeys: a Senior Ops and a fixture approver are made through the real screens, the demonstration rider’s handset is registered by its QR, and what each officer may do is read from its own session',
+    run: deliveryPrelude,
+  },
+  {
+    title:
+      'SLICE-002 E6.1a the D3 smoke check, the planning half (S1 and S2): two recipient-paid parcels made on the real intake screens wait in the queue and the pool of their own day, are saved as one draft with the second parcel first and the rider is assigned, on any day the hub can take an intake; on a day that is not the orders’ day the real calendar gate is asked and told',
+    run: deliverySmokePlanning,
+  },
+  {
+    title:
+      'SLICE-002 E6.1b the D3 smoke check, from the release on (S3 to S8): the run is released, the rider calls with a landmark each, a fixture approver approves, the rider receives the load once and an officer is refused the start, the rider starts, with no text claimed; it needs the orders’ own day and is skipped, with its reason, on any other',
+    run: deliverySmokeWalk,
+  },
+  {
+    title:
+      'SLICE-002 E6.2a the normal path, the planning half (N1 to N3): the parcels wait in the queue and the pool of their own day, are saved as a draft, the rider is assigned and reads the draft as planning work and the stops are put in the officer’s order, and a rider that holds no run of the walk is told nothing of its parcels, on any day the hub can take an intake; on a day that is not the orders’ day the real calendar gate is asked and told',
+    run: deliveryNormalPlanning,
+  },
+  {
+    title:
+      'SLICE-002 E6.2b the normal path, from the release on (N3b to N9): the run is released, the delivery text is sent early by Ops and read in the capture sink, an unanswered call and an answered one, a corrected number ends the approval and is called and approved again, the rider receives the exact load, an officer is refused the start and the rider starts; what the rider and another rider are told of the parcels is asserted at the release and at the dispatch and a correction of a recipient after the receipt is refused; it needs the orders’ own day and is skipped, with its reason, on any other',
+    run: deliveryNormalWalk,
+  },
+  {
+    title:
+      'SLICE-002 E6.3a an ordinary parcel and a Kasoa corridor parcel on its batch day: the pool tells them apart by its own facts, each is in the pool of its own day and refused a draft of the other’s, and each is saved on a draft of its own day with no rider, on any day the hub can take an intake',
+    run: deliveryBatch,
+  },
+  {
+    title:
+      'SLICE-002 E6.3c a day that changes the price (X66, written, not run): a Kasoa corridor parcel paid for by its recipient is asked onto the Monday after its batch day as a change of price, a second officer is refused for want of the recipient’s own agreement, an officer records the call with the agreement to the exact amount of the day, the second officer approves, and the day, both prices and both promises are read, on any day the hub can take an intake',
+    run: deliveryPriceDay,
+  },
+  {
+    title:
+      'SLICE-002 E6.3b a refusal and a disputed fee: an officer records a call on each of two parcels, and both are held and listed with what held them, since when, their age and their next step, on the API and on the held parcels’ page, on any day the hub can take an intake',
+    run: deliveryHeld,
+  },
+  {
+    title:
+      'SLICE-002 E6.4a facts that change, first half: two parcels are made, planned, assigned, released, called and confirmed by the rider with a landmark each, and the fixture approver approves the exact load',
+    run: deliveryFactsFirstHalf,
+  },
+  {
+    title:
+      'SLICE-002 E6.4b facts that change, second half: a day moved on the recipient’s request takes its parcel off the draft and ends the load’s approval, the confirmation awaits a call for the new day, a day beyond the window is refused, and the load is approved again for the parcel that stayed',
+    run: deliveryFactsSecondHalf,
+  },
+  {
+    title:
+      'SLICE-002 E6.5a a carry only where the server offers it, first half: three parcels are called (a confirmation, a miss, a neighbour’s offer), every blocker is told together, a carry is offered for the neighbour’s parcel alone and refused for the parcel missed once, and the whole approval is refused',
+    run: deliveryCarryFirstHalf,
+  },
+  {
+    title:
+      'SLICE-002 E6.5b a carry, a recall before the start and a disputed fee, second half: the neighbour’s parcel is carried by the officer’s own reason, the receipt marks it conditional, the recall frees the parcels and no page offers a start, and the dispute ends the approval and tells the sender once',
+    run: deliveryCarrySecondHalf,
+  },
+  {
+    title:
+      'SLICE-002 E6.6 the walk IDs that E6 does not walk, declared by name and by class: each is a skipped step with its class and what is missing, a walk that can be walked and is not yet written and a race proved at the API are told apart from a blocked walk, and the journey is skipped, never passed',
+    run: rowsThatCannotBeWalked,
+  },
 ];
 
 /** The journeys, each counted (see `countingRequests`): what both specs register, so that the plain HTTP run and the HTTPS runs hold the same limit. */
 export const STAFF_JOURNEYS: readonly Journey[] = JOURNEYS.map((journey) =>
   countingRequests(journey),
 );
+
+/**
+ * The journeys of a group (`journey-groups.ts`), in the list's order: what a spec registers, so that a job walks no more than its step may last. The plain-HTTP run takes the `delivery` group in CI and the whole list
+ * elsewhere; the HTTPS runs take the `staff` group (the evidence of each engine).
+ */
+export const journeysOfGroup = (group: JourneyGroup): readonly Journey[] =>
+  STAFF_JOURNEYS.filter((journey) => inGroup(journey.title, group));

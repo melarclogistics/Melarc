@@ -76,6 +76,8 @@ export const PICKUP_REASON_DOMAINS: Readonly<Record<string, string>> = Object.fr
   recordCollection: 'PICKUP_SHORT_COUNT',
   // The reason a manifest gives for each overdue request it carries over (S1.20 closeout, 2 November 2026).
   createPickupManifest: 'PICKUP_CARRYOVER',
+  // A request added to a draft is judged as at creation (SLICE-002, task C3): the same carry-over reasons.
+  addPickupStops: 'PICKUP_CARRYOVER',
 });
 
 /**

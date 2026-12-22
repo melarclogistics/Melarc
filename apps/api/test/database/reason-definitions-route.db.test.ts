@@ -190,6 +190,8 @@ describe.each(STAFF_BUNDLES)(
         'RECIPIENT_DECLINED',
         'WENT_TO_VOICEMAIL',
       ];
+      // Task B6's three are offered before dispatch alone.
+      const delivery = ['FEE_DISPUTED', 'ORDER_DENIED', 'THIRD_PARTY_ANSWERED'];
       const atTheDoor = [
         'CONTACT_NOT_POSSIBLE_MELARC',
         'NOT_REACHABLE',
@@ -202,9 +204,13 @@ describe.each(STAFF_BUNDLES)(
         'WENT_TO_VOICEMAIL',
       ];
 
-      expect(codesOf(await client.get(`${PATH}?domain=RECIPIENT_CONTACT`))).toEqual(atTheDoor);
+      expect(codesOf(await client.get(`${PATH}?domain=RECIPIENT_CONTACT`))).toEqual(
+        [...atTheDoor, ...delivery].toSorted(),
+      );
       expect(codesOf(await client.get(`${PATH}?checkpoint=DOORSTEP`))).toEqual(atTheDoor);
-      expect(codesOf(await client.get(`${PATH}?checkpoint=PRE_DISPATCH`))).toEqual(beforeTheDoor);
+      expect(codesOf(await client.get(`${PATH}?checkpoint=PRE_DISPATCH`))).toEqual(
+        [...beforeTheDoor, ...delivery].toSorted(),
+      );
       expect(codesOf(await client.get(`${PATH}?checkpoint=NEXT_STOP`))).toEqual(beforeTheDoor);
       expect(codesOf(await client.get(`${PATH}?domain=NO_SUCH_DOMAIN`))).toEqual([]);
     });

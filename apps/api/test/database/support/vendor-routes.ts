@@ -95,10 +95,14 @@ function deliveryCipherOf(env: Readonly<Record<string, string>>): AesGcmSecretCi
  * so that its own synchronisation, and not a bound, decides when the wait ends, as `startStaffRoutes` allows); no test of the timeouts uses it.
  */
 export async function startVendorRoutes(
-  options: { readonly env?: Readonly<Record<string, string>> } = {},
+  options: {
+    readonly env?: Readonly<Record<string, string>>;
+    /** A database the test prepared itself (one migrated to before a task, say): created and fully migrated here otherwise. */
+    readonly database?: TestDatabase;
+  } = {},
 ): Promise<VendorRoutes> {
   const keys = deliveryKeyEnv();
-  const database = await createTestDatabase();
+  const database = options.database ?? (await createTestDatabase());
   await seedReferenceData(database);
   const admin = clientFor(database.urlFor('postgres'));
   await admin.connect();

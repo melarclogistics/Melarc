@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { preCountFixture } from '../../test-support/hub-intake-fixture';
-import { captured } from '../../test-support/orders-fixture';
+import { captured, termsChangeWithShares } from '../../test-support/orders-fixture';
 import { checkInFixture, parcelFixture } from '../../test-support/receiving-fixture';
 import { parseIntakeListPage } from './intake-list-shape';
 import {
@@ -21,8 +21,11 @@ import {
   parseSummary,
   parseTerms,
   parseTermsChange,
+  AGREEMENT_STATES,
   parseTermsChangePage,
   parseWorklist,
+  shareMove,
+  shareMovesOf,
   workItemKey,
 } from './orders-shape';
 
@@ -792,6 +795,32 @@ describe('a change of where a confirmed order goes (S1.39g)', () => {
     });
   });
 
+  // Break caught (B9-08): the day a change moves the order to dropped by the judge, so that a checker approves a change of day and price without seeing the day; a body that leaves the member out read as
+  // one that keeps the day; a route that keeps the price said to move the day; a date that is not a date. The answers are the API's own, captured on a disposable database: null where the day stays, a date
+  // where the change moves it.
+  it('reads the day a change moves the order to, and null where the day does not move', () => {
+    expect(parseTermsChange(route())?.new_committed_date).toBeNull();
+    expect(parseTermsChange(reprice())?.new_committed_date).toBeNull();
+    const moves = structuredClone(captured('terms-change-reprice-moves-day'));
+    expect(parseTermsChange(moves)).toMatchObject({
+      kind: 'REPRICE',
+      new_committed_date: '2026-12-28',
+      price_delta_minor: 4500,
+    });
+
+    const silent = structuredClone(moves);
+    delete silent.new_committed_date;
+    expect(parseTermsChange(silent)).toBeUndefined();
+    const keepsThePrice = route();
+    keepsThePrice.new_committed_date = '2026-12-28';
+    expect(parseTermsChange(keepsThePrice)).toBeUndefined();
+    for (const bad of ['28/12/2026', '2026-02-30', 20261228, true]) {
+      const broken = structuredClone(moves);
+      broken.new_committed_date = bad;
+      expect(parseTermsChange(broken), String(bad)).toBeUndefined();
+    }
+  });
+
   // Break caught: an answer that contradicts itself drawn as true: a route that keeps the price with a difference, a notice that does not follow the difference, or a decision that is not one.
   it('refuses an answer that says one thing twice', () => {
     const moved = route();
@@ -967,5 +996,238 @@ describe('a change of where a confirmed order goes (S1.39g)', () => {
     const needless = order();
     needless.terms_in_force.adjustments_next_page_token = 'earlier';
     expect(parseOrder(needless)).toBeUndefined();
+  });
+});
+
+/**
+ * What a checker decides a change on (contract 5.202.0, Batch 14's repairs, C). The real read is `terms-change-reprice-read`, captured from the API; each other body below is that read with only its facts changed, and says so
+ * (SYNTHETIC variations of one member). A body that tells the facts inconsistently is refused whole: nothing is read in its place.
+ */
+describe('the facts a checker decides a change on', () => {
+  const RECORDER = '4f1c2e0a-7b7e-4f6a-9d0e-2a1b3c4d5e6f';
+  const RECORDING = {
+    channel: 'WHATSAPP',
+    recorded_by: RECORDER,
+    recorded_by_name: 'Ama Mensah',
+    recorded_at: '2026-12-22T10:00:00.000Z',
+  } as const;
+  /** The agreement an officer recorded, as the API tells it (the real answer is `terms-change-reprice-recorded`; this is that member with a part changed, a SYNTHETIC variation). */
+  const GIVEN_BY_AN_OFFICER = {
+    state: 'GIVEN',
+    agreed_by: 'RECIPIENT',
+    amount_due: { amount_minor: 8000, currency: 'GHS' },
+    service_date: '2026-12-22',
+    recorded: RECORDING,
+  } as const;
+  const read = (): Record<string, unknown> =>
+    structuredClone(captured('terms-change-reprice-read'));
+  const withFacts = (change: Record<string, unknown>, more: Record<string, unknown>) => ({
+    ...change,
+    decision_facts: { ...(change.decision_facts as Record<string, unknown>), ...more },
+  });
+
+  it('reads the real read, and the reason a last day cannot be told where it cannot', () => {
+    // No call is behind this change and the recipient's share rises, so the agreement is asked for and none is recorded (contract 5.208.0: a rise needs the agreement whatever the change is behind).
+    expect(parseTermsChange(read())?.decision_facts).toMatchObject({
+      recipient_agreement: { state: 'MISSING' },
+    });
+    for (const reason of ['WINDOW_UNSET', 'WINDOW_INVALID', 'NO_PROMISE']) {
+      expect(
+        parseTermsChange(withFacts(read(), { last_new_day: null, last_new_day_unknown: reason }))
+          ?.decision_facts,
+      ).toMatchObject({ last_new_day: null, last_new_day_unknown: reason });
+    }
+  });
+
+  it.each([
+    ['a reason beside a day', { last_new_day_unknown: 'WINDOW_UNSET' }],
+    ['a reason it does not know', { last_new_day: null, last_new_day_unknown: 'THE_HUB_FORGOT' }],
+    [
+      'a state of the agreement it does not know',
+      { recipient_agreement: { state: 'NOT_A_STATE' } },
+    ],
+    [
+      'evidence beside a refusal of the price',
+      { recipient_agreement: { state: 'PRICE_REFUSED', agreed_by: 'RECIPIENT' } },
+    ],
+    // The state the contract withdrew (5.208.0): a body that still tells it is not the API's.
+    [
+      'the withdrawn state of an agreement nobody was asked for',
+      { recipient_agreement: { state: 'NOT_ASKED' } },
+    ],
+    [
+      'a recording beside an agreement that is not given',
+      {
+        recipient_agreement: {
+          state: 'MISSING',
+          recorded: {
+            channel: 'WHATSAPP',
+            recorded_by: RECORDER,
+            recorded_at: '2026-12-22T10:00:00.000Z',
+          },
+        },
+      },
+    ],
+    [
+      'a recording by a channel it does not know',
+      {
+        recipient_agreement: { ...GIVEN_BY_AN_OFFICER, recorded: { ...RECORDING, channel: 'SMS' } },
+      },
+    ],
+    [
+      'a recording that names no officer',
+      {
+        recipient_agreement: {
+          ...GIVEN_BY_AN_OFFICER,
+          recorded: { ...RECORDING, recorded_by: 'someone' },
+        },
+      },
+    ],
+    [
+      'a recording with no time',
+      {
+        recipient_agreement: {
+          ...GIVEN_BY_AN_OFFICER,
+          recorded: { channel: 'PHONE_CALL', recorded_by: RECORDER },
+        },
+      },
+    ],
+  ])('refuses the whole change that tells %s', (_name, more) => {
+    expect(parseTermsChange(withFacts(read(), more))).toBeUndefined();
+  });
+
+  // The real answer of the recording (captured from the API): the change with its facts, the agreement now standing and how it was recorded.
+  it('reads the agreement an officer recorded, with how it was received, who recorded it and when, and tells a call’s agreement with none of it', () => {
+    const recorded = parseTermsChange(structuredClone(captured('terms-change-reprice-recorded')));
+    expect(recorded?.decision_facts?.recipient_agreement).toMatchObject({
+      state: 'GIVEN',
+      agreed_by: 'RECIPIENT',
+      recorded: { channel: 'WHATSAPP' },
+    });
+    expect(recorded?.decision_facts?.recipient_agreement.recorded?.recorded_at).toMatch(/^2026-/);
+    // The agreement a call carries has no recording: absent, it is never told as one.
+    const fromACall = parseTermsChange(
+      withFacts(read(), {
+        recipient_agreement: {
+          state: 'GIVEN',
+          agreed_by: 'RECIPIENT',
+          amount_due: { amount_minor: 8000, currency: 'GHS' },
+          service_date: '2026-12-22',
+        },
+      }),
+    );
+    expect(fromACall?.decision_facts?.recipient_agreement.recorded).toBeUndefined();
+    // A recorder without a name is told as unknown, never as a name made up.
+    const nameless = parseTermsChange(
+      withFacts(read(), {
+        recipient_agreement: {
+          ...GIVEN_BY_AN_OFFICER,
+          recorded: {
+            channel: 'PHONE_CALL',
+            recorded_by: RECORDER,
+            recorded_by_name: null,
+            recorded_at: '2026-12-22T10:00:00.000Z',
+          },
+        },
+      }),
+    );
+    expect(nameless?.decision_facts?.recipient_agreement.recorded).toMatchObject({
+      channel: 'PHONE_CALL',
+      recorded_by_name: null,
+    });
+  });
+
+  it('reads each state of the agreement the contract names', () => {
+    for (const state of AGREEMENT_STATES) {
+      const evidence =
+        state === 'GIVEN'
+          ? {
+              agreed_by: 'RECIPIENT',
+              amount_due: { amount_minor: 8000, currency: 'GHS' },
+              service_date: '2026-12-22',
+            }
+          : state === 'SPOKEN_BY_RECEIVER'
+            ? { agreed_by: 'DESIGNATED_RECEIVER', service_date: '2026-12-22' }
+            : {};
+      expect(
+        parseTermsChange(withFacts(read(), { recipient_agreement: { state, ...evidence } }))
+          ?.decision_facts?.recipient_agreement.state,
+      ).toBe(state);
+    }
+  });
+});
+
+describe('how each payer’s own share moves in a change of terms (review of Batch 11, finding D)', () => {
+  const reprice = (): Record<string, unknown> => captured('terms-change-reprice-requested');
+  const read = (
+    previous: { sender_minor: number; recipient_minor: number },
+    proposed: { sender_minor: number; recipient_minor: number },
+  ) => {
+    const change = parseTermsChange(termsChangeWithShares(reprice(), previous, proposed));
+    if (change === undefined) throw new Error('the judge reads a change the fixture makes');
+    return change;
+  };
+
+  // Break caught: a rise of the sender's own share read as the recipient's (the two portions swapped), a share that does not move said to move, or a fall said to be a rise.
+  it('says, for each payer, whether the share rises, falls or stays, by comparing the two figures the API gave', () => {
+    expect(
+      shareMovesOf(
+        read(
+          { sender_minor: 3500, recipient_minor: 0 },
+          { sender_minor: 8000, recipient_minor: 0 },
+        ),
+      ),
+    ).toEqual({ sender: 'rises', recipient: 'stays' });
+    // The captured answer as the API gave it: the recipient pays, and the sender pays nothing before or after.
+    const asCaptured = parseTermsChange(reprice());
+    if (asCaptured === undefined) throw new Error('the judge reads the captured change');
+    expect(shareMovesOf(asCaptured)).toEqual({ sender: 'stays', recipient: 'rises' });
+    expect(
+      shareMovesOf(
+        read(
+          { sender_minor: 8000, recipient_minor: 0 },
+          { sender_minor: 3500, recipient_minor: 0 },
+        ),
+      ),
+    ).toEqual({ sender: 'falls', recipient: 'stays' });
+    expect(
+      shareMovesOf(
+        read(
+          { sender_minor: 1000, recipient_minor: 2500 },
+          { sender_minor: 3000, recipient_minor: 5000 },
+        ),
+      ),
+    ).toEqual({ sender: 'rises', recipient: 'rises' });
+    // A share that goes down while the other goes up: each is its own.
+    expect(
+      shareMovesOf(
+        read(
+          { sender_minor: 3000, recipient_minor: 500 },
+          { sender_minor: 1000, recipient_minor: 7000 },
+        ),
+      ),
+    ).toEqual({ sender: 'falls', recipient: 'rises' });
+  });
+
+  // Break caught: a comparison of two numbers that is not strict (a share that stays said to rise), or one that reads a difference of the total for the share.
+  it('compares whole pesewas strictly, and a total that moves with no share of this payer moving is no move of it', () => {
+    expect(shareMove(0, 0)).toBe('stays');
+    expect(shareMove(3500, 3500)).toBe('stays');
+    expect(shareMove(3500, 3501)).toBe('rises');
+    expect(shareMove(3501, 3500)).toBe('falls');
+    const dearer = read(
+      { sender_minor: 0, recipient_minor: 3500 },
+      { sender_minor: 0, recipient_minor: 8000 },
+    );
+    expect(dearer.price_delta_minor).toBe(4500);
+    expect(shareMovesOf(dearer).sender).toBe('stays');
+  });
+
+  // Break caught: the answer of a route that keeps the price drawn as one that moves a share.
+  it('says every share of a route that keeps the price stays', () => {
+    const route = parseTermsChange(captured('terms-change-route-requested'));
+    expect(route).toBeDefined();
+    if (route === undefined) return;
+    expect(shareMovesOf(route)).toEqual({ sender: 'stays', recipient: 'stays' });
   });
 });

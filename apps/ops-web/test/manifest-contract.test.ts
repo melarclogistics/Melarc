@@ -31,6 +31,7 @@ interface Schema {
   readonly $ref?: string;
   readonly maxItems?: number;
   readonly minItems?: number;
+  readonly minLength?: number;
 }
 
 interface Operation {
@@ -163,6 +164,62 @@ describe('the bounds the screens keep', () => {
     expect(schemaNamed('RiderAssignment').required).toEqual(['rider_id']);
   });
 
+  // Break caught (R14): the two acts on the stops of a draft sent with a member their bodies do not take, or the most a list may hold, or the least a note may be, held by the screen and not by the contract.
+  it('names what addPickupStops and removePickupStop take as their schemas do', () => {
+    const add = schemaNamed('PickupStopsAdd');
+    expect(add.required).toEqual(['pickup_request_ids']);
+    expect(Object.keys(add.properties).toSorted()).toEqual(['carryover', 'pickup_request_ids']);
+    expect(add.properties.pickup_request_ids?.minItems).toBe(1);
+    expect(add.properties.pickup_request_ids?.maxItems).toBe(MAX_STOPS);
+    const removal = schemaNamed('RunStopRemoval');
+    expect(removal.required.toSorted()).toEqual(['note', 'stop_id']);
+    expect(Object.keys(removal.properties).toSorted()).toEqual(['note', 'stop_id']);
+    expect(removal.properties.note?.minLength).toBe(1);
+  });
+
+  // Break caught (R14): the answer of an act taken for something other than the whole draft and its version, which the page judges and writes in as the run.
+  it.each(['addPickupStops', 'removePickupStop'])(
+    'answers %s with the whole manifest under its version',
+    (operationId) => {
+      const ok = operationNamed(operationId).responses?.['200'] as {
+        readonly headers?: Record<string, unknown>;
+        readonly content?: { readonly 'application/json'?: { readonly schema?: Schema } };
+      };
+      expect(ok.content?.['application/json']?.schema?.$ref).toBe(
+        '#/components/schemas/PickupManifest',
+      );
+      expect(Object.keys(ok.headers ?? {})).toContain('ETag');
+    },
+  );
+
+  // Break caught (R14): a refusal the words of the page tell (a reason, a note, a day, a batch) that the contract no longer says the act can answer.
+  it.each([
+    [
+      'addPickupStops',
+      [
+        'ALREADY_MANIFESTED',
+        'REASON_NOT_ACTIVE',
+        'REASON_REQUIRED',
+        'STATE_CONFLICT',
+        'VALIDATION_FAILED',
+      ],
+    ],
+    ['removePickupStop', ['REASON_REQUIRED', 'STATE_CONFLICT', 'VALIDATION_FAILED']],
+  ])('lets %s answer the refusals the page words', (operationId, codes) => {
+    expect(operationNamed(operationId)['x-error-codes']).toEqual(expect.arrayContaining(codes));
+  });
+
+  // Break caught (R14): the history of a stop taken off read from members the contract does not have: the reason, the officer's note and the moment, and whether the claim is released.
+  it('has the history a stop taken off is kept by: a skip with its reason, note and moment, and whether its claim is released', () => {
+    const stop = schemaNamed('PickupStop').properties;
+    expect(Object.keys(stop.skipped?.properties ?? {}).toSorted()).toEqual([
+      'note',
+      'reason_code',
+      'skipped_at',
+    ]);
+    expect(stop.claim_released?.type).toBe('boolean');
+  });
+
   // Break caught: an officer's close in the hub's name sent with a field its body does not take, or without the reason it must carry (D-CL2).
   it('has a close in the hub’s name that takes a reason, a note, rows of request and count, or an outcome', () => {
     const close = schemaNamed('HubHandoverRecord');
@@ -206,6 +263,8 @@ describe('the permission and the headers of each operation', () => {
   it.each([
     ['createPickupManifest', ['IdempotencyKey']],
     ['setManifestStopOrder', ['IdempotencyKey', 'IfMatch']],
+    ['addPickupStops', ['IdempotencyKey', 'IfMatch']],
+    ['removePickupStop', ['IdempotencyKey', 'IfMatch']],
     ['assignRider', ['IfMatch']],
     ['dispatchManifest', ['IfMatch']],
     ['cancelPickupManifest', ['IdempotencyKey', 'IfMatch']],
@@ -230,6 +289,8 @@ describe('the permission and the headers of each operation', () => {
     ['getPickupManifest', 'pickup.read'],
     ['createPickupManifest', 'pickup.manifest.create'],
     ['setManifestStopOrder', 'pickup.manifest.create'],
+    ['addPickupStops', 'pickup.manifest.create'],
+    ['removePickupStop', 'pickup.manifest.create'],
     ['cancelPickupManifest', 'pickup.manifest.create'],
     ['assignRider', 'pickup.manifest.assign'],
     ['dispatchManifest', 'pickup.manifest.dispatch'],

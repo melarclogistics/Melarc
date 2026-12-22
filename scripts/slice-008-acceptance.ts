@@ -8,8 +8,8 @@
  * **What the tables say, and what they do not.** A kind is where a citation runs: `database` (a real PostgreSQL behind the real application, through its routes), `unit`, `screen` (the Ops Portal's component and page
  * tests), `browser` (Playwright against the portal), `journey` (the integrated harness: the real stack, the real worker, a browser) and `root` (a script of the repository). **A citation is an inventory, not a proof**
  * (S1.52, S8.28): whether a test proves what it cites is reviewed in each task's handoff. A criterion the slice cannot demonstrate is named as owed, with where it is owed (`OWED_ELSEWHERE_008`), and is never counted as
- * evidenced; two that name an order out for delivery on a rider's run are **fixture verified** (`FIXTURE_VERIFIED`: the tests arrange the orders a delivery run would leave), and the record says so beside them. **The walk is
- * the owner's**: the column of results stays empty, and nothing here signs.
+ * evidenced; one whose evidence is in part an order the test kit arranges is **fixture verified** (`FIXTURE_VERIFIED`: the delivered order of `AC-VSUSP-04`, since no doorstep completion exists), and the record says so beside it
+ * and says for which clause (`FIXTURE_CLAUSES`). **The walk is the owner's**: the column of results stays empty, and nothing here signs.
  */
 
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -17,7 +17,12 @@ import { join } from 'node:path';
 
 import { KIND_ORDER, kindOf, type Kind } from './slice-001-acceptance.ts';
 import { alternation, readInventory } from './slice-001-citations.ts';
-import { FIXTURE_VERIFIED, OWED_ELSEWHERE_008, SLICE_008 } from './slice-008-citations.ts';
+import {
+  FIXTURE_CLAUSES,
+  FIXTURE_VERIFIED,
+  OWED_ELSEWHERE_008,
+  SLICE_008,
+} from './slice-008-citations.ts';
 
 export interface Row {
   readonly id: string;
@@ -267,13 +272,19 @@ function evidenceOf(root: string): Map<string, Evidence> {
 const kindsText = (kinds: ReadonlySet<Kind>): string =>
   KIND_ORDER.filter((kind) => kinds.has(kind)).join(', ');
 
-/** What the record's step and exception tables hold of one criterion: where it runs, that it is fixture verified, or that it is owed. */
+/** The words of a criterion that is fixture verified, for the clause the record names where only a clause is (`marker` is the emphasis the criteria table gives the two words). */
+function fixtureWords(id: string, marker = ''): string {
+  const clause = FIXTURE_CLAUSES[id];
+  return `${marker}fixture verified${marker}${clause === undefined ? '' : ` (${clause})`}`;
+}
+
+/** What the record's step and exception tables hold of one criterion: where it runs, that it is fixture verified (for which clause, where only a clause is), or that it is owed. */
 function standingOf(evidence: Map<string, Evidence>, id: string): string {
   if (id in OWED_ELSEWHERE_008) return 'owed (section 4)';
   const entry = evidence.get(id);
   if (entry === undefined) return 'NOT CITED';
   return id in FIXTURE_VERIFIED
-    ? `${kindsText(entry.kinds)}; fixture verified`
+    ? `${kindsText(entry.kinds)}; ${fixtureWords(id)}`
     : kindsText(entry.kinds);
 }
 
@@ -379,7 +390,7 @@ export function criteriaTable(root: string): string {
       : entry === undefined
         ? '**not cited**'
         : row.id in FIXTURE_VERIFIED
-          ? `${kindsText(entry.kinds)}; **fixture verified**`
+          ? `${kindsText(entry.kinds)}; ${fixtureWords(row.id, '**')}`
           : kindsText(entry.kinds);
     lines.push(
       `| \`${row.id}\`| ${row.feature}| ${row.title.replaceAll('|', '\\|')}| ${walked.length === 0 ? '—' : walked.join(', ')}| ${kinds}| ${owed ? '—' : String(entry?.files.size ?? 0)}|`,

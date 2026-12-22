@@ -217,6 +217,8 @@ export const ORDER_RECIPIENT_CORRECTION_BODY = described({
   additionalProperties: false,
   properties: {
     note: { type: 'string', minLength: 1 },
+    // The sender's recorded instruction this correction applies (SLICE-002, B3): linked once, this parcel's, and only if the correction does what it says.
+    instruction_id: { type: 'string', format: 'uuid' },
     recipient: {
       type: 'object',
       additionalProperties: false,
@@ -762,9 +764,15 @@ export const PAYER_CORRECTION_PAGE_SCHEMA = described({
 /** The body of `requestOrderTermsChange` (S1.39g): the address and a reason in words (a blank one is `REASON_REQUIRED`, told by the service before the shape). */
 export const ORDER_TERMS_CHANGE_REQUEST_BODY = described({
   type: 'object',
-  required: ['location', 'note'],
+  required: ['note'],
   additionalProperties: false,
   properties: {
+    committed_date: { type: 'string', format: 'date' },
+    change_reason_code: {
+      type: 'string',
+      enum: ['CUSTOMER_DEFERRED', 'SENDER_SCHEDULED', 'CORRIDOR_SCHEDULE', 'MELARC_DELAY'],
+    },
+    requested_by_party: { type: 'string', enum: ['SENDER', 'RECIPIENT', 'MELARC'] },
     location: {
       type: 'object',
       required: ['address'],
@@ -795,6 +803,26 @@ export const ORDER_TERMS_CHANGE_DECISION_BODY = described({
     decision: { type: 'string', enum: ['APPROVE', 'REJECT'] },
     reviewed_terms: { type: 'string' },
     note: { type: 'string' },
+    vendor_consent: {
+      type: 'object',
+      required: ['channel', 'given_by'],
+      additionalProperties: false,
+      properties: {
+        channel: { type: 'string', enum: ['PORTAL', 'PHONE', 'WHATSAPP', 'SMS'] },
+        given_by: { type: 'string', minLength: 1, maxLength: 120 },
+      },
+    },
+  },
+});
+
+/** The body of `recordOrderTermsAgreement` (5.208.0): how an officer received the recipient's agreement and the amount agreed; who recorded it, when and about which facts are the server's. */
+export const ORDER_TERMS_AGREEMENT_RECORD_BODY = described({
+  type: 'object',
+  required: ['channel', 'recipient_amount'],
+  additionalProperties: false,
+  properties: {
+    channel: { type: 'string', enum: ['PHONE_CALL', 'WHATSAPP'] },
+    recipient_amount: MONEY,
   },
 });
 
@@ -820,6 +848,7 @@ const TERMS_VIEW = {
 export const ORDER_TERMS_CHANGE_SCHEMA = described({
   type: 'object',
   required: [
+    'new_committed_date',
     'id',
     'order_id',
     'order_code',
@@ -835,6 +864,7 @@ export const ORDER_TERMS_CHANGE_SCHEMA = described({
     'created_at',
   ],
   properties: {
+    new_committed_date: { type: ['string', 'null'], format: 'date' },
     id: UUID,
     order_id: UUID,
     order_code: { type: 'string' },
@@ -854,6 +884,61 @@ export const ORDER_TERMS_CHANGE_SCHEMA = described({
     reviewed_terms: { type: 'string' },
     notice_required: { type: 'boolean' },
     notices: { type: 'array', items: ORDER_TERMS_NOTICE_SCHEMA },
+    decision_facts: {
+      type: 'object',
+      required: ['original_promise', 'last_new_day', 'draft', 'recipient_agreement'],
+      additionalProperties: false,
+      properties: {
+        original_promise: { type: ['string', 'null'], format: 'date' },
+        last_new_day: { type: ['string', 'null'], format: 'date' },
+        last_new_day_unknown: {
+          type: 'string',
+          enum: ['WINDOW_UNSET', 'WINDOW_INVALID', 'NO_PROMISE'],
+        },
+        draft: {
+          type: ['object', 'null'],
+          required: ['code', 'service_date', 'state'],
+          additionalProperties: false,
+          properties: {
+            code: { type: 'string' },
+            service_date: { type: 'string', format: 'date' },
+            state: { type: 'string' },
+          },
+        },
+        recipient_agreement: {
+          type: 'object',
+          required: ['state'],
+          additionalProperties: false,
+          properties: {
+            state: {
+              type: 'string',
+              enum: [
+                'NOT_NEEDED',
+                'GIVEN',
+                'PRICE_REFUSED',
+                'DECLINED',
+                'SPOKEN_BY_RECEIVER',
+                'MISSING',
+              ],
+            },
+            agreed_by: { type: 'string', enum: ['RECIPIENT', 'DESIGNATED_RECEIVER'] },
+            amount_due: MONEY,
+            service_date: { type: 'string', format: 'date' },
+            recorded: {
+              type: 'object',
+              required: ['channel', 'recorded_by', 'recorded_at'],
+              additionalProperties: false,
+              properties: {
+                channel: { type: 'string', enum: ['PHONE_CALL', 'WHATSAPP'] },
+                recorded_by: UUID,
+                recorded_by_name: { type: ['string', 'null'] },
+                recorded_at: { type: 'string', format: 'date-time' },
+              },
+            },
+          },
+        },
+      },
+    },
     resulting_allocation: { oneOf: [PAYER_ALLOCATION, { type: 'null' }] },
     resulting_commercial_state: { type: ['string', 'null'] },
     sequence: { type: ['integer', 'null'] },

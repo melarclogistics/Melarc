@@ -7,10 +7,14 @@ import type { Metrics } from '../auth/ports/metrics.port.js';
 import type { TextMessageSender } from '../auth/ports/text-message-sender.port.js';
 import { serverErrorIn } from '../database/database-failures.js';
 import { MAX_ATTEMPTS, retryDelayMs } from '../delivery/delivery-schedule.js';
+import { contactParametersOf, contactValuesOf } from './contact-words.js';
+import { recipientValuesOf } from './recipient-words.js';
 import {
+  CONTACT_NOTICE_EVENTS,
   ESCALATION_NOTICE_EVENTS,
   HANDSHAKE_REQUESTED,
   PARTY_NOTICE_EVENTS,
+  RECIPIENT_NOTICE_EVENTS,
   messageApplies,
   messageOfKind,
   messageStillTrue,
@@ -29,6 +33,7 @@ import {
   type SendLimits,
 } from './notification-store.js';
 import type { MetricName } from '../metrics/metric-catalogue.js';
+import { countNotice, countNoticeWithheld } from './notice-signals.js';
 import { NOTIFICATION_BATCH, SEND_RECORD_MARGIN_MS } from './notification-parameters.js';
 import { GUARD_REFUSALS, type SuppressionReason } from './notification-vocabulary.js';
 import {
@@ -66,6 +71,8 @@ export interface LanePolicy {
   readonly withhold: (message: {
     readonly kind: string;
     readonly template: Template;
+    /** The kind waits for the owner to clear its legal basis: no real provider is asked. */
+    readonly awaitsLegalBasis?: boolean;
   }) => Promise<SuppressionReason | null>;
   /** The day's limits in force now. */
   readonly limits: () => Promise<SendLimits>;
@@ -329,40 +336,76 @@ export class NotificationLane {
         ) {
           throw new ScopeMismatch();
         }
+        // A notice of a held parcel chooses its channels: a Vendor’s second reminder of a day is listed in its portal and texts nothing (SLICE-002, B3). It is judged current here, before anything is
+        // published, as it is again at each send.
+        const contactEvent = CONTACT_NOTICE_EVENTS.includes(envelope.eventType);
+        const contact = contactEvent ? await scope.contactNotice() : undefined;
+        const chosen = contact?.channels;
         let count = 0;
         let planned = 0;
-        let held = 0;
+        const held: { readonly kind: string; readonly reason: SuppressionReason }[] = [];
+        const queued: { readonly kind: string; readonly stage: 'QUEUED' | 'PUBLISHED' }[] = [];
         for (const message of messages) {
           if (!messageApplies(message, loaded)) continue;
+          if (message.channel === 'SMS' && chosen !== undefined && !chosen.includes('SMS'))
+            continue;
           planned += 1;
-          const parameters = parametersOf(message, envelope.payload);
+          const parameters =
+            contact === undefined
+              ? parametersOf(message, envelope.payload)
+              : contactParametersOf(message.kind, contact.facts);
           // A feed entry is words said to a person on a screen as a text is said on a phone, and no provider stands in front of it: **its wording is approved too**, in every environment (the review of
-          // 20 November 2026, finding 1). An entry whose words nobody approved is written as held back, with its reason, and is never shown; approving the words later does not send what was held.
+          // 20 November 2026, finding 1). An entry whose words nobody approved is written as held back, with its reason, and is never shown; approving the words later does not send what was held. **An entry
+          // of a matter that no longer stands is held back too** (the Batch 6 review): nothing outdated is ever published.
+          const overtaken =
+            message.channel === 'FEED' && contactEvent && contact?.stillCurrent !== true;
           const unapproved =
-            message.channel === 'FEED' && !this.#wordingApproved(message, parameters);
+            message.channel === 'FEED' && !overtaken && !this.#wordingApproved(message, parameters);
+          const reason: SuppressionReason | undefined = overtaken
+            ? 'OVERTAKEN'
+            : unapproved
+              ? 'WORDING_NOT_APPROVED'
+              : undefined;
           const inserted = await scope.insertNotification({
             messageKind: message.kind,
             templateVersion: message.templateVersion,
             audience: message.audience,
             channel: message.channel,
-            state: unapproved ? 'SUPPRESSED' : message.channel === 'FEED' ? 'DELIVERED' : 'QUEUED',
-            ...(unapproved ? { suppressionReason: 'WORDING_NOT_APPROVED' as const } : {}),
+            state:
+              reason !== undefined
+                ? 'SUPPRESSED'
+                : message.channel === 'FEED'
+                  ? 'DELIVERED'
+                  : 'QUEUED',
+            ...(reason === undefined ? {} : { suppressionReason: reason }),
             timeToLiveMs: message.timeToLiveMs,
             parameters,
+            ...(contact === undefined ? {} : { contactNoticeId: contact.noticeId }),
           });
           if (inserted === 'INSERTED') {
             count += 1;
-            if (unapproved) held += 1;
+            if (reason !== undefined) held.push({ kind: message.kind, reason });
+            else {
+              queued.push({
+                kind: message.kind,
+                stage: message.channel === 'FEED' ? 'PUBLISHED' : 'QUEUED',
+              });
+            }
           }
         }
         await scope.relayed(planned > 0 ? 'MATERIALISED' : 'NOTHING_TO_SEND');
-        return { count, planned, held };
+        return { count, planned, held, queued };
       });
       report.relayed += 1;
       report.notificationsWritten += written.count;
-      report.suppressed += written.held;
-      for (let each = 0; each < written.held; each += 1) {
-        this.#count('notification_suppressed_total', { reason: 'WORDING_NOT_APPROVED' });
+      report.suppressed += written.held.length;
+      // Counted once the envelope has been relayed with its notifications (the transaction has committed), by what each notice came to when it was written.
+      for (const each of written.held) {
+        this.#count('notification_suppressed_total', { reason: each.reason });
+        countNoticeWithheld(this.#options.metrics, each.kind, each.reason);
+      }
+      for (const each of written.queued) {
+        countNotice(this.#options.metrics, each.kind, each.stage);
       }
       this.#count('notification_relay_total', {
         outcome: written.planned > 0 ? 'MATERIALISED' : 'NOTHING_TO_SEND',
@@ -430,10 +473,19 @@ export class NotificationLane {
       this.#count('notification_sends_total', { result: 'REJECTED' });
       return;
     }
+    // A message that is never sent twice whose last attempt was cut short after the provider may have been asked: what became of it is unknown, and it ends so.
+    if (definition.atMostOnce === true && message.interrupted === true) {
+      await store.recordFailed(message, 'UNKNOWN', null);
+      report.failed += 1;
+      this.#count('notification_sends_total', { result: 'UNCERTAIN' });
+      countNotice(this.#options.metrics, message.messageKind, 'UNCERTAIN');
+      return;
+    }
     if (message.attemptCount > MAX_ATTEMPTS) {
       await store.recordFailed(message, 'SCHEDULE_EXHAUSTED', null);
       report.failed += 1;
       this.#count('notification_sends_total', { result: 'SCHEDULE_EXHAUSTED' });
+      countNotice(this.#options.metrics, message.messageKind, 'FAILED');
       await this.#codeTextNotSent(message);
       return;
     }
@@ -444,7 +496,11 @@ export class NotificationLane {
       return;
     }
 
-    const withheld = await policy.withhold({ kind: message.messageKind, template });
+    const withheld = await policy.withhold({
+      kind: message.messageKind,
+      template,
+      awaitsLegalBasis: definition.awaitsLegalBasis === true,
+    });
     if (withheld !== null) {
       await this.#holdBack(message, withheld, report);
       await this.#codeTextNotSent(message);
@@ -464,6 +520,14 @@ export class NotificationLane {
       const escalation = ESCALATION_NOTICE_EVENTS.includes(definition.event)
         ? await reader.escalationNotice()
         : undefined;
+      // A notice of a held or changed parcel (SLICE-002, B3) names the parcel and, for the Vendor, where its business is reached; it is judged current at each attempt.
+      const contact = CONTACT_NOTICE_EVENTS.includes(definition.event)
+        ? await reader.contactNotice()
+        : undefined;
+      // A recipient's text before delivery (SLICE-002, B8) is judged and filled from its own parcel at each attempt, and goes to the recipient's official number and no other.
+      const recipient = RECIPIENT_NOTICE_EVENTS.includes(definition.event)
+        ? await reader.recipientNotice()
+        : undefined;
       const phone =
         message.audience === 'AD_HOC_SENDER'
           ? await reader.adHocSenderNumber()
@@ -472,14 +536,21 @@ export class NotificationLane {
             : message.audience === 'VENDOR_NUMBER'
               ? await reader.vendorRegisteredNumber()
               : message.audience === 'VENDOR_CONTACT'
-                ? escalation?.destination
+                ? (contact?.destination ?? escalation?.destination)
                 : message.audience === 'RECIPIENT'
-                  ? escalation === undefined
-                    ? notice?.phone
-                    : escalation.destination
+                  ? (recipient?.phone ??
+                    (escalation === undefined ? notice?.phone : escalation.destination))
                   : undefined;
       const handshake = carriesCode ? await reader.collectionHandshake() : undefined;
-      return { loaded: withHandshake(aggregate, handshake), handshake, phone, notice, escalation };
+      return {
+        loaded: withHandshake(aggregate, handshake),
+        handshake,
+        phone,
+        notice,
+        escalation,
+        contact,
+        recipient,
+      };
     });
     if (read.loaded === undefined || !messageStillTrue(definition, read.loaded)) {
       await this.#holdBack(message, 'OVERTAKEN', report);
@@ -488,6 +559,32 @@ export class NotificationLane {
     // A payer's notice is told only while it is true: the portion it states is still the payer's own and no later decision wrote another notice to the same payer (judged at every attempt, so a retry is judged again).
     if (read.notice !== undefined && !read.notice.stillCurrent) {
       await this.#holdBack(message, 'OVERTAKEN', report);
+      return;
+    }
+    // A notice of a held parcel that a callback, an instruction or a resolution has overtaken is not sent (judged at every attempt, so a retry is judged again).
+    if (
+      CONTACT_NOTICE_EVENTS.includes(definition.event) &&
+      (read.contact === undefined ||
+        !(definition.channel === 'SMS' ? read.contact.textCurrent : read.contact.stillCurrent))
+    ) {
+      await this.#holdBack(message, 'OVERTAKEN', report);
+      return;
+    }
+    // A recipient's text that may no longer go (the day, the run, a hold, the amount, the number, the hub's switch or the zone's) is held back, with the amount's, the number's and a switch's reason told apart for Ops.
+    if (
+      RECIPIENT_NOTICE_EVENTS.includes(definition.event) &&
+      (read.recipient === undefined || read.recipient.blocker !== undefined)
+    ) {
+      const blocker = read.recipient?.blocker;
+      const reason: SuppressionReason =
+        blocker === 'AMOUNT_UNRESOLVED'
+          ? 'AMOUNT_UNRESOLVED'
+          : blocker === 'NO_NUMBER'
+            ? 'NO_DESTINATION'
+            : blocker === 'SWITCHED_OFF' || blocker === 'ZONE_NOT_ENABLED'
+              ? 'KILL_SWITCH'
+              : 'OVERTAKEN';
+      await this.#holdBack(message, reason, report);
       return;
     }
     // An escalation's notice is judged on whether it has somewhere to go and nothing else: the item was escalated, and that does not stop being so.
@@ -561,6 +658,8 @@ export class NotificationLane {
             ? {}
             : { order: read.notice.orderCode, amount: spokenAmount(read.notice.amountMinor) }),
           ...(read.escalation === undefined ? {} : { order: read.escalation.orderCode }),
+          ...(read.contact === undefined ? {} : contactValuesOf(template, read.contact.facts)),
+          ...(read.recipient === undefined ? {} : recipientValuesOf(template, read.recipient)),
         }),
       );
     } catch (error) {
@@ -568,6 +667,7 @@ export class NotificationLane {
       await store.recordFailed(message, 'REJECTED', 'TEMPLATE_UNUSABLE');
       report.failed += 1;
       this.#count('notification_sends_total', { result: 'REJECTED' });
+      countNotice(this.#options.metrics, message.messageKind, 'FAILED');
       await this.#codeTextNotSent(message);
       return;
     }
@@ -581,6 +681,8 @@ export class NotificationLane {
       leaseMs - (providerTimeoutMs ?? 0) - SEND_RECORD_MARGIN_MS
     ) {
       report.leasesLost += 1;
+      // Nothing was asked of the provider: a message that is never sent twice is handed back for the next claim, so that the reserved place is not read as a send cut short.
+      if (definition.atMostOnce === true) await store.recordRetry(message, 0);
       return;
     }
 
@@ -597,7 +699,7 @@ export class NotificationLane {
     if (outcome.outcome === 'ACCEPTED' && read.handshake !== undefined) {
       await this.#codeDelivered(message, read.handshake);
     }
-    await this.#record(message, outcome, report, logger);
+    await this.#record(message, outcome, report, logger, definition.atMostOnce === true);
   }
 
   /** Tells the handshake that the code of the generation it was sent for was accepted by the provider; a failure is logged and nothing else. */
@@ -636,6 +738,7 @@ export class NotificationLane {
     outcome: DeliveryOutcome,
     report: LaneReport,
     logger: Logger,
+    atMostOnce: boolean,
   ): Promise<void> {
     const { store } = this.#options;
     switch (outcome.outcome) {
@@ -647,6 +750,7 @@ export class NotificationLane {
         );
         report.sent += 1;
         this.#count('notification_sends_total', { result: 'SENT' });
+        countNotice(this.#options.metrics, message.messageKind, 'SENT');
         return;
       case 'REJECTED': {
         const guarded = HELD_FOR[outcome.outcomeClass];
@@ -661,11 +765,21 @@ export class NotificationLane {
         await store.recordFailed(message, 'REJECTED', kept);
         report.failed += 1;
         this.#count('notification_sends_total', { result: 'REJECTED' });
+        countNotice(this.#options.metrics, message.messageKind, 'FAILED');
         logger.warn({ provider_outcome_class: kept }, 'notification refused by the provider');
         await this.#codeTextNotSent(message);
         return;
       }
       case 'UNKNOWN': {
+        // Only a refusal to take it yet says when to ask again (rate limited, unfunded, the window's counter): anything else may have left, and a message never sent twice ends as uncertain.
+        if (atMostOnce && outcome.retryAfterMs === undefined) {
+          await store.recordFailed(message, 'UNKNOWN', null);
+          report.failed += 1;
+          this.#count('notification_sends_total', { result: 'UNCERTAIN' });
+          countNotice(this.#options.metrics, message.messageKind, 'UNCERTAIN');
+          logger.warn({ outcome: 'UNKNOWN' }, 'notification outcome uncertain: not sent again');
+          return;
+        }
         const delay = retryDelayMs(message.attemptCount, {
           ...(outcome.retryAfterMs === undefined ? {} : { retryAfterMs: outcome.retryAfterMs }),
           random: this.#options.random ?? Math.random,
@@ -674,6 +788,7 @@ export class NotificationLane {
           await store.recordFailed(message, 'SCHEDULE_EXHAUSTED', null);
           report.failed += 1;
           this.#count('notification_sends_total', { result: 'SCHEDULE_EXHAUSTED' });
+          countNotice(this.#options.metrics, message.messageKind, 'FAILED');
           await this.#codeTextNotSent(message);
         } else {
           await store.recordRetry(message, delay);
@@ -693,6 +808,7 @@ export class NotificationLane {
     await this.#options.store.recordSuppressed(message, reason);
     report.suppressed += 1;
     this.#count('notification_suppressed_total', { reason });
+    countNoticeWithheld(this.#options.metrics, message.messageKind, reason);
   }
 
   #count(name: MetricName, labels: Readonly<Record<string, string>>): void {
@@ -716,6 +832,7 @@ export class NotificationLane {
           if (await store.recordDelivered(check.id)) {
             report.delivered += 1;
             this.#count('notification_receipts_total', { result: 'DELIVERED' });
+            countNotice(this.#options.metrics, check.messageKind, 'DELIVERED');
           }
         } else if (status.state === 'FAILED') {
           const kept =
@@ -725,6 +842,7 @@ export class NotificationLane {
           if (await store.recordDeliveryFailed(check.id, kept)) {
             report.deliveryFailed += 1;
             this.#count('notification_receipts_total', { result: 'FAILED' });
+            countNotice(this.#options.metrics, check.messageKind, 'NOT_DELIVERED');
           }
         } else {
           await store.scheduleReceiptCheck(

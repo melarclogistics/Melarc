@@ -226,6 +226,8 @@ describe('each screen is behind the key of the operation that is its point', () 
     ['listOrderTermsChanges', 'pricing.correction.create'],
     ['getOrderTermsChange', 'pricing.correction.create'],
     ['decideOrderTermsChange', 'pricing.correction.approve'],
+    // The officer who recorded what the recipient agreed to pay (contract 5.208.0) asks under the key that asks for a repricing, and decides nothing.
+    ['recordOrderTermsAgreement', 'pricing.reprice.request'],
     ['getIntakeClosure', 'hub.intake.close'],
     ['closeHubIntake', 'hub.intake.close'],
     ['getOrder', 'pricing.read'],
@@ -258,6 +260,8 @@ describe('each act sends the headers its operation declares, and no other', () =
     ['approvePayerCorrection', ['Idempotency-Key', 'If-Match']],
     ['requestOrderTermsChange', ['Idempotency-Key', 'If-Match']],
     ['decideOrderTermsChange', ['Idempotency-Key', 'If-Match']],
+    // A record of the recipient's agreement is made once for a version of the change (a lost answer is sent again under the same key), on the version the officer read.
+    ['recordOrderTermsAgreement', ['Idempotency-Key', 'If-Match']],
     ['listOrderTermsChanges', []],
     ['getOrderTermsChange', []],
     ['closeHubIntake', ['Idempotency-Key', 'If-Match']],
@@ -327,9 +331,12 @@ describe('the answers the tests are made of are the contract’s', () => {
         'terms-change-route-read',
         'terms-change-route-decided',
         'terms-change-reprice-requested',
+        'terms-change-reprice-recorded',
         'terms-change-reprice-decided',
         'terms-change-reprice-held',
         'terms-change-reprice-sent',
+        // A change that moves the day (B9-08): `new_committed_date` is a date here, where it is null in every answer above.
+        'terms-change-reprice-moves-day',
       ],
     ],
     ['OrderTermsChangePage', ['terms-changes-list']],
@@ -366,6 +373,21 @@ describe('the answers the tests are made of are the contract’s', () => {
       });
     }
   }
+
+  // Break caught (B9-08): a page whose own members are right and whose items lack a member the contract requires of each. The list of terms changes was captured without `new_committed_date` in its item
+  // and the loop above passed it, because it holds a page to the page's members only.
+  it('terms-changes-list: every item has every member of OrderTermsChange that the contract requires, and none it does not name', () => {
+    const page = captured('terms-changes-list') as { items: Record<string, unknown>[] };
+    expect(page.items.length).toBeGreaterThan(0);
+    const schema = resolved(schemaNamed('OrderTermsChange'));
+    const members = Object.keys(schema.properties ?? {});
+    for (const [index, item] of page.items.entries()) {
+      for (const required of schema.required ?? [])
+        expect(Object.keys(item), `items[${String(index)}].${required}`).toContain(required);
+      for (const member of Object.keys(item))
+        expect(members, `items[${String(index)}].${member}`).toContain(member);
+    }
+  });
 });
 
 describe('who pays adds up to the price in every answer the tests are made of', () => {

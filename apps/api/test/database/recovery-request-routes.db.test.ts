@@ -533,7 +533,7 @@ describe('a request racing the end of the principal’s access (GBT-B15, request
       `update vendor_organization set operational_status = 'TERMINATED'
         where id = (select vendor_organization_id from vendor_account where id = $1)`,
       row.accountId,
-      /from vendor_account where id = .* for no key update/,
+      /from "?vendor_account"? where .*for no key update/,
       () => routes.requestRecovery('VENDOR', row.accountIdentifier),
     );
     expect(answer.status).toBe(202);

@@ -5,6 +5,8 @@ import { addCalendarDays, hubCalendarDate } from '../platform/time/hub-calendar.
 import { HUB_SETTINGS, LAUNCH_HUB_ID } from '../tools/seed/hub-configuration.js';
 import {
   defaultDeliveryDate,
+  isBatchDay,
+  isOperatingDay,
   deliveryDatesOf,
   deliveryWindowOf,
   DeliveryDateRefusal,
@@ -176,5 +178,20 @@ describe('the delivery window of the commitment', () => {
       start: null,
       end: null,
     });
+  });
+});
+
+describe('the calendar a delivery run is dated on', () => {
+  // Break caught: a run made for a Sunday, on which nothing is delivered (§21.1).
+  it('operates Monday to Saturday', () => {
+    expect(isOperatingDay('2026-12-19')).toBe(true);
+    expect(isOperatingDay('2026-12-20')).toBe(false);
+  });
+
+  // Break caught: a batch day claimed for an area served every day, or missed on a corridor's own day.
+  it('knows a corridor’s batch day', () => {
+    expect(isBatchDay(['TUE', 'FRI'], '2026-12-18')).toBe(true);
+    expect(isBatchDay(['TUE', 'FRI'], '2026-12-17')).toBe(false);
+    expect(isBatchDay(['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'], '2026-12-18')).toBe(false);
   });
 });

@@ -35,7 +35,7 @@ Ad-hoc senders have **no login** and never reach this surface.
 | Manage saved pickup locations| **Yes** — create, edit, deactivate, select; one default (§18.4)|
 | Edit payer arrangement| **Yes, until price freeze** (§23.5)|
 | Track own orders through terminal outcome| **Yes**|
-| See a recipient-contact exception on its own order and supply a corrected or alternative contact| **Yes** — an input Ops applies, never a change the Vendor makes|
+| See a recipient-contact exception on its own order and supply a corrected or alternative contact| **Yes** — an input Ops applies, never a change the Vendor makes. It may also instruct (return, resolution confirmed, fee covered, more time) and is told when a parcel is kept back (Rounds 1 and 5, December 2026; `SLICE-002` task B3 at the API, the pages `SLICE-015`)|
 | See a scheduled redelivery, its fees and that **the recipient pays**| **Yes**|
 | Self-service dispute of a pickup failure| **No form exists in V1** (§21.5, `MSC-DEC-122`) — contact support|
 
@@ -126,17 +126,19 @@ Each row names the route, the permission that gates it, and the states that are 
 
 `MSC-DEC-348`. **A Vendor with forty parcels out cannot act on *a delivery failed*.** These pages exist so they can act on the one that matters.
 
+*The notices and instructions of the owner's Rounds 1 and 5 (December 2026) are `SLICE-002`'s at the API (task B3) and their pages `SLICE-015`'s; [recipient-confirmation](../features/dispatch/recipient-confirmation.md) §5.8 owns what a Vendor is told and may instruct.*
+
 | Route| Purpose| Permission| States carrying a rule|
 |---|---|---|---|
-| `/orders/{id}/contact-exceptions`| What went wrong with **this** parcel: **recipient name** · order reference · checkpoint · reason · **where the parcel is now** · what is being asked of the Vendor| `delivery.read`| **The recipient's name is the point.** Without it a Vendor cannot tell which of their customers is affected, and the notification is noise|
-| `/orders/{id}/contact-assistance`| Supply a **corrected number**, an alternative contact, or a clarification| `vendor.contact_assistance.submit`| **A submission is an input, not a change**. The page must not imply the number has been updated — **Ops applies the correction**|
+| `/orders/{id}/contact-exceptions`| What went wrong with **this** parcel (`getOrderContactException`): **recipient name** · order reference · checkpoint · reason · **where the parcel is now** · what is being asked of the Vendor| `delivery.read`| **The recipient's name is the point.** Without it a Vendor cannot tell which of their customers is affected, and the notification is noise|
+| `/orders/{id}/contact-assistance`| Supply a **corrected number**, an alternative contact or a clarification (`submitVendorContactAssistance`), or an instruction: return, resolution confirmed, fee covered, more time (`recordVendorHoldInstruction`)| `vendor.contact_assistance.submit`| **A submission is an input, not a change**. The page must not imply the number has been updated — **Ops applies the correction**|
 | `/orders/{id}/redeliveries`| **A redelivery has been scheduled**: recipient name · order reference · new date or window · applicable delivery fee · hub redelivery fee · **payer: recipient** · status| `delivery.read`| **The payer line is not optional.** A Vendor seeing two fees against their parcel and no payer will assume they are being billed. **They are not**, and no Product decision makes them so|
 
 **Nothing beyond the Vendor's own order relationship is shown.** Gate B scope is unchanged: a Vendor sees recipient details for parcels they sent, and no others.
 
 **A Vendor who replies on official WhatsApp is not second-class.** Ops captures that reply into this same workflow with identical weight — **the channel must not decide who has authority.**
 
-**HIGH-17 audit remediation (13 September 2026) — how a Vendor learns a new exception exists.** Today, only by opening `/orders/{id}/contact-exceptions` (or its listing) themselves: `vendor.contact_exception.notified` is emitted when Ops's own contact attempts are exhausted (§3.2 of [recipient-channel.md](recipient-channel.md), `MSC-DEC-348`), but nothing in this contract **actively** reaches the Vendor when it fires — this surface has no established push, email or SMS alert of its own, and none is invented here. **A `contactException` is real only once this pull-based page is opened**, and a Vendor who does not open it can hold an unresolved exception indefinitely with no signal beyond the general expectation that they check their orders. Whether Melarc should build an active alert for this event — and through what channel, since a web-push mechanism for a PWA is not itself an established or approved capability anywhere in this corpus — is `OQ-117`, raised from [recipient-channel.md](recipient-channel.md) §6.2 and equally this surface's question, not resolved here.
+**How a Vendor learns of an exception** (HIGH-17, 13 September 2026, answered in part by Round 5 §5.1, 14 December 2026): **a parcel kept back for contact failure is told in the portal, and a refusal, a fee dispute, an order denied or a request for assistance also by SMS**. A routine missed call tells nobody. Other events are pull-based: a Vendor opens `/orders/{id}/contact-exceptions`, and whether to alert actively for them is `OQ-117` ([recipient-channel.md](recipient-channel.md) §6.2). None of the notices is built yet (`SLICE-002` task B3).
 
 ## 7. The nine interface states
 

@@ -318,6 +318,34 @@ export const CAPABILITY_ACCESS: Readonly<Record<TaskCapability, CapabilityAccess
     returns:
       'The number of requests escalated, whether the batch was full, and the hubs whose threshold is missing or unusable; no identifier of a request, no note and no figure of a person leaves the function',
   },
+  delivery_day_end: {
+    identity: 'worker',
+    opener: 'The day-end lane of the delivery worker process',
+    openedUnder: ['platform/delivery/day-end/'],
+    // Only inside melarc.expire_delivery_drafts (migration 0217): the capability role holds the EXECUTE of that function and no privilege on any table; the function opens the plan's own
+    // capability for its statements as the owner, and the policies that admit them name the owner and the rows they may reach.
+    tables: [
+      ...on(
+        ['DeliveryRun', 'DeliveryStop', 'DeliveryRunApproval', 'DeliveryLoadDiscrepancy'],
+        ['SELECT', 'UPDATE'],
+        'only inside melarc.expire_delivery_drafts, as the owner: a draft whose day has ended is locked, its approval ended, its open reports handed to Senior Ops, its pending stops skipped and the run cancelled, each by the guards that hold those moves for every writer',
+      ),
+      ...on(
+        ['DeliveryCommitment'],
+        ['SELECT', 'INSERT', 'UPDATE'],
+        'only inside melarc.expire_delivery_drafts and melarc.append_delivery_commitment, as the owner: the next row of a promise and the supersession of the one before it, the default date and the custody kept; nothing of an earlier row is changed',
+      ),
+      ...on(
+        ['AuditEvent'],
+        ['INSERT'],
+        'only inside melarc.expire_delivery_drafts: the one event dispatch.run.expired by SYSTEM with a null actor, about a run the same change has cancelled for the end of its day; the approval withdrawals are the approval writer\u2019s own events',
+      ),
+    ],
+    lookups:
+      'Finds the draft runs of a service date not after today whose hub’s end of day has been reached by the hub’s setting, oldest first, in bounded batches, taking the run lock with skip locked so that two lanes at once expire a run once',
+    returns:
+      'The number of runs expired, of parcels moved to another day and of parcels left for the decision that holds them, the runs that failed, whether the check was full, and the hubs whose end of day is unset or unusable; no identifier of a run or a parcel and no figure of a person leaves the function',
+  },
   session_standing_check: {
     identity: 'worker',
     opener:
@@ -346,6 +374,19 @@ export const CAPABILITY_ACCESS: Readonly<Record<TaskCapability, CapabilityAccess
       'Counts the unended sessions of each kind of principal whose person is not ACTIVE, and the unended staff sessions whose bundle is not the one the person holds, through the index of the live sessions; no row is locked',
     returns:
       'Four counts: the unended sessions of a staff member, a rider and a vendor account that is not ACTIVE, and the unended staff sessions of a bundle the person no longer holds; no identifier, name or figure of a person leaves the function',
+  },
+  delivery_state_gauges: {
+    identity: 'worker',
+    opener:
+      'The delivery state gauges of the delivery worker process, read by its private metrics endpoint at every read (SLICE-002, the owner\u2019s decision 6 of 22 December 2026)',
+    openedUnder: ['platform/delivery/state-gauges/'],
+    // Only inside melarc.delivery_cases_outstanding (migration 0265): the capability role holds the EXECUTE of that function and no privilege on any table, the function is read-only, and it reads as the planning capability
+    // reads (`delivery_plan`), whose policies already name that capability, the owner and the rows: this capability adds no policy and no table of its own.
+    tables: [],
+    lookups:
+      'Counts, in one read-only statement bounded by a timeout, the parcels the holding area lists, the approvals that stand with no receipt, the reports that are open and the parcels held as missing, and dates the oldest of each; no row is locked',
+    returns:
+      'For each of four states a count, the age in whole seconds of the oldest case that can be dated and the number of cases that cannot; no identifier, name, figure or place of any case leaves the function',
   },
   bootstrap: {
     identity: 'provisioning',
@@ -585,7 +626,7 @@ export const CAPABILITY_ACCESS: Readonly<Record<TaskCapability, CapabilityAccess
   recipient_call: {
     identity: 'api',
     opener:
-      'The one function `melarc.record_recipient_call` (SLICE-002, task B1, migration `0194`), which the API login may execute: it judges the caller first, as the caller (staff under `dispatch.recipient_confirmation.work` for an order of the hubs of the grant, or the rider who holds the call on a `DRAFT` run), writes the call’s own records as the caller, and only then asserts the capability for the statements that read the order and clear it for dispatch',
+      'The functions `melarc.record_recipient_call` (SLICE-002, tasks B1 and B6, migrations `0194` and `0208`) and `melarc.claim_recipient_call` (task B6), which the API login may execute: each judges the caller first, as the caller (staff under `dispatch.recipient_confirmation.work` for an order of the hubs of the grant, or the rider who holds the call), the call writes its own records as the caller, and only then is the capability asserted for the statements that move the order, mark who is calling and restore a parcel called back',
     // No application context is opened under it: the database function asserts the capability for its own statements, and every policy that admits it names the owner, so a context the API opened under it
     // would reach nothing.
     openedUnder: ['platform/database/'],
@@ -593,17 +634,38 @@ export const CAPABILITY_ACCESS: Readonly<Record<TaskCapability, CapabilityAccess
       ...on(
         ['Order'],
         ['SELECT', 'UPDATE'],
-        'only inside that function, and only as the owner: the policies that admit the capability name the owner too, so the API login asserting the label reaches no row; the update moves `fulfilment_state` from `AWAITING_RECIPIENT_CONFIRMATION` to `READY_FOR_DISPATCH` and nothing else, as the order’s guard holds',
+        'only inside those functions, and only as the owner: the policies that admit the capability name the owner too, so the API login asserting the label reaches no row; the update moves `fulfilment_state` between `AWAITING_RECIPIENT_CONFIRMATION` and `READY_FOR_DISPATCH` and nothing else, as the order’s guard holds',
       ),
       ...on(
-        ['OrderTermsChange', 'RecipientConfirmation'],
+        [
+          'OrderTermsChange',
+          'RecipientConfirmation',
+          'RecipientContactAttempt',
+          'RecipientDisputeResolution',
+          'DeliveryCommitment',
+        ],
         ['SELECT'],
-        'only inside that function, and only as the owner: the place in force, and the confirmation the order’s guard reads; no write',
+        'only inside those functions, and only as the owner: the place in force, the confirmation and the call the order’s guard judges by, whether a dispute a call recorded has been resolved, and the day the order is promised (the scope of a visit); no write',
+      ),
+      ...on(
+        ['DeliveryRun'],
+        ['SELECT', 'UPDATE'],
+        'only inside the call, and only as the owner: the run a callback restores into, read and locked (`FOR UPDATE`, admitted by an update policy whose check is always false: no row is written)',
+      ),
+      ...on(
+        ['DeliveryStop'],
+        ['SELECT', 'INSERT'],
+        'only inside the call, and only as the owner: the stops of that run, and the new stop of a parcel called back',
+      ),
+      ...on(
+        ['RecipientCallClaim'],
+        ['SELECT', 'INSERT', 'UPDATE'],
+        'only inside those functions, and only as the owner: a claim is made, renewed or ended, never removed',
       ),
     ],
-    lookups: 'By the order the caller named and was judged to reach',
+    lookups: 'By the order the caller named and was judged to reach, and the orders of its visit',
     returns:
-      'What the call made (the attempt, the states before and after, the order’s state, the request) and the number dialled for the attempt row, never in an audit event',
+      'What the call made (the attempt, the states before and after, the order’s state, the request, the run, the restoration) and the number dialled for the attempt row, never in an audit event; the claim of who is calling',
   },
   delivery_card: {
     identity: 'api',
@@ -629,6 +691,164 @@ export const CAPABILITY_ACCESS: Readonly<Record<TaskCapability, CapabilityAccess
     lookups: 'By the orders of the confirmations the caller reads',
     returns:
       'The call card (openapi.yaml `DeliveryCard`), never the price, its components, the sender’s portion, the declared value or the carrier’s cost',
+  },
+  confirmation_reset: {
+    identity: 'api',
+    opener:
+      'The reconciliation `melarc.reconcile_recipient_confirmation` and the trigger `melarc.recipient_contact_version_open` (SLICE-002, task B4, migration `0200`), which no login may execute: the reconciliation is the last step of the writers of a recipient’s facts and of the payer (`correct_order_recipient`, `decide_order_terms_change`, `decide_payer_correction`), each of which judges its caller first; the trigger runs at the insert of a confirmation',
+    // No application context is opened under it: the database functions assert the capability for their own statements, and every policy that admits it names the owner, so a context the API opened under it
+    // would reach nothing.
+    openedUnder: ['platform/database/'],
+    tables: [
+      ...on(
+        ['Order'],
+        ['SELECT', 'UPDATE'],
+        'only inside those functions, and only as the owner: the policies that admit the capability name the owner too, so the API login asserting the label reaches no row; the update moves `fulfilment_state` between `AWAITING_RECIPIENT_CONFIRMATION` and `READY_FOR_DISPATCH` and nothing else, as the order’s guard holds',
+      ),
+      ...on(
+        ['OrderTermsChange', 'DeliveryCommitment'],
+        ['SELECT'],
+        'only inside those functions, and only as the owner: the destination and the date in force; no write',
+      ),
+      ...on(
+        ['RecipientConfirmation', 'DeliveryStop'],
+        ['SELECT', 'UPDATE'],
+        'only inside those functions, and only as the owner: a confirmed call returns to the checkpoint and a landmark of a former place is cleared, as the confirmation’s and the stop’s guards hold',
+      ),
+      ...on(
+        ['RecipientContactVersion'],
+        ['SELECT', 'INSERT'],
+        'only inside those functions, and only as the owner: a new version where a fact changed; a version is never changed or removed',
+      ),
+    ],
+    lookups: 'By the one order the writer has changed, or the confirmation just inserted',
+    returns:
+      'The order’s final version and whether the confirmation was reset, the order returned or the order cleared; no number and no place',
+  },
+  delivery_plan: {
+    identity: 'api',
+    opener:
+      'The planning functions of migration `0203` (SLICE-002, task C1): `melarc.ready_pool`, `melarc.lock_delivery_orders`, `melarc.create_delivery_run` and `melarc.rider_day_pickups`, and of migration `0210` (task D1) the judgement, approval and withdrawal of a load and the triggers that end an approval; each function judges the caller (staff, the key, the hub) first and asserts the capability only for its own statements',
+    // No application context is opened under it: the database functions assert the capability for their own statements, and every policy that admits it names the owner, so a context the API opened under it
+    // would reach nothing.
+    openedUnder: ['platform/database/'],
+    tables: [
+      ...on(
+        ['Order'],
+        ['SELECT'],
+        'only inside those functions, and only as the owner; the orders a run takes are locked (`FOR NO KEY UPDATE`, admitted by an update policy whose check is always false: no row is written)',
+      ),
+      ...on(
+        [
+          'OrderTermsChange',
+          'RecipientConfirmation',
+          'VendorSuspensionHold',
+          'ParcelHold',
+          'DeliveryStop',
+        ],
+        ['SELECT'],
+        'only inside those functions, and only as the owner: the place and date in force, the call, what holds the parcel and the stop that claims it; no write',
+      ),
+      ...on(
+        ['DeliveryCommitment'],
+        ['SELECT', 'INSERT', 'UPDATE'],
+        'only inside the planning functions and `melarc.append_delivery_commitment` (migration 0217), as the owner: the day an order is promised, read; and the next row of its promise and the supersession of the one before it, written; the guard of the commitment admits nothing else and changes nothing of an earlier row',
+      ),
+      ...on(
+        ['PickupManifest', 'PickupStop', 'PickupRequest'],
+        ['SELECT'],
+        'only inside `melarc.rider_day_pickups`, and only as the owner: two counts of one rider’s pickups of one day; nothing of a request comes back',
+      ),
+      ...on(
+        [
+          'PayerCorrection',
+          'PickupIntake',
+          'RecipientContactVersion',
+          'RecipientContactAttempt',
+          'RecipientDisputeResolution',
+          'DeliveryRun',
+        ],
+        ['SELECT'],
+        'only inside the approval’s functions, and only as the owner: the facts an approval judges; no write',
+      ),
+      ...on(
+        ['DeliveryCarryRestriction'],
+        ['SELECT', 'INSERT'],
+        'only inside the planning functions and the trigger of a run’s cancellation, as the owner: what a cancelled run holds a carried parcel for, read by every planning reader and written by the cancellation',
+      ),
+      ...on(
+        ['DeliveryRunApproval'],
+        ['SELECT', 'INSERT', 'UPDATE'],
+        'only inside the approval’s functions and triggers, as the owner: an approval is ended, never removed',
+      ),
+      ...on(
+        ['DeliveryRunApprovalParcel'],
+        ['SELECT', 'INSERT'],
+        'only inside the approval’s functions, as the owner: what it judged',
+      ),
+      ...on(['DeliveryRunApprovalAttempt'], ['INSERT'], 'a refused approval, kept'),
+      ...on(
+        ['AuditEvent'],
+        ['INSERT'],
+        '`dispatch.run.approval_withdrawn`, the end a change made, and the system\u2019s two decisions of a recipient\u2019s text (`delivery.pre_delivery_sms.requested`, `delivery.heads_up_sms.requested`), alone',
+      ),
+      // SLICE-002, the owner's decisions 1 and 7 of 22 December 2026 (migration 0264): what an officer recorded of the recipient's agreement to a dearer change.
+      ...on(
+        ['OrderTermsAgreement'],
+        ['SELECT', 'INSERT'],
+        'only inside melarc.record_terms_agreement, melarc.agreement_standing and melarc.terms_change_names, as the owner: records for a change and a version of the facts, made one at a time under the change\u2019s lock and the order\u2019s (melarc.lock_change_for_agreement), never changed or removed; no login holds a grant on it',
+      ),
+      // SLICE-002, task B8 (migration 0232): the recipient's texts before delivery.
+      ...on(
+        ['RecipientNotice'],
+        ['SELECT', 'INSERT'],
+        'only inside the recipient-notice functions, as the owner: one notice for a parcel and a day (the morning text) or for a parcel (the heads-up), written with its envelope',
+      ),
+      ...on(
+        ['Outbox'],
+        ['SELECT', 'INSERT'],
+        'only inside the recipient-notice functions, as the owner: the envelope of one notice, and whether the lane has taken it',
+      ),
+      ...on(
+        ['Notification'],
+        ['SELECT'],
+        'only inside melarc.morning_notice_state and the queue\u2019s facts, as the owner: what became of a notice of a recipient\u2019s or a sender\u2019s text; no destination and no words',
+      ),
+      // SLICE-002, task B10 (migration 0233): the confirmation queue\u2019s facts and its search.
+      ...on(
+        ['VendorAccount'],
+        ['SELECT'],
+        'only inside melarc.recipient_queue_facts, as the owner: the status of a vendor\u2019s accounts, so that a follow-up is asked where its portal cannot be opened; nothing else of an account is returned',
+      ),
+    ],
+    lookups:
+      'By the service date and hubs of the grant (the pool), the orders named (a creation), or one rider and date (the pickups)',
+    returns:
+      'For the pool and a creation: each order’s hub, states, committed date, call, holds, claim, zone and priority facts; no number, no place and no price. For the pickups: two counts',
+  },
+  rider_readiness: {
+    identity: 'api',
+    opener:
+      'The readiness functions of migration `0205` (SLICE-002, task C4): the verdict (`melarc.rider_readiness_failures`, and the release and the rider assignment), the check-in and the report, each of which judges the caller first and asserts the capability only for its own reads',
+    // No application context is opened under it: the database functions assert the capability for their own statements, and every policy that admits it names the owner, so a context the API opened under it
+    // would reach nothing.
+    openedUnder: ['platform/database/'],
+    tables: [
+      ...on(
+        [
+          'RiderIdentity',
+          'RegisteredDevice',
+          'RiderDayReadiness',
+          'MotorcycleAllocation',
+          'MotorcycleReport',
+        ],
+        ['SELECT'],
+        'only inside those functions, and only as the owner: the rider’s standing and hub, its active device, its check-in, the bike it holds and the open reports of that bike, whatever hub made them; no write',
+      ),
+    ],
+    lookups: 'By one rider and date, or one registration',
+    returns:
+      'The verdict’s failures, or the rider’s hub and the bike it holds; no phone number, no credential and no key',
   },
 };
 

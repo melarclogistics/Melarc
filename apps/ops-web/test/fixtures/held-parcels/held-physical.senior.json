@@ -1,0 +1,36 @@
+{
+  "items": [
+    {
+      "order_id": "0417af65-7687-4c6a-93aa-19587f57ad92",
+      "order_code": "ORD-DC66CFE",
+      "hub_id": "5eed0100-0000-4000-8000-000000000001",
+      "recipient_name": "Repair 43",
+      "category": "PHYSICAL",
+      "confirmation_state": "ATTEMPTED_NO_ANSWER",
+      "fulfilment_state": "AWAITING_RECIPIENT_CONFIRMATION",
+      "held_since": "2026-12-21T15:22:38.716Z",
+      "age_days": 1,
+      "failed_days": 1,
+      "contact_owner": "OPS",
+      "committed_date": "2026-12-21",
+      "last_reason": "NO_ANSWER",
+      "follow_up": null,
+      "extension_expires_on": null,
+      "extension_date_limit": null,
+      "review_on": "2027-01-04",
+      "extension_offer": {
+        "can_grant": false,
+        "blocked_by": "extension_physical_hold",
+        "review_on_if_granted": null,
+        "delivery_window_ends_on": null,
+        "delivery_date_limit_if_granted": null
+      },
+      "issue": null,
+      "senior_review": null,
+      "next_step": "RESOLVE_PHYSICAL_HOLD",
+      "custody": "RIDER",
+      "instruction": null
+    }
+  ],
+  "next_page_token": null
+}

@@ -188,8 +188,17 @@ jobs:
 
       # A step's own limit, below the job's: a hung suite fails the step, as a failure, and the job ends in order (see the rules of
       # scripts/ci-workflow.ts); at the job's limit it would be cancelled with whatever it was to keep.
+      #
+      # The canonical command, `pnpm run test`, runs the package suites at the same time (Turborepo's default), and each suite runs its workers
+      # (`MELARC_TEST_WORKERS`, 4 when unset): up to 16 threads on this runner's 4 cores. The tests that build the whole application (the first test of a file
+      # that loads it) took 6.9 s alone on the developer machine and 18.2 s, 20.9 s and 23.6 s on this runner against their 20 s, so a run was red or green by the
+      # load of the runner (hosted runs 51115464946, 51155365996 and its re-run: eight tests timed out at 20 s in the last, and no code of theirs had changed
+      # since a run that passed). Two workers a suite halve that load (8 threads on 4 cores). The command, the tests, the assertions and every timeout are the
+      # same: nothing is retried, skipped or raised.
       - name: Test
         timeout-minutes: 26
+        env:
+          MELARC_TEST_WORKERS: '2'
         run: pnpm run test
 
   # The database tests, in 8 shards that are jobs (task CI.2). Measured on the developer machine (7 and 8 November 2026): the whole suite takes
@@ -370,6 +379,10 @@ jobs:
 
       - name: Browser, API and database journey
         timeout-minutes: 26
+        # The plain-HTTP run walks the delivery group of the journeys here (the two administrators' journeys and the delivery walk of SLICE-002): the staff journeys are walked as evidence by the three HTTPS jobs below, and
+        # a job may last 30 minutes at most, which the two lists together do not fit (e2e/harness/journeys/journey-groups.ts).
+        env:
+          MELARC_JOURNEY_GROUP: delivery
         run: pnpm run test:e2e
 
       # Logs of every process, the outbound-connection record and traces of the failed run, kept when the job failed and when it was

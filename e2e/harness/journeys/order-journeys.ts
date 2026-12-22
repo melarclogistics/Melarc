@@ -180,6 +180,7 @@ const factOf = (page: Page, label: string): Locator =>
 
 /**
  * The change of the address of an order, three times, through the screens and the real API: (1) a reroute to another zone of the same service area, at the same price; (2) a repricing to another service area, whose
+ * dearer share the recipient agrees to first (the officer who asked records it as it was received, on WhatsApp, and the checker who decides is another officer: the owner's decision 1 of 22 December 2026), and whose
  * notices go to the sender and to the recipient (the recipient's own new amount, in a text the real worker relays into the capture sink); (3) a second change, another street of the zone the order now goes to, which
  * the checker is shown at **the price in force**, the price the repricing made, and not the one the order was first priced at.
  */
@@ -220,6 +221,21 @@ async function changesOfAddress(
   };
   const priceNow = async (fact: (label: string) => Locator): Promise<string> =>
     /GH₵[\d,]+\.\d{2}/.exec((await fact('Price now').textContent()) ?? '')?.[0] ?? '';
+  /**
+   * The officer who asked records what the recipient agreed to pay, as they received it (the owner's decisions 1 and 7 of 22 December 2026): the recipient's share rises, so the agreement is asked for whatever the
+   * change is behind, the page says it is not recorded, the officer says how it was received (nothing is chosen for them) and confirms, and the facts then say it is recorded, how and by whom. Arranged data: no call
+   * is made here (the agreement is the officer's own record of what they were told); the checker who decides next is another officer.
+   */
+  const records = async (address: RegExp, how: string, told: RegExp): Promise<void> => {
+    await openChange(page, code, 'Waiting', address);
+    await expect(factOf(page, 'The recipient’s agreement')).toContainText('Not recorded');
+    await page.getByRole('radio', { name: how }).check();
+    await page.getByRole('button', { name: 'Record the agreement' }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Yes, record it' }).click();
+    await expect(page.getByText('The recipient’s agreement is recorded.')).toBeVisible();
+    await expect(factOf(page, 'How it was recorded')).toContainText(told);
+    await expect(factOf(page, 'The recipient’s agreement')).toContainText('agreed to pay');
+  };
 
   // (1) A reroute to another zone of the same service area: the price stays.
   await askToSend(page, '5 Community 5 Road, Tema', /The price stays the same\./);
@@ -239,6 +255,8 @@ async function changesOfAddress(
     '9 Kasoa Main Road, near the junction',
     /The price will be worked out again\./,
   );
+  // The recipient's share rises, so the officer who asked records the recipient's agreement before the checker decides: received on WhatsApp, as it was.
+  await records(/9 Kasoa Main Road/, 'In a message on WhatsApp', /in a message on WhatsApp/);
   let repriced = '';
   await decide('Waiting', async (fact) => {
     await expect(fact('What changes')).toContainText('New price');

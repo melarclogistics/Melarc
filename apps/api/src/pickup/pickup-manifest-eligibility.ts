@@ -9,8 +9,9 @@ import { weekdayOf } from '../pricing/price-calculation.js';
  *   is **one** answer, `not_available`, whether no request has that id or the request belongs to a hub the caller does not reach, and
  *   whether or not that request is already on a manifest: the answer must not tell a hub's staff that another hub's request exists, or
  *   is claimed. The claim is judged afterwards, only for requests that passed every rule here.
- * - **One hub.** All the requests of a manifest belong to one hub, and the reference is the first request submitted. A request of
- *   another hub is `hub_mismatch`, so a grant that reaches several hubs never makes a manifest that spans them.
+ * - **One hub.** All the requests of a manifest belong to one hub, and the reference is the first request submitted (or, for a request
+ *   added to a manifest, the manifest's own hub). A request of another hub is `hub_mismatch`, so a grant that reaches several hubs never
+ *   makes a manifest that spans them.
  * - **Confirmed, and not awaiting its cutoff review.** Only a `CONFIRMED` request is eligible. One whose cutoff review is pending is not
  *   claimable until Ops decides (the owner's decision of 29 to 30 October), and it stays visible in the request queues.
  * - **The manifest's day is the day the run is worked, and the request's day is the promise.** `PickupRequest.scheduled_service_date` is
@@ -84,11 +85,14 @@ export function assessRequests(input: {
   readonly serviceDate: string;
   readonly today: string;
   readonly found: ReadonlyMap<string, RequestFacts>;
+  /** The hub of the manifest the requests are added to (task C3); where there is none yet, the first request's. */
+  readonly hubId?: string;
 }): Assessment {
   const violations: BodyViolation[] = [...dateViolationsOf(input.serviceDate, input.today)];
   const carriedOver: string[] = [];
   const seen = new Set<string>();
-  const referenceHub = input.found.get(input.ids[0]?.toLowerCase() ?? '')?.responsible_hub_id;
+  const referenceHub =
+    input.hubId ?? input.found.get(input.ids[0]?.toLowerCase() ?? '')?.responsible_hub_id;
 
   /** The first rule an id breaks, in the order the rules are stated above; none if the id is eligible. */
   const ruleOf = (id: string): EligibilityRule | undefined => {

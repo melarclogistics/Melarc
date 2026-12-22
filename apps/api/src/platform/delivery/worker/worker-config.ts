@@ -120,6 +120,7 @@ export const WORKER_ONLY_KEYS = [
   'DELIVERY_WORKER_METRICS_PORT',
   'DELIVERY_WORKER_METRICS_SECRET',
   'PICKUP_BACKSTOP_INTERVAL_MINUTES',
+  'DELIVERY_DAY_END_INTERVAL_MINUTES',
 ] as const;
 
 type WorkerOnlyKey = (typeof WORKER_ONLY_KEYS)[number];
@@ -183,6 +184,8 @@ export const WORKER_EXPECTED: Readonly<Record<WorkerOnlyKey, string>> = {
     'a 32-byte key as 43 unpadded base64url characters; required when DELIVERY_WORKER_METRICS_HOST is not a loopback address, absent without DELIVERY_WORKER_METRICS_PORT',
   PICKUP_BACKSTOP_INTERVAL_MINUTES:
     'an integer from 1 to 1440: how many minutes the failure backstop waits between its checks of the failures left undecided; required, with no default (15 in every environment, D-A1)',
+  DELIVERY_DAY_END_INTERVAL_MINUTES:
+    'an integer from 1 to 1440: how many minutes the day-end lane waits between its checks of the drafts whose operating day has ended (SLICE-002, task C5); required, with no default',
 };
 
 const FORBIDDEN_EVERYWHERE = {
@@ -294,6 +297,8 @@ const workerSchema = z.object({
   DELIVERY_WORKER_METRICS_SECRET: envShape.METRICS_SECRET,
   // How often the failure backstop looks for a failure left undecided (S1.28, D-A1): configuration and required, with no default in code.
   PICKUP_BACKSTOP_INTERVAL_MINUTES: integerBetween(1, 1440),
+  // How often the day-end lane looks for a draft whose operating day has ended (SLICE-002, task C5; D-02-38): configuration and required, with no default in code.
+  DELIVERY_DAY_END_INTERVAL_MINUTES: integerBetween(1, 1440),
 });
 
 type ParsedEnv = z.infer<typeof workerSchema>;
@@ -338,6 +343,8 @@ export interface WorkerConfig {
   readonly metrics?: MetricsEndpointConfig;
   /** The failure backstop lane (S1.28, D-A1): how many minutes between its checks. Configuration; the Product Owner decided 15 for every environment. */
   readonly pickupBackstop: { readonly intervalMinutes: number };
+  /** The day-end lane (SLICE-002, task C5): how many minutes between its checks. Configuration, with no default. */
+  readonly deliveryDayEnd: { readonly intervalMinutes: number };
 }
 
 export type LoadWorkerConfigResult =
@@ -757,6 +764,7 @@ export function loadWorkerConfig(
           }),
         }),
     pickupBackstop: Object.freeze({ intervalMinutes: values.PICKUP_BACKSTOP_INTERVAL_MINUTES }),
+    deliveryDayEnd: Object.freeze({ intervalMinutes: values.DELIVERY_DAY_END_INTERVAL_MINUTES }),
   };
 
   const refused = refusals(config);

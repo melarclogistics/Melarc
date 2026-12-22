@@ -201,7 +201,70 @@ describe('the generated description of the real application', () => {
       ['/recipient-confirmations', ['get'], ['listRecipientConfirmations']],
       ['/orders/{id}/confirmation', ['get'], ['getRecipientConfirmation']],
       ['/orders/{id}/confirmation/attempts', ['post'], ['recordConfirmationAttempt']],
+      // SLICE-002, task B6: who is calling.
+      ['/orders/{id}/confirmation/claim', ['post'], ['claimRecipientCall']],
+      // SLICE-002, task B8: an officer's early send of the delivery-morning SMS.
+      ['/orders/{id}/pre-delivery-sms', ['post'], ['sendPreDeliverySms']],
+      // SLICE-002, task B5: the promise of an order, read and revised.
+      ['/orders/{id}/delivery-commitment', ['post'], ['reviseDeliveryCommitment']],
+      ['/delivery-commitment-revisions', ['post'], ['reviseDeliveryCommitments']],
+      ['/orders/{id}/delivery-commitments', ['get'], ['listDeliveryCommitments']],
+      // SLICE-002, task B5 and the Batch 5 corrections: a request for another place, read and decided.
+      [
+        '/orders/{id}/delivery-location-change',
+        ['get', 'put'],
+        ['listDeliveryLocationChanges', 'decideDeliveryLocationChange'],
+      ],
+      // SLICE-002, tasks B9, B2 and B3: the holding area, the senior queue and a sender's side of a held parcel.
+      ['/held-parcels', ['get'], ['listHeldParcels']],
+      ['/orders/{id}/hold-follow-up', ['post'], ['recordHoldFollowUp']],
+      ['/orders/{id}/confirmation/escalate', ['post'], ['escalateRecipientConfirmation']],
+      ['/orders/{id}/hold-extension', ['post'], ['decideHoldExtension']],
+      ['/orders/{id}/confirmation/reinstate', ['post'], ['reinstateRefusedConfirmation']],
+      ['/orders/{id}/contact-assistance', ['post'], ['submitVendorContactAssistance']],
+      ['/orders/{id}/hold-instruction', ['post'], ['recordVendorHoldInstruction']],
+      ['/orders/{id}/contact-instructions', ['post'], ['recordContactInstruction']],
+      ['/orders/{id}/contact-exceptions', ['get'], ['getOrderContactException']],
+      // SLICE-002, task B7: the contacts kept with a parcel.
+      ['/orders/{id}/contacts', ['post', 'get'], ['addOrderContact', 'listOrderContacts']],
+      ['/orders/{id}/contacts/{contact_id}/confirm', ['post'], ['confirmOrderContact']],
+      ['/orders/{id}/contacts/{contact_id}/end', ['post'], ['endOrderContact']],
       // S1.24: the custody of a run's parcels moving to another rider or to the hub (the `fleet` domain).
+      // SLICE-002, task C1: the draft run, its ready pool, its stops' order and its rider.
+      ['/ready-pool', ['get'], ['listReadyPool']],
+      ['/delivery-runs', ['get', 'post'], ['listDeliveryRuns', 'createDeliveryRun']],
+      ['/delivery-runs/{id}', ['get'], ['getDeliveryRun']],
+      ['/delivery-runs/{id}/stops', ['put'], ['setDeliveryStopOrder']],
+      ['/delivery-runs/{id}/assign-rider', ['post'], ['assignDeliveryRider']],
+      // SLICE-002, task C4: the release, the rider's reorder, and the rider's day.
+      ['/delivery-runs/{id}/release', ['post'], ['releaseDeliveryRunForConfirmation']],
+      ['/delivery-runs/{id}/my-stops', ['put'], ['reorderMyDeliveryStops']],
+      // SLICE-002, task C2: a draft gains and loses parcels, two drafts exchange them, a draft is cancelled and reopened.
+      ['/delivery-runs/{id}/add-stops', ['post'], ['addDeliveryStops']],
+      ['/delivery-runs/{id}/remove-stop', ['post'], ['removeDeliveryStop']],
+      ['/delivery-runs/{id}/transfer-stops', ['post'], ['transferDeliveryStops']],
+      ['/delivery-runs/{id}/cancel', ['post'], ['cancelDeliveryRun']],
+      ['/delivery-runs/{id}/reopen', ['post'], ['reopenDeliveryRun']],
+      // SLICE-002, task D1: Ops approves a run's load, or withdraws the approval.
+      ['/delivery-runs/{id}/approve-load', ['post'], ['approveDeliveryRunLoad']],
+      ['/delivery-runs/{id}/withdraw-approval', ['post'], ['withdrawDeliveryRunApproval']],
+      // SLICE-002, task D2: the receipt of an approved load, by its rider or on its behalf.
+      ['/delivery-runs/{id}/acknowledge-load', ['post'], ['acknowledgeDeliveryRunLoad']],
+      ['/delivery-runs/{id}/record-receipt', ['post'], ['recordDeliveryRunLoadReceipt']],
+      // SLICE-002, task D2 part 2: the recovery of a load.
+      ['/delivery-runs/{id}/load-discrepancies', ['post'], ['reportLoadDiscrepancy']],
+      [
+        '/delivery-runs/{id}/load-discrepancies/{discrepancy_id}/resolve',
+        ['post'],
+        ['resolveLoadDiscrepancy'],
+      ],
+      ['/delivery-runs/{id}/recall-load', ['post'], ['recallDeliveryRunLoad']],
+      // SLICE-002, task D3: the rider's own start of a received run.
+      ['/delivery-runs/{id}/start', ['post'], ['startDeliveryRun']],
+      ['/riders/{id}/readiness', ['put'], ['recordRiderReadiness']],
+      ['/rider-readiness', ['get'], ['listRiderReadiness']],
+      ['/motorcycle-reports', ['post'], ['reportMotorcycleIssue']],
+      ['/motorcycle-reports/{id}/clear', ['post'], ['clearMotorcycleForService']],
       ['/pickup-manifests/{id}/custody-handover', ['post'], ['initiateRunCustodyHandover']],
       ['/pickup-manifests/{id}/custody-handover/accept', ['post'], ['acceptRunCustodyHandover']],
       ['/pickup-manifests/{id}/custody-handover/fail', ['post'], ['failRunCustodyHandover']],
@@ -254,6 +317,7 @@ describe('the generated description of the real application', () => {
       ['/order-terms-changes', ['get'], ['listOrderTermsChanges']],
       ['/order-terms-changes/{id}', ['get'], ['getOrderTermsChange']],
       ['/order-terms-changes/{id}/decision', ['post'], ['decideOrderTermsChange']],
+      ['/order-terms-changes/{id}/recipient-agreement', ['post'], ['recordOrderTermsAgreement']],
       ['/hub-intakes/{id}/destination-zones', ['get'], ['listDestinationZones']],
       // Stage 7: what a close would find, and the reversal of a mistaken arrival.
       ['/hub-intake-exceptions', ['get'], ['listClosedIntakeExceptions']],
@@ -274,6 +338,9 @@ describe('the generated description of the real application', () => {
       ['/pickup-manifests/{id}', ['get'], ['getPickupManifest']],
       // S1.21: ordering, assigning a rider to, sending out and cancelling a manifest that has not started.
       ['/pickup-manifests/{id}/stops', ['put'], ['setManifestStopOrder']],
+      // SLICE-002, task C3: a draft gains and loses requests.
+      ['/pickup-manifests/{id}/add-stops', ['post'], ['addPickupStops']],
+      ['/pickup-manifests/{id}/remove-stop', ['post'], ['removePickupStop']],
       ['/pickup-manifests/{id}/assign-rider', ['post'], ['assignRider']],
       ['/pickup-manifests/{id}/cancel', ['post'], ['cancelPickupManifest']],
       ['/pickup-manifests/{id}/dispatch', ['post'], ['dispatchManifest']],

@@ -37,6 +37,13 @@ import { DisputesPage } from '../pages/pickup-work/DisputesPage';
 import { FailedPickupsPage } from '../pages/pickup-work/FailedPickupsPage';
 import { HandshakesPage } from '../pages/pickup-work/HandshakesPage';
 import { ShortfallsPage } from '../pages/pickup-work/ShortfallsPage';
+import { ConfirmationQueuePage } from '../pages/dispatch/confirmation/ConfirmationQueuePage';
+import { ConfirmationRecordPage } from '../pages/dispatch/confirmation/ConfirmationRecordPage';
+import { EscalationsPage } from '../pages/dispatch/confirmation/EscalationsPage';
+import { HeldParcelsPage } from '../pages/dispatch/confirmation/HeldParcelsPage';
+import { DeliveryRunsPage } from '../pages/dispatch/planning/DeliveryRunsPage';
+import { ReadyPoolPage } from '../pages/dispatch/planning/ReadyPoolPage';
+import { RunBuilderPage } from '../pages/dispatch/planning/RunBuilderPage';
 import { SessionsPage } from '../pages/staff/SessionsPage';
 import { StaffCreatePage } from '../pages/staff/StaffCreatePage';
 import { StaffDetailPage } from '../pages/staff/StaffDetailPage';
@@ -48,6 +55,10 @@ import { RiderDevicePage } from '../pages/riders/RiderDevicePage';
 import { RiderDeviceRegisterPage } from '../pages/riders/RiderDeviceRegisterPage';
 import { RiderListPage } from '../pages/riders/RiderListPage';
 import { RiderNewPage } from '../pages/riders/RiderNewPage';
+import { DeliveryCommitmentPage } from '../pages/dispatch/order-day/DeliveryCommitmentPage';
+import { DeliveryLocationChangePage } from '../pages/dispatch/order-day/DeliveryLocationChangePage';
+import { DeliveryRunPage } from '../pages/dispatch/run/DeliveryRunPage';
+import { RunsReviewPage } from '../pages/dispatch/run/RunsReviewPage';
 import { VendorApplicationPage } from '../pages/vendors/VendorApplicationPage';
 import { VendorHeldItemsPage } from '../pages/vendors/VendorHeldItemsPage';
 import { VendorApprovalsPage } from '../pages/vendors/VendorApprovalsPage';
@@ -610,6 +621,111 @@ export const SIGNED_IN_ROUTES: readonly SignedInRoute[] = [
     path: '/admin/riders/:id/device',
     element: <RiderDevicePage />,
     access: { permission: 'staff.device.revoke' },
+    menu: null,
+  },
+  // @dispatch-e2-routes (SLICE-002, E2: the calls to recipients and the holding area; entries are added after this line and it stays)
+  // The calls to recipients before dispatch (SLICE-002, E2): the queue (R1), one parcel's call (R2), the held parcels (R3, reached from the queue's On hold view, no entry of its own) and the senior decisions
+  // (R4, reached from the queue). Each is read under `dispatch.read`; the acts of the record are the calls' own key and are the page's to offer.
+  {
+    path: '/pre-dispatch-confirmation',
+    element: <ConfirmationQueuePage />,
+    access: { permission: 'dispatch.read', capability: 'see the calls to recipients' },
+    menu: {
+      place: 'sidebar',
+      group: 'dispatch',
+      label: 'Recipient confirmation',
+      icon: 'recipient-confirmation',
+      order: 1,
+      description:
+        'Call the recipients of the day’s parcels and see which parcels need the office.',
+    },
+  },
+  {
+    path: '/pre-dispatch-confirmation/:orderId',
+    element: <ConfirmationRecordPage />,
+    access: { permission: 'dispatch.read', capability: 'see the calls to recipients' },
+    menu: null,
+  },
+  {
+    path: '/held-parcels',
+    element: <HeldParcelsPage />,
+    access: { permission: 'dispatch.read', capability: 'see held parcels' },
+    menu: null,
+  },
+  {
+    path: '/escalations',
+    element: <EscalationsPage />,
+    access: { permission: 'dispatch.read', capability: 'see held parcels' },
+    menu: null,
+  },
+  // @dispatch-e3-routes (SLICE-002, E3: the ready pool, the run builder and the day's runs; entries are added after this line and it stays)
+  // One run on one page (SLICE-002, E3 R12 and E4 R13): its planning, its release, the approval of its load, the receipt, the reports against it and the recall. It is read under `dispatch.read`; every act on it is
+  // behind the key of its own, which the page asks of the session and the server asks again. It has no entry of its own: it is reached from the day's runs.
+  {
+    path: '/delivery-runs/:id',
+    element: <DeliveryRunPage />,
+    access: { permission: 'dispatch.read', capability: 'see delivery runs' },
+    menu: null,
+  },
+  // Planning the day's deliveries (SLICE-002, E3): the ready pool (R9), a run built from it and saved (R10, behind the key that builds a run) and the day's runs (R11). The pool and the runs are read under
+  // `dispatch.read`; the first two are the Dispatch group's entries, and the builder has none of its own: it is reached from the pool and from the list of runs.
+  {
+    path: '/ready-pool',
+    element: <ReadyPoolPage />,
+    access: { permission: 'dispatch.read', capability: 'see the ready pool' },
+    menu: {
+      place: 'sidebar',
+      group: 'dispatch',
+      label: 'Ready pool',
+      icon: 'ready-pool',
+      order: 2,
+      description:
+        'See the parcels ready to go on a run, by zone, and choose the visits of the next run.',
+    },
+  },
+  {
+    path: '/delivery-runs/new',
+    element: <RunBuilderPage />,
+    access: { permission: 'dispatch.run.create' },
+    menu: null,
+  },
+  {
+    path: '/delivery-runs',
+    element: <DeliveryRunsPage />,
+    access: { permission: 'dispatch.read', capability: 'see delivery runs' },
+    menu: {
+      place: 'sidebar',
+      group: 'dispatch',
+      label: 'Delivery runs',
+      icon: 'delivery-runs',
+      order: 3,
+      description:
+        'See the day’s delivery runs, their riders and parcels, and choose runs to review.',
+    },
+  },
+  // @dispatch-e4-routes (SLICE-002, E4: the review of several runs; entries are added after this line and it stays)
+  // Several runs reviewed together, each approved by its own act (SLICE-002, E4 R13): the runs are named in the address by their identifiers alone. No entry of its own: it is reached from the day's runs.
+  {
+    path: '/delivery-runs/review',
+    element: <RunsReviewPage />,
+    access: { permission: 'dispatch.read', capability: 'see delivery runs' },
+    menu: null,
+  },
+  // @dispatch-e5-routes (SLICE-002, E5: the changed place and the promised day of one order; entries are added after this line and it stays)
+  // The requests to change an order's place, and what was decided of each (SLICE-002, E5 R7): read under `dispatch.read`; accepting or declining the newest request that waits is behind the key of the calls, which the page
+  // asks of the session and the server asks again. It has no entry of its own: it is reached from the call of the parcel and from the order.
+  {
+    path: '/orders/:id/delivery-location-change',
+    element: <DeliveryLocationChangePage />,
+    access: { permission: 'dispatch.read', capability: 'see the calls to recipients' },
+    menu: null,
+  },
+  // The days an order is promised for, and moving one on a request (SLICE-002, E5 R8): read under `delivery.read`; moving the day is behind the key of its own, which the page asks of the session and the server asks again.
+  // It has no entry of its own: it is reached from the call of the parcel and from the order.
+  {
+    path: '/orders/:id/delivery-commitment',
+    element: <DeliveryCommitmentPage />,
+    access: { permission: 'delivery.read', capability: 'see the days promised for a delivery' },
     menu: null,
   },
   // The signed-in person's own (staff-authentication.md section 5.8): any signed-in staff session, and no permission, because the server shows

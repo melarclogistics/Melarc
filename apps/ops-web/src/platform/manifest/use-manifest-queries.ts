@@ -1,4 +1,5 @@
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
+import { useRef } from 'react';
 
 import { useApiClient, type ApiClient } from '../api/api-client';
 import { answerOf, unexpectedResponse } from '../api/api-response';
@@ -240,12 +241,16 @@ async function readRequest(client: ApiClient, id: string): Promise<PickupRequest
  * dispatched (`pickup_summary`, made at dispatch for the stops still to be worked); a draft's stops carry the request's identifier and nothing
  * else, so an officer ordering them could not tell one from another. Those requests are read by their own operation (`getPickupRequest`,
  * `pickup.read`), a few at a time, once. A request the session cannot read is `null` and is told as such; a failure of the read itself is the
- * read's and is offered again.
+ * read's and is offered again. **A draft that gains a stop asks for that stop's request alone** (R14): what was read is kept for the page's life, and the names of the stops that were there stay while
+ * the new one is read (every request of a full run read again for each addition would be 64 reads of the 120 a minute a session has). A request is never read for its fate here: the news of a stop
+ * taken off reads the request again, after the act, by its own read.
  */
 export function useStopRequests(
   stops: readonly StopView[],
 ): UseQueryResult<ReadonlyMap<string, PickupRequestView | null>> {
   const client = useApiClient();
+  // What was read, kept for the page's life: a stop added to a draft asks for its own request and no other.
+  const known = useRef(new Map<string, PickupRequestView | null>());
   const wanted = stops
     .filter((stop) => stop.pickup_summary === undefined)
     .map((stop) => stop.pickup_request_id);
@@ -254,16 +259,20 @@ export function useStopRequests(
     queryKey: ['manifests', 'stop-requests', [...wanted].sort().join(',')],
     enabled: wanted.length > 0,
     ...NOT_KEPT,
+    // The names that were drawn stay while the request of a stop that was added is read (a draft that gains a request, R14: nothing is read again that was read).
+    placeholderData: (previous) => previous,
     queryFn: async () => {
-      const found = new Map<string, PickupRequestView | null>();
-      for (let start = 0; start < wanted.length; start += READ_AT_ONCE) {
-        const batch = wanted.slice(start, start + READ_AT_ONCE);
+      const missing = wanted.filter((id) => !known.current.has(id.toLowerCase()));
+      for (let start = 0; start < missing.length; start += READ_AT_ONCE) {
+        const batch = missing.slice(start, start + READ_AT_ONCE);
         const read = await Promise.all(batch.map((id) => readRequest(client, id)));
         batch.forEach((id, index) => {
-          found.set(id.toLowerCase(), read[index] ?? null);
+          known.current.set(id.toLowerCase(), read[index] ?? null);
         });
       }
-      return found;
+      return new Map(
+        wanted.map((id) => [id.toLowerCase(), known.current.get(id.toLowerCase()) ?? null]),
+      );
     },
   });
 }

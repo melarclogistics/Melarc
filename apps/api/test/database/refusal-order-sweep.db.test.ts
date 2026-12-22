@@ -105,12 +105,24 @@ const VENDOR_SERVED = new Set([
   // the location, against the session's own account: a vendor is told that the record is not its own (404) or that its body is not valid (400), and is not refused before the body.
   'createVendorPickupLocation',
   'updateVendorPickupLocation',
+  // SLICE-002, task B3: the vendor's two words about its own held parcel (`vendor.contact_assistance.submit`): it is told the parcel is not its own (404) or that its body is not valid (400).
+  'submitVendorContactAssistance',
+  'recordVendorHoldInstruction',
 ]);
 /**
  * The operations whose key a rider's bundle holds and whose security takes its session, and that the Rider app is nonetheless not served: the key
  * `pickup.collection.confirm` is a vendor's too, and `disputeCollection` is the Vendor app's alone (S1.29), so a rider is refused it by its surface.
  */
-const RIDER_REFUSED_BY_SURFACE = new Set(['disputeCollection']);
+const RIDER_REFUSED_BY_SURFACE = new Set([
+  'disputeCollection',
+  // SLICE-002, tasks B9, B2 and B3: acts of the holding area under the call's key, which the rider's bundle holds, served to the Ops Portal alone.
+  'recordHoldFollowUp',
+  'decideHoldExtension',
+  'reinstateRefusedConfirmation',
+  'recordContactInstruction',
+  // SLICE-002, task B8: the officer's early send, served to the Ops Portal alone.
+  'sendPreDeliverySms',
+]);
 /**
  * The `owner` operations (S1.11, `x-permission: owner`) that a rider is served: no key names them, the key is that of the act the record is about (the use case asks for it), and the
  * surface is the Rider app's. A rider is refused the operation that is the staff's (`createEvidenceRetrievalAuthorization`) by its surface.
@@ -142,9 +154,28 @@ const nextOfficer = (): Actor => {
 };
 /** A staff member whose bundle holds the key of no act of any `owner` operation (Finance reads nothing of an intake): the one the `owner` operations a staff session is served are held to. */
 let noActKeys: Actor;
-let vendorCookie: string;
-let vendorCsrf: string;
-let riderToken: string;
+/**
+ * The sessions of a Vendor and of a Rider that answer in turn, as the officers do: a session is allowed 120 requests a minute, and the sweep of the operations with a body sends one to every operation, which is more than 120
+ * since the slice added its own. Each session answers a part, so that no count of operations reaches the limit, and the real limiter, the order of the guards and the expected statuses are as they were.
+ */
+const VENDOR_SESSIONS = 3;
+const RIDER_SESSIONS = 3;
+const vendorSessions: { cookie: string; csrf: string }[] = [];
+let vendorTurn = 0;
+const nextVendor = (): { cookie: string; csrf: string } => {
+  const found = vendorSessions[vendorTurn % vendorSessions.length];
+  vendorTurn += 1;
+  if (found === undefined) throw new Error('no Vendor session');
+  return found;
+};
+const riderTokens: string[] = [];
+let riderTurn = 0;
+const nextRiderToken = (): string => {
+  const found = riderTokens[riderTurn % riderTokens.length];
+  riderTurn += 1;
+  if (found === undefined) throw new Error('no Rider session');
+  return found;
+};
 let displacedCookie: string;
 let displacedCsrf: string;
 
@@ -152,22 +183,30 @@ beforeAll(async () => {
   routes = await startStaffRoutes();
   officers = await Promise.all(Array.from({ length: OFFICERS }, () => routes.opsStaff()));
   noActKeys = await routes.actor(BUNDLE_IDS.finance, HUB_A);
-  const vendor = await insertVendor(routes.admin, vendorRow({ hubId: HUB_A }));
-  const device = await insertDevice(routes.admin, vendor.accountId);
-  const live = await arrangedFixedSession(routes.kit, routes.admin, 'VENDOR', {
-    principalId: vendor.accountId,
-    registeredDeviceId: device.id,
-  });
-  vendorCookie = `melarc_vendor_device=${device.credential.token}; melarc_session=${live.token}; melarc_csrf=${live.csrf ?? ''}`;
-  vendorCsrf = live.csrf ?? '';
-  const rider = await insertRider(routes.admin, riderRow({ hubId: HUB_A }));
-  const riderDevice = await insertRiderDevice(routes.admin, rider.id);
-  riderToken = (
-    await arrangedFixedSession(routes.kit, routes.admin, 'RIDER', {
-      principalId: rider.id,
-      registeredDeviceId: riderDevice.id,
-    })
-  ).token;
+  for (let each = 0; each < VENDOR_SESSIONS; each += 1) {
+    const vendor = await insertVendor(routes.admin, vendorRow({ hubId: HUB_A }));
+    const device = await insertDevice(routes.admin, vendor.accountId);
+    const live = await arrangedFixedSession(routes.kit, routes.admin, 'VENDOR', {
+      principalId: vendor.accountId,
+      registeredDeviceId: device.id,
+    });
+    vendorSessions.push({
+      cookie: `melarc_vendor_device=${device.credential.token}; melarc_session=${live.token}; melarc_csrf=${live.csrf ?? ''}`,
+      csrf: live.csrf ?? '',
+    });
+  }
+  for (let each = 0; each < RIDER_SESSIONS; each += 1) {
+    const rider = await insertRider(routes.admin, riderRow({ hubId: HUB_A }));
+    const riderDevice = await insertRiderDevice(routes.admin, rider.id);
+    riderTokens.push(
+      (
+        await arrangedFixedSession(routes.kit, routes.admin, 'RIDER', {
+          principalId: rider.id,
+          registeredDeviceId: riderDevice.id,
+        })
+      ).token,
+    );
+  }
 
   // A Vendor session a newer sign-in displaced: a colleague's on another browser of the same account (vendor-authentication.md).
   const colleague = await insertVendor(routes.admin, vendorRow({ hubId: HUB_A }));
@@ -233,10 +272,23 @@ const RIDER_KEYS = new Set(
  */
 const SERVED_TO_A_RIDER_WITH_A_BODY = [
   'acceptRunCustodyHandover',
+  // SLICE-002, tasks D2 and B7 and the Batch 5 corrections: the receipt and the report of a load, a contact kept or reconfirmed, and the decision of a request for another place (a rider is then refused INSUFFICIENT_AUTHORITY).
+  'acknowledgeDeliveryRunLoad',
+  'addOrderContact',
+  'decideDeliveryLocationChange',
+  // SLICE-002, task B2: a rider holds the call's key and is refused the escalation INSUFFICIENT_AUTHORITY.
+  'escalateRecipientConfirmation',
+  'reportLoadDiscrepancy',
+  // SLICE-002, task B6: who is calling, with an officer's takeover the rider may not set.
+  'claimRecipientCall',
   'createEvidence',
   'recordCollection',
   // SLICE-002, task B1: the rider makes the first call before dispatch (the Product Owner's ruling of 6 December 2026).
   'recordConfirmationAttempt',
+  // SLICE-002, task C4: the rider's check-in, its reorder of its pending stops and its motorcycle report.
+  'recordRiderReadiness',
+  'reorderMyDeliveryStops',
+  'reportMotorcycleIssue',
   // Stage 5, 9a (D-CL22): the rider takes back a photo it staged by mistake, before the count.
   'releaseParcelPhotos',
   'reportPickupFailure',
@@ -336,9 +388,10 @@ describe('a malformed body tells nothing to a caller who may not proceed (AC-SLI
       )
       .map((operation) => [operation.id, operation]),
   )('%s: from a Vendor it does not serve, refused before the body', async (_id, operation) => {
+    const vendorSession = nextVendor();
     const [status, code] = await send(operation, {
-      cookie: vendorCookie,
-      csrf: vendorCsrf,
+      cookie: vendorSession.cookie,
+      csrf: vendorSession.csrf,
       origin: VENDOR_ORIGIN,
       body: MALFORMED,
     });
@@ -361,7 +414,7 @@ describe('a malformed body tells nothing to a caller who may not proceed (AC-SLI
   it.each(withBody.map((operation) => [operation.id, operation]))(
     '%s: from a Rider it does not serve, refused before the body',
     async (_id, operation) => {
-      const [status, code] = await send(operation, { bearer: riderToken, body: MALFORMED });
+      const [status, code] = await send(operation, { bearer: nextRiderToken(), body: MALFORMED });
       // A rider is served an operation whose key its fixed bundle holds and whose security takes its session (S1.24: the acceptance of a custody
       // handover is the first with a body): authorised, it is then told its body is not valid. Any other operation is refused before the body.
       const served = servedToRider(operation);

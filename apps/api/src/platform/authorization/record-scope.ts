@@ -103,6 +103,19 @@ export const RECORD_ENTITIES: RecordEntities = Object.freeze({
     table: 'pickup_stop',
     hubScoped: true,
   },
+  // A delivery run (SLICE-002, task C1, `getDeliveryRun`): hub-scoped by its responsible hub for staff, by the assignment after dispatch for a rider, with the probe policy beside its read policy (migration 0203).
+  // A staff member's miss on another hub's run is HUB_SCOPE_VIOLATION; a rider's, a vendor's and an id that matches nothing are NOT_FOUND by one code path.
+  delivery_run: {
+    schema: 'public',
+    table: 'delivery_run',
+    hubScoped: true,
+  },
+  // A motorcycle report (SLICE-002, task C4, `clearMotorcycleForService`): hub-scoped by its responsible hub for staff, with the probe policy beside its read policy (migration 0205).
+  motorcycle_report: {
+    schema: 'public',
+    table: 'motorcycle_report',
+    hubScoped: true,
+  },
   // A run custody handover (S1.24, `getRunCustodyHandover`): hub-scoped by its responsible hub for staff, by the two parties for a rider, with the
   // probe policy beside its read policy (migration 0067). A staff member's miss on another hub's handover is HUB_SCOPE_VIOLATION; a rider's (a
   // handover it is not a party to), a vendor's and an id that matches nothing are NOT_FOUND by one code path.

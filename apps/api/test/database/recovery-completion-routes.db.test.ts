@@ -597,7 +597,7 @@ describe('a completion racing the end of the principal’s access (GBT-B15, comp
       `update vendor_organization set operational_status = 'TERMINATED'
         where id = (select vendor_organization_id from vendor_account where id = $1)`,
       arranged.row.accountId,
-      /from vendor_account where id = .* for no key update/,
+      /from "?vendor_account"? where .*for no key update/,
       () => complete(routes.browser(), link.token, NEW_SECRET),
     );
     expect([answer.status, codeOf(answer)]).toEqual([422, 'RECOVERY_TOKEN_INVALID']);

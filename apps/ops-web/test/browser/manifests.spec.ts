@@ -1443,6 +1443,106 @@ test.describe('the builder’s pool, drawn for the room it has (the Product Owne
   });
 });
 
+/**
+ * Adding requests to a draft and taking a stop off it (R14; `AC-SLICE-002-30`, `-31`), walked once against the stateful stand-in, at a desk and at 320 px: two requests are chosen (one promised for an earlier day,
+ * with its reason) and added in the order chosen, one of the new stops is taken off with a note, and the run keeps it as history while the pool has the request again. The stand-in keeps what the
+ * API keeps (a list judged as at creation and refused whole, a stop never deleted, its claim released); it says nothing of the API's own judgement.
+ */
+test.describe('adding to a draft and taking a stop off it (R14)', () => {
+  const ONE_STOP = 'a1000000-0000-4000-8000-000000000001';
+  const NOTE = 'The shop asked for another day';
+  /** A draft holding the first request alone, the pool the others. */
+  const draftOfOne = (): Partial<World> => ({
+    manifests: [
+      manifest({ stops: [stop({ id: ONE_STOP, requestId: REQUESTS.one.id, sequence: 1 })] }),
+    ],
+    pool: world().pool.map((row) =>
+      row.id === REQUESTS.one.id ? { ...row, manifested: true } : row,
+    ),
+  });
+
+  for (const viewport of [VIEWPORTS[0], PHONE]) {
+    // Break caught: a pool that cannot be chosen from on a phone, a refused request drawn as added, a stop deleted (no history), or a request that is not in the pool again once its stop is off.
+    test(`adds two requests in the order chosen, takes one stop off with a note and keeps it as history, at ${String(viewport.width)} px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(viewport);
+      const { api, watch } = await open(page, DRAFT, draftOfOne());
+      const section = page.getByRole('region', { name: 'Add requests' });
+      const stops = page.getByRole('region', { name: 'Stops' });
+      await expect(section).toBeVisible();
+
+      // The order chosen is the order sent: the request promised for the day, then the one promised for an earlier day, with its reason.
+      await section.getByRole('checkbox', { name: 'Choose ACC-PR-ZYU26H' }).check();
+      await section.getByRole('checkbox', { name: 'Choose ACC-PR-9WXH4T' }).check();
+      const carried = page.getByRole('region', { name: 'Carried over from an earlier day' });
+      await carried
+        .getByRole('combobox', { name: /Why it is carried over/ })
+        .selectOption({ label: 'Demo: the run was full' });
+      expect(await wcagViolations(page)).toEqual([]);
+      await section.getByRole('button', { name: 'Add to the pickup run' }).click();
+
+      await expect(page.getByText('2 requests are added after the last stop.')).toBeVisible();
+      const add = callTo(api, 'POST', '/add-stops');
+      expect(add).toHaveLength(1);
+      expect(add[0]?.ifMatch).toBe('"m1"');
+      expect(add[0]?.idempotencyKey).toMatch(KEY);
+      expect(add[0]?.body).toEqual({
+        pickup_request_ids: [REQUESTS.three.id, REQUESTS.two.id],
+        carryover: [{ pickup_request_id: REQUESTS.two.id, reason_code: 'RUN_WAS_FULL' }],
+      });
+      for (const code of ['ACC-PR-7KQ2MZ', 'ACC-PR-ZYU26H', 'ACC-PR-9WXH4T']) {
+        await expect(stops.getByRole('link', { name: code })).toBeVisible();
+      }
+      // Added, they are no longer in the pool.
+      await expect(section.getByRole('checkbox', { name: 'Choose ACC-PR-9WXH4T' })).toHaveCount(0);
+
+      // One of the new stops is taken off, with a note: the question asks for it first.
+      await stops.getByRole('button', { name: 'Take off stop 3, ACC-PR-9WXH4T' }).click();
+      const question = page.getByRole('alertdialog', { name: 'Take stop 3 off the pickup run?' });
+      await expect(question).toBeVisible();
+      expect(await wcagViolations(page)).toEqual([]);
+      await question.getByRole('button', { name: 'Take the stop off' }).click();
+      await expect(question.getByText('Write a note saying why.')).toBeVisible();
+      expect(callTo(api, 'POST', '/remove-stop')).toHaveLength(0);
+      await question.getByRole('textbox', { name: /Why it is taken off/ }).fill(NOTE);
+      await question.getByRole('button', { name: 'Take the stop off' }).click();
+
+      // The stop stays, marked, with its note: history. The page says only what a read of the request proves (it is still confirmed and the stop's removal released it; the request carries no flag of being on a run, so whether another draft holds it
+      // is the pool's to show, Batch 13, C1), and the observable state is the pool below, which lists the request again.
+      await expect(
+        page.getByText(
+          'Stop 3 (ACC-PR-9WXH4T) is taken off the pickup run. It stays in the history of the run, with your note.',
+        ),
+      ).toBeVisible();
+      await expect(
+        page.getByText(/^The request is still confirmed, and taking the stop off released it/),
+      ).toBeVisible();
+      await expect(
+        page.getByText(/The pool below shows whether another run holds it now\./),
+      ).toBeVisible();
+      await expect(stops.getByText('Taken off the run')).toBeVisible();
+      await expect(stops.getByText(`Note: ${NOTE}`)).toBeVisible();
+      await expect(page.getByText('3 stops, 1 taken off')).toBeVisible();
+      await expect(section.getByRole('checkbox', { name: 'Choose ACC-PR-9WXH4T' })).toBeVisible();
+      const removal = callTo(api, 'POST', '/remove-stop');
+      expect(removal).toHaveLength(1);
+      expect(removal[0]?.ifMatch).toBe('"m2"');
+      expect(removal[0]?.idempotencyKey).toMatch(KEY);
+      expect(removal[0]?.body).toEqual({
+        stop_id: 'a3000000-0000-4000-8000-000000000003',
+        note: NOTE,
+      });
+
+      expect(await wcagViolations(page)).toEqual([]);
+      expect(await overflowOf(page)).toBeLessThanOrEqual(0);
+      await expectNoTableScrollsSideways(page);
+      expect(api.unexpected).toEqual([]);
+      expect(watch.problems).toEqual([]);
+    });
+  }
+});
+
 test.describe('every screen, at the verified widths', () => {
   for (const { width, height } of VIEWPORTS) {
     for (const screen of SCREENS) {

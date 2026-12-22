@@ -11,6 +11,7 @@ import {
   parseReopened,
   parseCorrection,
   parseTermsChange,
+  type AgreementChannel,
   type TermsChangeView,
   parseReversal,
   parseTerms,
@@ -18,6 +19,7 @@ import {
   type CorrectionView,
   type ReversalView,
   type TermsView,
+  type VendorConsentBody,
   type ZoneCandidateView,
 } from './orders-shape';
 
@@ -569,7 +571,90 @@ export async function requestOrderTermsChange(
   return made;
 }
 
-/** `decideOrderTermsChange`: a checker approves (naming the terms they read) or rejects, on the version of the change that was read and under a key. */
+/** The day a change of terms asks for, who asked for it and the reason that belongs to them (the contract's `OrderTermsChangeRequest`): all three, and never with a place. */
+export type OrderDayRequest = Required<
+  Pick<
+    Schemas['OrderTermsChangeRequest'],
+    'committed_date' | 'change_reason_code' | 'requested_by_party'
+  >
+>;
+
+/**
+ * `requestOrderTermsChange` for **a day** (SLICE-002, B10-02; `hub.intake.itemize`, and the key of repricing: a day that changes the price is a repricing, and the server says so): asks to promise a confirmed
+ * order for another day when that adds or removes the corridor's off-day fee, **which a revision of the promise never does** (`price_would_change`). The same operation, endpoint and answer as the request for
+ * another address, with the body the contract gives it: **the day, the party that asked, the reason that is theirs and a note, and never a place** (the two are one change at a time, `one_change_at_a_time`),
+ * on **the order's own version** (the `ETag` of `getOrder`, never the list of promises') and under a key. The server classifies the change, works out the price for the day and who pays it, and a checker decides:
+ * nothing here works out a price, a day or a state. The answer is judged to be this order's and **for the day that was asked**, so that a request for something else is an answer that is not the API's.
+ */
+export async function requestOrderDayChange(
+  client: ApiClient,
+  orderId: string,
+  day: OrderDayRequest,
+  note: string,
+  version: string,
+  idempotencyKey: string,
+): Promise<TermsChangeWithVersion> {
+  const answer = answerOf(
+    await client.POST('/orders/{id}/terms-change', {
+      params: {
+        path: { id: orderId },
+        header: { 'Idempotency-Key': idempotencyKey, 'If-Match': version },
+      },
+      body: {
+        committed_date: day.committed_date,
+        change_reason_code: day.change_reason_code,
+        requested_by_party: day.requested_by_party,
+        note,
+      },
+    }),
+  );
+  const made = termsChangeOf(answer);
+  if (
+    made.change.order_id.toLowerCase() !== orderId.toLowerCase() ||
+    made.change.new_committed_date !== day.committed_date
+  ) {
+    throw unexpectedResponse(answer.status);
+  }
+  return made;
+}
+
+/**
+ * `recordOrderTermsAgreement` (contract 5.208.0, the owner's decisions 1 and 7 of 22 December 2026): an officer who **received** the recipient's agreement to a dearer change records it, **as it was received** (by
+ * phone call or on WhatsApp, never the one told as the other), with **the amount the API proposed for the recipient** (the officer states it, and the API refuses another), on the version of the change that was read and
+ * under a key. It records financial consent and nothing else: no call is made and the delivery is not confirmed. Nothing here is chosen for the officer, and the answer is judged to be this change's.
+ */
+export async function recordOrderTermsAgreement(
+  client: ApiClient,
+  changeId: string,
+  channel: AgreementChannel,
+  amountMinor: number,
+  version: string,
+  idempotencyKey: string,
+): Promise<TermsChangeWithVersion> {
+  const answer = answerOf(
+    await client.POST('/order-terms-changes/{id}/recipient-agreement', {
+      params: {
+        path: { id: changeId },
+        header: { 'Idempotency-Key': idempotencyKey, 'If-Match': version },
+      },
+      body: { channel, recipient_amount: { amount_minor: amountMinor, currency: 'GHS' } },
+    }),
+  );
+  const recorded = termsChangeOf(answer);
+  if (recorded.change.id.toLowerCase() !== changeId.toLowerCase()) {
+    throw unexpectedResponse(answer.status);
+  }
+  return recorded;
+}
+
+/**
+ * `decideOrderTermsChange`: a checker approves (naming the terms they read) or rejects, on the version of the change that was read and under a key.
+ *
+ * **The sender's consent** (the review of Batch 11, finding D; `vendor_consent`) is carried **only by an approval and only when the officer gave one**: how it was given and who gave it, as the contract names them
+ * and nothing else. It is the officer's own entry, so this act never makes one up, never defaults one and never sends one with a rejection (the API records a consent only with an approval, and a page that
+ * sent one with a rejection would say it had recorded something it had not). A consent belongs to the terms it was given for: it travels in the same request as the digest of those terms (`reviewedTerms`), and the
+ * caller builds the request once (so that a retry after an outcome that is not known is this request again, byte for byte, under the same key and the same version).
+ */
 export async function decideOrderTermsChange(
   client: ApiClient,
   changeId: string,
@@ -578,6 +663,7 @@ export async function decideOrderTermsChange(
   note: string | undefined,
   version: string,
   idempotencyKey: string,
+  consent?: VendorConsentBody,
 ): Promise<TermsChangeWithVersion> {
   const answer = answerOf(
     await client.POST('/order-terms-changes/{id}/decision', {
@@ -589,6 +675,9 @@ export async function decideOrderTermsChange(
         decision,
         ...(decision === 'APPROVE' ? { reviewed_terms: reviewedTerms } : {}),
         ...(note === undefined ? {} : { note }),
+        ...(decision === 'APPROVE' && consent !== undefined
+          ? { vendor_consent: { channel: consent.channel, given_by: consent.given_by } }
+          : {}),
       },
     }),
   );

@@ -32,6 +32,7 @@ import { DescribeSecurity } from '../platform/openapi/operation-statements.js';
 import { RequiresPermission } from '../platform/routes/access-declaration.js';
 import { HUB_ORDER_TERMS_CHANGES } from './hub-providers.js';
 import {
+  ORDER_TERMS_AGREEMENT_RECORD_BODY,
   ORDER_TERMS_CHANGE_DECISION_BODY,
   ORDER_TERMS_CHANGE_PAGE_SCHEMA,
   ORDER_TERMS_CHANGE_REQUEST_BODY,
@@ -40,6 +41,7 @@ import {
 import type {
   OrderTermsChangeView,
   OrderTermsChanges,
+  TermsAgreementBody,
   TermsChangeDecisionBody,
   TermsChangeListFilter,
   TermsChangePage,
@@ -86,7 +88,8 @@ const ETAG_HEADERS = {
 /**
  * The change of where a confirmed order goes and of what it costs (S1.39g, contract 5.123.0): `requestOrderTermsChange` (`hub.intake.itemize`, and `pricing.reprice.request` for a repricing, which the service
  * judges from the kind it classifies), the checker's queue and the detail (`pricing.correction.create`, a repricing shown to the holders of a reprice key alone) and `decideOrderTermsChange`
- * (`pricing.correction.approve`, and `pricing.reprice.approve` for a repricing). Staff of the Ops Portal alone, in the hubs of the session's grant.
+ * (`pricing.correction.approve`, and `pricing.reprice.approve` for a repricing), and, since contract 5.208.0, `recordOrderTermsAgreement` (`pricing.reprice.request`: an authorised officer records the recipient's agreement to a
+ * dearer change). Staff of the Ops Portal alone, in the hubs of the session's grant.
  */
 @Controller()
 export class OrderTermsChangesController {
@@ -252,6 +255,51 @@ export class OrderTermsChangesController {
       ifMatch,
       idempotencyKey,
       fingerprint: fingerprintOfRequest(request, 'decideOrderTermsChange'),
+    });
+    response.setHeader('ETag', done.etag);
+    return done.change;
+  }
+
+  @Post('order-terms-changes/:id/recipient-agreement')
+  @HttpCode(201)
+  @ContractOperation('recordOrderTermsAgreement')
+  @ApiParam({ name: 'id', schema: { type: 'string', format: 'uuid' } })
+  @ApiHeader({ name: 'Idempotency-Key', required: true, schema: IDEMPOTENCY_KEY_SCHEMA })
+  @ApiHeader({ name: 'If-Match', required: true, schema: IF_MATCH_SCHEMA })
+  @ApiBody({ schema: ORDER_TERMS_AGREEMENT_RECORD_BODY })
+  @ApiResponse({ status: 201, schema: ORDER_TERMS_CHANGE_SCHEMA, headers: ETAG_HEADERS })
+  @DescribeErrors(
+    ErrorCode.CsrfValidationFailed,
+    ErrorCode.HubScopeViolation,
+    ErrorCode.IdempotencyKeyConflict,
+    ErrorCode.NotFound,
+    ErrorCode.PermissionDenied,
+    ErrorCode.SessionInvalid,
+    ErrorCode.StateConflict,
+    ErrorCode.ValidationFailed,
+  )
+  @RequiresPermission('pricing.reprice.request', {
+    surfaces: ['OPS_PORTAL'],
+    activity: 'qualifying',
+    record: { entity: 'order_terms_change', param: 'id' },
+  })
+  async recordAgreement(
+    @Authorized() authorized: AuthorizedRequest,
+    @Param('id') id: string,
+    @Body() body: TermsAgreementBody,
+    @Headers('if-match') ifMatch: string | undefined,
+    @Headers('idempotency-key') idempotencyKey: string,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<OrderTermsChangeView> {
+    if (this.changes === undefined) {
+      throw new OperationUnavailableError('recordOrderTermsAgreement');
+    }
+    const done = await this.changes.recordAgreement(authorized, correlation(), id, {
+      body,
+      ifMatch,
+      idempotencyKey,
+      fingerprint: fingerprintOfRequest(request, 'recordOrderTermsAgreement'),
     });
     response.setHeader('ETag', done.etag);
     return done.change;

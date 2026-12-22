@@ -72,5 +72,6 @@ describe('workerEnvironment', () => {
   // Break caught: a worker started without the cadence of the failure backstop (it refuses to start), or with another one than the Product Owner's 15 minutes.
   it('gives the failure backstop its cadence, the 15 minutes of every environment', () => {
     expect(workerEnvironment(given()).PICKUP_BACKSTOP_INTERVAL_MINUTES).toBe('15');
+    expect(workerEnvironment(given()).DELIVERY_DAY_END_INTERVAL_MINUTES).toBe('15');
   });
 });

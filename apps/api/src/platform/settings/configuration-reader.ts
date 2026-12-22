@@ -1,12 +1,16 @@
 import { sql } from 'drizzle-orm';
 
+import type { TransactionHandle } from '../auth/ports/unit-of-work.port.js';
 import type { DatabaseService } from '../database/database.service.js';
 import type { SecurityContext } from '../database/transaction-context.js';
+import { transactionOf } from '../database/transaction-handle.js';
 import {
   HubConfiguration,
+  WEEKDAYS,
   type CompanyRuleRecord,
   type HubSettingRecord,
   type ServiceZoneRecord,
+  type Weekday,
   type ZoneAliasRecord,
 } from './hub-configuration.js';
 
@@ -30,6 +34,34 @@ import {
 
 /** The technical identifier of the configuration reader as a `SYSTEM` principal: stable, and not the id of any business record. */
 export const CONFIGURATION_PRINCIPAL_ID = '5eed0000-0000-4000-8000-0000000000c1';
+
+/**
+ * The weekdays each service area of a hub is served on, **in force now**, read in the caller's own transaction: for a staff read or act that asks only
+ * whether a day is a corridor's batch day (SLICE-002, task C1), and that cannot open the reader's own transaction inside its own. The selection is the
+ * one below (the greatest `effective_from` not after now, then the greatest version); the hub-setting policy admits the caller's own hubs. A value that
+ * is not a list of weekdays names no day.
+ */
+export async function serviceDaysInForce(
+  handle: TransactionHandle,
+  hubId: string,
+): Promise<ReadonlyMap<string, readonly Weekday[]>> {
+  const found = await transactionOf(handle).execute(sql`
+    select distinct on (scope_ref) scope_ref, value
+      from hub_setting
+     where hub_id = ${hubId}::uuid and setting_key = 'service_area_base_fee' and effective_from <= now()
+     order by scope_ref, effective_from desc, version desc`);
+  const days = new Map<string, readonly Weekday[]>();
+  for (const row of found.rows as unknown as { scope_ref: string; value: unknown }[]) {
+    const listed = (row.value as { days?: unknown } | null)?.days;
+    if (Array.isArray(listed)) {
+      days.set(
+        row.scope_ref,
+        listed.filter((day): day is Weekday => (WEEKDAYS as readonly unknown[]).includes(day)),
+      );
+    }
+  }
+  return days;
+}
 
 export class ConfigurationReader {
   readonly #database: Pick<DatabaseService, 'transactionWithContext'>;

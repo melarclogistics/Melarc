@@ -8,6 +8,14 @@ import {
   MANIFEST_STATE_MAP,
   STOP_STATUS_MAP,
 } from '../pages/manifests/manifest-presentation';
+import { HELD_CATEGORY_MAP, MORNING_NOTICE_MAP } from '../pages/dispatch/dispatch-presentation';
+import {
+  APPROVAL_STATE_MAP,
+  DISCREPANCY_STATE_MAP,
+  LOAD_BADGE_MAP,
+  RECALL_OUTCOME_MAP,
+  RUN_STATE_MAP,
+} from '../pages/dispatch/run/run-presentation';
 import {
   CONDITION_MAP,
   INTAKE_STATE_MAP,
@@ -15,6 +23,7 @@ import {
 } from '../pages/intakes/intake-presentation';
 import { FEED_STATE_MAP, NOTIFICATION_STATE_MAP } from '../pages/messages/message-presentation';
 import {
+  CALL_STATE_MAP,
   CORRECTION_STATE_MAP,
   ORDER_STANDING_MAP,
   WORK_STATE_MAP,
@@ -74,6 +83,18 @@ export const STATUS_TABLE = {
   ORDER_WORK: WORK_STATE_MAP,
   ORDER_PRICE: ORDER_STANDING_MAP,
   PAYER_CORRECTION: CORRECTION_STATE_MAP,
+  // A parcel's call before dispatch (SLICE-002, B10), as the search of records shows it.
+  RECIPIENT_CONFIRMATION: CALL_STATE_MAP,
+  // The recipient-confirmation screens (SLICE-002, E2): where the delivery-morning text stands, and under which heading a held parcel is listed.
+  MORNING_TEXT: MORNING_NOTICE_MAP,
+  HELD_PARCEL: HELD_CATEGORY_MAP,
+  // The day's delivery runs and their load (SLICE-002, E3 and E4): where a run stands, where its approval stands, a report against the load, and what a recall found of a parcel.
+  DELIVERY_RUN: RUN_STATE_MAP,
+  LOAD_APPROVAL: APPROVAL_STATE_MAP,
+  // Where a load stands as an officer reads it (B9-04): an approval that stands, one whose day ended, a received load, a recalled one, a withdrawn approval and a replaced one: one rule for the run's page and the review.
+  LOAD_STANDING: LOAD_BADGE_MAP,
+  LOAD_DISCREPANCY: DISCREPANCY_STATE_MAP,
+  LOAD_RECALL: RECALL_OUTCOME_MAP,
 } as const satisfies Readonly<Record<string, StatusMap<string>>>;
 
 export type StatusDomain = keyof typeof STATUS_TABLE;
@@ -84,6 +105,7 @@ export const LOOKUP_DOMAINS = [
   'PICKUP_MANIFEST',
   'VENDOR_ACCOUNT',
   'RIDER',
+  'RECIPIENT_CONFIRMATION',
   'STAFF_IDENTITY',
 ] as const satisfies readonly StatusDomain[];
 

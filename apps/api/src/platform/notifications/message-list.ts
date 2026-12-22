@@ -87,6 +87,29 @@ export const ESCALATION_NOTICE_EVENTS: readonly string[] = [
   'vendor.held_parcel.escalated_recipient',
 ];
 
+/**
+ * The events of the notices decided for the sender of a held or changed parcel (SLICE-002, B3; migrations 0221 to 0227): one envelope for a notice, whose payload is the notice's identifier alone. The lane
+ * reads the parcel's reference, its recipient's name, the Vendor's business phone and whether the notice is still worth sending for the one send (`melarc.notification_contact_notice`); an individual
+ * sender's number is the request's own. **A routine missed call raises none.**
+ */
+export const CONTACT_NOTICE_EVENTS: readonly string[] = [
+  'order.contact.order_changed',
+  'order.contact.parcel_held',
+  'order.contact.assistance_requested',
+  'order.contact.issue_raised',
+  'order.contact.hold_reminder',
+  'order.contact.sender_help',
+];
+
+/**
+ * The events of the recipient's texts before delivery (SLICE-002, B8; migration 0232): one envelope for a notice, whose payload is the notice's identifier alone. The lane reads the recipient's number, the
+ * parcel's reference, their own amount, the date and the zone, and whether the text may still go, for the one send (`melarc.notification_recipient_notice`), and holds none of them.
+ */
+export const RECIPIENT_NOTICE_EVENTS: readonly string[] = [
+  'delivery.pre_delivery_sms.due',
+  'delivery.heads_up.due',
+];
+
 export interface MessageBase {
   /** The stable name of the message: what a notification row records and the Ops log shows. */
   readonly kind: string;
@@ -100,6 +123,13 @@ export interface MessageBase {
   readonly timeToLiveMs: number;
   /** Where the documents ask for it. */
   readonly source: string;
+  /**
+   * **Never sent twice** (SLICE-002, B8): a provider's answer that was lost, or an attempt cut short after the provider may have been asked, ends the message as uncertain and it is not sent again. Only a
+   * refusal to take it yet (an answer that says when to ask again) is retried.
+   */
+  readonly atMostOnce?: boolean;
+  /** A kind whose legal basis the owner has not cleared (OQ-028): held back from a real provider whatever its wording (`LEGAL_BASIS_PENDING`). */
+  readonly awaitsLegalBasis?: boolean;
   /**
    * The members of the envelope's payload the message copies into the notification as its `parameters` (S1.23): closed tokens of the
    * act, such as the reason of a skipped stop, which the Vendor's feed entry names. A member the payload lacks, or whose value is not a
@@ -506,6 +536,174 @@ export const MESSAGES: readonly MessageDefinition[] = [
     stillTrue: () => true,
     source: `${SPEC_31_2}: "Held-parcel escalation" (the recipient is also notified if a delivery attempt had already started, section 29.6)`,
   },
+  // SLICE-002, B3: the notices of a held or changed parcel. The words are DRAFTS until the Product Owner approves them (held back from a real provider).
+  {
+    kind: 'VENDOR_DELIVERY_CHANGED_FEED',
+    event: 'order.contact.order_changed',
+    aggregateType: 'PICKUP_REQUEST',
+    audience: 'VENDOR_FEED',
+    channel: 'FEED',
+    templateVersion: 2,
+    // The token that chooses the entry's words, from the notice's own facts (`contactParametersOf`).
+    carries: ['change'],
+    timeToLiveMs: 90 * DAY_MS,
+    appliesTo: (facts) => facts.vendorOrganizationId !== null,
+    stillTrue: () => true,
+    source: `${SPEC_31_2}: "Delivery date or place changed" (registered vendor: in-app); the Product Owner's rounds of 13 and 14 December 2026`,
+  },
+  {
+    kind: 'VENDOR_PARCEL_HELD_FEED',
+    event: 'order.contact.parcel_held',
+    aggregateType: 'PICKUP_REQUEST',
+    audience: 'VENDOR_FEED',
+    channel: 'FEED',
+    templateVersion: 2,
+    // The token that chooses the entry's words, from the notice's own facts (`contactParametersOf`).
+    carries: ['date'],
+    timeToLiveMs: 90 * DAY_MS,
+    appliesTo: (facts) => facts.vendorOrganizationId !== null,
+    stillTrue: () => true,
+    source: `${SPEC_31_2}: "Delivery contact exception" (registered vendor: in-app); the Product Owner's rounds of 13 and 14 December 2026`,
+  },
+  {
+    kind: 'VENDOR_ASSISTANCE_FEED',
+    event: 'order.contact.assistance_requested',
+    aggregateType: 'PICKUP_REQUEST',
+    audience: 'VENDOR_FEED',
+    channel: 'FEED',
+    templateVersion: 2,
+    timeToLiveMs: 90 * DAY_MS,
+    appliesTo: (facts) => facts.vendorOrganizationId !== null,
+    stillTrue: () => true,
+    source: `${SPEC_31_2}: "Delivery contact exception" (registered vendor: in-app); the Product Owner's rounds of 13 and 14 December 2026`,
+  },
+  {
+    kind: 'VENDOR_ASSISTANCE_SMS',
+    event: 'order.contact.assistance_requested',
+    aggregateType: 'PICKUP_REQUEST',
+    audience: 'VENDOR_CONTACT',
+    channel: 'SMS',
+    templateVersion: 2,
+    timeToLiveMs: DAY_MS,
+    appliesTo: (facts) => facts.vendorOrganizationId !== null,
+    stillTrue: () => true,
+    source: `${SPEC_31_2}: "Delivery contact exception" (an SMS when the sender must act); the Product Owner's rounds of 13 and 14 December 2026`,
+  },
+  {
+    kind: 'VENDOR_PARCEL_ISSUE_FEED',
+    event: 'order.contact.issue_raised',
+    aggregateType: 'PICKUP_REQUEST',
+    audience: 'VENDOR_FEED',
+    channel: 'FEED',
+    templateVersion: 2,
+    timeToLiveMs: 90 * DAY_MS,
+    appliesTo: (facts) => facts.vendorOrganizationId !== null,
+    stillTrue: () => true,
+    source: `${SPEC_31_2}: "Delivery contact exception" (registered vendor: in-app); the Product Owner's rounds of 13 and 14 December 2026`,
+  },
+  {
+    kind: 'VENDOR_PARCEL_ISSUE_SMS',
+    event: 'order.contact.issue_raised',
+    aggregateType: 'PICKUP_REQUEST',
+    audience: 'VENDOR_CONTACT',
+    channel: 'SMS',
+    templateVersion: 2,
+    timeToLiveMs: DAY_MS,
+    appliesTo: (facts) => facts.vendorOrganizationId !== null,
+    stillTrue: () => true,
+    source: `${SPEC_31_2}: "Delivery contact exception" (an SMS when the sender must act); the Product Owner's rounds of 13 and 14 December 2026`,
+  },
+  {
+    kind: 'SENDER_PARCEL_ISSUE_SMS',
+    event: 'order.contact.issue_raised',
+    aggregateType: 'PICKUP_REQUEST',
+    audience: 'AD_HOC_SENDER',
+    channel: 'SMS',
+    templateVersion: 2,
+    timeToLiveMs: DAY_MS,
+    appliesTo: (facts) => facts.adHocSenderId !== null,
+    stillTrue: () => true,
+    source: `${SPEC_31_2}: "Delivery contact exception" (an individual sender: SMS when it must act); the Product Owner's rounds of 13 and 14 December 2026`,
+  },
+  {
+    kind: 'VENDOR_HOLD_REMINDER_FEED',
+    event: 'order.contact.hold_reminder',
+    aggregateType: 'PICKUP_REQUEST',
+    audience: 'VENDOR_FEED',
+    channel: 'FEED',
+    templateVersion: 2,
+    // The token that chooses the entry's words, from the notice's own facts (`contactParametersOf`).
+    carries: ['review'],
+    timeToLiveMs: 90 * DAY_MS,
+    appliesTo: (facts) => facts.vendorOrganizationId !== null,
+    stillTrue: () => true,
+    source: `${SPEC_31_2}: "Delivery contact exception" (registered vendor: in-app); the Product Owner's rounds of 13 and 14 December 2026`,
+  },
+  {
+    kind: 'VENDOR_HOLD_REMINDER_SMS',
+    event: 'order.contact.hold_reminder',
+    aggregateType: 'PICKUP_REQUEST',
+    audience: 'VENDOR_CONTACT',
+    channel: 'SMS',
+    templateVersion: 2,
+    timeToLiveMs: DAY_MS,
+    appliesTo: (facts) => facts.vendorOrganizationId !== null,
+    stillTrue: () => true,
+    source: `${SPEC_31_2}: "Delivery contact exception" (an SMS when the sender must act); the Product Owner's rounds of 13 and 14 December 2026`,
+  },
+  {
+    kind: 'SENDER_HOLD_REMINDER_SMS',
+    event: 'order.contact.hold_reminder',
+    aggregateType: 'PICKUP_REQUEST',
+    audience: 'AD_HOC_SENDER',
+    channel: 'SMS',
+    templateVersion: 2,
+    timeToLiveMs: DAY_MS,
+    appliesTo: (facts) => facts.adHocSenderId !== null,
+    stillTrue: () => true,
+    source: `${SPEC_31_2}: "Delivery contact exception" (an individual sender: SMS when it must act); the Product Owner's rounds of 13 and 14 December 2026`,
+  },
+  {
+    kind: 'SENDER_HELP_REQUIRED_SMS',
+    event: 'order.contact.sender_help',
+    aggregateType: 'PICKUP_REQUEST',
+    audience: 'AD_HOC_SENDER',
+    channel: 'SMS',
+    templateVersion: 2,
+    timeToLiveMs: DAY_MS,
+    appliesTo: (facts) => facts.adHocSenderId !== null,
+    stillTrue: () => true,
+    source: `${SPEC_31_2}: "Delivery contact exception" (an individual sender: SMS when it must act); the Product Owner's rounds of 13 and 14 December 2026`,
+  },
+  {
+    // SLICE-002, B8 (R5 section 5.3): the delivery-morning SMS, mandatory and the only routine text before delivery. The words are the owner's illustration as a draft. Sent once for a parcel and a day.
+    kind: 'DELIVERY_MORNING_RECIPIENT',
+    event: 'delivery.pre_delivery_sms.due',
+    aggregateType: 'PICKUP_REQUEST',
+    audience: 'RECIPIENT',
+    channel: 'SMS',
+    templateVersion: 1,
+    timeToLiveMs: 6 * HOUR_MS,
+    appliesTo: () => true,
+    stillTrue: () => true,
+    atMostOnce: true,
+    source: `${SPEC_31_2}: "Delivery morning" (SLICE-002, B8; the Product Owner's rounds of 13 and 14 December 2026, R5 section 5.3)`,
+  },
+  {
+    // SLICE-002, B8 (D-02-52): the optional heads-up of a batch day, once for a parcel, in a zone management enabled. Its legal basis (OQ-028) is a go-live gate besides its words' approval.
+    kind: 'RECIPIENT_HEADS_UP',
+    event: 'delivery.heads_up.due',
+    aggregateType: 'PICKUP_REQUEST',
+    audience: 'RECIPIENT',
+    channel: 'SMS',
+    templateVersion: 1,
+    timeToLiveMs: DAY_MS,
+    appliesTo: () => true,
+    stillTrue: () => true,
+    atMostOnce: true,
+    awaitsLegalBasis: true,
+    source: `${SPEC_31_2}: "Recipient heads-up" (recipient SMS, once per parcel, for an eligible parcel with a confirmed future batch delivery date in a zone management has enabled)`,
+  },
 ];
 
 /** A message the documents ask for whose event no operation raises yet: the task that builds the operation wires it. */
@@ -544,15 +742,6 @@ export const PLANNED_MESSAGES: readonly PlannedMessage[] = [
     channel: 'FEED',
     raisedBy: 'the failure escalation (Stage 4): the Senior Ops internal queue',
     source: `${SPEC_31_2}: "Failure escalation" (Senior Ops internal queue/notification)`,
-  },
-  {
-    kind: 'RECIPIENT_HEADS_UP',
-    event: 'delivery.heads_up.due',
-    audience: 'RECIPIENT',
-    channel: 'SMS',
-    raisedBy:
-      'the delivery journey (a later slice): once per parcel, on by decision of 29 October 2026; legal basis OQ-028 is a go-live gate',
-    source: `${SPEC_31_2}: "Recipient heads-up" (recipient SMS, once per parcel if enabled)`,
   },
   {
     kind: 'DELIVERY_RUN_DISPATCHED_RIDER',

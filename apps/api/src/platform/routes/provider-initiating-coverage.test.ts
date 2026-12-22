@@ -223,6 +223,16 @@ const FIXED_OPERATION_WRITERS: Readonly<Record<string, { operation: string; call
   },
 };
 
+/**
+ * A writer no operation calls: the trigger that hands a decided notice to the lane (migration 0227). The notices are decided by the platform's own clock (the system) and by acts of a person; of those, the one
+ * whose notice can be sent by text is the recorded call (a refusal or a dispute, PARCEL_ISSUE_RAISED). A change of date or place is told in the portal only. So the ceiling is on those operations.
+ */
+const TRIGGERED_WRITERS: Readonly<Record<string, readonly string[]>> = {
+  'melarc.send_contact_notice': ['recordConfirmationAttempt'],
+  // The recipient's texts (SLICE-002, B8; migration 0232): decided by the delivery worker's lane and, early, by an officer's send.
+  'melarc.write_recipient_notice': ['sendPreDeliverySms'],
+};
+
 /** The operation a writer function names in its own envelope: the literal that follows the originating principal in its `VALUES`. */
 const fixedOperationOf = (statement: string): string | undefined =>
   /melarc\.current_principal_id\(\),\s*'([A-Za-z]+)'/.exec(statement)?.[1];
@@ -304,7 +314,9 @@ describe('the provider-initiating ceiling covers every operation that writes a n
       'melarc.handshake_envelope',
       'melarc.over_count_envelope',
       'melarc.record_escalation_notices',
+      'melarc.send_contact_notice',
       'melarc.shortfall_envelope',
+      'melarc.write_recipient_notice',
     ]);
     for (const [name, expected] of Object.entries(FIXED_OPERATION_WRITERS)) {
       const own = writers.filter((writer) => functionNameOf(writer.statement) === name);
@@ -331,6 +343,7 @@ describe('the provider-initiating ceiling covers every operation that writes a n
       ...typescriptEnvelopeWrites().map((each) => each.operation),
       ...sqlEnvelopeOperations(),
       ...fixed,
+      ...Object.values(TRIGGERED_WRITERS).flat(),
     ]
       .filter((operation, at, all) => all.indexOf(operation) === at)
       .toSorted();
@@ -345,8 +358,10 @@ describe('the provider-initiating ceiling covers every operation that writes a n
       'escalateHeldParcel',
       'initiateHandshake',
       'recordCollection',
+      'recordConfirmationAttempt',
       'reportPickupFailure',
       'requestSmsHandshakeFallback',
+      'sendPreDeliverySms',
       'skipPickupStop',
     ]);
   });

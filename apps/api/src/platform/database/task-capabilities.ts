@@ -39,6 +39,10 @@ export const TASK_CAPABILITIES = [
   // pickup failure that has sat undecided in the Ops decision context beyond its hub's `stale_failure_backstop_hours`, and does nothing else. Held by the worker's login
   // through the grant set `melarc_worker_cap_pickup_backstop`, whose one privilege is the execution of `melarc.failure_backstop_escalate`: a separation and not only a label.
   'pickup_backstop',
+  // The day-end lane of the delivery worker (SLICE-002, task C5; migration 0217; registry §5.1 `worker:delivery_day_end`; D-02-38, D-02-42): it cancels the undispatched drafts whose operating day has ended,
+  // withdraws their approvals and moves their ordinary parcels to the next eligible service day, and does nothing else. Held by the worker's login through the grant set `melarc_worker_cap_delivery_day_end`,
+  // whose one privilege is the execution of `melarc.expire_delivery_drafts`: a separation and not only a label.
+  'delivery_day_end',
   // The end-of-transaction check of a collection record (Run B, Part 1, item 2 of the review of Run A2; migration 0090): the number of the parcel photos of a count and the photo a short
   // count's reason asks for. Only the database function `melarc.collection_photos_check` asserts it, for its own statements, at the end of the transaction of whoever writes a count or a
   // photo, so that it reads the count, its photos and the exception of its stop as the system and not as the context the writer happens to be in at the commit. No application context is
@@ -82,6 +86,10 @@ export const TASK_CAPABILITIES = [
   // person no longer holds, and writes nothing. Held by the worker's login through the grant set `melarc_worker_cap_session_standing_check`, whose one privilege is the execution of `melarc.sessions_outliving_access`: a
   // separation and not only a label.
   'session_standing_check',
+  // The four state gauges of the delivery day (SLICE-002, the owner's decision 6 of 22 December 2026; migration 0265; OBSERVABILITY_AND_RECOVERY.md section 4.3h; registry §5.1 `worker:delivery_state_gauges`): read by the
+  // delivery worker's private metrics endpoint at every read, it counts the parcels held, the loads approved and never received, the reports left open and the parcels held as not recovered, and dates the oldest of each, and
+  // writes nothing. Held by the worker's login through the grant set `melarc_worker_cap_delivery_state_gauges`, whose one privilege is the execution of `melarc.delivery_cases_outstanding`: a separation and not only a label.
+  'delivery_state_gauges',
   // The recipient's call before dispatch (SLICE-002, task B1; migration 0194): the `order` table is read and written under no key of staff or rider, so the one function `melarc.record_recipient_call` judges the
   // caller first (staff under `dispatch.recipient_confirmation.work` for an order of the caller's hubs, or the rider who holds the call on a draft) and writes the call's own records as the caller, and only then
   // asserts this label for the statements that read the order (its states, the number the call rings, the place in force) and clear it for dispatch, as the system and as the owner. No application context is
@@ -91,6 +99,16 @@ export const TASK_CAPABILITIES = [
   // under a key of the dispatch domain, or the rider who holds the call) and only then asserts this label for the one statement that reads the card's fields of those orders, as the owner: never the price, its
   // build-up or the declared value. No application context is opened under it, and every policy that admits the label names the owner too: a statement of any other login reaches nothing.
   'delivery_card',
+  // The reconciliation of a confirmation with the facts it was given about (SLICE-002, task B4; migration 0200): the writers of a recipient's facts and of the payer end with `melarc.reconcile_recipient_confirmation`,
+  // and the trigger that opens a confirmation writes the first version of them; both assert this label for their own statements, as the system and as the owner, after the writer's own checks. No application context
+  // is opened under it, and every policy that admits the label names the owner too: a statement of any other login reaches nothing.
+  'confirmation_reset',
+  // The planning of a delivery run (SLICE-002, task C1; migration 0203): the ready pool, the lock and the judgement of the orders a run takes, and the two counts of a rider's pickups of the day. The definer functions assert this
+  // label for their own statements, as the system and as the owner, after they judge the caller; no application context is opened under it, and every policy that admits it names the owner.
+  'delivery_plan',
+  // A rider's readiness for a day (SLICE-002, task C4; migration 0205): the one verdict, the check-in's reading of the bike held and the open reports of a bike, which are read across hubs because a bike is shared. Asserted by
+  // the definer functions for their own statements, as the system and as the owner, after they judge the caller; no application context is opened under it.
+  'rider_readiness',
 ] as const;
 
 export type TaskCapability = (typeof TASK_CAPABILITIES)[number];

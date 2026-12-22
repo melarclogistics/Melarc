@@ -1,7 +1,7 @@
 # Delivery failure and reattempt
 
 > **Status:** ACTIVE SPECIFICATION — implementation status is stated separately
-> **Version:** 0.23 (SLICE-002 Stage A: a `PRE_DISPATCH` `NO_ANSWER` may leave with its run, the `NEXT_STOP` call its second chance; task A3: three more contact reasons, `PHONE_SWITCHED_OFF`, `NOT_REACHABLE` and `WENT_TO_VOICEMAIL`, offered at every checkpoint)
+> **Version:** 0.24 (14 December 2026, C0: dated pointers to the amended rules for carrying a parcel that was not reached and for a recipient's reschedule; no criterion changed; 0.23, SLICE-002 Stage A: a `PRE_DISPATCH` `NO_ANSWER` may leave with its run, the `NEXT_STOP` call its second chance; task A3: three more contact reasons, `PHONE_SWITCHED_OFF`, `NOT_REACHABLE` and `WENT_TO_VOICEMAIL`, offered at every checkpoint)
 > **Date:** 4 October 2026; revised 7 December 2026
 > **Owns:** the unsuccessful doorstep attempt — which checkpoint failed and whether a physical attempt was consumed, custody afterwards, the Ops disposition that follows (hold, Redelivery or formal Return), and the hub return that is mandatory rather than preferred
 > **Governed by:** [PROJECT_MASTER_SPECIFICATION.md](../../PROJECT_MASTER_SPECIFICATION.md) §25.3, §25.4, §34.5, §36.9, and cross-cutting §35.8, §16, §40
@@ -65,7 +65,7 @@ An attempt at the door did not end in delivery. This feature owns what happens n
 
 **A skipped parcel's order now has somewhere to go** (`MSC-DEC-411`, closing `OQ-143`). A `NEXT_STOP` skip leaves the order `OUT_FOR_DELIVERY` with a terminal `SKIPPED` stop, and when the parcel reaches the hub on the end-of-run parcel return **Hub Ops' confirmation moves it to `AT_HUB_AFTER_FAILURE`** — **no attempt consumed**, and the skip is not rewritten as a physical attempt. Before that route existed the parcel was **stranded**: `OUT_FOR_DELIVERY`'s three exits each require something a hub-held parcel cannot supply, and a redelivery can only be scheduled from `AT_HUB_AFTER_FAILURE`. **Where a live `VendorSuspensionHold` covers the order the rule is the opposite** — the hold decides the fulfilment state and the return moves physical custody only.
 
-**`PRE_DISPATCH` failure holds the parcel at the hub** — it is not carried, and *assigned to a run* does not mean *cleared to leave*. **One exception, `SLICE-002`'s** (the Product Owner's ruling of 6 December 2026): a `NO_ANSWER` on a stop of a run may leave with the run when Ops keeps it, because most recipients call back; for that parcel the `NEXT_STOP` call below is the second chance ([state-machines.md](../../contracts/state-machines.md) §11.2). **`NEXT_STOP` failure skips the stop**: the rider continues, and **the parcel stays in rider custody** until the ordinary end-of-run transfer. Nothing may record it at the hub while it is in a pannier.
+**`PRE_DISPATCH` failure holds the parcel at the hub** — it is not carried, and *assigned to a run* does not mean *cleared to leave*. **One exception, `SLICE-002`'s** (the Product Owner's ruling of 6 December 2026): a `NO_ANSWER` on a stop of a run may leave with the run when Ops keeps it, because most recipients call back; for that parcel the `NEXT_STOP` call below is the second chance ([state-machines.md](../../contracts/state-machines.md) §11.2). **`NEXT_STOP` failure skips the stop**: the rider continues, and **the parcel stays in rider custody** until the ordinary end-of-run transfer. Nothing may record it at the hub while it is in a pannier. *Since 13 December 2026 (Round 1 §1.2) the exception is wider than `NO_ANSWER`: [recipient-confirmation](../dispatch/recipient-confirmation.md) §5.1 owns which parcels Ops may carry.*
 
 **`DOORSTEP` failure waits.** A failed contact starts a **server-timed 10-minute** window; retries inside it are the same checkpoint; a recipient who appears is delivered to. Only after expiry, unrecovered, may the **physical delivery attempt** be marked failed — `DOORSTEP_WAIT_NOT_ELAPSED` refuses it early.
 
@@ -284,6 +284,8 @@ And the Vendor has been notified with the recipient name and order reference,
 And Order.delivery_attempts is unchanged, because no rider travelled.
 ```
 
+*Direction recorded 14 December 2026 (Round 1 §1.2): Ops may carry a parcel not reached on the paths of recipient-confirmation §5.1 (`AC-SLICE-002-36`), not only a `NO_ANSWER`; `SLICE-003` brings this criterion and `-30` level.*
+
 ### `AC-SLICE-003-24` — A next-stop contact failure skips the stop and consumes no attempt
 
 ```text
@@ -350,6 +352,8 @@ And an approved reschedule is written as a new DeliveryCommitment with attributi
 And an approved location change preserves the original destination alongside the authorised one,
 And no rider-held permission can apply either change.
 ```
+
+*Direction recorded 14 December 2026 (Round 2 §2.2), for `SLICE-003`: the rider records the date a recipient asks for; a routine reschedule is applied by the system's rule (`AC-SLICE-002-45`) and Ops decides the rest. This criterion is rewritten with the door's request, which `SLICE-003` builds ([the `SLICE-002` plan, Appendix E.1](../../delivery/planning/SLICE-002-IMPLEMENTATION-PLAN.md#e1-slice-003--doorstep-delivery-otp-failure-and-stop-execution)).*
 
 ### `AC-SLICE-003-30` — `PRE_DISPATCH` has no call ceiling
 

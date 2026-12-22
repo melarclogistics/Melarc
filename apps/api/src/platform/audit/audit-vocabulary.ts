@@ -61,6 +61,11 @@ export const AUDIT_OBJECT_TYPES = [
   'BundleChange',
   // SLICE-008 (D-08-09, migration 0189): a block on an ad-hoc sender, the object of `vendor.sender_block.created` and `vendor.sender_block.lifted` (audit.md section 5.6a; domain-model.md section 6.9).
   'AdHocSenderBlock',
+  // SLICE-002, task C1 (migration 0203): a delivery run and one of its stops, the objects of the `dispatch.run.*` events (audit.md section 5.3).
+  'DeliveryRun',
+  'DeliveryStop',
+  // SLICE-002, task C4 (migration 0205): a report of a motorcycle, the object of `dispatch.motorcycle.*`.
+  'MotorcycleReport',
 ] as const;
 
 export type AuditObjectType = (typeof AUDIT_OBJECT_TYPES)[number];
@@ -82,6 +87,12 @@ export const AUDIT_LIMITS = {
   maxStringLength: 512,
   /** The stored size of the structured facts of one field, in bytes of its JSON text. */
   maxJsonBytes: 4096,
+  /**
+   * The stored size of an event's related identifiers, in bytes of their JSON text: identifiers and nothing else, which the largest act of the delivery run's draft
+   * carries in numbers: a run takes at most 64 orders, so its creation names 64 orders and 64 stops (about 5 KB) and the transfer of a whole run names three lists of 64
+   * (about 7.7 KB). The other fields keep `maxJsonBytes`.
+   */
+  maxRelatedIdsBytes: 8192,
   maxNoteLength: 1000,
   maxLabelLength: 200,
   maxStateLength: 64,

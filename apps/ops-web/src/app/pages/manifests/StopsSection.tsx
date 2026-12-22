@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { Alert } from '../../../components/ui/alert/Alert';
 import { Button } from '../../../components/ui/button/Button';
@@ -11,6 +11,7 @@ import { StatusBadge } from '../../../components/ui/status-badge/StatusBadge';
 import { useApiClient } from '../../../platform/api/api-client';
 import { useConfirmedCommand } from '../../../platform/api/use-confirmed-command';
 import {
+  removePickupStop,
   setManifestStopOrder,
   type ManifestRecord,
 } from '../../../platform/manifest/manifest-commands';
@@ -18,11 +19,14 @@ import type { StopView } from '../../../platform/manifest/manifest-shape';
 import { useStopRequests } from '../../../platform/manifest/use-manifest-queries';
 import type { PickupRequestView } from '../../../platform/pickup/pickup-shape';
 import { usePickupReasons } from '../../../platform/pickup/use-pickup-queries';
+import { STOPS_WORDS } from '../../../platform/problem/manifest-copy';
 import { CommandOutcomeNotice } from '../../../components/ui/reason-confirmation/command-outcome';
 import { useSignedInSession } from '../../../platform/session/use-permissions';
 import { formatInstant } from '../../../platform/time/format-time';
+import { NoteActDialog } from '../pickup/PickupActDialogs';
 import {
   FAILURE_LABELS,
+  isSystemSkip,
   isToBeWorked,
   skipReasonText,
   STOP_STATUS_MAP,
@@ -105,6 +109,16 @@ export interface StopsSectionProps {
   readonly onSaved: (record: ManifestRecord) => void;
   /** The officer asks for the manifest to be read again, after a conflict or an outcome nobody knows. */
   readonly onReload: () => unknown;
+  /** A stop was taken off: the draft as the API answered it, and the stop with the pickup's code where it is known. */
+  readonly onRemoved: (record: ManifestRecord, removed: RemovedStop) => void;
+  /** Whether the order of the stops is being changed, so that the page does not add requests under an order that is not saved. */
+  readonly onOrdering?: (ordering: boolean) => void;
+}
+
+/** The stop an officer took off, as the page named it when the question was asked. */
+export interface RemovedStop {
+  readonly stop: StopView;
+  readonly code: string | undefined;
 }
 
 /**
@@ -117,17 +131,21 @@ export interface StopsSectionProps {
  * order" turns the table into the reordering control, the order is sent whole with the version read, and "Save this order" is the act. A stop
  * that is no longer to be worked is held in its place and the others are ordered around it; whether the order is acceptable is the server's.
  */
-export function StopsSection({ record, flagged, onSaved, onReload }: StopsSectionProps) {
+export function StopsSection({
+  record,
+  flagged,
+  onSaved,
+  onReload,
+  onRemoved,
+  onOrdering,
+}: StopsSectionProps) {
   const client = useApiClient();
   const me = useSignedInSession();
   const { manifest, etag } = record;
   const stops = manifest.stops;
   const requests = useStopRequests(stops);
   const wantsCatalogue = stops.some(
-    (stop) =>
-      stop.skipped !== undefined &&
-      stop.skipped.reason_code !== 'REQUEST_CANCELLED' &&
-      stop.skipped.reason_code !== 'MANIFEST_CANCELLED',
+    (stop) => stop.skipped !== undefined && !isSystemSkip(stop.skipped.reason_code),
   );
   // The labels of the officers' reasons come from the catalogue, when the session may read it; a session that may not is told the skip without them.
   const catalogue = usePickupReasons(
@@ -139,6 +157,11 @@ export function StopsSection({ record, flagged, onSaved, onReload }: StopsSectio
   /** Set when the changes are put aside: focus goes to the heading of the stops, where the officer was working (the control they pressed is gone, and the table is drawn in its place). */
   const returnFocus = useRef(false);
   const reordering = order !== undefined;
+  // The stop whose removal is being asked about: the question names it, and the note and the key belong to it.
+  const [removing, setRemoving] = useState<StopFacts | undefined>(undefined);
+  useEffect(() => {
+    onOrdering?.(reordering);
+  }, [reordering, onOrdering]);
   useEffect(() => {
     if (reordering || !returnFocus.current) return;
     returnFocus.current = false;
@@ -169,10 +192,89 @@ export function StopsSection({ record, flagged, onSaved, onReload }: StopsSectio
     }
   }, [command.phase]);
 
+  const canSkip =
+    me !== undefined && manifest.state === 'IN_PROGRESS' && me.holds('pickup.stop.skip');
+  // A draft's stop still to be worked is taken off by a holder of the key of the draft's own acts, whatever day the draft is for (taking a stop off a draft whose day has passed is how its requests
+  // are planned again). The server decides: a stop resolved meanwhile, or a draft that moved, is refused and told.
+  const canRemove =
+    me !== undefined && manifest.state === 'DRAFT' && me.holds('pickup.manifest.create');
+  const manifestId = manifest.id;
+
+  /** The act of a stop that is still to be worked of a run in progress: the Ops skip, to a holder of its key. A link, for it goes to the page that asks why. */
+  const skipAct = useCallback(
+    (row: StopFacts) =>
+      canSkip && isToBeWorked(row.stop) ? (
+        <ButtonLink
+          to={`/manifests/${manifestId}/stops/${row.stop.id}/skip`}
+          variant="secondary"
+          aria-label={`Skip stop ${String(row.stop.sequence)}${row.code === undefined ? '' : `, ${row.code}`}`}
+        >
+          Skip this stop
+        </ButtonLink>
+      ) : null,
+    [canSkip, manifestId],
+  );
+
+  /** The act of a stop of a draft that is still to be worked: it is taken off with a note, and kept as history. */
+  const removeAct = useCallback(
+    (row: StopFacts) =>
+      canRemove && row.stop.state === 'PENDING' ? (
+        <Button
+          type="button"
+          variant="secondary"
+          aria-label={STOPS_WORDS.remove.label(row.stop.sequence, row.code)}
+          onClick={() => {
+            setRemoving(row);
+          }}
+        >
+          {STOPS_WORDS.remove.button}
+        </Button>
+      ) : null,
+    [canRemove],
+  );
+
+  // Every column stays (none is marked lesser): what the officer reads of a stop is its place and its state, and none of them is lesser. Under 40rem of the table's own box each stop is a card.
+  // **The columns are kept while what they draw is the same**: the table draws a cell by the identity of its column's function, so columns made afresh by each render would replace every cell, the
+  // control an officer pressed among them, and the question it opens would have no control to give focus back to.
+  const columns = useMemo<readonly DataColumn<StopFacts>[]>(
+    () => [
+      {
+        id: 'stop',
+        header: 'Stop',
+        rowHeader: true,
+        align: 'end',
+        // The stop's own page, where its parcel photos open one at a time (S1.30).
+        cell: (row) => (
+          <Link to={`/manifests/${manifestId}/stops/${row.stop.id}`}>
+            {String(row.stop.sequence)}
+          </Link>
+        ),
+      },
+      { id: 'pickup', header: 'Pickup', cell: (row) => <PickupCell facts={row} /> },
+      { id: 'place', header: 'Place', cell: (row) => placeOf(row) },
+      {
+        id: 'state',
+        header: 'State',
+        cell: (row) => (
+          <StopState facts={row} flagged={flagged.has(row.stop.id)} catalogue={catalogue.data} />
+        ),
+      },
+      ...(canSkip || canRemove
+        ? [
+            {
+              id: 'actions',
+              header: 'Actions',
+              cell: (row) => (canSkip ? skipAct(row) : removeAct(row)),
+            } satisfies DataColumn<StopFacts>,
+          ]
+        : []),
+    ],
+    [manifestId, flagged, catalogue.data, canSkip, canRemove, skipAct, removeAct],
+  );
+
   if (me === undefined) return null;
   const canOrder =
     manifest.state === 'DRAFT' && me.holds('pickup.manifest.create') && stops.length > 1;
-  const canSkip = manifest.state === 'IN_PROGRESS' && me.holds('pickup.stop.skip');
   const facts = stops.map((stop) => factsOf(stop, requests.data, requests.isFetching));
   const byId = new Map(facts.map((entry) => [entry.stop.id, entry]));
 
@@ -210,46 +312,6 @@ export function StopsSection({ record, flagged, onSaved, onReload }: StopsSectio
 
   const original = stops.map((stop) => stop.id);
   const unchanged = order === undefined || order.every((id, index) => id === original[index]);
-
-  /** The act of a stop that is still to be worked of a run in progress: the Ops skip, to a holder of its key. A link, for it goes to the page that asks why. */
-  const skipAct = (row: StopFacts) =>
-    canSkip && isToBeWorked(row.stop) ? (
-      <ButtonLink
-        to={`/manifests/${manifest.id}/stops/${row.stop.id}/skip`}
-        variant="secondary"
-        aria-label={`Skip stop ${String(row.stop.sequence)}${row.code === undefined ? '' : `, ${row.code}`}`}
-      >
-        Skip this stop
-      </ButtonLink>
-    ) : null;
-
-  // Every column stays (none is marked lesser): what the officer reads of a stop is its place and its state, and none of them is lesser. Under 40rem of the table's own box each stop is a card.
-  const columns: readonly DataColumn<StopFacts>[] = [
-    {
-      id: 'stop',
-      header: 'Stop',
-      rowHeader: true,
-      align: 'end',
-      // The stop's own page, where its parcel photos open one at a time (S1.30).
-      cell: (row) => (
-        <Link to={`/manifests/${manifest.id}/stops/${row.stop.id}`}>
-          {String(row.stop.sequence)}
-        </Link>
-      ),
-    },
-    { id: 'pickup', header: 'Pickup', cell: (row) => <PickupCell facts={row} /> },
-    { id: 'place', header: 'Place', cell: (row) => placeOf(row) },
-    {
-      id: 'state',
-      header: 'State',
-      cell: (row) => (
-        <StopState facts={row} flagged={flagged.has(row.stop.id)} catalogue={catalogue.data} />
-      ),
-    },
-    ...(canSkip
-      ? [{ id: 'actions', header: 'Actions', cell: skipAct } satisfies DataColumn<StopFacts>]
-      : []),
-  ];
 
   return (
     <Panel title="Stops" headingLevel={2} region headingRef={heading}>
@@ -385,6 +447,7 @@ export function StopsSection({ record, flagged, onSaved, onReload }: StopsSectio
                   catalogue={catalogue.data}
                 />
                 {skipAct(row)}
+                {removeAct(row)}
               </span>
             )}
           />
@@ -402,6 +465,36 @@ export function StopsSection({ record, flagged, onSaved, onReload }: StopsSectio
             </div>
           ) : null}
         </>
+      )}
+      {removing === undefined ? null : (
+        <NoteActDialog<ManifestRecord>
+          open
+          title={STOPS_WORDS.remove.title(removing.stop.sequence)}
+          consequence={
+            <p>{STOPS_WORDS.remove.consequence(manifest.assigned_rider_id !== undefined)}</p>
+          }
+          confirmLabel={STOPS_WORDS.remove.confirm}
+          noteLabel={STOPS_WORDS.remove.noteLabel}
+          noteHelp={STOPS_WORDS.remove.noteHelp}
+          operation="removePickupStop"
+          notePointer="/note"
+          version={etag}
+          retryable
+          send={(note, version, key) =>
+            removePickupStop(client, manifest.id, version, removing.stop.id, note, key)
+          }
+          onDone={(answer) => {
+            setRemoving(undefined);
+            onRemoved(answer, { stop: removing.stop, code: removing.code });
+          }}
+          onCancel={() => {
+            setRemoving(undefined);
+          }}
+          onReload={() => {
+            setRemoving(undefined);
+            return onReload();
+          }}
+        />
       )}
     </Panel>
   );

@@ -66,6 +66,9 @@ export const SUPPRESSION_REASON_LABELS: Readonly<Record<SuppressionReason, strin
   WORDING_NOT_APPROVED: 'The wording is not yet approved for real sending',
   // An email in an environment that has no email provider: it is captured and never sent (release gate G3).
   CHANNEL_NOT_AVAILABLE: 'There is no way to send this kind of message here yet',
+  // SLICE-002, B8: a recipient's morning text whose amount waits on a correction or a change, and a kind whose legal basis is not cleared.
+  AMOUNT_UNRESOLVED: 'The amount due was not yet settled',
+  LEGAL_BASIS_PENDING: 'Waiting for the legal basis to be cleared',
 };
 
 /** How the last attempt, or the message, ended. */
@@ -139,6 +142,7 @@ export const MESSAGE_KIND_LABELS = {
   ORDER_PAYER_CHANGED_VENDOR_FEED: 'Who pays changed',
   ORDER_REPRICED_VENDOR_FEED: 'Price changed',
   RECIPIENT_HEADS_UP: 'Delivery heads-up',
+  DELIVERY_MORNING_RECIPIENT: 'Delivery morning (recipient)',
   RUN_DISPATCHED_RIDER: 'Pickup run dispatched',
   DELIVERY_RUN_DISPATCHED_RIDER: 'Delivery run dispatched',
   RUN_REASSIGNED_RIDER: 'Run reassigned',
@@ -146,6 +150,18 @@ export const MESSAGE_KIND_LABELS = {
   HELD_PARCEL_ESCALATED_VENDOR_SMS: 'Held parcel: exception approved',
   HELD_PARCEL_ESCALATED_VENDOR_EMAIL: 'Held parcel: exception approved',
   HELD_PARCEL_ESCALATED_RECIPIENT: 'Held parcel: not delivered for now (recipient)',
+  // SLICE-002, B3: the sender's notices of a held or changed parcel (the wording is held until approved). The same words by feed and by text: the channel is told by its own column.
+  VENDOR_DELIVERY_CHANGED_FEED: 'Delivery changed',
+  VENDOR_PARCEL_HELD_FEED: 'Parcel held',
+  VENDOR_ASSISTANCE_FEED: 'Help needed with a parcel',
+  VENDOR_ASSISTANCE_SMS: 'Help needed with a parcel',
+  VENDOR_PARCEL_ISSUE_FEED: 'Problem with a parcel',
+  VENDOR_PARCEL_ISSUE_SMS: 'Problem with a parcel',
+  SENDER_PARCEL_ISSUE_SMS: 'Problem with a parcel',
+  VENDOR_HOLD_REMINDER_FEED: 'Parcel still held',
+  VENDOR_HOLD_REMINDER_SMS: 'Parcel still held',
+  SENDER_HOLD_REMINDER_SMS: 'Parcel still held',
+  SENDER_HELP_REQUIRED_SMS: 'Help needed from the sender',
 } as const satisfies Record<string, string>;
 
 export type KnownMessageKind = keyof typeof MESSAGE_KIND_LABELS;

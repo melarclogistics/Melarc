@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -5,7 +6,8 @@ import { arrivedParcel, parcelFixture, KENTE_INTAKE_ID, uuid } from './receiving
 
 /**
  * What the tests of the order screens (S1.40) are made of: **answers the real API sent**, captured on 22 November 2026 from the API running on a disposable PostgreSQL database
- * (`test/fixtures/orders/*.json`), copied and changed by the test that needs another figure, never written from the contract by hand. A test that needs a vendor, a parcel or an order of
+ * (`test/fixtures/orders/*.json`; the `terms-change*` answers again on 19 December 2026, by `apps/api/test/database/terms-change-fixtures.db.test.ts`, which asserts them against the contract on every run and writes
+ * them only when `MELARC_CAPTURE_TERMS_CHANGE_FIXTURES` names this folder), copied and changed by the test that needs another figure, never written from the contract by hand. A test that needs a vendor, a parcel or an order of
  * its own builds it from these, so that what a screen is shown in a test is what the API gives.
  */
 const FIXTURES = resolve(import.meta.dirname, '../../test/fixtures/orders');
@@ -23,6 +25,62 @@ export function capturedRefusal(name: string): {
   readonly body: Record<string, unknown>;
 } {
   return captured(name) as { status: number; body: Record<string, unknown> };
+}
+
+/** What each payer pays of a price, in whole pesewas, as the API says it (`payer_allocation`). */
+export interface Portions {
+  readonly sender_minor: number;
+  readonly recipient_minor: number;
+}
+
+interface SideOfAChange {
+  price: { amount_minor: number; currency: string };
+  price_delta?: { amount_minor: number; currency: string };
+  payer_allocation: Portions;
+  commercial_state: string;
+}
+
+/**
+ * A captured change of terms with **another split of the price between the payers** (the review of Batch 11, finding D): the captured answers hold only a share of the recipient's (the sender paid nothing in
+ * every one), so a test of a rise of the sender's own share, of a fall and of a share that stays starts from one of them and gives each side its portions. **The answer says one thing, as the judge reads it**
+ * (`parseTermsChange`): the price of a side is the sum of its portions, the debit or credit is the proposal's price less the price in force, the notice follows the difference, a payer who owes something is
+ * `PAYMENT_REQUIRED`, and the digest a checker names is another one, made of what the answer now says, so that two answers with other figures never share a digest. Nothing else of the answer is touched, and
+ * `overrides` (an order, a day) are laid over it last. A function of a test: the shape is the API's, the figures are the test's.
+ */
+export function termsChangeWithShares(
+  change: Record<string, unknown>,
+  previous: Portions,
+  proposed: Portions,
+  overrides: Record<string, unknown> = {},
+): Record<string, unknown> {
+  const copy = structuredClone(change) as Record<string, unknown> & {
+    previous: SideOfAChange;
+    proposed: SideOfAChange;
+  };
+  const total = (portions: Portions): number => portions.sender_minor + portions.recipient_minor;
+  const state = (portions: Portions): string =>
+    portions.sender_minor > 0 ? 'PAYMENT_REQUIRED' : 'NO_VENDOR_CHARGE';
+  copy.previous = {
+    ...copy.previous,
+    price: { amount_minor: total(previous), currency: 'GHS' },
+    payer_allocation: { ...previous },
+    commercial_state: state(previous),
+  };
+  const delta = total(proposed) - total(previous);
+  copy.proposed = {
+    ...copy.proposed,
+    price: { amount_minor: total(proposed), currency: 'GHS' },
+    price_delta: { amount_minor: delta, currency: 'GHS' },
+    payer_allocation: { ...proposed },
+    commercial_state: state(proposed),
+  };
+  copy.notice_required = delta !== 0;
+  copy.reviewed_terms = createHash('sha256')
+    .update(
+      JSON.stringify([copy.id, copy.kind, copy.new_committed_date, copy.previous, copy.proposed]),
+    )
+    .digest('hex');
+  return { ...copy, ...overrides };
 }
 
 export const VENDOR_ID = KENTE_INTAKE_ID;

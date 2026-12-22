@@ -9,6 +9,9 @@
  * fails when this list and the router disagree in either direction, so it cannot quietly drift from what is true.
  */
 export const IMPLEMENTED_OPERATIONS: readonly string[] = [
+  // SLICE-002, task C3: a draft pickup manifest gains and loses requests.
+  'addPickupStops',
+  'removePickupStop',
   'assignRider',
   // D-09-22: a first authenticator, begun with its link and the person's current password.
   'beginMfaFirstEnrolment',
@@ -190,6 +193,8 @@ export const IMPLEMENTED_OPERATIONS: readonly string[] = [
   'listOrderTermsChanges',
   'getOrderTermsChange',
   'decideOrderTermsChange',
+  // SLICE-002, the owner's decisions 1 and 7 of 22 December 2026 (contract 5.208.0): an officer records the recipient's agreement to a dearer change.
+  'recordOrderTermsAgreement',
   // Stage 7, the reads a screen cannot do without (the external review of 19 November 2026): the parcel worklist with the counts of the whole intake, what a close would find, and the corrections a checker opens.
   'listIntakeOrders',
   'listDestinationZones',
@@ -215,4 +220,57 @@ export const IMPLEMENTED_OPERATIONS: readonly string[] = [
   'listRecipientConfirmations',
   'getRecipientConfirmation',
   'recordConfirmationAttempt',
+  // SLICE-002, task B6: who is calling, and an officer's takeover.
+  'claimRecipientCall',
+  // SLICE-002, task B8: an officer sends a parcel's delivery-morning SMS before the hub's time.
+  'sendPreDeliverySms',
+  'listReadyPool',
+  'createDeliveryRun',
+  'listDeliveryRuns',
+  'getDeliveryRun',
+  'setDeliveryStopOrder',
+  'assignDeliveryRider',
+  'releaseDeliveryRunForConfirmation',
+  'reorderMyDeliveryStops',
+  'recordRiderReadiness',
+  'listRiderReadiness',
+  'reportMotorcycleIssue',
+  'clearMotorcycleForService',
+  // SLICE-002, task C2: a draft run gains and loses parcels, two drafts exchange them, a draft is cancelled and reopened.
+  'addDeliveryStops',
+  'removeDeliveryStop',
+  'transferDeliveryStops',
+  'cancelDeliveryRun',
+  'reopenDeliveryRun',
+  // SLICE-002, task D1: Ops approves a run's load, or withdraws the approval. No bundle holds the dispatch key until the receipt and start exist.
+  'approveDeliveryRunLoad',
+  'withdrawDeliveryRunApproval',
+  // SLICE-002, task D2 part 1: the receipt of an approved load, by its rider or on its behalf. It dispatches the run and starts nothing.
+  'acknowledgeDeliveryRunLoad',
+  'recordDeliveryRunLoadReceipt',
+  // SLICE-002, task D2 part 2: the recovery of a load (a rider's report, Ops's resolution of it, the recall of a received load before its start).
+  'reportLoadDiscrepancy',
+  'resolveLoadDiscrepancy',
+  'recallDeliveryRunLoad',
+  // SLICE-002, task D3: the rider's own start of a received run, the only start there is (no officer, assisted, offline or automatic start).
+  'startDeliveryRun',
+  'addOrderContact',
+  'listOrderContacts',
+  'endOrderContact',
+  'reviseDeliveryCommitment',
+  'listDeliveryCommitments',
+  'reviseDeliveryCommitments',
+  'confirmOrderContact',
+  // SLICE-002, tasks B9, B2 and B3: the holding area, the senior queue and a sender's side of a held parcel.
+  'listHeldParcels',
+  'recordHoldFollowUp',
+  'escalateRecipientConfirmation',
+  'decideHoldExtension',
+  'reinstateRefusedConfirmation',
+  'submitVendorContactAssistance',
+  'recordVendorHoldInstruction',
+  'recordContactInstruction',
+  'getOrderContactException',
+  'listDeliveryLocationChanges',
+  'decideDeliveryLocationChange',
 ];

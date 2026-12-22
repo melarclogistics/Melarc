@@ -94,6 +94,18 @@ const CAPABILITY = {
   'vendor.security_hold.manage': 'open or clear a security hold',
   'vendor.credential.recover': 'start a vendor’s recovery',
   'dispatch.read': 'see riders',
+  // The delivery side of the day (SLICE-002, E2 to E4): the calls to recipients, the sender's exception, the run and its load, each behind its own key. The words are drafts for the Product Owner (OQ-048).
+  'dispatch.recipient_confirmation.work': 'work the calls to recipients',
+  'delivery.read': 'see what became of a sender’s notices',
+  // The promised day of an order (SLICE-002, E5): moving it on a request is its own key. The words are a draft for the Product Owner (OQ-048).
+  'delivery.commitment.revise': 'move a delivery day',
+  'dispatch.run.create': 'build and change delivery runs',
+  'dispatch.run.sequence': 'put the stops of a delivery run in order',
+  'dispatch.run.assign': 'give a delivery run its rider and release it for calls',
+  'dispatch.run.dispatch': 'approve a load, record its receipt and recall it',
+  'dispatch.readiness.record': 'record a rider’s check-in and report a motorcycle',
+  'dispatch.motorcycle.substitute': 'give a rider a motorcycle another rider holds',
+  'dispatch.motorcycle.clear': 'clear a motorcycle for service',
 } as const satisfies Readonly<Record<string, string>>;
 
 /**
@@ -104,6 +116,17 @@ const CAPABILITY = {
 const READ_WITH_THE_SAME_KEY = [
   'see pickup runs',
   'see collection disputes',
+  'see the calls to recipients',
+  'see held parcels',
+  'see the ready pool',
+  'see delivery runs',
+  // `delivery.read` also reads the history of an order's promised days (SLICE-002, E5, R8), which is not what its own words say (the sender's notices).
+  'see the days promised for a delivery',
+  // `pricing.reprice.request` is also the key of the request for a day that changes the price (SLICE-002, E5, R8, B10-02), which is not what its own words say (an address in another service area).
+  'ask for an order to be moved to a day that changes its price',
+  // `pricing.reprice.request` is also the key of the officer who records what the recipient agreed to pay for a dearer change (the owner's decisions 1 and 7 of 22 December 2026; contract 5.208.0).
+  'record what the recipient agreed to pay',
+  'apply a corrected number to an order',
   'see vendor applications',
   'decide a vendor’s application',
   'manage a vendor’s saved locations',

@@ -1767,6 +1767,8 @@ export interface TermsChangeView {
   readonly order_code: string;
   readonly kind: TermsKind;
   readonly state: CorrectionState;
+  /** The day the change moves the order's delivery to, as the API said it (`2026-12-28`); null when the day does not move. **A checker who approves a change that moves the day sees it** (B9-08). */
+  readonly new_committed_date: string | null;
   readonly requested_by: string;
   readonly requested_by_name: string | null;
   readonly approved_by: string | null;
@@ -1786,6 +1788,136 @@ export interface TermsChangeView {
   readonly decision_note: string | null;
   readonly created_at: string;
   readonly decided_at: string | null;
+  /**
+   * What the checker decides the change on, beside it (contract 5.201.0; Batch 14, item 06): told by the detail read of a change that waits and by nothing else, so **null is "the API did not give them"**
+   * (a list, a decided change, or a read that could not make them), never a fact. The page says it is unavailable and offers to read again; it works out none of them.
+   */
+  readonly decision_facts: DecisionFactsView | null;
+}
+
+export const AGREEMENT_STATES = [
+  'NOT_NEEDED',
+  'GIVEN',
+  'PRICE_REFUSED',
+  'DECLINED',
+  'SPOKEN_BY_RECEIVER',
+  'MISSING',
+] as const;
+export const LAST_DAY_UNKNOWN = ['WINDOW_UNSET', 'WINDOW_INVALID', 'NO_PROMISE'] as const;
+export type LastDayUnknown = (typeof LAST_DAY_UNKNOWN)[number];
+export type AgreementState = (typeof AGREEMENT_STATES)[number];
+/** How an officer received the recipient's agreement they recorded (contract 5.208.0): each as it was, and never the one told as the other. */
+export const AGREEMENT_CHANNELS = ['PHONE_CALL', 'WHATSAPP'] as const;
+export type AgreementChannel = (typeof AGREEMENT_CHANNELS)[number];
+
+/** The facts a checker decides on, as the API told them: days, a draft and what the recipient agreed, never a number, a name or an address. */
+export interface DecisionFactsView {
+  readonly original_promise: string | null;
+  readonly last_new_day: string | null;
+  /** Why the last day could not be worked out (contract 5.202.0): told only where `last_new_day` is null. */
+  readonly last_new_day_unknown?: LastDayUnknown;
+  readonly draft: {
+    readonly code: string;
+    readonly service_date: string;
+    readonly state: string;
+  } | null;
+  readonly recipient_agreement: {
+    readonly state: AgreementState;
+    readonly agreed_by?: 'RECIPIENT' | 'DESIGNATED_RECEIVER';
+    /** What the recipient agreed to pay, in pesewas. */
+    readonly amount_due_minor?: number;
+    readonly service_date?: string;
+    /**
+     * Present only where the agreement is the one an officer recorded (contract 5.208.0): how it was received, who recorded it and when. **Absent, it is the agreement a call carries, or unknown, and is never told as a
+     * recording.** Staff only.
+     */
+    readonly recorded?: {
+      readonly channel: AgreementChannel;
+      readonly recorded_by: string;
+      readonly recorded_by_name: string | null;
+      readonly recorded_at: string;
+    };
+  };
+}
+
+function parseDecisionFacts(body: unknown): DecisionFactsView | undefined {
+  if (!isRecord(body)) return undefined;
+  const original = optional(body.original_promise, dayOf);
+  const last = optional(body.last_new_day, dayOf);
+  const agreement = body.recipient_agreement;
+  if (
+    original === undefined ||
+    last === undefined ||
+    !('original_promise' in body) ||
+    !('last_new_day' in body) ||
+    !('draft' in body) ||
+    !isRecord(agreement) ||
+    !isOneOf(AGREEMENT_STATES, agreement.state)
+  ) {
+    return undefined;
+  }
+  let draft: DecisionFactsView['draft'] = null;
+  if (body.draft !== null) {
+    if (!isRecord(body.draft)) return undefined;
+    const code = codeOf(body.draft.code);
+    const day = dayOf(body.draft.service_date);
+    const state = lineOf(body.draft.state);
+    if (code === undefined || day === undefined || state === undefined) return undefined;
+    draft = { code, service_date: day, state };
+  }
+  const by =
+    agreement.agreed_by === undefined
+      ? null
+      : agreement.agreed_by === 'RECIPIENT' || agreement.agreed_by === 'DESIGNATED_RECEIVER'
+        ? agreement.agreed_by
+        : undefined;
+  const amount = agreement.amount_due === undefined ? null : parseSignedMoney(agreement.amount_due);
+  const agreedDay = agreement.service_date === undefined ? null : dayOf(agreement.service_date);
+  if (by === undefined || amount === undefined || agreedDay === undefined) return undefined;
+  // Why no last day can be told is told for a last day that is not told, and for no other.
+  const unknown = body.last_new_day_unknown;
+  if (unknown !== undefined && (!isOneOf(LAST_DAY_UNKNOWN, unknown) || last !== null))
+    return undefined;
+  // What was agreed is told for an agreement that exists, and for no other: the answer says one thing.
+  const recorded = agreement.state === 'GIVEN' || agreement.state === 'SPOKEN_BY_RECEIVER';
+  if (!recorded && (by !== null || amount !== null || agreedDay !== null)) return undefined;
+  // How an officer recorded the agreement (contract 5.208.0): told for an agreement that stands, whole and as it was, and for no other. A member that is half there is not a recording.
+  let recording: NonNullable<DecisionFactsView['recipient_agreement']['recorded']> | null = null;
+  if (agreement.recorded !== undefined) {
+    const made = agreement.recorded;
+    if (agreement.state !== 'GIVEN' || !isRecord(made)) return undefined;
+    const recorder = uuidOf(made.recorded_by);
+    const name =
+      made.recorded_by_name === undefined ? null : optional(made.recorded_by_name, lineOf);
+    const at = instantOf(made.recorded_at);
+    if (
+      !isOneOf(AGREEMENT_CHANNELS, made.channel) ||
+      recorder === undefined ||
+      name === undefined ||
+      at === undefined
+    ) {
+      return undefined;
+    }
+    recording = {
+      channel: made.channel,
+      recorded_by: recorder,
+      recorded_by_name: name,
+      recorded_at: at,
+    };
+  }
+  return {
+    original_promise: original,
+    last_new_day: last,
+    ...(unknown === undefined ? {} : { last_new_day_unknown: unknown }),
+    draft,
+    recipient_agreement: {
+      state: agreement.state,
+      ...(by === null ? {} : { agreed_by: by }),
+      ...(amount === null ? {} : { amount_due_minor: amount }),
+      ...(agreedDay === null ? {} : { service_date: agreedDay }),
+      ...(recording === null ? {} : { recorded: recording }),
+    },
+  };
 }
 
 /** The pesewas of a debit or a credit: a whole number, either sign, and bounded. */
@@ -1840,6 +1972,9 @@ export function parseTermsChange(body: unknown): TermsChangeView | undefined {
   const previous = parseTermsSide(body.previous);
   const proposed = parseTermsSide(body.proposed);
   const delta = isRecord(body.proposed) ? parseSignedMoney(body.proposed.price_delta) : undefined;
+  // The member is required of every change (a null says the day does not move): a body that leaves it out is not read as one that keeps the day.
+  const newDay =
+    'new_committed_date' in body ? optional(body.new_committed_date, dayOf) : undefined;
   const reviewed = tokenOf(body.reviewed_terms);
   const notices = parseNotices(body.notices);
   const resulting = optional(body.resulting_allocation, parseAllocation);
@@ -1848,8 +1983,10 @@ export function parseTermsChange(body: unknown): TermsChangeView | undefined {
   const decisionNote = optional(body.decision_note, noteOf);
   const createdAt = instantOf(body.created_at);
   const decidedAt = optional(body.decided_at, instantOf);
+  const facts = body.decision_facts === undefined ? null : parseDecisionFacts(body.decision_facts);
   if (
     id === undefined ||
+    facts === undefined ||
     notices === undefined ||
     orderId === undefined ||
     orderCode === undefined ||
@@ -1860,6 +1997,7 @@ export function parseTermsChange(body: unknown): TermsChangeView | undefined {
     previous === undefined ||
     proposed === undefined ||
     delta === undefined ||
+    newDay === undefined ||
     reviewed === undefined ||
     typeof body.notice_required !== 'boolean' ||
     resulting === undefined ||
@@ -1875,6 +2013,8 @@ export function parseTermsChange(body: unknown): TermsChangeView | undefined {
   }
   // A route that keeps the price moves no money, and the notice is for a price that moves: the answer says one thing.
   if (body.kind === 'ROUTE_ONLY' && delta !== 0) return undefined;
+  // A change that moves the day is a repricing for the day (the database classifies it so), never a route that keeps the price.
+  if (body.kind === 'ROUTE_ONLY' && newDay !== null) return undefined;
   if (body.notice_required !== (delta !== 0)) return undefined;
   if (body.state === 'REQUESTED' && (decidedAt !== null || resulting !== null)) return undefined;
   if (body.state === 'APPROVED' && resulting === null) return undefined;
@@ -1884,6 +2024,7 @@ export function parseTermsChange(body: unknown): TermsChangeView | undefined {
     order_code: orderCode,
     kind: body.kind,
     state: body.state,
+    new_committed_date: newDay,
     requested_by: requestedBy,
     requested_by_name: requestedByName,
     approved_by: approvedBy,
@@ -1900,6 +2041,7 @@ export function parseTermsChange(body: unknown): TermsChangeView | undefined {
     decision_note: decisionNote,
     created_at: createdAt,
     decided_at: decidedAt,
+    decision_facts: facts,
   };
 }
 
@@ -1924,3 +2066,50 @@ export function parseTermsChangePage(body: unknown): WorkListPageView<TermsChang
   }
   return { items, nextPageToken: next };
 }
+
+// ---- What a payer's own share does in a change, and the consent a rise needs (the review of Batch 11, finding D) -------------------------------------
+
+/**
+ * Which way a payer's own share goes between the terms in force and the terms proposed. It is said **by comparing the two whole numbers of pesewas the API gave for that payer** and never by working an
+ * amount out: the difference of the price is the API's (`price_delta_minor`), the share of each payer is the API's, and what the page may do is word the one against the other (and offer, on a rise, what the
+ * rise needs).
+ */
+export type ShareMove = 'rises' | 'falls' | 'stays';
+
+export function shareMove(before: number, after: number): ShareMove {
+  return after > before ? 'rises' : after < before ? 'falls' : 'stays';
+}
+
+/** How the share of each payer moves in a change, from the two sides the API gave. */
+export function shareMovesOf(change: Pick<TermsChangeView, 'previous' | 'proposed'>): {
+  readonly sender: ShareMove;
+  readonly recipient: ShareMove;
+} {
+  return {
+    sender: shareMove(
+      change.previous.payer_allocation.sender_minor,
+      change.proposed.payer_allocation.sender_minor,
+    ),
+    recipient: shareMove(
+      change.previous.payer_allocation.recipient_minor,
+      change.proposed.payer_allocation.recipient_minor,
+    ),
+  };
+}
+
+/** The consent of the sender to a share that grows, as a decision carries it (`OrderTermsChangeDecision.vendor_consent`): how it was given and who gave it, both the officer's own entry and never a default. */
+export type VendorConsentBody = NonNullable<
+  ContractSchemas['OrderTermsChangeDecision']['vendor_consent']
+>;
+
+/**
+ * The channels a consent can be given over, in the contract's own words (`PORTAL`, `PHONE`, `WHATSAPP`, `SMS`): the type is the generated client's, so that a channel the contract adds is a compile error where
+ * the words for it are written (`CONSENT_CHANNEL_WORDS`, a `Record` of the type), and a channel it takes away is one too.
+ */
+export type ConsentChannel = VendorConsentBody['channel'];
+export const CONSENT_CHANNELS = [
+  'PORTAL',
+  'PHONE',
+  'WHATSAPP',
+  'SMS',
+] as const satisfies readonly ConsentChannel[];

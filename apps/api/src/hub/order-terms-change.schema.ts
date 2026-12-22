@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import {
   check,
+  date,
   foreignKey,
   index,
   integer,
@@ -54,6 +55,21 @@ export const orderTermsChange = pgTable(
     orderVersion: integer('order_version').notNull(),
     /** The address the order is to go to: its text and its landmark. */
     proposedLocation: jsonb('proposed_location').notNull(),
+    /**
+     * A change of the day that changes the price (SLICE-002, task B5 and the Batch 5 correction: a premium day of a corridor, or back to its batch day), through the same maker and checker: the new day, why and
+     * at whose request. The approval moves the promise with the price, both price versions kept; the place may stay as it was.
+     */
+    newCommittedDate: date('new_committed_date'),
+    newDateReason: text('new_date_reason'),
+    newDateParty: text('new_date_party'),
+    /** The sender's consent recorded before its own portion grows: the channel, who gave it and the officer who recorded it. */
+    vendorConsent: jsonb('vendor_consent'),
+    /**
+     * The request for a place that was waiting for Ops when this change was asked (SLICE-002, Batch 14's repairs): **a change a call governs stays governed** when that request is declined, applied or replaced, so
+     * that closing it never turns the change into a free-standing correction that raises a price with nothing agreed. Null where no request waited (a correction an officer makes on their own). Written by the guard
+     * from the order's waiting request (never by a writer), and no reference to its table: the hub does not name the dispatch's schema.
+     */
+    governingRequestId: uuid('governing_request_id'),
     previousTerms: jsonb('previous_terms').notNull(),
     proposedTerms: jsonb('proposed_terms').notNull(),
     /** The digest of what the checker reviews; computed by the database. */
@@ -96,6 +112,10 @@ export const orderTermsChange = pgTable(
       sql`(${table.state} = 'REQUESTED' AND ${table.decidedBy} IS NULL AND ${table.decidedAt} IS NULL AND ${table.sequence} IS NULL AND ${table.resultingAllocation} IS NULL AND ${table.resultingCommercialState} IS NULL AND ${table.decisionNote} IS NULL)
        OR (${table.state} = 'APPROVED' AND ${table.decidedBy} IS NOT NULL AND ${table.decidedAt} IS NOT NULL AND ${table.sequence} IS NOT NULL AND ${table.resultingAllocation} IS NOT NULL AND ${table.resultingCommercialState} IS NOT NULL)
        OR (${table.state} = 'REJECTED' AND ${table.decidedBy} IS NOT NULL AND ${table.decidedAt} IS NOT NULL AND ${table.sequence} IS NULL AND ${table.resultingAllocation} IS NULL AND ${table.resultingCommercialState} IS NULL)`,
+    ),
+    check(
+      'order_terms_change_date_facts',
+      sql`(${table.newCommittedDate} IS NULL) = (${table.newDateReason} IS NULL) AND (${table.newCommittedDate} IS NULL) = (${table.newDateParty} IS NULL) AND (${table.newCommittedDate} IS NULL OR ${table.kind} = 'REPRICE')`,
     ),
     check(
       'order_terms_change_objects',

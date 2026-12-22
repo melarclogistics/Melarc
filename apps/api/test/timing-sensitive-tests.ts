@@ -27,6 +27,8 @@ export const SKIP_TIMING_VARIABLE = 'MELARC_SKIP_TIMING_TESTS';
 
 export const TIMING_SENSITIVE_TESTS: readonly string[] = [
   'test/database/alone/credential-delivery-job.timing.db.test.ts',
+  'test/database/alone/delivery-day-boundary.timing.db.test.ts',
+  'test/database/alone/delivery-run-approval.timing.db.test.ts',
   'test/database/alone/execution-budget.timing.db.test.ts',
   'test/database/alone/hub-filter-timing.db.test.ts',
   'test/database/alone/queue-summary-timeout.timing.db.test.ts',

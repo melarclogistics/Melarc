@@ -1,4 +1,4 @@
-import { sql, type SQL } from 'drizzle-orm';
+import { eq, sql, type SQL } from 'drizzle-orm';
 
 import type {
   FailedAttempt,
@@ -10,8 +10,10 @@ import type {
   SignInCandidate,
 } from '../platform/auth/ports/identity-directory.port.js';
 import type { TransactionHandle } from '../platform/auth/ports/unit-of-work.port.js';
+import type { DatabaseTransaction } from '../platform/database/database.service.js';
 import { timestampOf } from '../platform/database/timestamps.js';
 import { transactionOf } from '../platform/database/transaction-handle.js';
+import { vendorAccount, vendorCredential } from './vendor-account.schema.js';
 
 /** A question this directory is not the one to answer: a staff member or a rider is another directory's (the router never asks it). */
 export class NotAVendorQuestionError extends Error {
@@ -36,6 +38,33 @@ const SELECT = sql`
   select a.id, a.status, c.credential_established_at, c.credential_generation,
          (select b.id from role_bundle b where b.audience = 'VENDOR') as bundle_id
     from vendor_account a join vendor_credential c on c.vendor_account_id = a.id`;
+
+/**
+ * The identity read and the identity lock every vendor session issue asks, **prepared once for each connection** (SLICE-002, the second Batch 6 review, section E): planning them under row-level
+ * security cost several times their execution. A prepared statement keeps a plan and never a row: the row policies, the transaction's settings and the values are judged at every execution, and a change
+ * of a policy or a table makes the server plan again. A named statement belongs to its connection: a proxy that pooled by transaction would have to keep them for each server connection.
+ */
+const preparedIdentityRead = (tx: DatabaseTransaction) =>
+  tx
+    .select({
+      id: vendorAccount.id,
+      status: vendorAccount.status,
+      credential_established_at: vendorCredential.credentialEstablishedAt,
+      credential_generation: vendorCredential.credentialGeneration,
+      bundle_id: sql<string>`(select b.id from role_bundle b where b.audience = 'VENDOR')`,
+    })
+    .from(vendorAccount)
+    .innerJoin(vendorCredential, eq(vendorCredential.vendorAccountId, vendorAccount.id))
+    .where(eq(vendorAccount.id, sql.placeholder('id')))
+    .prepare('vendor_identity_read');
+
+const preparedIdentityLock = (tx: DatabaseTransaction) =>
+  tx
+    .select({ id: vendorAccount.id })
+    .from(vendorAccount)
+    .where(eq(vendorAccount.id, sql.placeholder('id')))
+    .for('no key update')
+    .prepare('vendor_identity_lock');
 
 function generationOf(value: number | string): number {
   const generation = Number(value);
@@ -103,7 +132,7 @@ export class PostgresVendorAccountDirectory implements IdentityDirectory {
     transaction: TransactionHandle,
     ref: PrincipalRef,
   ): Promise<PrincipalSummary | null> {
-    return this.#one(transaction, sql`${SELECT} where a.id = ${vendorRef(ref)}::uuid`);
+    return this.#identity(transaction, vendorRef(ref));
   }
 
   async lockIdentity(
@@ -111,13 +140,11 @@ export class PostgresVendorAccountDirectory implements IdentityDirectory {
     ref: PrincipalRef,
   ): Promise<PrincipalSummary | null> {
     const id = vendorRef(ref);
-    const locked = await transactionOf(transaction).execute(
-      sql`select id from vendor_account where id = ${id}::uuid for no key update`,
-    );
-    if (locked.rows.length === 0) return null;
+    const locked = await preparedIdentityLock(transactionOf(transaction)).execute({ id });
+    if (locked.length === 0) return null;
     // The state as it stands once the lock is held: a statement of its own, whose snapshot is taken after any wait for the lock. Read in
     // the locking statement, the credential (another row of the join) would be the one of before the wait.
-    return this.#one(transaction, sql`${SELECT} where a.id = ${id}::uuid`);
+    return this.#identity(transaction, id);
   }
 
   /**
@@ -381,6 +408,11 @@ export class PostgresVendorAccountDirectory implements IdentityDirectory {
       returning credential_generation`);
     const row = result.rows[0] as unknown as { credential_generation: number | string } | undefined;
     return row === undefined ? null : { generation: generationOf(row.credential_generation) };
+  }
+
+  async #identity(transaction: TransactionHandle, id: string): Promise<PrincipalSummary | null> {
+    const [row] = await preparedIdentityRead(transactionOf(transaction)).execute({ id });
+    return row === undefined ? null : summaryOf(row);
   }
 
   async #one(transaction: TransactionHandle, statement: SQL): Promise<PrincipalSummary | null> {

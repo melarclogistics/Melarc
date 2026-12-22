@@ -1,3 +1,5 @@
+import type { components } from '@melarc/api-client';
+
 import type { StatusMap } from '../../../components/ui/status-badge/StatusBadge';
 import type {
   CorrectionState,
@@ -63,6 +65,17 @@ export const ORDER_STANDING_MAP: StatusMap<OrderStanding> = {
   // The order made early for a parcel that is missing is not waiting for it, and one whose parcel was written off is a record (D-D6, D-S7-4).
   PARCEL_MISSING: { tone: 'danger', label: WORDS.record.status.PARCEL_MISSING },
   PARCEL_NOT_RECEIVED: { tone: 'neutral', label: WORDS.record.status.PARCEL_NOT_RECEIVED },
+};
+
+/** A parcel's call before dispatch (SLICE-002, B10): the words of the search of records, until the call screens (E2) are built. Drafts for the Product Owner. */
+export const CALL_STATE_MAP: StatusMap<components['schemas']['RecipientConfirmation']['state']> = {
+  AWAITING_ATTEMPT: { tone: 'neutral', label: 'Waiting for the call' },
+  ATTEMPTED_NO_ANSWER: { tone: 'warning', label: 'Not reached' },
+  CONFIRMED: { tone: 'success', label: 'Confirmed' },
+  DETAILS_CORRECTION_REQUIRED: { tone: 'warning', label: 'Details to correct' },
+  REFUSED: { tone: 'danger', label: 'Refused' },
+  ESCALATED: { tone: 'warning', label: 'Waiting for a decision' },
+  MAX_ATTEMPTS_REACHED: { tone: 'warning', label: 'No more attempts' },
 };
 
 export const CORRECTION_STATE_MAP: StatusMap<CorrectionState> = {

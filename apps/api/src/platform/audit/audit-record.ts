@@ -219,7 +219,9 @@ function structured(value: unknown, field: string): AuditJsonObject | null {
     return refuseDetail(field);
   }
   const screened = screenObject(value as Record<string, unknown>, field, 1);
-  if (Buffer.byteLength(JSON.stringify(screened)) > AUDIT_LIMITS.maxJsonBytes) refuseDetail(field);
+  const bound =
+    field === 'relatedIds' ? AUDIT_LIMITS.maxRelatedIdsBytes : AUDIT_LIMITS.maxJsonBytes;
+  if (Buffer.byteLength(JSON.stringify(screened)) > bound) refuseDetail(field);
   return screened;
 }
 

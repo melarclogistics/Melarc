@@ -24,7 +24,14 @@ const read = (path: string): string =>
   readFileSync(resolve(ROOT, path), 'utf8').replaceAll('\r', '');
 const SETTINGS_DOC = read('contracts/settings.md');
 const ROWS = parseSettings(SETTINGS_DOC);
-const HUB_ROWS = ROWS.filter((row) => row.section === '7.2' || row.section === '7.3');
+/** The kill switches of section 7.4 that the section keeps as hub settings, each seeded once its message is read. */
+const HUB_SWITCHES_OF_7_4 = new Set(['adhoc_failure_sms_enabled', 'heads_up_sms_enabled']);
+const HUB_ROWS = ROWS.filter(
+  (row) =>
+    row.section === '7.2' ||
+    row.section === '7.3' ||
+    (row.section === '7.4' && HUB_SWITCHES_OF_7_4.has(row.key)),
+);
 const HUB_SECTION_KEYS = new Set(HUB_ROWS.map((row) => row.key));
 
 /**
@@ -46,7 +53,6 @@ const NOT_SEEDED: Readonly<Record<string, string>> = {
   sms_fallback_max_per_pickup: 'a platform setting, seeded in settings.ts by S1.27',
   sms_fallback_cooldown_seconds: 'a platform setting, seeded in settings.ts by S1.27',
   adhoc_failure_sms_enabled: 'seeded by the notification task that reads it (S1.12)',
-  heads_up_sms_enabled: 'seeded by the notification task that reads it (S1.12)',
 };
 
 /**
@@ -106,7 +112,9 @@ describe('the launch hub’s settings (settings.md sections 7.2 and 7.3)', () =>
   // Break caught: a seeded key the document does not confirm (an invented value) or one the document marks OPEN. A development value is `PROVISIONAL` in the document and is named above.
   it('seeds only keys that the document confirms, and the development values it names', () => {
     for (const key of seedKeys) {
-      expect(HUB_SECTION_KEYS.has(key), `${key} is a key of section 7.2 or 7.3`).toBe(true);
+      expect(HUB_SECTION_KEYS.has(key), `${key} is a hub key of section 7.2, 7.3 or 7.4`).toBe(
+        true,
+      );
       const status = HUB_ROWS.find((row) => row.key === key)?.status ?? '';
       expect(status, key).toBe(key in DEVELOPMENT_KEYS ? 'PROVISIONAL' : 'CONFIRMED');
     }
@@ -230,6 +238,11 @@ describe('the launch hub’s settings (settings.md sections 7.2 and 7.3)', () =>
     ['pickup_service_window_end', '16:00'],
     ['delivery_service_window_start', '10:00'],
     ['delivery_service_window_end', '16:00'],
+    ['delivery_reschedule_window_days', 14],
+    ['delivery_operating_day_end', '23:59'],
+    ['hold_review_days', 14],
+    ['hold_extension_days', 7],
+    ['hold_persistent_failure_days', 2],
     ['rider_door_wait_minutes', 10],
   ])('seeds %s at the value the document states', (key, expected) => {
     expect(find(key)?.value).toBe(expected);

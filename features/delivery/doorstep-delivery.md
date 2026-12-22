@@ -13,7 +13,7 @@ A rider stands at a door with a parcel. This feature is the successful outcome a
 
 **A valid recipient OTP is the ordinary proof of delivery**, and §25.1 is unusually direct about it: *"Possession and successful validation of the OTP is the Product Owner-approved authorization and proof."* There is no signature, no photograph, no receiver name — a decision, not an omission, and §5.5 below records it as one so nobody adds them back as an obvious improvement. **One exception exists and it is not the rider's**: where the recipient is present and verification genuinely cannot complete, the rider requests an Ops-assisted fallback and hub Senior Ops authorises the handover (`MSC-DEC-326`, `MSC-DEC-252`, §5.4).
 
-**Version 1 boundary.** Failure at the door is [delivery-failure](delivery-failure.md). Collecting and holding the money is [cash-collection](cash-collection.md). Getting the rider to the door is `SLICE-002`.
+**Version 1 boundary.** Failure at the door is [delivery-failure](delivery-failure.md). Collecting and holding the money is [cash-collection](cash-collection.md). Getting the load to the rider and the rider away on the run (the approval, the receipt and the start) is `SLICE-002`; the arrival at the door is this feature's.
 
 ## 2. Governing sections
 

@@ -2,6 +2,7 @@ import type { SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { describe, expect, it } from 'vitest';
 
+import { recipientRecordLookupSources } from './dispatch/recipient-record-lookup.adapter.js';
 import { riderRecordLookupSources } from './dispatch/rider-record-lookup.adapter.js';
 import { hubQueueCounters } from './hub/hub-queue-counters.adapter.js';
 import { pickupQueueCounters } from './pickup/pickup-queue-counters.adapter.js';
@@ -292,6 +293,7 @@ const OPENED_BY: Readonly<Record<RecordLookupKind, string>> = {
   PICKUP_MANIFEST: 'getPickupManifest',
   VENDOR_ACCOUNT: 'getVendorAccount',
   RIDER: 'getRider',
+  RECIPIENT_CONFIRMATION: 'getRecipientConfirmation',
   STAFF_IDENTITY: 'getStaffIdentity',
 };
 
@@ -299,6 +301,7 @@ const lookupSources = [
   ...pickupRecordLookupSources(),
   ...vendorRecordLookupSources(),
   ...riderRecordLookupSources(),
+  ...recipientRecordLookupSources(),
   ...staffRecordLookupSources(),
 ];
 
@@ -327,7 +330,12 @@ describe('the sources of the global lookup', () => {
     ['a request code', 'ACC-PR-7KQ2MZ', ['PICKUP_REQUEST']],
     ['a run code, in lower case', 'acc-mf-8wxh4t', ['PICKUP_MANIFEST']],
     ['a code of a record type with no page', 'ACC-IN-AAAAAA', []],
-    ['a phone number typed in full', '024 111 2222', ['PICKUP_REQUEST', 'RIDER']],
+    [
+      'a phone number typed in full',
+      '024 111 2222',
+      ['PICKUP_REQUEST', 'RIDER', 'RECIPIENT_CONFIRMATION'],
+    ],
+    ['an order\u2019s reference', 'ACC-OR-7KQ2MZ', ['RECIPIENT_CONFIRMATION']],
     ['a part of a phone number, which is a name', '024 111', allBut(['PICKUP_MANIFEST'])],
     ['a name', 'Kofi Mensah', allBut(['PICKUP_MANIFEST'])],
     ['a vendor account identifier, which is a name too', 'K7M2P9XQ', allBut(['PICKUP_MANIFEST'])],

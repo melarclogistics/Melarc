@@ -2,8 +2,8 @@
  * GENERATED FILE - DO NOT EDIT.
  *
  * Wire types for the Melarc API, generated from contracts/openapi.yaml:
- *   Melarc Platform API 5.164.0
- *   SHA-256 b6f25d63cf3a734096837f3c9d328ecb0aeddfc57dde86ebd2b612126e5474aa (of the contract, line endings normalized to LF)
+ *   Melarc Platform API 5.208.0
+ *   SHA-256 8f589e683c06e369688862d0a9d36f7086c16d56dc3442de182dac86821158eb (of the contract, line endings normalized to LF)
  * Generator: openapi-typescript 7.13.0
  * Regenerate with: pnpm run api-client:generate
  */
@@ -2718,6 +2718,11 @@ export interface paths {
          *     or reserved (`order_progressed`) or dispatched (`order_dispatched`), **none of which exists yet**, so that today no
          *     confirmed order is past a correction. A request that changes nothing is `VALIDATION_FAILED` (rule `no_change`).
          *     The database repeats the rules for every writer.
+         *
+         *     **5.165.0 (SLICE-002, B4): the recipient's call follows.** A corrected number, or a corrected address or
+         *     landmark, makes a new `contact_version`; a confirmed call returns to `AWAITING_ATTEMPT`
+         *     (`dispatch.confirmation.reset`), a cleared order to `AWAITING_RECIPIENT_CONFIRMATION`, and a captured
+         *     landmark of the former place is cleared. A corrected name alone changes none of this.
          */
         post: operations["correctOrderRecipient"];
         delete?: never;
@@ -2785,7 +2790,8 @@ export interface paths {
          *     the payer arrangement is a correction that Senior Ops approves: the locked price is never rewritten
          *     and complete before and after history is kept. Approval re-runs the commercial gate from the new
          *     allocation (`approvePayerCorrection`). A correction already `REQUESTED` for the order is
-         *     `STATE_CONFLICT`.
+         *     `STATE_CONFLICT`, and so is an order past dispatch (`order_dispatched`, 5.165.0): the amount recorded at the
+         *     receipt stands.
          */
         post: operations["requestPayerCorrection"];
         delete?: never;
@@ -2871,7 +2877,10 @@ export interface paths {
          *     nothing changes.** `APPROVE` re-evaluates the commercial gate from the new allocation, testing the zero branch first:
          *     the order moves to `NO_VENDOR_CHARGE`, `CREDIT_RESERVED` or `PAYMENT_REQUIRED`, and an existing
          *     reservation is adjusted without double-counting. `REJECT` changes nothing. A correction not
-         *     `REQUESTED` is `STATE_CONFLICT`.
+         *     `REQUESTED` is `STATE_CONFLICT`. **5.165.0 (SLICE-002, B4):** neither decision is taken once the order
+         *     is past dispatch (`order_dispatched`), and a paid or reserved order is refused (`order_progressed`). Where
+         *     the approval opens the commercial gate of a doorstep order whose recipient has confirmed, the order is
+         *     cleared for dispatch (`delivery.dispatch.cleared`).
          */
         post: operations["approvePayerCorrection"];
         delete?: never;
@@ -2978,7 +2987,10 @@ export interface paths {
          *     debit or credit, the portions of the payers and the commercial state each would give), who asked and why,
          *     whether a notice to an affected party goes with an approval (`notice_required`), and, once decided, who
          *     decided and what was written. A `REPRICE` change is `PERMISSION_DENIED` for a session that holds neither
-         *     reprice key.
+         *     reprice key. **5.202.0:** for a change that waits for a decision the `ETag` also covers the facts the
+         *     checker decides on (`decision_facts`) and whether the parcel is held: a fact that moved between the read
+         *     and the decision (the evidence of the recipient's agreement, the last day a new day can be agreed, the
+         *     draft that holds the parcel, a hold) makes the decision `stale`, and the officer reads and reviews again.
          */
         get: operations["getOrderTermsChange"];
         put?: never;
@@ -3016,10 +3028,71 @@ export interface paths {
          *     recipient's own portion changes; their wording is held until approved), so that a decision never exists without
          *     its notices; whether each was sent, delivered, held or failed is told on the change (`notices`) and never
          *     undoes the decision. **5.124.0:** an approval that changes the recipient's portion is no longer refused
-         *     (`NOTIFICATION_FAILED`, rule `recipient_notice_unavailable`, is withdrawn).
+         *     (`NOTIFICATION_FAILED`, rule `recipient_notice_unavailable`, is withdrawn). **5.165.0 (SLICE-002, B4):**
+         *     an approval changes where the order goes, so the recipient's call follows: a confirmed call returns to
+         *     `AWAITING_ATTEMPT` (`dispatch.confirmation.reset`) and a cleared order to await it.
          *     `REJECT` changes nothing but the record. A change that is not `REQUESTED` is `STATE_CONFLICT`.
+         *     **5.208.0 (the owner's decisions 1 and 7 of 22 December 2026): a payer whose own share rises agrees to it
+         *     before it takes effect, whatever the change is behind.** A change that raises the sender's portion is
+         *     `STATE_CONFLICT` (rule `vendor_consent_required`) without the Vendor's `vendor_consent`; one that raises the
+         *     recipient's is `STATE_CONFLICT` (rule `recipient_agreement_required`) without an agreement of the recipient
+         *     that stands for exactly this change (the amount, the day, the place and the facts in force): the one a call
+         *     carries, or the one an authorised officer recorded for it (`recordOrderTermsAgreement`). A portion that is
+         *     unchanged or reduced asks for nothing. A refusal changes nothing: the order, the portions, the notices and the
+         *     stored answers are as they were. The officer who decides is not the officer who made the agreement the approval
+         *     rests on, whether the call that carries it or the record of one, unless a Platform Admin (`SELF_APPROVAL_FORBIDDEN`,
+         *     rule `agreement_self_recorded`). A refusal or a dispute of the price said after an agreement ends its standing.
          */
         post: operations["decideOrderTermsChange"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/order-terms-changes/{id}/recipient-agreement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * An officer records the recipient's agreement to a dearer change
+         * @description **5.208.0.** Where a change of the terms of an order raises what **the recipient** pays and no call carries the
+         *     recipient's agreement to it (an officer's own correction, a place or a day nobody asked for on a call, or a call
+         *     that never said the amount), an authorised officer who **actually received** that agreement records it here, as
+         *     the officer received it: by **`PHONE_CALL`** or on **`WHATSAPP`**, never the one told as the other. It is a record
+         *     of the recipient's financial consent and **nothing else**: it makes no call and no attempt, confirms nothing about
+         *     the delivery (the parcel's call, its code and its checkpoint are as they were) and is never shown to the Rider, the
+         *     Vendor or anyone but staff who read the change. No messaging integration, screenshot, recording, code or upload is
+         *     asked for.
+         *
+         *     **What is recorded:** that the **recipient** agreed (their role), the amount (`recipient_amount`, the recipient's
+         *     own share after the change, which must be exactly the amount the change proposes), the channel, the authenticated
+         *     officer who recorded it (taken from the session, never from the request), the database's own time, the version of
+         *     the recipient's facts in force and the terms the checker reviews. It is for **this change** and no other: a later
+         *     material change (another amount, another request, other facts) needs the agreement again, and the record stands for
+         *     nothing once the facts it was made about have moved, or once the recipient has refused or disputed the price after
+         *     it was given (the same ends the agreement a call carried): it is then recorded again. The record is never changed
+         *     or removed.
+         *
+         *     `If-Match` is the `ETag` of the change as read (`getOrderTermsChange`), so the officer records it against the terms
+         *     and the facts they were shown (`stale` otherwise); a retry under the same `Idempotency-Key` is answered as the
+         *     first. The answer is the change as it now stands, with its facts: `recipient_agreement` is then `GIVEN`, with how and
+         *     by whom it was recorded. **Refused:** a change that is not `REQUESTED` (`already_decided`), one that keeps the
+         *     price (`ROUTE_ONLY`) or whose recipient's share does not rise (`agreement_not_needed`), an amount that is not the
+         *     recipient's share the change proposes (`VALIDATION_FAILED` on `/recipient_amount`), and a record while an agreement
+         *     already stands for the change, a call's or an earlier record (`agreement_recorded`). The officer who decides the
+         *     change is not the officer who made the agreement it rests on, whether on a call or by a record, unless a Platform
+         *     Admin (`decideOrderTermsChange`).
+         */
+        post: operations["recordOrderTermsAgreement"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3324,7 +3397,8 @@ export interface paths {
          * @description `pickup.manifest.create`, Ops only. **A `DRAFT` manifest only** (the Product Owner's decision of 6
          *     December 2026: adding and removing a stop is everyday work); a manifest that has been dispatched,
          *     started, completed or cancelled is `STATE_CONFLICT`, and changing a run after dispatch is not this
-         *     operation.
+         *     operation. A draft whose `service_date` has passed on the hub's clock gains nothing
+         *     (`STATE_CONFLICT`, `past_day`): it is not sent out, and its requests are planned again.
          *
          *     **The requests are judged exactly as `createPickupManifest` judges them, now**: `CONFIRMED` and in the
          *     unmanifested pool (one already on a manifest is `ALREADY_MANIFESTED`), of the manifest's hub, not
@@ -4451,6 +4525,12 @@ export interface paths {
          *     palette of the Ops Portal. The feature, with its acceptance criteria (`AC-LOOKUP-01` to `AC-LOOKUP-17`), is
          *     features/operations/global-lookup.md; the scope is data-scope-registry.md section 7.3.
          *
+         *     **The calls before departure** (`RECIPIENT_CONFIRMATION`, task B10): a parcel's recipient by name, its order's reference (`ACC-OR-XXXXXX`) or an
+         *     exact number, under `dispatch.read`, in the hubs of that grant, within the delivery run named by `delivery_run_id` and the hub named by `hub_id`
+         *     where they are (no other kind reads them; a hub outside the grant finds no call). **Every parcel that shares a number is answered** (at most 50 of
+         *     this kind, besides the other kinds' bounds, with `recipient_calls_truncated` where more share it: the queue's `same_number_as` lists every one),
+         *     so the officer chooses the parcel; each number is masked.
+         *
          *     **It is a POST that changes nothing** (Product Owner, 6 November 2026): the text is the field `q` of the body and never part of the
          *     address, because a phone number typed in full must not travel in a URL, which proxies and monitoring tools may keep. It is protected as
          *     every staff POST is (the session cookie, the synchronizer token and the `Origin` of the Ops Portal: `CSRF_VALIDATION_FAILED`
@@ -5001,17 +5081,31 @@ export interface paths {
          * @description Permission `dispatch.read`, **Ops only** (the browser session: a Rider is never served it). **Hub-scoped, never
          *     vendor-filtered**: a run spans vendors. Staff read the pool of the hubs of their grant; `hub_id` narrows it.
          *
-         *     **What is in the pool** (24.3, as amended by the Product Owner's ruling A of 6 December 2026): the `DOORSTEP` orders
-         *     whose commercial gate is satisfied (`CREDIT_RESERVED`, `PREPAID` or `NO_VENDOR_CHARGE`), that are available (no live
-         *     `VendorSuspensionHold`, not held at the hub by an outcome of the call) and that no stop of a run holds. **Confirmation
-         *     is not required to be in the pool**: the assigned rider makes the first call on the draft run, Ops may call and need
-         *     not, and dispatch is where the call is checked (`dispatchDeliveryRun`). **An order held by an outcome of the call
-         *     returns to the pool only when Ops has resolved whatever holds it** (the Product Owner's ruling of 6 December 2026).
-         *     Each item says where its confirmation stands, so that Ops sees which parcels are already confirmed.
+         *     **The pool is of one service date** (`service_date`, required): an order is in the pool of the day its committed
+         *     delivery date names. **What is in it** (24.3, as amended by the Product Owner's ruling A of 6 December 2026): the
+         *     `DOORSTEP` orders of that date whose commercial gate is satisfied (`CREDIT_RESERVED`, `PREPAID` or
+         *     `NO_VENDOR_CHARGE`), whose recipient has not yet been called or has confirmed, that are held by nothing (a live
+         *     vendor suspension, a missing or damaged parcel) and that no stop of a run holds. An order held by another outcome of
+         *     its call returns to the pool only when what holds it is resolved. **Confirmation is not required.**
          *
-         *     **The pool is a view, not a promise**: eligibility shown here is judged again when a stop is added
-         *     (`createDeliveryRun`, `addDeliveryStops`) and again at dispatch. Paginated as `listDeliveryRuns`, oldest committed
-         *     delivery date first.
+         *     **Grouped by zone, with visits and priority**: each item names its zone (and its service area and locality), which
+         *     `zone` and `locality` filter; its visit (`visit_key`, `visit_size`: the orders of the same recipient, name and
+         *     number, at the same place; a number alone makes no visit); and its **priority**, a recommendation derived from facts
+         *     that exist (2 overdue recovery, 4 premium day, 5 corridor batch day, 6 postponed, 7 other), ordered by priority, then
+         *     age. A search by a recipient's name or an order's reference is `lookupRecords`'s, never a query parameter here.
+         *
+         *     **The card is the staff form** (`MaskedDeliveryCard`, 5.194.0): the recipient's number as `recipient_phone_hint` and
+         *     no `recipient_phone`, and any telephone number in the words of the card masked to its last three digits (5.190.0: the
+         *     recipient's and the sender's name, the refined note, and the address and landmark of the place). The visits and the
+         *     order of the pool are worked out from the whole card; the number to dial is the authorised record's
+         *     (`getRecipientConfirmation`).
+         *
+         *     **Each item carries a `revision`** (5.192.0; the independent review of Batch 11, finding F1): an opaque digest of what a planner reviews of the order on its card and its visit (the recipient's name, the
+         *     place in force and the note a call took of it, the zone, the committed day and the facts of the priority, who pays and the amount due at the door, the size, the handling and the contact version), read in
+         *     the snapshot that gave the card. It is one order's own, holds nothing of the recipient or the place, and is never read or compared by a client: it is sent back, unchanged, in the `reviewed` list of
+         *     `createDeliveryRun` or `addDeliveryStops`, which refuse the whole save when a parcel is no longer as it was (`parcel_changed`). A call that only confirms a parcel changes nothing reviewed and does not move it.
+         *
+         *     **The pool is a view, not a promise**: eligibility shown here is judged again when a stop is added. Keyset pages.
          */
         get: operations["listReadyPool"];
         put?: never;
@@ -5035,20 +5129,38 @@ export interface paths {
          *     Ops works, the senior decision queue of the escalated and the calls a rider makes are filters of the same records, so
          *     they can never give two answers to *has this recipient been reached*.
          *
-         *     **Staff** read the confirmations of the orders of the hubs of their grant (`hub_id` narrows). **A Rider** reads only
-         *     the confirmations of the orders on the stops of a run assigned to it, **a `DRAFT` run included** (the Product Owner's
-         *     ruling A of 6 December 2026: the rider makes the first call before the run leaves the hub). The run itself stays
-         *     invisible to the rider until it is dispatched (`listDeliveryRuns`, `getDeliveryRun`): the rider sees the calls, not
-         *     the run, and a rider swapped off the run before dispatch reads none of them from that moment.
+         *     **Staff read the confirmation queue** (task B10; Round 6.2): the parcels of the hubs of their grant (`hub_id` narrows) that are before departure
+         *     (awaiting their call, ready or received; unassigned orders included), oldest record first, in the view asked for (`view`; **`NEEDS_OPS` unless
+         *     given**: what an officer can act on now, held states Ops owns, a parcel a carry path meets and nobody has flagged, an instruction not yet
+         *     applied, a sender Ops must tell, a morning text to act on; `ON_HOLD`: every blocked parcel, those awaiting someone else included; `RIDER_CALLS`:
+         *     the calls due today on a released run and those a rider holds; `CONFIRMED`: the record's confirmation, which is contact only; `ALL`). A parcel may
+         *     be in several views; `counts_by_view` counts the distinct parcels of each under the same filters and is never summed; `read_at` says when
+         *     they were read, and each item's `queue.record_version` changes with its record, so a client shows the change and never replaces work silently.
+         *     **A staff list shows no full number**: its card is `MaskedDeliveryCard`; an officer dials from the record (`getRecipientConfirmation`).
          *
-         *     Each item carries the confirmation's state, its last outcome and when, whether it is escalated, and **the call card**
-         *     (`DeliveryCard`): the same view the rider has at the door, read from the authoritative order at the moment of the read,
-         *     so a corrected address or amount shows at once. **No count is a gate**: there is no attempt ceiling, and the attempts
-         *     themselves are `getRecipientConfirmation`'s.
+         *     **A Rider** reads only the confirmations of the orders on the stops of a run assigned to it, **a `DRAFT` run released
+         *     for confirmation included** (the Product Owner's ruling A of 6 December 2026: the rider makes the first call before the
+         *     run leaves the hub; the release of task C4 is what gives it the calls: before it, the rider reads its draft as planning
+         *     work and holds none of them, `getDeliveryRun`). A rider swapped off the run before dispatch reads none of them from
+         *     that moment.
+         *
+         *     Each item names **`contact_version`**, the version of the number, the destination and the date now in force, which a
+         *     call names (`recordConfirmationAttempt`); its `last_*` members are the last call made about those facts, never a
+         *     superseded call or one made before a change.
+         *
+         *     Each item carries the confirmation's state, its last outcome and when, whether it is escalated, and **the call card**:
+         *     a rider's is `DeliveryCard`, the view it has at the door; a staff list's is `MaskedDeliveryCard`, beside the parcel's
+         *     `queue` facts; both are read from the authoritative order at the moment of the read, so a corrected address or amount
+         *     shows at once. **No count is a gate**: there is no attempt ceiling, and the attempts themselves are
+         *     `getRecipientConfirmation`'s.
          *
          *     Filters, each narrowing and combined as "and": `state` (one or more states of `RecipientConfirmation`;
-         *     `MAX_ATTEMPTS_REACHED` is not offered, because no transition enters it), `delivery_run_id` (the stops of one run) and
-         *     `escalated` (the senior decision queue). Paginated as `listDeliveryRuns`.
+         *     `MAX_ATTEMPTS_REACHED` is not offered, because no transition enters it), `delivery_run_id` (the stops of one run),
+         *     `escalated` (the **contact's** escalation, the record's `escalated_at`; a senior review of a dispute or a refusal is the holding area's
+         *     `category=ESCALATED`, and such a parcel stays in `ON_HOLD` here) and, for staff, `view`. Paginated as `listDeliveryRuns`.
+         *
+         *     **A refusal nobody has answered reads `REFUSED`** here, on the record, on the run's stops and in the holding area, whatever a confirmation
+         *     recorded over it before both words lift it; the record itself is kept as written.
          */
         get: operations["listRecipientConfirmations"];
         put?: never;
@@ -5077,7 +5189,8 @@ export interface paths {
          *     only in transient UI state" - a bare counter cannot answer when an attempt happened or
          *     what the outcome was, which is exactly what a dispute needs. Each attempt says which of the
          *     four outcomes it was and, for a call that did not reach the recipient, its reason as the
-         *     caller chose it.
+         *     caller chose it, and whether it was `superseded`. The record names `contact_version`, which a
+         *     call names.
          *
          *     **Who reads which record** is `listRecipientConfirmations`'s rule: staff the orders of the hubs
          *     of their grant, a Rider the orders on the stops of a run assigned to it, a `DRAFT` run included.
@@ -5108,16 +5221,33 @@ export interface paths {
         put?: never;
         /**
          * Record the PRE_DISPATCH recipient-contact checkpoint
-         * @description Permission `dispatch.recipient_confirmation.work`. **Checkpoint one of three**,
+         * @description **A provider-initiating operation** (settings.md 7.7, `provider_initiating_operation_ceiling_per_minute`, 20 a minute by default): a refusal or a dispute it records is told to the sender at once, by text
+         *     where it must act, so its request is admitted twice before anything of it runs; a refused one is `RATE_LIMITED` (429) and does nothing (SLICE-002, task B3).
+         *     Permission `dispatch.recipient_confirmation.work`. **Checkpoint one of three**,
          *     writing a RecipientContactAttempt with checkpoint = PRE_DISPATCH.
          *
          *     **The assigned Rider makes the first call; authorised Ops may call too, and need not**
          *     (the Product Owner's ruling of 6 December 2026). Both write the SAME canonical record. The
          *     rider calls from the calls of a run assigned to it, **a `DRAFT` run included**
          *     (`listRecipientConfirmations`), and may record an attempt only for an order on a stop of
-         *     such a run; Ops records for the orders of the hubs of its grant, on a run or not. A rider is
-         *     never made to repeat a call Ops already made - two parallel confirmation systems would give
-         *     two answers to *has this recipient been reached*.
+         *     such a run; Ops records for the orders of the hubs of its grant, on a run or not.
+         *
+         *     **The delivery-day call is the Rider's, even after an Ops confirmation** (R1 §1.1; `SLICE-002`
+         *     task B6): a confirmed record takes another call until the assigned rider has confirmed the
+         *     current facts on the delivery day, after which it takes none (`already_confirmed`), **but for a call that puts the
+         *     delivery in doubt: a fee disputed (`FEE_DISPUTED`), an order denied (`ORDER_DENIED`) or a refusal
+         *     (`RECIPIENT_DECLINED`) is still recorded, ends any approval of the load and holds the parcel**. A further
+         *     confirmation moves nothing; any other outcome moves the record as it would from the checkpoint
+         *     and takes a cleared order back to `AWAITING_RECIPIENT_CONFIRMATION`, except a call Melarc could
+         *     not make, which counts against no one. These state rows await the Product Owner's signature
+         *     (state-machines.md 11). Neither an Ops confirmation nor a takeover stands in for the Rider's call.
+         *
+         *     **A dispute stays until it is resolved** (the audit of 15 December 2026, R1 §1.6): a fee disputed or an order denied
+         *     holds its parcel from the call that recorded it until a recorded resolution names that call, whatever version of the
+         *     facts a later call is about. A later confirmation, a corrected number, the withdrawal of an approval or the removal
+         *     and re-adding of the stop resolves nothing, and the parcel is in no pool and takes no run meanwhile. The act that
+         *     records a resolution belongs to the holding area (task B9) and awaits the Product Owner's signature; a refusal keeps
+         *     its own two-party reinstatement.
          *
          *     **Confirming clears the parcel for dispatch. Being planned onto a draft run does not**:
          *     a parcel never called, or whose call awaits an Ops decision, is held in hub custody, and
@@ -5137,8 +5267,11 @@ export interface paths {
          *     NUMBER_INCORRECT needs a corrected number, RECIPIENT_DECLINED a decision,
          *     CONTACT_NOT_POSSIBLE_MELARC means no call was made at all, and PHONE_SWITCHED_OFF,
          *     NOT_REACHABLE and WENT_TO_VOICEMAIL (the Product Owner's decisions of 7 December 2026) mean
-         *     the number could not be reached: no delivery is made while it cannot be. The Vendor is told
-         *     after every failed call but CONTACT_NOT_POSSIBLE_MELARC, a NO_ANSWER included.
+         *     the number could not be reached: no delivery is made while it cannot be. The Vendor is not told
+         *     of a failed call as such (5.190.0 corrects the sentence that said it was, a NO_ANSWER included): a
+         *     routine missed call tells it nothing, and what it is told, and when (a parcel kept from going out,
+         *     a request for assistance after two unsuccessful eligible service days, a refusal, a fee dispute or an
+         *     order denied at once) is the holding area's (`AC-SLICE-002-22`, `-69`, `-70`).
          *
          *     **The checkpoint closes at dispatch.** An attempt on an order whose run has been dispatched
          *     is STATE_CONFLICT: contact continues at NEXT_STOP.
@@ -5153,10 +5286,27 @@ export interface paths {
          *     draft run before it is called, and `dispatchDeliveryRun` refuses the run while any of its
          *     doorstep orders has not been called or awaits an Ops decision.
          *
+         *     **A reschedule names a day and nothing of the hour** (`requested_date`): **Melarc delivers on its
+         *     route and offers no time slot** (the Product Owner, 16 December 2026, which supersedes the
+         *     windows of R2 §2.2 and §2.6), so a `requested_window` of any shape is refused `VALIDATION_FAILED`
+         *     (`time_slot_not_offered`), never taken silently. A routine day (inside the hub's window from the
+         *     original date, a day the destination is served, at the same price, nothing holding the parcel) is
+         *     applied by rule in the call's own transaction: a new promise, the original kept, the parcel taken
+         *     off a draft of the old day, and a fresh confirmation on the new day; any other waits for Ops. **One conversation may cover several parcels of one visit**
+         *     (`conversation_id`): the same caller, and each order of the first order's visit (same name,
+         *     number and place; a shared number alone is not a visit), else `VALIDATION_FAILED`
+         *     (`not_one_visit`); each outcome is recorded on its own. **A callback after a removal**: a parcel
+         *     taken off a draft by a reason that rests on a failed contact keeps its call with the rider then
+         *     assigned, while the run is that rider's released draft of the day **and the release and the assignment are
+         *     the ones it was taken off in** (a run reopened and released again, or one that left the rider and
+         *     came back, is a new one, and a miss that another outcome followed is no failed contact); a confirmed
+         *     callback restores it once as a new stop, or the attempt says why not (`restoration`: `RUN_NOT_OPEN`, `RUN_FULL`,
+         *     `CLAIMED`, `HELD`, `NOT_ELIGIBLE`).
+         *
          *     Four outcomes, and only one of them advances the order:
          *
          *       confirmed            -> cleared for dispatch: AWAITING_RECIPIENT_CONFIRMATION to READY_FOR_DISPATCH
-         *       reschedule           -> held for Ops
+         *       reschedule           -> a routine day is applied by rule; any other is held for Ops
          *       address_correction   -> held for Ops
          *       unreachable          -> held; with NO_ANSWER, a stop Ops keeps leaves with its run
          *
@@ -5166,7 +5316,29 @@ export interface paths {
          *     of 6 December 2026): a change of the committed delivery date, of the destination or of the
          *     recipient's contact returns it to `AWAITING_ATTEMPT` and a cleared order to
          *     `AWAITING_RECIPIENT_CONFIRMATION`, in the transaction of that change. It never expires with
-         *     time.
+         *     time. **As built (5.165.0)** the changes are `correctOrderRecipient` and an approved
+         *     `decideOrderTermsChange`; an order whose commercial gate opens later, with its confirmation
+         *     standing, is cleared by the change that opens it (`approvePayerCorrection`, a repricing).
+         *
+         *     **A call names the version of the facts it was made about** (`contact_version` of the read the
+         *     caller dialled from; 5.165.0). The same number and place restored later are a new version, never
+         *     the old one. A call about facts that have changed since is **kept and marked superseded**: it
+         *     moves no state, lifts no hold, captures no landmark, makes no location-change request and counts
+         *     toward nothing, and is answered `409 STATE_CONFLICT` (`contact_superseded`): read again and call
+         *     again if need be. A version of another order, or one that is none, is `VALIDATION_FAILED`
+         *     (`contact_version_unknown`) and nothing is kept.
+         *
+         *     **A hold that names nothing is an officer's to call again** (5.191.0; the independent review of Batch 11, finding A; the state row is proposed for the Product Owner's signature,
+         *     state-machines.md 11). A record is `DETAILS_CORRECTION_REQUIRED` with nothing for Ops to decide when its last call that counts reached the recipient and asked for **no day and no place**
+         *     (a `reschedule` with a note and nothing else: the call form's "no arrangement agreed"), no request for a place is waiting and no refusal stands. The callback is then **an officer's call**
+         *     (`RecipientConfirmation.held_for_arrangement` says so), judged against the `contact_version` it names, and it takes the state **its own result gives, exactly as from `AWAITING_ATTEMPT`**: a
+         *     confirmation clears the order; a place or a day agreed is judged by the rules above (so a day that moves still needs that day's own call); another disagreement holds the record again; a
+         *     missed call, a refusal and a disputed fee are recorded as ever. **Nothing else is opened**: the Rider's call on such a record is still `awaits_ops`, and so is every other held record (a day or
+         *     a place asked for and not yet decided, a refusal that stands, the senior queue, which keeps its own exit), and nothing that is not a call (a date revised, an edit of the recipient, the
+         *     passing of days) confirms it. **(5.203.0) One more call is opened on a held record, and only to an officer: the follow-up of a change that waits for the recipient's agreement** (`ConfirmationRecord.agreement_follow_up`
+         *     says so): the recipient's own word, to exactly the amount of the pending change of terms, for exactly its place (an `address_correction` at that place) or its day (a `reschedule` to that day), about the version in force. It
+         *     applies no place and no day, leaves the request that waits as it is, and every other call on the held parcel (another place, another amount, no amount, a receiver's word, a call that did not reach the recipient, a
+         *     confirmation, the Rider's) is still `awaits_ops`.
          *
          *     **There is NO fixed contact-attempt ceiling**. Retry whenever it is
          *     operationally useful - a Vendor-supplied number, an alternative contact, another try
@@ -5190,15 +5362,172 @@ export interface paths {
          *     **What a call answers when it is refused.** An order the caller has no call for - another hub's,
          *     not a doorstep order, or for a Rider one not on a stop of a `DRAFT` run assigned to it - is
          *     `NOT_FOUND`, one answer. `STATE_CONFLICT` names its rule: `already_confirmed` (a confirmed call
-         *     is not made again), `awaits_ops` (a reschedule, an address correction or a refusal awaits Ops),
-         *     `checkpoint_closed` (the order's run has left) and `order_not_awaiting` (the order no longer
-         *     awaits its recipient's call). `VALIDATION_FAILED` names `reason_not_carried` (a reason on a call
-         *     that reached the recipient), `corrected_address_required` and `corrected_address_not_carried`, and
-         *     an `Idempotency-Key` that is not one. A reason that is not an active reason of this checkpoint is
+         *     is not made again once the Rider has confirmed it on its day), `awaits_ops` (a day or a place asked for, or a refusal, awaits Ops; a hold that asked for neither does not, for an officer: see above),
+         *     `checkpoint_closed` (the order's run has left), `order_not_awaiting` (the order no longer
+         *     awaits its recipient's call) and `contact_superseded` (the facts changed; the attempt is kept).
+         *     `VALIDATION_FAILED` names `reason_not_carried` (a reason on a call that reached the recipient),
+         *     `corrected_address_required`, `corrected_address_not_carried`, `contact_version_unknown`,
+         *     `requested_not_carried`, `requested_date_past`, `window`, `not_one_visit` and an
+         *     `Idempotency-Key` that is not one. `ORDER_NOT_COMMERCIALLY_CLEARED` and `DISPATCH_NOT_CLEARED` are what
+         *     the clearance of a confirmed call can refuse; with the order locked neither happens today. A reason that is not an active reason of this checkpoint is
          *     `REASON_NOT_VALID_FOR_CHECKPOINT`; a missing reason, or the note a reason requires, `REASON_REQUIRED`.
-         *     A replay of the same `Idempotency-Key` and body answers what the first answered, once.
+         *     A replay of the same `Idempotency-Key` and body answers what the first answered, once (a
+         *     superseded call's refusal included), and only to a caller that still has the call.
          */
         post: operations["recordConfirmationAttempt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orders/{id}/confirmation/claim": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Say who is calling a recipient
+         * @description Permission `dispatch.recipient_confirmation.work`, the key of the call: the claimant gets no
+         *     other permission. A short marker, shown by both confirmation reads as `current_caller`, on every
+         *     order of the visit the caller holds, so that two people do not ring one recipient; the same
+         *     caller's claim is renewed. Another's live claim is `STATE_CONFLICT` (`claimed`) unless an
+         *     officer sets `takeover`, which is audited as `dispatch.confirmation.taken_over` and is carried on
+         *     the officer's next call of the order; a Rider takes nothing over (`VALIDATION_FAILED`,
+         *     `takeover_by_ops_only`). The marker blocks no call, confirms nothing and ends with the call,
+         *     its expiry or a takeover; an officer's takeover never satisfies the Rider's delivery-day call.
+         */
+        post: operations["claimRecipientCall"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orders/{id}/pre-delivery-sms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send a parcel's delivery-morning SMS before the hub's time
+         * @description `dispatch.recipient_confirmation.work`, Ops only (the delivery worker's lane sends the text at the hub's own time; a Rider sends nothing). **An officer sends the morning SMS earlier**
+         *     (R5 section 5.3 decision 2): it is decided with the lane's own key, one for a parcel and a delivery day, so the lane sends nothing more (replaced, never doubled), and a second request answers what
+         *     was decided. It is judged as the lane judges it, at the moment it is decided and again at the send: a parcel on a pending stop of today's draft run, released or not, cleared and promised for
+         *     today, held by nothing, with its amount resolved and an official number. Otherwise `STATE_CONFLICT` naming the rule: `not_on_a_run`, `not_promised_today`, `not_cleared`, `not_doorstep`,
+         *     `held`, `awaits_ops`, `amount_unresolved`, `no_number`, `day_ended` or `text_missed`. **`text_missed`** (5.205.0): the lane's scheduled decision of this parcel's text failed and no check has decided it
+         *     since (the record tells it `MISSED` and does not offer the send, `may_send_now`): the send is refused for the reason it is not offered, and the next scheduled check decides the parcel and ends
+         *     the miss, once. No recovery by an officer is offered.
+         *
+         *     **The text is the recipient's own and says nothing else**: the parcel's reference, the recipient's own outstanding amount in whole pesewas or that none is due, and a call to expect; no number, code,
+         *     link or payment method. Its words are drafts: a real provider is asked for none of them until the owner approves them. **A text is never a confirmation, custody, a collection record or a condition of
+         *     an approval, a receipt or a start.** What became of it is `morning_notice` of the record and the message log: an answer of the provider that was lost is `UNCERTAIN` and never re-sent.
+         *     **Audited as `delivery.pre_delivery_sms.requested`** where this request decided it.
+         */
+        post: operations["sendPreDeliverySms"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orders/{id}/contacts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The contacts kept with a parcel
+         * @description Permission `dispatch.read`. **An officer of the parcel's hub reads every contact, the ended ones too, each with whether it is reconfirmed for the day; the rider that holds the parcel's call reads
+         *     only the active contacts reconfirmed for the day**, which is what it may call (a parcel that is not its own is `NOT_FOUND`). The number is told to those two and to nobody else.
+         */
+        get: operations["listOrderContacts"];
+        put?: never;
+        /**
+         * Keep another contact with a parcel
+         * @description Permission `dispatch.recipient_confirmation.work`, the key of the call: an officer of the parcel's hub, or **the rider that holds the parcel's call** (a parcel that is not its own is
+         *     `NOT_FOUND`), with an `Idempotency-Key`. A contact is **another way to reach someone about this parcel** (`ALTERNATIVE_LINE`, delivery coordination; `DIRECTIONS_HELPER`, directions only;
+         *     `DESIGNATED_RECEIVER`, a person **the recipient** names, whom the rider may call at the next stop) and **it redirects nothing**: the delivery code goes to the recorded recipient number alone,
+         *     and a contact changes neither the place, nor a price, nor a handover. The number is screened as every number is (`VALIDATION_FAILED`, `number`), kept in its canonical form with the form it was
+         *     given in, and appears in **no event, log, label or queue**. A receiver comes from the recipient alone (`receiver_named_by_recipient`) and **a rider records only what the recipient told it**
+         *     (`rider_records_the_recipient`); the recipient's own number is no contact (`same_as_recipient`). **One active contact for a number and a purpose on a parcel**: the same again is the same
+         *     contact and is **reconfirmed for the delivery day** (`delivery_date`, today when none is given; `created` false), because **a contact is reconfirmed each delivery day** and only one
+         *     reconfirmed for the day is offered to the rider that day. **Audited as `dispatch.contact.added`**, never with the number.
+         */
+        post: operations["addOrderContact"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orders/{id}/contacts/{contact_id}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+                /** @description A contact of the parcel (`OrderContact.id`). UUID v7. */
+                contact_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm a stored contact for today
+         * @description Permission `dispatch.recipient_confirmation.work` (an officer of the parcel's hub, or the rider that
+         *     holds the parcel's call). The stored contact is confirmed **for today only**, without its number typed
+         *     again; its source, purpose, recorder and history are unchanged. **No future day can be confirmed in
+         *     advance.** Confirming again the same day changes nothing.
+         */
+        post: operations["confirmOrderContact"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orders/{id}/contacts/{contact_id}/end": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+                /** @description A contact of the parcel (`OrderContact.id`). UUID v7. */
+                contact_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * End a contact of a parcel
+         * @description Permission `dispatch.recipient_confirmation.work`, **an officer of the parcel's hub only** (the rider that holds the call cannot end a contact). The contact stays as it was written, ended with the
+         *     moment and the officer, and is offered to no rider afterwards; it is ended once (`STATE_CONFLICT`, `already_ended`). **Audited as `dispatch.contact.ended`.**
+         */
+        post: operations["endOrderContact"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5219,29 +5548,9 @@ export interface paths {
         put?: never;
         /**
          * Ops escalates an order as contact-exhausted, by judgement and never by count
-         * @description `dispatch.recipient_confirmation.work` - **Ops and Senior Ops at own hub, Platform Admin at all hubs**.
-         *     The key is also held by the assigned Rider, on the parcels of a run assigned to it (a draft
-         *     included), and **a Rider is refused here with INSUFFICIENT_AUTHORITY**: escalation is an Ops judgement,
-         *     and a rider may make the call, record it, and ask for help - never decide that the avenues
-         *     are exhausted.
-         *
-         *     **The entrance to the senior decision queue** (state-machines.md 11, `→ ESCALATED`).
-         *     MSC-DEC-230 gave the queue two exits and MSC-DEC-351 removed the counter that used to put
-         *     an order into it; until Gate C C1.9 nothing put an order into it at all - the audit event
-         *     `dispatch.confirmation.escalated` existed, `escalated_at` existed, and no operation set it.
-         *
-         *     **A mandatory reason, and no call count in the request.** Ops states why the avenues are
-         *     exhausted - number unreachable and Vendor unresponsive, recipient declines to give a date,
-         *     address unresolvable - and the attempt rows are the evidence beside it. The order is held,
-         *     not lost.
-         *
-         *     **Leaving the queue.** A new useful avenue - a Vendor-supplied number, an alternative
-         *     contact - is exercised by recording a further attempt through `recordConfirmationAttempt`,
-         *     which returns the order to AWAITING_ATTEMPT with **no force-extension and no ceremony**.
-         *     The other exit, a deliberate authorised Return with a mandatory reason, is the formal
-         *     Return act and lands with SLICE-006.
-         *
-         *     **IDEMPOTENT.** A retried submission escalates once and emits once.
+         * @description `dispatch.recipient_confirmation.work`: Ops and Senior Ops at their hub, the Platform Admin at every hub; **a Rider holds the key and is refused `INSUFFICIENT_AUTHORITY`** (SLICE-002, task B2; D-02-13).
+         *     From a call that is awaited or unanswered, with a reason and words; **no count of attempts appears in the request or the rule**. The clock also places a hold here on its review day and when its
+         *     one extension runs out; a timer creates no Return and no fee. The exit is a call of Senior Ops with its words (`recordConfirmationAttempt`).
          */
         post: operations["escalateRecipientConfirmation"];
         delete?: never;
@@ -5259,7 +5568,10 @@ export interface paths {
         };
         /**
          * List runs for the acting hub
-         * @description Permission `dispatch.read`. **Hub-scoped.**
+         * @description Permission `dispatch.read`. **Hub-scoped** for staff; a Rider reads the drafts assigned to it and the runs dispatched
+         *     to it, each once. Staff filter by `hub_id` (a hub outside the grant is an empty
+         *     page), `state`, `service_date` and `unassigned`, and each item says how many parcels it holds. Keyset pages, oldest
+         *     first. The stops are `getDeliveryRun`'s.
          *
          *     **Paginated — post-session audit remediation, CRIT-10's sibling.** Was an unbounded
          *     raw array, the same shape `listPickupManifests` carried before CRIT-10; matches
@@ -5280,23 +5592,29 @@ export interface paths {
          *     separate runs per mode**, and an implementation enforcing separation invents a constraint
          *     the specification explicitly removes.
          *
-         *     **courier_provider_id, when given, must name an ACTIVE CourierProvider** - 24.4's
-         *     *"selects active registered courier"*, checkable since MSC-DEC-417 fielded the register.
-         *     An absent or inactive entry is VALIDATION_FAILED, as delivery-run-build.md's refusal
-         *     table has it. **It is the plan, not the fact**: the handoff captures the courier actually
-         *     handed to (36.10), and nothing requires the two to match.
+         *     **`courier_provider_id` is refused (`VALIDATION_FAILED`) while no courier register exists** (D-02-15): the slice
+         *     that builds the register takes it, and it is then the plan, not the fact (36.10).
          *
-         *     **Which orders** (24.3, as amended by the Product Owner's ruling A of 6 December 2026): the
-         *     pool's (`listReadyPool`), each judged now and never from an earlier reading. An order whose
-         *     commercial gate is not satisfied is `ORDER_NOT_COMMERCIALLY_CLEARED`; one that a stop of
-         *     another run holds is `STATE_CONFLICT`, naming that stop (35.7.5: one order, one path); one
-         *     that is held, of another hub or of an incompatible lane is `VALIDATION_FAILED`. The refusals
-         *     of a list are reported together, each at the place of its order, and a refused list creates
-         *     nothing. **Confirmation is not required to be planned**: the assigned rider makes the first
-         *     call on the draft, and dispatch refuses a stop whose order is not cleared. **Planning changes
-         *     no order's state**: an order becomes `ASSIGNED` at dispatch. The stops take the order in which
-         *     the orders are listed; `setDeliveryStopOrder` changes it, `addDeliveryStops` adds to a draft
-         *     and `removeDeliveryStop` takes a stop off it.
+         *     **The run's date** is a day Melarc delivers on (Monday to Saturday) that has not passed
+         *     (`SERVICE_DATE_NOT_PERMITTED`); a future day is allowed. **Which orders** (24.3, as amended by the Product Owner's
+         *     ruling A of 6 December 2026): the pool's (`listReadyPool`) and an outbound order ready for dispatch, each judged now
+         *     and never from an earlier reading; the run's hub is the hub of its first order. **The committed date of each order
+         *     equals the run's date.** The refusals of a list are reported together in `details.violations`, each at the place of
+         *     its order with its rule and code; the answer's code is the first of `VALIDATION_FAILED` (another hub, not
+         *     available, held, not awaiting dispatch, another date, named twice), `ORDER_NOT_COMMERCIALLY_CLEARED`,
+         *     `STATE_CONFLICT` (on a run already, naming the run and the stop). A refused list creates nothing. **A parcel of a
+         *     higher priority of the same zone left in the pool needs a `priority_reason`** (`REASON_REQUIRED`). **Confirmation is
+         *     not required to be planned**: the assigned rider makes the calls once the run is released. **Planning changes no
+         *     order's state**: an order becomes `ASSIGNED` when the rider receives the load. The stops take the order in which the
+         *     orders are listed; `setDeliveryStopOrder` changes it, `addDeliveryStops` adds to a draft and `removeDeliveryStop`
+         *     takes a stop off it. At most 64 orders: a technical limit, never a rider's capacity.
+         *
+         *     **A stale selection is reconciled here** (5.192.0; the independent review of Batch 11, finding F1). `reviewed` carries, for each order of the request exactly once, the `revision` the pool gave when the planner
+         *     reviewed it (`ReviewedParcel`); a list that is not the request's is `VALIDATION_FAILED` (`reviewed_incomplete`: an order has no entry; `reviewed_foreign`: an entry names an order the request does not;
+         *     `reviewed_duplicate`: an order is named twice), each at its place in `details.violations`. Once the orders are locked and judged as above, **a parcel whose revision is not the one sent refuses the whole
+         *     save**: `STATE_CONFLICT`, rule `parcel_changed` (`details.rule`), each changed order named at its place in `details.violations` (`/order_ids/N`, rule `parcel_changed`, code `STATE_CONFLICT`), with no run, no stop
+         *     and no claim made; the planner reads the pool again and saves what it shows. A parcel that is no longer eligible is refused first, by the rule above that says why. Without `reviewed` the request is judged
+         *     as it always was. A retry under its `Idempotency-Key` is answered as recorded and is not judged again. **Audited as `dispatch.run.created`.**
          */
         post: operations["createDeliveryRun"];
         delete?: never;
@@ -5315,7 +5633,18 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Run detail with ordered stops */
+        /**
+         * Run detail with ordered stops
+         * @description Permission `dispatch.read`. Staff read a run of the hubs of their grant (`HUB_SCOPE_VIOLATION` outside them); a
+         *     Rider one assigned to it, its draft included as planning work (each stop with `planning`, the card without the
+         *     number, until the run is released, then with `card`) and one dispatched to it. Each stop carries its visit and its card, read live from the order; staff are also
+         *     told the parcel and visit counts, the possible collection (the recipients' balances of the stops not skipped) and
+         *     the assigned rider's pickups of the day, all computed by the server. **A staff session is given each stop's card and label in the staff form** (5.194.0: the card as `MaskedDeliveryCard`, `original`
+         *     as `MaskedDeliveryStopOriginal` and the stop's note with any number masked; `differences` still says where the label's number differs from the card's), as in every staff answer that holds the stops of a
+         *     run; the rider that holds the run is given them whole. The `ETag` digests the run and its stops. **Every open
+         *     report is reachable**: `discrepancies` lists the open ones first and then the closed ones, at most fifty, with `discrepancies_open_count`
+         *     and a token that continues the list, so an old open report is never behind newer closed ones.
+         */
         get: operations["getDeliveryRun"];
         put?: never;
         post?: never;
@@ -5345,10 +5674,13 @@ export interface paths {
          *     The sequence is a plan, not a constraint: a rider may work stops out of order and the
          *     system must not reject that.
          *
-         *     **A `DRAFT` run only**: the sequence is fixed at dispatch, and a dispatched run is
-         *     `STATE_CONFLICT`. The list is every stop of the run, once (not a delta). Adding a stop is
-         *     `addDeliveryStops`, which judges each order's eligibility again (24.3); taking one off is
-         *     `removeDeliveryStop`.
+         *     **A `DRAFT` run only**: a run that has left the hub is `STATE_CONFLICT`. The list is **either every stop of the run,
+         *     once, a skipped stop at its own place, or every pending stop of it, once** (not a delta): the second is how a run
+         *     that holds history is ordered when its stops, history included, are more than the list may hold, and the pending
+         *     stops then take the places they held, the history keeping its own. `incomplete`, `duplicate`, `not_on_run` and
+         *     `resolved_stop_moved` are reported at their places. No state, claim or order changes. Adding a stop is `addDeliveryStops`, which judges
+         *     each order's eligibility again (24.3); taking one off is `removeDeliveryStop`. **Audited as
+         *     `dispatch.run.stops_ordered`.**
          */
         put: operations["setDeliveryStopOrder"];
         post?: never;
@@ -5375,19 +5707,29 @@ export interface paths {
          * @description Permission `dispatch.run.create`, the key that builds a run (Ops and Senior Ops at own hub,
          *     Platform Admin at all hubs). **A `DRAFT` run only** (the Product Owner's decision of 6 December
          *     2026): a run that has been dispatched, started, completed or cancelled is `STATE_CONFLICT`, and
-         *     changing a run after dispatch is not this operation.
+         *     changing a run after dispatch is not this operation. A run of a day that has passed takes
+         *     nothing more (`SERVICE_DATE_NOT_PERMITTED`).
          *
          *     **The orders are judged as `createDeliveryRun` judges them, now** (24.3): an order whose
          *     commercial gate is not satisfied is `ORDER_NOT_COMMERCIALLY_CLEARED`; one that a stop of a run
-         *     holds is `STATE_CONFLICT`, naming that stop; one that is held, of another hub or of an
-         *     incompatible lane is `VALIDATION_FAILED`. Eligibility recorded earlier never carries. The
+         *     holds is `STATE_CONFLICT`, naming that stop; one that is held, of another hub, of another date or
+         *     of an incompatible lane is `VALIDATION_FAILED`. Eligibility recorded earlier never carries. The
          *     refusals of a list are reported together, each at the place of its order, and a refused list
-         *     adds nothing. Confirmation is not required (the rider makes the first call on the draft), and
-         *     adding changes no order's state.
+         *     adds nothing. A parcel of a higher priority of the same zone left in the pool needs a
+         *     `priority_reason` (`REASON_REQUIRED`). Confirmation is not required (the rider makes the calls
+         *     once the run is released), and adding changes no order's state. At most 64 stops of a run hold a
+         *     parcel.
+         *
+         *     **A stale selection is reconciled here** (5.192.0; the independent review of Batch 11, finding F1), as `createDeliveryRun` reconciles it: `reviewed` carries, for each order of the request exactly once, the
+         *     `revision` the pool gave when the planner reviewed it (`ReviewedParcel`), a list that is not the request's is `VALIDATION_FAILED` (`reviewed_incomplete`, `reviewed_foreign`, `reviewed_duplicate`), and once the
+         *     orders are locked and judged as above **a parcel whose revision is not the one sent refuses the whole addition**: `STATE_CONFLICT`, rule `parcel_changed`, each changed order named at its place in
+         *     `details.violations` (`/order_ids/N`), with nothing added and the draft, its stops and its `ETag` as they were. Without `reviewed` the request is judged as it always was, and a retry under its
+         *     `Idempotency-Key` is answered as recorded.
          *
          *     The orders are added after the last stop, in the order listed; `setDeliveryStopOrder` changes
-         *     the sequence. `If-Match` is the run's `ETag`, which digests the stops. **Audited as
-         *     `dispatch.run.stops_added`**, naming the orders added.
+         *     the sequence. On a released run the new stops are marked `new_since_release` and their calls
+         *     begin at once; the calls already made stand. `If-Match` is the run's `ETag`, which digests the
+         *     stops. **Audited as `dispatch.run.stops_added`**, naming the orders added.
          */
         post: operations["addDeliveryStops"];
         delete?: never;
@@ -5409,24 +5751,56 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Take one stop off a draft run
-         * @description Permission `dispatch.run.create`. **A `DRAFT` run only** (the Product Owner's decision of 6
-         *     December 2026); a stop of a dispatched run is `STATE_CONFLICT`. The everyday use: a parcel whose
-         *     call awaits an Ops decision, or a NO_ANSWER that Ops chooses not to send, is taken off before the
-         *     run is dispatched, and the run goes with the others (dispatch refuses the whole run while any of
-         *     its doorstep orders has not been called or awaits an Ops decision).
+         * Take one stop, a visit or a selection off a draft run
+         * @description Permission `dispatch.run.create`. **A `DRAFT` run only**; a run that has left is `STATE_CONFLICT`.
+         *     `stop_ids` names one pending stop, the stops of a visit (`visit_key`, the whole visit by default
+         *     on a screen) or a selection; every one is a pending stop of this run, named once
+         *     (`VALIDATION_FAILED` at its place), and they are taken off together or not at all.
          *
-         *     **Nothing is deleted.** The stop moves to `SKIPPED` with the system's reason `STOP_REMOVED` and
-         *     stays in the run's history, as the stops of a cancelled run do; the order's claim is released in
-         *     the same transaction, and the order is on no run, **in the state it had** (planning changed none):
-         *     it is in the pool again whenever it is eligible (`listReadyPool`), so an order held at the hub by
-         *     an outcome of the call, a NO_ANSWER taken off included, returns there only when Ops has resolved
-         *     whatever holds it (the Product Owner's ruling of 6 December 2026). The confirmation record is the
-         *     order's, not the stop's, and is kept whole. The `note` is
-         *     mandatory (blank is `REASON_REQUIRED`) and is recorded with the act. A stop of another run is
-         *     `VALIDATION_FAILED`. `If-Match` is the run's `ETag`. **Audited as `dispatch.run.stop_removed`.**
+         *     **Nothing is deleted.** Each stop moves to `SKIPPED` with the system's reason `STOP_REMOVED` and
+         *     stays in the run's history; the order's claim is released in the same transaction, and the order
+         *     is on no run, **in the state it had** (planning changed none): it is in the pool again whenever it
+         *     is eligible (`listReadyPool`), so an order held by the outcome of its call returns there only when
+         *     Ops has resolved whatever holds it. The confirmation record is the order's and is kept whole; the
+         *     rider's calls of it end.
+         *
+         *     **The reason is a code of the `DELIVERY_STOP_REMOVAL` catalogue** (`REASON_NOT_ACTIVE`), with a
+         *     note where the reason asks for one (`REASON_REQUIRED`), judged before the run is read. The words of
+         *     that catalogue are the Product Owner's and none is given (D-02-42), so every code is refused until
+         *     they are. `If-Match` is the run's `ETag`. **Audited as `dispatch.run.stop_removed`.**
          */
         post: operations["removeDeliveryStop"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/delivery-runs/{id}/transfer-stops": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Move parcels from one draft run to another of the hub
+         * @description Permission `dispatch.run.create`. The stops of `stop_ids` move from this draft to the draft
+         *     `target_run_id` of the same hub **in one act, all or none**: both runs are locked, `If-Match` is
+         *     this run's `ETag` and `target_etag` the other's, and each parcel is judged as an addition to the
+         *     other run now (its date, its holds, its commercial gate; a refusal names the stop and its order).
+         *     The stops left behind are `SKIPPED` with `STOP_REMOVED` and released; the parcels get new stops
+         *     after the other run's last. Their calls, instructions and confirmations stay with them, and each
+         *     run's rider holds only its own. A run of another hub, a run that cannot be seen and the run itself
+         *     are `VALIDATION_FAILED`; a run that has left is `STATE_CONFLICT`. **Audited as
+         *     `dispatch.run.stops_transferred`**, naming both runs and the orders.
+         */
+        post: operations["transferDeliveryStops"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5448,17 +5822,352 @@ export interface paths {
         /**
          * Cancel a draft run
          * @description Permission `dispatch.run.create`. **`DRAFT` to `CANCELLED`, Ops only** (state-machines.md 12). Every
-         *     stop still `PENDING` moves to `SKIPPED` with the system's reason `RUN_CANCELLED` and its order's
-         *     claim is released in the same transaction, so each order is on no run, in the state it had, and in
-         *     the pool again whenever it is eligible, as `removeDeliveryStop` says.
-         *     The `note` is mandatory (blank is `REASON_REQUIRED`) and is recorded with the act.
+         *     pending stop moves to `SKIPPED` with the system's reason `RUN_CANCELLED` and its order's claim is
+         *     released in the same transaction, so each order is on no run, in the state it had, and in the pool
+         *     again whenever it is eligible, as `removeDeliveryStop` says.
          *
-         *     **A dispatched run is not cancelled by this operation** (`STATE_CONFLICT`): its orders are
-         *     `ASSIGNED` and its rider has been told, and what a cancellation after dispatch does (the way back to
-         *     the pool, the notice to the rider) is a later decision. A cancelled or completed run is
-         *     `STATE_CONFLICT`. `If-Match` is the run's `ETag`. **Audited as `dispatch.run.cancelled`.**
+         *     **The reason is a code of the `DELIVERY_RUN_CANCELLATION` catalogue** (`REASON_NOT_ACTIVE`), with a
+         *     note where the reason asks for one (`REASON_REQUIRED`), judged before the run is read. Its words are
+         *     the Product Owner's and none is given (D-02-42), so every code is refused until they are.
+         *
+         *     **A load that has been received is recalled, not cancelled** (`STATE_CONFLICT`, `received`), and any run that is not a draft is
+         *     `STATE_CONFLICT` (`not_draft`). **A draft whose load Ops approved and whose receipt is still to come** is cancelled when the hub
+         *     has accounted for every one of its parcels: `accounted_for` names each pending parcel with the reference of the count at the hub
+         *     (`VALIDATION_FAILED`, `parcels_not_accounted_for`, `accounted_reference`, `accounted_not_on_run`, `accounted_twice`), the approval ends, and
+         *     a receipt that was racing the cancellation is refused or wins (and the load is then recalled). **A parcel an open report names stays
+         *     claimed**: its stop is skipped as `UNDER_REPORT`, its report stays open and goes to Senior Ops, and only the report's resolution
+         *     releases it. `If-Match` is the run's `ETag`. **Audited as `dispatch.run.cancelled`.**
          */
         post: operations["cancelDeliveryRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/delivery-runs/{id}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reopen a cancelled run as a draft
+         * @description Permission `dispatch.run.create`, with a `note` saying why (`REASON_REQUIRED`). The **same run**
+         *     returns from `CANCELLED` to `DRAFT` with its code, its date and its history: a day that has passed,
+         *     or whose work has ended where the hub has set the end of its day, is not revived
+         *     (`SERVICE_DATE_NOT_PERMITTED`); a new date is not taken (open, D-02-42). The parcels its
+         *     cancellation released are each judged now: the eligible ones return on **new stops** after the
+         *     last, and every other is told in `not_restored` with the rules that kept it out (on another run,
+         *     held, another date, no longer awaiting dispatch). The release for calls does not return: the run
+         *     is released again. Its rider is kept only while active at its hub. `If-Match` is the run's `ETag`.
+         *     **Audited as `dispatch.run.reopened`.**
+         */
+        post: operations["reopenDeliveryRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/delivery-runs/{id}/approve-load": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve the load of a released draft
+         * @description Permission `dispatch.run.dispatch` at the run's hub. **No bundle holds it until the rider's receipt and
+         *     start are built** (D-02-33): an approval moves no state of the run, the orders or the parcels, sends
+         *     nothing, records no custody and no dispatch time.
+         *
+         *     **Every check is judged at once** and, if any fails, nothing changes but the record of the refused
+         *     attempt: one row of its violations and the facts judged, and `dispatch.run.rollback`. The answer names
+         *     the first code by precedence (`VALIDATION_FAILED`, `ORDER_NOT_COMMERCIALLY_CLEARED`,
+         *     `STATE_CONFLICT`, `SERVICE_DATE_NOT_PERMITTED`, `SETTING_MISSING`, `MANIFEST_EMPTY`,
+         *     `RIDER_UNAVAILABLE`, `NO_SERVICEABLE_MOTORCYCLE`, `OUTBOUND_CHARGE_UNPAID`,
+         *     `DISPATCH_NOT_CLEARED`) and lists every violation in `details.violations`, each with its `rule`, the
+         *     parcel it is of (`stop_id`, `order_id`) and, for an unreached one, the `carry_paths` its facts meet.
+         *
+         *     The run is a `DRAFT` released for calls; its service date's operating day is not over
+         *     (`SERVICE_DATE_NOT_PERMITTED`), and while the hub has not set the end of its day nothing is approved
+         *     (`SETTING_MISSING`); a stop still holds a parcel; the rider is ready for the day. Each parcel is of the
+         *     run's date, commercially cleared, with no payer correction or change of terms awaiting a decision, held
+         *     by no suspension or parcel hold, its intake closed; an outbound one is refused
+         *     `OUTBOUND_CHARGE_UNPAID` while no paid state exists. A doorstep parcel goes **confirmed by the rider on
+         *     the day**, or **kept by Ops with a reason** on a path its facts meet (two qualifying attempts fifteen
+         *     minutes apart with one by the rider; reached by Ops and then, **after it**, missed by the rider; a third
+         *     party's offer to receive, **made to the rider on the day**), and a hold overrides every path. A kept entry
+         *     that no path allows is `VALIDATION_FAILED`. A parcel that something other than its call keeps off the
+         *     load is offered no carry.
+         *
+         *     **The request is of the facts the officer was shown.** `review_token` is the digest the run's read gives
+         *     of every parcel's material facts, its rider and its day (not the order of the stops); the approval
+         *     compares it again under its locks and, where any of them moved, answers `STATE_CONFLICT`
+         *     (`facts_changed`) and records nothing: no refused attempt, no replaced approval.
+         *
+         *     **One approval is live for a run.** The request names the live one it replaces, or none; otherwise
+         *     `STATE_CONFLICT` (`approval_replaced`). The approval keeps what it judged (each parcel's date, contact
+         *     version, amount, payer split, the confirming or qualifying attempts and Ops's reason), and **ends with
+         *     any change of it**: a stop added, removed or transferred, the run cancelled, another rider, a call, a
+         *     corrected number, a payer or terms change asked for, a hold, the intake reopened, or the rider no longer
+         *     ready. A reorder leaves it standing. `If-Match` is the run's `ETag`. **Audited as
+         *     `dispatch.run.approved`.**
+         */
+        post: operations["approveDeliveryRunLoad"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/delivery-runs/{id}/withdraw-approval": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Withdraw the approval of a draft's load
+         * @description Permission `dispatch.run.dispatch` at the run's hub. The live approval of a `DRAFT` ends with the
+         *     officer's `reason` (blank is `REASON_REQUIRED`); with none live, `STATE_CONFLICT` (`no_approval`). No
+         *     state moves; after the rider's receipt the act is the recall. `If-Match` is the run's `ETag`. **Audited
+         *     as `dispatch.run.approval_withdrawn`.**
+         */
+        post: operations["withdrawDeliveryRunApproval"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/delivery-runs/{id}/acknowledge-load": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The rider acknowledges the load Ops approved
+         * @description Permission `dispatch.run.execute`, **the assigned Rider only**, at both hosts of the Rider app. **The receipt is the
+         *     commit** (D-02-33): the rider acknowledges the exact load Ops approved, and **in one transaction** the approval is
+         *     consumed (`RECEIVED`), the receipt and its parcels are written, the run moves `DRAFT` to `DISPATCHED`, every order of
+         *     the load moves to `ASSIGNED` (from `READY_FOR_DISPATCH`, or from `AWAITING_RECIPIENT_CONFIRMATION` for a parcel that
+         *     left conditionally) and **one expectation of cash is recorded for each parcel whose recipient owes an amount at the
+         *     door** (an expectation, never cash: no money changes hands and no custody starts). A failed write of any of them
+         *     leaves none of the others. **It does not start the run**: only the rider's `startDeliveryRun` does, and no
+         *     notification is sent to the rider.
+         *
+         *     The body names the approval and the `review_token` of the facts the rider was shown (`approved_load` of its read of
+         *     the draft); the rider verifies the exact parcels it was shown, and **nobody else's word acknowledges them**. A run that
+         *     is not the rider's and a run that does not exist are one answer, `NOT_ASSIGNED_RIDER`.
+         *
+         *     **In the order it is judged**, under the run's lock (the run, then its orders in identifier order, then the rider's own
+         *     lock): **a receipt that already stands for the approval named is answered first**, whatever the run's `ETag` has become,
+         *     with its actual recorder (the rider, or the officer who recorded it on the rider's word), so that a lost response is
+         *     resolved without a second handover. Then `If-Match` (`STATE_CONFLICT`, `etag_mismatch`); the run is a draft
+         *     (`not_draft`) and the approval named is its live one (`approval_not_live`: a request naming any other ends nothing, and
+         *     never ends a newer approval); **its day has not ended** (`approval_expired`: the end of the day in force while the
+         *     approval stood, once reached, stays reached, so a later extension of the cutoff or a delayed day-end worker revives
+         *     nothing); every material fact it recorded is as it is now (`facts_changed`); the digest the rider was shown is the
+         *     load's (`review_stale`: the approval stands and the rider reads again); and **every check of the approval holds
+         *     again**: the rider, its device and its bike, the gates, the holds, the payer proposals (each failing parcel in
+         *     `details.violations`, the code by the precedence of `approveDeliveryRunLoad`). **A refusal that found the approval no
+         *     longer true has ended it (`DAY_ENDED` or `FACTS_CHANGED`) and that is committed, not rolled back with the refusal.**
+         *
+         *     **The answer is the run as its rider reads it now**: the receipt, each parcel's card, **the recipient's name, number and
+         *     place as written on the parcel beside the card's, the differences marked** (`original`, `differences`), the count of the
+         *     run's parcels for each recipient (`recipient_parcel_count`) and the amount due at the door; **never the delivery fee**.
+         *     **Audited as `dispatch.run.dispatched`** in the rider's name.
+         */
+        post: operations["acknowledgeDeliveryRunLoad"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/delivery-runs/{id}/record-receipt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record the receipt of a load on the rider's own direct word
+         * @description Permission `dispatch.run.dispatch` at the run's hub, **which no bundle holds** (live dispatch stays disabled until the
+         *     owner accepts the whole path). An officer records the receipt **for the rider**, on the rider's **own direct
+         *     confirmation** that the exact approved parcels are in hand: `confirmation_method` says how that word reached the
+         *     officer (`IN_PERSON`, or `PHONE_CALL` with the rider itself; **a supervisor's, a colleague's or any relayed word is no
+         *     method**) and `reason` says why the rider could not acknowledge it itself, and is only a **connectivity loss** or a
+         *     **temporary technical problem**. The officer is the one of the session and no field of the body. It is the same act as
+         *     `acknowledgeDeliveryRunLoad` (one transaction, one receipt for one approval, the same order of judgement, the same
+         *     refusals and the same answer), **and it never bypasses what the rider's own act would face**: an unusable device, a
+         *     rider who is suspended or unavailable, a bike that was reported, a closed day and a changed fact each refuse it. **It
+         *     does not start the run.**
+         *
+         *     **The receipt that exists is shown before another is recorded**: a request naming an approval whose receipt stands is
+         *     answered with that receipt, under any `Idempotency-Key` and whatever the run's `ETag`, with **its actual recorder, method
+         *     and reason** (not the caller's), so that an officer whose response was lost, or who meets the rider's own
+         *     acknowledgement, records no second handover. A rider's and an officer's request for the same approval at once leave one
+         *     receipt, one issue and one recorder. `If-Match` is the run's `ETag`. **Audited as `dispatch.run.dispatched`**, in the
+         *     officer's name, with the method and the reason; a refused attempt as `dispatch.run.rollback`.
+         */
+        post: operations["recordDeliveryRunLoadReceipt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/delivery-runs/{id}/load-discrepancies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The rider reports a parcel missing, unexpected or damaged
+         * @description Permission `dispatch.run.execute`, **the assigned Rider only**, at both hosts of the Rider app, with an `Idempotency-Key`
+         *     (a run that is not the rider's and one that does not exist are one answer, `NOT_ASSIGNED_RIDER`). The rider reports against
+         *     **the load it names**, the `approval_id` it reviewed before the receipt or the `receipt_id` it holds after it (exactly one:
+         *     `VALIDATION_FAILED`, `names_the_load`), never the latest by guess; a load that is not this rider's is `STATE_CONFLICT`
+         *     `not_this_load`, and one that is no longer the run's load is `approval_not_live` or `receipt_not_active`. The rider reports: a parcel **missing**, one it **did not expect**, one **damaged** (with the photographs of it) or
+         *     **another fault** in words. **The rider adds no parcel**: a parcel it names is one of the load (`VALIDATION_FAILED`,
+         *     `not_in_the_load`), and one it did not expect is told by what it read on it (`parcel_reference`), which Ops identifies.
+         *     A damaged parcel cites one to five **stored** photographs (`evidence_ids`) that this rider captured of that very parcel
+         *     (`damage_photographs`); no other report cites any. A count that matches proves nothing and is no reason to refuse a report.
+         *
+         *     **Before the receipt** the first report ends the approval it was made against (the cause `LOAD_DISCREPANCY`, recorded in
+         *     the rider's name) and the run stays a draft; **the other faults the rider found in that same load are reported against the same
+         *     approval while the investigation is open** (one fault of one parcel once: `already_reported`; a parcel missing and damaged is
+         *     `contradicts_open_report`). A request that raced the receipt and lost is told so (`STATE_CONFLICT`, `approval_received`) and is
+         *     made again as a dispute of the receipt: Ops resolves the report and approves the corrected list (a new approval, which is
+         *     refused while a report stands open, `STATE_CONFLICT` `discrepancy_open`). **After the receipt** the same operation is a
+         *     **dispute of the receipt**: it is linked to it, keeps the receipt and its recorder, flags the parcel and **blocks the start**
+         *     until a verified outcome or the recall closes it; it is never a second acknowledgement and never a silent reversal. A run that
+         *     has started is past it (`not_before_the_start`). **While a report is open its parcel stays on the run** and is out of every
+         *     transfer, removal, reallocation, planning, approval and receipt until Ops resolves it. **Audited as `dispatch.run.load_discrepancy_reported`.** The answer is the run as the rider
+         *     reads it, listing its reports.
+         */
+        post: operations["reportLoadDiscrepancy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/delivery-runs/{id}/load-discrepancies/{discrepancy_id}/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+                /** @description A report against the run's load (`DeliveryLoadDiscrepancy.id`). UUID v7. */
+                discrepancy_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ops resolves a report against a load
+         * @description Permission `dispatch.run.dispatch` at the run's hub, **which no bundle holds**, with an `Idempotency-Key`. The run's lock and the
+         *     report's own state decide, so no `ETag` is asked: a report is resolved once (`STATE_CONFLICT`, `already_resolved`).
+         *
+         *     **Before the receipt** (the run is a draft): a **missing** parcel is **removed from the load and placed under a parcel hold**
+         *     (`REMOVED_AND_HELD`: the hub's, the incident named in `incident_reference`, and never back in the pool); a **damaged** one is
+         *     taken off the same way and **isolated for Senior Ops** (`ISOLATED_FOR_SENIOR`, with its incident, escalated); a parcel **not
+         *     expected** is **identified** (`identified_order_id`, an order of the hub that is **none of this run's own live stops**, since a
+         *     parcel of the load is not one that was not expected: `VALIDATION_FAILED`, `identified_is_in_the_load`) and goes back to its own
+         *     assignment (`IDENTIFIED_RETURNED`) or is to be added after the checks (`IDENTIFIED_TO_ADD`, which `addDeliveryStops` judges and
+         *     which ends any approval); **another fault** is noted in words (`NOTED`). **An unexpected parcel is closed in two steps**: its
+         *     identification leaves the report open with what it waits for (`pending_action`), and the report closes only with its evidence, `RETURN_VERIFIED`
+         *     (the return is verified: `reference` required) or `ADDED` (the identified order is now a live stop of the run, which `addDeliveryStops`
+         *     let in under every check of an addition). A hold records **who is accountable** (the hub before any receipt: custody has not
+         *     moved; never the officer for recording it) apart from the officer who recorded it. The corrected list is a new approval. **After the
+         *     receipt** a dispute is closed by `VERIFIED`, a verified outcome in words (`note`), while the load stands received, and a parcel
+         *     reported missing needs the `reference` of the verification that found it (`verification_reference_required`); the recall of the load
+         *     still isolates a damaged parcel for Senior Ops. **Audited as `dispatch.run.load_discrepancy_resolved`.** The answer is the run as
+         *     staff read it.
+         */
+        post: operations["resolveLoadDiscrepancy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/delivery-runs/{id}/recall-load": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Recall a received load before its start, parcel by parcel
+         * @description Permission `dispatch.run.dispatch` at the run's hub, **which no bundle holds**; **before the start only** (`STATE_CONFLICT`,
+         *     `not_dispatched`, `no_receipt`). The first request opens the recall and **freezes the load**: no start, no edit and no
+         *     reissue, and **the rider stays accountable for every parcel the hub has not verified back**. Each request, with `If-Match` the
+         *     run's `ETag` (which moves with the recall), is **repeated as the hub verifies parcels**: `verified` lists parcels the hub has
+         *     physically verified back, each with the reference of its verification (the officer and the moment are the session's and the
+         *     database's); an escalation (`escalate`) **records the gap for Senior Ops and clears nothing**; `held` lists parcels a **Senior
+         *     Ops** holds as **not recovered**, each with its incident (a tier below Senior is `INSUFFICIENT_AUTHORITY`).
+         *
+         *     **It completes in the request that settles the last parcel, and only when every parcel of the receipt is verified or held.**
+         *     Then, in one transaction: the run is a **draft again** (its dispatch time cleared, the receipt marked `RECALLED` and kept, with
+         *     the recorder, as history); **each verified parcel returns to the state it held before the receipt** (ready, or awaiting its call
+         *     for one Ops carried) and its expectation of cash is **resolved** (`RECALLED`); **each held parcel keeps its claim**: its stop is
+         *     skipped as `NOT_RECOVERED`, its order stays `ASSIGNED`, its expectation stays open, its hold is live, and it is excluded from
+         *     planning, reissue and departure; the disputes still open are closed by the recall. A new approval and receipt make a new one;
+         *     **a checked replacement bike with the same rider and load is no recall**. **Audited as `dispatch.run.recalled`.** The answer is
+         *     the run as staff read it, with the recall parcel by parcel.
+         */
+        post: operations["recallDeliveryRunLoad"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5482,11 +6191,171 @@ export interface paths {
          * @description Permission `dispatch.run.assign` - **A S at own hub and P at all hubs (permissions.md), confirmed at MSC-DEC-232** (OQ-075
          *     closed 21 August 2026).
          *
-         *     A distinct permissioned act, not a step inside dispatch (MSC-DEC-222 applied
-         *     symmetrically). Assignment does **not** dispatch, and dispatch does **not** start the run:
-         *     three moments, three operations, each governing a different rule.
+         *     A distinct permissioned act, not a step inside dispatch (MSC-DEC-222 applied symmetrically). Assignment does **not**
+         *     dispatch, release or start the run. **A `DRAFT` run only**; the rider is `ACTIVE` and of the run's hub
+         *     (`RIDER_UNAVAILABLE` otherwise, and for a rider that cannot be seen); naming the rider the run already has changes
+         *     nothing. Another rider takes over the draft as it is: the calls follow the assignment, each keeping the officer or rider
+         *     who made it. **On a released run the new rider must be ready** (the verdict of the release), since its calls begin at
+         *     once: `RIDER_UNAVAILABLE` or `NO_SERVICEABLE_MOTORCYCLE`, every failure in `details.failures`; a draft not yet
+         *     released asks no readiness. **Audited as `dispatch.run.rider_assigned`.**
          */
         post: operations["assignDeliveryRider"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/delivery-runs/{id}/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Release a draft run for the rider's delivery-day calls
+         * @description Permission `dispatch.run.assign`, Ops only. A draft **of today, before the hub has ended its day** (the rider's calls on a draft end with
+         *     it), with an assigned rider and a parcel to call about
+         *     (`STATE_CONFLICT`: `not_draft`, `no_rider`, `not_service_day`, `no_eligible_work`), whose rider is **ready**: active,
+         *     checked in today, with an active registered device and a motorcycle of the pool that carries no open report and
+         *     passed the day's check (`RIDER_UNAVAILABLE` or `NO_SERVICEABLE_MOTORCYCLE`, every failure in `details.failures`).
+         *     **The release is written once**: the rider's calls begin, one notice in the rider's workload and **none to a
+         *     customer**; releasing a released run changes nothing. Stops added afterwards are marked `new_since_release`.
+         *     **Audited as `dispatch.run.released`.**
+         */
+        post: operations["releaseDeliveryRunForConfirmation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/delivery-runs/{id}/my-stops": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * The rider reorders its pending stops
+         * @description Permission `dispatch.run.execute`, **the assigned Rider only**, before departure. The list is every pending stop of
+         *     the run, once; they take the same places in the new order, and a completed or skipped stop keeps its number. **No
+         *     approval, assignment, price or custody changes.** A run that is not the rider's is `NOT_FOUND`. **Audited as
+         *     `dispatch.run.stops_reordered`.**
+         */
+        put: operations["reorderMyDeliveryStops"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/riders/{id}/readiness": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Check a rider in for today and name the motorcycle it takes
+         * @description Permission `dispatch.readiness.record`: Ops for a rider of its hubs, **a Rider for itself** (another rider is
+         *     `NOT_FOUND`). One check-in for a rider and today (`SERVICE_DATE_NOT_PERMITTED` otherwise); a later one corrects it.
+         *     `motorcycle_registration` left out keeps the bike held, `null` gives it back (staff only), and a registration takes
+         *     that bike. **At most one rider holds a bike and one bike a rider, across days** (`STATE_CONFLICT`, `motorcycle_held`);
+         *     a change of bike, or another bike after one was given back today, is a **substitution** and takes
+         *     `dispatch.motorcycle.substitute` (`INSUFFICIENT_AUTHORITY`; a Rider never substitutes: `PERMISSION_DENIED`). A
+         *     reported bike is not given out (`NO_SERVICEABLE_MOTORCYCLE`). `motorcycle_serviceable` is the day's manual check of
+         *     the bike held. The answer is the verdict. **Audited as `dispatch.readiness.recorded`.**
+         */
+        put: operations["recordRiderReadiness"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/rider-readiness": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The riders' readiness for a day, and the motorcycles reported
+         * @description Permission `dispatch.read`, Ops only, hub-scoped. Each rider of the hubs with its check-in, the bike it holds and
+         *     the verdict's failures for `service_date`, keyset pages; and the open motorcycle reports of those hubs, each with
+         *     the `etag` its clearance takes.
+         */
+        get: operations["listRiderReadiness"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/motorcycle-reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Report a motorcycle, which blocks it at once
+         * @description Permission `dispatch.readiness.record`: **a Rider for the bike it holds** (another is `NOT_FOUND`), Ops for any bike
+         *     of its hubs (`hub_id` where nobody holds it). **The bike is blocked from every new release, approval and start at
+         *     once**, whoever holds it, until Senior Ops or above clears it. A spare never clears it. **Audited as
+         *     `dispatch.motorcycle.reported`.**
+         */
+        post: operations["reportMotorcycleIssue"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/motorcycle-reports/{id}/clear": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Clear a reported motorcycle for service
+         * @description Permission `dispatch.motorcycle.clear` (Senior Ops and the Platform Admin). The one way back for a reported bike,
+         *     with a reason, once (`STATE_CONFLICT`: `already_cleared`, or a stale `If-Match`). A repair invoice is never
+         *     clearance. **Audited as `dispatch.motorcycle.cleared`.**
+         */
+        post: operations["clearMotorcycleForService"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5579,10 +6448,25 @@ export interface paths {
         put?: never;
         /**
          * Rider starts the run
-         * @description Rider only, assigned rider only. **Dispatch notifies; only the rider starts** (24.6). Starting
-         *     moves the run to `IN_PROGRESS` and **every order of the run from `ASSIGNED` to
-         *     `OUT_FOR_DELIVERY`** in the same transaction (state-machines.md 9; the Product Owner's ruling of
-         *     6 December 2026). Dispatch is not delivery: no terminal outcome follows from either.
+         * @description Permission `dispatch.run.execute`, **the assigned Rider only**, at both hosts of the Rider app. **Dispatch notifies; only the rider starts** (24.6): an officer is told
+         *     `PERMISSION_DENIED` (the key is the Rider's alone, D-02-14), and there is **no assisted start, no offline start and no automatic start**. A run that is not the rider's and a run
+         *     that does not exist are **one answer**, `NOT_ASSIGNED_RIDER` (a rider that acts on work that is not its own is told so).
+         *
+         *     **What it requires, in the order it is judged**, under the run's lock, then its orders' and the rider's own. `If-Match` is the `ETag` of the run as the rider reads it now
+         *     (`STATE_CONFLICT`, `etag_mismatch`). The run was **received** and is `DISPATCHED`: a run never received is `STATE_CONFLICT` (`not_received`), one already started `already_started`,
+         *     and the rider holds the run's **current receipt** (`no_receipt`). **No recall is open** (`recall_open`) **and no dispute of the receipt is open** (`dispute_open`): a parcel reported
+         *     after the receipt blocks the start until a verified outcome or the recall. The run is started **on its service date** on the hub's clock (`SERVICE_DATE_NOT_PERMITTED`, `service_date_not_reached`
+         *     or `service_date_passed`). **The rider is ready again**: its device and its bike are judged at the moment of the start (`RIDER_UNAVAILABLE`, `NO_SERVICEABLE_MOTORCYCLE`). A run with
+         *     nothing left to send is `STATE_CONFLICT` (`nothing_to_depart`).
+         *
+         *     **In one transaction** the run moves to `IN_PROGRESS` with its start time, and **only the parcels of the current receipt that were not recovered, not restored by a recall and not
+         *     gone already** move from `ASSIGNED` to `OUT_FOR_DELIVERY`: a parcel a recall left `ASSIGNED` as not recovered never departs, and an earlier receipt of a recalled run starts nothing. **No stop
+         *     moves** (the first stop's arrival is `SLICE-003`'s), no outcome and no proof are written, and nothing is sent. Dispatch is not delivery. The start is **online only**: the controlled
+         *     offline start is carried to `SLICE-016` (D-02-33).
+         *
+         *     **It carries no `Idempotency-Key`; `If-Match` is what makes a repeat safe.** A start that went through has moved the run's `ETag`, so a second attempt with the token it was sent with is
+         *     `STATE_CONFLICT` and writes nothing, and the rider reads the run again to see it has started. **Audited as `dispatch.run.started`**, once, in the rider's name. The answer is the run as the
+         *     rider reads it, **with its stops and their cards and landmarks**.
          */
         post: operations["startDeliveryRun"];
         delete?: never;
@@ -8225,6 +9109,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/delivery-commitment-revisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Revise several promises, each judged on its own
+         * @description `delivery.commitment.revise`; SLICE-002, task B5. One day, reason and party for up to 64 parcels,
+         *     **each judged on its own day, rules and version and committed on its own** by
+         *     `reviseDeliveryCommitment`: the answer lists what became of each, a refusal naming its code, rule and
+         *     next authorised action, and leaving the others done. The `Idempotency-Key` belongs to the whole request: the same request retried runs each parcel's own retry and revises nothing
+         *     twice (also after an interruption part way); **the same key with another body is `IDEMPOTENCY_KEY_CONFLICT` and no parcel is touched**. A duplicate parcel in one request is `VALIDATION_FAILED`.
+         */
+        post: operations["reviseDeliveryCommitments"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/orders/{id}/delivery-commitment": {
         parameters: {
             query?: never;
@@ -8238,21 +9146,24 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Revise the committed delivery date or window
-         * @description `delivery.commitment.revise` - MSC-DEC-305, MSC-DEC-307. Appends a new DeliveryCommitment
-         *     row. It NEVER updates the current one: the previous row keeps its committed_date and is
-         *     marked superseded.
+         * Revise the committed delivery date
+         * @description `delivery.commitment.revise` - MSC-DEC-305, MSC-DEC-307; SLICE-002, task B5 (D-02-19, D-02-41). Appends a new commitment row and supersedes the current one; **the original is never
+         *     changed**, which is what makes a missed promise provable. **`If-Match` is the `ETag` of `listDeliveryCommitments`**: a promise revised since is `STATE_CONFLICT` with the rule
+         *     `etag_mismatch`.
          *
-         *     **A revision without an attribution reason is refused** - COMMITMENT_REASON_REQUIRED. The
-         *     same change means opposite things depending on cause: a recipient deferring to Thursday is
-         *     service working, and a breakdown pushing to Thursday is a failure Melarc owes an
-         *     explanation for.
+         *     **The reason is mandatory and belongs to the party that asked** - `COMMITMENT_REASON_REQUIRED` without it, `VALIDATION_FAILED` (`reason_party`) for a reason with another party's name:
+         *     `CUSTOMER_DEFERRED` is the recipient's, `SENDER_SCHEDULED` the sender's, `CORRIDOR_SCHEDULE` and `MELARC_DELAY` Melarc's (`CONTACT_UNSUCCESSFUL` is the system's alone, set when nobody was reached and the next day was queued; no officer states it). The same change means opposite things depending on cause.
          *
-         *     **A missed commitment is not repaired by revising it.** Superseding Tuesday with Wednesday
-         *     leaves Tuesday's row intact, which is what makes the miss provable.
+         *     **The date is judged by the database, by the rule a routine reschedule on a call is judged by** (`reschedule_judgement`): an operating day (`SERVICE_DATE_NOT_PERMITTED`: a Sunday, a day
+         *     that has passed), not the day already promised, not a parcel held by a refusal, a dispute or a restriction, not past dispatch, standing on no run that is not a draft, **no change of
+         *     price** (a date that adds or removes the corridor's off-day fee is never revised here: it goes through the order-terms change, the controlled repricing) and **inside the hub's window of
+         *     days from the original scheduled date** (`delivery_reschedule_window_days`: 14 days at the Accra hub, set by the owner on 16 December 2026 and given by the seed and by migration 0225; no default is taken in code, so a hub with no value in force has no window and a revision there is `STATE_CONFLICT` with the rule `window_unset`, and a value that is not a whole number of days from 1 to 365 is `window_invalid`; beyond it, `beyond_window`,
+         *     which waits for the Vendor's agreement and the Senior Ops extension). Each refusal names its rule in `details.rule`. A live approval of the parcel's load ends. **A parcel that stands on a draft planned for another
+         *     day is taken off it in the same change**, its stop kept as history with the system's reason `RESCHEDULED`; nobody puts it on another run by itself (Ops adds it to a draft of its
+         *     new day), and a parcel that is on a draft of another day by any other way still holds the approval (`date_mismatch`).
          *
-         *     **A rider does not hold this key.** An instruction given at a door is recorded and passed
-         *     to Ops.
+         *     **A rider does not hold this key.** An instruction given at a door is recorded and passed to Ops. Ops Staff and Senior Ops hold the key at their own hub and the Platform Admin at every hub
+         *     (permissions.md; the owner, 16 December 2026).
          */
         post: operations["reviseDeliveryCommitment"];
         delete?: never;
@@ -8273,16 +9184,12 @@ export interface paths {
         };
         /**
          * The full commitment history for an order
-         * @description `delivery.read`. Every commitment the order has carried, oldest first, each with its
-         *     default_date, requested_date, committed_date, attribution reason and actors.
+         * @description `delivery.read`; SLICE-002, task B5 (D-02-17). Every commitment the order has carried, oldest first, each with its default date, requested date, committed date, attribution reason and party.
+         *     **An officer of the order's hub reads it, the rider that holds the order's call, and the Vendor of the order** (an order that is not theirs is `NOT_FOUND`). A Vendor and a rider
+         *     are never told which officer approved a change (`approved_by_staff_id` is null to them).
          *
-         *     **This is the record that answers whether Melarc kept its promise**, which a single
-         *     mutable delivery_date could not.
-         *
-         *     **Paginated — post-session audit remediation, CRIT-10's sibling.** Bounded in practice
-         *     by one order's own revision count, unlike `listPickupManifests`'s hub-lifetime growth —
-         *     included for envelope consistency across every list operation, not because this one is
-         *     at material risk of the memory or timeout failure CRIT-10 named.
+         *     **This is the record that answers whether Melarc kept its promise**, which a single mutable delivery date could not. **The `ETag` is the version `reviseDeliveryCommitment` takes as `If-Match`.**
+         *     The history of one order is the count of its revisions, so it is answered whole: `next_page_token` is always null and a `page_token` is refused.
          */
         get: operations["listDeliveryCommitments"];
         put?: never;
@@ -9084,16 +9991,186 @@ export interface paths {
         put?: never;
         /**
          * Vendor supplies a corrected or alternative recipient contact
-         * @description A Vendor responding to a recipient-contact exception on their OWN order.
-         *
-         *     **This is an input, not an authority.** A corrected number arriving here does not become the
-         *     recipient's number: Ops applies the controlled correction. **The channel must not decide who
-         *     has authority** - a response captured by Ops from official WhatsApp reaches this same
-         *     canonical workflow and carries exactly the same weight.
-         *
-         *     Vendor scope is their own order relationship and nothing wider. Gate B scope is unchanged.
+         * @description A Vendor responding about its OWN held parcel (SLICE-002, task B3; D-02-20). **This is an input, not an authority**: a corrected number does not become the recipient's number; an officer applies it by
+         *     the existing act, once. What an officer receives by WhatsApp, telephone or SMS carries exactly the same weight (`recordContactInstruction`). Refused `STATE_CONFLICT` while nothing is held.
          */
         post: operations["submitVendorContactAssistance"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orders/{id}/hold-instruction": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Vendor says what it wants done with its held parcel
+         * @description One of four instructions about the Vendor's OWN held parcel (SLICE-002, task B3). **Recording one acts on nothing**: a fee cover, a return or more time is decided by its own act; a note alone is no instruction.
+         */
+        post: operations["recordVendorHoldInstruction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orders/{id}/contact-instructions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ops records what a sender said outside the app
+         * @description A WhatsApp reply, a telephone instruction or an SMS reply from a registered Vendor or an individual sender (SLICE-002, task B3; D-02-51): the same weight as a portal submission, no callback and no written
+         *     confirmation asked. It changes nothing: applying it is `correctOrderRecipient` or `addOrderContact` naming its `instruction_id`, which links it once, and only the act that does what it says: a corrected
+         *     number is made official by the correction; an alternative contact is added as an alternative line, a directions helper as a directions helper, each from the sender or the recipient (`instruction_mismatch`
+         *     otherwise). Until it is applied it gives no rider a call back and no clearance.
+         */
+        post: operations["recordContactInstruction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orders/{id}/hold-follow-up": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ops sets a follow-up or a dispatch-review flag on a held parcel
+         * @description A dated follow-up, or a flag that the parcel wants a dispatch decision (SLICE-002, task B9). **Neither is a delivery date nor any authority to dispatch**, and no state moves.
+         */
+        post: operations["recordHoldFollowUp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orders/{id}/hold-extension": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Senior Ops gives a held parcel its one extension
+         * @description **Senior Ops or the Platform Admin** (`INSUFFICIENT_AUTHORITY` for anyone else), on the Vendor's agreement and with a reason (SLICE-002, task B2; D-02-13 (f)). One for an order, ever. **Each limit is anchored to its
+         *     own original deadline**: the hold's review moves from the review day by the extension's days, and a new delivery day may be agreed for up to the original window plus those days, inclusive, in Accra
+         *     (`delivery_date_limit`, fixed now and never recalculated; null where that part had already passed). Once the hold's own extended day has passed nothing is granted (`extension_deadline_passed`). **An
+         *     individual sender's parcel is refused `extension_needs_vendor`**: nobody is yet ruled to agree for it. While it runs the parcel is out of the senior queue; at its expiry it returns, and the extension is
+         *     answered only once that review exists. **The extension is permission to wait and nothing more**: a parcel leaves the queue for what it still waits for (a refusal stays `REFUSED`, a change asked for stays
+         *     `DETAILS_CORRECTION_REQUIRED`), and a refusal is lifted only by both words. **It is given to a hold of any kind but two** (5.206.0, the owner's decision of 22 December 2026): a contact that failed, a wrong number
+         *     awaiting correction, a pending arrangement, a postponement, a refusal and a disputed fee may each have it, as more time to wait, with the restriction and the duty to escalate as they were (it reinstates no refusal,
+         *     settles no fee, releases no custody and starts no run). **It is not given to a parcel that is missing, damaged or under a physical investigation** (an open parcel hold or an open report of the load: `STATE_CONFLICT`, rule
+         *     `extension_physical_hold`), **or to an order the recipient denied** (rule `extension_order_denied`), and that restriction controls whatever other reason the parcel has: it is judged from the facts, so a parcel under a
+         *     senior review is refused as it was before it. The offer of `listHeldParcels` is this same judgement.
+         */
+        post: operations["decideHoldExtension"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orders/{id}/confirmation/reinstate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record the two words that answer a refusal
+         * @description The recipient's fresh agreement **and** the Vendor's confirmation, recorded by officers in either order (R1 section 1.6; SLICE-002, tasks B9 and B3). With both, the parcel is called again; the Vendor's
+         *     word alone never lifts a refusal, and the same conversation does not override it.
+         */
+        post: operations["reinstateRefusedConfirmation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orders/{id}/contact-exceptions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /**
+         * A parcel's contact exception, for an officer or its Vendor
+         * @description The hold, what the sender said, and the notices decided about it (SLICE-002, task B3), each with whether it still stands; an officer is told what became of each channel (never that anyone read it), whether
+         *     the Vendor's portal can be read and what is left to do (`next_action`: `CONTACT_SENDER` also where a message asks the sender to act in a portal it cannot open or that the officer cannot tell it can, once for the
+         *     parcel, on its latest asking notice); the Vendor is given the entry published to its portal, in approved words only. An officer of the hub reads all of it, with who recorded what; the Vendor of the order reads its own,
+         *     customer-safe: no officer, no internal next step, no number it did not give.
+         */
+        get: operations["getOrderContactException"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/held-parcels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The parcels held from going out, each once, oldest hold first
+         * @description `dispatch.read` at the hubs of the grant (SLICE-002, task B9): every parcel under a physical hold, the senior queue (an open review first, with its `issue` beside it, also a disputed parcel the recipient has
+         *     since confirmed), a refusal, a dispute, an arrangement to decide, an unresolved contact or a day agreed
+         *     ahead, **each under one heading**, with since when, the age in days, the next step and who owns the call. A held parcel is shown held, never merely absent.
+         */
+        get: operations["listHeldParcels"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -9110,24 +10187,41 @@ export interface paths {
             };
             cookie?: never;
         };
-        get?: never;
+        /**
+         * The requests of a different place for a parcel, and their history
+         * @description `dispatch.read`. Every request, newest first: who asked and who recorded it, the place in force then
+         *     (`original`) and the place asked for (`requested`), what was agreed on the call and the decision
+         *     (`APPLIED_BY_RULE` in the call's own transaction, `ACCEPTED` or `DECLINED` by Ops, `APPLIED_BY_CHANGE`
+         *     by a correction or change of terms that made exactly that place the one in force). **An officer of
+         *     the parcel's hub reads it, and the rider that holds the parcel's call** (who is not told an officer's
+         *     decision note). **The `ETag` is the version `decideDeliveryLocationChange` takes as `If-Match`.**
+         *
+         *     **The list is whole** (5.190.0; before it ended at the fiftieth request): every request of the parcel is in it, however
+         *     many there are, and the `ETag` is made of every request's identifier and decision, so that a change to an old request
+         *     moves the version and an old request waiting can be decided. **An officer reads the words with any telephone number in
+         *     them masked to its last three digits**: the `address` and the `landmark` of `original` and of `requested`, `note` and
+         *     `decision_note` (a number written in them, as `024 400 0103`, reads `*******103`). The rider that holds the call reads
+         *     the places and its call's note as they were written. The words as they were stored, the `ETag` and every decision
+         *     are those of the whole text; no member changes, and no number a field promises to dial is among these.
+         */
+        get: operations["listDeliveryLocationChanges"];
         /**
          * Ops decides a delivery-location change
-         * @description **Ops authority, never the rider's**. Ops assesses serviceability, hub
-         *     ownership, corridor and service-day rules, pricing effect and route feasibility.
-         *
-         *     **The original destination survives.** original_location is never overwritten; the record
-         *     keeps what was asked for, what was authorised, by whom, and why. Vendor is notified.
-         *
-         *     **INSUFFICIENT_AUTHORITY is the code a rider gets here, and PERMISSION_DENIED is not.**
-         *     The Rider holds dispatch.recipient_confirmation.work on the parcels of a run assigned to it, a
-         *     draft included (permissions.md, widened at MSC-DEC-361 so a rider may make the PRE_DISPATCH
-         *     call, the first one since the Product Owner's ruling of 6 December 2026), so the key check passes
-         *     and the standing check is what refuses. state-machines.md 11 names INSUFFICIENT_AUTHORITY
-         *     on the AWAITING_ATTEMPT to DETAILS_CORRECTION_REQUIRED row - SIGNED, and re-signed at
-         *     MSC-DEC-366 - and this operation had not declared it. errors-and-enums.md keeps the two
-         *     apart deliberately: one means the actor lacks the key, the other that the actor holds the
-         *     key and not the standing.
+         * @description **Ops authority, never the rider's** (a rider holds the call's key and not the standing:
+         *     `INSUFFICIENT_AUTHORITY`). `ACCEPT` applies the requested place by the recipient's correction where
+         *     that can take it (the same zone and price, no pin, nothing paid for, reserved, dispatched or held);
+         *     otherwise `STATE_CONFLICT` names the rule and the next authorised action in `details`
+         *     (`needs_terms_change` with `REQUEST_TERMS_CHANGE`: the maker and checker of the terms change, both
+         *     price versions kept; `order_progressed` with `SETTLE_THE_PAYMENT_FIRST`; `held`; `order_dispatched`).
+         *     `DECLINE` needs a note, keeps the original place and returns the parcel to be called
+         *     (`DETAILS_CORRECTION_REQUIRED` to `AWAITING_ATTEMPT`). Where the recipient agreed to exactly what is
+         *     applied, on the same day, the call that was made confirms it and nobody is rung again. **The
+         *     original destination survives, and the delivery code's destination never moves.** `If-Match` is the
+         *     `ETag` of the list. The `request` of the answer is the request as the list shows it to an officer (a
+         *     telephone number written in its words is masked to its last three digits), **and so is the answer of a
+         *     retry under the same key** whenever that answer was stored (5.194.0: the recorded outcome and its status are
+         *     told, and the stored answer is not changed); the place that is applied is the one that was stored, as it was
+         *     written.
          */
         put: operations["decideDeliveryLocationChange"];
         /**
@@ -10911,61 +12005,73 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        /** @description One commitment state for an order. APPEND-ONLY: a row is never updated except to set supersededAt. The current commitment is the row with no supersededAt. */
+        /** @description One commitment state for an order. APPEND-ONLY: a row is never updated except to set superseded_at. The current commitment is the row with no superseded_at. */
         DeliveryCommitment: {
             /** Format: uuid */
             id: string;
-            /** Format: uuid */
-            orderId: string;
-            /** @description 1 for the original commitment */
             sequence: number;
-            /**
-             * Format: date
-             * @description The calculated service date. Carried forward unchanged on every revision - it answers what ordinary service would have produced, and recomputing it destroys that.
-             */
-            defaultDate: string;
-            /**
-             * Format: date
-             * @description What the sender or recipient asked for.
-             */
-            requestedDate?: string | null;
-            /**
-             * Format: date
-             * @description What Melarc promised
-             */
-            committedDate: string;
-            /** @example 10:00 */
-            committedWindowStart?: string | null;
-            /** @example 16:00 */
-            committedWindowEnd?: string | null;
-            /** @description Mandatory from sequence 2 onward. A CommitmentChangeReason. */
-            changeReasonCode?: string | null;
+            /** Format: date */
+            default_date: string;
+            /** Format: date */
+            requested_date: string | null;
+            /** Format: date */
+            committed_date: string;
             /** @enum {string|null} */
-            requestedByParty?: "SENDER" | "RECIPIENT" | "MELARC" | "SYSTEM" | null;
+            change_reason_code: "CUSTOMER_DEFERRED" | "SENDER_SCHEDULED" | "CORRIDOR_SCHEDULE" | "MELARC_DELAY" | "CONTACT_UNSUCCESSFUL" | null;
+            /** @enum {string|null} */
+            requested_by_party: "SENDER" | "RECIPIENT" | "MELARC" | "SYSTEM" | null;
             /** Format: uuid */
-            approvedByStaffId?: string | null;
-            /**
-             * Format: date-time
-             * @description Pickup custody, not hub arrival. Internal delay after pickup does not move it.
-             */
-            slaStartAt: string;
+            approved_by_staff_id: string | null;
             /** Format: date-time */
-            createdAt: string;
+            created_at: string;
             /** Format: date-time */
-            supersededAt?: string | null;
+            superseded_at: string | null;
+        };
+        DeliveryCommitmentList: {
+            items: components["schemas"]["DeliveryCommitment"][];
+            next_page_token: null;
         };
         DeliveryCommitmentRevision: {
             /** Format: date */
-            committedDate: string;
-            committedWindowStart?: string | null;
-            committedWindowEnd?: string | null;
-            /** Format: date */
-            requestedDate?: string | null;
-            /** @description Mandatory. CUSTOMER_DEFERRED, SENDER_SCHEDULED, CORRIDOR_SCHEDULE or MELARC_DELAY. Without it the revision is refused - the same change means opposite things depending on cause. */
-            changeReasonCode: string;
+            committed_date: string;
             /** @enum {string} */
-            requestedByParty: "SENDER" | "RECIPIENT" | "MELARC" | "SYSTEM";
-            note?: string | null;
+            change_reason_code?: "CUSTOMER_DEFERRED" | "SENDER_SCHEDULED" | "CORRIDOR_SCHEDULE" | "MELARC_DELAY";
+            /** @enum {string} */
+            requested_by_party: "SENDER" | "RECIPIENT" | "MELARC";
+        };
+        DeliveryCommitmentBulkRevision: {
+            /** Format: date */
+            committed_date: string;
+            /** @enum {string} */
+            change_reason_code?: "CUSTOMER_DEFERRED" | "SENDER_SCHEDULED" | "CORRIDOR_SCHEDULE" | "MELARC_DELAY";
+            /** @enum {string} */
+            requested_by_party: "SENDER" | "RECIPIENT" | "MELARC";
+            items: {
+                /** Format: uuid */
+                order_id: string;
+                if_match: string;
+            }[];
+        };
+        DeliveryCommitmentBulkResult: {
+            results: {
+                /** Format: uuid */
+                order_id: string;
+                /** @enum {string} */
+                status: "REVISED" | "REFUSED";
+                confirmation_reset?: boolean;
+                etag?: string;
+                code?: string;
+                rule?: string;
+                next_action?: string;
+            }[];
+        };
+        DeliveryCommitmentRevised: {
+            commitment: components["schemas"]["DeliveryCommitment"];
+            /** Format: date */
+            previous_committed_date: string;
+            /** Format: date */
+            original_committed_date: string;
+            confirmation_reset: boolean;
         };
         ServiceWindowOverride: {
             /** @example 08:30 */
@@ -11821,10 +12927,10 @@ export interface components {
              */
             state: "QUEUED" | "LEASED" | "RETRYABLE" | "SENT" | "DELIVERED" | "FAILED" | "SUPPRESSED" | "EXPIRED";
             /**
-             * @description Why a `SUPPRESSED` message was held back and never sent; present exactly when the state is `SUPPRESSED`. `CHANNEL_NOT_AVAILABLE` is an email in an environment whose provider is a text provider (no email provider exists until release gate G3). `DESTINATION_REFUSED` is reserved for the day the provider's refusals can be told apart; until then every refusal by the provider is a `FAILED` message with the provider's closed word.
+             * @description Why a `SUPPRESSED` message was held back and never sent; present exactly when the state is `SUPPRESSED`. `CHANNEL_NOT_AVAILABLE` is an email in an environment whose provider is a text provider (no email provider exists until release gate G3). `AMOUNT_UNRESOLVED` is a recipient's morning SMS whose amount waits on a payer correction or a change of terms (never guessed); `LEGAL_BASIS_PENDING` is a kind whose legal basis the owner has not cleared (the heads-up, `OQ-028`). `DESTINATION_REFUSED` is reserved for the day the provider's refusals can be told apart; until then every refusal by the provider is a `FAILED` message with the provider's closed word.
              * @enum {string|null}
              */
-            suppression_reason?: "KILL_SWITCH" | "NUMBER_LIMIT" | "DAY_LIMIT" | "WINDOW_LIMIT" | "DESTINATION_NOT_ALLOWED" | "DESTINATION_REFUSED" | "NO_DESTINATION" | "OVERTAKEN" | "WORDING_NOT_APPROVED" | "CHANNEL_NOT_AVAILABLE" | null;
+            suppression_reason?: "KILL_SWITCH" | "NUMBER_LIMIT" | "DAY_LIMIT" | "WINDOW_LIMIT" | "DESTINATION_NOT_ALLOWED" | "DESTINATION_REFUSED" | "NO_DESTINATION" | "OVERTAKEN" | "WORDING_NOT_APPROVED" | "CHANNEL_NOT_AVAILABLE" | "AMOUNT_UNRESOLVED" | "LEGAL_BASIS_PENDING" | null;
             /**
              * @description How the last attempt or the message ended, as a closed word and never as a provider's text.
              * @enum {string|null}
@@ -12396,9 +13502,16 @@ export interface components {
             items: components["schemas"]["PayerCorrection"][];
             next_page_token: string | null;
         };
+        /** @description A change of the place (`location`) or, since 5.179.0, of the day where that changes the price (`committed_date` with its reason and the party that asked: a premium day of a corridor, or back to its batch day), one of the two. */
         OrderTermsChangeRequest: {
+            /** Format: date */
+            committed_date?: string;
+            /** @enum {string} */
+            change_reason_code?: "CUSTOMER_DEFERRED" | "SENDER_SCHEDULED" | "CORRIDOR_SCHEDULE" | "MELARC_DELAY";
+            /** @enum {string} */
+            requested_by_party?: "SENDER" | "RECIPIENT" | "MELARC";
             /** @description The address the order is to go to. It replaces the address and the place the order holds; the server places it in a zone of the hub. */
-            location: {
+            location?: {
                 address: string;
                 landmark?: string;
             };
@@ -12418,6 +13531,21 @@ export interface components {
             /** @description The `reviewed_terms` of the read, required to `APPROVE` (VALIDATION_FAILED without it) and never needed to `REJECT`. The approval is of exactly these terms. */
             reviewed_terms?: string;
             note?: string;
+            vendor_consent?: {
+                /** @enum {string} */
+                channel: "PORTAL" | "PHONE" | "WHATSAPP" | "SMS";
+                given_by: string;
+            };
+        };
+        /** @description 5.208.0. What an authorised officer records of the recipient's agreement to a dearer change (`recordOrderTermsAgreement`): how the officer received it and the amount the recipient agreed to pay. The officer who recorded it, the time and the version of the facts are the server's. */
+        OrderTermsAgreementRecord: {
+            /**
+             * @description How the officer received the recipient's agreement, as it was: `PHONE_CALL` for a conversation by telephone, `WHATSAPP` for a message on WhatsApp. One is never recorded as the other, and nothing is attached.
+             * @enum {string}
+             */
+            channel: "PHONE_CALL" | "WHATSAPP";
+            /** @description The recipient's own share after the change, in actual amounts: exactly the share the change proposes for them (`proposed.payer_allocation.recipient_minor`), which the officer told the recipient. Another amount is `VALIDATION_FAILED`. */
+            recipient_amount: components["schemas"]["Money"];
         };
         /** @description A route, its price, the portions of the payers and the commercial state they give, in actual amounts. */
         OrderTermsView: {
@@ -12433,6 +13561,8 @@ export interface components {
         };
         /** @description The maker-checker record of a change of where a confirmed order goes and of what it costs (S1.39g, 5.123.0; state-machines.md section 8, reprice). The frozen price, its components and its snapshots are never rewritten: an approved change is a linked debit or credit beside them, and the terms in force come from one calculation (`Order.terms_in_force`). */
         OrderTermsChange: {
+            /** Format: date */
+            new_committed_date: string | null;
             /** Format: uuid */
             id: string;
             /** Format: uuid */
@@ -12460,6 +13590,40 @@ export interface components {
             reviewed_terms: string;
             /** @description Whether an approval writes a notice to an affected party (the price changes). A route that keeps the price raises no financial notice. */
             notice_required: boolean;
+            /** @description **What a checker decides the change on, beside it** (5.201.0; 5.202.0): told by the detail read (`getOrderTermsChange`) of a change that waits for a decision, for the change's own order, by a key of the change's own kind and within the officer's hubs (no new permission), and by nothing else (not by a list, not by a decided change). Never a number, a name or an address. `original_promise` is the order's first promise; `last_new_day` the last day a new day can be agreed (the original promise plus the hub's reschedule window, or the limit fixed when the one extension was granted, whichever is later, worked out as the judgement of a new day works it out, a grant made before its limit was kept included), null where it cannot be worked out, and then `last_new_day_unknown` says why (`WINDOW_UNSET`: the hub has set no window; `WINDOW_INVALID`: what it set is not a usable number; `NO_PROMISE`: the order has no first promise); `draft` the draft that holds the parcel, null where none does; `recipient_agreement` what the approval would find of the recipient's agreement now, asked of the same check: `NOT_NEEDED` where the recipient's share does not rise, `GIVEN` where an agreement stands for exactly this change (**5.208.0:** the one the recipient spoke on a call, or the one an authorised officer recorded for it, told by `recorded`), then, where none stands, the reason in the order of what is most true now: `PRICE_REFUSED` (the recipient refused or disputed the price and nothing since has settled it), `DECLINED` (Ops declined the place the recipient asked for and no request waits now), `SPOKEN_BY_RECEIVER` (a receiver the recipient named proposed this place: it never raises what the recipient pays, and an amount is told only if one was recorded) and `MISSING` (no evidence for this change: an authorised officer who receives the recipient's agreement records it, `recordOrderTermsAgreement`), with what was agreed (who spoke, the amount, the day) where one was recorded. **5.208.0: `NOT_ASKED` is withdrawn**: a rise of the recipient's share needs the recipient's agreement whatever the change is behind, so there is no change for which the approval asks for none. The decision judges everything again. */
+            decision_facts?: {
+                /** Format: date */
+                original_promise: string | null;
+                /** Format: date */
+                last_new_day: string | null;
+                /** @enum {string} */
+                last_new_day_unknown?: "WINDOW_UNSET" | "WINDOW_INVALID" | "NO_PROMISE";
+                draft: {
+                    code: string;
+                    /** Format: date */
+                    service_date: string;
+                    state: string;
+                } | null;
+                recipient_agreement: {
+                    /** @enum {string} */
+                    state: "NOT_NEEDED" | "GIVEN" | "PRICE_REFUSED" | "DECLINED" | "SPOKEN_BY_RECEIVER" | "MISSING";
+                    /** @enum {string} */
+                    agreed_by?: "RECIPIENT" | "DESIGNATED_RECEIVER";
+                    amount_due?: components["schemas"]["Money"];
+                    /** Format: date */
+                    service_date?: string;
+                    /** @description 5.208.0. Present only where `GIVEN` rests on the agreement an officer recorded (`recordOrderTermsAgreement`), and never for the agreement a call carries: the channel the officer received it over as it was (`PHONE_CALL` or `WHATSAPP`), the authenticated officer who recorded it and when. Staff who read the change only; never told to a Rider, a Vendor or anyone else. Absent, history is unknown and is never told as a call. */
+                    recorded?: {
+                        /** @enum {string} */
+                        channel: "PHONE_CALL" | "WHATSAPP";
+                        /** Format: uuid */
+                        recorded_by: string;
+                        recorded_by_name?: string | null;
+                        /** Format: date-time */
+                        recorded_at: string;
+                    };
+                };
+            };
             /** @description What became of the notices an approval wrote (5.124.0): the sender's, and the recipient's when the recipient's own portion changed. Empty for a change not yet approved, for a route that keeps the price and for a change with nothing to say. It is read beside the change and is no part of the `ETag`. */
             notices: components["schemas"]["OrderTermsNotice"][];
             /** @description What an approval wrote to the order, in actual amounts; null until approved and for a rejection. */
@@ -12984,7 +14148,9 @@ export interface components {
              *     `PICKUP_STOP_SKIP` domain when Ops skipped the stop; `REQUEST_CANCELLED` (with no
              *     `note`) when the stop was resolved by the cancellation of its request, which is the
              *     rider's signal to show the pickup as cancelled and to offer no collection on it; and
-             *     `MANIFEST_CANCELLED` (with no `note`) when the cancellation of its manifest skipped it.
+             *     `MANIFEST_CANCELLED` (with no `note`) when the cancellation of its manifest skipped it;
+             *     and `STOP_REMOVED` (with the officer's `note`) when Ops took it off the draft before it
+             *     went out (`removePickupStop`).
              *     **`note` is Ops's own text of an authorised skip and is shown to staff only** (S1.23): the
              *     assigned rider reads the code and the moment, as it never reads the note of a cancellation, so
              *     its representation of the same stop has no `note`.
@@ -13907,6 +15073,11 @@ export interface components {
         OrderRecipientCorrection: {
             /** @description A substantive reason; blank is REASON_REQUIRED. */
             note: string;
+            /**
+             * Format: uuid
+             * @description The sender's recorded instruction this correction applies (SLICE-002, B3): this parcel's, not yet applied, and only if the correction does what it says.
+             */
+            instruction_id?: string;
             recipient: {
                 name?: string;
                 phone?: string;
@@ -14492,7 +15663,7 @@ export interface components {
          *     kind built later is added here, in the feature and in the registry together.
          * @enum {string}
          */
-        RecordLookupKind: "PICKUP_REQUEST" | "PICKUP_MANIFEST" | "VENDOR_ACCOUNT" | "RIDER" | "STAFF_IDENTITY";
+        RecordLookupKind: "PICKUP_REQUEST" | "PICKUP_MANIFEST" | "VENDOR_ACCOUNT" | "RIDER" | "RECIPIENT_CONFIRMATION" | "STAFF_IDENTITY";
         /**
          * @description The body of `lookupRecords`. The text is here and never in the address: a phone number typed in full must not travel in a URL
          *     (Product Owner, 6 November 2026).
@@ -14503,6 +15674,16 @@ export interface components {
              *     of white space into one space, and refuses a text of fewer than 2 characters after that and a text with a NUL character.
              */
             q: string;
+            /**
+             * Format: uuid
+             * @description The delivery run the person has chosen; the calls before departure are searched within it, every other kind ignores it.
+             */
+            delivery_run_id?: string;
+            /**
+             * Format: uuid
+             * @description The hub the person has chosen; the calls before departure are searched within it, of the hubs of the grant alone (one outside it finds none), and every other kind ignores it.
+             */
+            hub_id?: string;
         };
         /**
          * @description A pointer to one record found and the facts that say where it stands, and nothing else: no route and no wording (the Ops Portal gives a
@@ -14526,7 +15707,8 @@ export interface components {
             /**
              * @description The record's own state **as the value of its own enumeration, unchanged and not reworded**: the `state` of a pickup request
              *     (`PickupRequest`) or of a pickup run (`PickupManifest`), the `status` of a vendor account (`VendorAccountSummary`), of a rider
-             *     (`RiderSummary`) or of a staff profile (`StaffIdentity`). Which enumeration a value belongs to follows `kind`. A client words it
+             *     (`RiderSummary`) or of a staff profile (`StaffIdentity`); the confirmation state of a parcel's call (`RecipientConfirmation`), a standing
+             *     refusal read as `REFUSED`. Which enumeration a value belongs to follows `kind`. A client words it
              *     itself, and a value it has no words for is shown as it is. Absent only for a kind that has none (every kind built so far has one).
              */
             state?: string;
@@ -14542,8 +15724,8 @@ export interface components {
             };
             /**
              * Format: date
-             * @description The day a pickup request was promised (`scheduled_service_date`) or a pickup run is to be worked (`service_date`). **Absent for
-             *     every other kind.**
+             * @description The day a pickup request was promised (`scheduled_service_date`), a pickup run is to be worked (`service_date`) or a parcel is promised
+             *     (`RECIPIENT_CONFIRMATION`). **Absent for every other kind.**
              */
             service_date?: string;
             /**
@@ -14562,10 +15744,16 @@ export interface components {
         /** @description The answer of `lookupRecords`. */
         RecordLookupPage: {
             /**
-             * @description At most 8 for each kind and 20 in all, in the order of `RecordLookupKind`. **Empty when nothing matched or the session may search none
+             * @description At most 8 for each kind and 20 in all, and besides them every parcel of a shared number (`RECIPIENT_CONFIRMATION`, at most 50), in the
+             *     order of `RecordLookupKind`. **Empty when nothing matched or the session may search none
              *     of the kinds**; it does not say which.
              */
             items: components["schemas"]["RecordLookupResult"][];
+            /**
+             * @description Present where more parcels share the searched number than `items` holds. The queue lists every one (`listRecipientConfirmations`, `same_number_as` with the id of any of them).
+             * @enum {boolean}
+             */
+            recipient_calls_truncated?: true;
         };
         SessionRevoke: {
             /**
@@ -15215,22 +16403,104 @@ export interface components {
             /** Format: date-time */
             consumed_at?: string | null;
         };
+        /** @description History only: a window an older call recorded. No call takes one now (Melarc offers no time slot) and a request that sends one is refused `time_slot_not_offered`. */
+        RequestedWindow: {
+            start: string;
+            end: string;
+            strict: boolean;
+        };
+        /**
+         * @description What the delivery day asks of the call (R1 §1.1, §1.2), derived by the server from the calls about the current
+         *     facts: whether the assigned rider's call is still due today and whether it confirmed, and, for a parcel not
+         *     confirmed, the paths on which Ops may choose to carry it (each on an explicit choice at approval, never by itself)
+         *     with the calls that qualify, and what holds it. A hold overrides every path; a call Melarc could not make counts
+         *     against no one. `date` is null only for an order with no commitment, which no act makes: nothing is then due.
+         */
+        RecipientDeliveryDay: {
+            /** Format: date */
+            date: string | null;
+            call_required: boolean;
+            confirmed_by_rider: boolean;
+            confirmed_by_ops: boolean;
+            carry_paths: ("NOBODY_REACHED" | "REACHED_BY_OPS" | "THIRD_PARTY_ANSWERED")[];
+            carry_holds: string[];
+            qualifying_attempt_ids: string[];
+        };
+        /** @description Who is calling now (`claimRecipientCall`); the officer's or rider's identity is told to staff alone. */
+        RecipientCurrentCaller: {
+            /** @enum {string} */
+            actor_type: "RIDER" | "OPS";
+            /** Format: uuid */
+            actor_id?: string;
+            mine: boolean;
+            /** Format: date-time */
+            claimed_at: string;
+            /** Format: date-time */
+            expires_at: string;
+            takeover: boolean;
+        } | null;
+        RecipientCallClaimRequest: {
+            takeover?: boolean;
+        };
+        RecipientCallClaim: {
+            order_ids: string[];
+            /** @enum {string} */
+            actor_type: "RIDER" | "OPS";
+            /** Format: date-time */
+            claimed_at: string;
+            /** Format: date-time */
+            expires_at: string;
+            takeover: boolean;
+        };
         /**
          * @description One attempt, one record. **Not a counter increment** - 24.2 requires attempts persisted
          *     rather than "kept only in transient UI state", and a count cannot say when or what happened.
          *
-         *     **`corrected_address` is required on `address_correction` and refused on the other three**
-         *     (`VALIDATION_FAILED`, rules `corrected_address_required` and `corrected_address_not_carried`):
-         *     the place the recipient gave, kept as the requested place of a location-change request that
-         *     Ops decides (`decideDeliveryLocationChange`). The order's destination does not move.
+         *     **`corrected_address` is required on `address_correction`, may come with a `reschedule` (a new day
+         *     at a new place) and is refused on the other two** (`VALIDATION_FAILED`, rules
+         *     `corrected_address_required` and `corrected_address_not_carried`): the place the recipient gave, kept
+         *     as the requested place of a location-change request. **A request alone moves nothing.**
+         *
+         *     **`agreement` is what the conversation settled** (the Product Owner, 16 December 2026: one
+         *     conversation can settle a change of place): who spoke (`RECIPIENT`, or a `DESIGNATED_RECEIVER` by
+         *     `receiver_contact_id`, never a helper, a sender or an unknown answerer), a receiver the recipient
+         *     names on the call (`receiver`, kept as its designated receiver), whether the place is workable on the
+         *     route of the day (`route_workable`) and the amount the recipient was told and agreed to pay
+         *     (`amount_due_minor`: a figure the recipient did not agree to is never sent as an agreement; a quote
+         *     that was declined or left open is told in the note). **Only the recipient's own call carries an
+         *     amount** (5.198.0): a call a `DESIGNATED_RECEIVER` spoke directs a place and agrees to no amount
+         *     (`VALIDATION_FAILED`, rule `receiver_agrees_to_place_only`, nothing recorded), and the approval of a
+         *     price that rises for the recipient takes only the agreement the recipient spoke herself, for that
+         *     amount, that day and that place. **A receiver the recipient named may give a routine day as the recipient
+         *     may** (5.207.0, the owner's decision of 22 December 2026, which replaced 5.199.0): a call a
+         *     `DESIGNATED_RECEIVER` spoke that asks for a new day the ordinary rule accepts (inside the window, at the
+         *     same price, on a day the hub serves) revises the promise exactly as the recipient's own call does, in the
+         *     call's transaction (the original promise and its history are kept, the parcel leaves a draft its day does
+         *     not fit, nobody is rung a second time and Ops approves nothing), and the call records the receiver as
+         *     the one who spoke; **a day the rule does not accept is kept as asked, as the receiver's, and goes to Ops**
+         *     (nothing moves, and the day the recipient set stands); a receiver agrees to no amount, so a day that
+         *     changes the price is never the receiver's to give. A call that is recorded before 5.207.0 as the
+         *     receiver's and held for Ops stays as it was recorded. A receiver directs a place, which the call records whether or not the route has been judged
+         *     (`route_workable` absent is a decision still to be made, never a yes). It names no time. **Where the rule accepts the place** (a workable route, the same zone and price, no
+         *     pin to move, an order not paid for or reserved, not past dispatch, nothing holding it), it is applied
+         *     in the call's own transaction by the recipient's correction and **that call confirms the new place:
+         *     no second call, no return to the queue**. Otherwise the request waits for Ops (out of dispatch) and
+         *     the agreement is honoured when Ops applies exactly the requested place on the same day (the
+         *     correction, or an approved change of terms); a place, day, receiver or amount that differs needs the
+         *     recipient's agreement to the changed facts, and a new day always needs that day's own confirmation.
          *
          *     A corrected_address that resolves to a different SERVICE AREA after price freeze triggers
          *     the 35.6.8 repricing path; it does not silently reprice.
          */
         ConfirmationAttempt: {
+            /**
+             * Format: uuid
+             * @description The `contact_version` of the read the caller dialled from (`listRecipientConfirmations`, `getRecipientConfirmation`), as given: opaque. A version of this order that is no longer current records a superseded attempt (`STATE_CONFLICT`, `contact_superseded`); any other value is `VALIDATION_FAILED` (`contact_version_unknown`). It is part of the request's identity for the `Idempotency-Key`.
+             */
+            contact_version: string;
             /** @enum {string} */
             outcome: "confirmed" | "reschedule" | "address_correction" | "unreachable";
-            /** @description **Mandatory on `unreachable` and not carried on the other three**. Must be an ACTIVE RECIPIENT_CONTACT reason whose validCheckpoints include PRE_DISPATCH - REASON_REQUIRED without one, REASON_NOT_VALID_FOR_CHECKPOINT for a reason seeded elsewhere. **The four outcomes map onto domain-model.md 6.12's two**: confirmed, reschedule and address_correction are SUCCESSFUL contacts - the person WAS reached, and a reschedule or a correction is a held order rather than a failed call, recorded by delivery_commitment_id or location_change_request_id - while unreachable is the UNSUCCESSFUL one. **Added at MSC-DEC-409**: state-machines.md 11's SIGNED AWAITING_ATTEMPT to ATTEMPTED_NO_ANSWER row guards on "an active PRE_DISPATCH reason", this operation has always declared REASON_REQUIRED, and the schema had no field to carry one. The seeded eight are NO_ANSWER, NUMBER_INCORRECT, RECIPIENT_DECLINED, RECIPIENT_NOT_AT_LOCATION (DOORSTEP only, so not selectable here), CONTACT_NOT_POSSIBLE_MELARC, and the three of the Product Owner's decisions of 7 December 2026, PHONE_SWITCHED_OFF, NOT_REACHABLE and WENT_TO_VOICEMAIL. */
+            /** @description **Mandatory on `unreachable` and not carried on the other three**. Must be an ACTIVE RECIPIENT_CONTACT reason whose validCheckpoints include PRE_DISPATCH - REASON_REQUIRED without one, REASON_NOT_VALID_FOR_CHECKPOINT for a reason seeded elsewhere. **The four outcomes map onto domain-model.md 6.12's two**: confirmed, reschedule and address_correction are SUCCESSFUL contacts - the person WAS reached, and a reschedule or a correction is a held order rather than a failed call, recorded by delivery_commitment_id or location_change_request_id - while unreachable is the UNSUCCESSFUL one. **Added at MSC-DEC-409**: state-machines.md 11's SIGNED AWAITING_ATTEMPT to ATTEMPTED_NO_ANSWER row guards on "an active PRE_DISPATCH reason", this operation has always declared REASON_REQUIRED, and the schema had no field to carry one. The seeded eight are NO_ANSWER, NUMBER_INCORRECT, RECIPIENT_DECLINED, RECIPIENT_NOT_AT_LOCATION (DOORSTEP only, so not selectable here), CONTACT_NOT_POSSIBLE_MELARC, and the three of the Product Owner's decisions of 7 December 2026, PHONE_SWITCHED_OFF, NOT_REACHABLE and WENT_TO_VOICEMAIL; SLICE-002 task B6 adds THIRD_PARTY_ANSWERED (a note says who), FEE_DISPUTED and ORDER_DENIED. */
             reason_code?: string;
             /**
              * @description Captured on the call and **copied onto the delivery stop** (24.2, 24.4). This is often
@@ -15239,7 +16509,30 @@ export interface components {
              */
             refined_location_note?: string;
             corrected_address?: components["schemas"]["Location"];
+            agreement?: {
+                /** @enum {string} */
+                agreed_by: "RECIPIENT" | "DESIGNATED_RECEIVER";
+                /** Format: uuid */
+                receiver_contact_id?: string;
+                receiver?: {
+                    name: string;
+                    phone: string;
+                };
+                route_workable?: boolean;
+                amount_due_minor?: number;
+            };
             note?: string;
+            /**
+             * Format: date
+             * @description The day a reschedule asked for. Carried on `reschedule` alone.
+             */
+            requested_date?: string;
+            requested_window?: components["schemas"]["RequestedWindow"];
+            /**
+             * Format: uuid
+             * @description The conversation this call was part of, over the parcels of one visit (the caller draws it).
+             */
+            conversation_id?: string;
         };
         /**
          * @description **No attempt count and no threshold.** Escalation is Ops judgement that the contact avenues
@@ -15247,8 +16540,9 @@ export interface components {
          *     as a request parameter. The attempt rows are the evidence, and the reason is mandatory.
          */
         RecipientConfirmationEscalation: {
-            reason_code: string;
-            note?: string;
+            /** @enum {string} */
+            reason_code: "NUMBER_UNREACHABLE_VENDOR_UNRESPONSIVE" | "RECIPIENT_NO_DATE" | "ADDRESS_UNRESOLVED";
+            note: string;
         };
         /**
          * @description **The exact amount being asked of one payer in one interaction.** It is NOT a ledger: it
@@ -16264,7 +17558,7 @@ export interface components {
             /** Format: uuid */
             performed_by_staff_id?: string;
             /**
-             * @description Either may perform PRE_DISPATCH, on the same canonical record. A rider is never made to repeat a call Ops already made.
+             * @description Either may perform PRE_DISPATCH, on the same canonical record, and a confirmed record takes no further PRE_DISPATCH call. The Rider's delivery-day call is due even where Ops made this one (SLICE-002 task B6, not yet built).
              * @enum {string}
              */
             performed_by_actor_type: "RIDER" | "OPS";
@@ -16293,6 +17587,224 @@ export interface components {
             readonly wait_expires_at?: string | null;
             note?: string | null;
         };
+        HeldParcel: {
+            /** Format: uuid */
+            order_id: string;
+            order_code: string;
+            /** Format: uuid */
+            hub_id: string;
+            recipient_name: string;
+            /** @enum {string} */
+            category: "PHYSICAL" | "REFUSAL" | "DISPUTE" | "ESCALATED" | "ARRANGEMENT" | "CONTACT" | "SCHEDULED";
+            confirmation_state: string;
+            fulfilment_state: string;
+            /** Format: date-time */
+            held_since: string | null;
+            age_days: number | null;
+            failed_days: number;
+            /** @enum {string|null} */
+            contact_owner: "RIDER" | "OPS" | null;
+            /** Format: date */
+            committed_date: string | null;
+            last_reason: string | null;
+            follow_up: {
+                /** @enum {string} */
+                purpose: "FOLLOW_UP" | "DISPATCH_REVIEW";
+                /** Format: date */
+                follow_up_date: string | null;
+                note: string;
+            } | null;
+            /** Format: date */
+            extension_expires_on: string | null;
+            /** Format: date */
+            extension_date_limit: string | null;
+            /** Format: date */
+            review_on: string | null;
+            extension_offer: {
+                can_grant: boolean;
+                /** @enum {string|null} */
+                blocked_by: "authority" | "senior" | "hold_settings" | "not_held" | "extension_physical_hold" | "extension_order_denied" | "extension_needs_vendor" | "extension_used" | "extension_deadline_passed" | null;
+                /** Format: date */
+                review_on_if_granted: string | null;
+                /** Format: date */
+                delivery_window_ends_on: string | null;
+                /** Format: date */
+                delivery_date_limit_if_granted: string | null;
+            };
+            /** @enum {string|null} */
+            issue: "REFUSAL" | "FEE_DISPUTED" | "ORDER_DENIED" | null;
+            senior_review: {
+                /** @enum {string} */
+                reason_code: "NUMBER_UNREACHABLE_VENDOR_UNRESPONSIVE" | "RECIPIENT_NO_DATE" | "ADDRESS_UNRESOLVED" | "HOLD_REVIEW_14_DAYS" | "HOLD_EXTENSION_EXPIRED";
+                /** Format: date-time */
+                opened_at: string;
+            } | null;
+            next_step: string;
+            /** @enum {string} */
+            custody: "HUB" | "RIDER" | "STAFF" | "UNDER_REPORT";
+            instruction: {
+                /** @enum {string} */
+                source: "PORTAL" | "WHATSAPP" | "TELEPHONE" | "SMS_REPLY";
+                /** @enum {string} */
+                type: "RETURN_REQUESTED" | "RESOLUTION_CONFIRMED" | "FEE_COVERED" | "MORE_TIME_REQUESTED" | "CORRECTED_NUMBER" | "ALTERNATIVE_CONTACT" | "DIRECTIONS_HELPER" | "CLARIFICATION" | "NOTE" | "NO_FURTHER_INFORMATION";
+                /** Format: date-time */
+                recorded_at: string;
+            } | null;
+        };
+        HeldParcelList: {
+            items: components["schemas"]["HeldParcel"][];
+            next_page_token: string | null;
+        };
+        HoldFollowUpRequest: {
+            /** @enum {string} */
+            purpose: "FOLLOW_UP" | "DISPATCH_REVIEW";
+            /** Format: date */
+            follow_up_date?: string;
+            note: string;
+        };
+        HoldFollowUp: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            order_id: string;
+            /** @enum {string} */
+            purpose: "FOLLOW_UP" | "DISPATCH_REVIEW";
+            /** Format: date */
+            follow_up_date: string | null;
+        };
+        RecipientConfirmationEscalated: {
+            /** Format: uuid */
+            order_id: string;
+            /** @enum {string} */
+            state: "ESCALATED";
+            reason_code: string;
+        };
+        HoldExtensionRequest: {
+            reason: string;
+            vendor_agreement: string;
+        };
+        HoldExtension: {
+            /** Format: uuid */
+            order_id: string;
+            /** Format: date */
+            expires_on: string;
+            /** Format: date */
+            original_deadline: string;
+            late_approval: boolean;
+            /** Format: date */
+            delivery_date_limit: string | null;
+        };
+        ReinstatementRecord: {
+            /** @enum {string} */
+            party: "RECIPIENT" | "VENDOR";
+            note: string;
+        };
+        Reinstatement: {
+            /** Format: uuid */
+            order_id: string;
+            reinstated: boolean;
+            recipient_recorded: boolean;
+            vendor_recorded: boolean;
+        };
+        RecordedInstruction: {
+            /** Format: uuid */
+            instruction_id: string;
+        };
+        VendorHoldInstruction: {
+            /** @enum {string} */
+            instruction_type: "RETURN_REQUESTED" | "RESOLUTION_CONFIRMED" | "FEE_COVERED" | "MORE_TIME_REQUESTED";
+            note?: string;
+        };
+        ContactInstruction: {
+            /** @enum {string} */
+            source: "WHATSAPP" | "TELEPHONE" | "SMS_REPLY";
+            /** @enum {string} */
+            kind: "CORRECTED_NUMBER" | "ALTERNATIVE_CONTACT" | "DIRECTIONS_HELPER" | "CLARIFICATION" | "NOTE" | "NO_FURTHER_INFORMATION";
+            contact_number?: string;
+            contact_name?: string;
+            note?: string;
+            from_name: string;
+            from_role?: string;
+        };
+        OrderContactException: {
+            /** Format: uuid */
+            order_id: string;
+            hold: {
+                /** @enum {string} */
+                category: "PHYSICAL" | "REFUSAL" | "DISPUTE" | "ESCALATED" | "ARRANGEMENT" | "CONTACT" | "SCHEDULED";
+                /** Format: date-time */
+                held_since?: string;
+                /** Format: date */
+                committed_date?: string;
+                /** @enum {string} */
+                issue?: "REFUSAL" | "FEE_DISPUTED" | "ORDER_DENIED";
+                /** Format: date */
+                review_on?: string;
+                /** Format: date */
+                extension_expires_on?: string;
+                /** Format: date */
+                extension_date_limit?: string;
+                /** Format: date-time */
+                senior_review_opened_at?: string;
+                next_step?: string;
+            } | null;
+            instructions: {
+                /** Format: uuid */
+                id: string;
+                /** @enum {string} */
+                source: "PORTAL" | "WHATSAPP" | "TELEPHONE" | "SMS_REPLY";
+                /** @enum {string} */
+                kind: "CORRECTED_NUMBER" | "ALTERNATIVE_CONTACT" | "DIRECTIONS_HELPER" | "CLARIFICATION" | "NOTE" | "NO_FURTHER_INFORMATION";
+                contact_number?: string;
+                contact_name?: string;
+                note?: string;
+                /** Format: date-time */
+                recorded_at: string;
+                from_name?: string;
+                from_role?: string;
+                /** Format: date-time */
+                applied_at?: string;
+                /** Format: uuid */
+                recorded_by?: string;
+            }[];
+            hold_instructions: {
+                /** Format: uuid */
+                id: string;
+                /** @enum {string} */
+                type: "RETURN_REQUESTED" | "RESOLUTION_CONFIRMED" | "FEE_COVERED" | "MORE_TIME_REQUESTED";
+                note?: string;
+                /** Format: date-time */
+                recorded_at: string;
+                /** Format: uuid */
+                recorded_by?: string;
+            }[];
+            notices: {
+                /** Format: uuid */
+                id: string;
+                kind: string;
+                channels: ("PORTAL" | "SMS")[];
+                /** Format: date */
+                service_date: string | null;
+                /** Format: date-time */
+                decided_at: string;
+                current: boolean;
+                deliveries?: {
+                    /** @enum {string} */
+                    channel: "PORTAL" | "SMS";
+                    /** @enum {string} */
+                    outcome: "NOT_YET_QUEUED" | "QUEUED" | "ACCEPTED_BY_PROVIDER" | "DELIVERED" | "IN_PORTAL" | "UNCERTAIN" | "WORDING_HELD" | "NO_USABLE_NUMBER" | "OVERTAKEN" | "HELD_BACK" | "FAILED" | "EXPIRED";
+                    suppression_reason: string | null;
+                }[];
+                /** @enum {string} */
+                portal_access?: "AVAILABLE" | "SUSPENDED" | "NO_ACCOUNT" | "UNKNOWN";
+                /** @enum {string} */
+                next_action?: "NONE" | "WAIT" | "CONTACT_SENDER";
+                entry?: {
+                    title: string;
+                    text: string;
+                } | null;
+            }[];
+        };
         /**
          * @description **An input awaiting Ops, not a correction applied on arrival**. Nothing here
          *     mutates the recipient record.
@@ -16304,6 +17816,60 @@ export interface components {
             contact_name?: string;
             note?: string;
         };
+        DeliveryLocationDecision: {
+            /** Format: uuid */
+            request_id: string;
+            /** @enum {string} */
+            decision: "ACCEPT" | "DECLINE";
+            note?: string;
+        };
+        DeliveryLocationChange: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            requested_by: "RECIPIENT" | "VENDOR";
+            /** @enum {string} */
+            recorded_by_type: "RIDER" | "OPS";
+            /** Format: date-time */
+            recorded_at: string;
+            original: {
+                address: string;
+                landmark?: string;
+            } & {
+                [key: string]: unknown;
+            };
+            requested: {
+                address: string;
+                landmark?: string;
+            } & {
+                [key: string]: unknown;
+            };
+            note?: string | null;
+            /** Format: uuid */
+            attempt_id?: string | null;
+            agreement: {
+                /** @enum {string} */
+                agreed_by: "RECIPIENT" | "DESIGNATED_RECEIVER";
+                route_workable?: boolean | null;
+                /** Format: date */
+                service_date: string;
+                applied: boolean;
+            } | null;
+            /** @enum {string|null} */
+            decision: "APPLIED_BY_RULE" | "ACCEPTED" | "DECLINED" | "APPLIED_BY_CHANGE" | null;
+            /** Format: date-time */
+            decided_at: string | null;
+            /** @enum {string|null} */
+            decided_by_type: "SYSTEM" | "STAFF" | null;
+            decision_note: string | null;
+        };
+        DeliveryLocationChangeList: {
+            items: components["schemas"]["DeliveryLocationChange"][];
+        };
+        DeliveryLocationDecided: {
+            confirmation_state: string | null;
+            request: components["schemas"]["DeliveryLocationChange"];
+        };
         /**
          * @description **The original destination is never overwritten**. This records what was
          *     asked for; Ops decides what is authorised.
@@ -16313,6 +17879,23 @@ export interface components {
             /** @enum {string} */
             requested_by?: "RECIPIENT" | "VENDOR";
             note?: string;
+        };
+        /**
+         * @description What became of a parcel's delivery-morning SMS for one day (SLICE-002, B8). `ACCEPTED` is the provider's answer and `DELIVERED` the network's; neither shows the recipient is available. `UNCERTAIN`
+         *     is a lost answer, never re-sent. `BLOCKED` says why it cannot be sent now **whether or not the hub has set a time** (5.197.0), `NOT_CONFIGURED` that the hub has set no time **and nothing holds the parcel back: nothing goes by itself, and an officer may send it now** (the request judges it again at the send), `NOT_DUE` that its time has not come, `DUE` that it has and the day's next
+         *     check decides it, `MISSED` that a check could not decide it, or the day ended or the load was received with no text: the call goes on as ever.
+         */
+        MorningNotice: {
+            /** Format: date */
+            service_date: string;
+            /** @enum {string} */
+            state: "QUEUED" | "ACCEPTED" | "DELIVERED" | "SUPPRESSED" | "FAILED" | "UNCERTAIN" | "BLOCKED" | "NOT_CONFIGURED" | "NOT_DUE" | "DUE" | "MISSED";
+            /** @description **The server's own decision that an officer's early send would be accepted now** (5.200.0), taken by the function the send asks: nothing is decided for today (no notice written, no miss) and nothing holds the parcel back (promised today, on a draft of today, on an open day, not held, awaiting no decision of Ops, its amount settled, a number). `NOT_DUE` is told both for a parcel of today's draft before the hub's time (true) and for a parcel of a draft of a later day (false), so the state alone never says whether to offer the send; a screen offers it only where this is true, never from its own clock or from the hub's time. The send judges again. */
+            may_send_now: boolean;
+            /** @description Why a `BLOCKED`, `SUPPRESSED` or `FAILED` text stands so, as a closed upper-case word. */
+            reason?: string;
+            /** Format: date-time */
+            at?: string;
         };
         /**
          * @description **Only CONFIRMED clears an order for dispatch.** Reschedule, address correction and
@@ -16336,6 +17919,38 @@ export interface components {
         RecipientConfirmation: {
             /** Format: uuid */
             order_id: string;
+            /** @description The call card with the number to dial (task B10), to staff and to the Rider whose parcel it is. */
+            card?: components["schemas"]["DeliveryCard"];
+            /** @description Told to staff, and only where a delivery-morning SMS is due for the promised day. */
+            morning_notice?: components["schemas"]["MorningNotice"];
+            /**
+             * @description Told to staff, and only when so: the official number was replaced and no call has been answered on it.
+             * @enum {boolean}
+             */
+            replacement_unreached?: true;
+            /** @description Told to staff, and only when so (5.203.0): a change of the terms of this order that raises what the recipient pays waits for the recipient's own agreement, a call is behind it, and the record is held for Ops (`DETAILS_CORRECTION_REQUIRED`), so that no call but this one is taken. It names the change (`terms_change_id`), the place it goes to, the amount the recipient is to agree to and the day it is for (`service_date`; `moves_day` says the change moves the day, so that the call is the day's: a `reschedule` to `service_date`, and otherwise an `address_correction` at `place`). An officer who holds the key of the calls records it with `recordConfirmationAttempt` and an `agreement` of the recipient (`agreed_by: RECIPIENT`, `amount_due_minor` exactly this amount). Absent once an agreement stands, and where no change waits. */
+            agreement_follow_up?: {
+                /** Format: uuid */
+                terms_change_id: string;
+                place: {
+                    address: string;
+                    landmark?: string;
+                };
+                amount_due: components["schemas"]["Money"];
+                /** Format: date */
+                service_date: string;
+                moves_day: boolean;
+            };
+            /**
+             * @description Told to staff, and only when so (5.191.0): the record is `DETAILS_CORRECTION_REQUIRED` with nothing for Ops to decide, because its last call that counts reached the recipient and asked for no day and no place, no request for a place is waiting and no refusal stands. An officer may record the callback (`recordConfirmationAttempt`); the Rider's call on it is still `awaits_ops`. Absent otherwise.
+             * @enum {boolean}
+             */
+            held_for_arrangement?: true;
+            /**
+             * Format: uuid
+             * @description The version of the official number, the destination in force and the committed date: opaque, one order's, new whenever one of them changes (the same values restored are a new one). A call names it.
+             */
+            contact_version: string;
             /** @enum {string} */
             state: "AWAITING_ATTEMPT" | "ATTEMPTED_NO_ANSWER" | "CONFIRMED" | "DETAILS_CORRECTION_REQUIRED" | "REFUSED" | "ESCALATED" | "MAX_ATTEMPTS_REACHED";
             confirmation_attempts?: {
@@ -16344,7 +17959,7 @@ export interface components {
                 /** Format: uuid */
                 actor_id: string;
                 /**
-                 * @description Who made the PRE_DISPATCH call. The rider's queue shows 'confirmed by Ops' from this, and does not call again.
+                 * @description Who made the PRE_DISPATCH call. A rider's queue can show 'confirmed by Ops' from this: the Rider's delivery-day call is still due (`delivery_day.call_required`).
                  * @enum {string}
                  */
                 performed_by_actor_type: "RIDER" | "OPS";
@@ -16358,6 +17973,31 @@ export interface components {
                 /** @description The words of that reason as the caller saw them, kept with the attempt (a later change of the catalogue does not rewrite it); null where there is no reason. */
                 reason_label: string | null;
                 note?: string;
+                /** Format: uuid */
+                attempt_id?: string;
+                /** Format: uuid */
+                delivery_run_id?: string | null;
+                takeover?: boolean;
+                /** Format: date */
+                requested_date?: string | null;
+                requested_window?: {
+                    start: string;
+                    end: string;
+                    strict: boolean;
+                } | null;
+                restoration?: string | null;
+                /**
+                 * @description **Who agreed on the call, as the call recorded it** (5.204.0): the recipient, or a receiver the recipient had named (`receiver_contact_id`). **Told to staff, and only where the call recorded one**: a call that stated nobody has none, and is never to be read as the recipient's own word. A day a receiver gave (`requested_date`) is applied by the ordinary rule where the rule accepts it, with the receiver as the speaker, and is kept as the receiver's and waits for Ops where it does not (5.207.0), so the office reads who gave it here and never from the database.
+                 * @enum {string}
+                 */
+                agreed_by?: "RECIPIENT" | "DESIGNATED_RECEIVER";
+                /**
+                 * Format: uuid
+                 * @description The receiver (`agreed_by` is `DESIGNATED_RECEIVER`) the call recorded as having agreed.
+                 */
+                receiver_contact_id?: string;
+                /** @description Whether the facts had changed when the call was recorded: kept as what happened, and counting for nothing. **False does not mean the call is about the facts now in force**: a call made before they last changed, or before versions existed, is not superseded and counts for nothing against them. */
+                superseded: boolean;
             }[];
             refined_location_note?: string | null;
             /**
@@ -16365,6 +18005,8 @@ export interface components {
              * @description Set when OPS JUDGES the contact avenues exhausted - never by a call count reaching a number. MAX_ATTEMPTS_REACHED remains in the enum for 36.8 and no current transition enters it.
              */
             escalated_at?: string | null;
+            delivery_day?: components["schemas"]["RecipientDeliveryDay"];
+            current_caller?: components["schemas"]["RecipientCurrentCaller"];
         };
         /**
          * @description No rider and no sequence at creation - both are separately permissioned steps, because
@@ -16376,9 +18018,13 @@ export interface components {
             service_date: string;
             /**
              * Format: uuid
-             * @description 24.4's registered courier for the run, where Ops selects one. Must name an ACTIVE CourierProvider, and dispatch revalidates it (24.5).
+             * @description 24.4's registered courier for the run. Refused (VALIDATION_FAILED) while no courier register exists (D-02-15).
              */
             courier_provider_id?: string;
+            /** @description Why a parcel of a higher priority of the same zone is left in the pool (R2 §2.6); REASON_REQUIRED without it. */
+            priority_reason?: string;
+            /** @description 5.192.0. The revision of each order as the planner reviewed it (the pool's `revision`), one entry for each order of `order_ids`. When sent, a parcel that is no longer as it was refuses the whole save (`STATE_CONFLICT`, rule `parcel_changed`); a list that is not the request's is `VALIDATION_FAILED`. Absent: the request is judged as it always was. */
+            reviewed?: components["schemas"]["ReviewedParcel"][];
         };
         /** @description The complete sequence, not a delta. Manual ordering only. */
         DeliveryStopOrder: {
@@ -16387,6 +18033,39 @@ export interface components {
         /** @description The orders to add to a draft run, after its last stop and in the order listed (`addDeliveryStops`). */
         DeliveryStopsAdd: {
             order_ids: string[];
+            /** @description Why a parcel of a higher priority of the same zone is left in the pool (R2 §2.6); REASON_REQUIRED without it. */
+            priority_reason?: string;
+            /** @description 5.192.0. The revision of each order as the planner reviewed it (the pool's `revision`), one entry for each order of `order_ids`. When sent, a parcel that is no longer as it was refuses the whole addition (`STATE_CONFLICT`, rule `parcel_changed`); a list that is not the request's is `VALIDATION_FAILED`. Absent: the request is judged as it always was. */
+            reviewed?: components["schemas"]["ReviewedParcel"][];
+        };
+        /**
+         * @description One order as a planner reviewed it (5.192.0): the order and the opaque revision of what the pool showed of it. The `reviewed` list of `createDeliveryRun` and `addDeliveryStops` holds one for each order of the
+         *     request.
+         */
+        ReviewedParcel: {
+            /** Format: uuid */
+            order_id: string;
+            /** @description The `revision` the pool gave of this order, sent back unchanged. */
+            revision: string;
+        };
+        /**
+         * @description The pending stops to take off a draft run together (`removeDeliveryStop`): one, a visit or a selection, with
+         *     one reason. The stops are never deleted: they are skipped with the system's reason `STOP_REMOVED`.
+         */
+        DeliveryStopRemoval: {
+            stop_ids: string[];
+            /** @description An ACTIVE code of DELIVERY_STOP_REMOVAL. */
+            reason_code: string;
+            /** @description Required where the reason asks for one. */
+            note?: string;
+        };
+        /** @description The parcels of one draft to move to another draft of the hub (`transferDeliveryStops`). */
+        DeliveryStopsTransfer: {
+            stop_ids: string[];
+            /** Format: uuid */
+            target_run_id: string;
+            /** @description The ETag of the run the parcels move to, as it was read. */
+            target_etag: string;
         };
         /**
          * @description The requests to add to a draft manifest, after its last stop and in the order listed (`addPickupStops`),
@@ -16397,7 +18076,7 @@ export interface components {
             carryover?: components["schemas"]["PickupManifestCreate"]["carryover"];
         };
         /**
-         * @description One stop to take off a draft run or manifest (`removeDeliveryStop`, `removePickupStop`). The stop is never
+         * @description One stop to take off a draft manifest (`removePickupStop`). The stop is never
          *     deleted: it is skipped with the system's reason `STOP_REMOVED` and stays in the run's history.
          */
         RunStopRemoval: {
@@ -16414,9 +18093,415 @@ export interface components {
             /** @description The unanswered stops Ops sends with the run: each a stop of this run whose PRE_DISPATCH call got NO_ANSWER. Ops must choose for every such stop (the Product Owner's ruling of 6 December 2026): keep it here, or take it off before (`removeDeliveryStop`); an unanswered stop that is neither is DISPATCH_NOT_CLEARED. Empty when the run has none. */
             kept_unanswered_stop_ids: string[];
         };
+        DeliveryRunLoadApproval: {
+            /** @description The `review_token` of the run's read: a digest of the material facts of every parcel on the run (not its place), its rider and its day, as the officer was shown them. The approval compares it again under its locks, against the facts it records; a run whose facts moved since is `STATE_CONFLICT` (`facts_changed`) and nothing is recorded. */
+            review_token: string;
+            /**
+             * Format: uuid
+             * @description The live approval this one replaces; none where the run has none.
+             */
+            replaces?: string | null;
+            /** @description The parcels not confirmed by the rider that Ops carries anyway, each named once with a screened reason of its own (D-02-54 open: a note, not a list of reasons). Nothing is preselected. */
+            kept?: {
+                /** Format: uuid */
+                stop_id: string;
+                reason: string;
+            }[];
+        };
+        DeliveryRunApprovalWithdrawal: {
+            reason: string;
+        };
+        DeliveryRunLoadAcknowledgement: {
+            /**
+             * Format: uuid
+             * @description The approval of the load the rider was shown (`approved_load.approval_id`). A receipt is of one approval.
+             */
+            approval_id: string;
+            /** @description The digest of the facts the rider was shown (`approved_load.review_token`): the receipt judges those facts or none. */
+            review_token: string;
+        };
+        DeliveryRunLoadReceiptRecord: {
+            /**
+             * Format: uuid
+             * @description The approval of the load the rider's own word covers. A receipt is of one approval.
+             */
+            approval_id: string;
+            /** @description The digest of the facts the officer read (the run's `review_token`, or the rider's `approved_load.review_token`). */
+            review_token: string;
+            /**
+             * @description How the rider's own word that it holds the exact approved parcels reached the officer. The rider itself, in person or on a call with the officer; no other person's word is a method.
+             * @enum {string}
+             */
+            confirmation_method: "IN_PERSON" | "PHONE_CALL";
+            /**
+             * @description Why the rider could not acknowledge the load itself. A closed pair, not a catalogue: an unusable device or a rider who is not available is never a reason (the receipt refuses it).
+             * @enum {string}
+             */
+            reason: "CONNECTIVITY_LOSS" | "TEMPORARY_TECHNICAL_PROBLEM";
+        };
+        DeliveryRunReceiptSummary: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            approval_id: string;
+            /** @enum {string} */
+            state: "ACTIVE" | "RECALLED";
+            /** @enum {string} */
+            method: "RIDER" | "OPS_ASSISTED";
+            /** @enum {string} */
+            recorded_by_type: "RIDER" | "STAFF";
+            /**
+             * Format: uuid
+             * @description Who recorded it (the rider, or the officer). A rider is told the officer's name (`recorded_by_display`) and never the identity (null).
+             */
+            recorded_by: string | null;
+            /** @description A rider's read of a receipt an officer recorded on its word: the officer's name and nothing else of the identity, with the count, the time and the method of the receipt. Null for a receipt the rider recorded itself and for staff. */
+            recorded_by_display: string | null;
+            /** @enum {string|null} */
+            confirmation_method: "IN_PERSON" | "PHONE_CALL" | null;
+            /** @enum {string|null} */
+            assisted_reason: "CONNECTIVITY_LOSS" | "TEMPORARY_TECHNICAL_PROBLEM" | null;
+            /** Format: date-time */
+            received_at: string;
+            parcel_count: number;
+            /** Format: date-time */
+            recalled_at: string | null;
+        };
+        /**
+         * @description The latest receipt of the run's load, or null for a run that was never received. **One receipt for one approval**, and at
+         *     most one is active for a run: a recall marks it `RECALLED` and keeps it, and a reissue is a new approval and a new
+         *     receipt. It never starts the run.
+         */
+        DeliveryRunReceipt: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            approval_id: string;
+            /** @enum {string} */
+            state: "ACTIVE" | "RECALLED";
+            /** @enum {string} */
+            method: "RIDER" | "OPS_ASSISTED";
+            /** @enum {string} */
+            recorded_by_type: "RIDER" | "STAFF";
+            /**
+             * Format: uuid
+             * @description Who recorded it (the rider, or the officer). A rider is told the officer's name (`recorded_by_display`) and never the identity (null).
+             */
+            recorded_by: string | null;
+            /** @description A rider's read of a receipt an officer recorded on its word: the officer's name and nothing else of the identity, with the count, the time and the method of the receipt. Null for a receipt the rider recorded itself and for staff. */
+            recorded_by_display: string | null;
+            /** @enum {string|null} */
+            confirmation_method: "IN_PERSON" | "PHONE_CALL" | null;
+            /** @enum {string|null} */
+            assisted_reason: "CONNECTIVITY_LOSS" | "TEMPORARY_TECHNICAL_PROBLEM" | null;
+            /** Format: date-time */
+            received_at: string;
+            parcel_count: number;
+            /** Format: date-time */
+            recalled_at: string | null;
+            /** @description Staff only. The amount the rider is to collect at the door, one for each parcel whose recipient owes one at the receipt: **an expectation, never cash** (no money has changed hands and no custody has started). The amount is the recipient's portion as the receipt recorded it and is never changed afterwards; the delivery fee and the payer split are not shown. */
+            expectations?: {
+                /** Format: uuid */
+                order_id: string;
+                expected_minor: number;
+                /** @description Whether the parcel left the hub conditionally (its recipient had not confirmed). */
+                conditional: boolean;
+                /** @enum {string} */
+                state: "EXPECTED" | "COLLECTED_BY_RIDER" | "HANDED_TO_HUB" | "RECONCILED" | "EXCEPTION_OPEN" | "RESOLVED";
+            }[];
+        } | null;
+        /**
+         * @description A rider's read of its own draft whose load Ops approved: which approval stands and the digest of its facts, so that the
+         *     rider acknowledges what it saw. Absent where no approval is live.
+         */
+        DeliveryRunApprovedLoad: {
+            /** Format: uuid */
+            approval_id: string;
+            /** Format: date-time */
+            approved_at: string;
+            parcel_count: number;
+            /** @description The digest of the facts the rider is shown, which `acknowledgeDeliveryRunLoad` is asked with. */
+            review_token: string;
+        } | null;
+        /** @description The recipient's name, number and place **as the order first held them**, which a correction before or after the price froze kept; the card beside it says what stands now. */
+        DeliveryStopOriginal: {
+            recipient_name: string;
+            recipient_phone: string;
+            destination: components["schemas"]["Location"];
+        };
+        /** @description 5.193.0. `DeliveryStopOriginal` for staff: the recipient's name and place as the order first held them, with any number typed into the words masked to its last three digits, and **no number of the recipient's**. Whether the label's number differs from the card's is told by the stop's `differences` (`RECIPIENT_PHONE`); the number to dial is the authorised record's alone. */
+        MaskedDeliveryStopOriginal: {
+            recipient_name: string;
+            destination: components["schemas"]["Location"];
+        };
+        DeliveryLoadDiscrepancyReport: {
+            /**
+             * Format: uuid
+             * @description The approval the rider reviewed (a report before the receipt). **Exactly one of `approval_id` and `receipt_id`** is given: a report is made against the load it names, never the latest by guess.
+             */
+            approval_id?: string;
+            /**
+             * Format: uuid
+             * @description The receipt the rider holds (a report after the receipt, a dispute of it).
+             */
+            receipt_id?: string;
+            /** @enum {string} */
+            kind: "MISSING" | "UNEXPECTED" | "DAMAGED" | "OTHER";
+            /**
+             * Format: uuid
+             * @description The parcel of the load a missing or damaged report is about (another fault may name one). Never a parcel that is not of the load.
+             */
+            order_id?: string;
+            /** @description What the rider read on a parcel it did not expect (its order reference as written); Ops identifies it. */
+            parcel_reference?: string;
+            /** @description In words; required for another fault. Screened as every note is. */
+            note?: string;
+            /** @description For a damaged parcel only, one to five: stored photographs the rider captured of that parcel (owner `ORDER`, purpose `CONDITION`), each cited once. */
+            evidence_ids?: string[];
+        };
+        DeliveryLoadDiscrepancyResolution: {
+            /** @enum {string} */
+            resolution: "REMOVED_AND_HELD" | "ISOLATED_FOR_SENIOR" | "IDENTIFIED_RETURNED" | "IDENTIFIED_TO_ADD" | "RETURN_VERIFIED" | "ADDED" | "NOTED" | "VERIFIED";
+            /** @description The reference of the verification that closes a report with evidence (the unexpected parcel's return, a parcel found after the receipt). Screened as every note is. */
+            reference?: string;
+            /** @description The incident a missing or damaged parcel's hold is opened under (the hub's own reference; no incident entity exists, D-02-48). */
+            incident_reference?: string;
+            /**
+             * Format: uuid
+             * @description The order an unexpected parcel is identified as, one of the hub's and none of this run's own live stops.
+             */
+            identified_order_id?: string;
+            /** @description In words; required to note another fault and to close a dispute by a verified outcome. */
+            note?: string;
+        };
+        DeliveryRunRecallRequest: {
+            /** @description Parcels of the received load the hub has verified back, recorded once each with the officer and the moment. */
+            verified?: {
+                /** Format: uuid */
+                order_id: string;
+                /** @description The reference of the physical verification (a counter's note, a bin label). */
+                reference: string;
+            }[];
+            /** @description Parcels a Senior Ops holds as not recovered, each with its incident (a tier below Senior is `INSUFFICIENT_AUTHORITY`). The rider stays accountable for each; its expectation stays open. */
+            held?: {
+                /** Format: uuid */
+                order_id: string;
+                incident_reference: string;
+            }[];
+            /** @description Records the gap for Senior Ops, once. It clears nothing. */
+            escalate?: boolean;
+        };
+        /**
+         * @description A report against a load: the rider's own, or any of the run's for staff, **the open ones first (the oldest first), then the closed ones
+         *     (the newest first)**, at most fifty to an answer, continued by `discrepancies_page_token`. **Before the receipt** it ended
+         *     the approval and is Ops's to resolve; **after it** it is a dispute linked to the receipt that blocks the start.
+         */
+        DeliveryLoadDiscrepancy: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "MISSING" | "UNEXPECTED" | "DAMAGED" | "OTHER";
+            /** Format: uuid */
+            order_id: string | null;
+            parcel_reference: string | null;
+            note: string | null;
+            evidence_ids: string[];
+            /** @enum {string} */
+            state: "OPEN" | "RESOLVED";
+            /**
+             * Format: uuid
+             * @description The approval the rider reviewed, for a report made before the receipt.
+             */
+            approval_id: string | null;
+            /**
+             * Format: uuid
+             * @description Set for a dispute of a receipt, which blocks the start while it is open.
+             */
+            receipt_id: string | null;
+            /** Format: date-time */
+            reported_at: string;
+            /** @enum {string|null} */
+            resolution: "REMOVED_AND_HELD" | "ISOLATED_FOR_SENIOR" | "IDENTIFIED_RETURNED" | "IDENTIFIED_TO_ADD" | "RETURN_VERIFIED" | "ADDED" | "NOTED" | "VERIFIED" | "RECALLED" | null;
+            /** Format: date-time */
+            resolved_at: string | null;
+            /** @description Ops's words on the closing (staff's, never told to the rider). */
+            resolution_note: string | null;
+            /**
+             * Format: uuid
+             * @description Staff only. The order Ops identified an unexpected parcel as; a rider is never told another rider's assignment (null).
+             */
+            identified_order_id: string | null;
+            /**
+             * @description Staff only. What an identified unexpected parcel waits for before the report closes; the report stays open until it is done.
+             * @enum {string|null}
+             */
+            pending_action: "RETURN" | "ADD" | null;
+            /** @description Staff only. The reference of the verification that closed the report. */
+            verification_reference: string | null;
+        };
+        /** @description Staff only: the latest recall of the run's load, every parcel of its receipt and what became of it, or null for a run never recalled. */
+        DeliveryRunRecall: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            receipt_id: string;
+            /** @enum {string} */
+            state: "OPEN" | "COMPLETED";
+            /** Format: uuid */
+            opened_by: string;
+            /** Format: date-time */
+            opened_at: string;
+            /** Format: date-time */
+            escalated_at: string | null;
+            /** Format: date-time */
+            completed_at: string | null;
+            parcels: {
+                /** Format: uuid */
+                order_id: string;
+                /**
+                 * @description `PENDING` while the hub has neither verified the parcel back nor a Senior Ops held it: the rider is accountable for it.
+                 * @enum {string}
+                 */
+                outcome: "PENDING" | "VERIFIED" | "HELD";
+                reference: string | null;
+                /** Format: uuid */
+                recorded_by: string | null;
+                /** Format: date-time */
+                recorded_at: string | null;
+            }[];
+        } | null;
+        DeliveryRunApprovalSummary: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            state: "APPROVED" | "SUPERSEDED" | "WITHDRAWN" | "RECEIVED";
+            /** Format: date-time */
+            approved_at: string;
+            /** Format: uuid */
+            approved_by: string;
+            /** Format: date-time */
+            ended_at: string | null;
+            /** @enum {string|null} */
+            ended_cause: "OFFICER" | "REPLACED" | "STOPS_CHANGED" | "RIDER_CHANGED" | "RUN_CHANGED" | "RIDER_NOT_READY" | "CONTACT_CHANGED" | "CALL_RECORDED" | "CONFIRMATION_CHANGED" | "CHANGE_REQUESTED" | "ORDER_CHANGED" | "PARCEL_HELD" | "VENDOR_HELD" | "INTAKE_REOPENED" | "RECEIVED" | "DAY_ENDED" | "FACTS_CHANGED" | "LOAD_DISCREPANCY" | null;
+        };
+        /**
+         * @description Staff only: the latest approval of the run's load, or null. It records the facts judged and ends with any
+         *     change of them; the sequence is not one of them, so a reorder keeps it.
+         */
+        DeliveryRunApproval: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            state: "APPROVED" | "SUPERSEDED" | "WITHDRAWN" | "RECEIVED";
+            /** @description Whether the day of an approval that still stands has ended (the date has passed, or the hub's end of its operating day, as the setting said while the approval stood, has been reached): derived on the read, so that a delayed day-end worker leaves no usable approval looking usable. **An end that was reached stays reached** however the setting is changed afterwards; a new approval is a new decision. The stored `state` is unchanged until an act ends it. */
+            expired: boolean;
+            /** Format: date-time */
+            approved_at: string;
+            /** Format: uuid */
+            approved_by: string;
+            /** Format: date-time */
+            ended_at: string | null;
+            /** @enum {string|null} */
+            ended_cause: "OFFICER" | "REPLACED" | "STOPS_CHANGED" | "RIDER_CHANGED" | "RUN_CHANGED" | "RIDER_NOT_READY" | "CONTACT_CHANGED" | "CALL_RECORDED" | "CONFIRMATION_CHANGED" | "CHANGE_REQUESTED" | "ORDER_CHANGED" | "PARCEL_HELD" | "VENDOR_HELD" | "INTAKE_REOPENED" | "RECEIVED" | "DAY_ENDED" | "FACTS_CHANGED" | "LOAD_DISCREPANCY" | null;
+            /** Format: uuid */
+            rider_id: string;
+            /** Format: uuid */
+            replaces: string | null;
+            end_note: string | null;
+            parcels: {
+                /** Format: uuid */
+                order_id: string;
+                /** Format: uuid */
+                stop_id: string;
+                /** @enum {string} */
+                clearance: "RIDER_CONFIRMED" | "CARRIED";
+                /** Format: date */
+                committed_date: string;
+                amount_due_minor: number;
+                kept_reason: string | null;
+                kept_paths: ("NOBODY_REACHED" | "REACHED_BY_OPS" | "THIRD_PARTY_ANSWERED")[] | null;
+                evidence_attempt_ids: string[];
+            }[];
+        } | null;
+        DeliveryRunBlocker: {
+            /** @enum {string} */
+            code: "VALIDATION_FAILED" | "ORDER_NOT_COMMERCIALLY_CLEARED" | "STATE_CONFLICT" | "SERVICE_DATE_NOT_PERMITTED" | "SETTING_MISSING" | "MANIFEST_EMPTY" | "RIDER_UNAVAILABLE" | "NO_SERVICEABLE_MOTORCYCLE" | "OUTBOUND_CHARGE_UNPAID" | "DISPATCH_NOT_CLEARED";
+            rule: string;
+            /** Format: uuid */
+            stop_id: string | null;
+            /** Format: uuid */
+            order_id: string | null;
+            carry_paths: ("NOBODY_REACHED" | "REACHED_BY_OPS" | "THIRD_PARTY_ANSWERED")[];
+            /** @enum {string} */
+            next_action: "RELEASE_FOR_CALLS" | "ADD_STOPS" | "SET_OPERATING_DAY_END" | "PLAN_ANOTHER_DAY" | "ASSIGN_RIDER" | "CHECK_IN_RIDER" | "CHANGE_MOTORCYCLE_OR_RIDER" | "REMOVE_STOP" | "CLOSE_INTAKE" | "DECIDE_CHANGE" | "RESOLVE_PAYMENT" | "CALL_RECIPIENT" | "RESOLVE_CALL_OUTCOME" | "CHOOSE_CARRY_OR_REMOVE" | "RESOLVE_REPORT";
+        };
+        OrderContactCreate: {
+            /** @enum {string} */
+            purpose: "ALTERNATIVE_LINE" | "DIRECTIONS_HELPER" | "DESIGNATED_RECEIVER";
+            phone: string;
+            name?: string;
+            /** @enum {string} */
+            source: "RECIPIENT" | "VENDOR" | "INDIVIDUAL_SENDER" | "OPS";
+            /** Format: date */
+            delivery_date?: string;
+            /**
+             * Format: uuid
+             * @description The sender's recorded instruction this contact applies (SLICE-002, B3), by an officer.
+             */
+            instruction_id?: string;
+        };
+        OrderContact: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            purpose: "ALTERNATIVE_LINE" | "DIRECTIONS_HELPER" | "DESIGNATED_RECEIVER";
+            name: string | null;
+            phone: string;
+            /** @enum {string} */
+            source: "RECIPIENT" | "VENDOR" | "INDIVIDUAL_SENDER" | "OPS";
+            /** @enum {string} */
+            recorded_by_type: "STAFF" | "RIDER";
+            /** Format: date-time */
+            recorded_at: string;
+            /** @enum {string} */
+            state: "ACTIVE" | "ENDED";
+            /** Format: date-time */
+            ended_at: string | null;
+            reconfirmed_for_date: boolean;
+        };
+        OrderContactCreated: {
+            contact: components["schemas"]["OrderContact"];
+            created: boolean;
+            reconfirmed_only: boolean;
+        };
+        OrderContactList: {
+            items: components["schemas"]["OrderContact"][];
+            /** Format: date */
+            delivery_date: string;
+        };
         DeliveryRunCancel: {
-            /** @description Mandatory (blank is REASON_REQUIRED). */
+            /** @description An ACTIVE code of DELIVERY_RUN_CANCELLATION. */
+            reason_code: string;
+            /** @description Required where the reason asks for one. */
+            note?: string;
+            /** @description For a draft whose load is approved and awaiting its receipt: each pending parcel the hub has accounted for, with the reference of the count. A parcel an open report names is not listed (the report holds it). */
+            accounted_for?: {
+                /** Format: uuid */
+                order_id: string;
+                reference: string;
+            }[];
+        };
+        DeliveryRunReopen: {
+            /** @description Why the run is reopened; blank is REASON_REQUIRED. */
             note: string;
+        };
+        DeliveryRunReopened: components["schemas"]["DeliveryRun"] & {
+            /** @description The parcels of the cancellation the run did not take back, each with why. */
+            not_restored: {
+                /** Format: uuid */
+                order_id: string;
+                rules: string[];
+            }[];
         };
         /**
          * @description **The rider's view of one delivery** (the Product Owner's ruling of 6 December 2026): the same on the
@@ -16428,7 +18513,8 @@ export interface components {
          *     **What it never carries**: the price and how it was made (the locked price, its components, the
          *     sender's portion, the carrier cost), the declared value, and anything of another order. A Rider is
          *     served the card only for the stops of a run assigned to it (`listRecipientConfirmations`, and the run
-         *     once dispatched); Ops reads it for the orders of the hubs of its grant.
+         *     once dispatched); Ops is given it on the authorised record of a call (`getRecipientConfirmation`) for the orders
+         *     of the hubs of its grant, and the `MaskedDeliveryCard` on the pool, on the stops of a run (5.194.0) and in the confirmation queue.
          */
         DeliveryCard: {
             /** Format: uuid */
@@ -16472,8 +18558,164 @@ export interface components {
             parcel_photo_evidence_id?: string | null;
         };
         /**
+         * @description The card as a staff list shows it (task B10): `DeliveryCard` with the number as a hint, and any number typed into its words (a name, a note, an
+         *     address) masked to its last three digits.
+         */
+        MaskedDeliveryCard: {
+            /** Format: uuid */
+            order_id: string;
+            /** @description The order's reference, the one the recipient and the vendor are told. */
+            order_code: string;
+            /** @description The vendor's or the ad-hoc sender's name, so that the rider can say whose parcel it is. */
+            sender_name?: string | null;
+            recipient_name: string;
+            /** @description The recipient's number masked: the country part and the last three digits (`+233******567`). */
+            recipient_phone_hint: string;
+            destination: components["schemas"]["Location"];
+            /** @description The landmark or note captured on a confirmation call (24.2, 24.4). */
+            refined_location_note?: string | null;
+            zone_name: string;
+            /**
+             * Format: date
+             * @description The delivery date of the commitment in force.
+             */
+            committed_date: string;
+            /**
+             * @description Who pays the delivery fee - the sender alone, the recipient alone, or both.
+             * @enum {string}
+             */
+            payer: "SENDER" | "RECIPIENT" | "SPLIT";
+            /** @description What the rider collects from the recipient at the door, in pesewas: the recipient's portion of the delivery fee as it stands, 0 where nothing is due. **Never the fee itself**: the rider sees an amount to collect, not a price to explain (rider-android.md; the Product Owner, 6 December 2026). */
+            amount_due_minor: number;
+            /**
+             * @description Whether money is due at the door. What became of a collection (received, short, settled) is the payment demand's, which SLICE-003 shows at the stop.
+             * @enum {string}
+             */
+            payment_state: "NOTHING_DUE" | "DUE_AT_DOOR";
+            /** @enum {string} */
+            size_class: "SMALL" | "MEDIUM" | "LARGE";
+            /** @description How the parcel must be handled; empty where nothing special applies. */
+            handling_flags: ("HIGH_VALUE" | "SERIALIZED_GOODS")[];
+            /**
+             * Format: uuid
+             * @description The parcel's photo (D-A10, the photo follows the order through its parcel), or null.
+             */
+            parcel_photo_evidence_id?: string | null;
+        };
+        /** @description What a staff queue says of a parcel beside its card (task B10). Never told to a Rider. */
+        QueueEntry: {
+            /** @description The views the parcel is in. */
+            views: ("NEEDS_OPS" | "ON_HOLD" | "RIDER_CALLS" | "CONFIRMED" | "ALL")[];
+            /** @description Changes with the confirmation or the order. */
+            record_version: string;
+            /** @description A sender's notice reached nobody who can act on it; Ops tells the sender. */
+            sender_follow_up: boolean;
+            /** @description What holds the parcel. */
+            category?: string;
+            /** @enum {string} */
+            contact_owner?: "RIDER" | "OPS";
+            next_step?: string;
+            custody?: string;
+            last_reason?: string;
+            disputed?: boolean;
+            run_state?: string;
+            /** @description The run is released for its calls. */
+            released?: boolean;
+            rider?: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            };
+            morning_notice?: {
+                state: components["schemas"]["MorningNotice"]["state"];
+                reason?: string;
+            };
+        };
+        /** @description What a Rider plans with before its run is released — the card without the number or the photo. */
+        DeliveryPlanningCard: {
+            /** Format: uuid */
+            order_id: string;
+            order_code: string;
+            sender_name?: string | null;
+            recipient_name: string;
+            destination: components["schemas"]["Location"];
+            refined_location_note?: string | null;
+            zone_name: string;
+            /** Format: date */
+            committed_date: string;
+            /** @enum {string} */
+            payer: "SENDER" | "RECIPIENT" | "SPLIT";
+            amount_due_minor: number;
+            /** @enum {string} */
+            payment_state: "NOTHING_DUE" | "DUE_AT_DOOR";
+            /** @enum {string} */
+            size_class: "SMALL" | "MEDIUM" | "LARGE";
+            handling_flags: ("HIGH_VALUE" | "SERIALIZED_GOODS")[];
+        };
+        RiderReadinessRecord: {
+            /** Format: date */
+            service_date: string;
+            /** @enum {string} */
+            status: "CHECKED_IN" | "NOT_AVAILABLE";
+            /** @description Left out keeps the bike held; null gives it back (staff); a registration takes that bike. */
+            motorcycle_registration?: string | null;
+            /** @description The day's manual check of the bike held. */
+            motorcycle_serviceable?: boolean;
+            note?: string;
+        };
+        MotorcycleIssueReport: {
+            motorcycle_registration: string;
+            reference: string;
+            description: string;
+            /**
+             * Format: uuid
+             * @description Staff only, for a bike nobody holds.
+             */
+            hub_id?: string;
+        };
+        MotorcycleClearance: {
+            reason: string;
+        };
+        RiderReadiness: {
+            /** Format: uuid */
+            rider_id: string;
+            /** Format: uuid */
+            responsible_hub_id: string;
+            /** Format: date */
+            service_date: string;
+            /** @enum {string|null} */
+            status: "CHECKED_IN" | "NOT_AVAILABLE" | null;
+            motorcycle: {
+                registration: string;
+                serviceable: boolean | null;
+                blocked: boolean;
+            } | null;
+            ready: boolean;
+            failures: ("rider_not_active" | "not_checked_in" | "no_device" | "no_motorcycle" | "motorcycle_reported" | "motorcycle_not_checked")[];
+            /** Format: date-time */
+            recorded_at?: string | null;
+            /** @enum {string|null} */
+            recorded_by_actor_type?: "RIDER" | "STAFF" | null;
+        };
+        MotorcycleReport: {
+            /** Format: uuid */
+            id: string;
+            registration: string;
+            /** Format: uuid */
+            responsible_hub_id: string;
+            reference: string;
+            description: string;
+            /** @enum {string} */
+            reported_by_actor_type: "RIDER" | "STAFF";
+            /** Format: date-time */
+            reported_at: string;
+            /** Format: date-time */
+            cleared_at: string | null;
+            clear_reason: string | null;
+        };
+        /**
          * @description One order of the ready pool (`listReadyPool`): commercially cleared, available and on no run, with where
-         *     its confirmation stands.
+         *     its confirmation stands, its zone, its visit and its priority.
          */
         ReadyPoolOrder: {
             /** Format: uuid */
@@ -16482,8 +18724,31 @@ export interface components {
             responsible_hub_id: string;
             /** @enum {string} */
             commercial_state: "CREDIT_RESERVED" | "PREPAID" | "NO_VENDOR_CHARGE";
-            confirmation_state: components["schemas"]["RecipientConfirmation"]["state"];
-            card: components["schemas"]["DeliveryCard"];
+            /** @enum {string} */
+            confirmation_state: "AWAITING_ATTEMPT" | "CONFIRMED";
+            /** @description Either form (5.193.0), and a reader accepts both: the full `DeliveryCard`, or the `MaskedDeliveryCard` a staff queue already carries (the number as a hint, and no number in full). The pool is read by staff alone, and a planner dials from the authorised record of a call, so the masked form is all it needs. **The API sends the masked form (5.194.0)**; taking the full card out of the contract for the pool is the last step of the staged change (SLICE-002-STAFF-PAYLOAD-REVIEW.md, P1) and needs the Product Owner's decision. */
+            card: components["schemas"]["DeliveryCard"] | components["schemas"]["MaskedDeliveryCard"];
+            zone: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                service_area?: string | null;
+                locality?: string | null;
+            };
+            /**
+             * Format: uuid
+             * @description The same for the orders of one visit (same recipient, name and number, at the same place). Opaque.
+             */
+            visit_key: string;
+            visit_size: number;
+            priority: {
+                level: number;
+                facts: ("overdue_recovery" | "premium" | "batch_day" | "postponed")[];
+            };
+            /** @description A routing port's suggested place; absent while none suggests (D-02-46). */
+            suggested_position?: number;
+            /** @description 5.192.0. Opaque: a digest of what a planner reviews of this order as this read saw it (its card, zone and visit, the committed day and the facts of its priority, who pays and the amount due, the size and the handling). One order's own, with nothing of the recipient or the place in it; never read or compared by a client, only sent back in the `reviewed` list of `createDeliveryRun` or `addDeliveryStops`, which refuse the whole save if the parcel is no longer as it was. */
+            revision: string;
         };
         /**
          * @description One confirmation to work (`listRecipientConfirmations`): its state, its last outcome and reason, and the call card.
@@ -16494,6 +18759,7 @@ export interface components {
             /** Format: uuid */
             order_id: string;
             state: components["schemas"]["RecipientConfirmation"]["state"];
+            contact_version: components["schemas"]["RecipientConfirmation"]["contact_version"];
             /** Format: date-time */
             escalated_at: string | null;
             /** @enum {string|null} */
@@ -16501,7 +18767,7 @@ export interface components {
             /** Format: date-time */
             last_attempted_at?: string | null;
             /**
-             * @description Who made the last call. A rider's list shows "confirmed by Ops" from this, and the rider does not call again.
+             * @description Who made the last call about the facts now in force. A rider's list can show "confirmed by Ops" from this; the Rider's delivery-day call is still due even then (`delivery_day.call_required`).
              * @enum {string|null}
              */
             last_attempted_by?: "RIDER" | "OPS" | null;
@@ -16513,10 +18779,18 @@ export interface components {
             delivery_run_id?: string | null;
             /** Format: uuid */
             delivery_stop_id?: string | null;
-            card: components["schemas"]["DeliveryCard"];
+            /** @description A Rider's list tells the card it dials from; a staff list's is masked. */
+            card: components["schemas"]["DeliveryCard"] | components["schemas"]["MaskedDeliveryCard"];
+            delivery_day?: components["schemas"]["RecipientDeliveryDay"];
+            current_caller?: components["schemas"]["RecipientCurrentCaller"];
+            queue?: components["schemas"]["QueueEntry"];
         };
         /**
          * @description **Hub-scoped, never vendor-scoped** - a run spans vendors.
+         *
+         *     `requested_receipt` appears in the answer of a receipt's request only (`acknowledgeDeliveryRunLoad`, `recordDeliveryRunLoadReceipt`): the
+         *     receipt the request named, whether it is the latest, an earlier one or one beyond the twenty of `receipt_history`; the run is the
+         *     current one.
          *
          *     assigned_at, dispatched_at and started_at are **three distinct moments** stored
          *     separately, because each governs a different rule.
@@ -16541,7 +18815,45 @@ export interface components {
             dispatched_at?: string | null;
             /** Format: date-time */
             started_at?: string | null;
+            /** Format: date-time */
+            released_for_confirmation_at?: string | null;
+            /** Format: date-time */
+            cancelled_at?: string | null;
+            /** @description The reason of the catalogue a cancelled run was cancelled for, or `DAY_END`, the system's own reason when the hub's day ended (task C5); null on any other run. */
+            cancellation_reason_code?: string | null;
+            /** @description Staff only. The stops not skipped. */
+            parcel_count?: number;
+            /** @description Staff only. The distinct visits among them. */
+            visit_count?: number;
+            /** @description Staff only. The sum of the recipients' balances of those stops, in pesewas; never a fee. */
+            possible_collection_minor?: number;
+            /** @description Staff only. The assigned rider's pickup stops still to be worked on the run's date at its hub, and the parcels their requests declared; null without a rider. A read, never a rule. */
+            rider_pickups?: {
+                stop_count: number;
+                declared_package_count: number;
+            } | null;
             stops?: components["schemas"]["DeliveryStop"][];
+            approval?: components["schemas"]["DeliveryRunApproval"];
+            /** @description Staff only. The earlier approvals of the load, newest first, at most twenty. */
+            approval_history?: components["schemas"]["DeliveryRunApprovalSummary"][];
+            /** @description Staff only, in the run's own read and the answers of an approval and a withdrawal. What an approval of the draft would refuse now, read without writing; empty for a run that is not a draft. **While an approval stands the draft is judged with the parcels that approval carried, so that what the officer chose is not asked again; with none standing, nothing is preselected.** A parcel that something other than its call keeps off the load (a hold, a change awaiting a decision, a closed day for it, an open intake) is offered no carry. */
+            blockers?: components["schemas"]["DeliveryRunBlocker"][];
+            /** @description Staff only, with the blockers. The digest of the material facts of every parcel of a draft (not its place), its rider and its day: what `approveDeliveryRunLoad` is asked with (`review_token`), so that an approval is of the facts the officer was shown. A reorder leaves it unchanged; null for a run that is not a draft. */
+            review_token?: string | null;
+            receipt?: components["schemas"]["DeliveryRunReceipt"];
+            /** @description The earlier receipts of the run, newest first, at most twenty (a recalled load's, and a run reused after it). */
+            receipt_history?: components["schemas"]["DeliveryRunReceiptSummary"][];
+            requested_receipt?: components["schemas"]["DeliveryRunReceipt"];
+            approved_load?: components["schemas"]["DeliveryRunApprovedLoad"];
+            /** @description The reports against the run's load (the rider's own for a rider, the run's for staff): the open ones first, the oldest first, then the closed ones, the newest first, at most fifty to an answer. */
+            discrepancies?: components["schemas"]["DeliveryLoadDiscrepancy"][];
+            /** @description Every open report of the run the caller reads, whatever `discrepancies` carries. */
+            discrepancies_open_count?: number;
+            /** @description Where the rest of the reports continue (`getDeliveryRun`, `discrepancies_page_token`); null when the list is whole. */
+            discrepancies_next_page_token?: string | null;
+            recall?: components["schemas"]["DeliveryRunRecall"];
+            /** @description A rider's read only. What the recipients of the parcels not taken off owe at the door in all, in pesewas: the sum of the amounts of its cards, **never a fee**. Staff are told the same as `possible_collection_minor`. */
+            amount_due_total_minor?: number;
         };
         /**
          * @description Seven states (state-machines.md 12.1) - PickupStop's five plus AWAITING_RECIPIENT and HANDED_OVER.
@@ -16581,10 +18893,24 @@ export interface components {
              */
             state: "PENDING" | "ARRIVED" | "AWAITING_RECIPIENT" | "DELIVERED" | "FAILED" | "SKIPPED" | "HANDED_OVER";
             refined_location_note?: string | null;
-            /** @description Why a SKIPPED stop was skipped: a NEXT_STOP reason, an Ops skip's reason, or the system's STOP_REMOVED or RUN_CANCELLED. Null on any other state. */
+            /**
+             * Format: uuid
+             * @description The same for the stops of one visit (same recipient, name and number, at the same place). Opaque.
+             */
+            visit_key?: string;
+            /** @description Added to the run after it was released for calls. */
+            new_since_release?: boolean;
+            /**
+             * @description The state of the parcel's call, where the reader holds it; null otherwise.
+             * @enum {string|null}
+             */
+            confirmation_state?: "AWAITING_ATTEMPT" | "ATTEMPTED_NO_ANSWER" | "CONFIRMED" | "DETAILS_CORRECTION_REQUIRED" | "REFUSED" | "ESCALATED" | "MAX_ATTEMPTS_REACHED" | null;
+            /** @description A Rider's draft before its release. The card without the recipient's number. */
+            planning?: components["schemas"]["DeliveryPlanningCard"];
+            /** @description Why a SKIPPED stop was skipped: a NEXT_STOP reason, an Ops skip's reason, or the system's STOP_REMOVED, RUN_CANCELLED or RESCHEDULED (the parcel's promise moved to another day, so it left the draft of this one). Null on any other state. */
             skip_reason_code?: string | null;
-            /** @description The rider's view of this delivery, the same as on the PRE_DISPATCH call. Served to the run's own rider once the run is dispatched, and to Ops. */
-            card?: components["schemas"]["DeliveryCard"];
+            /** @description The rider's view of this delivery, the same as on the PRE_DISPATCH call. Served to the run's own rider once the run is dispatched, and to Ops. **Either form (5.193.0), and a reader accepts both**: the rider's is the full `DeliveryCard` and is unchanged; the `MaskedDeliveryCard` (the number as a hint, and no number in full) is the form for staff, **which the API sends staff since 5.194.0** in every answer that holds the stops of a run (SLICE-002-STAFF-PAYLOAD-REVIEW.md, P2); the Rider is never sent the masked one. */
+            card?: components["schemas"]["DeliveryCard"] | components["schemas"]["MaskedDeliveryCard"];
             /** Format: date-time */
             arrived_at?: string | null;
             /** Format: date-time */
@@ -16593,6 +18919,12 @@ export interface components {
             failure_reason_code?: string | null;
             /** @description Snapshot of the selected reason's consumes_delivery_attempt at the moment of failure. History, never a position against a maximum - none exists. */
             readonly consumed_delivery_attempt?: boolean | null;
+            /** @description The recipient's name, number and place as written on the parcel, beside the card's (R4 4.2: Ops corrects what the label says, and the rider sees both). Served where the card is. **Either form (5.193.0), and a reader accepts both**: the rider's is the `DeliveryStopOriginal`, with the number, and is unchanged; the `MaskedDeliveryStopOriginal` has no number and is the form for staff (`differences` still says where the number differs). **The API sends staff the form with no number since 5.194.0** (SLICE-002-STAFF-PAYLOAD-REVIEW.md, P2); the rider that holds the run is given the form with the number. */
+            original?: components["schemas"]["DeliveryStopOriginal"] | components["schemas"]["MaskedDeliveryStopOriginal"];
+            /** @description What the card says now that the parcel does not; empty where they agree. Served with `original`. */
+            differences?: ("RECIPIENT_NAME" | "RECIPIENT_PHONE" | "DESTINATION")[];
+            /** @description How many of the run's parcels go to this recipient's visit, this one included; a stop taken off is none. */
+            recipient_parcel_count?: number;
             payment_taken?: boolean;
             otp_overridden?: boolean;
         };
@@ -21610,6 +23942,77 @@ export interface operations {
             429: components["responses"]["RateLimited"];
         };
     };
+    recordOrderTermsAgreement: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Client-generated. **Required for every operation whose contract declares this parameter**;
+                 *     **all rider mutation commands declare it** unless an operation states otherwise. Same key
+                 *     and same payload replays the original result; same key with a different payload returns
+                 *     409 `IDEMPOTENCY_KEY_CONFLICT`.
+                 *
+                 *     **Rider commands carry it for connection resilience, not because the command is
+                 *     offline-capable** (see rule 4). Ops commands carry it where a repeated submission would
+                 *     otherwise repeat a side effect - `reassignPickupRequestHub`, `cancelPickupRequest`,
+                 *     `escalatePickupRequest`, `extendPickupAttempts`, `submitBlindCount`, `closeHubIntake`
+                 *     and `setManifestStopOrder` are the current examples (the last two added for their new
+                 *     audit events under CRIT-05/CRIT-09, not a repeatable business effect) - and it is why
+                 *     this description no longer says *rider* alone: **a parameter description narrower than
+                 *     the parameter's declared use is a contract disagreeing with itself.**
+                 *
+                 *     **Not every Ops mutation carries it, and the omission is deliberate where a guarded
+                 *     state transition creates no second record and repeats no charge** -
+                 *     `confirmPickupRequest` is the current example: `If-Match` alone already makes a stale
+                 *     retry fail cleanly, and confirmation reserves no credit and moves no money (§5.2.1).
+                 *
+                 *     **The key is scoped to the calling principal and the operation**, so a
+                 *     key chosen by one caller can never match another's. Clients need no coordination and
+                 *     may reuse any value they like across operations.
+                 *
+                 *     **R0 scoped it globally, and the consequence was not a collision.** Two vendors
+                 *     choosing `retry-1` on the same operation is expected behaviour for two independent
+                 *     clients; the second did not get an error, it got a **replay of the first vendor's
+                 *     stored result** - one caller receiving another's response body, through the mechanism
+                 *     that exists to make retries safe.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description ETag from the last read. A mismatch returns 409 `STATE_CONFLICT`. Version-based rather
+                 *     than state-based, so a concurrent change that does not alter state is still caught.
+                 */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrderTermsAgreementRecord"];
+            };
+        };
+        responses: {
+            /** @description Recorded */
+            201: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderTermsChange"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
     closeHubIntake: {
         parameters: {
             query?: never;
@@ -23639,9 +26042,12 @@ export interface operations {
     };
     listReadyPool: {
         parameters: {
-            query?: {
+            query: {
                 /** @description Only the items of this hub: the hub the record answered to when the act was done (task C3, `AC-HUBF-01`). It is a filter that can narrow what the caller may see and never widens it: authorization-checked, never trusted, and a hub outside the caller's grant, or that names no hub, matches nothing (an empty page, never `HUB_SCOPE_VIOLATION`). Combined with the other filters as "and". */
                 hub_id?: components["parameters"]["WorkListHubId"];
+                service_date: string;
+                zone?: string;
+                locality?: string;
                 page_size?: components["parameters"]["PageSize"];
                 page_token?: components["parameters"]["PageToken"];
             };
@@ -23665,6 +26071,7 @@ export interface operations {
             };
             400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -23677,6 +26084,10 @@ export interface operations {
                 state?: ("AWAITING_ATTEMPT" | "ATTEMPTED_NO_ANSWER" | "CONFIRMED" | "DETAILS_CORRECTION_REQUIRED" | "REFUSED" | "ESCALATED")[];
                 delivery_run_id?: string;
                 escalated?: boolean;
+                /** @description Staff only (a Rider's request that names it is `VALIDATION_FAILED`, `not_for_rider`). `NEEDS_OPS` unless given (`ALL` where `same_number_as` is). */
+                view?: "NEEDS_OPS" | "ON_HOLD" | "RIDER_CALLS" | "CONFIRMED" | "ALL";
+                /** @description Staff only. The id of an order of the officer's hubs: the parcels whose recipient's number is that order's, in the hubs asked (an order outside the grant matches none). Every parcel of a number a search marks `recipient_calls_truncated` is reached by the pages. */
+                same_number_as?: string;
                 page_size?: components["parameters"]["PageSize"];
                 page_token?: components["parameters"]["PageToken"];
             };
@@ -23695,6 +26106,19 @@ export interface operations {
                     "application/json": {
                         items: components["schemas"]["RecipientConfirmationItem"][];
                         next_page_token: string | null;
+                        /** @description Staff only. The distinct parcels of each view under the same hub, run, state and escalation filters; never summed. */
+                        counts_by_view?: {
+                            needs_ops: number;
+                            on_hold: number;
+                            rider_calls: number;
+                            confirmed: number;
+                            all: number;
+                        };
+                        /**
+                         * Format: date-time
+                         * @description Staff only. When the queue was read.
+                         */
+                        read_at?: string;
                     };
                 };
             };
@@ -23798,6 +26222,258 @@ export interface operations {
             429: components["responses"]["RateLimited"];
         };
     };
+    claimRecipientCall: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecipientCallClaimRequest"];
+            };
+        };
+        responses: {
+            /** @description Claimed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecipientCallClaim"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    sendPreDeliverySms: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Client-generated. **Required for every operation whose contract declares this parameter**;
+                 *     **all rider mutation commands declare it** unless an operation states otherwise. Same key
+                 *     and same payload replays the original result; same key with a different payload returns
+                 *     409 `IDEMPOTENCY_KEY_CONFLICT`.
+                 *
+                 *     **Rider commands carry it for connection resilience, not because the command is
+                 *     offline-capable** (see rule 4). Ops commands carry it where a repeated submission would
+                 *     otherwise repeat a side effect - `reassignPickupRequestHub`, `cancelPickupRequest`,
+                 *     `escalatePickupRequest`, `extendPickupAttempts`, `submitBlindCount`, `closeHubIntake`
+                 *     and `setManifestStopOrder` are the current examples (the last two added for their new
+                 *     audit events under CRIT-05/CRIT-09, not a repeatable business effect) - and it is why
+                 *     this description no longer says *rider* alone: **a parameter description narrower than
+                 *     the parameter's declared use is a contract disagreeing with itself.**
+                 *
+                 *     **Not every Ops mutation carries it, and the omission is deliberate where a guarded
+                 *     state transition creates no second record and repeats no charge** -
+                 *     `confirmPickupRequest` is the current example: `If-Match` alone already makes a stale
+                 *     retry fail cleanly, and confirmation reserves no credit and moves no money (§5.2.1).
+                 *
+                 *     **The key is scoped to the calling principal and the operation**, so a
+                 *     key chosen by one caller can never match another's. Clients need no coordination and
+                 *     may reuse any value they like across operations.
+                 *
+                 *     **R0 scoped it globally, and the consequence was not a collision.** Two vendors
+                 *     choosing `retry-1` on the same operation is expected behaviour for two independent
+                 *     clients; the second did not get an error, it got a **replay of the first vendor's
+                 *     stored result** - one caller receiving another's response body, through the mechanism
+                 *     that exists to make retries safe.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The morning text of the parcel's day, as it stands */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MorningNotice"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    listOrderContacts: {
+        parameters: {
+            query?: {
+                /** @description The delivery day the reconfirmation is asked for; today when none is given. */
+                delivery_date?: string;
+            };
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The contacts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderContactList"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    addOrderContact: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Client-generated. **Required for every operation whose contract declares this parameter**;
+                 *     **all rider mutation commands declare it** unless an operation states otherwise. Same key
+                 *     and same payload replays the original result; same key with a different payload returns
+                 *     409 `IDEMPOTENCY_KEY_CONFLICT`.
+                 *
+                 *     **Rider commands carry it for connection resilience, not because the command is
+                 *     offline-capable** (see rule 4). Ops commands carry it where a repeated submission would
+                 *     otherwise repeat a side effect - `reassignPickupRequestHub`, `cancelPickupRequest`,
+                 *     `escalatePickupRequest`, `extendPickupAttempts`, `submitBlindCount`, `closeHubIntake`
+                 *     and `setManifestStopOrder` are the current examples (the last two added for their new
+                 *     audit events under CRIT-05/CRIT-09, not a repeatable business effect) - and it is why
+                 *     this description no longer says *rider* alone: **a parameter description narrower than
+                 *     the parameter's declared use is a contract disagreeing with itself.**
+                 *
+                 *     **Not every Ops mutation carries it, and the omission is deliberate where a guarded
+                 *     state transition creates no second record and repeats no charge** -
+                 *     `confirmPickupRequest` is the current example: `If-Match` alone already makes a stale
+                 *     retry fail cleanly, and confirmation reserves no credit and moves no money (§5.2.1).
+                 *
+                 *     **The key is scoped to the calling principal and the operation**, so a
+                 *     key chosen by one caller can never match another's. Clients need no coordination and
+                 *     may reuse any value they like across operations.
+                 *
+                 *     **R0 scoped it globally, and the consequence was not a collision.** Two vendors
+                 *     choosing `retry-1` on the same operation is expected behaviour for two independent
+                 *     clients; the second did not get an error, it got a **replay of the first vendor's
+                 *     stored result** - one caller receiving another's response body, through the mechanism
+                 *     that exists to make retries safe.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrderContactCreate"];
+            };
+        };
+        responses: {
+            /** @description The contact was kept, or reconfirmed for the day */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderContactCreated"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    confirmOrderContact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+                /** @description A contact of the parcel (`OrderContact.id`). UUID v7. */
+                contact_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The contact, confirmed for today */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderContact"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    endOrderContact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+                /** @description A contact of the parcel (`OrderContact.id`). UUID v7. */
+                contact_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The contact, ended */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderContact"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
     escalateRecipientConfirmation: {
         parameters: {
             query?: never;
@@ -23846,17 +26522,19 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Escalated to the senior decision queue; escalated_at set */
+            /** @description In the senior queue */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RecipientConfirmation"];
+                    "application/json": components["schemas"]["RecipientConfirmationEscalated"];
                 };
             };
+            400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["RuleViolation"];
             429: components["responses"]["RateLimited"];
@@ -23865,6 +26543,11 @@ export interface operations {
     listDeliveryRuns: {
         parameters: {
             query?: {
+                /** @description Only the items of this hub: the hub the record answered to when the act was done (task C3, `AC-HUBF-01`). It is a filter that can narrow what the caller may see and never widens it: authorization-checked, never trusted, and a hub outside the caller's grant, or that names no hub, matches nothing (an empty page, never `HUB_SCOPE_VIOLATION`). Combined with the other filters as "and". */
+                hub_id?: components["parameters"]["WorkListHubId"];
+                state?: "DRAFT" | "DISPATCHED" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
+                service_date?: string;
+                unassigned?: boolean;
                 page_size?: components["parameters"]["PageSize"];
                 page_token?: components["parameters"]["PageToken"];
             };
@@ -23886,7 +26569,9 @@ export interface operations {
                     };
                 };
             };
+            400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -23938,6 +26623,7 @@ export interface operations {
             /** @description Run created in DRAFT */
             201: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -23954,7 +26640,10 @@ export interface operations {
     };
     getDeliveryRun: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Staff only. Continues the run's reports where the last answer's `discrepancies_next_page_token` stopped (the open reports first, the oldest first, then the closed ones, the newest first). A rider's read ignores it. */
+                discrepancies_page_token?: string;
+            };
             header?: never;
             path: {
                 /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
@@ -23967,13 +26656,17 @@ export interface operations {
             /** @description Run */
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["DeliveryRun"];
                 };
             };
+            400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -23981,6 +26674,37 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
+                /**
+                 * @description Client-generated. **Required for every operation whose contract declares this parameter**;
+                 *     **all rider mutation commands declare it** unless an operation states otherwise. Same key
+                 *     and same payload replays the original result; same key with a different payload returns
+                 *     409 `IDEMPOTENCY_KEY_CONFLICT`.
+                 *
+                 *     **Rider commands carry it for connection resilience, not because the command is
+                 *     offline-capable** (see rule 4). Ops commands carry it where a repeated submission would
+                 *     otherwise repeat a side effect - `reassignPickupRequestHub`, `cancelPickupRequest`,
+                 *     `escalatePickupRequest`, `extendPickupAttempts`, `submitBlindCount`, `closeHubIntake`
+                 *     and `setManifestStopOrder` are the current examples (the last two added for their new
+                 *     audit events under CRIT-05/CRIT-09, not a repeatable business effect) - and it is why
+                 *     this description no longer says *rider* alone: **a parameter description narrower than
+                 *     the parameter's declared use is a contract disagreeing with itself.**
+                 *
+                 *     **Not every Ops mutation carries it, and the omission is deliberate where a guarded
+                 *     state transition creates no second record and repeats no charge** -
+                 *     `confirmPickupRequest` is the current example: `If-Match` alone already makes a stale
+                 *     retry fail cleanly, and confirmation reserves no credit and moves no money (§5.2.1).
+                 *
+                 *     **The key is scoped to the calling principal and the operation**, so a
+                 *     key chosen by one caller can never match another's. Clients need no coordination and
+                 *     may reuse any value they like across operations.
+                 *
+                 *     **R0 scoped it globally, and the consequence was not a collision.** Two vendors
+                 *     choosing `retry-1` on the same operation is expected behaviour for two independent
+                 *     clients; the second did not get an error, it got a **replay of the first vendor's
+                 *     stored result** - one caller receiving another's response body, through the mechanism
+                 *     that exists to make retries safe.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
                 /**
                  * @description ETag from the last read. A mismatch returns 409 `STATE_CONFLICT`. Version-based rather
                  *     than state-based, so a concurrent change that does not alter state is still caught.
@@ -24002,6 +26726,7 @@ export interface operations {
             /** @description Sequence set */
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -24011,8 +26736,8 @@ export interface operations {
             400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
-            422: components["responses"]["RuleViolation"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -24137,11 +26862,83 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["RunStopRemoval"];
+                "application/json": components["schemas"]["DeliveryStopRemoval"];
             };
         };
         responses: {
-            /** @description The stop was taken off the draft run */
+            /** @description The stops were taken off the draft run */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryRun"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["RuleViolation"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    transferDeliveryStops: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Client-generated. **Required for every operation whose contract declares this parameter**;
+                 *     **all rider mutation commands declare it** unless an operation states otherwise. Same key
+                 *     and same payload replays the original result; same key with a different payload returns
+                 *     409 `IDEMPOTENCY_KEY_CONFLICT`.
+                 *
+                 *     **Rider commands carry it for connection resilience, not because the command is
+                 *     offline-capable** (see rule 4). Ops commands carry it where a repeated submission would
+                 *     otherwise repeat a side effect - `reassignPickupRequestHub`, `cancelPickupRequest`,
+                 *     `escalatePickupRequest`, `extendPickupAttempts`, `submitBlindCount`, `closeHubIntake`
+                 *     and `setManifestStopOrder` are the current examples (the last two added for their new
+                 *     audit events under CRIT-05/CRIT-09, not a repeatable business effect) - and it is why
+                 *     this description no longer says *rider* alone: **a parameter description narrower than
+                 *     the parameter's declared use is a contract disagreeing with itself.**
+                 *
+                 *     **Not every Ops mutation carries it, and the omission is deliberate where a guarded
+                 *     state transition creates no second record and repeats no charge** -
+                 *     `confirmPickupRequest` is the current example: `If-Match` alone already makes a stale
+                 *     retry fail cleanly, and confirmation reserves no credit and moves no money (§5.2.1).
+                 *
+                 *     **The key is scoped to the calling principal and the operation**, so a
+                 *     key chosen by one caller can never match another's. Clients need no coordination and
+                 *     may reuse any value they like across operations.
+                 *
+                 *     **R0 scoped it globally, and the consequence was not a collision.** Two vendors
+                 *     choosing `retry-1` on the same operation is expected behaviour for two independent
+                 *     clients; the second did not get an error, it got a **replay of the first vendor's
+                 *     stored result** - one caller receiving another's response body, through the mechanism
+                 *     that exists to make retries safe.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description ETag from the last read. A mismatch returns 409 `STATE_CONFLICT`. Version-based rather
+                 *     than state-based, so a concurrent change that does not alter state is still caught.
+                 */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeliveryStopsTransfer"];
+            };
+        };
+        responses: {
+            /** @description The parcels moved; the run they left is answered */
             200: {
                 headers: {
                     ETag: components["headers"]["ETag"];
@@ -24232,6 +27029,509 @@ export interface operations {
             429: components["responses"]["RateLimited"];
         };
     };
+    reopenDeliveryRun: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Client-generated. **Required for every operation whose contract declares this parameter**;
+                 *     **all rider mutation commands declare it** unless an operation states otherwise. Same key
+                 *     and same payload replays the original result; same key with a different payload returns
+                 *     409 `IDEMPOTENCY_KEY_CONFLICT`.
+                 *
+                 *     **Rider commands carry it for connection resilience, not because the command is
+                 *     offline-capable** (see rule 4). Ops commands carry it where a repeated submission would
+                 *     otherwise repeat a side effect - `reassignPickupRequestHub`, `cancelPickupRequest`,
+                 *     `escalatePickupRequest`, `extendPickupAttempts`, `submitBlindCount`, `closeHubIntake`
+                 *     and `setManifestStopOrder` are the current examples (the last two added for their new
+                 *     audit events under CRIT-05/CRIT-09, not a repeatable business effect) - and it is why
+                 *     this description no longer says *rider* alone: **a parameter description narrower than
+                 *     the parameter's declared use is a contract disagreeing with itself.**
+                 *
+                 *     **Not every Ops mutation carries it, and the omission is deliberate where a guarded
+                 *     state transition creates no second record and repeats no charge** -
+                 *     `confirmPickupRequest` is the current example: `If-Match` alone already makes a stale
+                 *     retry fail cleanly, and confirmation reserves no credit and moves no money (§5.2.1).
+                 *
+                 *     **The key is scoped to the calling principal and the operation**, so a
+                 *     key chosen by one caller can never match another's. Clients need no coordination and
+                 *     may reuse any value they like across operations.
+                 *
+                 *     **R0 scoped it globally, and the consequence was not a collision.** Two vendors
+                 *     choosing `retry-1` on the same operation is expected behaviour for two independent
+                 *     clients; the second did not get an error, it got a **replay of the first vendor's
+                 *     stored result** - one caller receiving another's response body, through the mechanism
+                 *     that exists to make retries safe.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description ETag from the last read. A mismatch returns 409 `STATE_CONFLICT`. Version-based rather
+                 *     than state-based, so a concurrent change that does not alter state is still caught.
+                 */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeliveryRunReopen"];
+            };
+        };
+        responses: {
+            /** @description Reopened */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryRunReopened"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["RuleViolation"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    approveDeliveryRunLoad: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Client-generated. **Required for every operation whose contract declares this parameter**;
+                 *     **all rider mutation commands declare it** unless an operation states otherwise. Same key
+                 *     and same payload replays the original result; same key with a different payload returns
+                 *     409 `IDEMPOTENCY_KEY_CONFLICT`.
+                 *
+                 *     **Rider commands carry it for connection resilience, not because the command is
+                 *     offline-capable** (see rule 4). Ops commands carry it where a repeated submission would
+                 *     otherwise repeat a side effect - `reassignPickupRequestHub`, `cancelPickupRequest`,
+                 *     `escalatePickupRequest`, `extendPickupAttempts`, `submitBlindCount`, `closeHubIntake`
+                 *     and `setManifestStopOrder` are the current examples (the last two added for their new
+                 *     audit events under CRIT-05/CRIT-09, not a repeatable business effect) - and it is why
+                 *     this description no longer says *rider* alone: **a parameter description narrower than
+                 *     the parameter's declared use is a contract disagreeing with itself.**
+                 *
+                 *     **Not every Ops mutation carries it, and the omission is deliberate where a guarded
+                 *     state transition creates no second record and repeats no charge** -
+                 *     `confirmPickupRequest` is the current example: `If-Match` alone already makes a stale
+                 *     retry fail cleanly, and confirmation reserves no credit and moves no money (§5.2.1).
+                 *
+                 *     **The key is scoped to the calling principal and the operation**, so a
+                 *     key chosen by one caller can never match another's. Clients need no coordination and
+                 *     may reuse any value they like across operations.
+                 *
+                 *     **R0 scoped it globally, and the consequence was not a collision.** Two vendors
+                 *     choosing `retry-1` on the same operation is expected behaviour for two independent
+                 *     clients; the second did not get an error, it got a **replay of the first vendor's
+                 *     stored result** - one caller receiving another's response body, through the mechanism
+                 *     that exists to make retries safe.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description ETag from the last read. A mismatch returns 409 `STATE_CONFLICT`. Version-based rather
+                 *     than state-based, so a concurrent change that does not alter state is still caught.
+                 */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeliveryRunLoadApproval"];
+            };
+        };
+        responses: {
+            /** @description Approved */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryRun"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["RuleViolation"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    withdrawDeliveryRunApproval: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Client-generated. **Required for every operation whose contract declares this parameter**;
+                 *     **all rider mutation commands declare it** unless an operation states otherwise. Same key
+                 *     and same payload replays the original result; same key with a different payload returns
+                 *     409 `IDEMPOTENCY_KEY_CONFLICT`.
+                 *
+                 *     **Rider commands carry it for connection resilience, not because the command is
+                 *     offline-capable** (see rule 4). Ops commands carry it where a repeated submission would
+                 *     otherwise repeat a side effect - `reassignPickupRequestHub`, `cancelPickupRequest`,
+                 *     `escalatePickupRequest`, `extendPickupAttempts`, `submitBlindCount`, `closeHubIntake`
+                 *     and `setManifestStopOrder` are the current examples (the last two added for their new
+                 *     audit events under CRIT-05/CRIT-09, not a repeatable business effect) - and it is why
+                 *     this description no longer says *rider* alone: **a parameter description narrower than
+                 *     the parameter's declared use is a contract disagreeing with itself.**
+                 *
+                 *     **Not every Ops mutation carries it, and the omission is deliberate where a guarded
+                 *     state transition creates no second record and repeats no charge** -
+                 *     `confirmPickupRequest` is the current example: `If-Match` alone already makes a stale
+                 *     retry fail cleanly, and confirmation reserves no credit and moves no money (§5.2.1).
+                 *
+                 *     **The key is scoped to the calling principal and the operation**, so a
+                 *     key chosen by one caller can never match another's. Clients need no coordination and
+                 *     may reuse any value they like across operations.
+                 *
+                 *     **R0 scoped it globally, and the consequence was not a collision.** Two vendors
+                 *     choosing `retry-1` on the same operation is expected behaviour for two independent
+                 *     clients; the second did not get an error, it got a **replay of the first vendor's
+                 *     stored result** - one caller receiving another's response body, through the mechanism
+                 *     that exists to make retries safe.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description ETag from the last read. A mismatch returns 409 `STATE_CONFLICT`. Version-based rather
+                 *     than state-based, so a concurrent change that does not alter state is still caught.
+                 */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeliveryRunApprovalWithdrawal"];
+            };
+        };
+        responses: {
+            /** @description Withdrawn */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryRun"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["RuleViolation"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    acknowledgeDeliveryRunLoad: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description ETag from the last read. A mismatch returns 409 `STATE_CONFLICT`. Version-based rather
+                 *     than state-based, so a concurrent change that does not alter state is still caught.
+                 */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeliveryRunLoadAcknowledgement"];
+            };
+        };
+        responses: {
+            /** @description The load was received, or already had been */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryRun"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["RuleViolation"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    recordDeliveryRunLoadReceipt: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Client-generated. **Required for every operation whose contract declares this parameter**;
+                 *     **all rider mutation commands declare it** unless an operation states otherwise. Same key
+                 *     and same payload replays the original result; same key with a different payload returns
+                 *     409 `IDEMPOTENCY_KEY_CONFLICT`.
+                 *
+                 *     **Rider commands carry it for connection resilience, not because the command is
+                 *     offline-capable** (see rule 4). Ops commands carry it where a repeated submission would
+                 *     otherwise repeat a side effect - `reassignPickupRequestHub`, `cancelPickupRequest`,
+                 *     `escalatePickupRequest`, `extendPickupAttempts`, `submitBlindCount`, `closeHubIntake`
+                 *     and `setManifestStopOrder` are the current examples (the last two added for their new
+                 *     audit events under CRIT-05/CRIT-09, not a repeatable business effect) - and it is why
+                 *     this description no longer says *rider* alone: **a parameter description narrower than
+                 *     the parameter's declared use is a contract disagreeing with itself.**
+                 *
+                 *     **Not every Ops mutation carries it, and the omission is deliberate where a guarded
+                 *     state transition creates no second record and repeats no charge** -
+                 *     `confirmPickupRequest` is the current example: `If-Match` alone already makes a stale
+                 *     retry fail cleanly, and confirmation reserves no credit and moves no money (§5.2.1).
+                 *
+                 *     **The key is scoped to the calling principal and the operation**, so a
+                 *     key chosen by one caller can never match another's. Clients need no coordination and
+                 *     may reuse any value they like across operations.
+                 *
+                 *     **R0 scoped it globally, and the consequence was not a collision.** Two vendors
+                 *     choosing `retry-1` on the same operation is expected behaviour for two independent
+                 *     clients; the second did not get an error, it got a **replay of the first vendor's
+                 *     stored result** - one caller receiving another's response body, through the mechanism
+                 *     that exists to make retries safe.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description ETag from the last read. A mismatch returns 409 `STATE_CONFLICT`. Version-based rather
+                 *     than state-based, so a concurrent change that does not alter state is still caught.
+                 */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeliveryRunLoadReceiptRecord"];
+            };
+        };
+        responses: {
+            /** @description The load was received, or already had been */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryRun"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["RuleViolation"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    reportLoadDiscrepancy: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Client-generated. **Required for every operation whose contract declares this parameter**;
+                 *     **all rider mutation commands declare it** unless an operation states otherwise. Same key
+                 *     and same payload replays the original result; same key with a different payload returns
+                 *     409 `IDEMPOTENCY_KEY_CONFLICT`.
+                 *
+                 *     **Rider commands carry it for connection resilience, not because the command is
+                 *     offline-capable** (see rule 4). Ops commands carry it where a repeated submission would
+                 *     otherwise repeat a side effect - `reassignPickupRequestHub`, `cancelPickupRequest`,
+                 *     `escalatePickupRequest`, `extendPickupAttempts`, `submitBlindCount`, `closeHubIntake`
+                 *     and `setManifestStopOrder` are the current examples (the last two added for their new
+                 *     audit events under CRIT-05/CRIT-09, not a repeatable business effect) - and it is why
+                 *     this description no longer says *rider* alone: **a parameter description narrower than
+                 *     the parameter's declared use is a contract disagreeing with itself.**
+                 *
+                 *     **Not every Ops mutation carries it, and the omission is deliberate where a guarded
+                 *     state transition creates no second record and repeats no charge** -
+                 *     `confirmPickupRequest` is the current example: `If-Match` alone already makes a stale
+                 *     retry fail cleanly, and confirmation reserves no credit and moves no money (§5.2.1).
+                 *
+                 *     **The key is scoped to the calling principal and the operation**, so a
+                 *     key chosen by one caller can never match another's. Clients need no coordination and
+                 *     may reuse any value they like across operations.
+                 *
+                 *     **R0 scoped it globally, and the consequence was not a collision.** Two vendors
+                 *     choosing `retry-1` on the same operation is expected behaviour for two independent
+                 *     clients; the second did not get an error, it got a **replay of the first vendor's
+                 *     stored result** - one caller receiving another's response body, through the mechanism
+                 *     that exists to make retries safe.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeliveryLoadDiscrepancyReport"];
+            };
+        };
+        responses: {
+            /** @description The report was made */
+            201: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryRun"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["RuleViolation"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    resolveLoadDiscrepancy: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Client-generated. **Required for every operation whose contract declares this parameter**;
+                 *     **all rider mutation commands declare it** unless an operation states otherwise. Same key
+                 *     and same payload replays the original result; same key with a different payload returns
+                 *     409 `IDEMPOTENCY_KEY_CONFLICT`.
+                 *
+                 *     **Rider commands carry it for connection resilience, not because the command is
+                 *     offline-capable** (see rule 4). Ops commands carry it where a repeated submission would
+                 *     otherwise repeat a side effect - `reassignPickupRequestHub`, `cancelPickupRequest`,
+                 *     `escalatePickupRequest`, `extendPickupAttempts`, `submitBlindCount`, `closeHubIntake`
+                 *     and `setManifestStopOrder` are the current examples (the last two added for their new
+                 *     audit events under CRIT-05/CRIT-09, not a repeatable business effect) - and it is why
+                 *     this description no longer says *rider* alone: **a parameter description narrower than
+                 *     the parameter's declared use is a contract disagreeing with itself.**
+                 *
+                 *     **Not every Ops mutation carries it, and the omission is deliberate where a guarded
+                 *     state transition creates no second record and repeats no charge** -
+                 *     `confirmPickupRequest` is the current example: `If-Match` alone already makes a stale
+                 *     retry fail cleanly, and confirmation reserves no credit and moves no money (§5.2.1).
+                 *
+                 *     **The key is scoped to the calling principal and the operation**, so a
+                 *     key chosen by one caller can never match another's. Clients need no coordination and
+                 *     may reuse any value they like across operations.
+                 *
+                 *     **R0 scoped it globally, and the consequence was not a collision.** Two vendors
+                 *     choosing `retry-1` on the same operation is expected behaviour for two independent
+                 *     clients; the second did not get an error, it got a **replay of the first vendor's
+                 *     stored result** - one caller receiving another's response body, through the mechanism
+                 *     that exists to make retries safe.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+                /** @description A report against the run's load (`DeliveryLoadDiscrepancy.id`). UUID v7. */
+                discrepancy_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeliveryLoadDiscrepancyResolution"];
+            };
+        };
+        responses: {
+            /** @description The report was resolved */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryRun"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    recallDeliveryRunLoad: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description ETag from the last read. A mismatch returns 409 `STATE_CONFLICT`. Version-based rather
+                 *     than state-based, so a concurrent change that does not alter state is still caught.
+                 */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeliveryRunRecallRequest"];
+            };
+        };
+        responses: {
+            /** @description The recall stands, or is complete */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryRun"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
     assignDeliveryRider: {
         parameters: {
             query?: never;
@@ -24257,16 +27557,377 @@ export interface operations {
             /** @description Rider assigned */
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["DeliveryRun"];
                 };
             };
+            400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["RuleViolation"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    releaseDeliveryRunForConfirmation: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Client-generated. **Required for every operation whose contract declares this parameter**;
+                 *     **all rider mutation commands declare it** unless an operation states otherwise. Same key
+                 *     and same payload replays the original result; same key with a different payload returns
+                 *     409 `IDEMPOTENCY_KEY_CONFLICT`.
+                 *
+                 *     **Rider commands carry it for connection resilience, not because the command is
+                 *     offline-capable** (see rule 4). Ops commands carry it where a repeated submission would
+                 *     otherwise repeat a side effect - `reassignPickupRequestHub`, `cancelPickupRequest`,
+                 *     `escalatePickupRequest`, `extendPickupAttempts`, `submitBlindCount`, `closeHubIntake`
+                 *     and `setManifestStopOrder` are the current examples (the last two added for their new
+                 *     audit events under CRIT-05/CRIT-09, not a repeatable business effect) - and it is why
+                 *     this description no longer says *rider* alone: **a parameter description narrower than
+                 *     the parameter's declared use is a contract disagreeing with itself.**
+                 *
+                 *     **Not every Ops mutation carries it, and the omission is deliberate where a guarded
+                 *     state transition creates no second record and repeats no charge** -
+                 *     `confirmPickupRequest` is the current example: `If-Match` alone already makes a stale
+                 *     retry fail cleanly, and confirmation reserves no credit and moves no money (§5.2.1).
+                 *
+                 *     **The key is scoped to the calling principal and the operation**, so a
+                 *     key chosen by one caller can never match another's. Clients need no coordination and
+                 *     may reuse any value they like across operations.
+                 *
+                 *     **R0 scoped it globally, and the consequence was not a collision.** Two vendors
+                 *     choosing `retry-1` on the same operation is expected behaviour for two independent
+                 *     clients; the second did not get an error, it got a **replay of the first vendor's
+                 *     stored result** - one caller receiving another's response body, through the mechanism
+                 *     that exists to make retries safe.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description ETag from the last read. A mismatch returns 409 `STATE_CONFLICT`. Version-based rather
+                 *     than state-based, so a concurrent change that does not alter state is still caught.
+                 */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Released */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryRun"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["RuleViolation"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    reorderMyDeliveryStops: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Client-generated. **Required for every operation whose contract declares this parameter**;
+                 *     **all rider mutation commands declare it** unless an operation states otherwise. Same key
+                 *     and same payload replays the original result; same key with a different payload returns
+                 *     409 `IDEMPOTENCY_KEY_CONFLICT`.
+                 *
+                 *     **Rider commands carry it for connection resilience, not because the command is
+                 *     offline-capable** (see rule 4). Ops commands carry it where a repeated submission would
+                 *     otherwise repeat a side effect - `reassignPickupRequestHub`, `cancelPickupRequest`,
+                 *     `escalatePickupRequest`, `extendPickupAttempts`, `submitBlindCount`, `closeHubIntake`
+                 *     and `setManifestStopOrder` are the current examples (the last two added for their new
+                 *     audit events under CRIT-05/CRIT-09, not a repeatable business effect) - and it is why
+                 *     this description no longer says *rider* alone: **a parameter description narrower than
+                 *     the parameter's declared use is a contract disagreeing with itself.**
+                 *
+                 *     **Not every Ops mutation carries it, and the omission is deliberate where a guarded
+                 *     state transition creates no second record and repeats no charge** -
+                 *     `confirmPickupRequest` is the current example: `If-Match` alone already makes a stale
+                 *     retry fail cleanly, and confirmation reserves no credit and moves no money (§5.2.1).
+                 *
+                 *     **The key is scoped to the calling principal and the operation**, so a
+                 *     key chosen by one caller can never match another's. Clients need no coordination and
+                 *     may reuse any value they like across operations.
+                 *
+                 *     **R0 scoped it globally, and the consequence was not a collision.** Two vendors
+                 *     choosing `retry-1` on the same operation is expected behaviour for two independent
+                 *     clients; the second did not get an error, it got a **replay of the first vendor's
+                 *     stored result** - one caller receiving another's response body, through the mechanism
+                 *     that exists to make retries safe.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description ETag from the last read. A mismatch returns 409 `STATE_CONFLICT`. Version-based rather
+                 *     than state-based, so a concurrent change that does not alter state is still caught.
+                 */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeliveryStopOrder"];
+            };
+        };
+        responses: {
+            /** @description Reordered */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryRun"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    recordRiderReadiness: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Client-generated. **Required for every operation whose contract declares this parameter**;
+                 *     **all rider mutation commands declare it** unless an operation states otherwise. Same key
+                 *     and same payload replays the original result; same key with a different payload returns
+                 *     409 `IDEMPOTENCY_KEY_CONFLICT`.
+                 *
+                 *     **Rider commands carry it for connection resilience, not because the command is
+                 *     offline-capable** (see rule 4). Ops commands carry it where a repeated submission would
+                 *     otherwise repeat a side effect - `reassignPickupRequestHub`, `cancelPickupRequest`,
+                 *     `escalatePickupRequest`, `extendPickupAttempts`, `submitBlindCount`, `closeHubIntake`
+                 *     and `setManifestStopOrder` are the current examples (the last two added for their new
+                 *     audit events under CRIT-05/CRIT-09, not a repeatable business effect) - and it is why
+                 *     this description no longer says *rider* alone: **a parameter description narrower than
+                 *     the parameter's declared use is a contract disagreeing with itself.**
+                 *
+                 *     **Not every Ops mutation carries it, and the omission is deliberate where a guarded
+                 *     state transition creates no second record and repeats no charge** -
+                 *     `confirmPickupRequest` is the current example: `If-Match` alone already makes a stale
+                 *     retry fail cleanly, and confirmation reserves no credit and moves no money (§5.2.1).
+                 *
+                 *     **The key is scoped to the calling principal and the operation**, so a
+                 *     key chosen by one caller can never match another's. Clients need no coordination and
+                 *     may reuse any value they like across operations.
+                 *
+                 *     **R0 scoped it globally, and the consequence was not a collision.** Two vendors
+                 *     choosing `retry-1` on the same operation is expected behaviour for two independent
+                 *     clients; the second did not get an error, it got a **replay of the first vendor's
+                 *     stored result** - one caller receiving another's response body, through the mechanism
+                 *     that exists to make retries safe.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RiderReadinessRecord"];
+            };
+        };
+        responses: {
+            /** @description The rider's readiness */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiderReadiness"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["RuleViolation"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    listRiderReadiness: {
+        parameters: {
+            query: {
+                /** @description Only the items of this hub: the hub the record answered to when the act was done (task C3, `AC-HUBF-01`). It is a filter that can narrow what the caller may see and never widens it: authorization-checked, never trusted, and a hub outside the caller's grant, or that names no hub, matches nothing (an empty page, never `HUB_SCOPE_VIOLATION`). Combined with the other filters as "and". */
+                hub_id?: components["parameters"]["WorkListHubId"];
+                service_date: string;
+                page_size?: components["parameters"]["PageSize"];
+                page_token?: components["parameters"]["PageToken"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Readiness */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["RiderReadiness"][];
+                        next_page_token: string | null;
+                        open_reports: {
+                            /** Format: uuid */
+                            id: string;
+                            registration: string;
+                            /** Format: uuid */
+                            responsible_hub_id: string;
+                            reference: string;
+                            description: string;
+                            /** @enum {string} */
+                            reported_by_actor_type: "RIDER" | "STAFF";
+                            /** Format: date-time */
+                            reported_at: string;
+                            /** Format: date-time */
+                            cleared_at: string | null;
+                            clear_reason: string | null;
+                            etag: string;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    reportMotorcycleIssue: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Client-generated. **Required for every operation whose contract declares this parameter**;
+                 *     **all rider mutation commands declare it** unless an operation states otherwise. Same key
+                 *     and same payload replays the original result; same key with a different payload returns
+                 *     409 `IDEMPOTENCY_KEY_CONFLICT`.
+                 *
+                 *     **Rider commands carry it for connection resilience, not because the command is
+                 *     offline-capable** (see rule 4). Ops commands carry it where a repeated submission would
+                 *     otherwise repeat a side effect - `reassignPickupRequestHub`, `cancelPickupRequest`,
+                 *     `escalatePickupRequest`, `extendPickupAttempts`, `submitBlindCount`, `closeHubIntake`
+                 *     and `setManifestStopOrder` are the current examples (the last two added for their new
+                 *     audit events under CRIT-05/CRIT-09, not a repeatable business effect) - and it is why
+                 *     this description no longer says *rider* alone: **a parameter description narrower than
+                 *     the parameter's declared use is a contract disagreeing with itself.**
+                 *
+                 *     **Not every Ops mutation carries it, and the omission is deliberate where a guarded
+                 *     state transition creates no second record and repeats no charge** -
+                 *     `confirmPickupRequest` is the current example: `If-Match` alone already makes a stale
+                 *     retry fail cleanly, and confirmation reserves no credit and moves no money (§5.2.1).
+                 *
+                 *     **The key is scoped to the calling principal and the operation**, so a
+                 *     key chosen by one caller can never match another's. Clients need no coordination and
+                 *     may reuse any value they like across operations.
+                 *
+                 *     **R0 scoped it globally, and the consequence was not a collision.** Two vendors
+                 *     choosing `retry-1` on the same operation is expected behaviour for two independent
+                 *     clients; the second did not get an error, it got a **replay of the first vendor's
+                 *     stored result** - one caller receiving another's response body, through the mechanism
+                 *     that exists to make retries safe.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MotorcycleIssueReport"];
+            };
+        };
+        responses: {
+            /** @description Reported */
+            201: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MotorcycleReport"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    clearMotorcycleForService: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description ETag from the last read. A mismatch returns 409 `STATE_CONFLICT`. Version-based rather
+                 *     than state-based, so a concurrent change that does not alter state is still caught.
+                 */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MotorcycleClearance"];
+            };
+        };
+        responses: {
+            /** @description Cleared */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MotorcycleReport"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -24341,12 +28002,14 @@ export interface operations {
             /** @description Run started */
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["DeliveryRun"];
                 };
             };
+            400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             409: components["responses"]["Conflict"];
@@ -27134,6 +30797,67 @@ export interface operations {
             429: components["responses"]["RateLimited"];
         };
     };
+    reviseDeliveryCommitments: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Client-generated. **Required for every operation whose contract declares this parameter**;
+                 *     **all rider mutation commands declare it** unless an operation states otherwise. Same key
+                 *     and same payload replays the original result; same key with a different payload returns
+                 *     409 `IDEMPOTENCY_KEY_CONFLICT`.
+                 *
+                 *     **Rider commands carry it for connection resilience, not because the command is
+                 *     offline-capable** (see rule 4). Ops commands carry it where a repeated submission would
+                 *     otherwise repeat a side effect - `reassignPickupRequestHub`, `cancelPickupRequest`,
+                 *     `escalatePickupRequest`, `extendPickupAttempts`, `submitBlindCount`, `closeHubIntake`
+                 *     and `setManifestStopOrder` are the current examples (the last two added for their new
+                 *     audit events under CRIT-05/CRIT-09, not a repeatable business effect) - and it is why
+                 *     this description no longer says *rider* alone: **a parameter description narrower than
+                 *     the parameter's declared use is a contract disagreeing with itself.**
+                 *
+                 *     **Not every Ops mutation carries it, and the omission is deliberate where a guarded
+                 *     state transition creates no second record and repeats no charge** -
+                 *     `confirmPickupRequest` is the current example: `If-Match` alone already makes a stale
+                 *     retry fail cleanly, and confirmation reserves no credit and moves no money (§5.2.1).
+                 *
+                 *     **The key is scoped to the calling principal and the operation**, so a
+                 *     key chosen by one caller can never match another's. Clients need no coordination and
+                 *     may reuse any value they like across operations.
+                 *
+                 *     **R0 scoped it globally, and the consequence was not a collision.** Two vendors
+                 *     choosing `retry-1` on the same operation is expected behaviour for two independent
+                 *     clients; the second did not get an error, it got a **replay of the first vendor's
+                 *     stored result** - one caller receiving another's response body, through the mechanism
+                 *     that exists to make retries safe.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeliveryCommitmentBulkRevision"];
+            };
+        };
+        responses: {
+            /** @description What became of each parcel */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryCommitmentBulkResult"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
     reviseDeliveryCommitment: {
         parameters: {
             query?: never;
@@ -27190,14 +30914,17 @@ export interface operations {
             /** @description New commitment appended; the previous row is superseded and intact */
             201: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["DeliveryCommitment"];
+                    "application/json": components["schemas"]["DeliveryCommitmentRevised"];
                 };
             };
+            400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["RuleViolation"];
             429: components["responses"]["RateLimited"];
@@ -27221,17 +30948,17 @@ export interface operations {
             /** @description Commitment history, append-only */
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        items: components["schemas"]["DeliveryCommitment"][];
-                        next_page_token: string | null;
-                    };
+                    "application/json": components["schemas"]["DeliveryCommitmentList"];
                 };
             };
+            400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -28246,16 +31973,345 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["RecordedInstruction"];
+                };
             };
             400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             429: components["responses"]["RateLimited"];
         };
     };
-    decideDeliveryLocationChange: {
+    recordVendorHoldInstruction: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Client-generated. **Required for every operation whose contract declares this parameter**;
+                 *     **all rider mutation commands declare it** unless an operation states otherwise. Same key
+                 *     and same payload replays the original result; same key with a different payload returns
+                 *     409 `IDEMPOTENCY_KEY_CONFLICT`.
+                 *
+                 *     **Rider commands carry it for connection resilience, not because the command is
+                 *     offline-capable** (see rule 4). Ops commands carry it where a repeated submission would
+                 *     otherwise repeat a side effect - `reassignPickupRequestHub`, `cancelPickupRequest`,
+                 *     `escalatePickupRequest`, `extendPickupAttempts`, `submitBlindCount`, `closeHubIntake`
+                 *     and `setManifestStopOrder` are the current examples (the last two added for their new
+                 *     audit events under CRIT-05/CRIT-09, not a repeatable business effect) - and it is why
+                 *     this description no longer says *rider* alone: **a parameter description narrower than
+                 *     the parameter's declared use is a contract disagreeing with itself.**
+                 *
+                 *     **Not every Ops mutation carries it, and the omission is deliberate where a guarded
+                 *     state transition creates no second record and repeats no charge** -
+                 *     `confirmPickupRequest` is the current example: `If-Match` alone already makes a stale
+                 *     retry fail cleanly, and confirmation reserves no credit and moves no money (§5.2.1).
+                 *
+                 *     **The key is scoped to the calling principal and the operation**, so a
+                 *     key chosen by one caller can never match another's. Clients need no coordination and
+                 *     may reuse any value they like across operations.
+                 *
+                 *     **R0 scoped it globally, and the consequence was not a collision.** Two vendors
+                 *     choosing `retry-1` on the same operation is expected behaviour for two independent
+                 *     clients; the second did not get an error, it got a **replay of the first vendor's
+                 *     stored result** - one caller receiving another's response body, through the mechanism
+                 *     that exists to make retries safe.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VendorHoldInstruction"];
+            };
+        };
+        responses: {
+            /** @description Recorded and shown to Ops */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordedInstruction"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    recordContactInstruction: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Client-generated. **Required for every operation whose contract declares this parameter**;
+                 *     **all rider mutation commands declare it** unless an operation states otherwise. Same key
+                 *     and same payload replays the original result; same key with a different payload returns
+                 *     409 `IDEMPOTENCY_KEY_CONFLICT`.
+                 *
+                 *     **Rider commands carry it for connection resilience, not because the command is
+                 *     offline-capable** (see rule 4). Ops commands carry it where a repeated submission would
+                 *     otherwise repeat a side effect - `reassignPickupRequestHub`, `cancelPickupRequest`,
+                 *     `escalatePickupRequest`, `extendPickupAttempts`, `submitBlindCount`, `closeHubIntake`
+                 *     and `setManifestStopOrder` are the current examples (the last two added for their new
+                 *     audit events under CRIT-05/CRIT-09, not a repeatable business effect) - and it is why
+                 *     this description no longer says *rider* alone: **a parameter description narrower than
+                 *     the parameter's declared use is a contract disagreeing with itself.**
+                 *
+                 *     **Not every Ops mutation carries it, and the omission is deliberate where a guarded
+                 *     state transition creates no second record and repeats no charge** -
+                 *     `confirmPickupRequest` is the current example: `If-Match` alone already makes a stale
+                 *     retry fail cleanly, and confirmation reserves no credit and moves no money (§5.2.1).
+                 *
+                 *     **The key is scoped to the calling principal and the operation**, so a
+                 *     key chosen by one caller can never match another's. Clients need no coordination and
+                 *     may reuse any value they like across operations.
+                 *
+                 *     **R0 scoped it globally, and the consequence was not a collision.** Two vendors
+                 *     choosing `retry-1` on the same operation is expected behaviour for two independent
+                 *     clients; the second did not get an error, it got a **replay of the first vendor's
+                 *     stored result** - one caller receiving another's response body, through the mechanism
+                 *     that exists to make retries safe.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContactInstruction"];
+            };
+        };
+        responses: {
+            /** @description Recorded */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordedInstruction"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    recordHoldFollowUp: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Client-generated. **Required for every operation whose contract declares this parameter**;
+                 *     **all rider mutation commands declare it** unless an operation states otherwise. Same key
+                 *     and same payload replays the original result; same key with a different payload returns
+                 *     409 `IDEMPOTENCY_KEY_CONFLICT`.
+                 *
+                 *     **Rider commands carry it for connection resilience, not because the command is
+                 *     offline-capable** (see rule 4). Ops commands carry it where a repeated submission would
+                 *     otherwise repeat a side effect - `reassignPickupRequestHub`, `cancelPickupRequest`,
+                 *     `escalatePickupRequest`, `extendPickupAttempts`, `submitBlindCount`, `closeHubIntake`
+                 *     and `setManifestStopOrder` are the current examples (the last two added for their new
+                 *     audit events under CRIT-05/CRIT-09, not a repeatable business effect) - and it is why
+                 *     this description no longer says *rider* alone: **a parameter description narrower than
+                 *     the parameter's declared use is a contract disagreeing with itself.**
+                 *
+                 *     **Not every Ops mutation carries it, and the omission is deliberate where a guarded
+                 *     state transition creates no second record and repeats no charge** -
+                 *     `confirmPickupRequest` is the current example: `If-Match` alone already makes a stale
+                 *     retry fail cleanly, and confirmation reserves no credit and moves no money (§5.2.1).
+                 *
+                 *     **The key is scoped to the calling principal and the operation**, so a
+                 *     key chosen by one caller can never match another's. Clients need no coordination and
+                 *     may reuse any value they like across operations.
+                 *
+                 *     **R0 scoped it globally, and the consequence was not a collision.** Two vendors
+                 *     choosing `retry-1` on the same operation is expected behaviour for two independent
+                 *     clients; the second did not get an error, it got a **replay of the first vendor's
+                 *     stored result** - one caller receiving another's response body, through the mechanism
+                 *     that exists to make retries safe.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HoldFollowUpRequest"];
+            };
+        };
+        responses: {
+            /** @description Recorded */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HoldFollowUp"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    decideHoldExtension: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Client-generated. **Required for every operation whose contract declares this parameter**;
+                 *     **all rider mutation commands declare it** unless an operation states otherwise. Same key
+                 *     and same payload replays the original result; same key with a different payload returns
+                 *     409 `IDEMPOTENCY_KEY_CONFLICT`.
+                 *
+                 *     **Rider commands carry it for connection resilience, not because the command is
+                 *     offline-capable** (see rule 4). Ops commands carry it where a repeated submission would
+                 *     otherwise repeat a side effect - `reassignPickupRequestHub`, `cancelPickupRequest`,
+                 *     `escalatePickupRequest`, `extendPickupAttempts`, `submitBlindCount`, `closeHubIntake`
+                 *     and `setManifestStopOrder` are the current examples (the last two added for their new
+                 *     audit events under CRIT-05/CRIT-09, not a repeatable business effect) - and it is why
+                 *     this description no longer says *rider* alone: **a parameter description narrower than
+                 *     the parameter's declared use is a contract disagreeing with itself.**
+                 *
+                 *     **Not every Ops mutation carries it, and the omission is deliberate where a guarded
+                 *     state transition creates no second record and repeats no charge** -
+                 *     `confirmPickupRequest` is the current example: `If-Match` alone already makes a stale
+                 *     retry fail cleanly, and confirmation reserves no credit and moves no money (§5.2.1).
+                 *
+                 *     **The key is scoped to the calling principal and the operation**, so a
+                 *     key chosen by one caller can never match another's. Clients need no coordination and
+                 *     may reuse any value they like across operations.
+                 *
+                 *     **R0 scoped it globally, and the consequence was not a collision.** Two vendors
+                 *     choosing `retry-1` on the same operation is expected behaviour for two independent
+                 *     clients; the second did not get an error, it got a **replay of the first vendor's
+                 *     stored result** - one caller receiving another's response body, through the mechanism
+                 *     that exists to make retries safe.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HoldExtensionRequest"];
+            };
+        };
+        responses: {
+            /** @description Extended */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HoldExtension"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["RuleViolation"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    reinstateRefusedConfirmation: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Client-generated. **Required for every operation whose contract declares this parameter**;
+                 *     **all rider mutation commands declare it** unless an operation states otherwise. Same key
+                 *     and same payload replays the original result; same key with a different payload returns
+                 *     409 `IDEMPOTENCY_KEY_CONFLICT`.
+                 *
+                 *     **Rider commands carry it for connection resilience, not because the command is
+                 *     offline-capable** (see rule 4). Ops commands carry it where a repeated submission would
+                 *     otherwise repeat a side effect - `reassignPickupRequestHub`, `cancelPickupRequest`,
+                 *     `escalatePickupRequest`, `extendPickupAttempts`, `submitBlindCount`, `closeHubIntake`
+                 *     and `setManifestStopOrder` are the current examples (the last two added for their new
+                 *     audit events under CRIT-05/CRIT-09, not a repeatable business effect) - and it is why
+                 *     this description no longer says *rider* alone: **a parameter description narrower than
+                 *     the parameter's declared use is a contract disagreeing with itself.**
+                 *
+                 *     **Not every Ops mutation carries it, and the omission is deliberate where a guarded
+                 *     state transition creates no second record and repeats no charge** -
+                 *     `confirmPickupRequest` is the current example: `If-Match` alone already makes a stale
+                 *     retry fail cleanly, and confirmation reserves no credit and moves no money (§5.2.1).
+                 *
+                 *     **The key is scoped to the calling principal and the operation**, so a
+                 *     key chosen by one caller can never match another's. Clients need no coordination and
+                 *     may reuse any value they like across operations.
+                 *
+                 *     **R0 scoped it globally, and the consequence was not a collision.** Two vendors
+                 *     choosing `retry-1` on the same operation is expected behaviour for two independent
+                 *     clients; the second did not get an error, it got a **replay of the first vendor's
+                 *     stored result** - one caller receiving another's response body, through the mechanism
+                 *     that exists to make retries safe.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReinstatementRecord"];
+            };
+        };
+        responses: {
+            /** @description Recorded */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Reinstatement"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    getOrderContactException: {
         parameters: {
             query?: never;
             header?: never;
@@ -28267,16 +32323,148 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description The exception */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderContactException"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    listHeldParcels: {
+        parameters: {
+            query?: {
+                hub_id?: string;
+                category?: "PHYSICAL" | "REFUSAL" | "DISPUTE" | "ESCALATED" | "ARRANGEMENT" | "CONTACT" | "SCHEDULED";
+                page_size?: components["parameters"]["PageSize"];
+                page_token?: components["parameters"]["PageToken"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of held parcels */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HeldParcelList"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    listDeliveryLocationChanges: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The requests */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryLocationChangeList"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    decideDeliveryLocationChange: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Client-generated. **Required for every operation whose contract declares this parameter**;
+                 *     **all rider mutation commands declare it** unless an operation states otherwise. Same key
+                 *     and same payload replays the original result; same key with a different payload returns
+                 *     409 `IDEMPOTENCY_KEY_CONFLICT`.
+                 *
+                 *     **Rider commands carry it for connection resilience, not because the command is
+                 *     offline-capable** (see rule 4). Ops commands carry it where a repeated submission would
+                 *     otherwise repeat a side effect - `reassignPickupRequestHub`, `cancelPickupRequest`,
+                 *     `escalatePickupRequest`, `extendPickupAttempts`, `submitBlindCount`, `closeHubIntake`
+                 *     and `setManifestStopOrder` are the current examples (the last two added for their new
+                 *     audit events under CRIT-05/CRIT-09, not a repeatable business effect) - and it is why
+                 *     this description no longer says *rider* alone: **a parameter description narrower than
+                 *     the parameter's declared use is a contract disagreeing with itself.**
+                 *
+                 *     **Not every Ops mutation carries it, and the omission is deliberate where a guarded
+                 *     state transition creates no second record and repeats no charge** -
+                 *     `confirmPickupRequest` is the current example: `If-Match` alone already makes a stale
+                 *     retry fail cleanly, and confirmation reserves no credit and moves no money (§5.2.1).
+                 *
+                 *     **The key is scoped to the calling principal and the operation**, so a
+                 *     key chosen by one caller can never match another's. Clients need no coordination and
+                 *     may reuse any value they like across operations.
+                 *
+                 *     **R0 scoped it globally, and the consequence was not a collision.** Two vendors
+                 *     choosing `retry-1` on the same operation is expected behaviour for two independent
+                 *     clients; the second did not get an error, it got a **replay of the first vendor's
+                 *     stored result** - one caller receiving another's response body, through the mechanism
+                 *     that exists to make retries safe.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description ETag from the last read. A mismatch returns 409 `STATE_CONFLICT`. Version-based rather
+                 *     than state-based, so a concurrent change that does not alter state is still caught.
+                 */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeliveryLocationDecision"];
+            };
+        };
+        responses: {
             /** @description Decided */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["DeliveryLocationDecided"];
+                };
             };
             400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["RuleViolation"];
             429: components["responses"]["RateLimited"];
         };
     };

@@ -66,6 +66,29 @@ function riderPhone(value: string | undefined): string {
   return text;
 }
 
+/** The place of a collected delivery, from 0 to 6: the run that one journey of the walk has of its own (`deliveryRunCodes`). */
+function deliveryPlace(value: string | undefined): number {
+  const text = value ?? '';
+  if (!/^[0-6]$/.test(text)) throw new Error('place is a whole number from 0 to 6');
+  return Number(text);
+}
+
+/** The parcels of the one stop of a collected delivery, from 1 to 8: an order is made for each of them on the real screens. */
+function deliveryParcels(value: string | undefined): number {
+  const text = value ?? '';
+  if (!/^[1-8]$/.test(text)) throw new Error('parcels is a whole number from 1 to 8');
+  return Number(text);
+}
+
+/** A time of day on the hub's clock, `HH:MM`, as the setting that holds one is written (settings.md: a time of day, `Africa/Accra`). */
+function timeOfDay(value: string | undefined): string {
+  const text = value ?? '';
+  if (!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(text)) {
+    throw new Error('the time is HH:MM on the hub’s clock, from 00:00 to 23:59');
+  }
+  return text;
+}
+
 export interface Arrangement {
   /** The arguments, by name, in the order they are given. */
   readonly arguments: readonly string[];
@@ -349,118 +372,63 @@ export const ARRANGEMENTS: Readonly<Record<string, Arrangement>> = {
       const day = args[2] ?? '';
       if (!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(day))
         throw new Error('the service date is YYYY-MM-DD');
-      const stops = [
-        {
-          counted: parcelsCounted(args[3]),
-          photographed: true,
-          code: 'ACC-PR-HXJ2MN',
-          sender: 'Fixture Kente Crafts',
-        },
-        {
-          counted: parcelsCounted(args[4]),
-          photographed: false,
-          code: 'ACC-PR-HXK3MN',
-          sender: 'Fixture Adwoa Stalls',
-        },
-      ];
-      const manifest = randomUUID();
-      await client.query('begin');
-      try {
-        const made = await client.query(
-          `insert into pickup_manifest (id, code, responsible_hub_id, service_date, state, assigned_rider_id, assigned_at, dispatched_at, started_at, created_by)
-           select $1, 'ACC-MF-HXJ2MN', o.responsible_hub_id, $2::date, 'IN_PROGRESS', r.id, clock_timestamp() - interval '3 hours', clock_timestamp() - interval '2 hours',
-                  clock_timestamp() - interval '1 hour', $3
-             from vendor_account a
-             join vendor_organization o on o.id = a.vendor_organization_id
-             join rider_identity r on r.phone = $4 and r.status <> 'REJECTED'
-            where a.account_identifier = $5`,
-          [manifest, day, ARRANGED_ACTOR, number, identifier],
-        );
-        const reached = made.rowCount ?? 0;
-        if (reached === 0) {
-          await client.query('rollback');
-          return 0;
-        }
-        for (const [at, stop] of stops.entries()) {
-          const request = randomUUID();
-          const stopId = randomUUID();
-          const record = randomUUID();
-          await client.query(
-            `insert into pickup_request (id, code, vendor_organization_id, sender_name, responsible_hub_id, pickup_intent, state, declared_package_count,
-                                         resolved_pickup_location, primary_phone, scheduled_service_date, default_payer_intent, created_by, confirmed_at, confirmed_by,
-                                         rider_assigned)
-             select $1, $2, o.id, $3, o.responsible_hub_id, 'OWN_PACKAGES', 'CONFIRMED', $4::int, '{"address":"Demonstration shop (fixture)"}'::jsonb, '+99900000011',
-                    $5::date, 'RECIPIENT_PAYS', $6, clock_timestamp(), $6, true
-               from vendor_account a join vendor_organization o on o.id = a.vendor_organization_id
-              where a.account_identifier = $7`,
-            [request, stop.code, stop.sender, stop.counted, day, ARRANGED_ACTOR, identifier],
-          );
-          await client.query(
-            `insert into pickup_stop (id, pickup_manifest_id, pickup_request_id, responsible_hub_id, sequence, state, arrived_at, pickup_summary)
-             select $1, $2, $3, m.responsible_hub_id, $4::int, 'ARRIVED', clock_timestamp() - interval '40 minutes',
-                    jsonb_build_object('reference', $5::text, 'sender_display_name', $6::text, 'declared_package_count', $7::int,
-                                       'resolved_pickup_location', jsonb_build_object('address', 'Demonstration shop (fixture)'), 'location_note', null, 'contact_phone', '+99900000011')
-               from pickup_manifest m where m.id = $2`,
-            [stopId, manifest, request, at + 1, stop.code, stop.sender, stop.counted],
-          );
-          if (stop.photographed) {
-            await client.query('set local session_replication_role = replica');
-            await client.query(
-              `insert into evidence (id, owner_type, owner_id, purpose, captured_at, captured_by_actor, captured_by_principal_type, storage_ref, responsible_hub_id,
-                                     vendor_organization_id, access_rule, retention_policy, state, content_type, byte_size, checksum_sha256, upload_ttl_seconds,
-                                     upload_expires_at, uploaded_at, validated_signature, scanner, scanner_signature_version, scanned_at)
-               select gen_random_uuid(), 'PICKUP_STOP', $1::uuid, 'PARCEL_PHOTO', clock_timestamp() - interval '45 minutes', r.id, 'RIDER',
-                      'ev/' || md5(random()::text || clock_timestamp()::text || n::text), m.responsible_hub_id, o.id,
-                      'SUBJECT_READERS', 'PICKUP_STOP_EVIDENCE', 'STORED', 'image/jpeg', 100, repeat('a', 64), 900, clock_timestamp() + interval '15 minutes',
-                      clock_timestamp(), 'JPEG', 'journey', '1', clock_timestamp()
-                 from generate_series(1, $2::int) as n
-                 join pickup_manifest m on m.id = $3
-                 join rider_identity r on r.id = m.assigned_rider_id
-                 join vendor_account a on a.account_identifier = $4
-                 join vendor_organization o on o.id = a.vendor_organization_id`,
-              [stopId, stop.counted, manifest, identifier],
-            );
-            await client.query('set local session_replication_role = origin');
-          }
-          await client.query(
-            `insert into collection_record (id, pickup_stop_id, responsible_hub_id, declared_count, collected_count, variance, handshake_type, recorded_by)
-             select $1, s.id, s.responsible_hub_id, $2::int, $2::int, 'MATCH', 'VENDOR_ENTERED_RIDER_DISPLAYED', m.assigned_rider_id
-               from pickup_stop s join pickup_manifest m on m.id = s.pickup_manifest_id where s.id = $3`,
-            [record, stop.counted, stopId],
-          );
-          if (stop.photographed) {
-            await client.query(
-              `insert into collection_parcel_photo (evidence_id, collection_record_id)
-               select e.id, $1 from evidence e where e.owner_id = $2 and e.purpose = 'PARCEL_PHOTO'`,
-              [record, stopId],
-            );
-          } else {
-            await client.query('set local session_replication_role = replica');
-            await client.query(
-              `insert into parcel_photo_exception (id, pickup_stop_id, responsible_hub_id, authorised_by, authorised_at, note)
-               select gen_random_uuid(), s.id, s.responsible_hub_id, (select id from staff_identity order by created_at limit 1), clock_timestamp(),
-                      'arranged by the journey'
-                 from pickup_stop s where s.id = $1`,
-              [stopId],
-            );
-            await client.query('set local session_replication_role = origin');
-          }
-          await client.query(
-            `update pickup_stop set state = 'COLLECTED', resolved_at = clock_timestamp() where id = $1`,
-            [stopId],
-          );
-          // The vendor's code was entered at the door: the collection's handshake is confirmed, which is the moment custody passed and what every order is dated from (`melarc.pickup_custody_at`).
-          await client.query(
-            `update collection_record set handshake_channel = 'PORTAL', handshake_confirmed_at = clock_timestamp() - interval '30 minutes' where id = $1`,
-            [record],
-          );
-        }
-        await client.query('commit');
-        return reached;
-      } catch (error) {
-        await client.query('rollback').catch(() => undefined);
-        throw error;
-      }
+      return collectedRun(client, {
+        riderPhone: number,
+        identifier,
+        day,
+        manifestCode: 'ACC-MF-HXJ2MN',
+        stops: [
+          {
+            counted: parcelsCounted(args[3]),
+            photographed: true,
+            code: 'ACC-PR-HXJ2MN',
+            sender: 'Fixture Kente Crafts',
+          },
+          {
+            counted: parcelsCounted(args[4]),
+            photographed: false,
+            code: 'ACC-PR-HXK3MN',
+            sender: 'Fixture Adwoa Stalls',
+          },
+        ],
+        custody: 'RECENT',
+      });
+    },
+  },
+
+  /**
+   * The run of a delivery's own walk (SLICE-002, E6, Batch 11; arrangement A1): ONE run its rider has finished collecting, in progress and held by the rider, with ONE stop of the demonstration vendor, counted with the
+   * photograph of every parcel (the vendor is checked in by "All N here" on the real screens), `parcels` of them (1 to 8), for the hub's current day, and **the custody of its collection dated noon of the hub's previous
+   * day** (`Custody`, `PREVIOUS_DAY`). The real itemization, made later on the real screens, then promises each order the first served day after yesterday, which is today whenever the order's service area is served today, so
+   * that the run can be planned, called, approved, received and started on the day it is made: the orders' journey (`add-collected-run`) dates its custody half an hour ago, and its orders are promised the day after today. The
+   * sender's default payer is the recipient, so each order owes its own fee at the door. Its place (0 to 6) names the run and its request (`deliveryRunCodes`), so that each journey of the walk has a run of its own and no two
+   * meet on a code: a place made twice is refused by the table. Everything else is the collected run of the orders' journey, which this shares statement for statement (`collectedRun`): the rider's own act after it is the
+   * product's (`submitHubHandover`). It fails when the rider or the vendor is not there.
+   */
+  'add-collected-delivery': {
+    arguments: ['rider phone', 'account identifier', 'place', 'parcels'],
+    sample: ['+99900000001', 'ABCDEFGH', '5', '8'],
+    async run(client, args) {
+      const number = riderPhone(args[0]);
+      const identifier = accountIdentifier(args[1]);
+      const place = deliveryPlace(args[2]);
+      const parcels = deliveryParcels(args[3]);
+      const codes = deliveryRunCodes(place);
+      return collectedRun(client, {
+        riderPhone: number,
+        identifier,
+        day: null,
+        manifestCode: codes.manifest,
+        stops: [
+          {
+            counted: parcels,
+            photographed: true,
+            code: codes.request,
+            sender: `Fixture Delivery Stall ${DELIVERY_SENDERS[place] ?? ''}`,
+          },
+        ],
+        custody: 'PREVIOUS_DAY',
+      });
     },
   },
 
@@ -515,10 +483,255 @@ export const ARRANGEMENTS: Readonly<Record<string, Arrangement>> = {
       return made.rowCount ?? 0;
     },
   },
+
+  /**
+   * The one authority the real seed grants to no bundle, arranged for a run's own database only (SLICE-002, E6, Batch 11; arrangement A2; the owner's decision that `dispatch.run.dispatch` is granted to no bundle stands, and
+   * so does the seed): a staff bundle named `Fixture dispatch approver (e2e)` that holds what `Ops Staff` holds and, besides, the key to approve, receive and recall a load (`dispatch.run.dispatch`) at the reach of the
+   * run-building key (`dispatch.run.create`), as the database kit's own fixture does (`bundleThatApproves`, `test/database/support/load-approvals.ts`). **It is a fixture authority, and the evidence that uses it says so.**
+   * The journey makes its officer through the real "Add a staff profile" screen (its roles are every bundle of the staff audience: `listAssignableStaffRoleBundles`), the officer signs in as Ops Staff does (the bundle
+   * copies Ops Staff's `privileged`, which is false: no second step) and the session carries the key (the snapshot copies the bundle's grants at the sign-in). The bundle is new, so nothing holds it: no policy lock is
+   * taken and no revision is raised, and no row of a bundle that exists is written. The statements are the cluster administrator's, on a disposable database, as the kit's are: no operation of the product makes a bundle.
+   * It fails when `Ops Staff`, or its run-building key, is not there (nothing of it is kept), and when it is made twice (the name is the table's unique key).
+   */
+  'add-dispatch-approver-bundle': {
+    arguments: [],
+    sample: [],
+    async run(client) {
+      const bundle = randomUUID();
+      await client.query('begin');
+      try {
+        const made = await client.query(
+          `insert into role_bundle (id, name, audience, privileged)
+           select $1::uuid, 'Fixture dispatch approver (e2e)', b.audience, b.privileged
+             from role_bundle b where b.name = 'Ops Staff' and b.audience = 'STAFF'`,
+          [bundle],
+        );
+        if ((made.rowCount ?? 0) === 0) {
+          await client.query('rollback');
+          return 0;
+        }
+        // The key first, at the reach of the run-building key; a bundle that could not be given it is not kept.
+        const key = await client.query(
+          `insert into role_bundle_grant (bundle_id, permission_key, hub_scope, ownership_scope, tier)
+           select $1::uuid, 'dispatch.run.dispatch', g.hub_scope, g.ownership_scope, g.tier
+             from role_bundle_grant g join role_bundle b on b.id = g.bundle_id
+            where b.name = 'Ops Staff' and g.permission_key = 'dispatch.run.create'`,
+          [bundle],
+        );
+        if ((key.rowCount ?? 0) === 0) {
+          await client.query('rollback');
+          return 0;
+        }
+        // Then what Ops Staff holds, as it holds it (the run-building key included, so that this reaches a row whenever the key did).
+        const rest = await client.query(
+          `insert into role_bundle_grant (bundle_id, permission_key, hub_scope, ownership_scope, tier)
+           select $1::uuid, g.permission_key, g.hub_scope, g.ownership_scope, g.tier
+             from role_bundle_grant g join role_bundle b on b.id = g.bundle_id
+            where b.name = 'Ops Staff' and g.permission_key <> 'dispatch.run.dispatch'`,
+          [bundle],
+        );
+        await client.query('commit');
+        return (key.rowCount ?? 0) + (rest.rowCount ?? 0);
+      } catch (error) {
+        await client.query('rollback').catch(() => undefined);
+        throw error;
+      }
+    },
+  },
+
+  /**
+   * The hub's delivery-morning time of day (SLICE-002, E6, Batch 11; arrangement A3; `delivery_morning_sms_time`, settings.md section 7.3): **the owner has not set it** (D-02-53(a): no default is invented), so the setting
+   * is a fixture of a run's own database, and the evidence that uses it says so. While it is unset the Ops record shows a parcel's morning text as `NOT_CONFIGURED` ("No time is set for the hub"), and the early send is offered where the record says it may go (`may_send_now`, the server's own decision:
+   * Batch 13, C3, and Batch 14, item 05), because the service itself (`sendPreDeliverySms`, `melarc.request_morning_notice`) does not ask for the setting. A time later than the walk keeps the
+   * text `NOT_DUE` for the whole walk, so that the early send is offered, the scheduler (the delivery worker's day-end lane, which decides only from the time on) reaches nothing, and the one text is the officer's. The next
+   * version of the setting is written for each hub that is configured, effective now, as `HH:MM` on the hub's clock; a setting is never rewritten (the table refuses it), and a second call is a later version.
+   */
+  'set-morning-sms-time': {
+    arguments: ['time of day'],
+    sample: ['06:47'],
+    async run(client, args) {
+      const time = timeOfDay(args[0]);
+      const made = await client.query(
+        `insert into hub_setting (id, hub_id, setting_key, scope_ref, version, value, unit, effective_from, created_by)
+         select gen_random_uuid(), h.id, 'delivery_morning_sms_time', '',
+                coalesce((select max(v.version) from hub_setting v
+                           where v.hub_id = h.id and v.setting_key = 'delivery_morning_sms_time' and v.scope_ref = ''), 0) + 1,
+                to_jsonb($1::text), 'time of day, Africa/Accra', clock_timestamp(), $2
+           from hub h
+          where exists (select 1 from hub_setting c where c.hub_id = h.id)`,
+        [time, ARRANGED_ACTOR],
+      );
+      return made.rowCount ?? 0;
+    },
+  },
 };
 
 /** The actor of arranged rows, as the database kit's is: nobody a journey signs in as. */
 const ARRANGED_ACTOR = '5eed0000-0000-4000-8000-0000000000e1';
+
+/** What one stop of a collected run is made of. */
+interface CollectedStop {
+  readonly counted: number;
+  /** With the photograph of every parcel; otherwise counted with the exception Ops gives to let a count through without them. */
+  readonly photographed: boolean;
+  readonly code: string;
+  readonly sender: string;
+}
+
+/**
+ * How the moment custody passed (`collection_record.handshake_confirmed_at`, which every order is dated from: `melarc.pickup_custody_at`) is dated. Each is the whole of a statement and never a statement with a hole in it:
+ * nothing is put into the text of one.
+ *
+ * - `RECENT`: thirty minutes ago, as the orders' journey has always had it, so that every order it makes is promised the first served day after TODAY.
+ * - `PREVIOUS_DAY`: noon of the hub's previous calendar day (`Africa/Accra`, which has no daylight saving: the zone the API reads the day by, `hubCalendarDate`), taken from the instant the transaction began (`now()`, the instant
+ *   the run's own day is taken from), so that the real itemization, made later on the real screens, promises each order the first served day after yesterday: today, whenever today is a day the order's service area is served
+ *   (Monday to Saturday for Accra & Tema; a corridor on its batch day only). Nothing reads the custody against any other moment of the run: the rest of the run is left as the orders' journey has it.
+ */
+type Custody = 'RECENT' | 'PREVIOUS_DAY';
+
+const CUSTODY_STATEMENTS: Readonly<Record<Custody, string>> = {
+  RECENT: `update collection_record set handshake_channel = 'PORTAL', handshake_confirmed_at = clock_timestamp() - interval '30 minutes' where id = $1`,
+  PREVIOUS_DAY: `update collection_record set handshake_channel = 'PORTAL',
+                        handshake_confirmed_at = (((now() at time zone 'Africa/Accra')::date - 1) + time '12:00') at time zone 'Africa/Accra'
+                  where id = $1`,
+};
+
+/** A run its rider has finished collecting, as the entries `add-collected-run` and `add-collected-delivery` ask for it. */
+interface CollectedRun {
+  readonly riderPhone: string;
+  readonly identifier: string;
+  /** `YYYY-MM-DD`, or none for the hub's current day, which the database takes (`Africa/Accra`) from the instant of the transaction. */
+  readonly day: string | null;
+  readonly manifestCode: string;
+  readonly stops: readonly CollectedStop[];
+  readonly custody: Custody;
+}
+
+/**
+ * The run that `add-collected-run` and `add-collected-delivery` leave: in progress, held by the rider, one stop of the vendor for each of `stops`, each counted and closed, and its collection's handshake confirmed.
+ * The rows are the ones the database kit's `handOver` arranges (`test/database/support/handed-over.ts`), written in the same order and in one transaction, the guards of the two tables that hold bytes put aside for those
+ * statements alone, as the kit does. It reaches no row, and rolls back, when the rider or the vendor is not there.
+ */
+async function collectedRun(client: ArrangementClient, run: CollectedRun): Promise<number> {
+  const manifest = randomUUID();
+  await client.query('begin');
+  try {
+    const made = await client.query(
+      `insert into pickup_manifest (id, code, responsible_hub_id, service_date, state, assigned_rider_id, assigned_at, dispatched_at, started_at, created_by)
+       select $1, $6, o.responsible_hub_id, coalesce($2::date, (now() at time zone 'Africa/Accra')::date), 'IN_PROGRESS', r.id, clock_timestamp() - interval '3 hours', clock_timestamp() - interval '2 hours',
+              clock_timestamp() - interval '1 hour', $3
+         from vendor_account a
+         join vendor_organization o on o.id = a.vendor_organization_id
+         join rider_identity r on r.phone = $4 and r.status <> 'REJECTED'
+        where a.account_identifier = $5`,
+      [manifest, run.day, ARRANGED_ACTOR, run.riderPhone, run.identifier, run.manifestCode],
+    );
+    const reached = made.rowCount ?? 0;
+    if (reached === 0) {
+      await client.query('rollback');
+      return 0;
+    }
+    for (const [at, stop] of run.stops.entries()) {
+      const request = randomUUID();
+      const stopId = randomUUID();
+      const record = randomUUID();
+      await client.query(
+        `insert into pickup_request (id, code, vendor_organization_id, sender_name, responsible_hub_id, pickup_intent, state, declared_package_count,
+                                     resolved_pickup_location, primary_phone, scheduled_service_date, default_payer_intent, created_by, confirmed_at, confirmed_by,
+                                     rider_assigned)
+         select $1, $2, o.id, $3, o.responsible_hub_id, 'OWN_PACKAGES', 'CONFIRMED', $4::int, '{"address":"Demonstration shop (fixture)"}'::jsonb, '+99900000011',
+                coalesce($5::date, (now() at time zone 'Africa/Accra')::date), 'RECIPIENT_PAYS', $6, clock_timestamp(), $6, true
+           from vendor_account a join vendor_organization o on o.id = a.vendor_organization_id
+          where a.account_identifier = $7`,
+        [request, stop.code, stop.sender, stop.counted, run.day, ARRANGED_ACTOR, run.identifier],
+      );
+      await client.query(
+        `insert into pickup_stop (id, pickup_manifest_id, pickup_request_id, responsible_hub_id, sequence, state, arrived_at, pickup_summary)
+         select $1, $2, $3, m.responsible_hub_id, $4::int, 'ARRIVED', clock_timestamp() - interval '40 minutes',
+                jsonb_build_object('reference', $5::text, 'sender_display_name', $6::text, 'declared_package_count', $7::int,
+                                   'resolved_pickup_location', jsonb_build_object('address', 'Demonstration shop (fixture)'), 'location_note', null, 'contact_phone', '+99900000011')
+           from pickup_manifest m where m.id = $2`,
+        [stopId, manifest, request, at + 1, stop.code, stop.sender, stop.counted],
+      );
+      if (stop.photographed) {
+        await client.query('set local session_replication_role = replica');
+        await client.query(
+          `insert into evidence (id, owner_type, owner_id, purpose, captured_at, captured_by_actor, captured_by_principal_type, storage_ref, responsible_hub_id,
+                                 vendor_organization_id, access_rule, retention_policy, state, content_type, byte_size, checksum_sha256, upload_ttl_seconds,
+                                 upload_expires_at, uploaded_at, validated_signature, scanner, scanner_signature_version, scanned_at)
+           select gen_random_uuid(), 'PICKUP_STOP', $1::uuid, 'PARCEL_PHOTO', clock_timestamp() - interval '45 minutes', r.id, 'RIDER',
+                  'ev/' || md5(random()::text || clock_timestamp()::text || n::text), m.responsible_hub_id, o.id,
+                  'SUBJECT_READERS', 'PICKUP_STOP_EVIDENCE', 'STORED', 'image/jpeg', 100, repeat('a', 64), 900, clock_timestamp() + interval '15 minutes',
+                  clock_timestamp(), 'JPEG', 'journey', '1', clock_timestamp()
+             from generate_series(1, $2::int) as n
+             join pickup_manifest m on m.id = $3
+             join rider_identity r on r.id = m.assigned_rider_id
+             join vendor_account a on a.account_identifier = $4
+             join vendor_organization o on o.id = a.vendor_organization_id`,
+          [stopId, stop.counted, manifest, run.identifier],
+        );
+        await client.query('set local session_replication_role = origin');
+      }
+      await client.query(
+        `insert into collection_record (id, pickup_stop_id, responsible_hub_id, declared_count, collected_count, variance, handshake_type, recorded_by)
+         select $1, s.id, s.responsible_hub_id, $2::int, $2::int, 'MATCH', 'VENDOR_ENTERED_RIDER_DISPLAYED', m.assigned_rider_id
+           from pickup_stop s join pickup_manifest m on m.id = s.pickup_manifest_id where s.id = $3`,
+        [record, stop.counted, stopId],
+      );
+      if (stop.photographed) {
+        await client.query(
+          `insert into collection_parcel_photo (evidence_id, collection_record_id)
+           select e.id, $1 from evidence e where e.owner_id = $2 and e.purpose = 'PARCEL_PHOTO'`,
+          [record, stopId],
+        );
+      } else {
+        await client.query('set local session_replication_role = replica');
+        await client.query(
+          `insert into parcel_photo_exception (id, pickup_stop_id, responsible_hub_id, authorised_by, authorised_at, note)
+           select gen_random_uuid(), s.id, s.responsible_hub_id, (select id from staff_identity order by created_at limit 1), clock_timestamp(),
+                  'arranged by the journey'
+             from pickup_stop s where s.id = $1`,
+          [stopId],
+        );
+        await client.query('set local session_replication_role = origin');
+      }
+      await client.query(
+        `update pickup_stop set state = 'COLLECTED', resolved_at = clock_timestamp() where id = $1`,
+        [stopId],
+      );
+      // The vendor's code was entered at the door: the collection's handshake is confirmed, which is the moment custody passed and what every order is dated from (`melarc.pickup_custody_at`), as `Custody` dates it.
+      await client.query(CUSTODY_STATEMENTS[run.custody], [record]);
+    }
+    await client.query('commit');
+    return reached;
+  } catch (error) {
+    await client.query('rollback').catch(() => undefined);
+    throw error;
+  }
+}
+
+/** The senders of the collected deliveries, by place: each run is of a vendor named for its place, in letters only (a number typed into a name is masked on the screens). */
+const DELIVERY_SENDERS: readonly string[] = [
+  'Alpha',
+  'Bravo',
+  'Charlie',
+  'Delta',
+  'Echo',
+  'Foxtrot',
+  'Golf',
+];
+
+/**
+ * The codes of the run and of its request of the nth collected delivery (from 0 to 6), in the alphabet of an operational code and in a place of their own: no other arrangement writes one of them (the pool's are
+ * `fixturePickupCode`, the orders' journey's run is `HXJ2MN` and `HXK3MN`), so that the journeys of the walk meet on no code, and a place made twice is refused by the table.
+ */
+export function deliveryRunCodes(place: number): {
+  readonly manifest: string;
+  readonly request: string;
+} {
+  const tail = `HX${'PQRSTUV'.charAt(place)}${String(place + 2)}MN`;
+  return { manifest: `ACC-MF-${tail}`, request: `ACC-PR-${tail}` };
+}
 
 /** The place of the onboarding journey's one pickup request among the arranged codes: after the four of the manifest journey's pool. */
 export const ONBOARDING_PICKUP_PLACE = 4;

@@ -5,6 +5,7 @@ import {
   foreignKey,
   index,
   integer,
+  jsonb,
   pgTable,
   type PgTableExtraConfigValue,
   text,
@@ -56,6 +57,12 @@ export const deliveryRun = pgTable(
     dispatchedAt: timestamp('dispatched_at', { withTimezone: true }),
     startedAt: timestamp('started_at', { withTimezone: true }),
     completedAt: timestamp('completed_at', { withTimezone: true }),
+    /** Released for confirmation calls (task C4): when, and by whom; written once. Until then the rider holds no call of the draft. */
+    releasedForConfirmationAt: timestamp('released_for_confirmation_at', { withTimezone: true }),
+    releasedForConfirmationBy: uuid('released_for_confirmation_by'),
+    /** Cancelled (task C2): when, and the reason as it was given; set together, and cleared by a reopen (the history stays in the events). */
+    cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+    cancellationSnapshot: jsonb('cancellation_snapshot'),
     version: integer('version').notNull().default(1),
     createdBy: uuid('created_by').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -91,8 +98,18 @@ export const deliveryRun = pgTable(
       'delivery_run_assignment_pair',
       sql`(${table.assignedRiderId} IS NULL) = (${table.assignedAt} IS NULL)`,
     ),
+    // A cancelled run says when and why; no other run says either.
+    check(
+      'delivery_run_cancellation_facts',
+      sql`(${table.state} = 'CANCELLED') = (${table.cancelledAt} IS NOT NULL) AND (${table.cancelledAt} IS NULL) = (${table.cancellationSnapshot} IS NULL) AND (${table.cancellationSnapshot} IS NULL OR jsonb_typeof(${table.cancellationSnapshot}) = 'object')`,
+    ),
     // What each state implies. A draft, and a draft cancelled before dispatch (the only cancellation there is), were not dispatched; a
     // dispatched, started or completed run was, and has its rider.
+    // A release is one moment with its officer, of a run that has its rider.
+    check(
+      'delivery_run_release_facts',
+      sql`(${table.releasedForConfirmationAt} IS NULL) = (${table.releasedForConfirmationBy} IS NULL) AND (${table.releasedForConfirmationAt} IS NULL OR ${table.assignedRiderId} IS NOT NULL)`,
+    ),
     check(
       'delivery_run_dispatch_facts',
       sql`(${table.state} IN ('DRAFT', 'CANCELLED') AND ${table.dispatchedAt} IS NULL) OR (${table.state} IN ('DISPATCHED', 'IN_PROGRESS', 'COMPLETED') AND ${table.dispatchedAt} IS NOT NULL AND ${table.assignedRiderId} IS NOT NULL)`,

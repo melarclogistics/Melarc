@@ -10,8 +10,10 @@ import {
   WORKER_CREDENTIAL_DELIVERY_ROLE,
   WORKER_EVIDENCE_VALIDATION_ROLE,
   WORKER_NOTIFICATION_ROLE,
+  WORKER_DELIVERY_DAY_END_ROLE,
   WORKER_PICKUP_BACKSTOP_ROLE,
   WORKER_SESSION_STANDING_CHECK_ROLE,
+  WORKER_DELIVERY_STATE_GAUGES_ROLE,
 } from '../../platform/database/technical-roles.js';
 import { OWNER_ROLE } from './provisioning.js';
 import { scopeProbePolicyProblem, type PolicyCommand } from './scope-probe-rule.js';
@@ -157,7 +159,9 @@ const GRANT_SET_ROLES = [
   WORKER_NOTIFICATION_ROLE,
   WORKER_EVIDENCE_VALIDATION_ROLE,
   WORKER_PICKUP_BACKSTOP_ROLE,
+  WORKER_DELIVERY_DAY_END_ROLE,
   WORKER_SESSION_STANDING_CHECK_ROLE,
+  WORKER_DELIVERY_STATE_GAUGES_ROLE,
 ];
 
 interface PolicyExpressions {
@@ -226,7 +230,9 @@ async function technicalRoleViolations(client: Pick<pg.Client, 'query'>): Promis
     WORKER_NOTIFICATION_ROLE,
     WORKER_EVIDENCE_VALIDATION_ROLE,
     WORKER_PICKUP_BACKSTOP_ROLE,
+    WORKER_DELIVERY_DAY_END_ROLE,
     WORKER_SESSION_STANDING_CHECK_ROLE,
+    WORKER_DELIVERY_STATE_GAUGES_ROLE,
   ]) {
     if (!found.has(role)) continue;
     const posture = await client.query<Record<string, unknown>>(

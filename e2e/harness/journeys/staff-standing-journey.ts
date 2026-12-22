@@ -382,5 +382,8 @@ async function walk(journey: JourneyContext): Promise<void> {
     const read = await fromPage(page, 'GET', `/api/v1/staff-identities/${retired.id ?? ''}`);
     expect([read.status, (read.body as { status: string }).status]).toEqual([200, 'OFFBOARDED']);
   }
+  // The journeys that come after are made by the administrators who can still sign in (`administratorsOf`).
+  world.retired.add('ada');
+  world.retired.add('bola');
   await clearBrowser(context);
 }
