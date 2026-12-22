@@ -767,6 +767,7 @@ describe('the existence rule is asked about records that are real (the control o
       requestOrderTermsChange: 'order',
       getOrderTermsChange: 'orderTermsChange',
       decideOrderTermsChange: 'orderTermsChange',
+      recordOrderTermsAgreement: 'orderTermsChange',
       previewOrder: 'pickupIntake',
       listIntakeOrders: 'pickupIntake',
       listDestinationZones: 'pickupIntake',

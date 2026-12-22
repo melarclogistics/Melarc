@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { SystemClock } from '../../../src/platform/auth/clock/system.clock.adapter.js';
 import type { TextMessageSender } from '../../../src/platform/auth/ports/text-message-sender.port.js';
@@ -86,6 +86,8 @@ let officer: Actor;
 let senior: Actor;
 let approver: Actor;
 let colleague: Actor;
+/** The role bundle whose officers may approve a load: the approver and the colleague hold it, in sessions of each case's own. */
+let approvingBundle = '';
 let parcel: ReturnType<typeof loadArrangements>['parcel'];
 let confirmedRun: ReturnType<typeof loadArrangements>['confirmedRun'];
 let releasedRun: ReturnType<typeof loadArrangements>['releasedRun'];
@@ -107,9 +109,9 @@ beforeAll(async () => {
   vendor = await routes.vendor();
   officer = await routes.actor(BUNDLE_IDS.opsStaff, HUB_A);
   senior = await routes.actor(BUNDLE_IDS.seniorOps, HUB_A);
-  const bundle = await bundleThatApproves(routes);
-  approver = await routes.actor(bundle, HUB_A);
-  colleague = await routes.actor(bundle, HUB_A);
+  approvingBundle = await bundleThatApproves(routes);
+  approver = await routes.actor(approvingBundle, HUB_A);
+  colleague = await routes.actor(approvingBundle, HUB_A);
   ({ parcel, confirmedRun, releasedRun } = loadArrangements(routes, vendor, days, officer));
   await dayEndsAt2359(routes);
   await setRescheduleWindow(routes, 30);
@@ -128,6 +130,20 @@ beforeAll(async () => {
 afterAll(async () => {
   await work.close();
   await routes.stop();
+});
+
+/**
+ * Sessions of their own for each case. The limiter counts a session's requests (120 a minute), and the cases of this file ask a great many of one officer's: on a runner that is quick the second half of the file falls
+ * inside one minute, and the answer under test is then a `429` (hosted run 51144334164: the correction of a race ended before it was seen waiting for a lock, and the arrangements of five cases were refused). A session is a
+ * row and its token, with no sign-in, so a case that makes its own costs next to nothing.
+ */
+beforeEach(async () => {
+  officer = await routes.actor(BUNDLE_IDS.opsStaff, HUB_A);
+  senior = await routes.actor(BUNDLE_IDS.seniorOps, HUB_A);
+  approver = await routes.actor(approvingBundle, HUB_A);
+  colleague = await routes.actor(approvingBundle, HUB_A);
+  ({ parcel, confirmedRun, releasedRun } = loadArrangements(routes, vendor, days, officer));
+  area = holdingArea({ routes, officer, lane: dayEnd });
 });
 
 const rows = <T extends object>(text: string, values: unknown[] = []) =>

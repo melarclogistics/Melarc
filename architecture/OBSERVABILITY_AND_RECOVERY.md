@@ -488,7 +488,7 @@ An operation is **`CRITICAL_WRITE`** when it changes or confirms **custody · mo
 
 **Every operation in [openapi.yaml](../contracts/openapi.yaml) carries exactly one class, and the implementation must verify it** — every catalogued id exists in the contract, every contract id is catalogued, and none is classified twice. **A new critical operation cannot be added without a performance classification.**
 
-**294 operations: 153 `CRITICAL_WRITE` · 0 `ASYNC` · 141 `NORMAL`.**
+**295 operations: 154 `CRITICAL_WRITE` · 0 `ASYNC` · 141 `NORMAL`.**
 
 | `operationId`| Class| Why|
 |---|---|---|
@@ -525,6 +525,7 @@ An operation is **`CRITICAL_WRITE`** when it changes or confirms **custody · mo
 | `getOrderTermsChange`| `NORMAL`| — A read, and the `ETag` and the digest of the terms `decideOrderTermsChange` takes (S1.39g)|
 | `requestOrderTermsChange`| `CRITICAL_WRITE`| a maker asks to send a confirmed order to another address, which moves its route or its price: the frozen price is never rewritten and the request is judged under the key of its kind (S1.39g)|
 | `decideOrderTermsChange`| `CRITICAL_WRITE`| privileged approval that moves the terms in force of a confirmed order by a linked debit or credit, re-runs the commercial gate for a repricing and writes the notice of a price that changes (S1.39g)|
+| `recordOrderTermsAgreement`| `CRITICAL_WRITE`| an officer records the recipient's agreement to a dearer change, the consent its approval rests on: the change's lock and the order's are taken first, one agreement stands, the record is never changed and the event is enhanced (the owner's decisions 1 and 7 of 22 December 2026)|
 | `correctOrderRecipient`| `CRITICAL_WRITE`| a person's details on an order whose price is fixed — corrects the name, the phone or the address with a reason and keeps the old details in the order's history; the price, the zone and the promise never move (Run F, D-S7-1)|
 | `setParcelWaitingForVendor`| `NORMAL`| a mark on one parcel, idempotent by nature and taken off by the same act; the order of the parcel ends it (Run G1, D-S7-12)|
 | `listDestinationZones`| `NORMAL`| — A read: the active zones of the hub an intake belongs to, by name, for an officer to choose one for an address that matches none (Run F, D-S7-5)|
