@@ -349,7 +349,7 @@ describe('a designated receiver the recipient named: the place it directs, and n
   // Break caught (the owner's decision 2): a day given by a receiver that is not the parcel's, or that the recipient has ended, or by no one named (an answerer, a helper, an alternative number), treated as the recipient's own
   // routine day: designation, an active contact and the parcel are checked, and a different parcel with the same number grants nothing.
   it('takes no day from a receiver that has ended, from another parcel’s receiver with the same number or from a contact nobody named', async () => {
-    const ready = await oneRun(2);
+    const ready = await oneRun();
     const [order, other] = ready.orders as [string, string];
     const tomorrow = operatingAfter(days.today, 1);
     const kofi = await namesKofi(order);
