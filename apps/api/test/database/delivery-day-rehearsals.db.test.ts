@@ -12,11 +12,16 @@ import {
   deliveryDayEndTask,
 } from '../../src/platform/delivery/day-end/delivery-day-end.js';
 import {
+  DeliveryStateGauges,
+  type DeliveryCaseReading,
+} from '../../src/platform/delivery/state-gauges/delivery-state-gauges.js';
+import {
   firingAlerts,
   parseExposition,
   type Scrape,
 } from '../../src/platform/metrics/alert-rules.js';
 import { BoundedMetrics } from '../../src/platform/metrics/bounded.metrics.adapter.js';
+import type { DeliveryCaseState } from '../../src/platform/metrics/delivery-signals-vocabulary.js';
 import { renderExposition, type GaugeReading } from '../../src/platform/metrics/exposition.js';
 import { createLanePolicy, OPEN_SETTINGS } from '../../src/platform/notifications/lane-policy.js';
 import { NotificationLane } from '../../src/platform/notifications/notification-lane.js';
@@ -75,7 +80,9 @@ import { startVendorRoutes, type VendorRoutes } from './support/vendor-routes.js
  * - **4. An unreconciled parcel** (§4.3g step 3): a parcel is missing at the receipt and, in a second load, after it. The report is the alert; the officer resolves it with `resolveLoadDiscrepancy`; **the parcel stays held and
  *   accountable** (a hold with its incident, its holder, not available, its cash still expected): the alert clears and the hold does not. **Nothing here releases a hold: there is no operation that does.**
  * - **5. A case that outlives its alert and its counters** (§4.3h, Batch 13, F7): the alert has cleared and the process has restarted, and a parcel is held, a load was approved and never received, a report is open and a parcel is
- *   not recovered. The metrics say nothing of any of them; the officer's reads of the runbook find all four after the restart, and each leaves the lookup by the act that ends it and by no clock.
+ *   not recovered. The counters say nothing of any of them; the officer's reads of the runbook find all four after the restart, and each leaves the lookup by the act that ends it and by no clock. **The four state gauges of the
+ *   worker (the owner's decision 6 of 22 December 2026) read the same four cases** as numbers and as the age of the oldest, from the database and by nothing a process kept: before the alert has cleared, after it and after a restarted
+ *   worker, and each resolution takes its case out of its own count and no other.
  *
  * **A closed day (decision 5 of 22 December 2026):** the rehearsal of an unreconciled parcel (the first case of rehearsal 4) makes a run through the planning route for today, which the hub refuses on a day it does not work, so that one case defers itself first, with its reason, on such a day; every other rehearsal arranges fixtures and runs on every day. The day-end rehearsal is the last of the file and puts
  * the hub's cutoff back where it found it.
@@ -311,6 +318,40 @@ async function lookup(mine: {
     }
   }
   return { held, unreceived, open, notRecovered };
+}
+
+/** The four state gauges as the worker reads them (decision 6 of 22 December 2026; OBSERVABILITY_AND_RECOVERY.md section 4.3h), by state. */
+type Gauges = Readonly<Record<DeliveryCaseState, DeliveryCaseReading>>;
+async function gaugesOf(reader: DeliveryStateGauges): Promise<Gauges> {
+  const read = await reader.read();
+  const of = (state: DeliveryCaseState): DeliveryCaseReading => {
+    const reading = read.find((each) => each.state === state);
+    if (reading === undefined) throw new Error(`the gauges left ${state} out`);
+    return reading;
+  };
+  return {
+    HELD: of('HELD'),
+    APPROVED_NOT_RECEIVED: of('APPROVED_NOT_RECEIVED'),
+    REPORT_OPEN: of('REPORT_OPEN'),
+    NOT_RECOVERED: of('NOT_RECOVERED'),
+  };
+}
+
+/**
+ * What a rehearsal added to the gauges: the difference from the reading taken before it arranged its cases. The gauges count the whole database, and the other rehearsals' cases stand in the same one, so the figures a
+ * rehearsal asserts are its own.
+ */
+function addedTo(before: Gauges, now: Gauges) {
+  const difference = (state: DeliveryCaseState) => ({
+    count: now[state].count - before[state].count,
+    withoutAge: now[state].withoutAge - before[state].withoutAge,
+  });
+  return {
+    HELD: difference('HELD'),
+    APPROVED_NOT_RECEIVED: difference('APPROVED_NOT_RECEIVED'),
+    REPORT_OPEN: difference('REPORT_OPEN'),
+    NOT_RECOVERED: difference('NOT_RECOVERED'),
+  };
 }
 
 // ---- what the database holds -------------------------------------------------------------------------------------------------
@@ -903,6 +944,9 @@ describe('rehearsal 5: a case that outlives its alert and its counters (section 
   // Rehearsed incident: the alert has cleared and the process has restarted, so that no counter says anything, yet a parcel is held, a load was approved and never received, a report is open and a parcel is not recovered. The metrics cannot tell this from a quiet day: the
   // runbook's lookup, which is the officer's own reads, can, and each case leaves it only by the act that ends it. Nothing is read from a table to answer the lookup; the rows read at the end are the test's own observation.
   it('is found by the officer’s reads after the alert has cleared and the process has restarted, and leaves the lookup only by its own act', async () => {
+    // The worker's gauges read the whole database: what the other rehearsals left standing is the baseline, taken before this one makes anything, and this one's cases are what is added to it.
+    const reader = new DeliveryStateGauges({ database: work.service, clock });
+    const before = await gaugesOf(reader);
     const waiting = await approved(1);
     const reported = await approved(2);
     const recalled = await approved(2);
@@ -965,6 +1009,34 @@ describe('rehearsal 5: a case that outlives its alert and its counters (section 
     expect(first.open).toEqual({ [reported.ready.run.id]: 1 });
     expect(first.notRecovered).toEqual([{ order: lostOrder, recorded: true }]);
 
+    // THE GAUGES (decision 6 of 22 December 2026): the worker reads the same four cases as numbers, from the database. Each state counts the cases of the lookup and no other, and a parcel that has no day it was held since (a
+    // physical hold, a parcel under a report) is counted apart as a case that cannot be dated and never as a case of age zero.
+    const seen = await gaugesOf(reader);
+    expect(addedTo(before, seen)).toEqual({
+      HELD: { count: 3, withoutAge: 2 },
+      APPROVED_NOT_RECEIVED: { count: 1, withoutAge: 0 },
+      REPORT_OPEN: { count: 1, withoutAge: 0 },
+      NOT_RECOVERED: { count: 1, withoutAge: 0 },
+    });
+    expect(
+      addedTo(before, seen),
+      'the gauges say what the officer’s lookup finds, state by state',
+    ).toEqual({
+      HELD: {
+        count: first.held.length,
+        withoutAge: first.held.filter((each) => each.age === null).length,
+      },
+      APPROVED_NOT_RECEIVED: { count: first.unreceived.length, withoutAge: 0 },
+      REPORT_OPEN: {
+        count: Object.values(first.open).reduce((sum, each) => sum + each, 0),
+        withoutAge: 0,
+      },
+      NOT_RECOVERED: { count: first.notRecovered.length, withoutAge: 0 },
+    });
+    // The contact hold has a day it was held since (its calls began two days ago), so the oldest of the held parcels has an age, and it is not less than a day.
+    expect(seen.HELD.oldestAgeSeconds ?? 0).toBeGreaterThanOrEqual(24 * 3600);
+    expect(Number.isInteger(seen.HELD.oldestAgeSeconds)).toBe(true);
+
     // THE ALERT HAS GONE: half an hour on, nothing fires; and the process has restarted: a new registry starts every counter at zero, which an alert cannot tell from a quiet day.
     history.push(apiReading(140));
     expect(firing(history)).toEqual([]);
@@ -983,6 +1055,14 @@ describe('rehearsal 5: a case that outlives its alert and its counters (section 
         expect(page.failed).toBe(0);
         if (!page.more) break;
       }
+      // The gauges of that restarted worker, over a pool of its own that has read nothing before, count the same four cases: nothing of a case was kept by the process that read them before, and the oldest has only grown.
+      const restartedGauges = await gaugesOf(
+        new DeliveryStateGauges({ database: worker.service, clock }),
+      );
+      expect(addedTo(before, restartedGauges)).toEqual(addedTo(before, seen));
+      expect(restartedGauges.HELD.oldestAgeSeconds ?? 0).toBeGreaterThanOrEqual(
+        seen.HELD.oldestAgeSeconds ?? 0,
+      );
     } finally {
       await worker.close();
     }
@@ -998,12 +1078,26 @@ describe('rehearsal 5: a case that outlives its alert and its counters (section 
     const afterReceipt = await lookup(mine);
     expect(afterReceipt.unreceived).toEqual([]);
     expect({ ...afterReceipt, unreceived: first.unreceived }).toEqual(first);
+    // The load that was approved and never received is no longer counted, and no other state moved.
+    expect(addedTo(before, await gaugesOf(reader))).toEqual({
+      HELD: { count: 3, withoutAge: 2 },
+      APPROVED_NOT_RECEIVED: { count: 0, withoutAge: 0 },
+      REPORT_OPEN: { count: 1, withoutAge: 0 },
+      NOT_RECOVERED: { count: 1, withoutAge: 0 },
+    });
     // The hold ends by its own rule, a call that agrees the day: it leaves the holding area.
     const confirmed = await area.call(officer, heldOrder, { outcome: 'confirmed' });
     expect(confirmed.status, confirmed.text).toBe(201);
     expect((await lookup(mine)).held.map((each) => each.order)).toEqual(
       [lostOrder, missingOrder].toSorted(),
     );
+    // The held parcel that a call agreed leaves the count, and the two that are held by a report and by a recall stay: both are physical, with no day to date them by.
+    expect(addedTo(before, await gaugesOf(reader))).toEqual({
+      HELD: { count: 2, withoutAge: 2 },
+      APPROVED_NOT_RECEIVED: { count: 0, withoutAge: 0 },
+      REPORT_OPEN: { count: 1, withoutAge: 0 },
+      NOT_RECOVERED: { count: 1, withoutAge: 0 },
+    });
     // The report is resolved: it leaves the open reports, and the parcel it named **does not vanish**, it is held by the hub as missing, so that the case is found in the list of held parcels from then on.
     const opened = (await staffReads(senior, reported.ready.run.id)).run.discrepancies?.find(
       (each) => each.state === 'OPEN',
@@ -1039,6 +1133,13 @@ describe('rehearsal 5: a case that outlives its alert and its counters (section 
         [[missingOrder, lostOrder]],
       ),
     ).toBe(0);
+    // And the gauges say the same of the state that remains: the report left the open reports, the parcel it named is now held as not recovered beside the first, and the two stay counted until the act that ends them, which no operation is.
+    expect(addedTo(before, await gaugesOf(reader))).toEqual({
+      HELD: { count: 2, withoutAge: 2 },
+      APPROVED_NOT_RECEIVED: { count: 0, withoutAge: 0 },
+      REPORT_OPEN: { count: 0, withoutAge: 0 },
+      NOT_RECOVERED: { count: 2, withoutAge: 0 },
+    });
   }, 300_000);
 });
 

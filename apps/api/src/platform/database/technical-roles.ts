@@ -42,6 +42,12 @@ export const WORKER_DELIVERY_DAY_END_ROLE = 'melarc_worker_cap_delivery_day_end'
  * `melarc.sessions_outliving_access`, which reads and writes nothing else. It holds no privilege on any table: the function runs as the owner and the policies that admit its statements name the capability and the owner.
  */
 export const WORKER_SESSION_STANDING_CHECK_ROLE = 'melarc_worker_cap_session_standing_check';
+/**
+ * The grant set of the delivery state gauges (SLICE-002, the owner's decision 6 of 22 December 2026; OBSERVABILITY_AND_RECOVERY.md section 4.3h): the same login, a further capability, and the one privilege of executing
+ * `melarc.delivery_cases_outstanding`, which counts four states (the parcels held, the loads approved and never received, the reports left open and the parcels held as not recovered) and writes nothing. It holds no
+ * privilege on any table: the function runs as the owner and reads as the planning capability reads, whose policies name the capability and the owner.
+ */
+export const WORKER_DELIVERY_STATE_GAUGES_ROLE = 'melarc_worker_cap_delivery_state_gauges';
 export const PROVISIONING_ROLE = 'melarc_provisioning';
 /**
  * The role migrations run as (SECURITY_DESIGN.md §14.17a). `tools/database/safety.ts` holds the same string, because it cannot

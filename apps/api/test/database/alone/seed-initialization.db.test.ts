@@ -18,6 +18,7 @@ import {
   WORKER_PICKUP_BACKSTOP_ROLE,
   WORKER_RUNTIME_ROLE,
   WORKER_SESSION_STANDING_CHECK_ROLE,
+  WORKER_DELIVERY_STATE_GAUGES_ROLE,
 } from '../../../src/platform/database/technical-roles.js';
 import { catalogViolations } from '../../../src/tools/database/catalog-invariants.js';
 import { BUNDLE_IDS } from '../../../src/tools/seed/bundles.js';
@@ -948,6 +949,11 @@ describe('the functions, as the catalogue and the posture check see them', () =>
     expect(APPROVED_DEFINER_EXECUTE[WORKER_SESSION_STANDING_CHECK_ROLE]).toEqual([
       'melarc.sessions_outliving_access',
     ]);
+    // And the delivery state gauges' (SLICE-002, the owner's decision 6 of 22 December 2026, migration 0265): the one read-only count of the cases still outstanding on the delivery day, executable by its
+    // capability role alone and, through it, by the worker login that inherits it.
+    expect(APPROVED_DEFINER_EXECUTE[WORKER_DELIVERY_STATE_GAUGES_ROLE]).toEqual([
+      'melarc.delivery_cases_outstanding',
+    ]);
     // The worker login holds the lanes' operations and the check's read through the roles it inherits.
     expect(APPROVED_DEFINER_EXECUTE[WORKER_RUNTIME_ROLE]).toEqual([
       'melarc.handshake_mark_delivered',
@@ -962,6 +968,7 @@ describe('the functions, as the catalogue and the posture check see them', () =>
       'melarc.hold_clock_run',
       'melarc.send_recipient_notices',
       'melarc.sessions_outliving_access',
+      'melarc.delivery_cases_outstanding',
     ]);
     expect(Object.keys(APPROVED_DEFINER_EXECUTE).toSorted()).toEqual(
       [
@@ -971,6 +978,7 @@ describe('the functions, as the catalogue and the posture check see them', () =>
         WORKER_PICKUP_BACKSTOP_ROLE,
         WORKER_DELIVERY_DAY_END_ROLE,
         WORKER_SESSION_STANDING_CHECK_ROLE,
+        WORKER_DELIVERY_STATE_GAUGES_ROLE,
         WORKER_RUNTIME_ROLE,
       ].toSorted(),
     );

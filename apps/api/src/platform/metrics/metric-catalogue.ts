@@ -24,6 +24,7 @@ import {
   SUPPRESSION_REASONS,
 } from '../notifications/notification-vocabulary.js';
 import {
+  DELIVERY_CASE_STATES,
   APPROVAL_CHECKS,
   ASSISTED_RECEIPT_CONFIRMATIONS,
   ASSISTED_RECEIPT_REASONS,
@@ -375,6 +376,38 @@ export const METRIC_DEFINITIONS = Object.freeze({
     kind: 'counter',
     labels: { result: HOLD_CLOCK_RESULTS },
     description: 'Parcels the holding area clock moved, told or could not judge, by result.',
+  }),
+  /**
+   * **The cases still outstanding, by state** (SLICE-002, the owner's decision 6 of 22 December 2026; OBSERVABILITY_AND_RECOVERY.md section 4.3h): a parcel the holding area lists (`HELD`), a load approved and never received
+   * (`APPROVED_NOT_RECEIVED`), a report of a load left open (`REPORT_OPEN`) and a parcel held as missing (`NOT_RECOVERED`). **They are states, not events**: each stays in the database until an act ends it, whatever an alert
+   * or a restart did, so a cleared alert and a counter that reads zero say nothing new happened and never that nothing is outstanding. Read through `melarc.delivery_cases_outstanding` (migration 0265) at every read of the
+   * worker's private metrics endpoint, in a read-only transaction bounded by a timeout, and always served for all four states: **zero is a read that found nothing**, a read that fails makes the endpoint answer `503` and never
+   * a zero, and nothing is carried forward from an earlier read. No label but the state: which case is the officer's own lookup (section 4.3h).
+   */
+  delivery_cases_outstanding: define({
+    kind: 'gauge',
+    labels: { state: DELIVERY_CASE_STATES },
+    description:
+      'Cases of the delivery day still outstanding, by state: parcels held, loads approved and never received, reports left open, parcels held as not recovered.',
+  }),
+  /**
+   * The age in whole seconds of the oldest case of each state that can be dated (the database's clock at the read). **Absent where no case of the state can be dated** (none outstanding, or none that a table dates): it is
+   * never zero for a state with no case, and a case the table cannot date is counted in `delivery_cases_without_age` and never folded into a number.
+   */
+  delivery_cases_oldest_age_seconds: define({
+    kind: 'gauge',
+    labels: { state: DELIVERY_CASE_STATES },
+    description:
+      'Age in seconds of the oldest outstanding case of each state that can be dated; absent where none can be.',
+  }),
+  /**
+   * The outstanding cases whose table cannot give an age (a parcel under a physical hold or an open report is listed with no day of its own): **an age the table cannot give is unknown, and is counted here** (always served, zero
+   * included) and never folded into the age above.
+   */
+  delivery_cases_without_age: define({
+    kind: 'gauge',
+    labels: { state: DELIVERY_CASE_STATES },
+    description: 'Outstanding cases of each state whose age the database cannot give.',
   }),
   /**
    * What the latest check of the recipient's texts before delivery could not judge, by the cause (SLICE-002, Batch 12, Part E): `HUB_NOT_SET` (hubs with no morning time or no heads-up switch: they send no morning text),

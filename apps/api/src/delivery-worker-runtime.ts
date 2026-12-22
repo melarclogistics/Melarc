@@ -37,6 +37,10 @@ import {
   failureBackstopTask,
 } from './platform/delivery/backstop/failure-backstop.js';
 import {
+  DeliveryStateGauges,
+  deliveryCaseGauges,
+} from './platform/delivery/state-gauges/delivery-state-gauges.js';
+import {
   DeliveryDayEnd,
   deliveryDayEndTask,
   textsUnjudgedGauges,
@@ -511,6 +515,9 @@ export function createDeliveryWorkerRuntime(
       const backlog = new WorkerJobStore({ database, cipher: workerCipher(config), clock });
       // The session standing check (D-09-23) over the worker's own login and its own capability: four counts and nothing of a person, read at every read.
       const sessionStanding = new SessionStandingCheck({ database, clock });
+      // The four state gauges of the delivery day (SLICE-002, the owner's decision 6 of 22 December 2026; OBSERVABILITY_AND_RECOVERY.md section 4.3h) over the worker's own login and its own capability: a count, the age of the
+      // oldest and the cases that cannot be dated, for each of four states and nothing of a case, read at every read in a read-only transaction bounded by a timeout.
+      const deliveryCases = new DeliveryStateGauges({ database, clock });
       const listener = await startProcessMetrics({
         endpoint: config.metrics,
         source: metrics,
@@ -541,6 +548,9 @@ export function createDeliveryWorkerRuntime(
             : textsUnjudgedGauges(deliveryDayEnd.textsUnjudged)),
           // The sessions that outlived their person's standing or bundle (D-09-23): zero in a working platform, served at every read; a read that fails makes the whole read 503, never a zero.
           ...sessionStandingGauges(await sessionStanding.read()),
+          // The cases still outstanding (parcels held, loads approved and never received, reports left open, parcels held as not recovered): states, which no alert window or restart of a process takes away. Served at every read
+          // for all four states (a zero is a read that found nothing); a read that fails makes the whole read `503` and is never a zero or the last value.
+          ...deliveryCaseGauges(await deliveryCases.read()),
         ],
         logger,
       });

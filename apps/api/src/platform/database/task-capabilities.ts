@@ -86,6 +86,10 @@ export const TASK_CAPABILITIES = [
   // person no longer holds, and writes nothing. Held by the worker's login through the grant set `melarc_worker_cap_session_standing_check`, whose one privilege is the execution of `melarc.sessions_outliving_access`: a
   // separation and not only a label.
   'session_standing_check',
+  // The four state gauges of the delivery day (SLICE-002, the owner's decision 6 of 22 December 2026; migration 0265; OBSERVABILITY_AND_RECOVERY.md section 4.3h; registry §5.1 `worker:delivery_state_gauges`): read by the
+  // delivery worker's private metrics endpoint at every read, it counts the parcels held, the loads approved and never received, the reports left open and the parcels held as not recovered, and dates the oldest of each, and
+  // writes nothing. Held by the worker's login through the grant set `melarc_worker_cap_delivery_state_gauges`, whose one privilege is the execution of `melarc.delivery_cases_outstanding`: a separation and not only a label.
+  'delivery_state_gauges',
   // The recipient's call before dispatch (SLICE-002, task B1; migration 0194): the `order` table is read and written under no key of staff or rider, so the one function `melarc.record_recipient_call` judges the
   // caller first (staff under `dispatch.recipient_confirmation.work` for an order of the caller's hubs, or the rider who holds the call on a draft) and writes the call's own records as the caller, and only then
   // asserts this label for the statements that read the order (its states, the number the call rings, the place in force) and clear it for dispatch, as the system and as the owner. No application context is

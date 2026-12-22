@@ -15,6 +15,7 @@ import {
   WORKER_PICKUP_BACKSTOP_ROLE,
   WORKER_RUNTIME_ROLE,
   WORKER_SESSION_STANDING_CHECK_ROLE,
+  WORKER_DELIVERY_STATE_GAUGES_ROLE,
 } from '../../../src/platform/database/technical-roles.js';
 import { ReadinessRegistry } from '../../../src/platform/health/readiness.registry.js';
 import { ShutdownRegistry } from '../../../src/platform/lifecycle/shutdown.registry.js';
@@ -120,7 +121,7 @@ describe.each(LOGINS)('the login %s', (login) => {
 
   // Break caught: the login being a privileged one: a superuser, a bypass of row-level security, a creator of
   // databases or roles, a member of the owner or the migration identity, or an owner itself (GBT-J1, J3, J4). The only
-  // memberships any of them has are the delivery worker's five capability roles (S0.18, S1.12a, S1.11, S1.28, D-09-23), tested for what they are further down.
+  // memberships any of them has are the delivery worker's seven capability roles (S0.18, S1.12a, S1.11, S1.28, SLICE-002 task C5, D-09-23, the delivery state gauges), tested for what they are further down.
   it('is not the database owner, a superuser, a bypass role or a member of any role but its own capability', async () => {
     const { rows } = await as(login).query(
       `select r.rolsuper, r.rolbypassrls, r.rolcreatedb, r.rolcreaterole, r.rolreplication,
@@ -144,7 +145,7 @@ describe.each(LOGINS)('the login %s', (login) => {
         rolreplication: false,
         member_of_owner: false,
         member_of_migration: false,
-        memberships: login === WORKER_RUNTIME_ROLE ? 6 : 0,
+        memberships: login === WORKER_RUNTIME_ROLE ? 7 : 0,
         database_owner: OWNER_ROLE,
         owned_relations: 0,
         owned_functions: 0,
@@ -258,6 +259,10 @@ describe.each(LOGINS)('the login %s', (login) => {
       'GRANT the session standing check capability to itself (GBT-Y9)',
       (l: string) => `grant ${WORKER_SESSION_STANDING_CHECK_ROLE} to ${l}`,
     ],
+    [
+      'GRANT the delivery state gauges capability to itself (GBT-Y9)',
+      (l: string) => `grant ${WORKER_DELIVERY_STATE_GAUGES_ROLE} to ${l}`,
+    ],
     ['GRANT a role to another role (GBT-J5)', (l: string) => `grant ${l} to ${MIGRATION_ROLE}`],
     ['ALTER SYSTEM', () => "alter system set log_statement = 'all'"],
   ] as [string, (login: string) => string][])('refuses %s', async (_label, statement) => {
@@ -331,6 +336,7 @@ describe.each([WORKER_RUNTIME_ROLE, PROVISIONING_ROLE] as const)(
         WORKER_PICKUP_BACKSTOP_ROLE,
         WORKER_DELIVERY_DAY_END_ROLE,
         WORKER_SESSION_STANDING_CHECK_ROLE,
+        WORKER_DELIVERY_STATE_GAUGES_ROLE,
       ]) {
         expect(await sqlState(client, `set role ${capability}`)).toBe(REFUSED);
         expect(await sqlState(client, `grant ${capability} to ${login}`)).toBe(REFUSED);
@@ -697,6 +703,11 @@ describe.each([
     'the session standing check',
     WORKER_SESSION_STANDING_CHECK_ROLE,
     ['melarc.sessions_outliving_access()'],
+  ],
+  [
+    'the delivery state gauges',
+    WORKER_DELIVERY_STATE_GAUGES_ROLE,
+    ['melarc.delivery_cases_outstanding()'],
   ],
 ] as const)('%s capability role', (_name, capabilityRole, ownFunctions) => {
   // Break caught (S1.28, D-A1; D-09-23): the capability role being a login, owning something, holding any privilege on a table or a column (the lane or the check reaches its tables

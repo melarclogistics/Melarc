@@ -199,3 +199,16 @@ export const RECIPIENT_TEXTS_UNJUDGED_CAUSES = [
   'ZONE_NOT_SET',
 ] as const;
 export type RecipientTextsUnjudgedCause = (typeof RECIPIENT_TEXTS_UNJUDGED_CAUSES)[number];
+
+/**
+ * The four states the delivery state gauges count (SLICE-002, the owner's decision 6 of 22 December 2026; OBSERVABILITY_AND_RECOVERY.md section 4.3h): a parcel the holding area lists (`HELD`), a load approved and never
+ * received (`APPROVED_NOT_RECEIVED`), a report of a load left open (`REPORT_OPEN`) and a parcel held as missing (`NOT_RECOVERED`). **A closed set, and the only label of the three series**: no hub, order, run or person is
+ * one (the reading of one hub stays the officer's own lookup).
+ */
+export const DELIVERY_CASE_STATES = [
+  'HELD',
+  'APPROVED_NOT_RECEIVED',
+  'REPORT_OPEN',
+  'NOT_RECOVERED',
+] as const;
+export type DeliveryCaseState = (typeof DELIVERY_CASE_STATES)[number];

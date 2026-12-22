@@ -187,6 +187,15 @@ CREATE ROLE melarc_worker_cap_session_standing_check NOLOGIN NOSUPERUSER NOCREAT
 GRANT melarc_worker_cap_session_standing_check TO melarc_worker_runtime WITH INHERIT TRUE, SET FALSE;
 ```
 
+The release that carries migration `0217` (`SLICE-002`, task C5, the day-end lane) adds the capability role of that lane, and the release that carries migration `0265` (`SLICE-002`, the owner's decision 6 of 22 December 2026) the role of the delivery state gauges, which the worker's metrics endpoint reads at every read:
+
+```sql
+CREATE ROLE melarc_worker_cap_delivery_day_end NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+GRANT melarc_worker_cap_delivery_day_end TO melarc_worker_runtime WITH INHERIT TRUE, SET FALSE;
+CREATE ROLE melarc_worker_cap_delivery_state_gauges NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+GRANT melarc_worker_cap_delivery_state_gauges TO melarc_worker_runtime WITH INHERIT TRUE, SET FALSE;
+```
+
 The roles are `NOLOGIN` grant sets; the worker's login is a member of each **with `INHERIT TRUE` and `SET FALSE`**, so it inherits their grants and can neither `SET ROLE` to one nor pass it on. A role must exist **before the migration that grants to it is applied** (`0080`, `0084` and `0181` grant to them by name), and the membership must exist before the worker starts (its first statement under a capability fails without it; for the session standing check, every read of the worker's metrics endpoint answers `503` until it does). Check afterwards that `melarc_worker_runtime` holds exactly the five capability memberships, each inheriting and none settable (the query is in the owning section). A role is never created by a migration, and the step is repeated on every server a release reaches: staging first, then production.
 
 ## 8. Observability — instrument the targets, not the machine

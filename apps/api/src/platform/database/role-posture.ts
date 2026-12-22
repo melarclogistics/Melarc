@@ -6,6 +6,7 @@ import {
   WORKER_PICKUP_BACKSTOP_ROLE,
   WORKER_RUNTIME_ROLE,
   WORKER_SESSION_STANDING_CHECK_ROLE,
+  WORKER_DELIVERY_STATE_GAUGES_ROLE,
 } from './technical-roles.js';
 
 /**
@@ -477,6 +478,10 @@ export const APPROVED_DEFINER_EXECUTE: Readonly<Record<string, readonly string[]
   // (migration 0181, D-09-23): it answers the session_standing_check capability alone, reads nothing but those, writes nothing, and answers four counts. The worker's login holds it only through this role, and
   // the check asks both the role and the login that inherits it, so the line is on both.
   [WORKER_SESSION_STANDING_CHECK_ROLE]: ['melarc.sessions_outliving_access'],
+  // The delivery state gauges' grant set holds the one read that counts four states (the parcels held, the loads approved and never received, the reports left open, the parcels held as not recovered) and dates the
+  // oldest of each (migration 0265, SLICE-002, the owner's decision 6 of 22 December 2026): it answers the delivery_state_gauges capability alone, reads as the planning capability reads, writes nothing, and answers
+  // counts and ages and nothing of a case. The worker's login holds it only through this role, and the check asks both the role and the login that inherits it, so the line is on both.
+  [WORKER_DELIVERY_STATE_GAUGES_ROLE]: ['melarc.delivery_cases_outstanding'],
   [WORKER_RUNTIME_ROLE]: [
     'melarc.handshake_mark_delivered',
     'melarc.handshake_mark_code_text_not_sent',
@@ -491,6 +496,7 @@ export const APPROVED_DEFINER_EXECUTE: Readonly<Record<string, readonly string[]
     'melarc.hold_clock_run',
     'melarc.send_recipient_notices',
     'melarc.sessions_outliving_access',
+    'melarc.delivery_cases_outstanding',
   ],
 };
 

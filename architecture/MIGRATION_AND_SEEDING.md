@@ -310,6 +310,9 @@ GRANT melarc_worker_cap_session_standing_check TO melarc_worker_runtime WITH INH
 -- The release that carries migration 0217 (SLICE-002, task C5, the day-end lane):
 CREATE ROLE melarc_worker_cap_delivery_day_end NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
 GRANT melarc_worker_cap_delivery_day_end TO melarc_worker_runtime WITH INHERIT TRUE, SET FALSE;
+-- The release that carries migration 0265 (SLICE-002, the delivery state gauges):
+CREATE ROLE melarc_worker_cap_delivery_state_gauges NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+GRANT melarc_worker_cap_delivery_state_gauges TO melarc_worker_runtime WITH INHERIT TRUE, SET FALSE;
 ```
 
 **The worker login is a member of each capability with `INHERIT TRUE` and `SET FALSE`:** it inherits the grants and cannot `SET ROLE` to a capability or hand one on, so a process cannot acquire a capability by asking. A migration grants privileges to the capability roles and never creates a role or a membership (the lint flags both). After the step, `SELECT r.rolname, a.inherit_option, a.set_option FROM pg_auth_members a JOIN pg_roles r ON r.oid = a.roleid JOIN pg_roles m ON m.oid = a.member WHERE m.rolname = 'melarc_worker_runtime' ORDER BY 1` returns five rows, each `inherit_option` true and `set_option` false; a capability that is missing or granted another way is found by the catalogue check below and by the worker's first statement under it. The release path states the same step where the operator reads it ([DEPLOYMENT_AND_ENVIRONMENTS.md §7.4](DEPLOYMENT_AND_ENVIRONMENTS.md#74-the-operators-step-before-dbmigrate-the-roles-a-release-adds)), and a later worker with another capability adds its role to the list there in the release that carries it.

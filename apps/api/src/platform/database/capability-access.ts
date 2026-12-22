@@ -375,6 +375,19 @@ export const CAPABILITY_ACCESS: Readonly<Record<TaskCapability, CapabilityAccess
     returns:
       'Four counts: the unended sessions of a staff member, a rider and a vendor account that is not ACTIVE, and the unended staff sessions of a bundle the person no longer holds; no identifier, name or figure of a person leaves the function',
   },
+  delivery_state_gauges: {
+    identity: 'worker',
+    opener:
+      'The delivery state gauges of the delivery worker process, read by its private metrics endpoint at every read (SLICE-002, the owner\u2019s decision 6 of 22 December 2026)',
+    openedUnder: ['platform/delivery/state-gauges/'],
+    // Only inside melarc.delivery_cases_outstanding (migration 0265): the capability role holds the EXECUTE of that function and no privilege on any table, the function is read-only, and it reads as the planning capability
+    // reads (`delivery_plan`), whose policies already name that capability, the owner and the rows: this capability adds no policy and no table of its own.
+    tables: [],
+    lookups:
+      'Counts, in one read-only statement bounded by a timeout, the parcels the holding area lists, the approvals that stand with no receipt, the reports that are open and the parcels held as missing, and dates the oldest of each; no row is locked',
+    returns:
+      'For each of four states a count, the age in whole seconds of the oldest case that can be dated and the number of cases that cannot; no identifier, name, figure or place of any case leaves the function',
+  },
   bootstrap: {
     identity: 'provisioning',
     opener: 'The bootstrap seed and the bootstrap-resume command',

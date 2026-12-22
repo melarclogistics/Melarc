@@ -10,6 +10,7 @@ import {
   WORKER_PICKUP_BACKSTOP_ROLE,
   WORKER_RUNTIME_ROLE,
   WORKER_SESSION_STANDING_CHECK_ROLE,
+  WORKER_DELIVERY_STATE_GAUGES_ROLE,
 } from '../../platform/database/technical-roles.js';
 import {
   postgresConnectionSettings,
@@ -200,6 +201,7 @@ async function provisionRoleStatements(client: SqlClient, settings: LocalPostgre
     { name: WORKER_PICKUP_BACKSTOP_ROLE, login: 'NOLOGIN', password: undefined },
     { name: WORKER_DELIVERY_DAY_END_ROLE, login: 'NOLOGIN', password: undefined },
     { name: WORKER_SESSION_STANDING_CHECK_ROLE, login: 'NOLOGIN', password: undefined },
+    { name: WORKER_DELIVERY_STATE_GAUGES_ROLE, login: 'NOLOGIN', password: undefined },
     {
       name: PROVISIONING_ROLE,
       login: 'LOGIN',
@@ -239,6 +241,7 @@ async function provisionRoleStatements(client: SqlClient, settings: LocalPostgre
         WORKER_PICKUP_BACKSTOP_ROLE,
         WORKER_DELIVERY_DAY_END_ROLE,
         WORKER_SESSION_STANDING_CHECK_ROLE,
+        WORKER_DELIVERY_STATE_GAUGES_ROLE,
         PROVISIONING_ROLE,
         OWNER_ROLE,
       ],
@@ -258,6 +261,7 @@ async function provisionRoleStatements(client: SqlClient, settings: LocalPostgre
     WORKER_PICKUP_BACKSTOP_ROLE,
     WORKER_DELIVERY_DAY_END_ROLE,
     WORKER_SESSION_STANDING_CHECK_ROLE,
+    WORKER_DELIVERY_STATE_GAUGES_ROLE,
   ]) {
     await runFormatted(
       client,
