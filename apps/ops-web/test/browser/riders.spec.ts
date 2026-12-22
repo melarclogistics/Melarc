@@ -154,7 +154,15 @@ test.describe('moving through the screens', () => {
     const { api, watch } = await open(page, '/');
 
     const menu = page.getByRole('navigation', { name: 'Primary' });
-    await expect(menu.getByRole('link')).toHaveText(['My work', 'Riders']);
+    // The person holds the key of the dispatch reads (`dispatch.read`, with the three of the device), so the menu is what that key opens: My work, the Dispatch group (the confirmation queue, the pool and the delivery runs of SLICE-002, each behind that
+    // key) and Riders, in that order, and nothing behind a key the person does not hold.
+    await expect(menu.getByRole('link')).toHaveText([
+      'My work',
+      'Recipient confirmation',
+      'Ready pool',
+      'Delivery runs',
+      'Riders',
+    ]);
     await menu.getByRole('link', { name: 'Riders' }).click();
     await expect(page).toHaveURL('/admin/riders');
     await focusedIs(page, 'Riders');

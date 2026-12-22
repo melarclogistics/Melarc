@@ -1508,13 +1508,19 @@ test.describe('adding to a draft and taking a stop off it (R14)', () => {
       await question.getByRole('textbox', { name: /Why it is taken off/ }).fill(NOTE);
       await question.getByRole('button', { name: 'Take the stop off' }).click();
 
-      // The stop stays, marked, with its note: history. The request is back in the pool, and the page says so only once the request was read.
+      // The stop stays, marked, with its note: history. The page says only what a read of the request proves (it is still confirmed and the stop's removal released it; the request carries no flag of being on a run, so whether another draft holds it
+      // is the pool's to show, Batch 13, C1), and the observable state is the pool below, which lists the request again.
       await expect(
         page.getByText(
           'Stop 3 (ACC-PR-9WXH4T) is taken off the pickup run. It stays in the history of the run, with your note.',
         ),
       ).toBeVisible();
-      await expect(page.getByText('The request is confirmed and back in the pool.')).toBeVisible();
+      await expect(
+        page.getByText(/^The request is still confirmed, and taking the stop off released it/),
+      ).toBeVisible();
+      await expect(
+        page.getByText(/The pool below shows whether another run holds it now\./),
+      ).toBeVisible();
       await expect(stops.getByText('Taken off the run')).toBeVisible();
       await expect(stops.getByText(`Note: ${NOTE}`)).toBeVisible();
       await expect(page.getByText('3 stops, 1 taken off')).toBeVisible();
