@@ -79,25 +79,25 @@ export function limitOf(item: HeldParcelView): string | undefined {
 }
 
 /**
- * A hold the extension would lift nothing of: a refusal, a dispute (a fee disputed or an order denied) or a physical hold. The screen's own restriction (the database's judgement of the parcel does not name them: it
- * offers and grants the extension for every kind of hold, `holding-repairs.db.test.ts`), **told by the issue as well as by the category**, because a parcel the fourteenth day's review has placed with Senior Ops is
- * `ESCALATED` whatever holds it, and its issue stays beside it: the rule is the same under the dispute and after the review (Batch 14, 04: an order denied was withheld under `DISPUTE` and offered under `ESCALATED`,
- * beside the words that it stays held).
+ * What the extension leaves as it is, for a parcel held by a refusal or a disputed fee: it gives more time to wait and nothing else (the owner, 22 December 2026). A parcel that is missing, damaged or under a physical
+ * investigation, and an order the recipient denied, is offered no extension at all: that is the server's judgement (`extension_offer.blocked_by`), told by `extensionWhy`, **and the screen has no restriction of its own**.
  */
-export const extensionLiftsNothing = (item: HeldParcelView): boolean =>
-  item.category === 'REFUSAL' ||
-  item.category === 'DISPUTE' ||
-  item.category === 'PHYSICAL' ||
-  item.issue === 'REFUSAL' ||
-  item.issue === 'FEE_DISPUTED' ||
-  item.issue === 'ORDER_DENIED';
+export function extensionLeaves(item: HeldParcelView): string | undefined {
+  if (item.category === 'REFUSAL' || item.issue === 'REFUSAL') {
+    return 'It gives more time and does not lift the refusal.';
+  }
+  if (item.category === 'DISPUTE' || item.issue === 'FEE_DISPUTED') {
+    return 'It gives more time and does not settle the disputed fee.';
+  }
+  return undefined;
+}
 
 /**
- * Whether the row offers the one extension: **the server says this reader can grant it now** (`extension_offer.can_grant`: the key, Senior Ops' standing, the hub, the Vendor, a first grant, the hold's days and the hub's
- * numbers) and the parcel is not under a hold the extension would lift nothing of. A date limit on the parcel is no part of it: it exists only once an extension was granted (Batch 13, A2).
+ * Whether the row offers the one extension: **the server says this reader can grant it now** (`extension_offer.can_grant`: the key, Senior Ops' standing, the hub, the Vendor, a first grant, the hold's days, the hub's
+ * numbers and the two holds it is not given to). The screen adds nothing and takes nothing away, so the offer, the grant and the screen cannot differ. A date limit on the parcel is no part of it: it exists only once an
+ * extension was granted (Batch 13, A2).
  */
-export const offersExtension = (item: HeldParcelView): boolean =>
-  item.extension_offer.can_grant && !extensionLiftsNothing(item);
+export const offersExtension = (item: HeldParcelView): boolean => item.extension_offer.can_grant;
 
 function FollowUpDialog({
   item,
@@ -283,16 +283,19 @@ function ExtensionDialog({
 
 /**
  * The one extension, told on the panel: where it is on offer, what it would change; where it is not, why (the server's reason) and, where the parcel's facts allow it, what it would change if it were granted. A running
- * extension is told by "Extended until" and has no line here. Where the extension would lift nothing (a refusal, a dispute, a physical hold) it is told so and not offered, whatever the server says of the parcel's facts.
+ * extension is told by "Extended until" and has no line here. **The words follow the server's offer and decide nothing**: a refusal or a disputed fee that can have it is told that it lifts nothing of that, and a parcel the server
+ * does not offer it for is told why (a physical hold and an order denied among them).
  */
 export function extensionLine(item: HeldParcelView): string | undefined {
   if (item.extension_expires_on !== null) return undefined;
   const change = extensionChange(item);
-  if (extensionLiftsNothing(item)) {
-    return 'Not offered here: an extension lifts neither a refusal, a dispute nor a physical hold.';
-  }
   if (item.extension_offer.can_grant) {
-    return `You can grant it once, with the sender’s agreement. ${change ?? ''}`.trim();
+    const parts: readonly (string | undefined)[] = [
+      'You can grant it once, with the sender’s agreement.',
+      extensionLeaves(item),
+      change,
+    ];
+    return parts.filter((part): part is string => part !== undefined && part !== '').join(' ');
   }
   const why = extensionWhy(item);
   return change === undefined ? why : `${why ?? ''} ${change}`.trim();

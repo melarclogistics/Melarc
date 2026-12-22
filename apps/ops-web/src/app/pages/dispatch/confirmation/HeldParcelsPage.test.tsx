@@ -29,7 +29,7 @@ import { refusal } from '../../../../test-support/staff-api';
 /**
  * `/held-parcels` (R3) and `/escalations` (R4): `listHeldParcels`, the parcels held for a reason, each under one heading, and the ones waiting for a senior decision. **A held parcel is shown held**, with what holds
  * it and what is next; what no screen does yet is said and has no button (a physical hold's release, a denied order's disposition, the start of a return); **neither an extension nor a fresh call clears a
- * standing refusal or an unresolved dispute**, and the page never offers one as if it did; the reason a parcel is for a senior decision is the review's own, and a confirmed dispute is not a contact escalation.
+ * standing refusal or an unresolved dispute**, and the page never says one does (an extension is more time, and is the server's to offer: a physical hold and an order denied have none); the reason a parcel is for a senior decision is the review's own, and a confirmed dispute is not a contact escalation.
  */
 const LIST = 'GET /held-parcels';
 const FOLLOW_UP = (id: string) => `POST /orders/${id}/hold-follow-up`;
@@ -114,14 +114,24 @@ describe('the held parcels', () => {
     });
   });
 
-  // Break caught: a physical hold with a release button, a denied order with a way to close it, or a refusal with an extension.
-  it('says what no screen does yet instead of offering it, and offers no extension where the hold forbids one', async () => {
+  // Break caught: a physical hold with a release button, a denied order with a way to close it, an extension offered where the server says there is none, or a refusal that loses its own words or its extension.
+  it('says what no screen does yet instead of offering it, offers no extension where the server refuses one, and offers it for a refusal as more time that lifts nothing', async () => {
+    const none = {
+      review_on_if_granted: null,
+      delivery_window_ends_on: null,
+      delivery_date_limit_if_granted: null,
+    };
     const { user } = open('/held-parcels', () =>
       heldPage([
         heldParcel({
           category: 'PHYSICAL',
           next_step: 'RESOLVE_PHYSICAL_HOLD',
           custody: 'UNDER_REPORT',
+          extension_offer: extensionOffer({
+            can_grant: false,
+            blocked_by: 'extension_physical_hold',
+            ...none,
+          }),
         }),
         heldParcel({
           order_id: ORDER_B,
@@ -130,6 +140,11 @@ describe('the held parcels', () => {
           category: 'DISPUTE',
           issue: 'ORDER_DENIED',
           next_step: 'RESOLVE_DISPUTE',
+          extension_offer: extensionOffer({
+            can_grant: false,
+            blocked_by: 'extension_order_denied',
+            ...none,
+          }),
         }),
         heldParcel({
           order_id: ORDER_C,
@@ -145,12 +160,16 @@ describe('the held parcels', () => {
     expect(panel.getByText(/This hold can’t be closed here yet/)).toBeVisible();
     expect(panel.queryByRole('button', { name: /release|close/i })).toBeNull();
     expect(panel.queryByRole('button', { name: 'Grant the one extension' })).toBeNull();
+    expect(
+      panel.getByText(/the parcel is missing, damaged or under a physical investigation/),
+    ).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Close the panel' }));
     panel = await openRow(user, 'ACC-OR-9XM4TQ', 'Kofi Boateng');
     expect(
       panel.getByText(/This order was denied. It stays held until an authorised decision is made/),
     ).toBeVisible();
     expect(panel.queryByRole('button', { name: 'Grant the one extension' })).toBeNull();
+    expect(panel.getByText(/the recipient denied this order/)).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Close the panel' }));
     panel = await openRow(user, 'ACC-OR-3JT8WR', 'Esi Owusu');
     expect(
@@ -158,7 +177,9 @@ describe('the held parcels', () => {
         /It is lifted only by the recipient’s agreement and the sender’s confirmation/,
       ),
     ).toBeVisible();
-    expect(panel.queryByRole('button', { name: 'Grant the one extension' })).toBeNull();
+    // The server offers the refusal more time; the panel says it lifts nothing of the refusal.
+    expect(panel.getByRole('button', { name: 'Grant the one extension' })).toBeVisible();
+    expect(panel.getByText(/It gives more time and does not lift the refusal\./)).toBeVisible();
     expect(panel.getByRole('link', { name: 'Open the call' })).toHaveAttribute(
       'href',
       `/pre-dispatch-confirmation/${ORDER_C}`,
@@ -430,49 +451,59 @@ describe('the one extension is the server’s to offer', () => {
     expect(shown.queryByRole('button', { name: 'Grant the one extension' })).toBeNull();
   });
 
-  // Break caught: the screen's own restriction (a refusal, a dispute and a physical hold lift nothing) lost where the server says the facts allow a grant.
-  it('does not offer it for a refusal, a dispute or a physical hold even where the parcel’s facts allow one, and says why', async () => {
-    const real = capturedHeld('held-first-grant.senior');
-    const { user } = open('/held-parcels', () =>
-      heldPage([{ ...real, category: 'REFUSAL', issue: 'REFUSAL', confirmation_state: 'REFUSED' }]),
-    );
-    const shown = await openRow(
-      user,
-      CAPTURED_CODE('held-first-grant.senior'),
-      CAPTURED_NAME('held-first-grant.senior'),
-    );
-    expect(shown.queryByRole('button', { name: 'Grant the one extension' })).toBeNull();
-    expect(
-      shown.getByText(
-        'Not offered here: an extension lifts neither a refusal, a dispute nor a physical hold.',
-      ),
-    ).toBeVisible();
-  });
-
-  // Break caught (Batch 14, 04): an order denied withheld under the dispute and offered once the fourteenth day's review had placed it with Senior Ops, beside the words that it stays held. Built from the real reads of both
-  // (`held-denied.senior`, `held-denied-reviewed.senior`: the server offers the grant in both, and the screen's rule is the same in both).
-  it.each(['held-denied.senior', 'held-denied-reviewed.senior'])(
-    'withholds it from an order denied, whether the parcel is under the dispute or after the review, and tells the denial and the reason together (%s)',
-    async (name) => {
+  // Break caught: the screen's own restriction back, so that a refusal or a disputed fee the server offers more time for is withheld, or the words of what the extension leaves as it is lost. Built from the real reads
+  // of both parcels (`held-refusal.senior`, `held-fee.senior`: the server offers the grant, and the extension lifts neither).
+  it.each<[string, RegExp]>([
+    ['held-refusal.senior', /It gives more time and does not lift the refusal\./],
+    ['held-fee.senior', /It gives more time and does not settle the disputed fee\./],
+  ])(
+    'offers it for a refusal and for a disputed fee as the server does, and says it lifts nothing (%s)',
+    async (name, leaves) => {
       const real = capturedHeld(name);
-      expect(real).toMatchObject({ issue: 'ORDER_DENIED', extension_offer: { can_grant: true } });
+      expect(real).toMatchObject({ extension_offer: { can_grant: true, blocked_by: null } });
+      const { panel } = openCaptured(name);
+      const shown = await panel();
+      expect(shown.getByRole('button', { name: 'Grant the one extension' })).toBeVisible();
+      expect(shown.getByText(leaves)).toBeVisible();
+    },
+  );
+
+  // Break caught (the owner's decision 3 of 22 December 2026; Batch 14, 04 before it): a physical hold or an order denied offered the extension, or an order denied withheld under the dispute and offered once the
+  // fourteenth day's review had placed it with Senior Ops. Built from the real reads of the parcels (`held-physical.senior`, `held-denied.senior`, `held-denied-reviewed.senior`: the server refuses each, in its own
+  // rule, and the screen says so in the server's words and has no rule of its own).
+  it.each<[string, string, RegExp]>([
+    [
+      'held-physical.senior',
+      'extension_physical_hold',
+      /the parcel is missing, damaged or under a physical investigation/,
+    ],
+    ['held-denied.senior', 'extension_order_denied', /the recipient denied this order/],
+    ['held-denied-reviewed.senior', 'extension_order_denied', /the recipient denied this order/],
+  ])(
+    'offers none for a physical hold or an order denied, under the dispute or after the review, and says why in the server’s words (%s)',
+    async (name, rule, why) => {
+      const real = capturedHeld(name);
+      expect(real).toMatchObject({ extension_offer: { can_grant: false, blocked_by: rule } });
       const { panel } = openCaptured(name);
       const shown = await panel();
       expect(shown.queryByRole('button', { name: 'Grant the one extension' })).toBeNull();
-      expect(
-        shown.getByText(
-          'This order was denied. It stays held until an authorised decision is made: it is not closed here yet.',
-        ),
-      ).toBeVisible();
-      expect(
-        shown.getByText(
-          'Not offered here: an extension lifts neither a refusal, a dispute nor a physical hold.',
-        ),
-      ).toBeVisible();
+      expect(shown.getByText(why)).toBeVisible();
       // The other acts are still the officer's.
       expect(shown.getByRole('button', { name: 'Record a follow-up' })).toBeVisible();
     },
   );
+
+  // Break caught: the denial told without the reason it has no extension, or the reason without the denial, once the parcel is with Senior Ops.
+  it('tells an order denied and the reason it has no extension together, after the review as before it', async () => {
+    const { panel } = openCaptured('held-denied-reviewed.senior');
+    const shown = await panel();
+    expect(
+      shown.getByText(
+        'This order was denied. It stays held until an authorised decision is made: it is not closed here yet.',
+      ),
+    ).toBeVisible();
+    expect(shown.getByText(/the recipient denied this order/)).toBeVisible();
+  });
 
   // Break caught: a stale offer granted anyway, or a refusal worded as a failure of the page.
   it('tells the refusal of a grant the server no longer accepts, sends it once and keeps the parcel as it is', async () => {
@@ -555,7 +586,11 @@ describe('the senior decisions', () => {
       ),
     ).toBeVisible();
     expect(panel.getByText(/a new call or an extension does not settle it/)).toBeVisible();
-    expect(panel.queryByRole('button', { name: 'Grant the one extension' })).toBeNull();
+    // The server offers a disputed fee more time (default offer of the data); the panel says the extension settles nothing of it.
+    expect(panel.getByRole('button', { name: 'Grant the one extension' })).toBeVisible();
+    expect(
+      panel.getByText(/It gives more time and does not settle the disputed fee\./),
+    ).toBeVisible();
   });
 });
 

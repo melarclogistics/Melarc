@@ -70,6 +70,26 @@ describe('the offer of the one extension', () => {
     }
   });
 
+  // Break caught: a physical hold or an order denied folded into 'not held' (the words of another hold), or offered to a senior reader (the owner's decision 3 of 22 December 2026).
+  it.each(['extension_physical_hold', 'extension_order_denied'] as const)(
+    'keeps the rule of a hold it is not given to (%s), whoever asks and whatever else the parcel waits for',
+    (rule) => {
+      for (const standing of [
+        senior,
+        { works: true, senior: false },
+        { works: false, senior: false },
+      ]) {
+        expect(extensionOffer({ ...open, blocked_by: rule }, standing)).toEqual({
+          can_grant: false,
+          blocked_by: rule,
+          review_on_if_granted: null,
+          delivery_window_ends_on: null,
+          delivery_date_limit_if_granted: null,
+        });
+      }
+    },
+  );
+
   it('keeps no date that the facts did not offer, even if one is carried', () => {
     expect(extensionOffer({ ...open, blocked_by: 'extension_used' }, senior)).toMatchObject({
       can_grant: false,

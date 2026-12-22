@@ -1,0 +1,36 @@
+{
+  "items": [
+    {
+      "order_id": "8c455624-1b65-44b2-89bc-b816e58312d1",
+      "order_code": "ORD-DA9F677",
+      "hub_id": "5eed0100-0000-4000-8000-000000000001",
+      "recipient_name": "Repair 35",
+      "category": "REFUSAL",
+      "confirmation_state": "REFUSED",
+      "fulfilment_state": "AWAITING_RECIPIENT_CONFIRMATION",
+      "held_since": "2026-12-21T15:22:21.943Z",
+      "age_days": 1,
+      "failed_days": 0,
+      "contact_owner": "OPS",
+      "committed_date": "2026-12-21",
+      "last_reason": "RECIPIENT_DECLINED",
+      "follow_up": null,
+      "extension_expires_on": null,
+      "extension_date_limit": null,
+      "review_on": "2027-01-04",
+      "extension_offer": {
+        "can_grant": true,
+        "blocked_by": null,
+        "review_on_if_granted": "2027-01-11",
+        "delivery_window_ends_on": "2027-01-04",
+        "delivery_date_limit_if_granted": "2027-01-11"
+      },
+      "issue": "REFUSAL",
+      "senior_review": null,
+      "next_step": "RECORD_AGREEMENT_AND_VENDOR_CONFIRMATION",
+      "custody": "HUB",
+      "instruction": null
+    }
+  ],
+  "next_page_token": null
+}

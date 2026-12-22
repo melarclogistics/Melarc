@@ -878,6 +878,8 @@ export const EXTENSION_BLOCKERS = [
   'senior',
   'hold_settings',
   'not_held',
+  'extension_physical_hold',
+  'extension_order_denied',
   'extension_needs_vendor',
   'extension_used',
   'extension_deadline_passed',

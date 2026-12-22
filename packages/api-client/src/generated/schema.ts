@@ -2,8 +2,8 @@
  * GENERATED FILE - DO NOT EDIT.
  *
  * Wire types for the Melarc API, generated from contracts/openapi.yaml:
- *   Melarc Platform API 5.205.0
- *   SHA-256 29b783751331ecc968bd91359032a340c1ce19f4e4c82b7d001f720fe597af51 (of the contract, line endings normalized to LF)
+ *   Melarc Platform API 5.206.0
+ *   SHA-256 fc47b7feafbeca480b1e948c5a1d5b32bba627fadba0b3be5c43279b46379e4b (of the contract, line endings normalized to LF)
  * Generator: openapi-typescript 7.13.0
  * Regenerate with: pnpm run api-client:generate
  */
@@ -10033,7 +10033,11 @@ export interface paths {
          *     (`delivery_date_limit`, fixed now and never recalculated; null where that part had already passed). Once the hold's own extended day has passed nothing is granted (`extension_deadline_passed`). **An
          *     individual sender's parcel is refused `extension_needs_vendor`**: nobody is yet ruled to agree for it. While it runs the parcel is out of the senior queue; at its expiry it returns, and the extension is
          *     answered only once that review exists. **The extension is permission to wait and nothing more**: a parcel leaves the queue for what it still waits for (a refusal stays `REFUSED`, a change asked for stays
-         *     `DETAILS_CORRECTION_REQUIRED`), and a refusal is lifted only by both words.
+         *     `DETAILS_CORRECTION_REQUIRED`), and a refusal is lifted only by both words. **It is given to a hold of any kind but two** (5.206.0, the owner's decision of 22 December 2026): a contact that failed, a wrong number
+         *     awaiting correction, a pending arrangement, a postponement, a refusal and a disputed fee may each have it, as more time to wait, with the restriction and the duty to escalate as they were (it reinstates no refusal,
+         *     settles no fee, releases no custody and starts no run). **It is not given to a parcel that is missing, damaged or under a physical investigation** (an open parcel hold or an open report of the load: `STATE_CONFLICT`, rule
+         *     `extension_physical_hold`), **or to an order the recipient denied** (rule `extension_order_denied`), and that restriction controls whatever other reason the parcel has: it is judged from the facts, so a parcel under a
+         *     senior review is refused as it was before it. The offer of `listHeldParcels` is this same judgement.
          */
         post: operations["decideHoldExtension"];
         delete?: never;
@@ -17534,7 +17538,7 @@ export interface components {
             extension_offer: {
                 can_grant: boolean;
                 /** @enum {string|null} */
-                blocked_by: "authority" | "senior" | "hold_settings" | "not_held" | "extension_needs_vendor" | "extension_used" | "extension_deadline_passed" | null;
+                blocked_by: "authority" | "senior" | "hold_settings" | "not_held" | "extension_physical_hold" | "extension_order_denied" | "extension_needs_vendor" | "extension_used" | "extension_deadline_passed" | null;
                 /** Format: date */
                 review_on_if_granted: string | null;
                 /** Format: date */

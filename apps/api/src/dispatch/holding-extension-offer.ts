@@ -3,6 +3,9 @@
  * writer (`decide_hold_extension`) asks before it records a grant and the one the read asks for a page of the holding area, so the offer and the grant cannot differ. What the database does not know is the caller's own
  * standing, which is added here and is the writer's own two checks: the key that works the holding area at the parcel's hub, and Senior Ops' tier.
  *
+ * **A parcel that is missing, damaged or under a physical investigation, and an order the recipient denied, is offered no extension, whatever else it waits for** (the owner's decision 3 of 22 December 2026, migration 0262: `extension_physical_hold`,
+ * `extension_order_denied`); every other kind of hold, a refusal and a disputed fee included, is offered it, and the extension lifts none of their restrictions.
+ *
  * `can_grant` is true only where the grant would be accepted now. Nothing here is a date's presence: a date limit exists only once an extension was granted, so it says nothing about whether one can be.
  */
 
@@ -12,6 +15,8 @@ export const EXTENSION_BLOCKERS = [
   'senior',
   'hold_settings',
   'not_held',
+  'extension_physical_hold',
+  'extension_order_denied',
   'extension_needs_vendor',
   'extension_used',
   'extension_deadline_passed',

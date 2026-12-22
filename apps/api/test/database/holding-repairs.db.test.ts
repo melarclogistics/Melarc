@@ -693,6 +693,8 @@ describe('the one extension is offered by the server (Batch 13, A2; AC-SLICE-002
     extension_needs_vendor: 'STATE_CONFLICT',
     extension_used: 'STATE_CONFLICT',
     extension_deadline_passed: 'STATE_CONFLICT',
+    extension_physical_hold: 'STATE_CONFLICT',
+    extension_order_denied: 'STATE_CONFLICT',
   };
   /** A parcel whose hold is `heldDays` days old and whose original service date is `originalAgo` days past. */
   async function heldFor(heldDays: number, originalAgo: number): Promise<string> {
@@ -852,12 +854,13 @@ describe('the one extension is offered by the server (Batch 13, A2; AC-SLICE-002
     expect(await refusedAsOffered(order, senior)).toBe('extension_deadline_passed');
   });
 
-  // OBSERVATION (Batch 14, 04): the categories the server offers and grants the one extension for TODAY, as the real read tells them, so that what a screen withholds is told apart from what the server refuses. The writer refuses
-  // none of them (a refusal, a dispute and a physical hold included): the screen's own restriction keeps them from being offered, and **whether the writer should refuse them is the Product Owner's to rule** (not decided
-  // anywhere in the retained specifications; AC-SLICE-002-44 says the extension lifts neither a refusal nor a dispute, which is the screen's rule). Nothing here changes the server's policy.
-  // AC-SLICE-002-44: clause: the one extension is offered and granted from the server's own terms for a hold of any kind within the hold's days, and the list tells the category and the issue beside the offer.
-  it('offers and grants the one extension for every kind of hold the list tells, an order denied before and after the review included', async () => {
-    // This test makes eleven parcels and many requests: it asks them of sessions of its own, since a session is allowed 120 a minute and the rest of the file shares its officer and its senior.
+  // THE APPROVED RULE (the owner's decision 3 of 22 December 2026), held in one matrix: the one seven-day extension is offered and granted for a contact failure, a wrong contact awaiting correction, a pending arrangement and a
+  // postponement, and a refusal or a disputed fee MAY have the extra waiting time (its restriction and its escalation stay: an extension lifts neither); it is NOT offered or granted for an order denied, a missing parcel, damage, an
+  // unresolved physical discrepancy or a physical investigation, and **a physical or denied-order restriction controls whatever other reason coexists and whatever label the parcel carries** (an escalated one included). The server
+  // offer, the locked grant and the list the screen draws are the same judgement (`melarc.hold_extension_terms`, which asks the restriction the category reads), so the offer is asked of the same reader the grant is made by.
+  // AC-SLICE-002-44: clause: the one extension is offered and granted from the server's own terms for a hold of an eligible kind within the hold's days, and the list tells the category and the issue beside the offer.
+  it('offers and grants the one extension for the kinds of hold the owner approved, a refusal and a disputed fee included, and for none under a physical or denied-order restriction, however it is labelled', async () => {
+    // This test makes many parcels and many requests: it asks them of sessions of its own, since a session is allowed 120 a minute and the rest of the file shares its officer and its senior.
     const own = await routes.actor(BUNDLE_IDS.opsStaff, HUB_A);
     const boss = await routes.actor(BUNDLE_IDS.seniorOps, HUB_A);
     const heldAlone = async (): Promise<string> => {
@@ -904,24 +907,65 @@ describe('the one extension is offered by the server (Batch 13, A2; AC-SLICE-002
           expect(escalated.status, escalated.text).toBe(200);
         },
       ],
-      physical: [
+      physical: [0, (order) => physicalHold(order, 'MISSING')],
+      damaged: [0, (order) => physicalHold(order, 'DAMAGED')],
+      // A refusal that is also a physical hold: the restriction that controls is the physical one, whatever eligible reason coexists with it.
+      refusalAndPhysical: [
         0,
         async (order) => {
-          await routes.admin.query(
-            `insert into parcel_hold (id, order_id, responsible_hub_id, kind, accountable_holder_type, accountable_holder_id, incident_reference, recorded_by)
-             values ($1, $2, $3, 'MISSING', 'RIDER', $4, 'INC-OFFER-1', $5)`,
-            [randomUUID(), order, HUB_A, rider.id, officer.identity.id],
+          await deny(order, 'RECIPIENT_DECLINED');
+          await physicalHold(order, 'MISSING');
+        },
+      ],
+      // An unresolved report that the parcel is not where the load says (a row no route makes here: the rider's report needs an approved load, so it is built as a fixture).
+      reportedMissing: [
+        0,
+        async (order) => {
+          const [stop] = await routes.rows<{ run: string }>(
+            'select delivery_run_id as run from delivery_stop where order_id = $1 limit 1',
+            [order],
           );
+          const approval = randomUUID();
+          await routes.admin.query('begin');
+          try {
+            await routes.admin.query('set local session_replication_role = replica');
+            await routes.admin.query(
+              `insert into delivery_run_approval (id, delivery_run_id, responsible_hub_id, rider_id, service_date, approved_by, state, ended_at, ended_cause)
+               values ($1, $2, $3, $4, $5, $6, 'WITHDRAWN', clock_timestamp(), 'LOAD_DISCREPANCY')`,
+              [approval, stop?.run, HUB_A, rider.id, days.today, randomUUID()],
+            );
+            await routes.admin.query(
+              `insert into delivery_load_discrepancy (id, delivery_run_id, responsible_hub_id, approval_id, reported_by, kind, order_id, note)
+               values ($1, $2, $3, $4, $5, 'MISSING', $6, 'Not in the bag')`,
+              [randomUUID(), stop?.run, HUB_A, approval, rider.id, order],
+            );
+            await routes.admin.query('commit');
+          } catch (error) {
+            await routes.admin.query('rollback');
+            throw error;
+          }
         },
       ],
     };
+    /** A parcel kept by a physical hold of the kind (a missing or a damaged one): the hub's own record of an incident. */
+    async function physicalHold(order: string, kind: 'MISSING' | 'DAMAGED'): Promise<void> {
+      await routes.admin.query(
+        `insert into parcel_hold (id, order_id, responsible_hub_id, kind, accountable_holder_type, accountable_holder_id, incident_reference, recorded_by)
+         values ($1, $2, $3, $4, 'RIDER', $5, $6, $7)`,
+        [randomUUID(), order, HUB_A, kind, rider.id, 'INC-OFFER-' + kind, officer.identity.id],
+      );
+    }
     const observed: Record<string, unknown> = {};
     for (const [kind, [more, arrange]] of Object.entries(kinds)) {
       const order = await heldAlone();
       await arrange(order);
       if (more > 0) await pass(order, more);
       const item = await area.listed(order, boss);
-      // The two reads the screen's rule is judged on: an order denied under the dispute, and the same parcel after the review.
+      // The real reads the screen's words are judged on: what is offered for a refusal and a disputed fee (more time, and the restriction stays), and what is refused for a physical hold and for an order denied, under the
+      // dispute and after the review (the label of the review never hides it).
+      if (kind === 'refusal') capture('held-refusal.senior', item);
+      if (kind === 'fee') capture('held-fee.senior', item);
+      if (kind === 'physical') capture('held-physical.senior', item);
       if (kind === 'denied') capture('held-denied.senior', item);
       if (kind === 'deniedReviewed') capture('held-denied-reviewed.senior', item);
       const granted = await grant(boss, order);
@@ -929,21 +973,49 @@ describe('the one extension is offered by the server (Batch 13, A2; AC-SLICE-002
         item?.category,
         item?.issue,
         item?.extension_offer.can_grant,
+        item?.extension_offer.blocked_by,
         granted.status,
+        granted.status === 201 ? null : ruleOf(granted),
       ];
     }
+    const GRANTED = [true, null, 201, null] as const;
+    const NOT_PHYSICAL = [
+      false,
+      'extension_physical_hold',
+      409,
+      'extension_physical_hold',
+    ] as const;
     expect(observed).toEqual({
-      contact: ['CONTACT', null, true, 201],
-      arrangement: ['ARRANGEMENT', null, true, 201],
-      refusal: ['REFUSAL', 'REFUSAL', true, 201],
-      fee: ['DISPUTE', 'FEE_DISPUTED', true, 201],
-      denied: ['DISPUTE', 'ORDER_DENIED', true, 201],
-      deniedReviewed: ['ESCALATED', 'ORDER_DENIED', true, 201],
-      feeReviewed: ['ESCALATED', 'FEE_DISPUTED', true, 201],
-      refusalReviewed: ['ESCALATED', 'REFUSAL', true, 201],
-      contactReviewed: ['ESCALATED', null, true, 201],
-      contactEscalated: ['ESCALATED', null, true, 201],
-      physical: ['PHYSICAL', null, true, 201],
+      contact: ['CONTACT', null, ...GRANTED],
+      arrangement: ['ARRANGEMENT', null, ...GRANTED],
+      // A refusal and a disputed fee may have the time; the restriction stays and the extension lifts neither (the cases of the refusal and of the dispute above and below).
+      refusal: ['REFUSAL', 'REFUSAL', ...GRANTED],
+      fee: ['DISPUTE', 'FEE_DISPUTED', ...GRANTED],
+      // An order denied is excluded, before the review and after it: the label of the review never hides the restriction under it.
+      denied: [
+        'DISPUTE',
+        'ORDER_DENIED',
+        false,
+        'extension_order_denied',
+        409,
+        'extension_order_denied',
+      ],
+      deniedReviewed: [
+        'ESCALATED',
+        'ORDER_DENIED',
+        false,
+        'extension_order_denied',
+        409,
+        'extension_order_denied',
+      ],
+      feeReviewed: ['ESCALATED', 'FEE_DISPUTED', ...GRANTED],
+      refusalReviewed: ['ESCALATED', 'REFUSAL', ...GRANTED],
+      contactReviewed: ['ESCALATED', null, ...GRANTED],
+      contactEscalated: ['ESCALATED', null, ...GRANTED],
+      physical: ['PHYSICAL', null, ...NOT_PHYSICAL],
+      damaged: ['PHYSICAL', null, ...NOT_PHYSICAL],
+      refusalAndPhysical: ['PHYSICAL', 'REFUSAL', ...NOT_PHYSICAL],
+      reportedMissing: ['PHYSICAL', null, ...NOT_PHYSICAL],
     });
   });
 });

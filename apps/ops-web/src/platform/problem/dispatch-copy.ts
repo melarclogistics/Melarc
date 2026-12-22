@@ -298,13 +298,13 @@ export const DISPATCH_COPY: readonly CopyRule[] = [
   ),
   ...ruled(
     'decideHoldExtension',
-    'dispute_open',
-    'An extension does not settle a dispute. Settle the dispute first.',
+    'extension_physical_hold',
+    'There is no extension for a parcel that is missing, damaged or under a physical investigation. Waiting does not change that.',
   ),
   ...ruled(
     'decideHoldExtension',
-    'recipient_refused',
-    'An extension does not answer a refusal. The refusal needs the recipient’s agreement and the sender’s confirmation.',
+    'extension_order_denied',
+    'There is no extension for an order the recipient denied. Waiting does not answer a denial.',
   ),
   {
     operation: 'decideHoldExtension',

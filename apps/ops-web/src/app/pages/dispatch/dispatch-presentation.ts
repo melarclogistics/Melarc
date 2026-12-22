@@ -114,6 +114,10 @@ export const EXTENSION_BLOCKER_WORDS: Readonly<Record<ExtensionBlocker, string>>
   senior: 'Only a senior officer can grant it.',
   hold_settings: 'It can’t be granted yet: the days of the holding area are not set for this hub.',
   not_held: 'It can’t be granted: the parcel is not held for a call.',
+  extension_physical_hold:
+    'It can’t be granted: the parcel is missing, damaged or under a physical investigation, and waiting does not change that.',
+  extension_order_denied:
+    'It can’t be granted: the recipient denied this order, and waiting does not answer a denial.',
   extension_needs_vendor:
     'It can’t be granted: the sender is an individual, and there is no Vendor to agree to it.',
   extension_used: 'It has been used: a parcel has one extension, and there is no second.',
