@@ -52,6 +52,11 @@ export interface World {
   /** The riders whose handsets the journeys have registered, by a key of the journey's own (`one`: the rider journey's; `two`: the manifest journey's). */
   readonly riders: Map<string, RiderState>;
   /**
+   * The people a journey has retired for good (offboarded), by their key: the standing journey retires the two bootstrap administrators against their two successors, and a retired person cannot sign in again, so a journey
+   * that comes after it is made by the administrators who can (`administratorsOf`).
+   */
+  readonly retired: Set<string>;
+  /**
    * The hub's day the rider onboarding journey walked or skipped on, `YYYY-MM-DD`, set before it walks. The rider standing journey starts the run made on
    * that day, so it takes the day from here and never reads the clock for one of its own: two readings either side of a midnight once told the two journeys
    * two different days (the hosted run of 6 and 7 December 2026, a Sunday and the Monday after it).
@@ -81,6 +86,7 @@ export function worldOf(stack: StackConnection): World {
     inbox: new Inbox(stack.captureDirectory),
     people,
     riders: new Map<string, RiderState>(),
+    retired: new Set<string>(),
     person(key) {
       const found = people.get(key);
       if (found === undefined) throw new Error(`The journeys have not made ${key} yet.`);
@@ -89,6 +95,18 @@ export function worldOf(stack: StackConnection): World {
   };
   worlds.set(stack.database.name, world);
   return world;
+}
+
+/**
+ * The two Platform Admins who can sign in now: **the bootstrap pair** (`ada` and `bola`), until the standing journey retires them against two successors, and then **those two** (`tess.admin` and `uri.admin`). A journey that
+ * makes an officer is made by one administrator and approved by the other, and a whole-list run reaches the delivery journeys after the retirement (run 51083283528: the first sign-in of Ada was refused, since an offboarded
+ * identity is refused as any wrong password is), while a run of the delivery journeys alone, which makes no retirement, finds the pair it always found.
+ */
+export function administratorsOf(world: World): readonly [PersonState, PersonState] {
+  return [
+    world.person(world.retired.has('ada') ? 'tess.admin' : 'ada'),
+    world.person(world.retired.has('bola') ? 'uri.admin' : 'bola'),
+  ];
 }
 
 /** A person a journey is about to make: their name, address and password are fixed by the key. */

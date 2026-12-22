@@ -8,7 +8,7 @@ import { hubRunsOn, hubToday } from './hub-calendar.ts';
 import { clearBrowser, expectHeading, fromPage, openLink, setPassword } from './pages.ts';
 import type { JourneyContext } from './staff-journeys.ts';
 import { VendorBrowser } from './vendor-browser.ts';
-import { introduce, worldOf, type PersonState, type World } from './world.ts';
+import { administratorsOf, introduce, worldOf, type PersonState, type World } from './world.ts';
 
 /**
  * Vendor onboarding, saved locations, the allowance and the standing of a vendor, Milestones A, B, C and D of SLICE-008 (S8.13 to S8.27; `AC-VSUSP-01`, `AC-VSUSP-02`, `AC-VSUSP-03`, `AC-VSUSP-11`, `AC-VSUSP-12`, `AC-VSUSP-14`, `AC-VSUSP-15`, `AC-VSUSP-18`, `AC-VSUSP-19`; `AC-VENDOR-08`, `AC-VENDOR-09`, `AC-VENDOR-10`, `AC-VENDOR-12`; `AC-VLOC-01`, `AC-VLOC-02`, `AC-VLOC-03`, `AC-VLOC-04`, `AC-VLOC-05`, `AC-VLOC-06`, `AC-VLOC-07`, `AC-VLOC-08`; `AC-VENDOR-01`, `AC-VENDOR-02`, `AC-VENDOR-03`, `AC-VENDOR-04`, `AC-VENDOR-05`, `AC-VENDOR-06`, `AC-VENDOR-07`, `AC-VENDOR-14`; `AC-VSUSP-16`),
@@ -63,20 +63,22 @@ async function typeServiceDate(page: Page, day: string): Promise<void> {
   await page.keyboard.type(`${date}${month}${year}`);
 }
 
-/** An officer a journey makes through the real screens: created by one administrator, approved by the other, set up from the captured link. */
+/**
+ * An officer a journey makes through the real screens: created by one administrator, approved by the other, set up from the captured link. **The administrators are the two who can sign in now** (`administratorsOf`): the
+ * bootstrap pair, or their successors once the standing journey has retired them.
+ */
 export async function makeOfficers(
   { page, context }: JourneyContext,
   world: World,
   officers: readonly { readonly person: PersonState; readonly role: string }[],
 ): Promise<void> {
-  const ada = world.person('ada');
-  const bola = world.person('bola');
-  await signInAs(page, ada);
+  const [maker, checker] = administratorsOf(world);
+  await signInAs(page, maker);
   for (const { person, role } of officers) {
     await createProfile(page, { ...person.person, role, hub: HUB });
   }
   await clearBrowser(context);
-  await signInAs(page, bola);
+  await signInAs(page, checker);
   for (const { person } of officers) {
     person.id = await approveProfile(page, person.person.fullName, person.person.workEmail);
   }
