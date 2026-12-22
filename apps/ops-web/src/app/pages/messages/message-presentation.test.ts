@@ -118,6 +118,9 @@ describe('the words of an audience, a channel, a reason and an outcome', () => {
       'The request changed before this was sent',
       'The wording is not yet approved for real sending',
       'There is no way to send this kind of message here yet',
+      // SLICE-002, B8: a morning text whose amount waits on a correction or a change, and a kind whose legal basis is not cleared.
+      'The amount due was not yet settled',
+      'Waiting for the legal basis to be cleared',
     ]);
   });
 
