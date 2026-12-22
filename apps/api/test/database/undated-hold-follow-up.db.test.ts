@@ -1172,6 +1172,70 @@ describe('Ops follows up and the number is wrong, or someone else answers (Batch
     });
   });
 
+  // Batch 14's repairs, E (arrangement): the wrong number is corrected where the order's number is corrected, which is the officer's own act on the order (a new version of the facts). The calls to the wrong number kept
+  // the hold, its age and its next step and sent nobody a text about a wrong number (the case above); the correction does not undo that: the hold is the arrangement Ops still has to decide, so it stands with its original age
+  // and its owner, a call made about the number it replaced is kept as history and counts for nothing, and the next valid call, made about the corrected number, resolves it as it would have from the beginning. The ordinary
+  // rule of a third party on the day of delivery is untouched (the case below).
+  it('keeps the hold and its original age through the correction of the wrong number, tells a call about the number it replaced as history, and is resolved by the next valid call', async () => {
+    const order = onNoRun();
+    await heldWithNothingAgreed(order, ops());
+    const first = await record(order);
+    expect((await call(ops(), order, WRONG_NUMBER)).status).toBe(201);
+    expect((await call(ops(), order, SOMEONE_ELSE)).status).toBe(201);
+    const stood = await standing(order);
+    expect(stood.state).toBe('DETAILS_CORRECTION_REQUIRED');
+    expect((await record(order)).held_for_arrangement).toBe(true);
+    // The calls to a wrong number and to someone else sent nobody a text and told no sender.
+    expect(stood.messages).toBe(0);
+    expect(stood.notices).toBe(0);
+    await area.age(order, 2);
+    const aged = await area.listed(order);
+    expect(aged).toMatchObject({ age_days: 2, category: 'ARRANGEMENT' });
+
+    // The officer corrects the number the recipient gave.
+    const etag = (await ops().client.get(`${API}/orders/${order}`)).header('etag') ?? '';
+    const fixed = await ops().client.post(
+      `${API}/orders/${order}/recipient-correction`,
+      {
+        note: 'The number rings a laundry; the recipient gave another',
+        recipient: { phone: '+233240000731' },
+      },
+      { origin: OPS, headers: { 'If-Match': etag, 'Idempotency-Key': randomUUID() } },
+    );
+    expect(fixed.status, fixed.text).toBe(200);
+    expect((await orderOf(order))?.phone).toBe('+233240000731');
+    const corrected = await record(order);
+    expect(corrected.contact_version).not.toBe(first.contact_version);
+    // The hold is still the arrangement Ops has to decide, with its original age, its owner and its next step, and no missed day was counted for it.
+    expect(corrected.state).toBe('DETAILS_CORRECTION_REQUIRED');
+    expect(corrected.held_for_arrangement).toBe(true);
+    expect(await area.listed(order)).toMatchObject({
+      category: 'ARRANGEMENT',
+      contact_owner: 'OPS',
+      next_step: 'DECIDE_ARRANGEMENT',
+      held_since: aged?.held_since,
+      age_days: 2,
+      failed_days: 0,
+    });
+    expect((await standing(order)).messages).toBe(0);
+    // A call about the number the correction replaced is kept as history, and counts for nothing against the corrected one.
+    const old = await call(ops(), order, WRONG_NUMBER, { version: first.contact_version });
+    expect(old.status, old.text).toBe(409);
+    expect(ruleOf(old)).toBe('contact_superseded');
+    expect((await attemptsOf(order)).at(-1)).toMatchObject({
+      outcome: 'unreachable',
+      reason: 'NUMBER_INCORRECT',
+      superseded: true,
+    });
+    expect(await stateOf(order)).toBe('DETAILS_CORRECTION_REQUIRED');
+    // The next valid call, about the corrected number, resolves it.
+    expect((await call(ops(), order, { outcome: 'confirmed', note: CALLED_BACK })).status).toBe(
+      201,
+    );
+    expect(await stateOf(order)).toBe('CONFIRMED');
+    expect(await area.listed(order)).toBeUndefined();
+  });
+
   // The routine count of a parcel that names no arrangement is untouched: a wrong number or a third party on a parcel not held is the missed call it always was, owned by the rider, to be called again.
   it('leaves the ordinary count of a parcel that is not held as it was', async () => {
     for (const body of [WRONG_NUMBER, SOMEONE_ELSE]) {
