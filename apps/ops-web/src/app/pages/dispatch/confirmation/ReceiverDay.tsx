@@ -6,8 +6,8 @@ import { CALL_WORDS } from '../../../../platform/problem/dispatch-copy';
 import { serviceDateText } from '../../pickup/pickup-presentation';
 
 /**
- * **A day a receiver asked for** (SLICE-002, Batch 14's repairs, D2; contract 5.204.0). A designated receiver the recipient named may direct the place, but a new day is the recipient's to give: the call is kept as
- * the receiver's, nothing is moved and the parcel is held for the office. The next officer has to be able to read, from the record and with no query of the database, **who asked for the day, which day and the
+ * **A day a receiver asked for that the ordinary rule did not accept** (SLICE-002, Batch 14's repairs, D2; contract 5.204.0). A designated receiver the recipient named may direct the place and give a day the ordinary rule accepts, as the
+ * recipient may (the owner's decision 2 of 22 December 2026: that day is applied by the same rule); a day the rule does not accept is kept as the receiver's, nothing is moved and the parcel is held for the office. The next officer has to be able to read, from the record and with no query of the database, **who asked for the day, which day and the
  * promise that still stands**. Nothing here works anything out: the day, the promise and the speaker are the record's, a receiver is named only where the contacts name it, and what a call did not record is told as
  * not recorded and never as the recipient.
  */

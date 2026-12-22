@@ -367,10 +367,10 @@ export const CALL_WORDS = {
       'Two receivers the recipient named have the same name and the same number ending. Check their numbers under “Other contacts”, choose the one who spoke and say you checked: the call is recorded as that contact.',
     receiverChecked: 'I checked this receiver’s number under “Other contacts”',
     receiverHelp:
-      'A receiver the recipient named can agree to where the parcel goes. Only the recipient can name another receiver or agree to an amount.',
-    /** Said while a receiver speaks for a new day (Batch 14, item 02): the day is the recipient's to give, so the call is kept as the receiver's and Ops decides. */
+      'A receiver the recipient named can agree to where the parcel goes and to a new day. Only the recipient can name another receiver or agree to an amount.',
+    /** Said while a receiver speaks for a new day (the owner's decision 2 of 22 December 2026): the receiver may give a day the ordinary rule accepts, as the recipient may, and the call is recorded as the receiver's. */
     receiverDayHelp:
-      'A receiver the recipient named can agree to where the parcel goes. A new day is the recipient’s to give: this call is recorded as the receiver’s, Ops decides the day, and nothing is moved by it.',
+      'A receiver the recipient named can agree to where the parcel goes and to a new day the ordinary rule accepts, as the recipient can: the call is recorded as the receiver’s. A day the rule does not accept, or one that changes the price, is held and Ops decides it. Only the recipient can agree to an amount.',
     someoneElse:
       'Someone else who answered cannot agree to a change. Record that call as one that did not get through, with the reason “Someone else answered”, and say who in the note.',
     receiversLoading: 'Reading the receivers the recipient named…',
@@ -413,7 +413,7 @@ export const CALL_WORDS = {
     awaitsOffice: AWAITS_OPS,
   },
   /**
-   * **A day a receiver asked for** (Batch 14's repairs, D2; contract 5.204.0): kept as the receiver's and held for the office (the day is the recipient's to give), told to the next officer from the record alone: who
+   * **A day a receiver asked for that the ordinary rule did not accept** (Batch 14's repairs, D2; contract 5.204.0; since the owner's decision 2 of 22 December 2026 a receiver's routine day is applied as the recipient's, so this is the day it is not): kept as the receiver's and held for the office, told to the next officer from the record alone: who
    * asked for it, which day, and the promise that still stands. **Drafts for the Product Owner.** A receiver is named only where the contacts name it, and what the call did not record is told as not recorded,
    * never as the recipient.
    */
@@ -424,7 +424,7 @@ export const CALL_WORDS = {
       name === null ? 'A receiver the recipient named' : `A receiver the recipient named (${name})`,
     asked: (who: string, day: string): string => `${who} asked for ${day}.`,
     standing: (promised: string): string =>
-      `The day is the recipient’s to give, so nothing was moved: the parcel is still promised for ${promised}. The office decides the day.`,
+      `The ordinary rule does not accept this day (or it changes the price), so nothing was moved: the parcel is still promised for ${promised}. The office decides the day.`,
   },
   /** What the calls so far say of who asked for the day a call named (Batch 14's repairs, D2): as the call recorded it, and never the recipient for a call that recorded nobody. */
   history: {

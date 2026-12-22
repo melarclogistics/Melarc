@@ -2251,8 +2251,8 @@ describe('who agreed, and whether the amount was agreed', () => {
     });
   });
 
-  // Break caught (Batch 14, 02): a receiver's new day with nobody asked who asked for it, so that it was recorded as the recipient's own.
-  it("asks who agreed to a new day as well, sends a receiver's day as the receiver's, and says the day is the recipient's to give", async () => {
+  // Break caught (Batch 14, 02; the owner's decision 2 of 22 December 2026): a receiver's new day with nobody asked who asked for it, so that it was recorded as the recipient's own; or the receiver told that the day is the recipient's alone.
+  it("asks who agreed to a new day as well, sends a receiver's day as the receiver's, and says what a receiver may give", async () => {
     const { user } = open(WORK_KEYS, withReceivers([receiver()]));
     await page();
     await choose(user, 'Asked for another day');

@@ -209,7 +209,7 @@ function AgreedFields({
   readonly withRoute: boolean;
   /** Who agreed is asked wherever a place or a day was asked for (Batch 14, item 02), not only where a place was typed. */
   readonly withSpeaker: boolean;
-  /** The call asks for a new day: a receiver who speaks for it is told that the day is the recipient's to give. */
+  /** The call asks for a new day: a receiver who speaks for it is told what a receiver may give (a day the ordinary rule accepts, never an amount). */
   readonly withDay: boolean;
   readonly receivers: CallReceivers;
   readonly change: (patch: Partial<CallForm>) => void;

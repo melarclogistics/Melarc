@@ -2,8 +2,8 @@
  * GENERATED FILE - DO NOT EDIT.
  *
  * Wire types for the Melarc API, generated from contracts/openapi.yaml:
- *   Melarc Platform API 5.206.0
- *   SHA-256 fc47b7feafbeca480b1e948c5a1d5b32bba627fadba0b3be5c43279b46379e4b (of the contract, line endings normalized to LF)
+ *   Melarc Platform API 5.207.0
+ *   SHA-256 00bf1738ef0301c9bb211e0637e6900dade7a73d69dc1b70434dd3d43d5f7445 (of the contract, line endings normalized to LF)
  * Generator: openapi-typescript 7.13.0
  * Regenerate with: pnpm run api-client:generate
  */
@@ -16392,10 +16392,16 @@ export interface components {
          *     amount** (5.198.0): a call a `DESIGNATED_RECEIVER` spoke directs a place and agrees to no amount
          *     (`VALIDATION_FAILED`, rule `receiver_agrees_to_place_only`, nothing recorded), and the approval of a
          *     price that rises for the recipient takes only the agreement the recipient spoke herself, for that
-         *     amount, that day and that place. **A receiver's day is recorded and goes to Ops** (5.199.0): a call a
-         *     `DESIGNATED_RECEIVER` spoke that asks for a new day keeps the day as asked, as the receiver's, and is not
-         *     applied as the recipient's routine reschedule (nothing moves, and the day the recipient set stands);
-         *     a receiver directs a place, which the call records whether or not the route has been judged
+         *     amount, that day and that place. **A receiver the recipient named may give a routine day as the recipient
+         *     may** (5.207.0, the owner's decision of 22 December 2026, which replaced 5.199.0): a call a
+         *     `DESIGNATED_RECEIVER` spoke that asks for a new day the ordinary rule accepts (inside the window, at the
+         *     same price, on a day the hub serves) revises the promise exactly as the recipient's own call does, in the
+         *     call's transaction (the original promise and its history are kept, the parcel leaves a draft its day does
+         *     not fit, nobody is rung a second time and Ops approves nothing), and the call records the receiver as
+         *     the one who spoke; **a day the rule does not accept is kept as asked, as the receiver's, and goes to Ops**
+         *     (nothing moves, and the day the recipient set stands); a receiver agrees to no amount, so a day that
+         *     changes the price is never the receiver's to give. A call that is recorded before 5.207.0 as the
+         *     receiver's and held for Ops stays as it was recorded. A receiver directs a place, which the call records whether or not the route has been judged
          *     (`route_workable` absent is a decision still to be made, never a yes). It names no time. **Where the rule accepts the place** (a workable route, the same zone and price, no
          *     pin to move, an order not paid for or reserved, not past dispatch, nothing holding it), it is applied
          *     in the call's own transaction by the recipient's correction and **that call confirms the new place:
@@ -17902,7 +17908,7 @@ export interface components {
                 } | null;
                 restoration?: string | null;
                 /**
-                 * @description **Who agreed on the call, as the call recorded it** (5.204.0): the recipient, or a receiver the recipient had named (`receiver_contact_id`). **Told to staff, and only where the call recorded one**: a call that stated nobody has none, and is never to be read as the recipient's own word. A day a receiver asked for (`requested_date`) is kept as the receiver's and waits for Ops, so the office reads who asked for it here and never from the database.
+                 * @description **Who agreed on the call, as the call recorded it** (5.204.0): the recipient, or a receiver the recipient had named (`receiver_contact_id`). **Told to staff, and only where the call recorded one**: a call that stated nobody has none, and is never to be read as the recipient's own word. A day a receiver gave (`requested_date`) is applied by the ordinary rule where the rule accepts it, with the receiver as the speaker, and is kept as the receiver's and waits for Ops where it does not (5.207.0), so the office reads who gave it here and never from the database.
                  * @enum {string}
                  */
                 agreed_by?: "RECIPIENT" | "DESIGNATED_RECEIVER";

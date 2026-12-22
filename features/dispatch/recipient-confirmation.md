@@ -691,6 +691,8 @@ And no time of day is asked, promised or recorded: delivery is route-based, a re
 
 *Added 14 December 2026; amended 16 December 2026 (no time slots; the window is 14 calendar days from the original date, `delivery_reschedule_window_days`). Built (task B5 and the Batch 5 corrections); the seven-day extension is task B2's.*
 
+*Decided by the owner on 22 December 2026 and built the same day (migration `0263`, contract 5.207.0): **a designated receiver the recipient named may give a routine day as the recipient may.** The same ordinary rule applies to the day a receiver names (an operating day of the zone, inside the window, at the same price, no hold), with no second call to the recipient and no special approval of Ops; the receiver must be a designated, active receiver of this parcel (an unknown answerer, a helper who gave directions or an alternative number alone grants nothing), **the actual speaker is recorded on the call and its agreement** and the promise is revised once with its original and its history kept; a day the rule does not accept is kept as the receiver's and goes to Ops as before, an old pending request is not approved by this change, a financial consequence still needs the appropriate payer's agreement (a receiver cannot impose a charge on the recipient: it agrees to no amount), and the official recipient, the number of the OTP and the authority to pay are unchanged. A receiver may not cancel and may not name another receiver.*
+
 ### `AC-SLICE-002-46` — A price change is never applied by rule
 
 ```text

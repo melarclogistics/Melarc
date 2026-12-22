@@ -293,6 +293,133 @@ describe('a day that changes the price', () => {
     );
   }
 
+  /** The current version of the facts of an order, which a call is about. */
+  const versionOf = async (order: string): Promise<string> =>
+    (
+      await rows<{ id: string }>(
+        `select id from recipient_contact_version where order_id = $1 order by generation desc limit 1`,
+        [order],
+      )
+    )[0]?.id ?? '';
+  let receiverNumber = 7300;
+  /** Kofi, a receiver the recipient named for this parcel (the recipient's own word, kept with the parcel). */
+  async function namesKofi(order: string): Promise<string> {
+    receiverNumber += 1;
+    const named = await officer.client.post(
+      `${API}/orders/${order}/contacts`,
+      {
+        purpose: 'DESIGNATED_RECEIVER',
+        phone: `024555${String(receiverNumber)}`,
+        name: 'Kofi Owusu',
+        source: 'RECIPIENT',
+      },
+      { origin: OPS, headers: { 'Idempotency-Key': randomUUID() } },
+    );
+    expect(named.status, named.text).toBe(201);
+    const [kofi] = await rows<{ id: string }>(
+      `select id from order_contact where order_id = $1 and purpose = 'DESIGNATED_RECEIVER' and state = 'ACTIVE'`,
+      [order],
+    );
+    return kofi?.id ?? '';
+  }
+  const stateOf = async (order: string): Promise<string | undefined> =>
+    (
+      await rows<{ state: string }>(
+        `select state from recipient_confirmation where order_id = $1`,
+        [order],
+      )
+    )[0]?.state;
+  const agreementFacts = async (change: Change): Promise<{ state: string; agreed_by?: string }> =>
+    (
+      (await senior.client.get(`${API}/order-terms-changes/${change.id}`)).json() as {
+        decision_facts: { recipient_agreement: { state: string; agreed_by?: string } };
+      }
+    ).decision_facts.recipient_agreement;
+
+  // Break caught (the owner's decision 2 of 22 December 2026: a receiver may give a ROUTINE day as the recipient may, and `a financial consequence still needs the appropriate payer's agreement`): a receiver's day at a
+  // higher price applied as the recipient's, or its word taken for the recipient's agreement to pay the rise, so that a dearer day is imposed on the recipient by someone else. Kofi cannot impose a charge on Ama.
+  // AC-SLICE-002-46: clause: a price change is never applied by rule; AC-SLICE-002-47: a receiver agrees to a place and a day the rule accepts and to no amount.
+  it('does not take a receiver’s day at a higher price: it is held for Ops, nothing moves, and the change still waits for the recipient’s own agreement', async () => {
+    const { order, change, friday, monday } = await dearerDay();
+    const kofi = await namesKofi(order);
+    const asked = await officer.client.post(
+      `${API}/orders/${order}/confirmation/attempts`,
+      {
+        contact_version: await versionOf(order),
+        outcome: 'reschedule',
+        requested_date: monday,
+        agreement: { agreed_by: 'DESIGNATED_RECEIVER', receiver_contact_id: kofi },
+      },
+      { origin: OPS, headers: { 'Idempotency-Key': randomUUID() } },
+    );
+    expect(asked.status, asked.text).toBe(201);
+    // The day would change the price, so it is not routine whoever gives it: nothing is moved and the parcel is held for Ops.
+    expect(await promised(order)).toBe(friday);
+    expect(await stateOf(order)).toBe('DETAILS_CORRECTION_REQUIRED');
+    // What the receiver said agrees to no amount: the checker is refused, and is told it was a receiver's word and not the recipient's.
+    const refused = await approve(change);
+    expect(refused.status, refused.text).toBe(409);
+    expect(details(refused).rule).toBe('recipient_agreement_required');
+    expect(await agreementFacts(change)).toMatchObject({ state: 'SPOKEN_BY_RECEIVER' });
+    expect(await promised(order)).toBe(friday);
+  });
+
+  // Break caught (Batch 14's repairs, C2, the day side; the owner's decision 2 asks for a route case of it): the follow-up for the day a change moves to taken for another day or another amount, or not taken at all (the dead end of
+  // a parcel held for Ops), or applying the day it was recorded for (a follow-up moves nothing: the checker's approval does). The hold and the payer's amount stand exactly.
+  it('takes an officer’s follow-up call for the day a change moves to, and only for exactly that day and that amount, on a parcel held for Ops', async () => {
+    const { order, change, due, friday, monday } = await dearerDay();
+    // The recipient asked for the Monday on a call and agreed to pay no amount: the day is not routine, and the parcel is held for Ops.
+    const held = await officer.client.post(
+      `${API}/orders/${order}/confirmation/attempts`,
+      {
+        contact_version: await versionOf(order),
+        outcome: 'reschedule',
+        requested_date: monday,
+        agreement: { agreed_by: 'RECIPIENT' },
+      },
+      { origin: OPS, headers: { 'Idempotency-Key': randomUUID() } },
+    );
+    expect(held.status, held.text).toBe(201);
+    expect(await stateOf(order)).toBe('DETAILS_CORRECTION_REQUIRED');
+    const refused = await approve(change);
+    expect(refused.status, refused.text).toBe(409);
+    expect(details(refused).rule).toBe('recipient_agreement_required');
+    // The record tells staff the one follow-up that is open: the day the change moves to, at the amount the change asks.
+    const read = (await officer.client.get(`${API}/orders/${order}/confirmation`)).json() as {
+      agreement_follow_up?: {
+        terms_change_id: string;
+        moves_day: boolean;
+        service_date: string;
+        amount_due: { amount_minor: number };
+      };
+    };
+    expect(read.agreement_follow_up).toMatchObject({
+      terms_change_id: change.id,
+      moves_day: true,
+      service_date: monday,
+      amount_due: { amount_minor: due },
+    });
+    // Another amount or another day is still a call on a held parcel, refused as awaiting Ops, and writes nothing.
+    for (const [day, amount] of [
+      [monday, due + 100],
+      [operatingAfter(monday, 1), due],
+    ] as const) {
+      const wrong = await agreesFor(order, day, amount);
+      expect(wrong.status, wrong.text).toBe(409);
+      expect(details(wrong).rule).toBe('awaits_ops');
+    }
+    // Exactly that day and that amount, said by the recipient: taken, and nothing moves by it (the hold, the promise and the request stand).
+    const taken = await agreesFor(order, monday, due);
+    expect(taken.status, taken.text).toBe(201);
+    expect(await stateOf(order)).toBe('DETAILS_CORRECTION_REQUIRED');
+    expect(await promised(order)).toBe(friday);
+    expect(await agreementFacts(change)).toMatchObject({ state: 'GIVEN', agreed_by: 'RECIPIENT' });
+    // The checker's approval is what moves the day, once.
+    const approved = await approve(change);
+    expect(approved.status, approved.text).toBe(200);
+    expect(await promised(order)).toBe(monday);
+  });
+
   // Break caught (Batch 13, B2): the recipient's agreement to pay the same for ANOTHER day taken as the agreement to this day because the amount is alike.
   it('does not take an agreement to pay the same for another day as the agreement to this day', async () => {
     const { order, change, due, friday, monday } = await dearerDay();

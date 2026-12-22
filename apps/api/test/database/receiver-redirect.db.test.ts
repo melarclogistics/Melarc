@@ -19,9 +19,10 @@ import {
 } from './support/vendor-routes.js';
 
 /**
- * SLICE-002, Batch 14, item 02 of the close-out repairs: **who spoke, and what a receiver may settle.** A designated receiver the recipient named earlier may direct a change of place (AC-SLICE-002-47, R2 section 2.4)
- * and nothing more: not the recipient's amount (`consent-exact-change.db.test.ts`) and not the recipient's day. Each case is the real call and the real routes over a real PostgreSQL, with the sessions of this file alone
- * (the limiter counts a session's requests).
+ * SLICE-002, Batch 14, item 02 of the close-out repairs and **the owner's decision 2 of 22 December 2026: who spoke, and what a receiver may settle.** A designated receiver the recipient named earlier may direct a change of place (AC-SLICE-002-47)
+ * **and may give a routine new day exactly as the recipient may** (the same ordinary rule, no second call to the recipient and no approval of Ops; the promise is revised once, its history kept, and the speaker is the receiver's on the record),
+ * and nothing that is the recipient's alone: not an amount (`consent-exact-change.db.test.ts`), not a day the rule does not accept (it goes to Ops as it always did), not the official number. Each case is the real call and the real routes over a
+ * real PostgreSQL, with the sessions of its own (the limiter counts a session's requests).
  */
 /**
  * With `MELARC_CAPTURE_CONFIRMATION_FIXTURES=<an existing directory>` the real record of a receiver's day is written there (the portal's tests are built from it); without it nothing is written. The numbers in it are
@@ -229,9 +230,10 @@ describe('a designated receiver the recipient named: the place it directs, and n
     });
   });
 
-  // Break caught (Batch 14, 02): a receiver's new day applied as the recipient's own routine request (a revision of the promise by CUSTOMER_DEFERRED, the party RECIPIENT, no officer), so that the receiver's word moved the
-  // day the recipient had set and the parcel left its draft. A receiver is documented to direct the place (AC-SLICE-002-47); a new day is not the receiver's to give, so the call is recorded and held for Ops, and nothing moves.
-  it('does not take a receiver’s new day as the recipient’s: it is recorded, held for Ops, and moves nothing', async () => {
+  // Break caught (the owner's decision 2 of 22 December 2026): a receiver's routine day held for Ops (a second call to the recipient, an officer's approval) where the recipient's own is applied by rule; the promise of the receiver's
+  // day not revised exactly as the recipient's is (the original kept, CUSTOMER_DEFERRED, the party the recipient's); the draft not left; the speaker lost (a receiver told as the recipient) or the recipient rung again for nothing.
+  // AC-SLICE-002-45 and -47: clause: a routine reschedule asked for on the call is applied by rule inside 14 days of the original date at the same price, whoever the recipient named speaks it.
+  it('takes a routine new day from a receiver the recipient named as it takes the recipient’s own: the promise is revised once, the original kept, and the speaker is the receiver’s on the record', async () => {
     const ready = await oneRun();
     const [order] = ready.orders as [string];
     const kofi = await namesKofi(order);
@@ -240,6 +242,61 @@ describe('a designated receiver the recipient named: the place it directs, and n
     const asked = await call(ready.rider, order, {
       outcome: 'reschedule',
       requested_date: tomorrow,
+      agreement: bySpeaker(kofi),
+    });
+    expect(asked.status, asked.text).toBe(201);
+    // The promise is revised by the ordinary rule, as the recipient's own day is: the original promise and its history are kept, and the order's party asked.
+    expect(await orderOf(order)).toEqual({ ...before, day: tomorrow });
+    expect(await promisesOf(order)).toEqual([
+      expect.objectContaining({ sequence: 1, day: days.today }),
+      expect.objectContaining({
+        sequence: 2,
+        day: tomorrow,
+        reason: 'CUSTOMER_DEFERRED',
+        party: 'RECIPIENT',
+      }),
+    ]);
+    // The parcel left today's draft with the day, nothing waits for Ops, and the next call is the new day's own confirmation (a day that moves is never confirmed by today's call).
+    expect(await stopOf(order)).toEqual([{ released: true, reason: 'RESCHEDULED' }]);
+    expect(await requestsOf(order)).toEqual([]);
+    expect((await record(order)).state).toBe('AWAITING_ATTEMPT');
+    // Who spoke is the receiver, with its contact, and the agreement is the receiver's: kept as the day the receiver gave, never applied as the recipient's word and never carrying an amount.
+    expect(await agreementsOf(order)).toEqual([
+      {
+        agreed_by: 'DESIGNATED_RECEIVER',
+        receiver_contact_id: kofi,
+        route_workable: null,
+        amount: null,
+        applied: false,
+        day: tomorrow,
+      },
+    ]);
+    // The next officer reads who gave the day from the record itself.
+    expect((await record(order)).confirmation_attempts).toEqual([
+      expect.objectContaining({
+        outcome: 'reschedule',
+        requested_date: tomorrow,
+        agreed_by: 'DESIGNATED_RECEIVER',
+        receiver_contact_id: kofi,
+      }),
+    ]);
+    // The rider that asked for the day reads the parcel no longer once it has left the draft it held, with its day: there is nothing of who spoke for it to read.
+    expect((await ready.rider.client.get(`${API}/orders/${order}/confirmation`)).status).toBe(404);
+    // The official recipient, the number and the day of the draft the parcel left are as the recipient's own routine day leaves them: nothing of the recipient's authority moved.
+    expect((await orderOf(order))?.phone).toBe(before?.phone);
+  });
+
+  // Break caught (Batch 14, 02, kept by the owner's decision 2): a day the rule does not accept (here a day beyond the window of the hub) applied because a receiver gave it, or lost; it goes to Ops as it always did,
+  // kept as the receiver's, with nothing moved. A receiver may give a ROUTINE day: it does not make a day routine.
+  it('holds a day the ordinary rule does not accept for Ops, kept as the receiver’s, and moves nothing', async () => {
+    const ready = await oneRun();
+    const [order] = ready.orders as [string];
+    const kofi = await namesKofi(order);
+    const beyond = operatingAfter(days.today, 20);
+    const before = await orderOf(order);
+    const asked = await call(ready.rider, order, {
+      outcome: 'reschedule',
+      requested_date: beyond,
       agreement: bySpeaker(kofi),
     });
     expect(asked.status, asked.text).toBe(201);
@@ -257,20 +314,20 @@ describe('a designated receiver the recipient named: the place it directs, and n
         route_workable: null,
         amount: null,
         applied: false,
-        day: tomorrow,
+        day: beyond,
       },
     ]);
     expect(
       await rows(
         `select 1 from recipient_contact_attempt where order_id = $1 and requested_date = $2 and pre_dispatch_outcome = 'reschedule'`,
-        [order, tomorrow],
+        [order, beyond],
       ),
     ).toHaveLength(1);
-    // Batch 14's repairs, D2: the next officer reads who asked for the day from the record itself, with no query: the call carries who agreed, a receiver by its contact, beside the day it asked for.
+    // The next officer reads who asked for the day, which day and the promise that stands, from the record itself, with no query.
     expect((await record(order)).confirmation_attempts).toEqual([
       expect.objectContaining({
         outcome: 'reschedule',
-        requested_date: tomorrow,
+        requested_date: beyond,
         agreed_by: 'DESIGNATED_RECEIVER',
         receiver_contact_id: kofi,
       }),
@@ -284,9 +341,67 @@ describe('a designated receiver the recipient named: the place it directs, and n
     }
     // The rider is told none of it: who agreed on an officer's call is staff's to read.
     const [seenByRider] = (await record(order, ready.rider)).confirmation_attempts;
-    expect(seenByRider).toMatchObject({ outcome: 'reschedule', requested_date: tomorrow });
+    expect(seenByRider).toMatchObject({ outcome: 'reschedule', requested_date: beyond });
     expect(seenByRider).not.toHaveProperty('agreed_by');
     expect(seenByRider).not.toHaveProperty('receiver_contact_id');
+  });
+
+  // Break caught (the owner's decision 2): a day given by a receiver that is not the parcel's, or that the recipient has ended, or by no one named (an answerer, a helper, an alternative number), treated as the recipient's own
+  // routine day: designation, an active contact and the parcel are checked, and a different parcel with the same number grants nothing.
+  it('takes no day from a receiver that has ended, from another parcel’s receiver with the same number or from a contact nobody named', async () => {
+    const ready = await oneRun(2);
+    const [order, other] = ready.orders as [string, string];
+    const tomorrow = operatingAfter(days.today, 1);
+    const kofi = await namesKofi(order);
+    // The same number, named for the other parcel: a person's number is no designation of a parcel it was not named for.
+    const kofiNumber = (
+      await rows<{ phone: string }>(`select phone_e164 as phone from order_contact where id = $1`, [
+        kofi,
+      ])
+    )[0]?.phone;
+    const named = await officer.client.post(
+      `${API}/orders/${other}/contacts`,
+      {
+        purpose: 'DESIGNATED_RECEIVER',
+        phone: kofiNumber?.replace('+233', '0'),
+        name: 'Kofi Owusu',
+        source: 'RECIPIENT',
+      },
+      { origin: OPS, headers: { 'Idempotency-Key': randomUUID() } },
+    );
+    expect(named.status, named.text).toBe(201);
+    const [otherKofi] = await rows<{ id: string }>(
+      `select id from order_contact where order_id = $1 and purpose = 'DESIGNATED_RECEIVER' and state = 'ACTIVE'`,
+      [other],
+    );
+    for (const refused of [otherKofi?.id ?? '', randomUUID()]) {
+      const tried = await call(ready.rider, order, {
+        outcome: 'reschedule',
+        requested_date: tomorrow,
+        agreement: bySpeaker(refused),
+      });
+      expect(tried.status, tried.text).toBeGreaterThanOrEqual(400);
+      expect(tried.status, tried.text).toBeLessThan(500);
+    }
+    // The recipient ends Kofi: a receiver that stands no longer gives nothing, and the day stays where it was.
+    const ended = await officer.client.post(
+      `${API}/orders/${order}/contacts/${kofi}/end`,
+      {},
+      { origin: OPS, headers: { 'Idempotency-Key': randomUUID() } },
+    );
+    expect(ended.status, ended.text).toBe(200);
+    const late = await call(ready.rider, order, {
+      outcome: 'reschedule',
+      requested_date: tomorrow,
+      agreement: bySpeaker(kofi),
+    });
+    expect(late.status, late.text).toBeGreaterThanOrEqual(400);
+    expect(late.status, late.text).toBeLessThan(500);
+    expect(await promisesOf(order)).toEqual([
+      expect.objectContaining({ sequence: 1, day: days.today }),
+    ]);
+    expect(await attemptsOf(order)).toBe(0);
+    expect(await attemptsOf(other)).toBe(0);
   });
 
   // The day the recipient set on a call of her own stands when the receiver then directs the place: the receiver's call names no day, so it asks for none, and the promise, its revision and who asked for it are as they were.

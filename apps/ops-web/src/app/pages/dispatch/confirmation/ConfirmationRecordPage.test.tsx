@@ -1035,7 +1035,7 @@ describe('a day a receiver asked for, as the record tells it', () => {
     ).toBeVisible();
     expect(
       screen.getByText(
-        'The day is the recipient’s to give, so nothing was moved: the parcel is still promised for Sat 19 Dec 2026. The office decides the day.',
+        'The ordinary rule does not accept this day (or it changes the price), so nothing was moved: the parcel is still promised for Sat 19 Dec 2026. The office decides the day.',
       ),
     ).toBeVisible();
     // The call is told in the calls so far with the same who, beside the day it asked for.
