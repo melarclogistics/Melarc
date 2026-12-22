@@ -30,7 +30,10 @@ const HUB_UNSET = '22222222-2222-4222-8222-222222222222';
 const HUB_EXPLICIT = '33333333-3333-4333-8333-333333333333';
 const HUB_UNUSABLE = '44444444-4444-4444-8444-444444444444';
 const KEY = 'intake_lock_idle_ttl_minutes';
-/** The keys that a later migration gives a configured hub (0196, D-CL53; 0225 and 0226, SLICE-002): the run of this test goes through them, and a list of a hub's settings leaves them out. */
+/**
+ * The keys that a later migration gives a configured hub (0196, D-CL53; 0225, 0226 and 0232, SLICE-002): the run of this test goes through them, and a list of a hub's settings leaves them out. Each is held by the test of its own
+ * upgrade (`hub-settings-delivery-upgrade.db.test.ts` holds 0225 and 0232: a hub's own value kept and a hub with no configuration left so).
+ */
 const LATER_UPGRADES: readonly string[] = [
   'MELARC_HIGH_VALUE_TIERS',
   'delivery_service_window_start',
@@ -41,6 +44,7 @@ const LATER_UPGRADES: readonly string[] = [
   'hold_review_days',
   'hold_extension_days',
   'hold_persistent_failure_days',
+  'heads_up_sms_enabled',
 ];
 const COUNT = 'hub.intake.count';
 
