@@ -89,6 +89,7 @@ async function freshSessions(): Promise<void> {
   officer = await routes.actor(BUNDLE_IDS.opsStaff, HUB_A);
   senior = await routes.actor(BUNDLE_IDS.seniorOps, HUB_A);
   approver = await routes.actor(approverBundle, HUB_A);
+  secondApprover = await routes.actor(approverBundle, HUB_A);
   ({ parcel, checkedIn, releasedRun, called, confirmedRun } = loadArrangements(
     routes,
     vendor,
@@ -921,7 +922,10 @@ describe('the withdrawal', () => {
 });
 
 describe('who approves, and what a direct write may not do', () => {
-  beforeAll(() => dayEndsAt2359(routes));
+  beforeAll(async () => {
+    await freshSessions();
+    await dayEndsAt2359(routes);
+  });
 
   // Break caught: an officer without the dispatch key, or of another hub, approving.
   it('answers an officer without the key and an approver of another hub with a refusal', async () => {
@@ -998,7 +1002,10 @@ describe('who approves, and what a direct write may not do', () => {
 });
 
 describe('at the same moment', () => {
-  beforeAll(() => dayEndsAt2359(routes));
+  beforeAll(async () => {
+    await freshSessions();
+    await dayEndsAt2359(routes);
+  });
 
   // Break caught: two officers both winning.
   it('lets one of two approvals win', async () => {
