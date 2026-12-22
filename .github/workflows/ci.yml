@@ -370,6 +370,10 @@ jobs:
 
       - name: Browser, API and database journey
         timeout-minutes: 26
+        # The plain-HTTP run walks the delivery group of the journeys here (the two administrators' journeys and the delivery walk of SLICE-002): the staff journeys are walked as evidence by the three HTTPS jobs below, and
+        # a job may last 30 minutes at most, which the two lists together do not fit (e2e/harness/journeys/journey-groups.ts).
+        env:
+          MELARC_JOURNEY_GROUP: delivery
         run: pnpm run test:e2e
 
       # Logs of every process, the outbound-connection record and traces of the failed run, kept when the job failed and when it was

@@ -70,6 +70,7 @@ import { riderStanding } from './rider-standing-journey.ts';
 import { staffBundleChange, staffPrivilegedBundleChange } from './staff-bundle-change-journey.ts';
 import { staffStanding } from './staff-standing-journey.ts';
 import { vendorOnboarding } from './vendor-onboarding-journey.ts';
+import { inGroup, type JourneyGroup } from './journey-groups.ts';
 import { countingRequests } from './request-count.ts';
 import { riderHandsets, vendorBrowsersAndSessions } from './rider-journeys.ts';
 import { introduce, worldOf } from './world.ts';
@@ -1092,3 +1093,10 @@ const JOURNEYS: readonly Journey[] = [
 export const STAFF_JOURNEYS: readonly Journey[] = JOURNEYS.map((journey) =>
   countingRequests(journey),
 );
+
+/**
+ * The journeys of a group (`journey-groups.ts`), in the list's order: what a spec registers, so that a job walks no more than its step may last. The plain-HTTP run takes the `delivery` group in CI and the whole list
+ * elsewhere; the HTTPS runs take the `staff` group (the evidence of each engine).
+ */
+export const journeysOfGroup = (group: JourneyGroup): readonly Journey[] =>
+  STAFF_JOURNEYS.filter((journey) => inGroup(journey.title, group));
