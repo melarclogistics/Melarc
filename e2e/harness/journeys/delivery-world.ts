@@ -727,8 +727,12 @@ export async function checkInAndOrder(
   for (const [at, spec] of specs.entries()) {
     await expectHeading(page, /^Make an order for parcel \d+$/);
     saved.push(await makeTheOrder(page, spec));
-    if (at < specs.length - 1)
+    if (at < specs.length - 1) {
+      // The saved screen reads what the vendor has left after the save, and the link to the next order moves down a line when that arrives: a click before it lands where the link was (Firefox lost it, run 51088724164).
+      // The count is waited for as what it is, the screen's own word, and then the link is pressed.
+      await expect(page.getByText(/^\d+ parcels? needs? an order\.$/)).toBeVisible();
       await page.getByRole('link', { name: 'Make the next order' }).click();
+    }
   }
 
   const list = await readAs<{

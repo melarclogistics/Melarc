@@ -595,8 +595,11 @@ async function releasedHalf(journey: JourneyContext, day: string, step: Step): P
   await expect(
     page.getByRole('heading', { name: 'Not ready to approve: 1 thing needs attention' }),
   ).toBeVisible();
+  // The code is the strong text of the blocker; its call link says it as well (`Call the recipient: ACC-OR-…`), so the code is matched whole.
   await expect(
-    page.getByRole('list', { name: 'What keeps the load from being approved' }).getByText(b.code),
+    page
+      .getByRole('list', { name: 'What keeps the load from being approved' })
+      .getByText(b.code, { exact: true }),
   ).toBeVisible();
 
   step(
