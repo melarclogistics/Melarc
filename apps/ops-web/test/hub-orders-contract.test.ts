@@ -226,6 +226,8 @@ describe('each screen is behind the key of the operation that is its point', () 
     ['listOrderTermsChanges', 'pricing.correction.create'],
     ['getOrderTermsChange', 'pricing.correction.create'],
     ['decideOrderTermsChange', 'pricing.correction.approve'],
+    // The officer who recorded what the recipient agreed to pay (contract 5.208.0) asks under the key that asks for a repricing, and decides nothing.
+    ['recordOrderTermsAgreement', 'pricing.reprice.request'],
     ['getIntakeClosure', 'hub.intake.close'],
     ['closeHubIntake', 'hub.intake.close'],
     ['getOrder', 'pricing.read'],
@@ -258,6 +260,8 @@ describe('each act sends the headers its operation declares, and no other', () =
     ['approvePayerCorrection', ['Idempotency-Key', 'If-Match']],
     ['requestOrderTermsChange', ['Idempotency-Key', 'If-Match']],
     ['decideOrderTermsChange', ['Idempotency-Key', 'If-Match']],
+    // A record of the recipient's agreement is made once for a version of the change (a lost answer is sent again under the same key), on the version the officer read.
+    ['recordOrderTermsAgreement', ['Idempotency-Key', 'If-Match']],
     ['listOrderTermsChanges', []],
     ['getOrderTermsChange', []],
     ['closeHubIntake', ['Idempotency-Key', 'If-Match']],
@@ -327,6 +331,7 @@ describe('the answers the tests are made of are the contract’s', () => {
         'terms-change-route-read',
         'terms-change-route-decided',
         'terms-change-reprice-requested',
+        'terms-change-reprice-recorded',
         'terms-change-reprice-decided',
         'terms-change-reprice-held',
         'terms-change-reprice-sent',

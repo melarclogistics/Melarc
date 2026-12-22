@@ -779,6 +779,12 @@ export const CAPABILITY_ACCESS: Readonly<Record<TaskCapability, CapabilityAccess
         ['INSERT'],
         '`dispatch.run.approval_withdrawn`, the end a change made, and the system\u2019s two decisions of a recipient\u2019s text (`delivery.pre_delivery_sms.requested`, `delivery.heads_up_sms.requested`), alone',
       ),
+      // SLICE-002, the owner's decisions 1 and 7 of 22 December 2026 (migration 0264): what an officer recorded of the recipient's agreement to a dearer change.
+      ...on(
+        ['OrderTermsAgreement'],
+        ['SELECT', 'INSERT'],
+        'only inside melarc.record_terms_agreement, melarc.agreement_standing and melarc.terms_change_names, as the owner: one record for a change and a version of the facts, never changed or removed; no login holds a grant on it',
+      ),
       // SLICE-002, task B8 (migration 0232): the recipient's texts before delivery.
       ...on(
         ['RecipientNotice'],

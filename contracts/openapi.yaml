@@ -111,7 +111,7 @@ openapi: 3.1.0
 
 info:
   title: Melarc Platform API
-  version: 5.207.0
+  version: 5.208.0
   summary: Pickup request through hub itemization.
   description: |
     Authoritative FE–BE contract per §39.1. Neither frontend nor backend may independently
@@ -4871,6 +4871,11 @@ paths:
       # made about the facts in force, by a receiver that still stands, whose request was not declined and which no applied version has used.
       # (5.202.0) A change asked while a request for a place waited for Ops stays governed by that call whatever Ops answered, and so does a change
       # to a place Ops declined; the `If-Match` is the ETag of the read, which covers the facts the checker decided on (a fact that moved is `stale`).
+      # (5.208.0, the owner's decision 1 of 22 December 2026) **Each payer whose own share rises agrees to it, whatever the change is behind**: an officer's own
+      # correction, with no call, no day and no request, is refused for want of the Vendor's consent (`vendor_consent_required`) or the recipient's agreement
+      # (`recipient_agreement_required`) exactly as a change a call asked for is. The recipient's agreement is the one a call carries or the one an authorised officer
+      # recorded for this change (`recordOrderTermsAgreement`); the officer who decides is not the one who recorded it, unless a Platform Admin
+      # (`SELF_APPROVAL_FORBIDDEN`, rule `agreement_self_recorded`).
       x-permission: pricing.correction.approve
       x-error-codes:
         [
@@ -4906,6 +4911,15 @@ paths:
         an approval changes where the order goes, so the recipient's call follows: a confirmed call returns to
         `AWAITING_ATTEMPT` (`dispatch.confirmation.reset`) and a cleared order to await it.
         `REJECT` changes nothing but the record. A change that is not `REQUESTED` is `STATE_CONFLICT`.
+        **5.208.0 (the owner's decisions 1 and 7 of 22 December 2026): a payer whose own share rises agrees to it
+        before it takes effect, whatever the change is behind.** A change that raises the sender's portion is
+        `STATE_CONFLICT` (rule `vendor_consent_required`) without the Vendor's `vendor_consent`; one that raises the
+        recipient's is `STATE_CONFLICT` (rule `recipient_agreement_required`) without an agreement of the recipient
+        that stands for exactly this change (the amount, the day, the place and the facts in force): the one a call
+        carries, or the one an authorised officer recorded for it (`recordOrderTermsAgreement`). A portion that is
+        unchanged or reduced asks for nothing. A refusal changes nothing: the order, the portions, the notices and the
+        stored answers are as they were. The officer who decides is not the officer who recorded the agreement the
+        approval rests on, unless a Platform Admin (`SELF_APPROVAL_FORBIDDEN`, rule `agreement_self_recorded`).
       parameters:
         - { $ref: '#/components/parameters/IdempotencyKey' }
         - { $ref: '#/components/parameters/IfMatch' }
@@ -4928,6 +4942,75 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/RuleViolation' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /order-terms-changes/{id}/recipient-agreement:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      operationId: recordOrderTermsAgreement
+      # 5.208.0 (SLICE-002, the owner's decisions 1 and 7 of 22 December 2026). Ops Portal staff only, within the hubs of the grant. No new permission: the key that asks for a repricing.
+      x-permission: pricing.reprice.request
+      x-error-codes:
+        [
+          CSRF_VALIDATION_FAILED,
+          HUB_SCOPE_VIOLATION,
+          IDEMPOTENCY_KEY_CONFLICT,
+          NOT_FOUND,
+          PERMISSION_DENIED,
+          RATE_LIMITED,
+          SESSION_INVALID,
+          STATE_CONFLICT,
+          VALIDATION_FAILED,
+        ]
+      tags: [orders]
+      summary: An officer records the recipient's agreement to a dearer change
+      description: |
+        **5.208.0.** Where a change of the terms of an order raises what **the recipient** pays and no call carries the
+        recipient's agreement to it (an officer's own correction, a place or a day nobody asked for on a call, or a call
+        that never said the amount), an authorised officer who **actually received** that agreement records it here, as
+        the officer received it: by **`PHONE_CALL`** or on **`WHATSAPP`**, never the one told as the other. It is a record
+        of the recipient's financial consent and **nothing else**: it makes no call and no attempt, confirms nothing about
+        the delivery (the parcel's call, its code and its checkpoint are as they were) and is never shown to the Rider, the
+        Vendor or anyone but staff who read the change. No messaging integration, screenshot, recording, code or upload is
+        asked for.
+
+        **What is recorded:** that the **recipient** agreed (their role), the amount (`recipient_amount`, the recipient's
+        own share after the change, which must be exactly the amount the change proposes), the channel, the authenticated
+        officer who recorded it (taken from the session, never from the request), the database's own time, the version of
+        the recipient's facts in force and the terms the checker reviews. It is for **this change** and no other: a later
+        material change (another amount, another request, other facts) needs the agreement again, and the record stands for
+        nothing once the facts it was made about have moved (it is then recorded again: one for each change and version of
+        the facts). The record is never changed or removed.
+
+        `If-Match` is the `ETag` of the change as read (`getOrderTermsChange`), so the officer records it against the terms
+        and the facts they were shown (`stale` otherwise); a retry under the same `Idempotency-Key` is answered as the
+        first. The answer is the change as it now stands, with its facts: `recipient_agreement` is then `GIVEN`, with how and
+        by whom it was recorded. **Refused:** a change that is not `REQUESTED` (`already_decided`), one that keeps the
+        price (`ROUTE_ONLY`) or whose recipient's share does not rise (`agreement_not_needed`), an amount that is not the
+        recipient's share the change proposes (`VALIDATION_FAILED` on `/recipient_amount`), and a second record for the
+        same change and facts (`agreement_recorded`). The officer who decides the change is not the officer who recorded
+        the agreement it rests on, unless a Platform Admin (`decideOrderTermsChange`).
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+        - { $ref: '#/components/parameters/IfMatch' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OrderTermsAgreementRecord' }
+      responses:
+        '201':
+          description: Recorded
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrderTermsChange' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
         '429': { $ref: '#/components/responses/RateLimited' }
 
   /hub-intakes/{id}/close:
@@ -21153,6 +21236,24 @@ components:
             channel: { type: string, enum: [PORTAL, PHONE, WHATSAPP, SMS] }
             given_by: { type: string, minLength: 1, maxLength: 120 }
 
+    OrderTermsAgreementRecord:
+      type: object
+      required: [channel, recipient_amount]
+      additionalProperties: false
+      description: >-
+        5.208.0. What an authorised officer records of the recipient's agreement to a dearer change (`recordOrderTermsAgreement`): how the officer received it and the amount the recipient agreed to pay. The officer who recorded it,
+        the time and the version of the facts are the server's.
+      properties:
+        channel:
+          type: string
+          enum: [PHONE_CALL, WHATSAPP]
+          description: >-
+            How the officer received the recipient's agreement, as it was: `PHONE_CALL` for a conversation by telephone, `WHATSAPP` for a message on WhatsApp. One is never recorded as the other, and nothing is attached.
+        recipient_amount:
+          $ref: '#/components/schemas/Money'
+          description: >-
+            The recipient's own share after the change, in actual amounts: exactly the share the change proposes for them (`proposed.payer_allocation.recipient_minor`), which the officer told the recipient. Another amount is `VALIDATION_FAILED`.
+
     OrderTermsView:
       type: object
       required: [destination_zone_snapshot, location, price, payer_allocation, commercial_state]
@@ -21212,11 +21313,12 @@ components:
             day a new day can be agreed (the original promise plus the hub's reschedule window, or the limit fixed when the one extension was granted, whichever is later, worked out as the judgement of a new day works it out, a grant
             made before its limit was kept included), null where it cannot be worked out, and then `last_new_day_unknown` says why (`WINDOW_UNSET`: the hub has set no window; `WINDOW_INVALID`: what it set is not a usable number;
             `NO_PROMISE`: the order has no first promise); `draft` the draft that holds the parcel, null where none does; `recipient_agreement` what the approval would find of the recipient's agreement now, asked of the same
-            check: `NOT_NEEDED` where the recipient's share does not rise, `NOT_ASKED` where it rises and no call, day or request for a place is behind the change, so that the approval asks for no agreement of the recipient,
-            `GIVEN` where an agreement the recipient spoke stands for exactly this change, and no other row supplies it, then, where none stands, the reason in the order of what is most true now: `PRICE_REFUSED` (the recipient
-            refused or disputed the price and nothing since has settled it), `DECLINED` (Ops declined the place the recipient asked for and no request waits now), `SPOKEN_BY_RECEIVER` (a receiver the recipient named proposed this place:
-            it never raises what the recipient pays, and an amount is told only if one was recorded) and `MISSING` (no evidence for this change), with what was agreed (who spoke, the amount, the day) where one was recorded. The
-            decision judges everything again.
+            check: `NOT_NEEDED` where the recipient's share does not rise, `GIVEN` where an agreement stands for exactly this change (**5.208.0:** the one the recipient spoke on a call, or the one an authorised officer recorded for it,
+            told by `recorded`), then, where none stands, the reason in the order of what is most true now: `PRICE_REFUSED` (the recipient refused or disputed the price and nothing since has settled it), `DECLINED` (Ops declined
+            the place the recipient asked for and no request waits now), `SPOKEN_BY_RECEIVER` (a receiver the recipient named proposed this place: it never raises what the recipient pays, and an amount is told only if one was
+            recorded) and `MISSING` (no evidence for this change: an authorised officer who receives the recipient's agreement records it, `recordOrderTermsAgreement`), with what was agreed (who spoke, the amount, the day) where
+            one was recorded. **5.208.0: `NOT_ASKED` is withdrawn**: a rise of the recipient's share needs the recipient's agreement whatever the change is behind, so there is no change for which the approval asks for none.
+            The decision judges everything again.
           properties:
             original_promise: { type: [string, 'null'], format: date }
             last_new_day: { type: [string, 'null'], format: date }
@@ -21234,10 +21336,22 @@ components:
               required: [state]
               additionalProperties: false
               properties:
-                state: { type: string, enum: [NOT_NEEDED, NOT_ASKED, GIVEN, PRICE_REFUSED, DECLINED, SPOKEN_BY_RECEIVER, MISSING] }
+                state: { type: string, enum: [NOT_NEEDED, GIVEN, PRICE_REFUSED, DECLINED, SPOKEN_BY_RECEIVER, MISSING] }
                 agreed_by: { type: string, enum: [RECIPIENT, DESIGNATED_RECEIVER] }
                 amount_due: { $ref: '#/components/schemas/Money' }
                 service_date: { type: string, format: date }
+                recorded:
+                  type: object
+                  required: [channel, recorded_by, recorded_at]
+                  additionalProperties: false
+                  description: >-
+                    5.208.0. Present only where `GIVEN` rests on the agreement an officer recorded (`recordOrderTermsAgreement`), and never for the agreement a call carries: the channel the officer received it over as it was
+                    (`PHONE_CALL` or `WHATSAPP`), the authenticated officer who recorded it and when. Staff who read the change only; never told to a Rider, a Vendor or anyone else. Absent, history is unknown and is never told as a call.
+                  properties:
+                    channel: { type: string, enum: [PHONE_CALL, WHATSAPP] }
+                    recorded_by: { type: string, format: uuid }
+                    recorded_by_name: { type: [string, 'null'] }
+                    recorded_at: { type: string, format: date-time }
         notices:
           type: array
           items: { $ref: '#/components/schemas/OrderTermsNotice' }

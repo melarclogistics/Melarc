@@ -496,12 +496,13 @@ describe('the facts of the decision, beside the change', () => {
     },
   );
 
-  // Break caught (Batch 14, 06): a dearer place no call asked for told as if an agreement were missing, when the approval asks for none: the checker is told that nothing asks for it.
-  it('tells a dearer place that no call is behind as one for which no agreement is asked', async () => {
+  // Break caught (the owner's decision 1 of 22 December 2026): a dearer place no call asked for told as one for which the approval asks nothing (Batch 14, 06 told it NOT_ASKED, which is withdrawn), when the approval asks for the
+  // recipient's agreement whatever the change is behind: the checker is told it is missing.
+  it('tells a dearer place that no call is behind as one whose agreement is missing, for the approval asks for it', async () => {
     const ready = await oneRun();
     const [order] = ready.orders as [string];
     const told = await (await waiting(order, KASOA_PLACE)).read();
-    expect(told.decision_facts?.recipient_agreement).toEqual({ state: 'NOT_ASKED' });
+    expect(told.decision_facts?.recipient_agreement).toEqual({ state: 'MISSING' });
   });
 
   // Break caught (Batch 14, 06): the recipient's agreement told as given when only a receiver spoke, or told without what was agreed; the place declined told as missing.

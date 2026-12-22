@@ -1,11 +1,11 @@
 {
-  "id": "01a124d3-7400-7153-ba3a-6c587fa3c0bb",
-  "order_id": "01a124d3-7400-7db6-af47-ba92f6869943",
-  "order_code": "ACC-OR-SQSXUK",
+  "id": "01a124d3-7400-74f1-9820-703f589719c2",
+  "order_id": "01a124d3-7400-72d2-960e-d439fe414b04",
+  "order_code": "ACC-OR-NF8KSC",
   "kind": "ROUTE_ONLY",
   "state": "REQUESTED",
   "new_committed_date": null,
-  "requested_by": "d241f45d-957f-4373-ba58-81d4ed16bbd1",
+  "requested_by": "eefd9606-f7b7-41b7-ad06-0e66000c021e",
   "requested_by_name": "Ama Mensah",
   "approved_by": null,
   "approved_by_name": null,
@@ -57,7 +57,7 @@
     },
     "commercial_state": "NO_VENDOR_CHARGE"
   },
-  "reviewed_terms": "1b1d8141de26263d5daa5b47bbda89d9a2b395b95745f8a437019427c9d33142",
+  "reviewed_terms": "10e8e72ce7477e7c8a3ea4d44b857947bbacfb9f689a532014b732cc0926dde2",
   "notice_required": false,
   "notices": [],
   "resulting_allocation": null,
@@ -65,6 +65,6 @@
   "sequence": null,
   "note": "The recipient gave the address again",
   "decision_note": null,
-  "created_at": "2026-12-21T18:15:37.501Z",
+  "created_at": "2026-12-22T17:47:20.454Z",
   "decided_at": null
 }

@@ -47,6 +47,7 @@ const OPERATIONS = [
   'listOrderTermsChanges',
   'getOrderTermsChange',
   'decideOrderTermsChange',
+  'recordOrderTermsAgreement',
   'getIntakeClosure',
   'closeHubIntake',
   'reopenHubIntake',
@@ -105,6 +106,8 @@ describe('the words of the refusals of authority', () => {
     ['requestOrderTermsChange', /ask for an order to go to an address in another service area/],
     ['listOrderTermsChanges', /ask for a change of who pays for an order/],
     ['getOrderTermsChange', /ask for a change of who pays for an order/],
+    // The officer who records what the recipient agreed to pay (contract 5.208.0), in the words of what the key lets them do.
+    ['recordOrderTermsAgreement', /record what the recipient agreed to pay/],
     ['getIntakeClosure', /close a vendor once its orders are made/],
     ['closeHubIntake', /close a vendor once its orders are made/],
     ['getIntakeSummary', /see pickup requests/],
@@ -229,7 +232,20 @@ describe('the words of the conflicts', () => {
     [
       'decideOrderTermsChange',
       'recipient_agreement_required',
-      /recipient’s own agreement to the new amount is not recorded yet, so nothing was changed\. An officer records it on the parcel’s call page \(a parcel held for the office offers the follow-up for exactly this change\); it cannot be given from this page\./,
+      /recipient’s own agreement to the new amount is not recorded yet, so nothing was changed\. An officer who received it by phone or on WhatsApp records it on this page, or it is recorded on the parcel’s call page\. Approve again once it is recorded, and not by the officer who recorded it\./,
+    ],
+    // The recording of the recipient's agreement (contract 5.208.0): what each refusal means for the officer who recorded it.
+    ['recordOrderTermsAgreement', 'stale', /decided or changed after you opened it/],
+    ['recordOrderTermsAgreement', 'already_decided', /decided or changed after you opened it/],
+    [
+      'recordOrderTermsAgreement',
+      'agreement_not_needed',
+      /does not raise what the recipient pays, so there is no agreement to record/,
+    ],
+    [
+      'recordOrderTermsAgreement',
+      'agreement_recorded',
+      /An agreement is already recorded for this change\. Read it again to see it/,
     ],
     [
       'decideOrderTermsChange',
@@ -257,6 +273,22 @@ describe('the words of the conflicts', () => {
       expect(text, rule).not.toMatch(/Reload|changed after you opened/);
       expect(text, rule).not.toMatch(/administrator|permission|role/i);
     }
+  });
+
+  // Break caught (the owner's decision 7 of 22 December 2026): the officer who recorded the agreement told nothing of why a different officer decides, or told the maker's words (they did not ask for the change).
+  it('tells the officer who recorded the agreement that a different officer decides, in its own words', () => {
+    const text = problemOf(unprocessable('SELF_APPROVAL_FORBIDDEN', 'agreement_self_recorded'), {
+      operation: 'decideOrderTermsChange',
+    }).message;
+    expect(text).toMatch(
+      /You recorded the recipient’s agreement this change rests on, so a different officer decides it\. Nothing was changed\./,
+    );
+    expect(text).not.toMatch(KEY_OR_ROLE);
+    // The maker of the change is told as before.
+    expect(
+      problemOf(unprocessable('SELF_APPROVAL_FORBIDDEN'), { operation: 'decideOrderTermsChange' })
+        .message,
+    ).toBe(ORDERS_WORDS.terms.selfApproval);
   });
 
   // Break caught: a refusal about one field of an order told as a banner that never names what to change, or a rule of the API shown as it is.

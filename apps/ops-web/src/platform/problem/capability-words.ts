@@ -124,6 +124,8 @@ const READ_WITH_THE_SAME_KEY = [
   'see the days promised for a delivery',
   // `pricing.reprice.request` is also the key of the request for a day that changes the price (SLICE-002, E5, R8, B10-02), which is not what its own words say (an address in another service area).
   'ask for an order to be moved to a day that changes its price',
+  // `pricing.reprice.request` is also the key of the officer who records what the recipient agreed to pay for a dearer change (the owner's decisions 1 and 7 of 22 December 2026; contract 5.208.0).
+  'record what the recipient agreed to pay',
   'apply a corrected number to an order',
   'see vendor applications',
   'decide a vendor’s application',

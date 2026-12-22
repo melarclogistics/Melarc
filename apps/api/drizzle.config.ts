@@ -95,6 +95,8 @@ export default defineConfig({
     // SLICE-002 (task B7): the contacts kept with one parcel, and their reconfirmation for each delivery day.
     './src/dispatch/order-contact.schema.ts',
     './src/dispatch/recipient-agreement.schema.ts',
+    // SLICE-002 (the owner's decisions 1 and 7 of 22 December 2026): what an officer recorded of a payer's agreement to a dearer change, apart from any call.
+    './src/dispatch/order-terms-agreement.schema.ts',
     './src/dispatch/vendor-contact-notice.schema.ts',
     // SLICE-002 (task B8): the decision to text a recipient before delivery, apart from the sender's notices.
     './src/dispatch/recipient-notice.schema.ts',

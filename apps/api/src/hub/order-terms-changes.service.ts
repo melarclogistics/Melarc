@@ -120,17 +120,27 @@ export interface TermsDecisionFacts {
   } | null;
   readonly recipient_agreement: {
     readonly state:
-      | 'NOT_NEEDED'
-      | 'NOT_ASKED'
-      | 'GIVEN'
-      | 'PRICE_REFUSED'
-      | 'DECLINED'
-      | 'SPOKEN_BY_RECEIVER'
-      | 'MISSING';
+      'NOT_NEEDED' | 'GIVEN' | 'PRICE_REFUSED' | 'DECLINED' | 'SPOKEN_BY_RECEIVER' | 'MISSING';
     readonly agreed_by?: 'RECIPIENT' | 'DESIGNATED_RECEIVER';
     readonly amount_due?: Money;
     readonly service_date?: string;
+    /** Present only where `GIVEN` rests on the agreement an officer recorded (contract 5.208.0): how it was received, who recorded it and when. Never for the agreement a call carries. */
+    readonly recorded?: {
+      readonly channel: TermsAgreementChannel;
+      readonly recorded_by: string;
+      readonly recorded_by_name: string | null;
+      readonly recorded_at: string;
+    };
   };
+}
+
+/** The channels an officer may record an agreement as received over (contract 5.208.0): a phone call and a message on WhatsApp, each as it was. */
+export type TermsAgreementChannel = 'PHONE_CALL' | 'WHATSAPP';
+
+/** What an officer says when recording the recipient's agreement (`OrderTermsAgreementRecord`). */
+export interface TermsAgreementBody {
+  readonly channel: TermsAgreementChannel;
+  readonly recipient_amount: Money;
 }
 
 interface DecisionFactsRow {
@@ -144,11 +154,17 @@ interface DecisionFactsRow {
   readonly out_agreed_by: 'RECIPIENT' | 'DESIGNATED_RECEIVER' | null;
   readonly out_agreed_amount_minor: number | string | null;
   readonly out_agreed_day: string | null;
+  readonly out_agreed_channel: TermsAgreementChannel | null;
+  readonly out_recorded_by: string | null;
+  readonly out_recorded_at: string | Date | null;
   /** The database's digest of what the facts tell and of whether the parcel is held: it goes into the `ETag`, and is never told. */
   readonly out_digest: string;
 }
 
-const decisionFactsOf = (row: DecisionFactsRow): TermsDecisionFacts => ({
+const decisionFactsOf = (
+  row: DecisionFactsRow,
+  names: ReadonlyMap<string, string>,
+): TermsDecisionFacts => ({
   original_promise: row.out_original_promise,
   last_new_day: row.out_last_new_day,
   ...(row.out_last_new_day_unknown === null
@@ -165,6 +181,18 @@ const decisionFactsOf = (row: DecisionFactsRow): TermsDecisionFacts => ({
       ? {}
       : { amount_due: money(Number(row.out_agreed_amount_minor)) }),
     ...(row.out_agreed_day === null ? {} : { service_date: row.out_agreed_day }),
+    ...(row.out_agreed_channel === null ||
+    row.out_recorded_by === null ||
+    row.out_recorded_at === null
+      ? {}
+      : {
+          recorded: {
+            channel: row.out_agreed_channel,
+            recorded_by: row.out_recorded_by,
+            recorded_by_name: names.get(row.out_recorded_by) ?? null,
+            recorded_at: isoOf(row.out_recorded_at),
+          },
+        }),
   },
 });
 
@@ -878,6 +906,106 @@ export class OrderTermsChanges {
   }
 
   /**
+   * `recordOrderTermsAgreement` (contract 5.208.0, the owner's decisions 1 and 7 of 22 December 2026): an authorised officer who received the recipient's agreement to a dearer change records it, as it was received.
+   *
+   * - **For a repricing that waits and raises the recipient's share, for exactly that share.** The change is judged first (a route that keeps the price asks for no agreement, a decided change takes none), then the amount,
+   *   then the database's guard, which holds the same for every writer. The change's `ETag`, which covers the facts it is decided on, is the `If-Match`: the officer records it against what they were shown.
+   * - **Financial consent only.** No call, no attempt and no confirmation of the delivery is made. The record is read by the approval (`melarc.agreement_standing`) and told to staff as
+   *   `decision_facts.recipient_agreement.recorded`; the officer who decides the change is not the one who recorded it, unless a Platform Admin (the database holds that for every writer).
+   * - **A retry under its key is answered as the first**, and nothing is written twice. The answer is the change as it now stands, with its facts.
+   */
+  async recordAgreement(
+    authorized: AuthorizedRequest,
+    correlationId: string,
+    changeId: string,
+    request: {
+      readonly body: TermsAgreementBody;
+      readonly ifMatch: string | undefined;
+      readonly idempotencyKey: string;
+      readonly fingerprint: string;
+    },
+  ): Promise<TermsChangeAnswer> {
+    this.#requireStaff(authorized);
+    this.#requireKey(request.idempotencyKey);
+    const channel: string = request.body.channel;
+    if (channel !== 'PHONE_CALL' && channel !== 'WHATSAPP') throw invalid('/channel', 'enum');
+    const amount = request.body.recipient_amount;
+    if (!Number.isSafeInteger(amount.amount_minor) || amount.amount_minor < 0) {
+      throw invalid('/recipient_amount', 'amount');
+    }
+    const recorder = authorized.session.principalId.toLowerCase();
+    return this.#options.runner.mutate(authorized, correlationId, async (handle) => {
+      const tx = transactionOf(handle);
+      const scope = {
+        principalType: 'STAFF',
+        principalId: recorder,
+        operationId: 'recordOrderTermsAgreement',
+        key: request.idempotencyKey,
+      } as const;
+      const replay = await this.#begin(handle, scope, request.fingerprint);
+      if (replay !== undefined) return replay;
+
+      const before = await this.#row(tx, changeId);
+      if (before === undefined) throw ApiException.of(ErrorCode.NotFound, 'Not found');
+      // What can never take an agreement is told first, whatever version was read: a route that keeps the price changes no portion, and a decided change takes none.
+      const needless = (): ApiException =>
+        conflict(
+          'agreement_not_needed',
+          'This change raises nothing the recipient pays, so no agreement is asked',
+        );
+      if (before.kind !== 'REPRICE') throw needless();
+      if (before.state !== 'REQUESTED') {
+        throw conflict('already_decided', 'The change is already decided');
+      }
+      if (
+        !orderEtagMatches(
+          request.ifMatch,
+          termsChangeEtagOf(before, await this.#factsDigestOf(tx, before)),
+        )
+      ) {
+        throw conflict('stale', 'The change has changed since it was read');
+      }
+      const view = termsChangeViewOf(before, new Map());
+      const proposedShare = view.proposed.payer_allocation.recipient_minor;
+      if (proposedShare <= view.previous.payer_allocation.recipient_minor) throw needless();
+      if (amount.amount_minor !== proposedShare) throw invalid('/recipient_amount', 'amount');
+      try {
+        await tx.execute(
+          sql`select out_id from melarc.record_terms_agreement(${changeId}::uuid, ${channel}::text, ${amount.amount_minor}::bigint)`,
+        );
+      } catch (error) {
+        throw this.#agreementRefusal(error) ?? error;
+      }
+      await this.#options.audit.write(handle, {
+        code: 'pricing.reprice.agreement_recorded',
+        enhanced: true,
+        outcome: 'SUCCEEDED',
+        object: { type: 'Order', id: before.order_id },
+        responsibleHubId: before.responsible_hub_id,
+        relatedIds: { order_terms_change_id: changeId },
+        beforeAfter: {
+          agreement_recorded: { before: false, after: true },
+          recipient_minor: {
+            before: view.previous.payer_allocation.recipient_minor,
+            after: amount.amount_minor,
+          },
+        },
+        detail: { payer: 'RECIPIENT', channel },
+      });
+      const names = await this.#namesOf(tx, [before]);
+      const notices = await this.#noticesOf(tx, [before]);
+      const done = await this.#withFacts(
+        tx,
+        before,
+        termsChangeViewOf(before, names, notices),
+        names,
+      );
+      await this.#complete(handle, scope, 201, done);
+      return done;
+    });
+  }
+
+  /**
    * Whether the configuration a proposal was calculated on (`config`, read before the write took its lock) is still the one in force now: the digest of the versions in force at this moment, of the zones and
    * aliases and of the company rules (`melarc.hub_configuration_fingerprint`). Another digest is a configuration that moved, and the act is made again.
    */
@@ -1091,27 +1219,32 @@ export class OrderTermsChanges {
       const notices = await this.#noticesOf(tx, [row]);
       const view = termsChangeViewOf(row, names, notices);
       // The facts the checker decides on, beside the change that waits for a decision (the one detail read: a list asks no such thing for each row).
-      const facts =
-        row.state === 'REQUESTED'
-          ? (
-              await tx.execute(
-                sql`select out_original_promise::text as out_original_promise, out_last_new_day::text as out_last_new_day, out_last_new_day_unknown, out_draft_code, out_draft_day::text as out_draft_day,
-                           out_draft_state, out_agreement, out_agreed_by, out_agreed_amount_minor, out_agreed_day::text as out_agreed_day, out_digest
-                      from melarc.terms_change_decision_facts(${changeId}::uuid)`,
-              )
-            ).rows[0]
-          : undefined;
-      return {
-        change:
-          facts === undefined
-            ? view
-            : { ...view, decision_facts: decisionFactsOf(facts as unknown as DecisionFactsRow) },
-        etag: termsChangeEtagOf(
-          row,
-          facts === undefined ? '' : (facts as unknown as DecisionFactsRow).out_digest,
-        ),
-      };
+      return this.#withFacts(tx, row, view, names);
     });
+  }
+
+  /** The change with the facts it is decided on, and the `ETag` that covers them: what the detail read and the recording of an agreement both answer. */
+  async #withFacts(
+    tx: ReturnType<typeof transactionOf>,
+    row: ChangeRow,
+    view: OrderTermsChangeView,
+    names: ReadonlyMap<string, string>,
+  ): Promise<TermsChangeAnswer> {
+    const facts =
+      row.state === 'REQUESTED'
+        ? ((
+            await tx.execute(
+              sql`select out_original_promise::text as out_original_promise, out_last_new_day::text as out_last_new_day, out_last_new_day_unknown, out_draft_code, out_draft_day::text as out_draft_day,
+                         out_draft_state, out_agreement, out_agreed_by, out_agreed_amount_minor, out_agreed_day::text as out_agreed_day, out_agreed_channel, out_recorded_by, out_recorded_at, out_digest
+                    from melarc.terms_change_decision_facts(${row.id}::uuid)`,
+            )
+          ).rows[0] as unknown as DecisionFactsRow | undefined)
+        : undefined;
+    return {
+      change:
+        facts === undefined ? view : { ...view, decision_facts: decisionFactsOf(facts, names) },
+      etag: termsChangeEtagOf(row, facts === undefined ? '' : facts.out_digest),
+    };
   }
 
   /** The hubs the session's own keys of repricing reach: every hub for an all-hub grant of either, otherwise the union of the hubs of the two grants. A route is shown by the key that opens the list. */
@@ -1272,6 +1405,26 @@ export class OrderTermsChanges {
     });
   }
 
+  /** What the database refused of a recorded agreement, as the answer the contract names. */
+  #agreementRefusal(error: unknown): ApiException | undefined {
+    if (serverErrorIn(error)?.code === '42501') {
+      return ApiException.of(ErrorCode.PermissionDenied, 'Not permitted');
+    }
+    const rule = guardRuleIn(error);
+    switch (guardReasonIn(error)) {
+      case 'STATE_CONFLICT':
+        return ApiException.of(
+          ErrorCode.StateConflict,
+          'The agreement cannot be recorded in this state',
+          rule === undefined ? undefined : { rule },
+        );
+      case 'VALIDATION_FAILED':
+        return invalid('/recipient_amount', rule ?? 'invalid');
+      default:
+        return undefined;
+    }
+  }
+
   /** What the database refused, as the answer the contract names. */
   #refusal(error: unknown): ApiException | undefined {
     if (serverErrorIn(error)?.code === '42501') {
@@ -1289,6 +1442,7 @@ export class OrderTermsChanges {
         return ApiException.of(
           ErrorCode.SelfApprovalForbidden,
           'The approver of a change is not its requester',
+          rule === undefined ? undefined : { rule },
         );
       case 'NOTIFICATION_FAILED':
         return ApiException.of(

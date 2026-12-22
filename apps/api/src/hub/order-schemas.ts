@@ -815,6 +815,17 @@ export const ORDER_TERMS_CHANGE_DECISION_BODY = described({
   },
 });
 
+/** The body of `recordOrderTermsAgreement` (5.208.0): how an officer received the recipient's agreement and the amount agreed; who recorded it, when and about which facts are the server's. */
+export const ORDER_TERMS_AGREEMENT_RECORD_BODY = described({
+  type: 'object',
+  required: ['channel', 'recipient_amount'],
+  additionalProperties: false,
+  properties: {
+    channel: { type: 'string', enum: ['PHONE_CALL', 'WHATSAPP'] },
+    recipient_amount: MONEY,
+  },
+});
+
 const TERMS_VIEW = {
   type: 'object',
   required: [
@@ -903,7 +914,6 @@ export const ORDER_TERMS_CHANGE_SCHEMA = described({
               type: 'string',
               enum: [
                 'NOT_NEEDED',
-                'NOT_ASKED',
                 'GIVEN',
                 'PRICE_REFUSED',
                 'DECLINED',
@@ -914,6 +924,17 @@ export const ORDER_TERMS_CHANGE_SCHEMA = described({
             agreed_by: { type: 'string', enum: ['RECIPIENT', 'DESIGNATED_RECEIVER'] },
             amount_due: MONEY,
             service_date: { type: 'string', format: 'date' },
+            recorded: {
+              type: 'object',
+              required: ['channel', 'recorded_by', 'recorded_at'],
+              additionalProperties: false,
+              properties: {
+                channel: { type: 'string', enum: ['PHONE_CALL', 'WHATSAPP'] },
+                recorded_by: UUID,
+                recorded_by_name: { type: ['string', 'null'] },
+                recorded_at: { type: 'string', format: 'date-time' },
+              },
+            },
           },
         },
       },

@@ -356,6 +356,8 @@ export const QUEUE_NEUTRAL_CALLS: readonly QueueNeutralCall[] = [
       ['POST', '/payer-corrections/{id}/decision', 'approvePayerCorrection'],
       ['POST', '/orders/{id}/terms-change', 'requestOrderTermsChange'],
       ['POST', '/order-terms-changes/{id}/decision', 'decideOrderTermsChange'],
+      // The officer's record of the recipient's agreement to a dearer change (contract 5.208.0): it moves no change into or out of a queue, and the change is still waiting for its decision.
+      ['POST', '/order-terms-changes/{id}/recipient-agreement', 'recordOrderTermsAgreement'],
     ],
   ),
   ...neutral(

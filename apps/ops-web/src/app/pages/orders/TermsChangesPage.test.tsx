@@ -10,6 +10,7 @@ import type { UserEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { ORDERS_WORDS } from '../../../platform/problem/orders-copy';
+import { formatInstant } from '../../../platform/time/format-time';
 import { serviceDateText } from '../pickup/pickup-presentation';
 import { installFakeApi, json, type FakeApi, type Handler } from '../../../test-support/fake-api';
 import { INTAKE_HUB_ID } from '../../../test-support/hub-intake-fixture';
@@ -813,10 +814,11 @@ describe('a price that raises a share (review of Batch 11, finding D)', () => {
       });
     });
 
-    // Break caught: the recipient's agreement given or taken for granted by this page (an entry for it, a button that records it), words that say a role or a key, or a link to a call page the session may not open.
-    it('says the recipient’s own agreement is recorded on the parcel’s call page, gives no way to record it here, and links the call only to a session that may open it', async () => {
+    // Break caught: the recipient's agreement taken for granted by the approval (an entry for it in the decision, a box the checker ticks), words that say a role or a key, or a link to a call page the session may not open.
+    // The agreement is recorded by the officer who received it, on its own panel and not in the approval (the owner's decision 7 of 22 December 2026: a checker cannot make the acceptance they approve on).
+    it('says the recipient’s own agreement is recorded on this page or on the parcel’s call page, gives the approval no entry for it, and links the call only to a session that may open it', async () => {
       const AGREEMENT =
-        'The recipient’s own agreement to the new amount is not recorded yet, so nothing was changed. An officer records it on the parcel’s call page (a parcel held for the office offers the follow-up for exactly this change); it cannot be given from this page. Approve again once it is recorded.';
+        'The recipient’s own agreement to the new amount is not recorded yet, so nothing was changed. An officer who received it by phone or on WhatsApp records it on this page, or it is recorded on the parcel’s call page. Approve again once it is recorded, and not by the officer who recorded it.';
       const view = openChange(
         RECIPIENT_RISE,
         {
@@ -833,7 +835,7 @@ describe('a price that raises a share (review of Batch 11, finding D)', () => {
         'href',
         `/pre-dispatch-confirmation/${RECIPIENT_RISE.order_id as string}`,
       );
-      // Nothing here records it: no entry, no field, no button.
+      // The approval gives no way to say it: no entry, no field, no box.
       expect(consentGroup(dialog)).toBeNull();
       expect(dialog.queryByRole('textbox', { name: /agree/i })).toBeNull();
       expect(sent(decisionOf(RECIPIENT_RISE))).toHaveLength(1);
@@ -1187,9 +1189,9 @@ describe('what the decision rests on, beside the change', () => {
     expect(factOf(D.firstPromise)).toHaveTextContent(day(FACTS.original_promise as string));
     expect(factOf(D.lastNewDay)).toHaveTextContent(day(FACTS.last_new_day as string));
     expect(factOf(D.draft)).toHaveTextContent(D.noDraft);
-    // No call is behind this change: the approval asks for no agreement, and the page says so instead of saying that one is missing.
-    expect(factOf(D.agreement)).toHaveTextContent(D.agreementIs.NOT_ASKED);
-    expect(factOf(D.next)).toHaveTextContent(D.nextStep.NOT_ASKED);
+    // No call is behind this change and the recipient's share rises: the approval asks for the agreement whatever the change is behind (contract 5.208.0), and none is recorded, so the page says so and what to do.
+    expect(factOf(D.agreement)).toHaveTextContent(D.agreementIs.MISSING);
+    expect(factOf(D.next)).toHaveTextContent(D.nextStep.MISSING);
     // The general sentence, which could not tell whether the agreement was recorded, is not said where the API told.
     expect(screen.queryByText(ORDERS_WORDS.terms.needs.recipient)).toBeNull();
     expect(screen.queryByText(ORDERS_WORDS.terms.notShown.lead)).toBeNull();
@@ -1273,7 +1275,6 @@ describe('what the decision rests on, beside the change', () => {
   // the database holds that the state is the approval's own answer.)
   it.each([
     ['NOT_NEEDED', false],
-    ['NOT_ASKED', false],
     ['GIVEN', false],
     ['PRICE_REFUSED', true],
     ['DECLINED', true],
@@ -1382,5 +1383,226 @@ describe('what the decision rests on, beside the change', () => {
       expect(factOf(D.agreement)).toHaveTextContent(/agreed to pay/);
     });
     expect(factOf(D.next)).toHaveTextContent(D.nextStep.GIVEN);
+  });
+});
+
+/**
+ * **The recipient's agreement, recorded by the officer who received it** (the owner's decisions 1 and 7 of 22 December 2026; contract 5.208.0; `recordOrderTermsAgreement`). Beside the facts of a change that waits and
+ * raises the recipient's own share, an officer who holds the key that asks for a repricing records what the recipient agreed to pay: **how they received it is asked of them with nothing chosen** and is sent as it was (a
+ * message on WhatsApp is never a phone call), **the amount is the one the API proposed** (the page works out none), and it is sent on the version of the change that was read, under a key, after a confirmation. It
+ * is financial consent and nothing else. The answers are the real ones: `terms-change-reprice-read` (the change that waits, with the agreement missing) and `terms-change-reprice-recorded` (the answer of the recording),
+ * captured from the API; every other state below is the real read with only the agreement changed, and says so.
+ */
+describe('the recipient’s agreement, recorded by the officer who received it', () => {
+  const WAITING = captured('terms-change-reprice-read');
+  const RECORDED = captured('terms-change-reprice-recorded');
+  const WID = WAITING.id as string;
+  const WREAD = `GET /order-terms-changes/${WID}`;
+  const WRECORD = `POST /order-terms-changes/${WID}/recipient-agreement`;
+  const R = ORDERS_WORDS.terms.record;
+  const D = ORDERS_WORDS.terms.decisionFacts;
+  const MAKER = ['hub.read', 'pricing.correction.create', 'pricing.reprice.request'];
+  const at = `/order-terms-changes/${WID}`;
+  const FACTS = WAITING.decision_facts as Record<string, unknown>;
+  /** The real read, with the recipient's agreement told another way: a SYNTHETIC variation, of that member alone. */
+  const told = (agreement: Record<string, unknown>) => ({
+    ...WAITING,
+    decision_facts: { ...FACTS, recipient_agreement: agreement },
+  });
+  const AFTER = (WAITING.proposed as { payer_allocation: { recipient_minor: number } })
+    .payer_allocation.recipient_minor;
+  const radios = () => screen.getAllByRole<HTMLInputElement>('radio');
+  const openIt = (handlers: Record<string, Handler> = {}, keys: readonly string[] = MAKER) =>
+    open({ [WREAD]: () => json(200, WAITING, { ETag: '"w1"' }), ...handlers }, keys, at);
+  async function recording(user: UserEvent, how: string) {
+    await user.click(await screen.findByRole('radio', { name: how }));
+    await user.click(screen.getByRole('button', { name: R.act }));
+    return within(await screen.findByRole('alertdialog'));
+  }
+
+  // Break caught: a channel chosen for the officer (a default, the first of the list), or a record offered to an officer who may not ask for a repricing.
+  it('offers the record beside the facts to the officer who may ask for a repricing, with nothing chosen for them', async () => {
+    openIt();
+    expect(await screen.findByRole('heading', { name: R.title })).toBeVisible();
+    expect(screen.getByText(R.lead('GH₵35.00', 'GH₵80.00'))).toBeVisible();
+    expect(radios().map((radio) => radio.labels?.[0]?.textContent)).toEqual([
+      R.channels.PHONE_CALL,
+      R.channels.WHATSAPP,
+    ]);
+    expect(radios().some((radio) => radio.checked)).toBe(false);
+    // The facts say the agreement is missing and where it is recorded.
+    expect(factOf(D.agreement)).toHaveTextContent(D.agreementIs.MISSING);
+    expect(sent(WRECORD)).toHaveLength(0);
+    expect(document.body.textContent).not.toMatch(FORBIDDEN);
+  });
+
+  // Break caught: an officer who may only read, or decide, drawn a record they cannot make (it would be drawn and then refused).
+  it('offers nothing to an officer who may not ask for a repricing', async () => {
+    openIt({}, CHECKER);
+    expect(await screen.findByRole('heading', { name: D.title })).toBeVisible();
+    expect(screen.queryByRole('heading', { name: R.title })).toBeNull();
+    expect(screen.queryByRole('button', { name: R.act })).toBeNull();
+  });
+
+  // Break caught: a record drawn where it is of no use: an agreement that stands already (a call's or an officer's), none asked for, a change that is decided, or facts the API did not give (nothing is guessed).
+  it.each([
+    [
+      'the agreement stands (a call’s)',
+      told({
+        state: 'GIVEN',
+        agreed_by: 'RECIPIENT',
+        amount_due: { amount_minor: AFTER, currency: 'GHS' },
+        service_date: '2026-12-22',
+      }),
+    ],
+    ['none is asked for', told({ state: 'NOT_NEEDED' })],
+    ['the change is decided', { ...WAITING, state: 'REJECTED', decision_facts: undefined }],
+    ['the API gave no facts', { ...WAITING, decision_facts: undefined }],
+  ])('offers no record where %s', async (_name, change) => {
+    openIt({ [WREAD]: () => json(200, change, { ETag: '"w1"' }) });
+    await screen
+      .findByRole('link', { name: ORDERS_WORDS.terms.notShown.openOrder })
+      .catch(() => undefined);
+    await waitFor(() => {
+      expect(screen.queryByRole('heading', { name: /Loading/ })).toBeNull();
+    });
+    expect(screen.queryByRole('heading', { name: R.title })).toBeNull();
+    expect(screen.queryByRole('button', { name: R.act })).toBeNull();
+  });
+
+  // Break caught: a record sent without saying how it was received, or the channel left to a default.
+  it('asks how it was received before it asks to confirm, and sends nothing until it is said', async () => {
+    const { user } = openIt();
+    await user.click(await screen.findByRole('button', { name: R.act }));
+    expect(await screen.findByText(R.channelRequired)).toBeVisible();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(sent(WRECORD)).toHaveLength(0);
+  });
+
+  // Break caught: a message on WhatsApp sent as a phone call (or the reverse), an amount the page worked out or typed, a record sent without the version read or without a key, or one sent without a confirmation.
+  it.each([
+    ['PHONE_CALL', R.channels.PHONE_CALL, R.how.PHONE_CALL],
+    ['WHATSAPP', R.channels.WHATSAPP, R.how.WHATSAPP],
+  ] as const)(
+    'confirms, then sends %s as it was, with the amount the API proposed, on the version read and under a key, and says it was recorded',
+    async (channel, label, how) => {
+      let reads = 0;
+      const { user } = openIt({
+        [WREAD]: () => {
+          reads += 1;
+          return reads === 1
+            ? json(200, WAITING, { ETag: '"w1"' })
+            : json(200, RECORDED, { ETag: '"w2"' });
+        },
+        [WRECORD]: () => json(201, RECORDED, { ETag: '"w2"' }),
+      });
+      const dialog = await recording(user, label);
+      // The consequence says what is being recorded, by what, and that it is kept with the officer's name.
+      expect(dialog.getByText(R.confirmBody('GH₵80.00', how))).toBeVisible();
+      expect(sent(WRECORD)).toHaveLength(0);
+      await user.click(dialog.getByRole('button', { name: R.confirmYes }));
+      expect(await screen.findByText(R.done)).toBeVisible();
+      const request = sent(WRECORD)[0];
+      expect(request?.headers.get('If-Match')).toBe('"w1"');
+      expect(request?.headers.get('Idempotency-Key')).toMatch(/^[0-9a-f-]{36}$/);
+      expect(await bodyOf(request)).toEqual({
+        channel,
+        recipient_amount: { amount_minor: AFTER, currency: 'GHS' },
+      });
+      // The change is read again: the record is among the facts, and the panel that records it is gone.
+      await waitFor(() => {
+        expect(reads).toBe(2);
+      });
+      await waitFor(() => {
+        expect(screen.queryByRole('heading', { name: R.title })).toBeNull();
+      });
+      expect(factOf(D.recordedLabel)).toBeVisible();
+    },
+  );
+
+  // Break caught: the record told as a call's agreement (no mention of how or by whom).
+  it('tells how the agreement an officer recorded was received, who recorded it and when', async () => {
+    openIt({ [WREAD]: () => json(200, RECORDED, { ETag: '"w2"' }) });
+    expect(await screen.findByRole('heading', { name: D.title })).toBeVisible();
+    const recorded = (
+      RECORDED.decision_facts as {
+        recipient_agreement: {
+          recorded: {
+            channel: 'PHONE_CALL' | 'WHATSAPP';
+            recorded_by_name: string;
+            recorded_at: string;
+          };
+        };
+      }
+    ).recipient_agreement.recorded;
+    expect(factOf(D.recordedLabel)).toHaveTextContent(
+      D.recordedAs(
+        D.recordedHow[recorded.channel],
+        recorded.recorded_by_name,
+        formatInstant(recorded.recorded_at) ?? '',
+      ),
+    );
+    expect(factOf(D.agreement)).toHaveTextContent(/agreed to pay/);
+  });
+
+  // Break caught: a call's agreement told as a record made by an officer, with a way, a person and a time it does not have.
+  it('tells a call’s agreement with none of it', async () => {
+    openIt({
+      [WREAD]: () =>
+        json(
+          200,
+          told({
+            state: 'GIVEN',
+            agreed_by: 'RECIPIENT',
+            amount_due: { amount_minor: AFTER, currency: 'GHS' },
+            service_date: '2026-12-22',
+          }),
+          { ETag: '"w1"' },
+        ),
+    });
+    expect(await screen.findByRole('heading', { name: D.title })).toBeVisible();
+    expect(factOf(D.agreement)).toHaveTextContent(/agreed to pay/);
+    expect(screen.queryByText(D.recordedLabel)).toBeNull();
+  });
+
+  // Break caught: a refusal of the record told as a generic failure, or as a record that was made: each says what is true and what to do.
+  it.each([
+    [
+      'agreement_recorded',
+      /An agreement is already recorded for this change\. Read it again to see it/,
+    ],
+    [
+      'agreement_not_needed',
+      /does not raise what the recipient pays, so there is no agreement to record/,
+    ],
+    ['stale', /decided or changed after you opened it/],
+  ])('tells the refusal %s in its words, and records nothing', async (rule, words) => {
+    const { user } = openIt({
+      [WRECORD]: () => refusal(409, 'STATE_CONFLICT', { rule }),
+    });
+    const dialog = await recording(user, R.channels.WHATSAPP);
+    await user.click(dialog.getByRole('button', { name: R.confirmYes }));
+    expect(await dialog.findByText(words)).toBeVisible();
+    expect(screen.queryByText(R.done)).toBeNull();
+    expect(sent(WRECORD)).toHaveLength(1);
+  });
+
+  // Break caught: the officer who recorded the agreement offered the decision in words that say nothing of why another officer decides (the API refuses it).
+  it('tells the officer who recorded the agreement, whose approval is refused, that a different officer decides', async () => {
+    const { user } = open(
+      {
+        [WREAD]: () => json(200, RECORDED, { ETag: '"w2"' }),
+        [`POST /order-terms-changes/${WID}/decision`]: () =>
+          refusal(403, 'SELF_APPROVAL_FORBIDDEN', { rule: 'agreement_self_recorded' }),
+      },
+      [...CHECKER, 'pricing.reprice.request'],
+      at,
+    );
+    await user.click(await screen.findByRole('button', { name: 'Approve' }));
+    const dialog = within(await screen.findByRole('alertdialog'));
+    await user.click(dialog.getByRole('button', { name: 'Yes, approve' }));
+    expect(
+      await dialog.findByText(/You recorded the recipient’s agreement this change rests on/),
+    ).toBeVisible();
   });
 });

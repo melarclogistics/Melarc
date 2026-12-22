@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import {
@@ -13,8 +15,9 @@ import {
  * request Ops declined (or a place typed another way) turned the pending change into a free-standing correction that raised the price with nothing agreed (`place-agreement.db.test.ts` once expected exactly that).
  * Every case is the real call, the real decision of the place and the real decision of the terms over a real PostgreSQL, with the sessions of this file alone.
  *
- * What stays as built, and is **the owner's to rule**: an independent correction by an officer, with no call, no day and no request waiting, which can raise the recipient's share with no agreement of the recipient
- * (S1.39g). One case below records it as it stands, so that a ruling has to change that case.
+ * **The independent correction is no longer an exception** (the owner's decision 1 of 22 December 2026, migration `0264`): an officer's own change, with no call, no day and no request waiting, needs the agreement of
+ * each payer whose share it raises exactly as a change a call asked for does. The last suite below holds that on the real routes: refused with nothing changed, the way to the agreement (an officer's record of what the
+ * recipient agreed, as it was received), recipient-only, Vendor-only and both shares, the Vendor-funded parcel upgraded to GH₵80, and that a declined request, a replay and a refusal take nothing away or add nothing.
  */
 let world: ConsentWorld;
 let kit: ReturnType<typeof consentKit>;
@@ -290,17 +293,195 @@ describe('Round 2 §2.3: the party that asks for an upgrade pays the difference,
   });
 });
 
-describe('the independent correction, as it stands (the owner’s ruling is pending)', () => {
-  // RECORDED AS BUILT, NOT RATIFIED. S1.39g gave an officer a correction no call and no day is behind (a vendor's mistake of an address, say); the approval of such a change asks for no agreement of the recipient even when
-  // the recipient's share rises. The owner's recommendation is consent whenever a payer's share rises, and no ruling was given: a ruling changes this case and the writer, the checker and the screens together.
-  it('approves a dearer place that no call, day or request is behind with no agreement of the recipient', async () => {
+describe('an officer’s own correction needs each payer’s agreement to what it raises (the owner’s decision 1 of 22 December 2026)', () => {
+  // The case that stood here recorded the correction as built, with no ruling: a dearer place no call, day or request was behind was approved with nothing agreed (S1.39g). It is refused now, for every writer, and
+  // nothing the order holds, the notices or the change itself moves.
+  // AC-SLICE-002-46: clause: nothing changes until Ops records the amount and the agreement, whatever the change is behind: the correction that no call asked for is refused for want of the recipient's agreement.
+  it('refuses a dearer place that no call, day or request is behind for want of the recipient’s agreement, and changes nothing', async () => {
     const ready = await oneRun();
     const [order] = ready.orders as [string];
     const before = await kit.standing(order);
-    const approved = await kit.terms(order, KASOA_PLACE, 'APPROVE');
-    expect(approved.decided.status, approved.decided.text).toBe(200);
+    const requested = await kit.asks(order, { address: KASOA_PLACE });
+    // The checker is told what is missing, and what to do about it (nothing was asked of a call: there is none).
+    expect(await kit.factsOf(requested)).toEqual({ state: 'MISSING' });
+    kit.refusedForWantOfAgreement(await kit.decides(requested, 'APPROVE'));
+    expect(await kit.standing(order), 'the order after the refusal').toEqual(before);
+    expect((await kit.changeOf(requested.id))?.state).toBe('REQUESTED');
+    expect(await kit.envelopesOf(requested.id), 'notices written by a refusal').toBe(0);
+    expect(await kit.evidenceOf(order)).toEqual([]);
+    expect(await kit.attemptsOf(order)).toBe(0);
+  });
+
+  // The way to the agreement: an officer who received it records it as it was received. It is financial consent and nothing else: no call is made, nothing is agreed in a call's name and the delivery is not confirmed.
+  // AC-SLICE-002-46: clause: Ops records the amount and the agreement through the order-terms change, the channel as it was, and a financial agreement confirms nothing about the delivery.
+  it.each(['PHONE_CALL', 'WHATSAPP'] as const)(
+    'approves the correction once an officer has recorded the recipient’s agreement received by %s, told as it was, and confirms nothing of the delivery',
+    async (channel) => {
+      const ready = await oneRun();
+      const [order] = ready.orders as [string];
+      const due = await kit.priceOfKasoa(order);
+      const requested = await kit.asks(order, { address: KASOA_PLACE });
+      const recorded = await kit.agrees(requested, { channel });
+      expect(recorded.status, recorded.text).toBe(201);
+      // The checker is told who agreed, to what, how it was received, who recorded it and when.
+      expect(await kit.factsOf(requested)).toMatchObject({
+        state: 'GIVEN',
+        agreed_by: 'RECIPIENT',
+        amount_due: { amount_minor: due, currency: 'GHS' },
+        recorded: { channel, recorded_by: kit.officer.identity.id },
+      });
+      const approved = await kit.decides(requested, 'APPROVE');
+      expect(approved.status, approved.text).toBe(200);
+      expect((await kit.standing(order))?.recipient).toBe(String(due));
+      // What the record holds, as the database keeps it: the payer's role, the amount, the channel as it was and the authenticated officer.
+      expect(await kit.evidenceOf(order)).toEqual([
+        expect.objectContaining({
+          agreed_by: 'RECIPIENT',
+          channel,
+          recipient_amount_minor: String(due),
+          recorded_by: kit.officer.identity.id,
+          change_id: requested.id,
+        }),
+      ]);
+      // Never a call: no attempt, no agreement of a call, and the delivery's own call is still to be made (the order was not confirmed by a financial consent).
+      expect(await kit.attemptsOf(order), 'calls made').toBe(0);
+      expect(await kit.agreementsOf(order), 'agreements of a call').toEqual([]);
+      expect((await kit.record(order)).state).toBe('AWAITING_ATTEMPT');
+      // One notice, for the one payer whose own portion moved.
+      expect(await kit.envelopesOf(requested.id)).toBe(1);
+    },
+  );
+
+  // A replay answers as the first did and writes nothing twice: one record, one decision, one notice.
+  it('answers the retry of the record and of the decision as the first, with one record, one change of the order and one notice', async () => {
+    const ready = await oneRun();
+    const [order] = ready.orders as [string];
+    const requested = await kit.asks(order, { address: KASOA_PLACE });
+    const key = randomUUID();
+    const first = await kit.agrees(requested, { key });
+    const second = await kit.agrees(requested, { key });
+    expect(first.status, first.text).toBe(201);
+    expect(second.status, second.text).toBe(201);
+    expect(second.text).toBe(first.text);
+    expect(await kit.evidenceOf(order)).toHaveLength(1);
+    const decision = randomUUID();
+    const approved = await kit.decides(requested, 'APPROVE', { key: decision });
+    expect(approved.status, approved.text).toBe(200);
+    const after = await kit.standing(order);
+    const again = await kit.decides(requested, 'APPROVE', { key: decision });
+    expect(again.status, again.text).toBe(200);
+    expect(again.text).toBe(approved.text);
+    expect(await kit.standing(order)).toEqual(after);
+    expect(await kit.envelopesOf(requested.id), 'notices after the replay').toBe(1);
+    expect(await kit.evidenceOf(order)).toHaveLength(1);
+  });
+
+  // Declining a request cannot erase the requirement, and nothing a decline did takes the officer's record away: the change that was asked beside the request stays refused until the agreement is recorded, then is approved.
+  // AC-SLICE-002-05: clause: a declined request, a later answered call or a new official number never leaves an earlier agreement in force: the requirement stays and the agreement is recorded afresh.
+  it('keeps the requirement after Ops declines the request, until an officer records the agreement', async () => {
+    const ready = await oneRun();
+    const [order] = ready.orders as [string];
+    expect((await kit.call(ready.rider, order, kit.toKasoa())).status).toBe(201);
+    const before = await kit.standing(order);
+    const waiting = await kit.asks(order, { address: KASOA_PLACE });
+    await kit.answerRequest(order, 'DECLINE');
+    kit.refusedForWantOfAgreement(await kit.decides(waiting, 'APPROVE'));
+    expect(await kit.standing(order)).toEqual(before);
+    expect((await kit.agrees(waiting)).status).toBe(201);
+    const approved = await kit.decides(waiting, 'APPROVE');
+    expect(approved.status, approved.text).toBe(200);
     expect(Number((await kit.standing(order))?.recipient)).toBeGreaterThan(
       Number(before?.recipient),
     );
+    expect((await kit.requestsOf(order)).map((request) => request.decision)).toEqual(['DECLINED']);
+  });
+
+  // Each payer separately: a Vendor-funded parcel's own share rises, the recipient's does not, so only the Vendor consents and nothing is asked of the recipient (and an agreement is refused as not needed).
+  // AC-SLICE-002-46: clause: the Vendor consents before its own obligation grows, whatever the change is behind; the recipient's agreement is asked only where the recipient's own share rises.
+  it('asks the Vendor’s consent alone when only the Vendor’s share rises, and nothing of the recipient', async () => {
+    const ready = await vendorFunded();
+    const [order] = ready.orders as [string];
+    const before = await kit.standing(order);
+    const requested = await kit.asks(order, { address: KASOA_PLACE });
+    expect(await kit.factsOf(requested)).toEqual({ state: 'NOT_NEEDED' });
+    kit.refusedFor(await kit.decides(requested, 'APPROVE'), 'vendor_consent_required');
+    expect(await kit.standing(order)).toEqual(before);
+    // The recipient's share does not rise, so there is nothing for the recipient to agree to.
+    const needless = await kit.agrees(requested);
+    expect(needless.status, needless.text).toBe(409);
+    expect(kit.ruleOf(needless)).toBe('agreement_not_needed');
+    const approved = await kit.decides(requested, 'APPROVE', { vendorConsent: PHONE });
+    expect(approved.status, approved.text).toBe(200);
+    expect((await kit.standing(order))?.recipient).toBe('0');
+    expect(Number((await kit.standing(order))?.sender)).toBeGreaterThan(Number(before?.sender));
+    expect(await kit.envelopesOf(requested.id), 'one notice, for the Vendor').toBe(1);
+  });
+
+  // Both shares rise: each payer's agreement is its own and neither stands for the other.
+  // AC-SLICE-002-46: clause: with both portions rising the Vendor's consent and the recipient's agreement are each asked, and neither stands for the other.
+  it('asks both the Vendor’s consent and the recipient’s agreement when both shares rise, each its own', async () => {
+    const ready = await oneRun();
+    const [order] = ready.orders as [string];
+    await kit.correctPayer(order, {
+      payer_intent: 'SPLIT',
+      split_basis: 'PERCENTAGE',
+      split_sender_percentage: 50,
+    });
+    const before = await kit.standing(order);
+    const requested = await kit.asks(order, { address: KASOA_PLACE });
+    const proposed = await kit.changeOf(requested.id);
+    expect(Number(proposed?.sender_to)).toBeGreaterThan(Number(proposed?.sender_from));
+    expect(Number(proposed?.recipient_to)).toBeGreaterThan(Number(proposed?.recipient_from));
+    // Neither given: the Vendor's consent is asked first. Then only the Vendor's: the recipient's agreement is missing.
+    kit.refusedFor(await kit.decides(requested, 'APPROVE'), 'vendor_consent_required');
+    kit.refusedForWantOfAgreement(
+      await kit.decides(requested, 'APPROVE', { vendorConsent: PHONE }),
+    );
+    // Only the recipient's: the Vendor's consent is still asked.
+    expect((await kit.agrees(requested, { channel: 'WHATSAPP' })).status).toBe(201);
+    kit.refusedFor(await kit.decides(requested, 'APPROVE'), 'vendor_consent_required');
+    expect(await kit.standing(order), 'the order after three refusals').toEqual(before);
+    expect(await kit.envelopesOf(requested.id)).toBe(0);
+    const approved = await kit.decides(requested, 'APPROVE', { vendorConsent: PHONE });
+    expect(approved.status, approved.text).toBe(200);
+    expect(await kit.standing(order)).toMatchObject({
+      sender: String(proposed?.sender_to),
+      recipient: String(proposed?.recipient_to),
+    });
+    expect(
+      await kit.envelopesOf(requested.id),
+      'one notice for each payer whose portion moved',
+    ).toBe(2);
+  });
+
+  // The owner's example, on an officer's own correction: the Vendor is responsible for GH₵35 and stays so, the parcel is upgraded to the GH₵80 corridor, and the recipient agrees to the additional GH₵45.
+  // AC-SLICE-002-46: clause: the party that asks for an upgrade pays the difference and agrees to it, and the Vendor stays at GH₵35: nothing changes until the recipient's agreement to the GH₵45 is recorded.
+  it('upgrades the Vendor-funded GH₵35 parcel to GH₵80 with the Vendor at GH₵35 and the recipient agreeing to the additional GH₵45', async () => {
+    const ready = await vendorFunded();
+    const [order] = ready.orders as [string];
+    await kit.correctPayer(order, {
+      payer_intent: 'SPLIT',
+      split_basis: 'FIXED_AMOUNT',
+      split_sender_amount: { amount_minor: 3500, currency: 'GHS' },
+    });
+    expect(await kit.standing(order)).toMatchObject({ sender: '3500', recipient: '0' });
+    const requested = await kit.asks(order, { address: KASOA_PLACE });
+    expect(await kit.changeOf(requested.id)).toMatchObject({
+      sender_from: 3500,
+      sender_to: 3500,
+      recipient_from: 0,
+      recipient_to: 4500,
+    });
+    // Nothing of the Vendor's is asked (its own obligation does not grow); the recipient's agreement is.
+    kit.refusedForWantOfAgreement(await kit.decides(requested, 'APPROVE'));
+    // The amount agreed is the recipient's share the change proposes: the whole GH₵80 is not the recipient's agreement to the GH₵45.
+    const whole = await kit.agrees(requested, { amount: 8000 });
+    expect(whole.status, whole.text).toBe(400);
+    expect(await kit.evidenceOf(order)).toEqual([]);
+    expect((await kit.agrees(requested, { amount: 4500, channel: 'WHATSAPP' })).status).toBe(201);
+    const approved = await kit.decides(requested, 'APPROVE');
+    expect(approved.status, approved.text).toBe(200);
+    expect(await kit.standing(order)).toMatchObject({ sender: '3500', recipient: '4500' });
+    expect(await kit.envelopesOf(requested.id), 'one notice, for the recipient').toBe(1);
   });
 });

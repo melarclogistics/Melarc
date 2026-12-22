@@ -985,10 +985,11 @@ export const ORDERS_WORDS = {
         `${code}, for ${day} (${state})`,
       agreementIs: {
         NOT_NEEDED: 'Not needed: the recipient’s share does not go up.',
-        NOT_ASKED:
-          'Not asked for: no call or day is behind this change, so the approval does not ask for it. The recipient’s share goes up and the recipient is told after.',
-        GIVEN: (by: string, amount: string, day: string): string =>
-          `${by} agreed to pay ${amount} for ${day}.`,
+        // The day is told where the record names one (an order not yet in the delivery pipeline has none): never a day that was not recorded.
+        GIVEN: (by: string, amount: string, day: string | undefined): string =>
+          day === undefined
+            ? `${by} agreed to pay ${amount}.`
+            : `${by} agreed to pay ${amount} for ${day}.`,
         SPOKEN_BY_RECEIVER: (amount: string | undefined, day: string): string =>
           amount === undefined
             ? `A receiver the recipient named proposed this place for ${day}. No amount was recorded for them, and what a receiver says never raises what the recipient pays.`
@@ -1003,24 +1004,51 @@ export const ORDERS_WORDS = {
       by: { RECIPIENT: 'The recipient', DESIGNATED_RECEIVER: 'A receiver the recipient named' },
       nextStep: {
         NOT_NEEDED: 'Nothing more is needed from the recipient: decide the change.',
-        NOT_ASKED:
-          'Decide the change knowing that the recipient has not agreed to the higher amount. To have the agreement first, record it on a call.',
-        GIVEN: 'The recipient’s agreement stands: decide the change.',
+        GIVEN:
+          'The recipient’s agreement stands: decide the change. The officer who recorded it does not decide it.',
         SPOKEN_BY_RECEIVER:
-          'The approval will be refused. The recipient is to agree to this amount themselves: record it on the parcel’s call page.',
+          'The approval will be refused. The recipient is to agree to this amount themselves: an officer who received it from the recipient records it here, or on the parcel’s call page.',
         PRICE_REFUSED:
-          'The approval will be refused while the refusal stands. Reject this change, or have the refusal settled first.',
+          'The approval will be refused while the refusal stands. Reject this change, have the refusal settled first, or record the recipient’s agreement here if they have now agreed.',
         DECLINED:
-          'The approval will be refused. The recipient is to agree to this amount for a place that stands, on a call.',
+          'The approval will be refused. The recipient is to agree to this amount: an officer who received it by phone or on WhatsApp records it here, or it is agreed on a call.',
         MISSING:
-          'The approval will be refused. Record the recipient’s agreement to this amount on the parcel’s call page first: a parcel held for the office offers the follow-up for exactly this change.',
+          'The approval will be refused. An officer who received the recipient’s agreement to this amount by phone or on WhatsApp records it here, or it is recorded on the parcel’s call page. Another officer then decides.',
       },
+      /** How the agreement an officer recorded was received, who recorded it and when: told beside the agreement and never for the agreement a call carries. */
+      recordedLabel: 'How it was recorded',
+      recordedAs: (how: string, who: string, when: string): string =>
+        `Received ${how}, recorded by ${who} on ${when}.`,
+      recordedHow: { PHONE_CALL: 'by phone call', WHATSAPP: 'in a message on WhatsApp' },
+      recordedByUnknown: 'an officer',
     },
     needs: {
       sender:
         'The sender’s share goes up, so the sender’s consent has to be recorded: how it was given, and who gave it. The senior officer who decides records it with the decision.',
       recipient:
-        'The recipient’s share goes up, so the recipient’s own agreement to the new amount has to be recorded on a call by an officer. This page cannot record it and cannot tell whether it is recorded: where it is needed and missing, the approval is refused and nothing changes.',
+        'The recipient’s share goes up, so the recipient’s own agreement to the new amount has to be recorded first: on a call, or by an officer who received it by phone or on WhatsApp, on this page. Where it is needed and missing, the approval is refused and nothing changes.',
+    },
+    /**
+     * **The recipient's agreement, recorded by the officer who received it** (the owner's decisions 1 and 7 of 22 December 2026; contract 5.208.0): how it was received, as it was (a message on WhatsApp is never a
+     * phone call), asked of the officer with nothing chosen for them, and kept with their name and the time. It is financial consent and nothing else: no call is made and the delivery is not confirmed. **Drafts for the Product Owner.**
+     */
+    record: {
+      title: 'Record the recipient’s agreement',
+      lead: (before: string, after: string): string =>
+        `This change raises what the recipient pays, from ${before} to ${after}. If the recipient has agreed to pay ${after} and you received that agreement yourself, record it here. It is kept with your name and the time. It is not a call, and it does not confirm the delivery.`,
+      channelLegend: 'How you received the agreement',
+      channelHelp:
+        'Nothing is chosen for you. A message on WhatsApp is not recorded as a phone call.',
+      channels: { PHONE_CALL: 'By phone call', WHATSAPP: 'In a message on WhatsApp' },
+      channelRequired: 'Choose how you received the agreement.',
+      act: 'Record the agreement',
+      confirmTitle: 'Record the recipient’s agreement?',
+      confirmBody: (amount: string, how: string): string =>
+        `You are recording that the recipient agreed to pay ${amount}, received ${how}. It is kept with your name and the time and cannot be changed. A different officer decides the change.`,
+      confirmYes: 'Yes, record it',
+      cancel: 'Not yet',
+      how: { PHONE_CALL: 'by phone call', WHATSAPP: 'in a message on WhatsApp' },
+      done: 'The recipient’s agreement is recorded. A different officer can now decide this change.',
     },
     /**
      * **The sender's consent, entered by the officer who decides** (finding D): how it was given and who gave it, **nothing chosen and nothing filled in for the officer**, asked for only where the sender's own share
@@ -2002,6 +2030,52 @@ export const ORDERS_COPY: readonly CopyRule[] = [
   },
   { operation: 'decideOrderTermsChange', text: 'The decision was not saved.' },
   { operation: 'decideOrderTermsChange', code: 'PERMISSION_DENIED', text: SENIOR_DECIDES },
+  { operation: 'recordOrderTermsAgreement', text: 'The agreement was not recorded.' },
+  {
+    operation: 'recordOrderTermsAgreement',
+    code: 'PERMISSION_DENIED',
+    text: cannotText('pricing.reprice.request', 'record what the recipient agreed to pay'),
+  },
+  { operation: 'recordOrderTermsAgreement', code: 'NOT_FOUND', text: ORDERS_WORDS.terms.notFound },
+  {
+    operation: 'recordOrderTermsAgreement',
+    code: 'HUB_SCOPE_VIOLATION',
+    text: 'This change is at a hub your account does not work in.',
+  },
+  {
+    operation: 'recordOrderTermsAgreement',
+    code: 'STATE_CONFLICT',
+    text: 'This change is not as it was when you opened it, so the agreement was not recorded. Read it again.',
+  },
+  {
+    operation: 'recordOrderTermsAgreement',
+    context: 'stale',
+    code: 'STATE_CONFLICT',
+    text: ORDERS_WORDS.terms.stale,
+  },
+  {
+    operation: 'recordOrderTermsAgreement',
+    context: 'already_decided',
+    code: 'STATE_CONFLICT',
+    text: ORDERS_WORDS.terms.stale,
+  },
+  {
+    operation: 'recordOrderTermsAgreement',
+    context: 'agreement_not_needed',
+    code: 'STATE_CONFLICT',
+    text: 'This change does not raise what the recipient pays, so there is no agreement to record.',
+  },
+  {
+    operation: 'recordOrderTermsAgreement',
+    context: 'agreement_recorded',
+    code: 'STATE_CONFLICT',
+    text: 'An agreement is already recorded for this change. Read it again to see it.',
+  },
+  {
+    operation: 'recordOrderTermsAgreement',
+    code: 'VALIDATION_FAILED',
+    text: 'The amount is not the one this change asks the recipient to pay, so nothing was recorded. Read the change again.',
+  },
   { operation: 'decideOrderTermsChange', code: 'NOT_FOUND', text: ORDERS_WORDS.terms.notFound },
   {
     operation: 'decideOrderTermsChange',
@@ -2038,7 +2112,13 @@ export const ORDERS_COPY: readonly CopyRule[] = [
     operation: 'decideOrderTermsChange',
     context: 'recipient_agreement_required',
     code: 'STATE_CONFLICT',
-    text: 'The recipient’s own agreement to the new amount is not recorded yet, so nothing was changed. An officer records it on the parcel’s call page (a parcel held for the office offers the follow-up for exactly this change); it cannot be given from this page. Approve again once it is recorded.',
+    text: 'The recipient’s own agreement to the new amount is not recorded yet, so nothing was changed. An officer who received it by phone or on WhatsApp records it on this page, or it is recorded on the parcel’s call page. Approve again once it is recorded, and not by the officer who recorded it.',
+  },
+  {
+    operation: 'decideOrderTermsChange',
+    context: 'agreement_self_recorded',
+    code: 'SELF_APPROVAL_FORBIDDEN',
+    text: 'You recorded the recipient’s agreement this change rests on, so a different officer decides it. Nothing was changed.',
   },
   {
     operation: 'decideOrderTermsChange',

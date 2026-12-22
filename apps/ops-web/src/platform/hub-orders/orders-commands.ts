@@ -11,6 +11,7 @@ import {
   parseReopened,
   parseCorrection,
   parseTermsChange,
+  type AgreementChannel,
   type TermsChangeView,
   parseReversal,
   parseTerms,
@@ -615,6 +616,35 @@ export async function requestOrderDayChange(
     throw unexpectedResponse(answer.status);
   }
   return made;
+}
+
+/**
+ * `recordOrderTermsAgreement` (contract 5.208.0, the owner's decisions 1 and 7 of 22 December 2026): an officer who **received** the recipient's agreement to a dearer change records it, **as it was received** (by
+ * phone call or on WhatsApp, never the one told as the other), with **the amount the API proposed for the recipient** (the officer states it, and the API refuses another), on the version of the change that was read and
+ * under a key. It records financial consent and nothing else: no call is made and the delivery is not confirmed. Nothing here is chosen for the officer, and the answer is judged to be this change's.
+ */
+export async function recordOrderTermsAgreement(
+  client: ApiClient,
+  changeId: string,
+  channel: AgreementChannel,
+  amountMinor: number,
+  version: string,
+  idempotencyKey: string,
+): Promise<TermsChangeWithVersion> {
+  const answer = answerOf(
+    await client.POST('/order-terms-changes/{id}/recipient-agreement', {
+      params: {
+        path: { id: changeId },
+        header: { 'Idempotency-Key': idempotencyKey, 'If-Match': version },
+      },
+      body: { channel, recipient_amount: { amount_minor: amountMinor, currency: 'GHS' } },
+    }),
+  );
+  const recorded = termsChangeOf(answer);
+  if (recorded.change.id.toLowerCase() !== changeId.toLowerCase()) {
+    throw unexpectedResponse(answer.status);
+  }
+  return recorded;
 }
 
 /**

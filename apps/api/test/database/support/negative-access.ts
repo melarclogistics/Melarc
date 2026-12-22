@@ -124,6 +124,7 @@ const WRITTEN_ABOUT_AN_ORDER = [
   'recipient_call_claim',
   'recipient_contact_version',
   'recipient_agreement',
+  'order_terms_agreement',
   'location_change_request',
   'recipient_hold_follow_up',
   'recipient_escalation',

@@ -317,6 +317,7 @@ describe('the generated description of the real application', () => {
       ['/order-terms-changes', ['get'], ['listOrderTermsChanges']],
       ['/order-terms-changes/{id}', ['get'], ['getOrderTermsChange']],
       ['/order-terms-changes/{id}/decision', ['post'], ['decideOrderTermsChange']],
+      ['/order-terms-changes/{id}/recipient-agreement', ['post'], ['recordOrderTermsAgreement']],
       ['/hub-intakes/{id}/destination-zones', ['get'], ['listDestinationZones']],
       // Stage 7: what a close would find, and the reversal of a mistaken arrival.
       ['/hub-intake-exceptions', ['get'], ['listClosedIntakeExceptions']],

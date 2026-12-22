@@ -193,6 +193,8 @@ export const IMPLEMENTED_OPERATIONS: readonly string[] = [
   'listOrderTermsChanges',
   'getOrderTermsChange',
   'decideOrderTermsChange',
+  // SLICE-002, the owner's decisions 1 and 7 of 22 December 2026 (contract 5.208.0): an officer records the recipient's agreement to a dearer change.
+  'recordOrderTermsAgreement',
   // Stage 7, the reads a screen cannot do without (the external review of 19 November 2026): the parcel worklist with the counts of the whole intake, what a close would find, and the corrections a checker opens.
   'listIntakeOrders',
   'listDestinationZones',

@@ -1797,7 +1797,6 @@ export interface TermsChangeView {
 
 export const AGREEMENT_STATES = [
   'NOT_NEEDED',
-  'NOT_ASKED',
   'GIVEN',
   'PRICE_REFUSED',
   'DECLINED',
@@ -1807,6 +1806,9 @@ export const AGREEMENT_STATES = [
 export const LAST_DAY_UNKNOWN = ['WINDOW_UNSET', 'WINDOW_INVALID', 'NO_PROMISE'] as const;
 export type LastDayUnknown = (typeof LAST_DAY_UNKNOWN)[number];
 export type AgreementState = (typeof AGREEMENT_STATES)[number];
+/** How an officer received the recipient's agreement they recorded (contract 5.208.0): each as it was, and never the one told as the other. */
+export const AGREEMENT_CHANNELS = ['PHONE_CALL', 'WHATSAPP'] as const;
+export type AgreementChannel = (typeof AGREEMENT_CHANNELS)[number];
 
 /** The facts a checker decides on, as the API told them: days, a draft and what the recipient agreed, never a number, a name or an address. */
 export interface DecisionFactsView {
@@ -1825,6 +1827,16 @@ export interface DecisionFactsView {
     /** What the recipient agreed to pay, in pesewas. */
     readonly amount_due_minor?: number;
     readonly service_date?: string;
+    /**
+     * Present only where the agreement is the one an officer recorded (contract 5.208.0): how it was received, who recorded it and when. **Absent, it is the agreement a call carries, or unknown, and is never told as a
+     * recording.** Staff only.
+     */
+    readonly recorded?: {
+      readonly channel: AgreementChannel;
+      readonly recorded_by: string;
+      readonly recorded_by_name: string | null;
+      readonly recorded_at: string;
+    };
   };
 }
 
@@ -1869,6 +1881,30 @@ function parseDecisionFacts(body: unknown): DecisionFactsView | undefined {
   // What was agreed is told for an agreement that exists, and for no other: the answer says one thing.
   const recorded = agreement.state === 'GIVEN' || agreement.state === 'SPOKEN_BY_RECEIVER';
   if (!recorded && (by !== null || amount !== null || agreedDay !== null)) return undefined;
+  // How an officer recorded the agreement (contract 5.208.0): told for an agreement that stands, whole and as it was, and for no other. A member that is half there is not a recording.
+  let recording: NonNullable<DecisionFactsView['recipient_agreement']['recorded']> | null = null;
+  if (agreement.recorded !== undefined) {
+    const made = agreement.recorded;
+    if (agreement.state !== 'GIVEN' || !isRecord(made)) return undefined;
+    const recorder = uuidOf(made.recorded_by);
+    const name =
+      made.recorded_by_name === undefined ? null : optional(made.recorded_by_name, lineOf);
+    const at = instantOf(made.recorded_at);
+    if (
+      !isOneOf(AGREEMENT_CHANNELS, made.channel) ||
+      recorder === undefined ||
+      name === undefined ||
+      at === undefined
+    ) {
+      return undefined;
+    }
+    recording = {
+      channel: made.channel,
+      recorded_by: recorder,
+      recorded_by_name: name,
+      recorded_at: at,
+    };
+  }
   return {
     original_promise: original,
     last_new_day: last,
@@ -1879,6 +1915,7 @@ function parseDecisionFacts(body: unknown): DecisionFactsView | undefined {
       ...(by === null ? {} : { agreed_by: by }),
       ...(amount === null ? {} : { amount_due_minor: amount }),
       ...(agreedDay === null ? {} : { service_date: agreedDay }),
+      ...(recording === null ? {} : { recorded: recording }),
     },
   };
 }

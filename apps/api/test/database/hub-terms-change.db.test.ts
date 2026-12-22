@@ -28,6 +28,7 @@ import { buildService, type BuiltService } from './support/service.js';
 import { manifestDays, type ManifestDays } from './support/manifest-days.js';
 import { seedHubConfiguration } from './support/seeded.js';
 import { API, HUB_A, HUB_B, OPS, type Actor } from './support/staff-routes.js';
+import { consentOf, recordsAgreementIfNeeded } from './support/terms-agreement.js';
 import {
   startVendorRoutes,
   type ArrangedVendor,
@@ -173,7 +174,10 @@ interface Change {
   readonly state: string;
   readonly reviewed_terms: string;
   readonly notice_required: boolean;
-  readonly previous: { price: { amount_minor: number } };
+  readonly previous: {
+    price: { amount_minor: number };
+    payer_allocation: { sender_minor: number; recipient_minor: number };
+  };
   readonly proposed: {
     price: { amount_minor: number };
     price_delta: { amount_minor: number };
@@ -246,6 +250,15 @@ async function confirmedOrder(
 const etagOf = async (actor: Actor, url: string): Promise<string> =>
   (await actor.client.get(url)).header('etag') ?? '';
 
+/**
+ * A repricing these cases ask is asked with what a rise needs (the owner's decision 1 of 22 December 2026): the recipient's agreement is recorded by the officer who asked, so that each case is about what it says and
+ * not about what a rise needs (`support/terms-agreement.ts`; the Vendor's consent goes with the decision, `decide`).
+ */
+async function agreedByRecipient(actor: Actor, response: TestResponse): Promise<TestResponse> {
+  if (response.status === 201) await recordsAgreementIfNeeded(actor, response.json() as Change);
+  return response;
+}
+
 const request = async (
   actor: Actor,
   orderId: string,
@@ -257,22 +270,25 @@ const request = async (
     authorization?: { zone_id: string; note: string };
   } = {},
 ): Promise<TestResponse> =>
-  actor.client.post(
-    `${ORDER(orderId)}/terms-change`,
-    {
-      location: { address },
-      note: over.note ?? 'The recipient gave the address again',
-      ...(over.authorization === undefined
-        ? {}
-        : { destination_zone_authorization: over.authorization }),
-    },
-    {
-      origin: OPS,
-      headers: {
-        'If-Match': over.etag ?? (await etagOf(actor, ORDER(orderId))),
-        'Idempotency-Key': over.key ?? randomUUID(),
+  agreedByRecipient(
+    actor,
+    await actor.client.post(
+      `${ORDER(orderId)}/terms-change`,
+      {
+        location: { address },
+        note: over.note ?? 'The recipient gave the address again',
+        ...(over.authorization === undefined
+          ? {}
+          : { destination_zone_authorization: over.authorization }),
       },
-    },
+      {
+        origin: OPS,
+        headers: {
+          'If-Match': over.etag ?? (await etagOf(actor, ORDER(orderId))),
+          'Idempotency-Key': over.key ?? randomUUID(),
+        },
+      },
+    ),
   );
 
 const decide = async (
@@ -289,6 +305,8 @@ const decide = async (
         ? { reviewed_terms: over.reviewed ?? change.reviewed_terms }
         : {}),
       ...(over.note === undefined ? {} : { note: over.note }),
+      // The sender's consent, named with the decision, where the sender's own share rises (the owner's decision 1).
+      ...(decision === 'APPROVE' ? consentOf(change) : {}),
     },
     {
       origin: OPS,

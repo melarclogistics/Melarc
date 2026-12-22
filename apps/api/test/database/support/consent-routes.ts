@@ -113,6 +113,33 @@ export interface DecisionOptions {
   readonly vendorConsent?: { readonly channel: string; readonly given_by: string };
 }
 
+/**
+ * What an officer says when recording the recipient's agreement to a dearer change (`recordOrderTermsAgreement`, contract 5.208.0): who records it (the officer unless another), how it was received, the amount
+ * (the change's own proposal for the recipient unless another is given), and the key and `ETag` to send it with. `extra` is added to the body as given, to prove what the route refuses.
+ */
+export interface AgreementOptions {
+  readonly by?: Actor;
+  readonly channel?: 'PHONE_CALL' | 'WHATSAPP';
+  readonly amount?: number;
+  readonly etag?: string;
+  readonly key?: string;
+  readonly extra?: Record<string, unknown>;
+}
+
+/** What the detail read of a change tells of the recipient's agreement (`decision_facts.recipient_agreement`). */
+export interface AgreementFacts {
+  readonly state: string;
+  readonly agreed_by?: string;
+  readonly amount_due?: { readonly amount_minor: number; readonly currency: string };
+  readonly service_date?: string;
+  readonly recorded?: {
+    readonly channel: string;
+    readonly recorded_by: string;
+    readonly recorded_by_name: string | null;
+    readonly recorded_at: string;
+  };
+}
+
 export function consentKit(world: Pick<ConsentWorld, 'routes' | 'officer' | 'senior'>) {
   const { routes, officer, senior } = world;
   const rows = <T extends object>(text: string, values: unknown[] = []) =>
@@ -193,6 +220,63 @@ export function consentKit(world: Pick<ConsentWorld, 'routes' | 'officer' | 'sen
       },
     );
   };
+  /** An officer's record of the recipient's agreement to a change, on the change's own `ETag` as the recorder reads it unless one is given. */
+  const agrees = async (
+    change: { id: string },
+    more: AgreementOptions = {},
+  ): Promise<TestResponse> => {
+    const by = more.by ?? officer;
+    const shown = await by.client.get(`${API}/order-terms-changes/${change.id}`);
+    return by.client.post(
+      `${API}/order-terms-changes/${change.id}/recipient-agreement`,
+      {
+        channel: more.channel ?? 'PHONE_CALL',
+        recipient_amount: {
+          amount_minor: more.amount ?? (await changeOf(change.id))?.recipient_to ?? 0,
+          currency: 'GHS',
+        },
+        ...more.extra,
+      },
+      {
+        origin: OPS,
+        headers: {
+          'If-Match': more.etag ?? shown.header('etag') ?? '',
+          'Idempotency-Key': more.key ?? randomUUID(),
+        },
+      },
+    );
+  };
+  /** What the detail read of a change tells of the recipient's agreement, as the senior officer (or another reader) reads it. */
+  const factsOf = async (
+    change: { id: string },
+    reader: Pick<Actor, 'client'> = senior,
+  ): Promise<AgreementFacts | undefined> => {
+    const shown = await reader.client.get(`${API}/order-terms-changes/${change.id}`);
+    expect(shown.status, shown.text).toBe(200);
+    return (shown.json() as { decision_facts?: { recipient_agreement: AgreementFacts } })
+      .decision_facts?.recipient_agreement;
+  };
+  /** The notices a change wrote in its transaction (one envelope for each payer whose own portion moved). */
+  const envelopesOf = async (change: string): Promise<number> =>
+    (
+      await rows<{ n: number }>(
+        `select count(*)::int as n from outbox where payload ->> 'terms_change' = $1`,
+        [change],
+      )
+    )[0]?.n ?? -1;
+  /** What the officers recorded of the recipient's agreement for an order, as the database holds it. */
+  const evidenceOf = (order: string) =>
+    rows<{
+      agreed_by: string;
+      channel: string;
+      recipient_amount_minor: string;
+      recorded_by: string;
+      change_id: string;
+      base_version_id: string;
+    }>(
+      `select agreed_by, channel, recipient_amount_minor::text, recorded_by, change_id, base_version_id from order_terms_agreement where order_id = $1 order by recorded_at`,
+      [order],
+    );
   /** A change of the order's place asked and decided, answering the decision. */
   const terms = async (order: string, address: string, decision: 'APPROVE' | 'REJECT') => {
     const requested = await asks(order, { address });
@@ -315,6 +399,10 @@ export function consentKit(world: Pick<ConsentWorld, 'routes' | 'officer' | 'sen
     toKasoa,
     asks,
     decides,
+    agrees,
+    factsOf,
+    envelopesOf,
+    evidenceOf,
     terms,
     answerRequest,
     standing,

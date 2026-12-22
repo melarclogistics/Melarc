@@ -1004,6 +1004,21 @@ describe('a change of where a confirmed order goes (S1.39g)', () => {
  * (SYNTHETIC variations of one member). A body that tells the facts inconsistently is refused whole: nothing is read in its place.
  */
 describe('the facts a checker decides a change on', () => {
+  const RECORDER = '4f1c2e0a-7b7e-4f6a-9d0e-2a1b3c4d5e6f';
+  const RECORDING = {
+    channel: 'WHATSAPP',
+    recorded_by: RECORDER,
+    recorded_by_name: 'Ama Mensah',
+    recorded_at: '2026-12-22T10:00:00.000Z',
+  } as const;
+  /** The agreement an officer recorded, as the API tells it (the real answer is `terms-change-reprice-recorded`; this is that member with a part changed, a SYNTHETIC variation). */
+  const GIVEN_BY_AN_OFFICER = {
+    state: 'GIVEN',
+    agreed_by: 'RECIPIENT',
+    amount_due: { amount_minor: 8000, currency: 'GHS' },
+    service_date: '2026-12-22',
+    recorded: RECORDING,
+  } as const;
   const read = (): Record<string, unknown> =>
     structuredClone(captured('terms-change-reprice-read'));
   const withFacts = (change: Record<string, unknown>, more: Record<string, unknown>) => ({
@@ -1012,8 +1027,9 @@ describe('the facts a checker decides a change on', () => {
   });
 
   it('reads the real read, and the reason a last day cannot be told where it cannot', () => {
+    // No call is behind this change and the recipient's share rises, so the agreement is asked for and none is recorded (contract 5.208.0: a rise needs the agreement whatever the change is behind).
     expect(parseTermsChange(read())?.decision_facts).toMatchObject({
-      recipient_agreement: { state: 'NOT_ASKED' },
+      recipient_agreement: { state: 'MISSING' },
     });
     for (const reason of ['WINDOW_UNSET', 'WINDOW_INVALID', 'NO_PROMISE']) {
       expect(
@@ -1034,8 +1050,91 @@ describe('the facts a checker decides a change on', () => {
       'evidence beside a refusal of the price',
       { recipient_agreement: { state: 'PRICE_REFUSED', agreed_by: 'RECIPIENT' } },
     ],
+    // The state the contract withdrew (5.208.0): a body that still tells it is not the API's.
+    [
+      'the withdrawn state of an agreement nobody was asked for',
+      { recipient_agreement: { state: 'NOT_ASKED' } },
+    ],
+    [
+      'a recording beside an agreement that is not given',
+      {
+        recipient_agreement: {
+          state: 'MISSING',
+          recorded: {
+            channel: 'WHATSAPP',
+            recorded_by: RECORDER,
+            recorded_at: '2026-12-22T10:00:00.000Z',
+          },
+        },
+      },
+    ],
+    [
+      'a recording by a channel it does not know',
+      {
+        recipient_agreement: { ...GIVEN_BY_AN_OFFICER, recorded: { ...RECORDING, channel: 'SMS' } },
+      },
+    ],
+    [
+      'a recording that names no officer',
+      {
+        recipient_agreement: {
+          ...GIVEN_BY_AN_OFFICER,
+          recorded: { ...RECORDING, recorded_by: 'someone' },
+        },
+      },
+    ],
+    [
+      'a recording with no time',
+      {
+        recipient_agreement: {
+          ...GIVEN_BY_AN_OFFICER,
+          recorded: { channel: 'PHONE_CALL', recorded_by: RECORDER },
+        },
+      },
+    ],
   ])('refuses the whole change that tells %s', (_name, more) => {
     expect(parseTermsChange(withFacts(read(), more))).toBeUndefined();
+  });
+
+  // The real answer of the recording (captured from the API): the change with its facts, the agreement now standing and how it was recorded.
+  it('reads the agreement an officer recorded, with how it was received, who recorded it and when, and tells a call’s agreement with none of it', () => {
+    const recorded = parseTermsChange(structuredClone(captured('terms-change-reprice-recorded')));
+    expect(recorded?.decision_facts?.recipient_agreement).toMatchObject({
+      state: 'GIVEN',
+      agreed_by: 'RECIPIENT',
+      recorded: { channel: 'WHATSAPP' },
+    });
+    expect(recorded?.decision_facts?.recipient_agreement.recorded?.recorded_at).toMatch(/^2026-/);
+    // The agreement a call carries has no recording: absent, it is never told as one.
+    const fromACall = parseTermsChange(
+      withFacts(read(), {
+        recipient_agreement: {
+          state: 'GIVEN',
+          agreed_by: 'RECIPIENT',
+          amount_due: { amount_minor: 8000, currency: 'GHS' },
+          service_date: '2026-12-22',
+        },
+      }),
+    );
+    expect(fromACall?.decision_facts?.recipient_agreement.recorded).toBeUndefined();
+    // A recorder without a name is told as unknown, never as a name made up.
+    const nameless = parseTermsChange(
+      withFacts(read(), {
+        recipient_agreement: {
+          ...GIVEN_BY_AN_OFFICER,
+          recorded: {
+            channel: 'PHONE_CALL',
+            recorded_by: RECORDER,
+            recorded_by_name: null,
+            recorded_at: '2026-12-22T10:00:00.000Z',
+          },
+        },
+      }),
+    );
+    expect(nameless?.decision_facts?.recipient_agreement.recorded).toMatchObject({
+      channel: 'PHONE_CALL',
+      recorded_by_name: null,
+    });
   });
 
   it('reads each state of the agreement the contract names', () => {

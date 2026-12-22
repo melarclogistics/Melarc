@@ -17,6 +17,11 @@ import { manifestDays, type ManifestDays } from './support/manifest-days.js';
 import { arrangedRider, type ArrangedRider } from './support/runs.js';
 import { seedHubConfiguration } from './support/seeded.js';
 import { API, HUB_A, HUB_B, OPS, type Actor } from './support/staff-routes.js';
+import {
+  consentOf,
+  recordsAgreementIfNeeded,
+  type MovesShares,
+} from './support/terms-agreement.js';
 import { clientFor } from './support/test-database.js';
 import {
   startVendorRoutes,
@@ -406,10 +411,12 @@ async function termsChange(order: string, address: string): Promise<string> {
     },
   );
   expect(requested.status, requested.text).toBe(201);
-  const change = requested.json() as { id: string; kind: string; reviewed_terms: string };
+  const change = requested.json() as MovesShares & { kind: string; reviewed_terms: string };
+  // A share that rises is agreed by the one that pays it (the owner's decision 1 of 22 December 2026): the recipient's agreement is recorded by the officer who asked, the Vendor's consent goes with the decision.
+  await recordsAgreementIfNeeded(officer, change);
   const decided = await senior.client.post(
     `${CHANGES}/${change.id}/decision`,
-    { decision: 'APPROVE', reviewed_terms: change.reviewed_terms },
+    { decision: 'APPROVE', reviewed_terms: change.reviewed_terms, ...consentOf(change) },
     {
       origin: OPS,
       headers: {
