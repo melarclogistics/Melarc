@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
 
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { BUNDLE_IDS } from '../../src/tools/seed/bundles.js';
 import type { TestResponse } from '../../src/test-support/test-client.js';
 import { arrangedDeliveryRun } from './support/delivery-runs.js';
 import { doorstepOrders } from './support/doorstep-orders.js';
+import { theDayStaysOpenFor } from './support/hub-clock.js';
 import { manifestDays, type ManifestDays } from './support/manifest-days.js';
 import { arrangedRider, type ArrangedRider } from './support/runs.js';
 import { seedHubConfiguration } from './support/seeded.js';
@@ -38,6 +39,17 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await routes.stop();
+});
+
+/**
+ * Every case of this file arranges a live day: a draft of today released to its rider, and its rider's calls. The hub's operating day ends at the minute its setting says (23:59), and from then to midnight it refuses what these cases do (an approval is expired, a release is
+ * `not_service_day`, a rider's call is `no_call`): the post-merge run on `main` of 22 December crossed 23:59 and seven cases were refused `not_service_day` or read a released run that was never released (review of PR #158, finding 0). A case that begins with less than its budget of the day left is
+ * **deferred, visibly and with its reason, and takes part again by itself from midnight**; every other case runs, and a case that begins in time and fails, fails. The dates a case arranges are the database's day of the
+ * moment it begins (the date cached in `beforeAll` can have crossed midnight). The budget is about ten times the slowest case of the file on the hosted runner (2.9 s): 30 seconds.
+ */
+const DAY_BUDGET_SECONDS = 30;
+beforeEach(async () => {
+  await theDayStaysOpenFor(routes.admin, days, { budgetSeconds: DAY_BUDGET_SECONDS });
 });
 
 interface Stop {
@@ -251,7 +263,9 @@ describe('the release for confirmation', () => {
       date: days.today,
       rider: first.id,
     });
-    await release(run.id, (await read(officer, run.id)).etag);
+    // The setup is established before the next act is judged: a release that the day refused is a setup that failed, and its answer is told.
+    const releasedFirst = await release(run.id, (await read(officer, run.id)).etag);
+    expect(releasedFirst.status, releasedFirst.text).toBe(200);
     const unready = await arrangedRider(routes.kit, routes.admin, HUB_A);
     const refused = await assign(run.id, unready.id);
     expect(code(refused)).toEqual([422, 'RIDER_UNAVAILABLE']);
@@ -294,7 +308,8 @@ describe('the rider’s plan', () => {
     expect(before.parcel_count).toBeUndefined();
     expect(before.possible_collection_minor).toBeUndefined();
 
-    await release(run.id, (await read(officer, run.id)).etag);
+    const releasedNow = await release(run.id, (await read(officer, run.id)).etag);
+    expect(releasedNow.status, releasedNow.text).toBe(200);
     const after = (await read(rider, run.id)).run;
     expect(after.stops[0]?.card?.recipient_phone).toMatch(/^\+2332402/);
     expect(after.stops[0]).toMatchObject({
@@ -372,6 +387,7 @@ describe('the rider’s plan', () => {
 
 describe('the release and the end of the hub’s operating day (M2, closed out on 15 December 2026)', () => {
   let version = 0;
+  // A day that has ended is `00:00`, the minute every day begins on (the end is reached at its minute): `00:01` was still ahead of the clock in the first minute after midnight.
   const setDayEnd = async (time: string): Promise<void> => {
     version += 1;
     await routes.admin.query(
@@ -391,7 +407,7 @@ describe('the release and the end of the hub’s operating day (M2, closed out o
       date: days.today,
       rider: rider.id,
     });
-    await setDayEnd('00:01');
+    await setDayEnd('00:00');
     const refused = await release(run.id, (await read(officer, run.id)).etag);
     expect([...code(refused), details(refused).rule]).toEqual([
       409,
@@ -445,7 +461,7 @@ describe('the release and the end of the hub’s operating day (M2, closed out o
     });
     expect((await release(run.id, (await read(officer, run.id)).etag)).status).toBe(200);
     expect((await read(rider, run.id)).run.stops[0]?.card?.recipient_phone).toMatch(/^\+2332402/);
-    await setDayEnd('00:01');
+    await setDayEnd('00:00');
     try {
       const closed = (await read(rider, run.id)).run;
       expect(closed.stops[0]?.card).toBeUndefined();

@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
 
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { BUNDLE_IDS } from '../../src/tools/seed/bundles.js';
 import type { TestResponse } from '../../src/test-support/test-client.js';
+import { theDayStaysOpenFor } from './support/hub-clock.js';
 import { bundleThatApproves, dayEndsAt2359, loadArrangements } from './support/load-approvals.js';
 import {
   acknowledged,
@@ -64,6 +65,17 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await routes.stop();
+});
+
+/**
+ * Every case of this file arranges a live day: a load approved for today, then received, refused or recorded. The hub's operating day ends at the minute its setting says (23:59), and from then to midnight it refuses what these cases do (an approval is expired, a release is
+ * `not_service_day`, a rider's call is `no_call`): the post-merge run on `main` of 22 December crossed 23:59 and two cases met `approval_expired` and `no_call` where they expected the race (review of PR #158, finding 0). A case that begins with less than its budget of the day left is
+ * **deferred, visibly and with its reason, and takes part again by itself from midnight**; every other case runs, and a case that begins in time and fails, fails. The dates a case arranges are the database's day of the
+ * moment it begins (the date cached in `beforeAll` can have crossed midnight). The budget is about ten times the slowest case of the file on the hosted runner (7.8 s, the three rounds of the race): 30 seconds.
+ */
+const DAY_BUDGET_SECONDS = 30;
+beforeEach(async () => {
+  await theDayStaysOpenFor(routes.admin, days, { budgetSeconds: DAY_BUDGET_SECONDS });
 });
 
 interface Problem {
@@ -579,7 +591,10 @@ describe('who may receive a load', () => {
 // ---------------------------------------------------------------------------------------------------------------------------------------------------
 
 let dayEndVersion = 1;
-/** A new version of the hub's end of its operating day, in force from now (the first, `dayEndsAt2359`, is version 1). */
+/**
+ * A new version of the hub's end of its operating day, in force from now (the first, `dayEndsAt2359`, is version 1). **A day that has ended is `00:00`**, the minute every day begins on (the end is reached at its minute): the
+ * `00:01` these cases used was still ahead of the clock in the first minute after midnight, where the cases that say a day has ended found it open.
+ */
 async function setDayEnd(time: string): Promise<void> {
   dayEndVersion += 1;
   await routes.admin.query(
@@ -790,7 +805,7 @@ describe('a day that has ended', () => {
   it('refuses a load after the day ended, though no worker has ended its approval, and commits the withdrawal', async () => {
     const approved = await approvedRun();
     const { ready } = approved;
-    await setDayEnd('00:01');
+    await setDayEnd('00:00');
     try {
       const refused = await acknowledged(ready.rider, approved);
       expect(refused.status, refused.text).toBe(409);
@@ -816,7 +831,7 @@ describe('a day that has ended', () => {
   it('does not let an extension of the cutoff revive an approval whose day had ended', async () => {
     const approved = await approvedRun();
     const { ready } = approved;
-    await setDayEnd('00:01');
+    await setDayEnd('00:00');
     // The day has ended and no worker has looked. The hub extends its cutoff before anyone acts.
     await setDayEnd('23:59');
     const byRider = await acknowledged(ready.rider, approved);
@@ -849,7 +864,7 @@ describe('a day that has ended', () => {
       // While the receipt waits, the day ends, and the hub's transaction commits.
       await holder.query(
         `insert into hub_setting (id, hub_id, setting_key, scope_ref, version, value, unit, effective_from, created_by)
-         values ($1, $2, 'delivery_operating_day_end', '', greatest($3::integer, (select coalesce(max(version), 0) + 1 from hub_setting where hub_id = $2 and setting_key = 'delivery_operating_day_end' and scope_ref = '')), '"00:01"'::jsonb, 'time of day, Africa/Accra', now(), $4)`,
+         values ($1, $2, 'delivery_operating_day_end', '', greatest($3::integer, (select coalesce(max(version), 0) + 1 from hub_setting where hub_id = $2 and setting_key = 'delivery_operating_day_end' and scope_ref = '')), '"00:00"'::jsonb, 'time of day, Africa/Accra', now(), $4)`,
         [randomUUID(), HUB_A, dayEndVersion + 1, randomUUID()],
       );
       dayEndVersion += 1;
@@ -987,6 +1002,8 @@ describe('what a receipt may never leave half done', () => {
 describe('at the same moment', () => {
   // Break caught (X54): two requests for one approval that both receive, or that leave two recorders or two expectations.
   it('leaves one receipt, one recorder and one expectation when the rider and an officer ask at once, whoever wins', async () => {
+    // Three rounds, each an approved run: twice the budget of a case.
+    await theDayStaysOpenFor(routes.admin, days, { budgetSeconds: 2 * DAY_BUDGET_SECONDS });
     for (let round = 0; round < 3; round += 1) {
       const approved = await approvedRun([recipientPays, recipientPays]);
       const { ready } = approved;
