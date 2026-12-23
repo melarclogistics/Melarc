@@ -188,7 +188,7 @@ export const BLOCKED_ROWS: readonly BlockedRow[] = [
     rows: ['X66'],
     walk: 'a day that changes the price on an order the sender pays whole: asked as a change of the order’s terms, the sender’s consent entered with the approval, decided by a second officer, and the approved load that the day leaves losing its approval while only the moved stop leaves it',
     missing:
-      'The leg where the sender pays is not walked, and the recipient-pays leg is walked by E6.3c, which is written and has not been run (Batch 13, B4): a sender-paying order is made by a payer correction that two officers decide and owes the vendor, so it is not commercially cleared for dispatch and cannot be on an approved load before the payment slices; the sender’s consent is asked only where the sender’s own portion rises and is entered with the approval on the checker’s page. That an affected load loses its approval, that only the moved stop leaves it and that its companion stays are proved by route tests, not by a journey. E6.4 walks the same-price day, moved by the order’s days page.',
+      'The leg where the sender pays is not walked, and the recipient-pays leg is walked by E6.3c, which Batch 13 (B4) wrote and which passed once in the hosted run of 22 December 2026: a sender-paying order is made by a payer correction that two officers decide and owes the vendor, so it is not commercially cleared for dispatch and cannot be on an approved load before the payment slices; the sender’s consent is asked only where the sender’s own portion rises and is entered with the approval on the checker’s page. That an affected load loses its approval, that only the moved stop leaves it and that its companion stays are proved by route tests, not by a journey. E6.4 walks the same-price day, moved by the order’s days page.',
     quotations: [
       {
         in: 'acceptance',
@@ -511,9 +511,9 @@ export const WALK_CLASSIFICATION: readonly WalkClassification[] = [
     walk: 'X66',
     class: 'NEEDS_FIXTURE',
     sentence:
-      'The leg where the sender pays needs an order the sender pays whole, made by a payer correction that two officers decide, and the sender’s consent entered with the approval, which no journey arranges (the recipient-pays leg is walked by `E6.3c`, written and not run, and the approved load that a premium day leaves is proved by route tests).',
+      'The leg where the sender pays needs an order the sender pays whole, made by a payer correction that two officers decide, and the sender’s consent entered with the approval, which no journey arranges (the recipient-pays leg is walked by `E6.3c`, which passed once in the hosted run of 22 December 2026, and the approved load that a premium day leaves is proved by route tests).',
     nonWorkingDay:
-      'the corridor order of E6.3a, the maker’s price-changing day request on its days page, the recipient’s agreement recorded on a call, a refusal for want of that agreement and a second officer’s decision on the change of terms, walked by E6.3c (written, not run), none of which needs a run, a rider or a working day',
+      'the corridor order of E6.3a, the maker’s price-changing day request on its days page, the recipient’s agreement recorded on a call, a refusal for want of that agreement and a second officer’s decision on the change of terms, walked by E6.3c (passed once in the hosted run of 22 December 2026), none of which needs a run, a rider or a working day',
     workingDay:
       'the same-price day moved on the order’s days page (E6.4); a price-changing day on a parcel of an approved load cannot be walked for a sender-paying order, which owes the vendor and is not commercially cleared',
   },

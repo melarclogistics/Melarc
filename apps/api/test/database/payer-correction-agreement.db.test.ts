@@ -552,6 +552,47 @@ describe('the evidence of a correction is held for every writer and for every re
   });
 });
 
+describe('whose agreement it is', () => {
+  // Break caught (the review of PR #158, finding 1: "never infer Ama's acceptance from Kofi's instruction"): the table that holds the recipient's agreement taking a receiver's word, so that what Kofi said stands for what Ama pays.
+  // CONSTRUCTED, and said to be: no route makes such a row, and the triggers are set aside so that the table's own constraint is what is tried.
+  it('has no place for a receiver’s word: the record is the recipient’s alone, whoever the officer says it came from', async () => {
+    const order = await parcelPaidBy('SENDER_PAYS_FULL');
+    const correction = (await asks(order, { payer_intent: 'RECIPIENT_PAYS' })).json() as Correction;
+    await world.routes.admin.query('set session_replication_role = replica');
+    try {
+      await expect(
+        world.routes.admin.query(
+          `insert into order_terms_agreement (id, order_id, responsible_hub_id, correction_id, agreed_by, channel, recipient_amount_minor, terms_digest, recorded_by)
+           select gen_random_uuid(), o.id, o.responsible_hub_id, $2, 'DESIGNATED_RECEIVER', 'PHONE_CALL', 3500, 'x', gen_random_uuid() from "order" o where o.id = $1`,
+          [order, correction.id],
+        ),
+      ).rejects.toThrow(/order_terms_agreement_payer_closed/);
+    } finally {
+      await world.routes.admin.query('reset session_replication_role');
+    }
+    // And nothing the officer's route takes says who spoke: the body names a channel and an amount and no speaker, so the record is never a receiver's.
+    const refused = await officer.client.post(
+      `${CORRECTION(correction.id)}/recipient-agreement`,
+      {
+        channel: 'PHONE_CALL',
+        recipient_amount: { amount_minor: 3500, currency: 'GHS' },
+        agreed_by: 'DESIGNATED_RECEIVER',
+      },
+      {
+        origin: OPS,
+        headers: {
+          'If-Match': (await officer.client.get(CORRECTION(correction.id))).header('etag') ?? '',
+          'Idempotency-Key': randomUUID(),
+        },
+      },
+    );
+    expect(refused.status, refused.text).toBe(400);
+    expect(
+      await rows(`select 1 from order_terms_agreement where correction_id = $1`, [correction.id]),
+    ).toHaveLength(0);
+  });
+});
+
 describe('the facts an agreement is recorded and judged against are the facts in force', () => {
   /** The recipient's number corrected through the real route: a new version of the facts the recipient's agreement was about. */
   async function correctsTheNumber(order: string, phone: string): Promise<void> {
