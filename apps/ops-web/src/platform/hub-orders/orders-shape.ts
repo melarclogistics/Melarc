@@ -1554,6 +1554,10 @@ export interface CorrectionView {
   readonly note: string | null;
   readonly created_at: string | null;
   readonly decided_at: string | null;
+  /** What a checker decides on beside the correction (contract 5.209.0): told by the detail read of a correction that waits and by the answer of a record of an agreement; absent otherwise. Staff only. */
+  readonly decision_facts?: CorrectionFactsView;
+  /** What the approval rested on, kept as it stood at the decision (contract 5.209.0; staff only): absent for a decision made before it was kept, for a rejection and for a correction that waits. */
+  readonly decision_evidence?: EvidenceView;
 }
 
 export function parseCorrection(body: unknown): CorrectionView | undefined {
@@ -1579,8 +1583,14 @@ export function parseCorrection(body: unknown): CorrectionView | undefined {
   const note = optional(body.note, noteOf);
   const createdAt = optional(body.created_at, instantOf);
   const decidedAt = optional(body.decided_at, instantOf);
+  const facts =
+    body.decision_facts === undefined ? null : parseCorrectionFacts(body.decision_facts);
+  const evidence =
+    body.decision_evidence === undefined ? null : parseEvidence(body.decision_evidence);
   if (
     id === undefined ||
+    facts === undefined ||
+    evidence === undefined ||
     notices === undefined ||
     orderId === undefined ||
     orderCode === undefined ||
@@ -1606,6 +1616,9 @@ export function parseCorrection(body: unknown): CorrectionView | undefined {
   // A correction that was decided says by whom and when, and one that was not says neither.
   if (body.state === 'REQUESTED' && (decidedAt !== null || resulting !== null)) return undefined;
   if (body.state === 'APPROVED' && resulting === null) return undefined;
+  // The facts are of a correction that waits, and what an approval rested on is of one that was approved: the answer says one thing.
+  if (facts !== null && body.state !== 'REQUESTED') return undefined;
+  if (evidence !== null && body.state !== 'APPROVED') return undefined;
   return {
     id,
     order_id: orderId,
@@ -1627,6 +1640,8 @@ export function parseCorrection(body: unknown): CorrectionView | undefined {
     note,
     created_at: createdAt,
     decided_at: decidedAt,
+    ...(facts === null ? {} : { decision_facts: facts }),
+    ...(evidence === null ? {} : { decision_evidence: evidence }),
   };
 }
 
@@ -1793,6 +1808,173 @@ export interface TermsChangeView {
    * (a list, a decided change, or a read that could not make them), never a fact. The page says it is unavailable and offers to read again; it works out none of them.
    */
   readonly decision_facts: DecisionFactsView | null;
+  /** What an approval of a repricing rested on, kept as it stood at the decision (contract 5.209.0; staff only): absent for a decision made before it was kept. */
+  readonly decision_evidence?: EvidenceView;
+}
+
+/** What the recipient's agreement to a payer correction is, as the API tells it now (contract 5.209.0): the states a correction's approval can find. */
+export const CORRECTION_AGREEMENT_STATES = [
+  'NOT_NEEDED',
+  'GIVEN',
+  'PRICE_REFUSED',
+  'MISSING',
+] as const;
+export type CorrectionAgreementState = (typeof CORRECTION_AGREEMENT_STATES)[number];
+
+/** The facts a checker decides a payer correction on (contract 5.209.0), as the API told them: what each payer has agreed, never a number, a name or an address of the recipient. */
+export interface CorrectionFactsView {
+  readonly recipient_agreement: {
+    readonly state: CorrectionAgreementState;
+    /** What the recipient agreed to pay, in pesewas: told where an agreement stands. */
+    readonly amount_due_minor?: number;
+    /** Present only where `GIVEN`: how the officer received it, who recorded it and when. */
+    readonly recorded?: {
+      readonly channel: AgreementChannel;
+      readonly recorded_by: string;
+      readonly recorded_by_name: string | null;
+      readonly recorded_at: string;
+    };
+  };
+  /** `REQUIRED` where the approval raises the Vendor's own share: the decision then names who consented and over which channel. */
+  readonly vendor_consent: 'NOT_NEEDED' | 'REQUIRED';
+}
+
+function parseCorrectionFacts(body: unknown): CorrectionFactsView | undefined {
+  if (!isRecord(body) || !isRecord(body.recipient_agreement)) return undefined;
+  const agreement = body.recipient_agreement;
+  const amount = agreement.amount_due === undefined ? null : parseSignedMoney(agreement.amount_due);
+  if (
+    !isOneOf(CORRECTION_AGREEMENT_STATES, agreement.state) ||
+    amount === undefined ||
+    (body.vendor_consent !== 'NOT_NEEDED' && body.vendor_consent !== 'REQUIRED')
+  ) {
+    return undefined;
+  }
+  // What was agreed is told for an agreement that stands, and for no other.
+  if (agreement.state !== 'GIVEN' && (amount !== null || agreement.recorded !== undefined)) {
+    return undefined;
+  }
+  let recording: NonNullable<CorrectionFactsView['recipient_agreement']['recorded']> | null = null;
+  if (agreement.recorded !== undefined) {
+    const made = agreement.recorded;
+    if (!isRecord(made)) return undefined;
+    const recorder = uuidOf(made.recorded_by);
+    const name =
+      made.recorded_by_name === undefined ? null : optional(made.recorded_by_name, lineOf);
+    const at = instantOf(made.recorded_at);
+    if (
+      !isOneOf(AGREEMENT_CHANNELS, made.channel) ||
+      recorder === undefined ||
+      name === undefined ||
+      at === undefined
+    ) {
+      return undefined;
+    }
+    recording = {
+      channel: made.channel,
+      recorded_by: recorder,
+      recorded_by_name: name,
+      recorded_at: at,
+    };
+  }
+  return {
+    recipient_agreement: {
+      state: agreement.state,
+      ...(amount === null ? {} : { amount_due_minor: amount }),
+      ...(recording === null ? {} : { recorded: recording }),
+    },
+    vendor_consent: body.vendor_consent,
+  };
+}
+
+/**
+ * What a decision rested on, kept as it stood at the decision (contract 5.209.0; staff only): the recipient's agreement that stood for the amount the approval gave them (a call's or an officer's record) and the
+ * Vendor's consent, each only where that payer's own share rose, so that a payer that needed nothing is null. Never worked out again from today's facts.
+ */
+export interface EvidenceView {
+  readonly recipient_agreement: {
+    readonly source: 'CALL' | 'RECORDED';
+    /** What the recipient agreed to pay, in pesewas. */
+    readonly amount_due_minor: number;
+    readonly service_date?: string;
+    /** How the officer received a recorded agreement; a call has none. */
+    readonly channel?: AgreementChannel;
+    readonly recorded_by: string | null;
+    readonly recorded_by_name: string | null;
+    readonly recorded_at: string | null;
+  } | null;
+  readonly vendor_consent: {
+    readonly channel: ConsentChannel;
+    readonly given_by: string;
+    readonly recorded_by: string | null;
+    readonly recorded_by_name: string | null;
+    readonly recorded_at: string | null;
+  } | null;
+}
+
+function parseEvidence(body: unknown): EvidenceView | undefined {
+  if (!isRecord(body) || !('recipient_agreement' in body) || !('vendor_consent' in body)) {
+    return undefined;
+  }
+  let recipient: EvidenceView['recipient_agreement'] = null;
+  if (body.recipient_agreement !== null) {
+    const given = body.recipient_agreement;
+    if (!isRecord(given)) return undefined;
+    const amount = parseSignedMoney(given.amount_due);
+    const day = given.service_date === undefined ? null : dayOf(given.service_date);
+    const by = optional(given.recorded_by, uuidOf);
+    const name =
+      given.recorded_by_name === undefined ? null : optional(given.recorded_by_name, lineOf);
+    const at = optional(given.recorded_at, instantOf);
+    if (
+      (given.source !== 'CALL' && given.source !== 'RECORDED') ||
+      given.agreed_by !== 'RECIPIENT' ||
+      amount === undefined ||
+      day === undefined ||
+      by === undefined ||
+      name === undefined ||
+      at === undefined ||
+      (given.channel !== undefined && !isOneOf(AGREEMENT_CHANNELS, given.channel))
+    ) {
+      return undefined;
+    }
+    recipient = {
+      source: given.source,
+      amount_due_minor: amount,
+      ...(day === null ? {} : { service_date: day }),
+      ...(given.channel === undefined ? {} : { channel: given.channel }),
+      recorded_by: by,
+      recorded_by_name: name,
+      recorded_at: at,
+    };
+  }
+  let vendor: EvidenceView['vendor_consent'] = null;
+  if (body.vendor_consent !== null) {
+    const given = body.vendor_consent;
+    if (!isRecord(given)) return undefined;
+    const who = lineOf(given.given_by);
+    const by = optional(given.recorded_by, uuidOf);
+    const name =
+      given.recorded_by_name === undefined ? null : optional(given.recorded_by_name, lineOf);
+    const at = optional(given.recorded_at, instantOf);
+    if (
+      !isOneOf(CONSENT_CHANNELS, given.channel) ||
+      who === undefined ||
+      by === undefined ||
+      name === undefined ||
+      at === undefined
+    ) {
+      return undefined;
+    }
+    vendor = {
+      channel: given.channel,
+      given_by: who,
+      recorded_by: by,
+      recorded_by_name: name,
+      recorded_at: at,
+    };
+  }
+  return { recipient_agreement: recipient, vendor_consent: vendor };
 }
 
 export const AGREEMENT_STATES = [
@@ -1984,9 +2166,12 @@ export function parseTermsChange(body: unknown): TermsChangeView | undefined {
   const createdAt = instantOf(body.created_at);
   const decidedAt = optional(body.decided_at, instantOf);
   const facts = body.decision_facts === undefined ? null : parseDecisionFacts(body.decision_facts);
+  const evidence =
+    body.decision_evidence === undefined ? null : parseEvidence(body.decision_evidence);
   if (
     id === undefined ||
     facts === undefined ||
+    evidence === undefined ||
     notices === undefined ||
     orderId === undefined ||
     orderCode === undefined ||
@@ -2042,6 +2227,7 @@ export function parseTermsChange(body: unknown): TermsChangeView | undefined {
     created_at: createdAt,
     decided_at: decidedAt,
     decision_facts: facts,
+    ...(evidence === null ? {} : { decision_evidence: evidence }),
   };
 }
 

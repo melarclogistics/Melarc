@@ -904,6 +904,10 @@ describe('the functions, as the catalogue and the posture check see them', () =>
       'melarc.agreement_follow_up_of',
       'melarc.lock_change_for_agreement',
       'melarc.record_terms_agreement',
+      // SLICE-002, the review of PR #158, finding 1 (migration 0266): the record of the recipient's agreement to a payer correction, its lock and the facts of the decision.
+      'melarc.lock_correction_for_agreement',
+      'melarc.record_correction_agreement',
+      'melarc.payer_correction_decision_facts',
       // SLICE-002, task B10 (migration 0233): the queue's facts and its search.
       'melarc.recipient_queue_facts',
       'melarc.search_recipient_calls',

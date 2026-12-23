@@ -243,6 +243,37 @@ describe('for one change and its exact terms', () => {
     expect((await kit.factsOf(requested))?.state).toBe('GIVEN');
   });
 
+  // Break caught (the review of PR #158, finding 4, the inverse of the case above): a record made on a read taken before the version of the recipient's facts moved. The digest the change's `ETag` covers held the facts a
+  // checker decides on but not the version of the recipient's facts in force, and the record takes whichever version is in force when it is made, so the officer's agreement was recorded about facts they were never shown.
+  // CONSTRUCTED, and said to be: a revision of the promise writes the same row (the database's own writers), and no route that makes it also leaves the change and the order as the officer read them.
+  it('is refused on a read taken before the recipient’s facts moved, and taken on a fresh read', async () => {
+    const { order, requested } = await dearerChange();
+    const old =
+      (await kit.officer.client.get(`${API}/order-terms-changes/${requested.id}`)).header('etag') ??
+      '';
+    await world.routes.admin.query('set session_replication_role = replica');
+    try {
+      await world.routes.admin.query(
+        `insert into recipient_contact_version (id, order_id, responsible_hub_id, generation, official_phone, destination, committed_date, cause)
+         select gen_random_uuid(), order_id, responsible_hub_id, generation + 1, official_phone, destination, committed_date, 'COMMITMENT_REVISION'
+           from recipient_contact_version where order_id = $1 order by generation desc limit 1`,
+        [order],
+      );
+    } finally {
+      await world.routes.admin.query('reset session_replication_role');
+    }
+    const stale = await kit.agrees(requested, { etag: old });
+    expect(stale.status, stale.text).toBe(409);
+    expect(kit.ruleOf(stale)).toBe('stale');
+    expect(await kit.evidenceOf(order)).toHaveLength(0);
+    // The decision asked on the same read is stale too.
+    kit.refusedFor(await kit.decides(requested, 'APPROVE', { etag: old }), 'stale');
+    // On a read made now, the same record is taken: legitimate evidence is not turned away.
+    const fresh = await kit.agrees(requested);
+    expect(fresh.status, fresh.text).toBe(201);
+    expect(await kit.evidenceOf(order)).toHaveLength(1);
+  });
+
   // Break caught: an agreement recorded for one change standing for a second one asked afterwards for the same place (a rejected change asked again would be approved on a consent nobody gave to it).
   it('is not inherited by another change, even for the same place and the same amount', async () => {
     const { order, requested } = await dearerChange();

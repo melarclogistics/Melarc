@@ -1863,6 +1863,13 @@
       "when": 1797963290192,
       "tag": "0265_delivery_state_gauges",
       "breakpoints": true
+    },
+    {
+      "idx": 266,
+      "version": "7",
+      "when": 1797988742039,
+      "tag": "0266_a_payer_correction_rests_on_what_its_payer_agreed",
+      "breakpoints": true
     }
   ]
 }

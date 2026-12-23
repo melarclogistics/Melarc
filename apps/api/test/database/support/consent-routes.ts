@@ -12,6 +12,7 @@ import { manifestDays, type ManifestDays } from './manifest-days.js';
 import { seedHubConfiguration } from './seeded.js';
 import { API, HUB_A, OPS, type Actor } from './staff-routes.js';
 import { startVendorRoutes, type ArrangedVendor, type VendorRoutes } from './vendor-routes.js';
+import { APPROVE_CORRECTION, recordsCorrectionAgreementIfNeeded } from './terms-agreement.js';
 
 /**
  * The world and the routes the consent cases of SLICE-002 walk (Batch 14's repairs): a real application over a real PostgreSQL with the seeded hub, three place aliases (a home zone, another Accra zone and the Kasoa
@@ -336,10 +337,12 @@ export function consentKit(world: Pick<ConsentWorld, 'routes' | 'officer' | 'sen
     );
     expect(asked.status, asked.text).toBe(201);
     const { id } = asked.json() as { id: string };
+    // The correction raises a payer's share, so the officer who asked records the recipient's agreement where it is the recipient's, and the Vendor's consent is named where it is the Vendor's (contract 5.209.0).
+    await recordsCorrectionAgreementIfNeeded(officer, id);
     const shown = await senior.client.get(`${API}/payer-corrections/${id}`);
     const decided = await senior.client.post(
       `${API}/payer-corrections/${id}/decision`,
-      { decision: 'APPROVE' },
+      APPROVE_CORRECTION,
       {
         origin: OPS,
         headers: { 'If-Match': shown.header('etag') ?? '', 'Idempotency-Key': randomUUID() },

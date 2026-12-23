@@ -26,6 +26,7 @@ import {
   type VendorRoutes,
 } from './support/vendor-routes.js';
 import { unsetHubSetting } from './support/unset-setting.js';
+import { APPROVE_CORRECTION } from './support/terms-agreement.js';
 
 /**
  * SLICE-002, task D1: Ops approves a run's load (openapi.yaml `approveDeliveryRunLoad`, `withdrawDeliveryRunApproval` and `getDeliveryRun`;
@@ -558,7 +559,7 @@ describe('what an approval refuses', () => {
     const decided = await post(
       senior,
       `${correction}/decision`,
-      { decision: 'APPROVE' },
+      APPROVE_CORRECTION,
       (await senior.client.get(correction)).header('etag') ?? '',
     );
     expect(decided.status, decided.text).toBe(200);

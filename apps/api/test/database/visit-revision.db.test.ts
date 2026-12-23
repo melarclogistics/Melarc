@@ -21,6 +21,10 @@ import {
   type ArrangedVendor,
   type VendorRoutes,
 } from './support/vendor-routes.js';
+import {
+  APPROVE_CORRECTION,
+  recordsCorrectionAgreementIfNeeded,
+} from './support/terms-agreement.js';
 
 /**
  * SLICE-002, Batch 12, finding F1 of the independent review of Batch 11 (migration 0245; openapi.yaml 5.192.0): **a stale selection is reconciled by the server at the save**. The pool gives each order an
@@ -268,14 +272,11 @@ async function correctPayer(id: string, intent: string): Promise<void> {
   );
   expect(asked.status, asked.text).toBe(201);
   const correction = `${API}/payer-corrections/${(asked.json() as { id: string }).id}`;
-  const decided = await senior.client.post(
-    `${correction}/decision`,
-    { decision: 'APPROVE' },
-    {
-      origin: OPS,
-      headers: { 'If-Match': await etagOf(senior, correction), 'Idempotency-Key': randomUUID() },
-    },
-  );
+  await recordsCorrectionAgreementIfNeeded(officer, (asked.json() as { id: string }).id);
+  const decided = await senior.client.post(`${correction}/decision`, APPROVE_CORRECTION, {
+    origin: OPS,
+    headers: { 'If-Match': await etagOf(senior, correction), 'Idempotency-Key': randomUUID() },
+  });
   expect(decided.status, decided.text).toBe(200);
 }
 

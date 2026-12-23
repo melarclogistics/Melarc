@@ -2,8 +2,8 @@
  * GENERATED FILE - DO NOT EDIT.
  *
  * Wire types for the Melarc API, generated from contracts/openapi.yaml:
- *   Melarc Platform API 5.208.0
- *   SHA-256 8f589e683c06e369688862d0a9d36f7086c16d56dc3442de182dac86821158eb (of the contract, line endings normalized to LF)
+ *   Melarc Platform API 5.209.0
+ *   SHA-256 bcbfa80666818bd3c1cc834631b36a5b273b90bf9ec1e7103e793de361415094 (of the contract, line endings normalized to LF)
  * Generator: openapi-typescript 7.13.0
  * Regenerate with: pnpm run api-client:generate
  */
@@ -2846,6 +2846,16 @@ export interface paths {
          *     `note`), and, once decided, who decided and **what was approved** (`approved_by`, `resulting_allocation`,
          *     `resulting_commercial_state`), so that the history is complete and the browser never rebuilds it from
          *     today's order.
+         *
+         *     **5.209.0 (the independent review of PR #158, finding 1).** A correction that waits carries
+         *     `decision_facts`: what the approval would find of each payer's agreement now, asked of the same check
+         *     (`recipient_agreement`: `NOT_NEEDED` where the recipient's own share does not rise, `GIVEN` where an agreement an
+         *     officer recorded stands for exactly the amount the approval gives them, then `PRICE_REFUSED` or `MISSING`;
+         *     `vendor_consent`: `REQUIRED` where the Vendor's own share rises). Its `ETag` covers them, so that a fact that moved
+         *     since the officer read makes the next act `stale`. A correction decided after 5.209.0 that raised a payer's share
+         *     carries `decision_evidence`: what the approval rested on, kept as it stood at the decision (never worked out
+         *     again from today's facts), for staff who read the correction only. A correction decided before it was kept carries
+         *     none, and none is invented for it.
          */
         get: operations["getPayerCorrection"];
         put?: never;
@@ -2881,8 +2891,71 @@ export interface paths {
          *     is past dispatch (`order_dispatched`), and a paid or reserved order is refused (`order_progressed`). Where
          *     the approval opens the commercial gate of a doorstep order whose recipient has confirmed, the order is
          *     cleared for dispatch (`delivery.dispatch.cleared`).
+         *
+         *     **5.209.0 (the independent review of PR #158, finding 1): each payer whose own share rises agrees to it, whatever
+         *     the total does.** A correction moves who pays a price that stays the same, and it is judged for each payer
+         *     against what the order holds now: **the Vendor's** own share rising needs the Vendor's consent, named in
+         *     `vendor_consent` (the channel and who gave it, as a repricing's is), else `STATE_CONFLICT` with the rule
+         *     `vendor_consent_required`; **the recipient's** own share rising needs the agreement an authorised officer recorded
+         *     for exactly this correction and the amount the approval gives them (`recordPayerCorrectionAgreement`), else
+         *     `STATE_CONFLICT` with the rule `recipient_agreement_required`. A share that is unchanged or reduced asks for
+         *     nothing, and `REJECT` needs nothing. A refused approval leaves the order's allocation, its commercial state, its
+         *     delivery state and its notices as they were. The officer who decides is not the officer who recorded the agreement
+         *     it rests on, unless a Platform Admin (`SELF_APPROVAL_FORBIDDEN`, rule `agreement_self_recorded`). `If-Match` is the
+         *     `ETag` of the read, which covers the facts the decision is made on. What the approval rested on is kept
+         *     (`decision_evidence`).
          */
         post: operations["approvePayerCorrection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/payer-corrections/{id}/recipient-agreement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * An officer records the recipient's agreement to a payer correction
+         * @description **5.209.0.** Where a payer correction would make **the recipient** pay more than the order holds now (the Vendor's
+         *     own share falling and the recipient's rising, with the total unchanged or not), an authorised officer who
+         *     **actually received** the recipient's agreement records it here, as the officer received it: by **`PHONE_CALL`** or
+         *     on **`WHATSAPP`**, never the one told as the other. It is a record of the recipient's financial consent and
+         *     **nothing else**: it makes no call and no attempt, confirms nothing about the delivery (the parcel's call, its code
+         *     and its checkpoint are as they were) and is never shown to the Rider, the Vendor or anyone but staff who read the
+         *     correction. No messaging integration, screenshot, recording, code or upload is asked for, and no second call to
+         *     the recipient is made for it.
+         *
+         *     **What is recorded:** that the **recipient** agreed (their role), the amount (`recipient_amount`, the recipient's own
+         *     share after the correction, which must be exactly the amount the approval would give them: the proposal resolved
+         *     on the price in force), the channel, the authenticated officer who recorded it (taken from the session, never from
+         *     the request), the database's own time, the version of the recipient's facts in force and the proposal it was made
+         *     for. It is for **this correction** and no other: a later material change (another amount, another request, other
+         *     facts) needs the agreement again, and the record stands for nothing once the facts it was made about have moved,
+         *     or once the recipient has refused or disputed the price after it was given: it is then recorded again. The record
+         *     is never changed or removed. An agreement said by a receiver the recipient named is the recipient's agreement to
+         *     nothing.
+         *
+         *     `If-Match` is the `ETag` of the correction as read (`getPayerCorrection`), so the officer records it against the
+         *     proposal and the facts they were shown (`stale` otherwise, including a version of the recipient's facts that moved
+         *     since); a retry under the same `Idempotency-Key` is answered as the first. The answer is the correction as it now
+         *     stands, with its facts: `recipient_agreement` is then `GIVEN`, with how and by whom it was recorded. **Refused:** a
+         *     correction that is not `REQUESTED` (`already_decided`), one past dispatch (`order_dispatched`) or whose recipient's
+         *     share does not rise (`agreement_not_needed`), an amount that is not the recipient's share the approval gives
+         *     (`VALIDATION_FAILED` on `/recipient_amount`), and a record while one already stands for the correction
+         *     (`agreement_recorded`). The officer who decides the correction is not the officer who recorded the agreement it rests
+         *     on, unless a Platform Admin (`approvePayerCorrection`).
+         */
+        post: operations["recordPayerCorrectionAgreement"];
         delete?: never;
         options?: never;
         head?: never;
@@ -13459,6 +13532,12 @@ export interface components {
             /** @enum {string} */
             decision: "APPROVE" | "REJECT";
             note?: string;
+            /** @description 5.209.0. The Vendor's consent to the portion of the price that grows for the Vendor, where the approval raises the Vendor's own share: how it was given and by whom, as a repricing's is. Asked only then; where the Vendor's share does not rise it is not kept as if it were evidence. */
+            vendor_consent?: {
+                /** @enum {string} */
+                channel: "PORTAL" | "PHONE" | "WHATSAPP" | "SMS";
+                given_by: string;
+            };
         };
         /** @description The maker-checker record of a payer correction after the price froze (23.5, 35.6.7). The locked price is never rewritten; approval re-evaluates the commercial gate from the new allocation. 5.114.0 adds what a checker decides on and the history it leaves: the order's code and unchanged `total`, **the proposal in actual amounts** (`proposed_allocation`), the state it would reach, the names of the officers, and the `resulting_allocation` an approval wrote. */
         PayerCorrection: {
@@ -13497,6 +13576,27 @@ export interface components {
             order_commercial_state?: string | null;
             requested_by_name?: string | null;
             approved_by_name?: string | null;
+            /** @description **What a checker decides the correction on, beside it** (5.209.0): told by the detail read (`getPayerCorrection`) of a correction that waits and by the answer of a record of an agreement (`recordPayerCorrectionAgreement`), for the correction's own hubs, and by nothing else (not by a list, not by a decided correction). Never a number, a name or an address of the recipient. `recipient_agreement` is what the approval would find of the recipient's agreement now, asked of the same check: `NOT_NEEDED` where the recipient's own share does not rise, `GIVEN` where an agreement an officer recorded stands for exactly the amount the approval gives them (told by `recorded`), then, where none stands, `PRICE_REFUSED` (the recipient refused or disputed the price and nothing since has settled it) or `MISSING` (an authorised officer who receives the recipient's agreement records it). `vendor_consent` is `REQUIRED` where the approval raises the Vendor's own share, and then the decision names who consented and over which channel. The decision judges everything again. */
+            decision_facts?: {
+                recipient_agreement: {
+                    /** @enum {string} */
+                    state: "NOT_NEEDED" | "GIVEN" | "PRICE_REFUSED" | "MISSING";
+                    amount_due?: components["schemas"]["Money"];
+                    /** @description Present only where `GIVEN`: the channel the officer received the agreement over as it was (`PHONE_CALL` or `WHATSAPP`), the authenticated officer who recorded it and when. Staff who read the correction only; never told to a Rider, a Vendor or anyone else. */
+                    recorded?: {
+                        /** @enum {string} */
+                        channel: "PHONE_CALL" | "WHATSAPP";
+                        /** Format: uuid */
+                        recorded_by: string;
+                        recorded_by_name?: string | null;
+                        /** Format: date-time */
+                        recorded_at: string;
+                    };
+                };
+                /** @enum {string} */
+                vendor_consent: "NOT_NEEDED" | "REQUIRED";
+            };
+            decision_evidence?: components["schemas"]["DecisionEvidence"];
         };
         PayerCorrectionPage: {
             items: components["schemas"]["PayerCorrection"][];
@@ -13537,7 +13637,42 @@ export interface components {
                 given_by: string;
             };
         };
-        /** @description 5.208.0. What an authorised officer records of the recipient's agreement to a dearer change (`recordOrderTermsAgreement`): how the officer received it and the amount the recipient agreed to pay. The officer who recorded it, the time and the version of the facts are the server's. */
+        /** @description 5.209.0 (the independent review of PR #158, finding 6). **What a decision rested on, kept as it stood at the decision**: written by the database at the approval of a repricing (`OrderTermsChange`) or of a payer correction (`PayerCorrection`), from what it found under the locks, never worked out again from today's facts and never written by a writer. For staff who read the record only; never told to a Rider, a Vendor or anyone else. `recipient_agreement` is the agreement that stood for the amount the approval gave the recipient (`CALL`: one a call of the delivery carried; `RECORDED`: the record an authorised officer made) and `vendor_consent` the consent named at the decision, each only where that payer's own share rose: a payer that needed nothing is null. The staff member who recorded it is told by the identifier, and the name where the record knows one; **nobody is invented** for a decision made before this was kept, which carries no evidence at all. */
+        DecisionEvidence: {
+            recipient_agreement: {
+                /** @enum {string} */
+                source: "CALL" | "RECORDED";
+                /** @enum {string} */
+                agreed_by: "RECIPIENT";
+                amount_due: components["schemas"]["Money"];
+                /**
+                 * Format: date
+                 * @description The day a repricing's agreement was to.
+                 */
+                service_date?: string;
+                /**
+                 * @description How the officer received a recorded agreement; a call has none.
+                 * @enum {string}
+                 */
+                channel?: "PHONE_CALL" | "WHATSAPP";
+                /** Format: uuid */
+                recorded_by: string | null;
+                recorded_by_name: string | null;
+                /** Format: date-time */
+                recorded_at: string | null;
+            } | null;
+            vendor_consent: {
+                /** @enum {string} */
+                channel: "PORTAL" | "PHONE" | "WHATSAPP" | "SMS";
+                given_by: string;
+                /** Format: uuid */
+                recorded_by: string | null;
+                recorded_by_name: string | null;
+                /** Format: date-time */
+                recorded_at: string | null;
+            } | null;
+        };
+        /** @description 5.208.0. What an authorised officer records of the recipient's agreement to a dearer change (`recordOrderTermsAgreement`) or, since 5.209.0, to a payer correction (`recordPayerCorrectionAgreement`): how the officer received it and the amount the recipient agreed to pay. The officer who recorded it, the time and the version of the facts are the server's. */
         OrderTermsAgreementRecord: {
             /**
              * @description How the officer received the recipient's agreement, as it was: `PHONE_CALL` for a conversation by telephone, `WHATSAPP` for a message on WhatsApp. One is never recorded as the other, and nothing is attached.
@@ -13637,6 +13772,7 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             decided_at?: string | null;
+            decision_evidence?: components["schemas"]["DecisionEvidence"];
         };
         /** @description One approved change of where an order goes, with the debit or credit it added beside the locked price (5.124.0). */
         OrderTermsAdjustment: {
@@ -23735,6 +23871,77 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["RuleViolation"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    recordPayerCorrectionAgreement: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Client-generated. **Required for every operation whose contract declares this parameter**;
+                 *     **all rider mutation commands declare it** unless an operation states otherwise. Same key
+                 *     and same payload replays the original result; same key with a different payload returns
+                 *     409 `IDEMPOTENCY_KEY_CONFLICT`.
+                 *
+                 *     **Rider commands carry it for connection resilience, not because the command is
+                 *     offline-capable** (see rule 4). Ops commands carry it where a repeated submission would
+                 *     otherwise repeat a side effect - `reassignPickupRequestHub`, `cancelPickupRequest`,
+                 *     `escalatePickupRequest`, `extendPickupAttempts`, `submitBlindCount`, `closeHubIntake`
+                 *     and `setManifestStopOrder` are the current examples (the last two added for their new
+                 *     audit events under CRIT-05/CRIT-09, not a repeatable business effect) - and it is why
+                 *     this description no longer says *rider* alone: **a parameter description narrower than
+                 *     the parameter's declared use is a contract disagreeing with itself.**
+                 *
+                 *     **Not every Ops mutation carries it, and the omission is deliberate where a guarded
+                 *     state transition creates no second record and repeats no charge** -
+                 *     `confirmPickupRequest` is the current example: `If-Match` alone already makes a stale
+                 *     retry fail cleanly, and confirmation reserves no credit and moves no money (§5.2.1).
+                 *
+                 *     **The key is scoped to the calling principal and the operation**, so a
+                 *     key chosen by one caller can never match another's. Clients need no coordination and
+                 *     may reuse any value they like across operations.
+                 *
+                 *     **R0 scoped it globally, and the consequence was not a collision.** Two vendors
+                 *     choosing `retry-1` on the same operation is expected behaviour for two independent
+                 *     clients; the second did not get an error, it got a **replay of the first vendor's
+                 *     stored result** - one caller receiving another's response body, through the mechanism
+                 *     that exists to make retries safe.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description ETag from the last read. A mismatch returns 409 `STATE_CONFLICT`. Version-based rather
+                 *     than state-based, so a concurrent change that does not alter state is still caught.
+                 */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                /** @description UUID v7. The human-readable `code` is an attribute, never a path parameter. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrderTermsAgreementRecord"];
+            };
+        };
+        responses: {
+            /** @description Recorded */
+            201: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayerCorrection"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
             429: components["responses"]["RateLimited"];
         };
     };

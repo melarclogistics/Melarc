@@ -69,3 +69,53 @@ export async function recordsAgreementIfNeeded(
   expect(recorded.status, recorded.text).toBe(201);
   return recorded;
 }
+
+/**
+ * What a rise of a payer's share needs of a **payer correction** (the review of PR #158, finding 1, contract 5.209.0): the same rule by the other route. A case that corrects who pays only to arrange a parcel
+ * names the Vendor's consent with the approval (a consent nobody needed is not kept as if it were evidence) and, where the correction raises the recipient's share, has the officer who asked record the agreement
+ * first. The cases of `payer-correction-agreement` ask for each by itself, on purpose.
+ */
+export const APPROVE_CORRECTION = { decision: 'APPROVE', vendor_consent: VENDOR_CONSENT } as const;
+
+/**
+ * The officer who asked records what the recipient agreed to pay, as they received it, when the correction would raise the recipient's share (and does nothing when it does not): the answer of the record, or
+ * `undefined` for a correction that needs none. The record is made on the `ETag` of the correction as the recorder reads it, so the decision is then asked on the `ETag` as it stands afterwards.
+ */
+export async function recordsCorrectionAgreementIfNeeded(
+  actor: Pick<Actor, 'client'>,
+  correctionId: string,
+  channel: 'PHONE_CALL' | 'WHATSAPP' = 'PHONE_CALL',
+): Promise<TestResponse | undefined> {
+  const shown = await actor.client.get(`${API}/payer-corrections/${correctionId}`);
+  expect(shown.status, shown.text).toBe(200);
+  const correction = shown.json() as {
+    state: string;
+    previous_allocation: Allocation;
+    proposed_allocation: Allocation;
+    decision_facts?: { recipient_agreement?: { state?: string } };
+  };
+  // A correction that is decided takes no record, and one that raises nothing the recipient pays asks for none.
+  if (correction.state !== 'REQUESTED') return undefined;
+  if (
+    correction.proposed_allocation.recipient_minor <= correction.previous_allocation.recipient_minor
+  ) {
+    return undefined;
+  }
+  if (correction.decision_facts?.recipient_agreement?.state === 'GIVEN') return undefined;
+  const recorded = await actor.client.post(
+    `${API}/payer-corrections/${correctionId}/recipient-agreement`,
+    {
+      channel,
+      recipient_amount: {
+        amount_minor: correction.proposed_allocation.recipient_minor,
+        currency: 'GHS',
+      },
+    },
+    {
+      origin: OPS,
+      headers: { 'If-Match': shown.header('etag') ?? '', 'Idempotency-Key': randomUUID() },
+    },
+  );
+  expect(recorded.status, recorded.text).toBe(201);
+  return recorded;
+}

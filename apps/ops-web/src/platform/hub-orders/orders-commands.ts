@@ -474,6 +474,7 @@ export async function decidePayerCorrection(
   note: string | undefined,
   version: string,
   idempotencyKey: string,
+  consent?: VendorConsentBody,
 ): Promise<CorrectionWithVersion> {
   const answer = answerOf(
     await client.POST('/payer-corrections/{id}/decision', {
@@ -481,7 +482,14 @@ export async function decidePayerCorrection(
         path: { id: correctionId },
         header: { 'Idempotency-Key': idempotencyKey, 'If-Match': version },
       },
-      body: { decision, ...(note === undefined ? {} : { note }) },
+      body: {
+        decision,
+        ...(note === undefined ? {} : { note }),
+        // The Vendor's consent is the officer's own entry, carried only by an approval (contract 5.209.0): never made up, never defaulted, never sent with a rejection.
+        ...(decision === 'APPROVE' && consent !== undefined
+          ? { vendor_consent: { channel: consent.channel, given_by: consent.given_by } }
+          : {}),
+      },
     }),
   );
   const decided = correctionOf(answer);
@@ -489,6 +497,35 @@ export async function decidePayerCorrection(
     throw unexpectedResponse(answer.status);
   }
   return decided;
+}
+
+/**
+ * `recordPayerCorrectionAgreement` (contract 5.209.0, the independent review of PR #158, finding 1): an officer who **received** the recipient's agreement to a correction that makes the recipient pay more records it, **as it
+ * was received** (by phone call or on WhatsApp, never the one told as the other), with **the amount the API worked out for the recipient** (the officer states it, and the API refuses another), on the version of the correction
+ * that was read and under a key. It records financial consent and nothing else: no call is made and the delivery is not confirmed. Nothing here is chosen for the officer, and the answer is judged to be this correction's.
+ */
+export async function recordPayerCorrectionAgreement(
+  client: ApiClient,
+  correctionId: string,
+  channel: AgreementChannel,
+  amountMinor: number,
+  version: string,
+  idempotencyKey: string,
+): Promise<CorrectionWithVersion> {
+  const answer = answerOf(
+    await client.POST('/payer-corrections/{id}/recipient-agreement', {
+      params: {
+        path: { id: correctionId },
+        header: { 'Idempotency-Key': idempotencyKey, 'If-Match': version },
+      },
+      body: { channel, recipient_amount: { amount_minor: amountMinor, currency: 'GHS' } },
+    }),
+  );
+  const recorded = correctionOf(answer);
+  if (recorded.correction.id.toLowerCase() !== correctionId.toLowerCase()) {
+    throw unexpectedResponse(answer.status);
+  }
+  return recorded;
 }
 
 // ---- The address of a confirmed order that moves its route or its price (S1.39g) ----------------------------------------------------------------

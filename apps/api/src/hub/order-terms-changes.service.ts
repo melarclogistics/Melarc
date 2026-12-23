@@ -40,6 +40,7 @@ import {
   type DestinationSnapshot,
   type RouteResolution,
 } from '../pricing/order-pricing.js';
+import { decisionEvidenceOf, type DecisionEvidence } from './decision-evidence.js';
 import { noteHubCrossing } from './hub-crossing.js';
 import { noticesOf, type OrderTermsNotice } from './order-change-notices.js';
 import { orderEtagMatches, orderEtagOf } from './order-reads.service.js';
@@ -105,6 +106,8 @@ export interface OrderTermsChangeView {
   readonly decided_at: string | null;
   /** What a checker decides on beside the change (Batch 14, item 06): told by the detail read of a change that waits for a decision, and by nothing else. */
   readonly decision_facts?: TermsDecisionFacts;
+  /** What an approval of a repricing rested on, kept as it stood at the decision (contract 5.209.0; staff only): absent for a change decided before it was kept, for a rejection and for a route that keeps the price. */
+  readonly decision_evidence?: DecisionEvidence;
 }
 
 /** The facts of one change's decision (`OrderTermsChange.decision_facts`, contract 5.201.0): a day, a draft and what the recipient agreed, never a number, a name or an address. */
@@ -274,6 +277,8 @@ interface ChangeRow {
   readonly version: number | string;
   readonly order_code: string;
   readonly position_text: string;
+  /** What the approval rested on, as the guard kept it (migration 0266); null for a change decided before it was kept. */
+  readonly decision_evidence?: unknown;
 }
 
 const jsonOf = (value: unknown): unknown => (typeof value === 'string' ? JSON.parse(value) : value);
@@ -296,7 +301,7 @@ const conflict = (rule: string, message: string): ApiException =>
 
 const DETAIL_COLUMNS = sql.raw(
   `c.id, c.order_id, c.responsible_hub_id, c.kind, c.state, c.requested_by, c.decided_by, c.order_version, c.proposed_location, c.previous_terms, c.proposed_terms, c.terms_digest,
-   c.resulting_allocation, c.resulting_commercial_state, c.sequence, c.note, c.decision_note, c.created_at, c.decided_at, c.version, c.new_committed_date::text AS new_committed_date, c.created_at::text AS position_text, o.code AS order_code`,
+   c.resulting_allocation, c.resulting_commercial_state, c.sequence, c.note, c.decision_note, c.created_at, c.decided_at, c.version, c.decision_evidence, c.new_committed_date::text AS new_committed_date, c.created_at::text AS position_text, o.code AS order_code`,
 );
 
 const locationOf = (value: unknown): TermsLocation => {
@@ -331,6 +336,7 @@ export function termsChangeViewOf(
     payer_allocation: unknown;
     commercial_state: 'NO_VENDOR_CHARGE' | 'PAYMENT_REQUIRED';
   };
+  const evidence = decisionEvidenceOf(row.decision_evidence, names);
   return {
     id: row.id,
     order_id: row.order_id,
@@ -370,6 +376,7 @@ export function termsChangeViewOf(
     decision_note: row.decision_note,
     created_at: isoOf(row.created_at),
     decided_at: row.decided_at === null ? null : isoOf(row.decided_at),
+    ...(evidence === null ? {} : { decision_evidence: evidence }),
   };
 }
 

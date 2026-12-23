@@ -1236,6 +1236,43 @@ export const ORDERS_WORDS = {
       look: 'Look at the change',
       done: { APPROVE: 'The change was approved.', REJECT: 'The change was rejected.' },
     },
+    /**
+     * **What each payer has agreed** (contract 5.209.0, the independent review of PR #158, finding 1): a payer whose own share goes up agrees to it. The API's own word is told, payer by payer, and the page works nothing out.
+     * The recipient's agreement is the one an officer recorded for this change (`WORDS.terms.record` says how it is recorded); the Vendor's consent is entered with the approval (`WORDS.terms.consent`). **Drafts for the Product Owner.**
+     */
+    agreed: {
+      title: 'What the payers agreed',
+      recipient: {
+        NOT_NEEDED: 'The recipient’s share does not go up, so nothing is asked of the recipient.',
+        GIVEN: (amount: string): string => `The recipient agreed to pay ${amount}.`,
+        recordedBy: (how: string, who: string, when: string): string =>
+          `Recorded ${how} by ${who}, ${when}.`,
+        recordedByUnknown: (how: string, when: string): string => `Recorded ${how}, ${when}.`,
+        MISSING: (amount: string): string =>
+          `The recipient’s share goes up to ${amount}, and no agreement is recorded. An officer who received the recipient’s agreement records it here first; this change cannot be approved without it.`,
+        PRICE_REFUSED: (amount: string): string =>
+          `The recipient’s share goes up to ${amount}, and the recipient has refused or disputed the price since. No agreement stands. An officer records one only if the recipient agrees now.`,
+      },
+      vendor: {
+        NOT_NEEDED: 'The sender’s share does not go up, so no consent is asked of the sender.',
+        REQUIRED:
+          'The sender’s share goes up, so the sender’s consent is recorded with your decision: how it was given and who gave it.',
+      },
+    },
+    /** What an approval rested on, as it stood at the decision (contract 5.209.0; finding 6). Nothing is worked out again from today's facts. **Drafts for the Product Owner.** */
+    evidence: {
+      title: 'What the approval rested on',
+      before:
+        'This was decided before the page kept what a decision rested on, so nothing is shown here.',
+      nothing: 'Nobody’s own share went up, so no agreement was needed.',
+      recipient: (amount: string, how: string): string =>
+        `The recipient agreed to pay ${amount}${how === '' ? '' : `, ${how}`}.`,
+      call: 'on a call of the delivery',
+      recordedBy: (who: string): string => `recorded by ${who}`,
+      vendor: (who: string, how: string): string =>
+        `The sender’s consent was given by ${who}, ${how}.`,
+      by: (who: string): string => `Recorded with the decision by ${who}.`,
+    },
     mayNotDecide: 'A senior officer decides this.',
     selfApproval: 'A different officer decides a change you asked for.',
     loading: 'Loading the change…',
@@ -1915,10 +1952,79 @@ export const ORDERS_COPY: readonly CopyRule[] = [
     code: 'STATE_CONFLICT',
     text: 'This change was decided or changed after you opened it, so nothing was saved. Reload to see it as it is now.',
   },
+  // What a rise needs (contract 5.209.0, finding 1): the sender's consent, entered with the approval, and the recipient's own agreement, recorded by the officer who received it. Drafts for the Product Owner.
+  {
+    operation: 'approvePayerCorrection',
+    context: 'vendor_consent_required',
+    code: 'STATE_CONFLICT',
+    text: 'The sender’s consent is needed before the sender’s share goes up, so nothing was changed. Close this, record how it was given and who gave it, then approve again.',
+  },
+  {
+    operation: 'approvePayerCorrection',
+    context: 'recipient_agreement_required',
+    code: 'STATE_CONFLICT',
+    text: 'The recipient’s own agreement to the new amount is not recorded yet, so nothing was changed. An officer who received it by phone or on WhatsApp records it on this page first.',
+  },
+  {
+    operation: 'approvePayerCorrection',
+    context: 'agreement_self_recorded',
+    code: 'SELF_APPROVAL_FORBIDDEN',
+    text: 'You recorded the recipient’s agreement this change rests on, so a different officer decides it. Nothing was changed.',
+  },
   {
     operation: 'approvePayerCorrection',
     code: 'VALIDATION_FAILED',
     text: NOTE_REFUSED,
+  },
+  { operation: 'recordPayerCorrectionAgreement', text: 'The agreement was not recorded.' },
+  {
+    operation: 'recordPayerCorrectionAgreement',
+    code: 'PERMISSION_DENIED',
+    text: cannotText('pricing.correction.create', 'record what the recipient agreed to pay'),
+  },
+  {
+    operation: 'recordPayerCorrectionAgreement',
+    code: 'NOT_FOUND',
+    text: ORDERS_WORDS.corrections.notFound,
+  },
+  {
+    operation: 'recordPayerCorrectionAgreement',
+    code: 'HUB_SCOPE_VIOLATION',
+    text: 'This change is at a hub your account does not work in.',
+  },
+  {
+    operation: 'recordPayerCorrectionAgreement',
+    code: 'STATE_CONFLICT',
+    text: 'This change is not as it was when you opened it, so the agreement was not recorded. Read it again.',
+  },
+  {
+    operation: 'recordPayerCorrectionAgreement',
+    context: 'stale',
+    code: 'STATE_CONFLICT',
+    text: ORDERS_WORDS.corrections.stale,
+  },
+  {
+    operation: 'recordPayerCorrectionAgreement',
+    context: 'already_decided',
+    code: 'STATE_CONFLICT',
+    text: ORDERS_WORDS.corrections.stale,
+  },
+  {
+    operation: 'recordPayerCorrectionAgreement',
+    context: 'agreement_not_needed',
+    code: 'STATE_CONFLICT',
+    text: 'This change does not raise what the recipient pays, so there is no agreement to record.',
+  },
+  {
+    operation: 'recordPayerCorrectionAgreement',
+    context: 'agreement_recorded',
+    code: 'STATE_CONFLICT',
+    text: 'An agreement is already recorded for this change. Read it again to see it.',
+  },
+  {
+    operation: 'recordPayerCorrectionAgreement',
+    code: 'VALIDATION_FAILED',
+    text: 'The amount is not the one this change asks the recipient to pay, so nothing was recorded. Read the change again.',
   },
   {
     operation: 'approvePayerCorrection',

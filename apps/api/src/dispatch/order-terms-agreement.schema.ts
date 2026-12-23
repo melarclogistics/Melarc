@@ -13,9 +13,10 @@ import {
 
 import { orderRecord } from '../hub/order.schema.js';
 import { orderTermsChange } from '../hub/order-terms-change.schema.js';
+import { payerCorrection } from '../hub/payer-correction.schema.js';
 import { recipientContactVersion } from './recipient-contact-version.schema.js';
 
-/** Who agrees to a dearer change: the payer whose share rises. Only the recipient's agreement is recorded here (the Vendor's consent is given at the decision, `order_terms_change.vendor_consent`). */
+/** Who agrees to a dearer change: the payer whose share rises. Only the recipient's agreement is recorded here (the Vendor's consent is given at the decision: `order_terms_change.vendor_consent`, `payer_correction.vendor_consent`). */
 export const TERMS_AGREEMENT_PAYERS = ['RECIPIENT'] as const;
 
 /**
@@ -37,7 +38,11 @@ const quoted = (values: readonly string[]): string =>
  * - **Who, how, when**: the payer's role (`RECIPIENT`), the channel the officer received it over (`PHONE_CALL` or `WHATSAPP`, never the one for the other), the authenticated officer who recorded it and the database's
  *   own time. It is never changed or removed: a version of the facts that moved, or a refusal or a dispute of the price said since, ends its standing and the officer records another (the one that stands is the latest that
  *   nothing has overtaken, `melarc.agreement_standing`), and the officer who decides the change is not the one who recorded the agreement it rests on, unless a Platform Admin.
- * - Written only by `melarc.record_terms_agreement`; read only by the functions that judge the approval (`melarc.agreement_standing`), as the owner; no login holds a grant on it.
+ * - **For a repricing or for a payer correction** (migration `0266`, the review of PR #158, finding 1): the same record, the same channels, the same separation of duties and the same standing, for the other
+ *   route by which a payer's share can rise. A correction moves who pays a price that stays the same, and the recipient who is made to pay what the Vendor paid has agreed to it as the recipient of a repricing has.
+ *   Exactly one of `change_id` and `correction_id` names what the record is for (`order_terms_agreement_one_subject`), and for a correction `terms_digest` is the database's digest of the proposal it was made for.
+ * - Written only by `melarc.record_terms_agreement` and `melarc.record_correction_agreement`; read only by the functions that judge the approval (`melarc.agreement_standing`,
+ *   `melarc.correction_agreement_standing`), as the owner; no login holds a grant on it.
  */
 export const orderTermsAgreement = pgTable(
   'order_terms_agreement',
@@ -45,7 +50,10 @@ export const orderTermsAgreement = pgTable(
     id: uuid('id').primaryKey(),
     orderId: uuid('order_id').notNull(),
     responsibleHubId: uuid('responsible_hub_id').notNull(),
-    changeId: uuid('change_id').notNull(),
+    /** The repricing the record is for; null for a record made for a payer correction. */
+    changeId: uuid('change_id'),
+    /** The payer correction the record is for; null for a record made for a repricing. */
+    correctionId: uuid('correction_id'),
     agreedBy: text('agreed_by').notNull().default('RECIPIENT'),
     channel: text('channel').notNull(),
     /** The recipient's own amount after the change, in pesewas: exactly the share the change proposes for them. */
@@ -77,8 +85,19 @@ export const orderTermsAgreement = pgTable(
       columns: [table.baseVersionId, table.orderId],
       foreignColumns: [recipientContactVersion.id, recipientContactVersion.orderId],
     }).onDelete('restrict'),
+    foreignKey({
+      name: 'order_terms_agreement_correction_fkey',
+      columns: [table.correctionId],
+      foreignColumns: [payerCorrection.id],
+    }).onDelete('restrict'),
     // More than one record may exist for a change (a refusal said since ends one, and the officer records another); the one that stands is the latest that nothing has overtaken (`melarc.agreement_standing`).
     index('order_terms_agreement_change_idx').on(table.changeId, table.recordedAt),
+    // The same for a payer correction (`melarc.correction_agreement_standing`).
+    index('order_terms_agreement_correction_idx').on(table.correctionId, table.recordedAt),
+    check(
+      'order_terms_agreement_one_subject',
+      sql`num_nonnulls(${table.changeId}, ${table.correctionId}) = 1`,
+    ),
     check(
       'order_terms_agreement_payer_closed',
       sql.raw(`"order_terms_agreement"."agreed_by" IN (${quoted(TERMS_AGREEMENT_PAYERS)})`),

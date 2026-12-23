@@ -18,8 +18,10 @@ import { arrangedRider, type ArrangedRider } from './support/runs.js';
 import { seedHubConfiguration } from './support/seeded.js';
 import { API, HUB_A, HUB_B, OPS, type Actor } from './support/staff-routes.js';
 import {
+  APPROVE_CORRECTION,
   consentOf,
   recordsAgreementIfNeeded,
+  recordsCorrectionAgreementIfNeeded,
   type MovesShares,
 } from './support/terms-agreement.js';
 import { clientFor } from './support/test-database.js';
@@ -379,9 +381,11 @@ async function decidePayer(
   correction: string,
   decision: 'APPROVE' | 'REJECT',
 ): Promise<TestResponse> {
+  // An approval that raises a payer's share rests on that payer's agreement (contract 5.209.0): recorded by the officer who asked, and the Vendor's consent named with the decision.
+  if (decision === 'APPROVE') await recordsCorrectionAgreementIfNeeded(officer, correction);
   return senior.client.post(
     `${API}/payer-corrections/${correction}/decision`,
-    { decision },
+    decision === 'APPROVE' ? APPROVE_CORRECTION : { decision },
     {
       origin: OPS,
       headers: {
@@ -965,9 +969,12 @@ describe('who may submit, and a call racing a correction (SLICE-002, task B4)', 
       `select version from payer_correction where id = $1`,
       [correction],
     );
+    // The recipient's share rises (the Vendor paid it all): the officer who asked records what the recipient agreed to pay before the checker's decision, which the database asks for (contract 5.209.0). The record moves the
+    // correction's version no more than a read does, so the version read next is the one decided.
+    await recordsCorrectionAgreementIfNeeded(officer, correction);
     const deciding = holding(
       staff('pricing.correction.approve', senior.identity.id),
-      `select * from melarc.decide_payer_correction('${correction}', 'APPROVE', ${String(row?.version)})`,
+      `select * from melarc.decide_payer_correction('${correction}', 'APPROVE', ${String(row?.version)}, '{"channel": "PHONE", "given_by": "The shop owner"}'::jsonb)`,
     );
     const holder = await deciding.pid;
     const calling = call(officer, order, { outcome: 'confirmed', contact_version: version });

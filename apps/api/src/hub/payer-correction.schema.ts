@@ -43,6 +43,16 @@ export const payerCorrection = pgTable(
     proposed: jsonb('proposed').notNull(),
     resultingAllocation: jsonb('resulting_allocation'),
     resultingCommercialState: text('resulting_commercial_state'),
+    /**
+     * The Vendor's consent, named at the decision of a correction that raises the Vendor's own share (migration `0266`, the review of PR #158, finding 1): the channel, who gave it, the officer who recorded it and when.
+     * Null where the Vendor's share did not rise (and for every correction decided before this release, which is never backfilled).
+     */
+    vendorConsent: jsonb('vendor_consent'),
+    /**
+     * **What a decision rested on, kept as it stood at the decision** (migration `0266`; staff only): the recipient's agreement that stood for the amount the approval gave them and the Vendor's consent, each as the database found
+     * it under the locks, never worked out again from today's facts. Null for a rejection, for a correction that raised no one's share and for every correction decided before this release (never backfilled: no actor is invented).
+     */
+    decisionEvidence: jsonb('decision_evidence'),
     note: text('note').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     decidedAt: timestamp('decided_at', { withTimezone: true }),

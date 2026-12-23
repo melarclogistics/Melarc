@@ -669,7 +669,18 @@ export const PAYER_CORRECTION_REQUEST_BODY = described({
   },
 });
 
-/** The body of `approvePayerCorrection` (S1.39). */
+/** The Vendor's consent to a portion that grows, as a decision names it: how it was given and by whom. Asked only where the Vendor's own share rises. */
+const VENDOR_CONSENT_INPUT = {
+  type: 'object',
+  required: ['channel', 'given_by'],
+  additionalProperties: false,
+  properties: {
+    channel: { type: 'string', enum: ['PORTAL', 'PHONE', 'WHATSAPP', 'SMS'] },
+    given_by: { type: 'string', minLength: 1, maxLength: 120 },
+  },
+} as const;
+
+/** The body of `approvePayerCorrection` (S1.39; 5.209.0 adds the Vendor's consent). */
 export const PAYER_CORRECTION_DECISION_BODY = described({
   type: 'object',
   required: ['decision'],
@@ -677,6 +688,7 @@ export const PAYER_CORRECTION_DECISION_BODY = described({
   properties: {
     decision: { type: 'string', enum: ['APPROVE', 'REJECT'] },
     note: { type: 'string' },
+    vendor_consent: VENDOR_CONSENT_INPUT,
   },
 });
 
@@ -715,6 +727,52 @@ export const ORDER_TERMS_NOTICE_SCHEMA = {
   },
 } as const;
 
+/**
+ * What a decision rested on, kept as it stood at the decision (`DecisionEvidence`, 5.209.0; staff only): the recipient's agreement that stood for the amount the approval gave them and the Vendor's consent, each only
+ * where that payer's own share rose (a payer that needed nothing is null). Never worked out again from today's facts, and absent for a decision made before it was kept.
+ */
+const DECISION_EVIDENCE_SCHEMA = {
+  type: 'object',
+  required: ['recipient_agreement', 'vendor_consent'],
+  additionalProperties: false,
+  properties: {
+    recipient_agreement: {
+      type: ['object', 'null'],
+      required: [
+        'source',
+        'agreed_by',
+        'amount_due',
+        'recorded_by',
+        'recorded_by_name',
+        'recorded_at',
+      ],
+      additionalProperties: false,
+      properties: {
+        source: { type: 'string', enum: ['CALL', 'RECORDED'] },
+        agreed_by: { type: 'string', enum: ['RECIPIENT'] },
+        amount_due: MONEY,
+        service_date: { type: 'string', format: 'date' },
+        channel: { type: 'string', enum: ['PHONE_CALL', 'WHATSAPP'] },
+        recorded_by: NULLABLE_UUID,
+        recorded_by_name: { type: ['string', 'null'] },
+        recorded_at: { type: ['string', 'null'], format: 'date-time' },
+      },
+    },
+    vendor_consent: {
+      type: ['object', 'null'],
+      required: ['channel', 'given_by', 'recorded_by', 'recorded_by_name', 'recorded_at'],
+      additionalProperties: false,
+      properties: {
+        channel: { type: 'string', enum: ['PORTAL', 'PHONE', 'WHATSAPP', 'SMS'] },
+        given_by: { type: 'string' },
+        recorded_by: NULLABLE_UUID,
+        recorded_by_name: { type: ['string', 'null'] },
+        recorded_at: { type: ['string', 'null'], format: 'date-time' },
+      },
+    },
+  },
+} as const;
+
 /** The maker-checker record of a payer correction (`PayerCorrection`), with what a checker needs to decide it (the order's code and unchanged total, the proposal in actual amounts) and the history it leaves. */
 export const PAYER_CORRECTION_SCHEMA = described({
   type: 'object',
@@ -748,6 +806,35 @@ export const PAYER_CORRECTION_SCHEMA = described({
     order_commercial_state: { type: ['string', 'null'] },
     requested_by_name: { type: ['string', 'null'] },
     approved_by_name: { type: ['string', 'null'] },
+    decision_facts: {
+      type: 'object',
+      required: ['recipient_agreement', 'vendor_consent'],
+      additionalProperties: false,
+      properties: {
+        recipient_agreement: {
+          type: 'object',
+          required: ['state'],
+          additionalProperties: false,
+          properties: {
+            state: { type: 'string', enum: ['NOT_NEEDED', 'GIVEN', 'PRICE_REFUSED', 'MISSING'] },
+            amount_due: MONEY,
+            recorded: {
+              type: 'object',
+              required: ['channel', 'recorded_by', 'recorded_at'],
+              additionalProperties: false,
+              properties: {
+                channel: { type: 'string', enum: ['PHONE_CALL', 'WHATSAPP'] },
+                recorded_by: UUID,
+                recorded_by_name: { type: ['string', 'null'] },
+                recorded_at: { type: 'string', format: 'date-time' },
+              },
+            },
+          },
+        },
+        vendor_consent: { type: 'string', enum: ['NOT_NEEDED', 'REQUIRED'] },
+      },
+    },
+    decision_evidence: DECISION_EVIDENCE_SCHEMA,
   },
 });
 
@@ -803,15 +890,7 @@ export const ORDER_TERMS_CHANGE_DECISION_BODY = described({
     decision: { type: 'string', enum: ['APPROVE', 'REJECT'] },
     reviewed_terms: { type: 'string' },
     note: { type: 'string' },
-    vendor_consent: {
-      type: 'object',
-      required: ['channel', 'given_by'],
-      additionalProperties: false,
-      properties: {
-        channel: { type: 'string', enum: ['PORTAL', 'PHONE', 'WHATSAPP', 'SMS'] },
-        given_by: { type: 'string', minLength: 1, maxLength: 120 },
-      },
-    },
+    vendor_consent: VENDOR_CONSENT_INPUT,
   },
 });
 
@@ -946,6 +1025,7 @@ export const ORDER_TERMS_CHANGE_SCHEMA = described({
     decision_note: { type: ['string', 'null'] },
     created_at: { type: 'string', format: 'date-time' },
     decided_at: { type: ['string', 'null'], format: 'date-time' },
+    decision_evidence: DECISION_EVIDENCE_SCHEMA,
   },
 });
 

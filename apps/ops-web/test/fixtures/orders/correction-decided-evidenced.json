@@ -1,0 +1,64 @@
+{
+  "id": "01a124d3-7400-7d39-85a6-ae59ff6a6321",
+  "order_id": "cc7082d4-d6cd-4df7-b24d-80d303901175",
+  "state": "APPROVED",
+  "requested_by": "b77b27c3-7a96-40b1-8f7f-d06fd3eb085b",
+  "approved_by": "f8958f8e-8cc1-4358-8bae-1b3d36283887",
+  "previous_allocation": {
+    "sender_minor": 3500,
+    "recipient_minor": 0
+  },
+  "proposed": {
+    "payer_intent": "RECIPIENT_PAYS"
+  },
+  "resulting_allocation": {
+    "sender_minor": 0,
+    "recipient_minor": 3500
+  },
+  "resulting_commercial_state": "NO_VENDOR_CHARGE",
+  "note": "The sender and the recipient agreed on the phone",
+  "created_at": "2026-12-23T02:19:25.521Z",
+  "decided_at": "2026-12-23T02:19:26.070Z",
+  "order_code": "ACC-OR-6RCMDD",
+  "total": {
+    "amount_minor": 3500,
+    "currency": "GHS"
+  },
+  "proposed_allocation": {
+    "sender_minor": 0,
+    "recipient_minor": 3500
+  },
+  "proposed_commercial_state": "NO_VENDOR_CHARGE",
+  "order_commercial_state": "NO_VENDOR_CHARGE",
+  "requested_by_name": "Ama Mensah",
+  "approved_by_name": "Ama Mensah",
+  "notices": [
+    {
+      "audience": "SENDER",
+      "channel": null,
+      "outcome": "WAITING",
+      "held_reason": null
+    },
+    {
+      "audience": "RECIPIENT",
+      "channel": null,
+      "outcome": "WAITING",
+      "held_reason": null
+    }
+  ],
+  "decision_evidence": {
+    "recipient_agreement": {
+      "source": "RECORDED",
+      "agreed_by": "RECIPIENT",
+      "amount_due": {
+        "amount_minor": 3500,
+        "currency": "GHS"
+      },
+      "channel": "PHONE_CALL",
+      "recorded_by": "b77b27c3-7a96-40b1-8f7f-d06fd3eb085b",
+      "recorded_by_name": "Ama Mensah",
+      "recorded_at": "2026-12-23T02:19:25.786Z"
+    },
+    "vendor_consent": null
+  }
+}
