@@ -152,7 +152,7 @@ beforeAll(async () => {
     firstHubRiders.push((await insertRider(routes.admin, riderRow({ hubId: HUB_A }))).id);
   }
   await routes.admin.query(
-    `insert into pickup_manifest (id, code, responsible_hub_id, service_date, state, assigned_rider_id, assigned_at, dispatched_at, started_at, completed_at, created_by, created_at)
+    `insert into pickup_manifest (id, code, responsible_hub_id, service_date, state, assigned_rider_id, assigned_at, dispatched_at, started_at, completed_at, closed_by_type, created_by, created_at)
      select gen_random_uuid(),
             'ACC-MF-' || translate(lpad(to_hex(g), 6, '0'), '0123456789abcdef', '23456789ABCDEFGH'),
             case when g <= $1::int then $2::uuid else $3::uuid end,
@@ -165,6 +165,7 @@ beforeAll(async () => {
             now() - ((g % 730) || ' days')::interval,
             case when s.state in ('IN_PROGRESS', 'COMPLETED') then now() - ((g % 730) || ' days')::interval else null end,
             case when s.state = 'COMPLETED' then now() - ((g % 730) || ' days')::interval else null end,
+            case when s.state = 'COMPLETED' then 'SYSTEM' else null end,
             $7::uuid,
             now() - ((g % 730) || ' days')::interval - ((g % 80000) || ' seconds')::interval
        from (select g, case when g % 100 < 2 then 'IN_PROGRESS' when g % 100 < 8 then 'DISPATCHED' else 'COMPLETED' end as state
