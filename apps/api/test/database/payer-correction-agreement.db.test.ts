@@ -552,6 +552,44 @@ describe('the evidence of a correction is held for every writer and for every re
   });
 });
 
+describe('a record and a decision that meet', () => {
+  // Break caught: the record and the decision taking the correction and the order in two orders (a deadlock the server breaks after a second, answered as a 500), or an approval that wins over a record that did not
+  // commit before it, so that a share rises on nobody's agreement.
+  it('never deadlock and never approve a correction before the agreement it rests on is committed', async () => {
+    for (let round = 0; round < 3; round += 1) {
+      const order = await parcelPaidBy('SENDER_PAYS_FULL');
+      const correction = (
+        await asks(order, { payer_intent: 'RECIPIENT_PAYS' })
+      ).json() as Correction;
+      // Both read before either writes, as two officers would, and then meet.
+      const read = await officer.client.get(CORRECTION(correction.id));
+      const etag = read.header('etag') ?? '';
+      const [recorded, decided] = await Promise.all([
+        records(correction.id, { etag }),
+        decides(correction.id, { etag }),
+      ]);
+      expect(recorded.status, recorded.text).toBeLessThan(500);
+      expect(decided.status, decided.text).toBeLessThan(500);
+      const stored = await rows(`select 1 from order_terms_agreement where correction_id = $1`, [
+        correction.id,
+      ]);
+      if (decided.status === 200) {
+        // An approval stands only on an agreement that was committed before it: the record is one of the two answers of the same read, so the approval cannot have won without it.
+        expect(stored, 'the approval rests on a record').toHaveLength(1);
+        expect(await orderOf(order)).toMatchObject({
+          payer_allocation: { sender_minor: 0, recipient_minor: 3500 },
+        });
+      } else {
+        expect(await orderOf(order)).toMatchObject({
+          payer_allocation: { sender_minor: 3500, recipient_minor: 0 },
+        });
+      }
+      // One agreement stands, whatever the order they met in.
+      expect(stored.length).toBeLessThanOrEqual(1);
+    }
+  });
+});
+
 describe('whose agreement it is', () => {
   // Break caught (the review of PR #158, finding 1: "never infer Ama's acceptance from Kofi's instruction"): the table that holds the recipient's agreement taking a receiver's word, so that what Kofi said stands for what Ama pays.
   // CONSTRUCTED, and said to be: no route makes such a row, and the triggers are set aside so that the table's own constraint is what is tried.
