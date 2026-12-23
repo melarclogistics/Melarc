@@ -1,0 +1,37 @@
+name: Name the system packages a browser needs
+description: >-
+  `playwright install --with-deps` downloads a browser's system packages with apt: 221 MB for WebKit, which one runner of the push run of main on 22 December 2026 was served at 151 kB/s (the index in
+  3 minutes, the packages in 24, and the job was cancelled at its limit), as the journeys of a pull request had been the evening before. This points apt's download folder at one a cache can reach, and names
+  the key of the packages the job then restores with `actions/cache` and saves after it, so that an install downloads only the packages whose version changed. Nothing is trusted that apt does not check: it still
+  verifies every kept file against the signed index, as for a download, and fetches again what does not match.
+
+inputs:
+  engine:
+    description: The browser engine of the job; the packages are kept for each engine.
+    required: true
+
+outputs:
+  key:
+    description: The key of the packages of this engine and this week.
+    value: ${{ steps.week.outputs.key }}
+
+runs:
+  using: composite
+  steps:
+    # Not under /home/runner: apt downloads as its own user (_apt) into a `partial` folder of this one, and that user cannot reach a folder of the runner's home. The runner owns this folder so that a cache can
+    # write to it and read from it, and apt (root) still writes to it; `Keep-Downloaded-Packages` keeps what the install downloaded (the `apt` command's own default is to delete it).
+    - name: Keep what apt downloads where a cache can reach it
+      shell: bash
+      run: |
+        sudo mkdir -p /var/tmp/apt-archives
+        sudo chown "$USER" /var/tmp/apt-archives
+        printf 'Dir::Cache::Archives "/var/tmp/apt-archives/";\nAPT::Keep-Downloaded-Packages "true";\nBinary::apt::APT::Keep-Downloaded-Packages "true";\n' | sudo tee /etc/apt/apt.conf.d/81-ci-archives > /dev/null
+
+    # The key changes each week, so that what a cache holds follows the archive (a package updated there is downloaded once a week, not every run) and does not grow for ever: the first run of a week restores the
+    # last week's packages by the prefix the job gives, and downloads only what changed.
+    - name: Name the key of the packages, which changes each week
+      id: week
+      shell: bash
+      env:
+        ENGINE: ${{ inputs.engine }}
+      run: echo "key=apt-archives-${RUNNER_OS}-${ENGINE}-$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
