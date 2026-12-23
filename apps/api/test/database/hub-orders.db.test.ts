@@ -17,6 +17,7 @@ import { manifestDays, type ManifestDays } from './support/manifest-days.js';
 import { holdingPickupRequest } from './support/pickups.js';
 import { seedHubConfiguration } from './support/seeded.js';
 import { HUB_A, HUB_B } from './support/staff-routes.js';
+import { VENDOR_CONSENT } from './support/terms-agreement.js';
 import { clientFor } from './support/test-database.js';
 import {
   startVendorRoutes,
@@ -1389,14 +1390,16 @@ describe('the payer correction is held by the database for every writer (S1.39)'
       ).toMatch(/^(23514|42501):/);
     }
     // A fabricated approval moves nothing: the portions of the locked price add up to it, and the state is the gate's, run again from them (decided by a checker who is not the maker, to reach the order's guard).
+    // The sender's portion rises in each of them, so the decision names the Vendor's consent, as the correction's own guard asks of every writer (the review of PR #158, finding 1): it is the order's guard these cases hold.
     const fabricated = randomUUID();
     const checker = randomUUID();
     const checking = staff('pricing.correction.approve', [HUB_A], checker);
+    const consent = JSON.stringify(VENDOR_CONSENT);
     const approval = (allocation: string, state: string): [SecurityContext, string][] => [
       [asking, insert(fabricated, maker)],
       [
         checking,
-        `update payer_correction set state = 'APPROVED', decided_by = '${checker}', decided_at = now(), resulting_allocation = '${allocation}'::jsonb, resulting_commercial_state = '${state}' where id = '${fabricated}'`,
+        `update payer_correction set state = 'APPROVED', decided_by = '${checker}', decided_at = now(), resulting_allocation = '${allocation}'::jsonb, resulting_commercial_state = '${state}', vendor_consent = '${consent}'::jsonb where id = '${fabricated}'`,
       ],
       [
         checking,
