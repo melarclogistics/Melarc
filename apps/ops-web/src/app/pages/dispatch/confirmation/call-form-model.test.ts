@@ -1048,3 +1048,79 @@ describe('who agreed, and whether the amount was agreed', () => {
     expect(back.amountUnreviewed).toBe(true);
   });
 });
+
+/**
+ * **Who answered a call that agreed nothing** (the independent review of PR #158, finding 3; contract 5.210.0): a receiver the recipient named who answered *No arrangement agreed* is sent as who answered
+ * (`answered_by`, by its contact) beside the note and nothing else. It is no agreement. The question is not the one who agreed to a place or a day asks, so a receiver chosen for one is let go when the answer becomes the other.
+ */
+describe('who answered a call that agreed nothing', () => {
+  const ANSWERER = '5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c8d';
+
+  // Break caught: a receiver who answered recorded as the one who agreed (an agreement, a day, a place), or lost from the body.
+  it('is sent as who answered, with the note and no agreement, day or place', () => {
+    const built = buildAttempt(
+      form({ outcome: 'no_arrangement', note: 'Kofi answered', speakerId: ANSWERER }),
+      VERSION,
+      REASONS,
+    );
+    expect(built).toEqual({
+      body: {
+        contact_version: VERSION,
+        outcome: 'reschedule',
+        note: 'Kofi answered',
+        answered_by: { receiver_contact_id: ANSWERER },
+      },
+    });
+    expect(JSON.stringify(built)).not.toMatch(
+      /agreement|agreed_by|requested_date|corrected_address/,
+    );
+  });
+
+  // Break caught: a receiver chosen and sent under an answer that does not ask who answered.
+  it('is sent under no other answer', () => {
+    for (const outcome of [
+      'confirmed',
+      'unreachable',
+      'reschedule',
+      'address_correction',
+    ] as const) {
+      const body = bodyOf(
+        buildAttempt(
+          form({
+            outcome,
+            speakerId: ANSWERER,
+            note: 'x',
+            reason: 'NO_ANSWER',
+            requestedDate: '2026-12-21',
+            addressText: '9 Palm Close',
+          }),
+          VERSION,
+          REASONS,
+        ),
+      );
+      expect(body, outcome).not.toHaveProperty('answered_by');
+    }
+  });
+
+  // Break caught: a receiver chosen as the one who agreed to a place kept, unasked, as the one who answered a call that agreed nothing (or the other way).
+  it('lets go a receiver chosen for the other question, and keeps one chosen for this answer', () => {
+    const agreed = changeCallForm(
+      form({ outcome: 'address_correction', addressText: '9 Palm Close' }),
+      {
+        speakerId: ANSWERER,
+      },
+    );
+    expect(agreed.speakerId).toBe(ANSWERER);
+    expect(changeCallForm(agreed, { outcome: 'no_arrangement' }).speakerId).toBeNull();
+    const answered = changeCallForm(
+      changeCallForm(EMPTY_CALL_FORM, { outcome: 'no_arrangement' }),
+      {
+        speakerId: ANSWERER,
+      },
+    );
+    expect(answered.speakerId).toBe(ANSWERER);
+    expect(changeCallForm(answered, { note: 'Kofi answered' }).speakerId).toBe(ANSWERER);
+    expect(changeCallForm(answered, { outcome: 'address_correction' }).speakerId).toBeNull();
+    expect(changeCallForm(answered, { outcome: 'confirmed' }).speakerId).toBeNull();
+  });
+});

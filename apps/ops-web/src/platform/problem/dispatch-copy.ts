@@ -357,6 +357,10 @@ export const CALL_WORDS = {
    */
   agreed: {
     speakerLegend: 'Who agreed to the place?',
+    /** The choice on a call that agreed nothing: who answered it, kept as history and never as an agreement. */
+    answererLegend: 'Who answered the call?',
+    answererHelp:
+      'Say it only if a receiver the recipient named answered. It is kept as history for the office and agrees to nothing: the parcel stays held, with no day, and the recipient has still not been reached.',
     recipient: 'The recipient',
     receiverNamed: (name: string): string => `${name}, a receiver the recipient named`,
     receiverUnnamed: 'A receiver the recipient named',
@@ -440,6 +444,9 @@ export const CALL_WORDS = {
     askedByRecipient: 'The recipient asked for it.',
     askedBy: (who: string): string => `${who} asked for it.`,
     askedByNobodyRecorded: 'Who asked for it was not recorded.',
+    /** Who answered a call that agreed nothing (the independent review of PR #158, finding 3): told only where the call recorded it, and never as the recipient where it did not. **Drafts for the Product Owner.** */
+    answeredBy: (who: string): string =>
+      `${who} answered. Nothing was agreed, so nothing is agreed in the recipient’s name.`,
   },
   /**
    * How the queue tells a reschedule as the last call of a parcel (Batch 12): **a queue item carries the outcome and no day**, so the last call may have asked for another day or reached the recipient and

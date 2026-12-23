@@ -111,7 +111,7 @@ openapi: 3.1.0
 
 info:
   title: Melarc Platform API
-  version: 5.209.0
+  version: 5.210.0
   summary: Pickup request through hub itemization.
   description: |
     Authoritative FE–BE contract per §39.1. Neither frontend nor backend may independently
@@ -25463,6 +25463,18 @@ components:
             addresses.
         corrected_address:
           $ref: '#/components/schemas/Location'
+        answered_by:
+          type: object
+          required: [receiver_contact_id]
+          additionalProperties: false
+          description: >-
+            **Who answered a call that agreed nothing** (5.210.0, the independent review of PR #158, finding 3): a receiver the recipient named (an active `DESIGNATED_RECEIVER` contact of this parcel) who answered a call
+            recorded as *No arrangement agreed*. Carried by that outcome alone (a `reschedule` with no `requested_date`, no `corrected_address` and no `agreement`: `VALIDATION_FAILED`, rule
+            `answered_by_only_where_no_arrangement`), refused for a contact that is not an active receiver of this parcel (`receiver_not_active`). **It is history for staff and never an agreement**: it moves no state, day,
+            fee, notice, hold or confirmation, the parcel stays held and undated with its reason and age as they were, and no Rider, Vendor or public read of it exists. A call that names nobody here says nothing of who
+            answered and is never told as the recipient's.
+          properties:
+            receiver_contact_id: { type: string, format: uuid }
         agreement:
           type: object
           required: [agreed_by]
@@ -27260,6 +27272,15 @@ components:
                 type: string
                 format: uuid
                 description: The receiver (`agreed_by` is `DESIGNATED_RECEIVER`) the call recorded as having agreed.
+              answered_by:
+                type: object
+                required: [receiver_contact_id]
+                additionalProperties: false
+                description: >-
+                  **Who answered a call that agreed nothing** (5.210.0): the receiver the recipient had named whom the officer recorded as having answered a call of *No arrangement agreed*. **Told to staff, and only where the
+                  call recorded one**; it is history and never an agreement (no `agreed_by`, no state moved), and a call that stated nobody has none and is never to be read as the recipient's.
+                properties:
+                  receiver_contact_id: { type: string, format: uuid }
               superseded:
                 type: boolean
                 description: >-

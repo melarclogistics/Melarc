@@ -2560,6 +2560,117 @@ describe('who agreed, and whether the amount was agreed', () => {
     expect((await bodyOf()).agreement).toBeUndefined();
   });
 
+  // ---- The independent review of PR #158, finding 3: a receiver who answered a call that agreed nothing is kept as who answered, never as an agreement ----
+
+  // Break caught: a call of "No arrangement agreed" that Kofi answered recorded with nobody named (so the next officer reads it as the recipient's), or recorded as an agreement, a day or a place.
+  it('names the receiver who answered a call that agreed nothing, as who answered and as nothing more', async () => {
+    const { user } = open(WORK_KEYS, withReceivers([receiver({ name: 'Kofi Owusu' })]));
+    await page();
+    await choose(user, 'No arrangement agreed');
+    const group = screen.getByRole('group', { name: 'Who answered the call?' });
+    expect(within(group).getByRole('radio', { name: 'The recipient' })).toBeChecked();
+    expect(screen.getByText(CALL_WORDS.agreed.answererHelp)).toBeVisible();
+    await user.click(
+      await within(group).findByRole('radio', {
+        name: /Kofi Owusu, a receiver the recipient named/,
+      }),
+    );
+    await user.type(noteField(), 'Kofi answered and nothing could be arranged');
+    await recordTheCall(user);
+    await waitFor(() => {
+      expect(sent(ATTEMPT)).toHaveLength(1);
+    });
+    // The receiver answered; nobody agreed to anything, and no day, place or agreement goes with it.
+    expect(await bodyOf()).toEqual({
+      contact_version: VERSION_A,
+      outcome: 'reschedule',
+      note: 'Kofi answered and nothing could be arranged',
+      answered_by: { receiver_contact_id: KOFI },
+    });
+  });
+
+  // Break caught: the recipient who answered recorded as a receiver, or a receiver kept after the officer says the recipient answered.
+  it('sends nobody for a call the recipient answered, and lets the recipient be chosen again', async () => {
+    const { user } = open(WORK_KEYS, withReceivers([receiver({ name: 'Kofi Owusu' })]));
+    await page();
+    await choose(user, 'No arrangement agreed');
+    const group = screen.getByRole('group', { name: 'Who answered the call?' });
+    await user.click(await within(group).findByRole('radio', { name: /Kofi Owusu/ }));
+    await user.click(within(group).getByRole('radio', { name: 'The recipient' }));
+    await user.type(noteField(), 'The recipient said nothing could be arranged');
+    await recordTheCall(user);
+    await waitFor(() => {
+      expect(sent(ATTEMPT)).toHaveLength(1);
+    });
+    expect(await bodyOf()).toEqual({
+      contact_version: VERSION_A,
+      outcome: 'reschedule',
+      note: 'The recipient said nothing could be arranged',
+    });
+  });
+
+  // Break caught: a receiver chosen for one answer kept, hidden, under another (a confirmed call that names a receiver nobody agreed to), or the question asked where there is nobody to choose.
+  it('asks it of this answer alone, and asks nothing where the recipient named nobody', async () => {
+    const { user } = open(WORK_KEYS, withReceivers([receiver({ name: 'Kofi Owusu' })]));
+    await page();
+    await choose(user, 'No arrangement agreed');
+    await user.click(
+      await within(screen.getByRole('group', { name: 'Who answered the call?' })).findByRole(
+        'radio',
+        {
+          name: /Kofi Owusu/,
+        },
+      ),
+    );
+    await choose(user, 'Confirmed');
+    expect(screen.queryByRole('group', { name: 'Who answered the call?' })).toBeNull();
+    await recordTheCall(user);
+    await waitFor(() => {
+      expect(sent(ATTEMPT)).toHaveLength(1);
+    });
+    expect(await bodyOf()).not.toHaveProperty('answered_by');
+  });
+
+  it('draws no question of who answered where the recipient named nobody', async () => {
+    const { user } = open(WORK_KEYS, withReceivers([]));
+    await page();
+    await choose(user, 'No arrangement agreed');
+    expect(screen.queryByRole('group', { name: 'Who answered the call?' })).toBeNull();
+    expect(screen.queryByText(CALL_WORDS.agreed.someoneElse)).toBeNull();
+  });
+
+  // Break caught (finding 2 for this choice): two receivers that read alike chosen by a label for who answered, or the choice that cannot be made where the numbers are read.
+  it('chooses the receiver who answered by the contact, under Other contacts, where two read alike', async () => {
+    const { user } = open(
+      WORK_KEYS,
+      withReceivers([
+        receiver({ name: 'Kofi', phone: '+233245550613' }),
+        receiver({ id: MENSAH, name: 'Kofi', phone: '+233246550613' }),
+      ]),
+    );
+    await page();
+    await choose(user, 'No arrangement agreed');
+    const group = screen.getByRole('group', { name: 'Who answered the call?' });
+    for (const each of await within(group).findAllByRole('radio', {
+      name: 'Kofi, a receiver the recipient named (number ends 550613)',
+    })) {
+      expect(each).toBeDisabled();
+    }
+    await user.click(
+      screen.getByRole('button', { name: 'Select this receiver: Kofi, +233246550613' }),
+    );
+    await user.type(noteField(), 'The second Kofi answered');
+    await recordTheCall(user);
+    await waitFor(() => {
+      expect(sent(ATTEMPT)).toHaveLength(1);
+    });
+    expect(await bodyOf()).toMatchObject({
+      outcome: 'reschedule',
+      answered_by: { receiver_contact_id: MENSAH },
+    });
+    expect(await bodyOf()).not.toHaveProperty('agreement');
+  });
+
   // Break caught: a receiver chosen and then ended (or taken off the parcel) sent as the one who spoke, or the recipient put in its place.
   it('does not send a receiver that was ended after it was chosen, and says so where the choice is made', async () => {
     let items: readonly unknown[] = KOFIS;

@@ -703,6 +703,58 @@ describe('the follow-up of a change that waits for the recipient’s agreement',
 });
 
 /**
+ * **Who answered a call that agreed nothing** (contract 5.210.0; the independent review of PR #158, finding 3). **The real record** is `record-call-answered-by`, captured from the API by `call-answered-by.db.test.ts`: a
+ * receiver the recipient named answered a call recorded as *No arrangement agreed*. It is history for staff and never an agreement: a body that records it beside an agreement, for another answer or beside a day is not the
+ * API's and is refused whole, and a call that recorded nobody says nothing and is never the recipient's.
+ */
+describe('who answered a call that agreed nothing', () => {
+  const real = (): Record<string, unknown> =>
+    JSON.parse(
+      readFileSync(
+        resolve(
+          import.meta.dirname,
+          '../../../test/fixtures/confirmation/record-call-answered-by.json',
+        ),
+        'utf8',
+      ),
+    ) as Record<string, unknown>;
+  const withCall = (more: Record<string, unknown>): Record<string, unknown> => {
+    const body = real();
+    const [first] = body.confirmation_attempts as Record<string, unknown>[];
+    return { ...body, confirmation_attempts: [{ ...first, ...more }] };
+  };
+
+  it('is read from the real record: a receiver, by its contact, and no agreement', () => {
+    const [call] = parseRecord(real())?.confirmation_attempts ?? [];
+    expect(call).toMatchObject({ outcome: 'reschedule', requested_date: null, agreed_by: null });
+    expect(call?.answered_by_contact_id).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  it('is nobody where the call recorded nobody', () => {
+    const body = real();
+    const [first] = body.confirmation_attempts as Record<string, unknown>[];
+    const without = Object.fromEntries(
+      Object.entries(first ?? {}).filter(([name]) => name !== 'answered_by'),
+    );
+    const [call] =
+      parseRecord({ ...body, confirmation_attempts: [without] })?.confirmation_attempts ?? [];
+    expect(call?.answered_by_contact_id).toBeNull();
+  });
+
+  // Break caught: a body that records an agreement and who answered together taken as the API's, or who answered recorded for a call that asked for a day or carried another answer.
+  it.each([
+    ['an agreement beside it', { agreed_by: 'RECIPIENT' }],
+    ['a day beside it', { requested_date: '2026-12-28' }],
+    ['another answer', { outcome: 'confirmed' }],
+    ['no contact', { answered_by: {} }],
+    ['a contact that is not an identifier', { answered_by: { receiver_contact_id: 'Kofi' } }],
+    ['something that is not an object', { answered_by: 'Kofi' }],
+  ])('refuses the whole record that tells who answered with %s', (_name, member) => {
+    expect(parseRecord(withCall(member))).toBeUndefined();
+  });
+});
+
+/**
  * **Who agreed on a call** (contract 5.204.0, Batch 14's repairs, D2). **The real record** is `record-receiver-day`, captured from the API by `receiver-redirect.db.test.ts`: a day a receiver asked for, kept as the
  * receiver's and held for Ops. Each other body is that record with only the speaker changed, and says so (SYNTHETIC variations of one member). **No speaker is no speaker**: a call that recorded nobody is never read as the
  * recipient's, and a body that names a receiver with no contact, or a contact with no receiver, is refused whole.

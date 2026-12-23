@@ -2,8 +2,8 @@
  * GENERATED FILE - DO NOT EDIT.
  *
  * Wire types for the Melarc API, generated from contracts/openapi.yaml:
- *   Melarc Platform API 5.209.0
- *   SHA-256 bcbfa80666818bd3c1cc834631b36a5b273b90bf9ec1e7103e793de361415094 (of the contract, line endings normalized to LF)
+ *   Melarc Platform API 5.210.0
+ *   SHA-256 5ea629b334f1676b133146a3c2b549fcc35964413eb14e88e188b26bc7ec504a (of the contract, line endings normalized to LF)
  * Generator: openapi-typescript 7.13.0
  * Regenerate with: pnpm run api-client:generate
  */
@@ -16645,6 +16645,11 @@ export interface components {
              */
             refined_location_note?: string;
             corrected_address?: components["schemas"]["Location"];
+            /** @description **Who answered a call that agreed nothing** (5.210.0, the independent review of PR #158, finding 3): a receiver the recipient named (an active `DESIGNATED_RECEIVER` contact of this parcel) who answered a call recorded as *No arrangement agreed*. Carried by that outcome alone (a `reschedule` with no `requested_date`, no `corrected_address` and no `agreement`: `VALIDATION_FAILED`, rule `answered_by_only_where_no_arrangement`), refused for a contact that is not an active receiver of this parcel (`receiver_not_active`). **It is history for staff and never an agreement**: it moves no state, day, fee, notice, hold or confirmation, the parcel stays held and undated with its reason and age as they were, and no Rider, Vendor or public read of it exists. A call that names nobody here says nothing of who answered and is never told as the recipient's. */
+            answered_by?: {
+                /** Format: uuid */
+                receiver_contact_id: string;
+            };
             agreement?: {
                 /** @enum {string} */
                 agreed_by: "RECIPIENT" | "DESIGNATED_RECEIVER";
@@ -18132,6 +18137,11 @@ export interface components {
                  * @description The receiver (`agreed_by` is `DESIGNATED_RECEIVER`) the call recorded as having agreed.
                  */
                 receiver_contact_id?: string;
+                /** @description **Who answered a call that agreed nothing** (5.210.0): the receiver the recipient had named whom the officer recorded as having answered a call of *No arrangement agreed*. **Told to staff, and only where the call recorded one**; it is history and never an agreement (no `agreed_by`, no state moved), and a call that stated nobody has none and is never to be read as the recipient's. */
+                answered_by?: {
+                    /** Format: uuid */
+                    receiver_contact_id: string;
+                };
                 /** @description Whether the facts had changed when the call was recorded: kept as what happened, and counting for nothing. **False does not mean the call is about the facts now in force**: a call made before they last changed, or before versions existed, is not superseded and counts for nothing against them. */
                 superseded: boolean;
             }[];

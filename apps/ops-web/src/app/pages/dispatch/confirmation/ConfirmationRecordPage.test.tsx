@@ -978,6 +978,77 @@ describe('a call that reached the recipient and agreed nothing, as the record te
 });
 
 /**
+ * **Who answered a call that agreed nothing, as the next officer reads it** (contract 5.210.0; the independent review of PR #158, finding 3). The call is held for arrangement as it always was; the member that says which
+ * receiver answered (`answered_by`) is the REAL one, captured by `call-answered-by.db.test.ts` and set on the builder's held record (a SYNTHETIC record, a REAL member). **A call that recorded nobody is not the
+ * recipient's**, and what a receiver said is never told as an agreement.
+ */
+describe('a call a receiver answered, as the record tells it', () => {
+  const REAL = (
+    JSON.parse(
+      readFileSync(
+        resolve(
+          import.meta.dirname,
+          '../../../../../test/fixtures/confirmation/record-call-answered-by.json',
+        ),
+        'utf8',
+      ),
+    ) as { confirmation_attempts: { answered_by: { receiver_contact_id: string } }[] }
+  ).confirmation_attempts[0]?.answered_by;
+  const KOFI = REAL?.receiver_contact_id ?? '';
+  const receiver = (more: Record<string, unknown> = {}) => ({
+    id: KOFI,
+    purpose: 'DESIGNATED_RECEIVER',
+    name: 'Kofi Owusu',
+    phone: '+233245550613',
+    source: 'RECIPIENT',
+    recorded_at: '2026-12-18T09:00:00.000Z',
+    state: 'ACTIVE',
+    reconfirmed_for_date: false,
+    ...more,
+  });
+  const none = (more: Record<string, unknown> = {}) =>
+    attempt({
+      outcome: 'reschedule',
+      reason_code: null,
+      reason_label: null,
+      requested_date: null,
+      ...more,
+    });
+  const held = (calls: Record<string, unknown>[]) => ({
+    state: 'DETAILS_CORRECTION_REQUIRED',
+    held_for_arrangement: true,
+    confirmation_attempts: calls,
+  });
+  const calls = () => within(screen.getByRole('list', { name: 'Calls to this recipient' }));
+
+  it('tells which receiver answered, that nothing was agreed, and keeps the hold as it was', async () => {
+    open(
+      WORK_KEYS,
+      { [CONTACTS]: () => contactsList([receiver()]) },
+      held([none({ answered_by: { receiver_contact_id: KOFI } })]),
+    );
+    await page();
+    const [only] = calls().getAllByRole('listitem');
+    expect(only).toHaveTextContent(
+      'A receiver the recipient named (Kofi Owusu) answered. Nothing was agreed, so nothing is agreed in the recipient’s name.',
+    );
+    // It is told with the call that agreed nothing, and the hold's own sentence is as it was.
+    expect(only).toHaveTextContent(CALL_WORDS.noArrangement.history);
+    expect(screen.getByText(`Ama Mensah. ${CALL_WORDS.noArrangement.sentence}`)).toBeVisible();
+    // No day is said to be asked for, and nothing says it was accepted or agreed.
+    expect(only).not.toHaveTextContent(/Asked for|agreed to|accepted/i);
+  });
+
+  it('says nothing of who answered a call that recorded nobody, and never the recipient', async () => {
+    open(WORK_KEYS, { [CONTACTS]: () => contactsList([receiver()]) }, held([none()]));
+    await page();
+    const [only] = calls().getAllByRole('listitem');
+    expect(only).not.toHaveTextContent(/answered\./);
+    expect(only).not.toHaveTextContent(/The recipient answered/i);
+  });
+});
+
+/**
  * **A day a receiver asked for, as the next officer reads it** (Batch 14's repairs, D2; contract 5.204.0). The call is kept as the receiver's and the parcel is held for the office, so the record has to say, with no
  * query of the database: who asked for the day, which day, and the promise that still stands. The member that says who (`agreed_by`, `receiver_contact_id`) is the REAL one of `record-receiver-day`, captured from the API by
  * `receiver-redirect.db.test.ts`, set on the builder's held record (a SYNTHETIC record, a REAL member). **What a call did not record is not the recipient's**, and a day is told as asked and never as accepted or moved.

@@ -39,7 +39,7 @@ import {
   REVIEW_REASON_WORDS,
 } from '../dispatch-presentation';
 import { earlySendOffered } from './record-offers';
-import { askedByText, type ReceiverNames } from './ReceiverDay';
+import { answeredByText, askedByText, type ReceiverNames } from './ReceiverDay';
 
 /** The parcel and where it goes: **the number to dial is here and in no list**. The label of the card is the read's own; no original is claimed that no read gives. */
 export function ParcelFacts({ record }: { readonly record: ConfirmationRecordView }) {
@@ -128,6 +128,9 @@ function attemptEntry(attempt: AttemptView, names: ReceiverNames): TimelineEntry
           {attempt.takeover ? ', taken over' : ''}
         </span>
         {none ? <span> {CALL_WORDS.noArrangement.historyDetail}</span> : null}
+        {none && answeredByText(attempt, names) !== undefined ? (
+          <span> {answeredByText(attempt, names)}</span>
+        ) : null}
         {none && !attempt.superseded ? <span> {CALL_WORDS.noArrangement.historyHeld}</span> : null}
         {attempt.requested_date === null ? null : (
           <span>

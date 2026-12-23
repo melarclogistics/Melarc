@@ -469,6 +469,8 @@ describe('who can reach the bootstrap, and by what', () => {
       'melarc.lock_change_for_agreement',
       'melarc.record_terms_agreement',
       // SLICE-002, the review of PR #158, finding 1 (migration 0266): the record of the recipient's agreement to a payer correction, its lock and the facts of the decision.
+      // SLICE-002, the review of PR #158, finding 3 (migration 0267): who answered a call that agreed nothing.
+      'melarc.record_call_speaker',
       'melarc.lock_correction_for_agreement',
       'melarc.record_correction_agreement',
       'melarc.payer_correction_decision_facts',

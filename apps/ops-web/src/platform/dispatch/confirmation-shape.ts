@@ -606,6 +606,11 @@ export interface AttemptView {
    */
   readonly agreed_by: AttemptSpeaker | null;
   readonly receiver_contact_id: string | null;
+  /**
+   * **The receiver who answered a call that agreed nothing** (contract 5.210.0; the independent review of PR #158, finding 3): by its contact. Told to staff, and only where the call recorded one: **history, never an
+   * agreement**, and a call that recorded nobody says nothing of who answered and is never told as the recipient's.
+   */
+  readonly answered_by_contact_id: string | null;
 }
 
 /** The speakers a call can record as having agreed: the contract's own two (`recipient_agreement.agreed_by`). */
@@ -625,6 +630,13 @@ function parseAttempt(body: unknown): AttemptView | undefined {
     body.receiver_contact_id === undefined || body.receiver_contact_id === null
       ? null
       : uuidOf(body.receiver_contact_id);
+  const answeredBy = body.answered_by;
+  const answered =
+    answeredBy === undefined
+      ? null
+      : isRecord(answeredBy)
+        ? uuidOf(answeredBy.receiver_contact_id)
+        : undefined;
   if (
     at === undefined ||
     id === undefined ||
@@ -637,8 +649,11 @@ function parseAttempt(body: unknown): AttemptView | undefined {
     typeof body.superseded !== 'boolean' ||
     !(speaker === null || isOneOf(ATTEMPT_SPEAKERS, speaker)) ||
     receiver === undefined ||
+    answered === undefined ||
     // A receiver is named by its contact, and nobody else is: a body that says otherwise is refused whole.
-    (speaker === 'DESIGNATED_RECEIVER') !== (receiver !== null)
+    (speaker === 'DESIGNATED_RECEIVER') !== (receiver !== null) ||
+    // Who answered a call that agreed nothing is no agreement: a call that records both is not the API's, and one that records it for another answer is not either.
+    (answered !== null && (speaker !== null || body.outcome !== 'reschedule' || date !== null))
   ) {
     return undefined;
   }
@@ -655,6 +670,7 @@ function parseAttempt(body: unknown): AttemptView | undefined {
     superseded: body.superseded,
     agreed_by: speaker,
     receiver_contact_id: receiver,
+    answered_by_contact_id: answered,
   };
 }
 

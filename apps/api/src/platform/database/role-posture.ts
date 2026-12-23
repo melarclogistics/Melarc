@@ -430,6 +430,8 @@ export const APPROVED_DEFINER_EXECUTE: Readonly<Record<string, readonly string[]
     'melarc.record_terms_agreement',
     // SLICE-002, the independent review of PR #158, finding 1 (migration 0266): the same record for a payer correction (it judges its caller, the key and the hub first), the lock it takes before it reads (the correction's and
     // then the order's, as the decision takes them), and the facts the checker decides a correction on (judged as the names of a correction are). `decide_payer_correction` is the same name with the Vendor's consent as its fourth argument.
+    // SLICE-002, the independent review of PR #158, finding 3 (migration 0267): the receiver who answered a call that agreed nothing, named by the officer who made it (judges its caller, the key, the hub and the call first).
+    'melarc.record_call_speaker',
     'melarc.lock_correction_for_agreement',
     'melarc.record_correction_agreement',
     'melarc.payer_correction_decision_facts',

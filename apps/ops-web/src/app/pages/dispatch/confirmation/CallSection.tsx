@@ -35,7 +35,7 @@ import {
   draftIsStale,
   EMPTY_CALL_FORM,
   isEmptyCallForm,
-  outcomeAsksWhoAgreed,
+  outcomeNamesAReceiver,
   pesewasOf,
   reviewCallEvidence,
   SPEAKER_PROBLEM_WORDS,
@@ -140,10 +140,13 @@ function SpeakerChoice({
   receivers,
   change,
   error,
+  answerer = false,
 }: {
   readonly form: CallForm;
   readonly receivers: CallReceivers;
   readonly change: (patch: Partial<CallForm>) => void;
+  /** The choice is of who answered a call that agreed nothing (the independent review of PR #158, finding 3), not of who agreed. */
+  readonly answerer?: boolean;
   /** The receiver chosen is no longer one of the parcel's: what is wrong, said where the choice is made. */
   readonly error?: string;
 }) {
@@ -173,13 +176,15 @@ function SpeakerChoice({
   }
   // Nobody to choose: unless a receiver was chosen and is gone, which is told and can be undone by choosing the recipient again.
   if (receivers.list.length === 0 && form.speakerId === null) {
-    return <p className="dispatch-call__facts">{CALL_WORDS.agreed.someoneElse}</p>;
+    return answerer ? null : (
+      <p className="dispatch-call__facts">{CALL_WORDS.agreed.someoneElse}</p>
+    );
   }
   const choices = receiverChoicesOf(receivers.list);
   return (
     <>
       <RadioGroup
-        legend={CALL_WORDS.agreed.speakerLegend}
+        legend={answerer ? CALL_WORDS.agreed.answererLegend : CALL_WORDS.agreed.speakerLegend}
         name="speaker"
         value={form.speakerId ?? 'RECIPIENT'}
         onChange={(value) => {
@@ -201,10 +206,12 @@ function SpeakerChoice({
         ]}
         {...(choices.some((each) => each.unresolved)
           ? { help: CALL_WORDS.agreed.receiversCheck }
-          : {})}
+          : answerer
+            ? { help: CALL_WORDS.agreed.answererHelp }
+            : {})}
         {...(error === undefined ? {} : { error })}
       />
-      <p className="dispatch-call__facts">{CALL_WORDS.agreed.someoneElse}</p>
+      {answerer ? null : <p className="dispatch-call__facts">{CALL_WORDS.agreed.someoneElse}</p>}
     </>
   );
 }
@@ -505,8 +512,15 @@ export function CallSection({
   }
 
   /** The call, as the officer says it went, asks who agreed to a place or a day, and the form is open: where a receiver can be chosen. */
-  const asksWho = (offer === 'open' || offer === 'follow-up') && outcomeAsksWhoAgreed(outcome);
+  const asksWho = (offer === 'open' || offer === 'follow-up') && outcomeNamesAReceiver(outcome);
   const chosenSpeaker = asksWho ? form.speakerId : null;
+  // Who answered a call that agreed nothing: a receiver that is no longer one of the parcel's, not read or now alike another is told where the choice is made, and nothing is sent until it is chosen again.
+  const answererProblem =
+    outcome === 'no_arrangement'
+      ? speakerProblemOf(form.speakerId, receivers.status, receivers.list, form.receiverChecked)
+      : undefined;
+  const answererError =
+    answererProblem === undefined ? undefined : SPEAKER_PROBLEM_WORDS[answererProblem];
   // The contacts beside this section are told whether a receiver may be chosen there, and which is.
   useEffect(() => {
     onSpeaker?.({ asks: asksWho, chosen: chosenSpeaker });
@@ -540,7 +554,7 @@ export function CallSection({
   /** The draft as it stands, under the version it began about: **the one place a call is built**, so that nothing sends a draft under another. */
   function send(): void {
     // Revalidated against the receivers as they are read now: a receiver ended or removed since it was chosen speaks for nothing, and nothing is sent until the officer chooses again (the server refuses it as well). Only a call that asks who agreed is held to it: a receiver let go with the answer is no choice at all.
-    const speakerProblem = outcomeAsksWhoAgreed(form.outcome)
+    const speakerProblem = outcomeNamesAReceiver(form.outcome)
       ? speakerProblemOf(form.speakerId, receivers.status, receivers.list, form.receiverChecked)
       : undefined;
     if (speakerProblem !== undefined) {
@@ -896,6 +910,18 @@ export function CallSection({
                     receivers={receivers}
                     change={change}
                     onReview={reviewEvidence}
+                  />
+                </fieldset>
+              ) : null}
+
+              {outcome === 'no_arrangement' ? (
+                <fieldset className="dispatch-call__agreed" disabled={command.locked}>
+                  <SpeakerChoice
+                    form={form}
+                    receivers={receivers}
+                    change={change}
+                    answerer
+                    {...(answererError === undefined ? {} : { error: answererError })}
                   />
                 </fieldset>
               ) : null}

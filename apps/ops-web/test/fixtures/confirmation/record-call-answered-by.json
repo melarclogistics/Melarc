@@ -1,0 +1,65 @@
+{
+  "order_id": "765559d1-0053-4375-a934-38532ee6fe64",
+  "state": "DETAILS_CORRECTION_REQUIRED",
+  "contact_version": "01a2a0ca-c28d-7006-b79a-b5931c07f623",
+  "confirmation_attempts": [
+    {
+      "attempted_at": "2026-12-23T02:46:12.976Z",
+      "actor_id": "ac6d1cea-7af3-441b-827a-ea78a6920b28",
+      "performed_by_actor_type": "OPS",
+      "outcome": "reschedule",
+      "reason_code": null,
+      "reason_label": null,
+      "note": "Nothing could be arranged on this call",
+      "superseded": false,
+      "attempt_id": "37de373b-ad88-4a16-a017-6b3a8a716336",
+      "delivery_run_id": "3d4f8e05-bb92-433a-96dd-26185f6a3aa9",
+      "takeover": false,
+      "requested_date": null,
+      "requested_window": null,
+      "restoration": null,
+      "answered_by": {
+        "receiver_contact_id": "01a124d3-7400-7366-a52c-eb1da8eadbe0"
+      }
+    }
+  ],
+  "refined_location_note": null,
+  "escalated_at": null,
+  "delivery_day": {
+    "date": "2026-12-23",
+    "call_required": false,
+    "confirmed_by_rider": false,
+    "confirmed_by_ops": false,
+    "carry_paths": [],
+    "carry_holds": ["RESCHEDULE"],
+    "qualifying_attempt_ids": []
+  },
+  "current_caller": null,
+  "held_for_arrangement": true,
+  "morning_notice": {
+    "service_date": "2026-12-23",
+    "state": "BLOCKED",
+    "reason": "AWAITS_OPS",
+    "may_send_now": false
+  },
+  "card": {
+    "order_id": "765559d1-0053-4375-a934-38532ee6fe64",
+    "order_code": "ORD-DBC2009",
+    "sender_name": "Vendor ac3a1045 Ltd",
+    "recipient_name": "Load 1",
+    "destination": {
+      "address": "1 Load Street",
+      "landmark": "Near the market"
+    },
+    "refined_location_note": null,
+    "zone_name": "Tema",
+    "committed_date": "2026-12-23",
+    "payer": "RECIPIENT",
+    "amount_due_minor": 3500,
+    "payment_state": "DUE_AT_DOOR",
+    "size_class": "SMALL",
+    "handling_flags": [],
+    "recipient_phone": "+233240710001",
+    "parcel_photo_evidence_id": "b8fe554f-e7d3-4898-8406-fb51b189e557"
+  }
+}
