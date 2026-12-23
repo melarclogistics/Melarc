@@ -70,6 +70,18 @@ export interface CallReasons {
  * never offered), each by name and never by number; **each shows the last digits of the number the officer is authorised to read (`hint`) whenever there is more than one, and one with no name always does; two that still read alike cannot be chosen** (`receiver-choices.ts`, Batch 14's repairs, D3). Read with
  * the parcel's contacts: where they are not read, the call can still be recorded as the recipient's, and the form says so.
  */
+/** A receiver asked for under “Other contacts”: its contact identifier and the turn it was asked in. */
+export interface ReceiverSelection {
+  readonly id: string;
+  readonly turn: number;
+}
+
+/** What the call tells the contacts beside it: whether it asks who agreed, and the receiver chosen. */
+export interface SpeakerState {
+  readonly asks: boolean;
+  readonly chosen: string | null;
+}
+
 export interface CallReceivers {
   readonly status: 'pending' | 'error' | 'success';
   readonly list: readonly {
@@ -175,7 +187,17 @@ function SpeakerChoice({
         }}
         options={[
           { value: 'RECIPIENT', label: CALL_WORDS.agreed.recipient },
-          ...choices.map((each) => ({ value: each.id, label: each.label })),
+          // A receiver that reads like another cannot be chosen by a label that chooses nobody: it is chosen under “Other contacts”, beside its number (the independent review of PR #158, finding 2).
+          ...choices.map((each) =>
+            each.unresolved
+              ? {
+                  value: each.id,
+                  label: each.label,
+                  help: CALL_WORDS.agreed.receiverChooseInContacts,
+                  disabled: true,
+                }
+              : { value: each.id, label: each.label },
+          ),
         ]}
         {...(choices.some((each) => each.unresolved)
           ? { help: CALL_WORDS.agreed.receiversCheck }
@@ -223,11 +245,7 @@ function AgreedFields({
   const speakerProblem = withSpeaker
     ? speakerProblemOf(form.speakerId, receivers.status, receivers.list, form.receiverChecked)
     : undefined;
-  // A receiver that reads like another of the same name, after the most digits the form may write, is chosen after its number is checked in the contacts: the check is asked beside the choice.
-  const needsCheck =
-    receiverSpeaks &&
-    receivers.status === 'success' &&
-    receiverChoicesOf(receivers.list).some((each) => each.id === form.speakerId && each.unresolved);
+  // (A receiver that reads like another is chosen where its number is read, under “Other contacts”: `selection`, the independent review of PR #158, finding 2.)
   // Judged as the receivers read now, at every drawing and never kept: a problem that reading them again has mended goes with it.
   // The choice itself is faulty where the receiver is gone or the read failed; a receiver that is not yet checked is told at the check, which is where it is mended.
   const speakerError =
@@ -266,21 +284,10 @@ function AgreedFields({
           {...(speakerError === undefined ? {} : { error: speakerError })}
         />
       ) : null}
-      {needsCheck ? (
-        <>
-          <Checkbox
-            name="receiver-checked"
-            label={CALL_WORDS.agreed.receiverChecked}
-            checked={form.receiverChecked === form.speakerId}
-            {...(speakerProblem === 'unchecked' ? { 'aria-invalid': true } : {})}
-            onChange={(event) => {
-              change({ receiverChecked: event.target.checked ? form.speakerId : null });
-            }}
-          />
-          {speakerProblem === 'unchecked' ? (
-            <Alert variant="danger">{SPEAKER_PROBLEM_WORDS.unchecked}</Alert>
-          ) : null}
-        </>
+      {speakerProblem === 'unchecked' ? (
+        <Alert variant="danger" data-correction="true">
+          {SPEAKER_PROBLEM_WORDS.unchecked}
+        </Alert>
       ) : null}
       {receiverSpeaks ? (
         <p className="dispatch-call__facts">
@@ -372,6 +379,8 @@ export function CallSection({
   canWork,
   reasons,
   receivers,
+  selection = null,
+  onSpeaker,
   onRecorded,
   onReload,
 }: {
@@ -381,6 +390,13 @@ export function CallSection({
   readonly reasons: CallReasons;
   /** The receivers the recipient named earlier, who may be named as the one who agreed to a place. */
   readonly receivers: CallReceivers;
+  /**
+   * **A receiver chosen under “Other contacts”** (the independent review of PR #158, finding 2): the contact's own identifier, asked by the action beside its number, and the turn it was asked (so that asking for the
+   * same receiver again is asked again). Never a position in a list and never a label, which two receivers may share.
+   */
+  readonly selection?: ReceiverSelection | null;
+  /** What this section tells the contacts beside it: whether the call, as the officer says it went, asks who agreed, and the receiver chosen. */
+  readonly onSpeaker?: (state: SpeakerState) => void;
   readonly onRecorded: (record: ConfirmationRecordView) => void;
   readonly onReload: () => unknown;
 }) {
@@ -486,6 +502,21 @@ export function CallSection({
       // A call nobody started is bound at its first change to the details of the record as it reads now; a call that began, or has changed, keeps the binding it has.
       return { form: next, basis: current.basis ?? callBasisOf(record) };
     });
+  }
+
+  /** The call, as the officer says it went, asks who agreed to a place or a day, and the form is open: where a receiver can be chosen. */
+  const asksWho = (offer === 'open' || offer === 'follow-up') && outcomeAsksWhoAgreed(outcome);
+  const chosenSpeaker = asksWho ? form.speakerId : null;
+  // The contacts beside this section are told whether a receiver may be chosen there, and which is.
+  useEffect(() => {
+    onSpeaker?.({ asks: asksWho, chosen: chosenSpeaker });
+  }, [asksWho, chosenSpeaker, onSpeaker]);
+  // A receiver chosen under “Other contacts” is the contact asked for, by its identifier: the officer read its number beside the action, which is the check. Each asking is taken once, as the state is adjusted while
+  // rendering (the pattern `ShellChrome` uses): the asking moves, and the form answers it in the turn that draws it, so that no frame draws the earlier choice beside it.
+  const [takenTurn, setTakenTurn] = useState(0);
+  if (selection !== null && selection.turn !== takenTurn) {
+    setTakenTurn(selection.turn);
+    if (asksWho) change({ speakerId: selection.id, receiverChecked: selection.id });
   }
 
   /** The officer says what they entered for the amount and the receiver still applies to the place, the day and the answer as they are now. */

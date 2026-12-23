@@ -2431,9 +2431,9 @@ describe('who agreed, and whether the amount was agreed', () => {
     for (const digits of ['233245550613', '233201110613', '245550613', '201110613']) {
       expect(callForm().textContent).not.toContain(digits);
     }
-    // No check is asked: the digits already tell them apart, and the one chosen is the one sent, by its contact.
+    // Nothing more is asked: the digits already tell them apart, and the one chosen is the one sent, by its contact.
     await user.click(second);
-    expect(screen.queryByRole('checkbox', { name: CALL_WORDS.agreed.receiverChecked })).toBeNull();
+    expect(screen.queryByText(SPEAKER_PROBLEM_WORDS.unchecked)).toBeNull();
     await recordTheCall(user);
     await waitFor(() => {
       expect(sent(ATTEMPT)).toHaveLength(1);
@@ -2444,26 +2444,37 @@ describe('who agreed, and whether the amount was agreed', () => {
     });
   });
 
-  // Break caught (decision 9): two receivers that nothing allowed on the form separates (the same name and the same last six digits) sent as whichever the officer happened to touch, so that an agreement was recorded as the wrong one's.
-  it('asks for the number to be checked in the contacts when no digit allowed tells two receivers apart, binds the contact chosen, and never blocks the recipient', async () => {
-    const { user } = open(
-      WORK_KEYS,
-      withReceivers([
-        receiver({ name: 'Kofi', phone: '+233245550613' }),
-        receiver({ id: MENSAH, name: 'Kofi', phone: '+233246550613' }),
-      ]),
-    );
+  // ---- The independent review of PR #158, finding 2: two receivers that read alike are chosen where their numbers are read, by the contact, never by a label or a position ----
+
+  /** Two active receivers named Kofi whose numbers share their last six digits: nothing the form may write tells them apart. */
+  const KOFIS = [
+    receiver({ name: 'Kofi', phone: '+233245550613' }),
+    receiver({ id: MENSAH, name: 'Kofi', phone: '+233246550613' }),
+  ] as const;
+  const FIRST_NUMBER = 'Select this receiver: Kofi, +233245550613';
+  const SECOND_NUMBER = 'Select this receiver: Kofi, +233246550613';
+  const selectButton = (name: string) => screen.getByRole('button', { name });
+  const askWho = async (user: User): Promise<void> => {
     await page();
     await choose(user, 'Gave another address');
     await user.type(addressField(), 'Office Tower, fourth floor');
-    const both = await screen.findAllByRole('radio', {
+    await screen.findAllByRole('radio', {
+      name: 'Kofi, a receiver the recipient named (number ends 550613)',
+    });
+  };
+
+  // Break caught (decision 9; the independent review of PR #158, finding 2): two receivers that nothing allowed on the form separates (the same name and the same last six digits) chosen by a label that chooses nobody, so the
+  // call is sent as whichever the officer happened to click; or a check that says "I checked" without saying which.
+  it('does not offer two receivers that read alike as choices by their labels, and chooses the one whose number is selected under Other contacts, by its contact', async () => {
+    const { user } = open(WORK_KEYS, withReceivers(KOFIS));
+    await askWho(user);
+    const both = screen.getAllByRole('radio', {
       name: 'Kofi, a receiver the recipient named (number ends 550613)',
     });
     expect(both).toHaveLength(2);
-    for (const each of both) expect(each).toBeEnabled();
-    const [one, other] = both;
-    if (one === undefined || other === undefined) throw new Error('Two receivers are drawn.');
-    // It says where to check them and that the call is recorded as the one chosen; it asks nobody to end a contact.
+    // A label two receivers share chooses nobody: neither can be chosen by it, and the form says where each is chosen. The recipient is still a choice of its own.
+    for (const each of both) expect(each).toBeDisabled();
+    expect(screen.getByRole('radio', { name: 'The recipient' })).toBeEnabled();
     expect(screen.getByText(CALL_WORDS.agreed.receiversCheck)).toBeVisible();
     expect(callForm().textContent).not.toMatch(
       /\b(end|ending|deactivate|remove)\s+(a|the|this|that|one|either|any)\b[^.]{0,30}\bcontact|end the one/i,
@@ -2471,27 +2482,42 @@ describe('who agreed, and whether the amount was agreed', () => {
     for (const digits of ['233245550613', '233246550613', '245550613']) {
       expect(callForm().textContent).not.toContain(digits);
     }
-    // The first is chosen and nothing is ticked: the call is not sent, the reason is told where it is mended, and the focus goes to it.
-    await user.click(one);
-    const tick = screen.getByRole('checkbox', { name: CALL_WORDS.agreed.receiverChecked });
-    expect(tick).not.toBeChecked();
+    // Beside each number under Other contacts, an action that names the receiver it chooses.
+    const first = selectButton(FIRST_NUMBER);
+    const second = selectButton(SECOND_NUMBER);
+    expect(first).toHaveAttribute('aria-pressed', 'false');
+    expect(second).toHaveAttribute('aria-pressed', 'false');
+    // The second is chosen, and the call goes as that contact's: its identifier, whatever the order of the list.
+    await user.click(second);
+    expect(second).toHaveAttribute('aria-pressed', 'true');
+    expect(first).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getAllByText(CALL_WORDS.agreed.receiverSelected)).toHaveLength(1);
+    expect(both.filter((each) => (each as HTMLInputElement).checked)).toHaveLength(1);
     await recordTheCall(user);
-    expect(sent(ATTEMPT)).toHaveLength(0);
-    expect(await screen.findByText(SPEAKER_PROBLEM_WORDS.unchecked)).toBeVisible();
-    expect(tick).toHaveFocus();
-    expect(tick).toHaveAttribute('aria-invalid', 'true');
-    // Ticked for this receiver, it goes as that contact's; choosing the other takes the tick away, as the check was of the first.
-    await user.click(tick);
-    expect(screen.queryByText(SPEAKER_PROBLEM_WORDS.unchecked)).toBeNull();
-    await user.click(other);
-    expect(
-      screen.getByRole('checkbox', { name: CALL_WORDS.agreed.receiverChecked }),
-    ).not.toBeChecked();
-    await user.click(one);
-    expect(
-      screen.getByRole('checkbox', { name: CALL_WORDS.agreed.receiverChecked }),
-    ).not.toBeChecked();
-    await user.click(screen.getByRole('checkbox', { name: CALL_WORDS.agreed.receiverChecked }));
+    await waitFor(() => {
+      expect(sent(ATTEMPT)).toHaveLength(1);
+    });
+    expect((await bodyOf()).agreement).toEqual({
+      agreed_by: 'DESIGNATED_RECEIVER',
+      receiver_contact_id: MENSAH,
+    });
+  });
+
+  // Break caught: a choice that rests on where a receiver stands in the list, so that a list read again in another order sends the other receiver.
+  it('keeps the receiver chosen when the contacts are read again in the other order', async () => {
+    let items: readonly unknown[] = KOFIS;
+    const { user } = open(WORK_KEYS, {
+      [CONTACTS]: () => contactsList(items),
+      [ATTEMPT]: () => json(201, record()),
+    });
+    await askWho(user);
+    await user.click(selectButton(FIRST_NUMBER));
+    items = [...KOFIS].reverse();
+    await user.click(screen.getByRole('button', { name: 'Read again' }));
+    await waitFor(() => {
+      expect(selectButton(FIRST_NUMBER)).toHaveAttribute('aria-pressed', 'true');
+    });
+    expect(selectButton(SECOND_NUMBER)).toHaveAttribute('aria-pressed', 'false');
     await recordTheCall(user);
     await waitFor(() => {
       expect(sent(ATTEMPT)).toHaveLength(1);
@@ -2500,6 +2526,115 @@ describe('who agreed, and whether the amount was agreed', () => {
       agreed_by: 'DESIGNATED_RECEIVER',
       receiver_contact_id: KOFI,
     });
+  });
+
+  // Break caught: a choice that cannot be made from the keyboard.
+  it('chooses a receiver from the keyboard, with Enter and with the space bar', async () => {
+    const { user } = open(WORK_KEYS, withReceivers(KOFIS));
+    await askWho(user);
+    selectButton(SECOND_NUMBER).focus();
+    await user.keyboard('{Enter}');
+    expect(selectButton(SECOND_NUMBER)).toHaveAttribute('aria-pressed', 'true');
+    selectButton(FIRST_NUMBER).focus();
+    await user.keyboard(' ');
+    expect(selectButton(FIRST_NUMBER)).toHaveAttribute('aria-pressed', 'true');
+    expect(selectButton(SECOND_NUMBER)).toHaveAttribute('aria-pressed', 'false');
+    await recordTheCall(user);
+    await waitFor(() => {
+      expect(sent(ATTEMPT)).toHaveLength(1);
+    });
+    expect((await bodyOf()).agreement).toMatchObject({ receiver_contact_id: KOFI });
+  });
+
+  // Break caught: the recipient lost as a choice once a receiver was chosen, or a receiver kept when the recipient is chosen again.
+  it('lets the recipient be chosen again after a receiver, and sends no receiver then', async () => {
+    const { user } = open(WORK_KEYS, withReceivers(KOFIS));
+    await askWho(user);
+    await user.click(selectButton(SECOND_NUMBER));
+    await user.click(screen.getByRole('radio', { name: 'The recipient' }));
+    expect(selectButton(SECOND_NUMBER)).toHaveAttribute('aria-pressed', 'false');
+    await recordTheCall(user);
+    await waitFor(() => {
+      expect(sent(ATTEMPT)).toHaveLength(1);
+    });
+    expect((await bodyOf()).agreement).toBeUndefined();
+  });
+
+  // Break caught: a receiver chosen and then ended (or taken off the parcel) sent as the one who spoke, or the recipient put in its place.
+  it('does not send a receiver that was ended after it was chosen, and says so where the choice is made', async () => {
+    let items: readonly unknown[] = KOFIS;
+    const { user } = open(WORK_KEYS, {
+      [CONTACTS]: () => contactsList(items),
+      [ATTEMPT]: () => json(201, record()),
+    });
+    await askWho(user);
+    await user.click(selectButton(SECOND_NUMBER));
+    items = [KOFIS[0], { ...KOFIS[1], state: 'ENDED' }];
+    await user.click(screen.getByRole('button', { name: 'Read again' }));
+    await waitFor(() => {
+      expect(screen.getByText(CALL_FORM_WORDS.speaker)).toBeVisible();
+    });
+    await recordTheCall(user);
+    expect(sent(ATTEMPT)).toHaveLength(0);
+    // An ended receiver has no action beside its number any more.
+    expect(screen.queryByRole('button', { name: SECOND_NUMBER })).toBeNull();
+    await user.click(screen.getByRole('radio', { name: 'The recipient' }));
+    await recordTheCall(user);
+    await waitFor(() => {
+      expect(sent(ATTEMPT)).toHaveLength(1);
+    });
+    expect((await bodyOf()).agreement).toBeUndefined();
+  });
+
+  // Break caught: a receiver chosen and then the contacts failing to be read again, the choice hidden behind the failure and the call sent as that receiver's.
+  it('does not send a receiver the form can no longer show when the contacts fail to be read again', async () => {
+    let reads = 0;
+    const { user } = open(WORK_KEYS, {
+      [CONTACTS]: () => {
+        reads += 1;
+        return reads === 2
+          ? json(500, { code: 'INTERNAL_ERROR', message: 'x', requestId: 'req-contacts' })
+          : contactsList(KOFIS);
+      },
+      [ATTEMPT]: () => json(201, record()),
+    });
+    await askWho(user);
+    await user.click(selectButton(FIRST_NUMBER));
+    await user.click(screen.getByRole('button', { name: 'Read again' }));
+    expect(await screen.findByText(CALL_WORDS.agreed.receiversFailed)).toBeVisible();
+    await recordTheCall(user);
+    expect(sent(ATTEMPT)).toHaveLength(0);
+    expect(await screen.findByText(SPEAKER_PROBLEM_WORDS.unread)).toBeVisible();
+  });
+
+  // Break caught: the action offered where nobody is asked who agreed (a call that did not get through, or a confirmed one), or beside a contact that cannot speak for the parcel.
+  it('offers the action only while the call asks who agreed, and only beside a receiver that is still active', async () => {
+    const { user } = open(
+      WORK_KEYS,
+      withReceivers([
+        KOFIS[0],
+        { ...KOFIS[1], state: 'ENDED' },
+        receiver({
+          id: NAMELESS,
+          name: 'Efua',
+          phone: '+233245550999',
+          purpose: 'ALTERNATIVE_LINE',
+        }),
+      ]),
+    );
+    await page();
+    // Nothing is asked yet: no receiver is chosen from here.
+    expect(screen.queryByRole('button', { name: /^Select this receiver/ })).toBeNull();
+    await choose(user, 'Confirmed');
+    expect(screen.queryByRole('button', { name: /^Select this receiver/ })).toBeNull();
+    await choose(user, 'Gave another address');
+    await user.type(addressField(), 'Office Tower, fourth floor');
+    // The one active receiver has it; an ended receiver and another line do not.
+    expect(await screen.findAllByRole('button', { name: /^Select this receiver/ })).toHaveLength(1);
+    expect(
+      screen.queryByRole('button', { name: 'Select this receiver: Kofi, +233246550613' }),
+    ).toBeNull();
+    expect(screen.queryByRole('button', { name: /Efua/ })).toBeNull();
   });
 
   it('keeps the recipient separately selectable, and sends them with no check, beside receivers that read alike', async () => {
@@ -2545,7 +2680,6 @@ describe('who agreed, and whether the amount was agreed', () => {
     const left = await screen.findByRole('radio', { name: 'Kofi, a receiver the recipient named' });
     expect(screen.queryByText(CALL_WORDS.agreed.receiversCheck)).toBeNull();
     await user.click(left);
-    expect(screen.queryByRole('checkbox', { name: CALL_WORDS.agreed.receiverChecked })).toBeNull();
     await recordTheCall(user);
     await waitFor(() => {
       expect(sent(ATTEMPT)).toHaveLength(1);

@@ -211,7 +211,7 @@ export const CALL_FORM_WORDS = {
 export const SPEAKER_PROBLEM_WORDS = {
   gone: CALL_FORM_WORDS.speaker,
   unchecked:
-    'Check this receiver’s number under “Other contacts” and say you checked, or choose another. The call is recorded as the contact you chose.',
+    'This receiver now reads like another one, so choose them again: press “Select this receiver” beside their number under “Other contacts”. The call is recorded as the contact you chose.',
   unread:
     'The receiver you chose cannot be shown until the receivers are read again, so the call is not sent. Read them again.',
 } as const satisfies Record<SpeakerProblem, string>;

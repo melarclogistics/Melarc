@@ -362,10 +362,19 @@ export const CALL_WORDS = {
     receiverUnnamed: 'A receiver the recipient named',
     /** Said beside a receiver wherever there is more than one to choose from, or the name is missing, from the last digits of the number the officer is authorised to read: never the number. */
     receiverHint: (digits: string): string => `number ends ${digits}`,
-    /** Said when two receivers have the same name and still read alike after the most digits the form may write (decision 9 of 22 December 2026): the call is recorded as the contact chosen, and the officer checks which in the contacts. */
+    /**
+     * Said when two receivers have the same name and still read alike after the most digits the form may write (decision 9 of 22 December 2026; the independent review of PR #158, finding 2): **a label that two receivers share
+     * chooses nobody**, so such a receiver is chosen where its number is read, by the action beside it under “Other contacts”, and the call is recorded as that contact, by its identifier.
+     */
     receiversCheck:
-      'Two receivers the recipient named have the same name and the same number ending. Check their numbers under “Other contacts”, choose the one who spoke and say you checked: the call is recorded as that contact.',
-    receiverChecked: 'I checked this receiver’s number under “Other contacts”',
+      'Two receivers the recipient named have the same name and the same number ending, so this list cannot tell them apart. Under “Other contacts”, read each number and press “Select this receiver” beside the one who spoke: the call is recorded as that contact.',
+    /** The reason said beside a receiver that cannot be chosen by its label. */
+    receiverChooseInContacts: 'Choose it under “Other contacts”',
+    /** The action beside a receiver's number under “Other contacts”, and what it says once it is the one chosen. */
+    selectReceiver: 'Select this receiver',
+    selectReceiverFor: (who: string, phone: string): string =>
+      `Select this receiver: ${who}, ${phone}`,
+    receiverSelected: 'Chosen as the one who agreed',
     receiverHelp:
       'A receiver the recipient named can agree to where the parcel goes and to a new day. Only the recipient can name another receiver or agree to an amount.',
     /** Said while a receiver speaks for a new day (the owner's decision 2 of 22 December 2026): the receiver may give a day the ordinary rule accepts, as the recipient may, and the call is recorded as the receiver's. */

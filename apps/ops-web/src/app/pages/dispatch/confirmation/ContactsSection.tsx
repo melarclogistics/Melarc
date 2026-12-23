@@ -20,6 +20,7 @@ import {
   type OrderContactView,
 } from '../../../../platform/dispatch/confirmation-shape';
 import { ActDialog } from '../../manifests/ManifestActDialogs';
+import { CALL_WORDS } from '../../../../platform/problem/dispatch-copy';
 import { CONTACT_PURPOSE_WORDS } from '../dispatch-presentation';
 
 const SOURCE_WORDS: Readonly<Record<(typeof CONTACT_SOURCES)[number], string>> = {
@@ -38,11 +39,21 @@ export function ContactsSection({
   contacts,
   canWork,
   onChanged,
+  speaker,
 }: {
   readonly orderId: string;
   readonly contacts: ReadQuery<ContactListView>;
   readonly canWork: boolean;
   readonly onChanged: () => unknown;
+  /**
+   * **Who agreed, chosen where the number is read** (the independent review of PR #158, finding 2): while the call asks who agreed, each receiver the recipient named that is still active has an action beside its
+   * number that chooses it by its contact identifier, so that two receivers whose names and endings read alike are told apart by what the officer reads. Nothing is chosen by a label or a position.
+   */
+  readonly speaker?: {
+    readonly asks: boolean;
+    readonly chosen: string | null;
+    readonly choose: (contactId: string) => void;
+  };
 }) {
   const client = useApiClient();
   const [adding, setAdding] = useState(false);
@@ -94,6 +105,30 @@ export function ContactsSection({
                 {contact.state === 'ACTIVE' && contact.reconfirmed_for_date
                   ? `, confirmed for ${list.delivery_date}`
                   : ''}
+                {canWork &&
+                contact.state === 'ACTIVE' &&
+                contact.purpose === 'DESIGNATED_RECEIVER' &&
+                speaker?.asks === true ? (
+                  <span className="dispatch-actions">
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      aria-pressed={speaker.chosen === contact.id}
+                      aria-label={CALL_WORDS.agreed.selectReceiverFor(
+                        contact.name ?? CALL_WORDS.agreed.receiverUnnamed,
+                        contact.phone,
+                      )}
+                      onClick={() => {
+                        speaker.choose(contact.id);
+                      }}
+                    >
+                      {CALL_WORDS.agreed.selectReceiver}
+                    </Button>
+                    {speaker.chosen === contact.id ? (
+                      <strong>{CALL_WORDS.agreed.receiverSelected}</strong>
+                    ) : null}
+                  </span>
+                ) : null}
                 {canWork && contact.state === 'ACTIVE' ? (
                   <span className="dispatch-actions">
                     {contact.reconfirmed_for_date ? null : (
