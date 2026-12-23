@@ -105,6 +105,11 @@ export interface ConfirmationAttemptBody {
     readonly route_workable?: boolean;
     readonly amount_due_minor?: number;
   };
+  /**
+   * **Who answered a call that agreed nothing** (the independent review of PR #158, finding 3; contract 5.210.0): a receiver the recipient named who answered a call recorded as *No arrangement agreed*. Staff-only
+   * history, never an agreement: it moves no state, date, fee, notice or hold. Only with that outcome (a `reschedule` with no day, no place and no agreement).
+   */
+  readonly answered_by?: { readonly receiver_contact_id: string };
 }
 
 /** One attempt of `RecipientConfirmation.confirmation_attempts`. */
@@ -133,6 +138,11 @@ export interface ConfirmationAttemptView {
    */
   readonly agreed_by?: 'RECIPIENT' | 'DESIGNATED_RECEIVER';
   readonly receiver_contact_id?: string;
+  /**
+   * The receiver who answered a call that agreed nothing (contract 5.210.0): **told to staff, and only where the call recorded one**. It is no agreement. A call that recorded nobody says nothing of who answered and
+   * is never to be read as the recipient's.
+   */
+  readonly answered_by?: { readonly receiver_contact_id: string };
   /** For a callback after a removal: whether the parcel came back to its draft, or why not. */
   readonly restoration: string | null;
 }
@@ -360,6 +370,8 @@ interface AttemptRow {
   /** The speaker of the agreement the call recorded: only the record read joins it. */
   readonly agreed_by?: 'RECIPIENT' | 'DESIGNATED_RECEIVER' | null;
   readonly receiver_contact_id?: string | null;
+  /** The receiver who answered a call that agreed nothing (migration 0267): only the record read joins it. */
+  readonly answered_by_contact_id?: string | null;
 }
 
 /** A row of `melarc.record_recipient_call` (migrations 0194, 0200 and 0208). */
@@ -480,6 +492,9 @@ function attemptViewOf(row: AttemptRow, staff: boolean): ConfirmationAttemptView
             : { receiver_contact_id: row.receiver_contact_id }),
         }
       : {}),
+    ...(staff && row.answered_by_contact_id != null
+      ? { answered_by: { receiver_contact_id: row.answered_by_contact_id } }
+      : {}),
   };
 }
 
@@ -560,6 +575,20 @@ function judgedBody(body: ConfirmationAttemptBody): void {
       throw invalid('body', '/agreement/receiver', 'receiver_named_by_recipient');
     }
   }
+  // Who answered is for a call that agreed nothing: *No arrangement agreed* (a `reschedule` with no day, no place and no agreement), and no other (contract 5.210.0).
+  if (body.answered_by !== undefined) {
+    if (!isUuid(body.answered_by.receiver_contact_id)) {
+      throw invalid('body', '/answered_by/receiver_contact_id', 'format');
+    }
+    if (
+      body.outcome !== 'reschedule' ||
+      body.requested_date !== undefined ||
+      body.corrected_address !== undefined ||
+      body.agreement !== undefined
+    ) {
+      throw invalid('body', '/answered_by', 'answered_by_only_where_no_arrangement');
+    }
+  }
   // Melarc offers no time slot: whatever an older caller sends as one is told so, so that it can never think a time was accepted.
   if (body.requested_window !== undefined) {
     throw invalid('body', '/requested_window', 'time_slot_not_offered');
@@ -594,6 +623,20 @@ function refusalOfMorningText(error: unknown): unknown {
     default:
       return error;
   }
+}
+
+/** The receiver named as the one who answered, refused by the database: the call is not one that agreed nothing, or the contact is not an active receiver of this parcel. */
+function refusalOfSpeaker(error: unknown): unknown {
+  if (guardReasonIn(error) === 'VALIDATION_FAILED') {
+    return invalid(
+      'body',
+      guardRuleIn(error) === 'answered_by_not_asked'
+        ? '/answered_by'
+        : '/answered_by/receiver_contact_id',
+      guardRuleIn(error) ?? 'invalid',
+    );
+  }
+  return error;
 }
 
 function refusalOfCall(error: unknown): unknown {
@@ -1089,6 +1132,16 @@ export class RecipientConfirmationsService {
         } catch (error) {
           throw refusalOfCall(error);
         }
+        // Who answered a call that agreed nothing, kept beside it (finding 3): history for staff, never an agreement, and for a call that counts, not for one kept as history.
+        if (body.answered_by !== undefined && !call.superseded) {
+          try {
+            await tx.execute(
+              sql`select melarc.record_call_speaker(${call.attempt_id}::uuid, ${body.answered_by.receiver_contact_id.toLowerCase()}::uuid)`,
+            );
+          } catch (error) {
+            throw refusalOfSpeaker(error);
+          }
+        }
         // The attempt is written (a superseded call is kept too): it is counted once the transaction has committed, never for a stored answer.
         const recorded = callOutcomeOf(body.outcome, call.superseded);
         if (recorded !== undefined) made.made({ actor: call.actor_type, outcome: recorded });
@@ -1411,9 +1464,10 @@ export class RecipientConfirmationsService {
       select a.order_id, a.performed_at, a.performed_by, a.performed_by_actor_type, a.pre_dispatch_outcome, a.reason_snapshot, a.note, a.superseded,
              a.id, a.delivery_run_id, a.takeover, a.requested_date::text as requested_date, to_char(a.requested_window_start, 'HH24:MI') as window_start,
              to_char(a.requested_window_end, 'HH24:MI') as window_end, a.window_strict, a.restoration,
-             ag.agreed_by, ag.receiver_contact_id
+             ag.agreed_by, ag.receiver_contact_id, sp.receiver_contact_id as answered_by_contact_id
         from recipient_contact_attempt as a
         left join recipient_agreement as ag on ag.attempt_id = a.id
+        left join recipient_call_speaker as sp on sp.attempt_id = a.id
        where a.order_id = ${orderId}::uuid and a.checkpoint = 'PRE_DISPATCH'
        order by a.performed_at, a.id`);
     const card = await tx.execute(sql`

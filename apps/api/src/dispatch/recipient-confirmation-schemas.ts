@@ -216,6 +216,12 @@ export const RECIPIENT_CONFIRMATION_SCHEMA = described({
           restoration: { type: ['string', 'null'] },
           agreed_by: { type: 'string', enum: ['RECIPIENT', 'DESIGNATED_RECEIVER'] },
           receiver_contact_id: UUID,
+          answered_by: {
+            type: 'object',
+            required: ['receiver_contact_id'],
+            additionalProperties: false,
+            properties: { receiver_contact_id: UUID },
+          },
         },
       },
     },
@@ -348,6 +354,12 @@ export const CONFIRMATION_ATTEMPT_BODY = described({
     reason_code: { type: 'string' },
     refined_location_note: { type: 'string' },
     corrected_address: LOCATION,
+    answered_by: {
+      type: 'object',
+      required: ['receiver_contact_id'],
+      additionalProperties: false,
+      properties: { receiver_contact_id: { type: 'string', format: 'uuid' } },
+    },
     agreement: {
       type: 'object',
       required: ['agreed_by'],

@@ -497,6 +497,22 @@ jobs:
           restore-keys: |
             playwright-${{ runner.os }}-${{ matrix.browsers }}-
 
+      # The system packages of the shard's browsers are kept between runs, as the browser itself is above: `playwright install --with-deps` downloads them with apt (221 MB for WebKit, which a runner of the push run of main on
+      # 22 December 2026 was served at 151 kB/s, 27 minutes in all), and apt checks every kept file against the signed index. The key changes each week; the post step of the cache saves them once the job has passed.
+      - name: Name the system packages
+        id: packages
+        uses: ./.github/actions/browser-packages
+        with:
+          engine: ${{ matrix.browsers }}
+
+      - name: Cache the system packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /var/tmp/apt-archives/*.deb
+          key: ${{ steps.packages.outputs.key }}
+          restore-keys: |
+            apt-archives-${{ runner.os }}-${{ matrix.browsers }}-
+
       - name: Install the browsers
         run: pnpm --filter @melarc/e2e exec playwright install --with-deps ${{ matrix.browsers }}
 
@@ -682,6 +698,22 @@ jobs:
           key: playwright-${{ runner.os }}-${{ matrix.engine }}-${{ hashFiles('pnpm-lock.yaml') }}
           restore-keys: |
             playwright-${{ runner.os }}-${{ matrix.engine }}-
+
+      # The system packages of the job's engine are kept between runs, as the browser itself is above: `playwright install --with-deps` downloads them with apt (221 MB for WebKit, which a runner of the push run of main on
+      # 22 December 2026 was served at 151 kB/s, 27 minutes in all), and apt checks every kept file against the signed index. The key changes each week; the post step of the cache saves them once the job has passed.
+      - name: Name the system packages
+        id: packages
+        uses: ./.github/actions/browser-packages
+        with:
+          engine: ${{ matrix.engine }}
+
+      - name: Cache the system packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /var/tmp/apt-archives/*.deb
+          key: ${{ steps.packages.outputs.key }}
+          restore-keys: |
+            apt-archives-${{ runner.os }}-${{ matrix.engine }}-
 
       - name: Install the browser
         run: pnpm --filter @melarc/e2e exec playwright install --with-deps ${{ matrix.engine }}

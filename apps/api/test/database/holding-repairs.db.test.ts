@@ -26,6 +26,7 @@ import {
   type ArrangedVendor,
   type VendorRoutes,
 } from './support/vendor-routes.js';
+import { APPROVE_CORRECTION } from './support/terms-agreement.js';
 
 /**
  * SLICE-002, the Batch 6 review's findings 2, 3 and 5 through the real routes and the day-end lane: which days count as failed and what the automatic next day records; an instruction applied only as it
@@ -540,7 +541,7 @@ describe('a dispute stays before Senior Ops (finding 5)', () => {
     const correction = (asked.json() as { id: string }).id;
     const approved = await senior.client.post(
       `${API}/payer-corrections/${correction}/decision`,
-      { decision: 'APPROVE' },
+      APPROVE_CORRECTION,
       {
         origin: OPS,
         headers: {

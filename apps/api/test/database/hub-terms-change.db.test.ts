@@ -28,7 +28,12 @@ import { buildService, type BuiltService } from './support/service.js';
 import { manifestDays, type ManifestDays } from './support/manifest-days.js';
 import { seedHubConfiguration } from './support/seeded.js';
 import { API, HUB_A, HUB_B, OPS, type Actor } from './support/staff-routes.js';
-import { consentOf, recordsAgreementIfNeeded } from './support/terms-agreement.js';
+import {
+  APPROVE_CORRECTION,
+  consentOf,
+  recordsAgreementIfNeeded,
+  recordsCorrectionAgreementIfNeeded,
+} from './support/terms-agreement.js';
 import {
   startVendorRoutes,
   type ArrangedVendor,
@@ -397,7 +402,7 @@ async function senderPays(orderId: string): Promise<void> {
   const correction = asked.json() as { id: string };
   const decided = await senior.client.post(
     `${API}/payer-corrections/${correction.id}/decision`,
-    { decision: 'APPROVE' },
+    APPROVE_CORRECTION,
     {
       origin: OPS,
       headers: {
@@ -518,9 +523,10 @@ describe('a route that crosses a service area (REPRICE: controlled repricing, MS
     };
     const inList = listed.items.find((item) => item.id === correction.id);
     if (inList?.total !== undefined) expect(inList.total.amount_minor).toBe(inForce);
+    await recordsCorrectionAgreementIfNeeded(officer, correction.id);
     const decided = await senior.client.post(
       `${API}/payer-corrections/${correction.id}/decision`,
-      { decision: 'APPROVE' },
+      APPROVE_CORRECTION,
       {
         origin: OPS,
         headers: {
@@ -752,18 +758,16 @@ describe('a payer correction tells each payer whose own portion it moves their o
     expect(asked.status, asked.text).toBe(201);
     return asked.json() as { id: string; notices?: unknown[] };
   };
-  const approveCorrection = async (id: string, key: string = randomUUID()) =>
-    senior.client.post(
-      `${API}/payer-corrections/${id}/decision`,
-      { decision: 'APPROVE' },
-      {
-        origin: OPS,
-        headers: {
-          'If-Match': await etagOf(senior, `${API}/payer-corrections/${id}`),
-          'Idempotency-Key': key,
-        },
+  const approveCorrection = async (id: string, key: string = randomUUID()) => {
+    await recordsCorrectionAgreementIfNeeded(officer, id);
+    return senior.client.post(`${API}/payer-corrections/${id}/decision`, APPROVE_CORRECTION, {
+      origin: OPS,
+      headers: {
+        'If-Match': await etagOf(senior, `${API}/payer-corrections/${id}`),
+        'Idempotency-Key': key,
       },
-    );
+    });
+  };
   const noticesOfCorrection = async (id: string) =>
     (
       (await senior.client.get(`${API}/payer-corrections/${id}`)).json() as {

@@ -357,15 +357,28 @@ export const CALL_WORDS = {
    */
   agreed: {
     speakerLegend: 'Who agreed to the place?',
+    /** The choice on a call that agreed nothing: who answered it, kept as history and never as an agreement. */
+    answererLegend: 'Who answered the call?',
+    answererHelp:
+      'Say it only if a receiver the recipient named answered. It is kept as history for the office and agrees to nothing: the parcel stays held, with no day, and the recipient has still not been reached.',
     recipient: 'The recipient',
     receiverNamed: (name: string): string => `${name}, a receiver the recipient named`,
     receiverUnnamed: 'A receiver the recipient named',
     /** Said beside a receiver wherever there is more than one to choose from, or the name is missing, from the last digits of the number the officer is authorised to read: never the number. */
     receiverHint: (digits: string): string => `number ends ${digits}`,
-    /** Said when two receivers have the same name and still read alike after the most digits the form may write (decision 9 of 22 December 2026): the call is recorded as the contact chosen, and the officer checks which in the contacts. */
+    /**
+     * Said when two receivers have the same name and still read alike after the most digits the form may write (decision 9 of 22 December 2026; the independent review of PR #158, finding 2): **a label that two receivers share
+     * chooses nobody**, so such a receiver is chosen where its number is read, by the action beside it under “Other contacts”, and the call is recorded as that contact, by its identifier.
+     */
     receiversCheck:
-      'Two receivers the recipient named have the same name and the same number ending. Check their numbers under “Other contacts”, choose the one who spoke and say you checked: the call is recorded as that contact.',
-    receiverChecked: 'I checked this receiver’s number under “Other contacts”',
+      'Two receivers the recipient named have the same name and the same number ending, so this list cannot tell them apart. Under “Other contacts”, read each number and press “Select this receiver” beside the one who spoke: the call is recorded as that contact.',
+    /** The reason said beside a receiver that cannot be chosen by its label. */
+    receiverChooseInContacts: 'Choose it under “Other contacts”',
+    /** The action beside a receiver's number under “Other contacts”, and what it says once it is the one chosen. */
+    selectReceiver: 'Select this receiver',
+    selectReceiverFor: (who: string, phone: string): string =>
+      `Select this receiver: ${who}, ${phone}`,
+    receiverSelected: 'Chosen as the one who agreed',
     receiverHelp:
       'A receiver the recipient named can agree to where the parcel goes and to a new day. Only the recipient can name another receiver or agree to an amount.',
     /** Said while a receiver speaks for a new day (the owner's decision 2 of 22 December 2026): the receiver may give a day the ordinary rule accepts, as the recipient may, and the call is recorded as the receiver's. */
@@ -431,6 +444,9 @@ export const CALL_WORDS = {
     askedByRecipient: 'The recipient asked for it.',
     askedBy: (who: string): string => `${who} asked for it.`,
     askedByNobodyRecorded: 'Who asked for it was not recorded.',
+    /** Who answered a call that agreed nothing (the independent review of PR #158, finding 3): told only where the call recorded it, and never as the recipient where it did not. **Drafts for the Product Owner.** */
+    answeredBy: (who: string): string =>
+      `${who} answered. Nothing was agreed, so nothing is agreed in the recipient’s name.`,
   },
   /**
    * How the queue tells a reschedule as the last call of a parcel (Batch 12): **a queue item carries the outcome and no day**, so the last call may have asked for another day or reached the recipient and

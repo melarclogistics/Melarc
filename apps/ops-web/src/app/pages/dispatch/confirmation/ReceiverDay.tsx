@@ -38,6 +38,20 @@ export function receiverWho(attempt: AttemptView, names: ReceiverNames): string 
   );
 }
 
+/**
+ * The receiver who answered a call that agreed nothing, as the contacts name it (the independent review of PR #158, finding 3): the name beside the part it plays, or the part alone. **Nothing where the call recorded
+ * nobody**: such a call is never told as the recipient's.
+ */
+export function answeredByText(attempt: AttemptView, names: ReceiverNames): string | undefined {
+  if (attempt.answered_by_contact_id === null) return undefined;
+  const named = names.get(attempt.answered_by_contact_id);
+  return CALL_WORDS.history.answeredBy(
+    CALL_WORDS.receiverDay.who(
+      named === undefined || named === null || named.trim() === '' ? null : named.trim(),
+    ),
+  );
+}
+
 /** Who asked for the day a call named, in the calls so far: as the call recorded it, and **never the recipient for a call that recorded nobody**. */
 export function askedByText(attempt: AttemptView, names: ReceiverNames): string {
   switch (attempt.agreed_by) {

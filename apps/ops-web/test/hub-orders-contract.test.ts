@@ -228,6 +228,8 @@ describe('each screen is behind the key of the operation that is its point', () 
     ['decideOrderTermsChange', 'pricing.correction.approve'],
     // The officer who recorded what the recipient agreed to pay (contract 5.208.0) asks under the key that asks for a repricing, and decides nothing.
     ['recordOrderTermsAgreement', 'pricing.reprice.request'],
+    // The same record for a payer correction (contract 5.209.0) asks under the key that asks for a correction, and decides nothing.
+    ['recordPayerCorrectionAgreement', 'pricing.correction.create'],
     ['getIntakeClosure', 'hub.intake.close'],
     ['closeHubIntake', 'hub.intake.close'],
     ['getOrder', 'pricing.read'],
@@ -262,6 +264,7 @@ describe('each act sends the headers its operation declares, and no other', () =
     ['decideOrderTermsChange', ['Idempotency-Key', 'If-Match']],
     // A record of the recipient's agreement is made once for a version of the change (a lost answer is sent again under the same key), on the version the officer read.
     ['recordOrderTermsAgreement', ['Idempotency-Key', 'If-Match']],
+    ['recordPayerCorrectionAgreement', ['Idempotency-Key', 'If-Match']],
     ['listOrderTermsChanges', []],
     ['getOrderTermsChange', []],
     ['closeHubIntake', ['Idempotency-Key', 'If-Match']],
@@ -320,6 +323,12 @@ describe('the answers the tests are made of are the contract’s', () => {
         'correction-decided',
         'correction-decided-held',
         'correction-decided-sent',
+        // The facts and the evidence of a decision (contract 5.209.0), as the API answered them.
+        'correction-read-needs-agreement',
+        'correction-recorded',
+        'correction-decided-evidenced',
+        'correction-read-needs-consent',
+        'correction-decided-consented',
       ],
     ],
     ['PayerCorrectionPage', ['corrections-list']],

@@ -29,6 +29,7 @@ import {
   type ArrangedVendor,
   type VendorRoutes,
 } from './support/vendor-routes.js';
+import { APPROVE_CORRECTION } from './support/terms-agreement.js';
 
 /**
  * SLICE-002, tasks B9, B2 and B3: the cases of the holding area that the owner's instruction of 16 December 2026 names (section 5), through the real
@@ -188,7 +189,7 @@ async function approvedPayerCorrection(order: string): Promise<void> {
   const correction = (asked.json() as { id: string }).id;
   const approved = await senior.client.post(
     `${API}/payer-corrections/${correction}/decision`,
-    { decision: 'APPROVE' },
+    APPROVE_CORRECTION,
     {
       origin: OPS,
       headers: {

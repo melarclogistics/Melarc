@@ -103,6 +103,17 @@ export const EMPTY_CALL_FORM: CallForm = {
 export const outcomeAsksWhoAgreed = (outcome: CallChoice | null): boolean =>
   outcome === 'address_correction' || outcome === 'reschedule';
 
+/**
+ * Whether the call, as the officer says it went, asks **who answered** (the independent review of PR #158, finding 3): a call that reached someone and agreed nothing, *No arrangement agreed*. A receiver the recipient
+ * named may be the one who answered; it is kept as history and agrees to nothing. Nobody else is asked, and nobody is named under another answer.
+ */
+export const outcomeAsksWhoAnswered = (outcome: CallChoice | null): boolean =>
+  outcome === 'no_arrangement';
+
+/** Whether the call asks about a receiver at all: who agreed to a place or a day, or who answered a call that agreed nothing. */
+export const outcomeNamesAReceiver = (outcome: CallChoice | null): boolean =>
+  outcomeAsksWhoAgreed(outcome) || outcomeAsksWhoAnswered(outcome);
+
 /** Whether nothing was chosen and nothing typed: a form with no call begun in it. */
 export function isEmptyCallForm(form: CallForm): boolean {
   return (Object.keys(EMPTY_CALL_FORM) as (keyof CallForm)[]).every(
@@ -126,9 +137,15 @@ const placeKey = (form: CallForm): string =>
 export function changeCallForm(form: CallForm, patch: Partial<CallForm>): CallForm {
   const merged: CallForm = { ...form, ...patch };
   // Who agreed is about the place or the day: an answer that carries neither leaves nobody named, and the choice is made again by the officer when a place or a day comes back.
-  const asked: CallForm = outcomeAsksWhoAgreed(merged.outcome)
-    ? merged
-    : { ...merged, speakerId: null };
+  // The question differs between the two kinds of answer (who agreed to a place or a day, who answered a call that agreed nothing), so a receiver chosen for one is let go when the answer becomes the other: it is never
+  // kept, unasked, under another meaning. A receiver chosen in the same turn as the answer (a patch that names one) is the officer's choice for this answer.
+  const kindOf = (outcome: CallChoice | null): 'agreed' | 'answered' | null =>
+    outcomeAsksWhoAgreed(outcome) ? 'agreed' : outcomeAsksWhoAnswered(outcome) ? 'answered' : null;
+  const kind = kindOf(merged.outcome);
+  const asked: CallForm =
+    kind !== null && (kind === kindOf(form.outcome) || patch.speakerId !== undefined)
+      ? merged
+      : { ...merged, speakerId: null };
   // The check is of one contact: another speaker, or nobody, takes it away.
   const next: CallForm =
     patch.receiverChecked === undefined && asked.speakerId !== form.speakerId
@@ -211,7 +228,7 @@ export const CALL_FORM_WORDS = {
 export const SPEAKER_PROBLEM_WORDS = {
   gone: CALL_FORM_WORDS.speaker,
   unchecked:
-    'Check this receiver’s number under “Other contacts” and say you checked, or choose another. The call is recorded as the contact you chose.',
+    'This receiver now reads like another one, so choose them again: press “Select this receiver” beside their number under “Other contacts”. The call is recorded as the contact you chose.',
   unread:
     'The receiver you chose cannot be shown until the receivers are read again, so the call is not sent. Read them again.',
 } as const satisfies Record<SpeakerProblem, string>;
@@ -350,6 +367,10 @@ export function buildAttempt(
     if (agreement !== undefined) body.agreement = agreement;
   }
 
+  // Who answered the call (finding 3): a receiver the recipient named, kept as history; never an agreement, so the body carries no agreement, day or place beside it.
+  if (choice === 'no_arrangement' && form.speakerId !== null) {
+    body.answered_by = { receiver_contact_id: form.speakerId };
+  }
   // The recipient answered and nothing workable was agreed: no day, no place, no agreement. The note is all the held parcel will say of the call, so it is asked for (the form's rule; the server takes none).
   if (choice === 'no_arrangement' && note === '') errors.note = CALL_WORDS.noArrangement.noteNeeded;
 

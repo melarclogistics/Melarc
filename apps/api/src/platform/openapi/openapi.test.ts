@@ -312,6 +312,7 @@ describe('the generated description of the real application', () => {
       ['/payer-corrections/{id}', ['get'], ['getPayerCorrection']],
       ['/orders/{id}/payer-correction', ['post'], ['requestPayerCorrection']],
       ['/payer-corrections/{id}/decision', ['post'], ['approvePayerCorrection']],
+      ['/payer-corrections/{id}/recipient-agreement', ['post'], ['recordPayerCorrectionAgreement']],
       // S1.39g: the change of where a confirmed order goes.
       ['/orders/{id}/terms-change', ['post'], ['requestOrderTermsChange']],
       ['/order-terms-changes', ['get'], ['listOrderTermsChanges']],

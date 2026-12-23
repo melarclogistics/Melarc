@@ -55,6 +55,10 @@ import {
   type ArrangedVendor,
   type VendorRoutes,
 } from './support/vendor-routes.js';
+import {
+  APPROVE_CORRECTION,
+  recordsCorrectionAgreementIfNeeded,
+} from './support/terms-agreement.js';
 
 /**
  * S1.36, `itemizeOrder` (`hub.intake.itemize`; `AC-SLICE-001-47` to `-50`, `-53`, `-54`, `-56`, `-58`, `-59`, `-90` and `-104`; features/hub/itemization.md sections 5.1, 5.2 and 5.4; Run D, D-D6; migration 0110),
@@ -2081,17 +2085,19 @@ describe('the payer correction after the price froze (S1.39, AC-SLICE-001-55, -6
     const correctionEtag = asked.header('etag') ?? '';
     expect(correctionEtag).toMatch(/^"[A-Za-z0-9_-]{43}"$/);
     expect(
-      refusal(await decide(officer, correction.id, { decision: 'APPROVE' }, correctionEtag))[1],
+      refusal(await decide(officer, correction.id, APPROVE_CORRECTION, correctionEtag))[1],
     ).toBe('PERMISSION_DENIED');
     const senior = await routes.actor(BUNDLE_IDS.seniorOps, HUB_A);
     // A token that is not the correction's, and a decision that is not one.
-    expect(refusal(await decide(senior, correction.id, { decision: 'APPROVE' }, '"AAAA"'))).toEqual(
-      [409, 'STATE_CONFLICT', 'stale'],
-    );
+    expect(refusal(await decide(senior, correction.id, APPROVE_CORRECTION, '"AAAA"'))).toEqual([
+      409,
+      'STATE_CONFLICT',
+      'stale',
+    ]);
     expect(
       (await decide(senior, correction.id, { decision: 'MAYBE' }, correctionEtag)).status,
     ).toBe(400);
-    const decided = await decide(senior, correction.id, { decision: 'APPROVE' }, correctionEtag);
+    const decided = await decide(senior, correction.id, APPROVE_CORRECTION, correctionEtag);
     expect(decided.status, decided.text).toBe(200);
     expect(decided.json()).toMatchObject({
       state: 'APPROVED',
@@ -2148,7 +2154,7 @@ describe('the payer correction after the price froze (S1.39, AC-SLICE-001-55, -6
     expect(own.status, own.text).toBe(201);
     const ownId = (own.json() as { id: string }).id;
     expect(
-      refusal(await decide(senior, ownId, { decision: 'APPROVE' }, own.header('etag') ?? '')),
+      refusal(await decide(senior, ownId, APPROVE_CORRECTION, own.header('etag') ?? '')),
     ).toEqual([422, 'SELF_APPROVAL_FORBIDDEN', undefined]);
     expect((await orderRow(made.id))?.commercial_state).toBe('NO_VENDOR_CHARGE');
     // A Platform Admin may decide what it asked.
@@ -2159,7 +2165,7 @@ describe('the payer correction after the price froze (S1.39, AC-SLICE-001-55, -6
     const approved = await decide(
       admin,
       (adminAsk.json() as { id: string }).id,
-      { decision: 'APPROVE' },
+      APPROVE_CORRECTION,
       adminAsk.header('etag') ?? '',
     );
     expect(approved.status, approved.text).toBe(200);
@@ -2231,7 +2237,7 @@ describe('the payer correction after the price froze (S1.39, AC-SLICE-001-55, -6
     const decided = await decide(
       senior,
       (asked.json() as { id: string }).id,
-      { decision: 'APPROVE' },
+      APPROVE_CORRECTION,
       asked.header('etag') ?? '',
     );
     expect(decided.status, decided.text).toBe(200);
@@ -2259,11 +2265,14 @@ describe('the payer correction after the price froze (S1.39, AC-SLICE-001-55, -6
       }),
     );
     expect(asked.status, asked.text).toBe(201);
+    const correctionId = (asked.json() as { id: string }).id;
+    // The recipient comes to pay the whole price: the officer who asked records what they agreed to pay (contract 5.209.0), and the decision is asked on the token as it then stands.
+    await recordsCorrectionAgreementIfNeeded(officer, correctionId);
     const decided = await decide(
       senior,
-      (asked.json() as { id: string }).id,
-      { decision: 'APPROVE' },
-      asked.header('etag') ?? '',
+      correctionId,
+      APPROVE_CORRECTION,
+      (await senior.client.get(`${API}/payer-corrections/${correctionId}`)).header('etag') ?? '',
     );
     expect(decided.status, decided.text).toBe(200);
     expect(decided.json()).toMatchObject({ resulting_commercial_state: 'NO_VENDOR_CHARGE' });
@@ -2790,7 +2799,7 @@ describe('the reads of a payer correction (the review of 19 November 2026, findi
     expect(opened.header('etag')).toBe(asked.header('etag'));
     const decided = await senior.client.post(
       `${CORRECTIONS}/${askedBody.id}/decision`,
-      { decision: 'APPROVE' },
+      APPROVE_CORRECTION,
       {
         origin: OPS,
         headers: { 'If-Match': opened.header('etag') ?? '', 'Idempotency-Key': randomUUID() },

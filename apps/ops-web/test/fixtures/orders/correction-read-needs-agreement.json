@@ -1,0 +1,39 @@
+{
+  "id": "01a124d3-7400-7d39-85a6-ae59ff6a6321",
+  "order_id": "cc7082d4-d6cd-4df7-b24d-80d303901175",
+  "state": "REQUESTED",
+  "requested_by": "b77b27c3-7a96-40b1-8f7f-d06fd3eb085b",
+  "approved_by": null,
+  "previous_allocation": {
+    "sender_minor": 3500,
+    "recipient_minor": 0
+  },
+  "proposed": {
+    "payer_intent": "RECIPIENT_PAYS"
+  },
+  "resulting_allocation": null,
+  "resulting_commercial_state": null,
+  "note": "The sender and the recipient agreed on the phone",
+  "created_at": "2026-12-23T02:19:25.521Z",
+  "decided_at": null,
+  "order_code": "ACC-OR-6RCMDD",
+  "total": {
+    "amount_minor": 3500,
+    "currency": "GHS"
+  },
+  "proposed_allocation": {
+    "sender_minor": 0,
+    "recipient_minor": 3500
+  },
+  "proposed_commercial_state": "NO_VENDOR_CHARGE",
+  "order_commercial_state": "PAYMENT_REQUIRED",
+  "requested_by_name": "Ama Mensah",
+  "approved_by_name": null,
+  "notices": [],
+  "decision_facts": {
+    "recipient_agreement": {
+      "state": "MISSING"
+    },
+    "vendor_consent": "NOT_NEEDED"
+  }
+}

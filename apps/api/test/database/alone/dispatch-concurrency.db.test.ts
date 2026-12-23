@@ -60,6 +60,7 @@ import {
   type ArrangedVendor,
   type VendorRoutes,
 } from '../support/vendor-routes.js';
+import { APPROVE_CORRECTION } from '../support/terms-agreement.js';
 
 /**
  * SLICE-002, Batch 12, Part D2 of E7 (the owner's 20 December 2026 assignment; acceptance record section 3, "The races, pair by pair"; `AC-SLICE-002-11`, `-16`, `-28`, `-29`, `-36`, `-48`, `-51`, `-53`, `-54`, `-59`, `-61`, `-63`, `-65`, `-66`, `-71`): the races of the
@@ -1962,7 +1963,7 @@ describe('a change of who pays and the approval of the load', () => {
       const correction = (changed.json() as { id: string }).id;
       const decided = await senior.client.post(
         `${API}/payer-corrections/${correction}/decision`,
-        { decision: 'APPROVE' },
+        APPROVE_CORRECTION,
         {
           origin: OPS,
           headers: {

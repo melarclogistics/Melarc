@@ -130,32 +130,34 @@ async function correct(
   expect(response.status, response.text).toBe(200);
 }
 
+/**
+ * The payer corrected as the platform did it before versions: through the two functions of the database that the routes call, as the officer who asks and the senior officer who decides. The routes of the
+ * application read what a later migration adds (the evidence of a decision, 0266), which a database migrated to before 0200 does not hold; this test is about what the repair does to the records, not about the route.
+ */
 async function payRecipient(world: World, order: string): Promise<void> {
-  const asked = await world.officer.client.post(
-    `${ORDER(order)}/payer-correction`,
-    { proposed: { payer_intent: 'RECIPIENT_PAYS' }, note: 'The vendor and the recipient agreed' },
-    {
-      origin: OPS,
-      headers: {
-        'If-Match': await etagOf(world.officer, ORDER(order)),
-        'Idempotency-Key': randomUUID(),
-      },
-    },
+  const asks = staffContext('pricing.correction.create', world.officer.identity.id);
+  const [read] = rowsOf(
+    await asApplication(world.routes, asks, `select version from "order" where id = '${order}'`),
   );
-  expect(asked.status, asked.text).toBe(201);
-  const correction = `${API}/payer-corrections/${(asked.json() as { id: string }).id}`;
-  const decided = await world.senior.client.post(
-    `${correction}/decision`,
-    { decision: 'APPROVE' },
-    {
-      origin: OPS,
-      headers: {
-        'If-Match': await etagOf(world.senior, correction),
-        'Idempotency-Key': randomUUID(),
-      },
-    },
+  const id = randomUUID();
+  rowsOf(
+    await asApplication(
+      world.routes,
+      asks,
+      `select melarc.request_payer_correction('${id}', '${order}', '{"payer_intent": "RECIPIENT_PAYS"}'::jsonb, 'The vendor and the recipient agreed', ${String(read?.version)})`,
+    ),
   );
-  expect(decided.status, decided.text).toBe(200);
+  rowsOf(
+    await asApplication(
+      world.routes,
+      // The notice an approval writes carries the request's correlation, which is an identifier.
+      {
+        ...staffContext('pricing.correction.approve', world.senior.identity.id),
+        correlationId: randomUUID(),
+      },
+      `select * from melarc.decide_payer_correction('${id}', 'APPROVE', 1)`,
+    ),
+  );
 }
 
 /** A correction of the place that begins before a call and commits after it: what the database recorded as its time is the time it began. */

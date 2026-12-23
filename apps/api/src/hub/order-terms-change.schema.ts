@@ -65,6 +65,11 @@ export const orderTermsChange = pgTable(
     /** The sender's consent recorded before its own portion grows: the channel, who gave it and the officer who recorded it. */
     vendorConsent: jsonb('vendor_consent'),
     /**
+     * **What an approval rested on, kept as it stood at the decision** (migration `0266`; staff only): the recipient's agreement that stood for the amount the approval gave them (a call's or an officer's record) and the Vendor's
+     * consent, as the database found them under the locks, never worked out again from today's facts. Null for a rejection, for a change that raised no one's share and for every change decided before this release (never backfilled).
+     */
+    decisionEvidence: jsonb('decision_evidence'),
+    /**
      * The request for a place that was waiting for Ops when this change was asked (SLICE-002, Batch 14's repairs): **a change a call governs stays governed** when that request is declined, applied or replaced, so
      * that closing it never turns the change into a free-standing correction that raises a price with nothing agreed. Null where no request waited (a correction an officer makes on their own). Written by the guard
      * from the order's waiting request (never by a writer), and no reference to its table: the hub does not name the dispatch's schema.

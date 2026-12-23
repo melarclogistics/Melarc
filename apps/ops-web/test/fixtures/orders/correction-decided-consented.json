@@ -1,0 +1,59 @@
+{
+  "id": "01a124d3-7400-720a-a1f6-e282053c161d",
+  "order_id": "eac2ab76-d0c9-4f84-b3d5-d04551a827c9",
+  "state": "APPROVED",
+  "requested_by": "c150fabb-8de1-42a3-b89f-eafaf5274d96",
+  "approved_by": "70c678db-ffa4-4b07-a12d-f10ef6f379df",
+  "previous_allocation": {
+    "sender_minor": 0,
+    "recipient_minor": 3500
+  },
+  "proposed": {
+    "payer_intent": "SENDER_PAYS_FULL"
+  },
+  "resulting_allocation": {
+    "sender_minor": 3500,
+    "recipient_minor": 0
+  },
+  "resulting_commercial_state": "PAYMENT_REQUIRED",
+  "note": "The sender and the recipient agreed on the phone",
+  "created_at": "2026-12-23T02:19:28.477Z",
+  "decided_at": "2026-12-23T02:19:28.778Z",
+  "order_code": "ACC-OR-ZX777N",
+  "total": {
+    "amount_minor": 3500,
+    "currency": "GHS"
+  },
+  "proposed_allocation": {
+    "sender_minor": 3500,
+    "recipient_minor": 0
+  },
+  "proposed_commercial_state": "PAYMENT_REQUIRED",
+  "order_commercial_state": "PAYMENT_REQUIRED",
+  "requested_by_name": "Ama Mensah",
+  "approved_by_name": "Ama Mensah",
+  "notices": [
+    {
+      "audience": "SENDER",
+      "channel": null,
+      "outcome": "WAITING",
+      "held_reason": null
+    },
+    {
+      "audience": "RECIPIENT",
+      "channel": null,
+      "outcome": "WAITING",
+      "held_reason": null
+    }
+  ],
+  "decision_evidence": {
+    "recipient_agreement": null,
+    "vendor_consent": {
+      "channel": "WHATSAPP",
+      "given_by": "Kwame, who runs the shop",
+      "recorded_by": "70c678db-ffa4-4b07-a12d-f10ef6f379df",
+      "recorded_by_name": "Ama Mensah",
+      "recorded_at": "2026-12-23T02:19:28.778Z"
+    }
+  }
+}

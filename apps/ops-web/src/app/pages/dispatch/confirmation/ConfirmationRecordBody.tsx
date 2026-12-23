@@ -1,4 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
 
 import { Button } from '../../../../components/ui/button/Button';
 import { ReadState } from '../../../../components/ui/read-state/ReadState';
@@ -18,7 +19,7 @@ import { useRefreshQueueSummary } from '../../../../platform/queue-summary/use-q
 import { useSignedInSession } from '../../../../platform/session/use-permissions';
 import { CALL_STATE_MAP } from '../../orders/orders-presentation';
 import '../dispatch-pages.css';
-import { CallSection } from './CallSection';
+import { CallSection, type ReceiverSelection, type SpeakerState } from './CallSection';
 import { ContactsSection } from './ContactsSection';
 import {
   AttemptsList,
@@ -66,6 +67,9 @@ export function ConfirmationRecordBody({
   );
   const exception = useContactException(orderId, canReadException && record.isSuccess);
   const reasons = useCallReasons(canWork && record.isSuccess);
+  // Who agreed, chosen where the number is read (the independent review of PR #158, finding 2): the call tells the contacts whether it asks and which receiver is chosen, and the contacts ask for a receiver by its identifier.
+  const [speaker, setSpeaker] = useState<SpeakerState>({ asks: false, chosen: null });
+  const [selection, setSelection] = useState<ReceiverSelection | null>(null);
   if (me === undefined) return null;
   // Every receiver of the parcel by contact, an ended one too: a call a receiver spoke on is told with its name, and the calls of an ended receiver are still its own.
   const receiverNames: ReceiverNames = new Map(
@@ -156,6 +160,8 @@ export function ConfirmationRecordBody({
                     void contacts.refetch();
                   },
                 }}
+                selection={selection}
+                onSpeaker={setSpeaker}
                 onRecorded={recorded}
                 onReload={readAgain}
               />
@@ -193,6 +199,12 @@ export function ConfirmationRecordBody({
                 contacts={contacts}
                 canWork={canWork}
                 onChanged={readAgain}
+                speaker={{
+                  ...speaker,
+                  choose: (id) => {
+                    setSelection((current) => ({ id, turn: (current?.turn ?? 0) + 1 }));
+                  },
+                }}
               />
             </>
           }

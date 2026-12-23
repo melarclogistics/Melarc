@@ -339,6 +339,199 @@ describe('what became of the notice of an approved correction (Run K)', () => {
   });
 });
 
+/**
+ * **What a rise of a payer's share needs** (contract 5.209.0, the independent review of PR #158, finding 1): the payer whose own share goes up agrees to it, and the officer has a way to say so. The answers are the API's own
+ * (`apps/api/test/database/payer-correction-agreement.db.test.ts` captures them): a correction that waits for the recipient's agreement, the answer of the record of it, one that waits for the Vendor's consent, and the two
+ * decisions with what each rested on. The page works nothing out: what each payer has agreed is the API's word, the amount recorded is the one the API worked out, and the officer's choices are never made for them.
+ */
+describe('what a rise of a payer’s share needs', () => {
+  const NEEDS_AGREEMENT = captured('correction-read-needs-agreement');
+  const RECORDED = captured('correction-recorded');
+  const NEEDS_CONSENT = captured('correction-read-needs-consent');
+  const EVIDENCED = captured('correction-decided-evidenced');
+  const CONSENTED = captured('correction-decided-consented');
+  const readOf = (fixture: Record<string, unknown>) =>
+    `GET /payer-corrections/${fixture.id as string}`;
+  const openThe = async (
+    user: ReturnType<typeof renderApp>['user'],
+    fixture: Record<string, unknown>,
+  ): Promise<void> => {
+    await user.click(
+      within(await table()).getByRole('button', {
+        name: new RegExp(`Open the change: ${fixture.order_code as string}`),
+      }),
+    );
+  };
+
+  // Break caught: no way for the officer who received the recipient's agreement to say so (the checker is then left to refuse every such change), the channel chosen for them or sent as the other, an amount the page works out, a record
+  // sent twice or without the version read, or a page that goes on saying nothing is recorded after it is.
+  it('lets the officer who received the recipient’s agreement record it as it was received, and tells it is recorded', async () => {
+    const id = NEEDS_AGREEMENT.id as string;
+    const RECORD = `POST /payer-corrections/${id}/recipient-agreement`;
+    let reads = 0;
+    const { user } = open(
+      {
+        [LIST]: () => json(200, pageOf([NEEDS_AGREEMENT])),
+        [readOf(NEEDS_AGREEMENT)]: () => {
+          reads += 1;
+          return reads === 1
+            ? json(200, NEEDS_AGREEMENT, { ETag: '"n1"' })
+            : json(200, RECORDED, { ETag: '"n2"' });
+        },
+        [RECORD]: () => json(201, RECORDED, { ETag: '"n2"' }),
+      },
+      ASKER,
+    );
+    await openThe(user, NEEDS_AGREEMENT);
+    expect(await screen.findByText(/no agreement is recorded/)).toBeVisible();
+    expect(
+      screen.getByText(/The sender’s share does not go up, so no consent is asked of the sender\./),
+    ).toBeVisible();
+    // How it was received is asked of the officer, with nothing chosen: pressing the act without choosing sends nothing.
+    await user.click(screen.getByRole('button', { name: 'Record the agreement' }));
+    expect(await screen.findByText('Choose how you received the agreement.')).toBeVisible();
+    expect(sent(RECORD)).toHaveLength(0);
+    await user.click(screen.getByRole('radio', { name: 'By phone call' }));
+    await user.click(screen.getByRole('button', { name: 'Record the agreement' }));
+    const dialog = within(await screen.findByRole('alertdialog'));
+    expect(
+      dialog.getByText(/recipient agreed to pay GH₵35\.00, received by phone call/),
+    ).toBeVisible();
+    expect(sent(RECORD)).toHaveLength(0);
+    await user.click(dialog.getByRole('button', { name: 'Yes, record it' }));
+    await waitFor(() => {
+      expect(sent(RECORD)).toHaveLength(1);
+    });
+    const request = sent(RECORD)[0];
+    expect(request?.headers.get('If-Match')).toBe('"n1"');
+    expect(request?.headers.get('Idempotency-Key')).toMatch(/^[0-9a-f-]{36}$/);
+    expect(await bodyOf(request)).toEqual({
+      channel: 'PHONE_CALL',
+      recipient_amount: { amount_minor: 3500, currency: 'GHS' },
+    });
+    // The correction is read again: what stands is told, with who recorded it and how, and the act is not offered a second time.
+    expect(await screen.findByText(/The recipient agreed to pay GH₵35\.00\./)).toBeVisible();
+    expect(screen.getByText(/Recorded by phone call by /)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Record the agreement' })).toBeNull();
+    expect(document.body.textContent).not.toMatch(FORBIDDEN);
+  });
+
+  // Break caught: the Vendor's consent asked for in a decision that needs none, or not asked where the Vendor's share goes up, sent half entered, sent with a number for a name, or sent with a rejection.
+  it('asks the officer who decides for the sender’s consent where the sender’s share goes up, nothing chosen, and sends it with the approval', async () => {
+    const id = NEEDS_CONSENT.id as string;
+    const DECISION = `POST /payer-corrections/${id}/decision`;
+    const { user } = open(
+      {
+        [LIST]: () => json(200, pageOf([NEEDS_CONSENT])),
+        [readOf(NEEDS_CONSENT)]: () => json(200, NEEDS_CONSENT, { ETag: '"v1"' }),
+        [DECISION]: () => json(200, CONSENTED, { ETag: '"v2"' }),
+      },
+      CHECKER,
+    );
+    await openThe(user, NEEDS_CONSENT);
+    expect(
+      await screen.findByText(
+        /The sender’s share goes up, so the sender’s consent is recorded with your decision/,
+      ),
+    ).toBeVisible();
+    // The recipient's share falls: no agreement is asked and no way to record one is offered.
+    expect(screen.queryByRole('button', { name: 'Record the agreement' })).toBeNull();
+    await user.click(await screen.findByRole('button', { name: 'Approve' }));
+    const dialog = within(await screen.findByRole('alertdialog'));
+    expect(dialog.getByText('The sender’s consent')).toBeVisible();
+    // Nothing is sent with nothing entered, and each part is asked for.
+    await user.click(dialog.getByRole('button', { name: 'Yes, approve' }));
+    expect(await dialog.findByText('Choose how the consent was given.')).toBeVisible();
+    expect(dialog.getByText('Write who gave the consent.')).toBeVisible();
+    expect(sent(DECISION)).toHaveLength(0);
+    // A telephone number is not a name.
+    await user.click(dialog.getByRole('radio', { name: 'On WhatsApp' }));
+    await user.type(dialog.getByLabelText(/Who gave it/), '0244123456');
+    await user.click(dialog.getByRole('button', { name: 'Yes, approve' }));
+    expect(await dialog.findByText('Write the person’s name, not a phone number.')).toBeVisible();
+    expect(sent(DECISION)).toHaveLength(0);
+    await user.clear(dialog.getByLabelText(/Who gave it/));
+    await user.type(dialog.getByLabelText(/Who gave it/), 'Kwame, who runs the shop');
+    await user.click(dialog.getByRole('button', { name: 'Yes, approve' }));
+    expect(await screen.findByText('The change was approved.')).toBeVisible();
+    const request = sent(DECISION)[0];
+    expect(request?.headers.get('If-Match')).toBe('"v1"');
+    expect(await bodyOf(request)).toEqual({
+      decision: 'APPROVE',
+      vendor_consent: { channel: 'WHATSAPP', given_by: 'Kwame, who runs the shop' },
+    });
+  });
+
+  // Break caught: a rejection that asks for the sender's consent, or sends one it was given.
+  it('asks nothing for a rejection, and sends no consent with it', async () => {
+    const id = NEEDS_CONSENT.id as string;
+    const DECISION = `POST /payer-corrections/${id}/decision`;
+    const { user } = open(
+      {
+        [LIST]: () => json(200, pageOf([NEEDS_CONSENT])),
+        [readOf(NEEDS_CONSENT)]: () => json(200, NEEDS_CONSENT, { ETag: '"v1"' }),
+        [DECISION]: () =>
+          json(
+            200,
+            {
+              ...CONSENTED,
+              state: 'REJECTED',
+              resulting_allocation: null,
+              resulting_commercial_state: null,
+              decision_evidence: undefined,
+            },
+            { ETag: '"v2"' },
+          ),
+      },
+      CHECKER,
+    );
+    await openThe(user, NEEDS_CONSENT);
+    await user.click(await screen.findByRole('button', { name: 'Reject' }));
+    const dialog = within(await screen.findByRole('alertdialog'));
+    expect(dialog.queryByText('The sender’s consent')).toBeNull();
+    await user.click(dialog.getByRole('button', { name: 'Yes, reject' }));
+    expect(await screen.findByText('The change was rejected.')).toBeVisible();
+    expect(await bodyOf(sent(DECISION)[0])).toEqual({ decision: 'REJECT' });
+  });
+
+  // Break caught: what an approval rested on told from today's facts, or not told to the staff who read the decided change, or a decision made before it was kept told as if it had been (no actor is made up).
+  it('tells what an approval rested on, as it was kept, and says plainly when nothing was kept', async () => {
+    const { user } = open(
+      {
+        [LIST]: () => json(200, pageOf([EVIDENCED])),
+        [readOf(EVIDENCED)]: () => json(200, EVIDENCED, { ETag: '"e1"' }),
+      },
+      CHECKER,
+    );
+    await openThe(user, EVIDENCED);
+    await waitFor(() => {
+      expect(factOf('What the approval rested on')).not.toBeNull();
+    });
+    expect(factOf('What the approval rested on')).toHaveTextContent(
+      /The recipient agreed to pay GH₵35\.00, by phone call, recorded by .+\./,
+    );
+  });
+
+  // Break caught: a decision made before the evidence was kept told as if it had been (no actor is made up), or told as nothing at all.
+  it('says plainly when a change was decided before what it rested on was kept, and names nobody', async () => {
+    const old = captured('correction-decided');
+    const { user } = open(
+      {
+        [LIST]: () => json(200, pageOf([old])),
+        [`GET /payer-corrections/${old.id as string}`]: () => json(200, old, { ETag: '"e2"' }),
+      },
+      CHECKER,
+    );
+    await openThe(user, old);
+    await waitFor(() => {
+      expect(factOf('What the approval rested on')).not.toBeNull();
+    });
+    expect(factOf('What the approval rested on')).toHaveTextContent(
+      'This was decided before the page kept what a decision rested on, so nothing is shown here.',
+    );
+  });
+});
+
 describe('a change on a page of its own', () => {
   // Break caught: a link from an order that leads nowhere, or a change that cannot be read on another device.
   it('is read by its own address, for a link followed from an order', async () => {

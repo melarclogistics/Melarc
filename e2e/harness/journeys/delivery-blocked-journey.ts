@@ -23,8 +23,8 @@ import {
  *
  * **What a journey walks is not here.** A walk that a journey of E6 walks leaves this list **in the change that walks it** (a unit test fails when a walk is classified and no declaration names it, or the other way round):
  * round 2 of Batch 12 took out X29 (E6.3b: a refusal and a disputed fee held and listed) and the ordinary-against-batch declaration (E6.3a: the pool and a draft of each, apart from the scheduler), and walks X79's refusal
- * after the receipt in E6.2b; **Batch 13 (B4) wrote E6.3c, the recipient-pays leg of X66 (a day that changes the price: asked, refused for want of the recipient's agreement, agreed on a call and approved by a second officer), which is
- * written and has not been run, and left the sender-paying leg of the row here, a fixture branch of its own**; the legs of an ID that stay behind are told in the ID's own two legs.
+ * after the receipt in E6.2b; **Batch 13 (B4) wrote E6.3c, the recipient-pays leg of X66 (a day that changes the price: asked, refused for want of the recipient's agreement, agreed on a call and approved by a second officer), which
+ * passed once in the hosted run of 22 December 2026, and left the sender-paying leg of the row here, a fixture branch of its own**; the legs of an ID that stay behind are told in the ID's own two legs.
  *
  * **The criteria it asserts**: none. **No criterion is claimed by a step that is skipped**: each step names the criteria its walk would prove, and the database test that proves them at the API, so that what is blocked
  * is never read as proved by this file.

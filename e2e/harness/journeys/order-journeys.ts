@@ -339,7 +339,11 @@ async function changesOfAddress(
     factOf(page, 'Asked for').locator('xpath=../following-sibling::div[1]//dd'),
   ).toContainText(`The sender pays ${repriced} and the recipient pays GH₵0.00.`);
   await page.getByRole('button', { name: 'Approve' }).click();
-  await page.getByRole('alertdialog').getByRole('button', { name: 'Yes, approve' }).click();
+  // The sender is to pay all of it, so the sender's own share goes up and the sender's consent is recorded with the decision (contract 5.209.0): how it was given and who gave it, nothing chosen for the officer.
+  const approving = page.getByRole('alertdialog');
+  await approving.getByRole('radio', { name: 'On a phone call' }).check();
+  await approving.getByLabel(/Who gave it/).fill('The shop owner');
+  await approving.getByRole('button', { name: 'Yes, approve' }).click();
   await expect(page.getByText('The change was approved.')).toBeVisible();
   expect(decisions).toHaveLength(1);
   const decision = decisions[0] ?? { key: '', url: '', body: '' };

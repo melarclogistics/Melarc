@@ -248,10 +248,12 @@ describe('the walk IDs, each with one class (the review of Batch 11, finding H: 
   // Break caught: a walk said to be feasible with no leg, or a leg that is no leg: the one feasible walk names what it is made of, and the legs of X80, X82 and X79 that a journey now walks say which.
   it('names the legs of the walk that can be walked now, and says which journey walks the legs round 2 built', () => {
     const feasible = WALK_CLASSIFICATION.filter((each) => each.class === 'FEASIBLE_NOW');
-    // Batch 13, B4: the one walk that was feasible is walked by E6.3c (written, not run), and what stays of its row is its sender-paying leg, a fixture branch of its own.
+    // Batch 13, B4: the one walk that was feasible is walked by E6.3c (passed once in the hosted run of 22 December 2026), and what stays of its row is its sender-paying leg, a fixture branch of its own.
     expect(feasible.map((each) => each.walk)).toEqual([]);
     expect(entry('X66').nonWorkingDay).toContain('E6.3a');
-    expect(entry('X66').nonWorkingDay).toContain('E6.3c (written, not run)');
+    expect(entry('X66').nonWorkingDay).toContain(
+      'E6.3c (passed once in the hosted run of 22 December 2026)',
+    );
     expect(entry('X66').nonWorkingDay).toContain('recipient’s');
     expect(entry('X66').sentence).toContain('sender pays');
     for (const walk of ['X80', 'X82']) {

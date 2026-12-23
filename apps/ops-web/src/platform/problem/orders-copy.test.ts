@@ -48,6 +48,7 @@ const OPERATIONS = [
   'getOrderTermsChange',
   'decideOrderTermsChange',
   'recordOrderTermsAgreement',
+  'recordPayerCorrectionAgreement',
   'getIntakeClosure',
   'closeHubIntake',
   'reopenHubIntake',
@@ -108,6 +109,7 @@ describe('the words of the refusals of authority', () => {
     ['getOrderTermsChange', /ask for a change of who pays for an order/],
     // The officer who records what the recipient agreed to pay (contract 5.208.0), in the words of what the key lets them do.
     ['recordOrderTermsAgreement', /record what the recipient agreed to pay/],
+    ['recordPayerCorrectionAgreement', /record what the recipient agreed to pay/],
     ['getIntakeClosure', /close a vendor once its orders are made/],
     ['closeHubIntake', /close a vendor once its orders are made/],
     ['getIntakeSummary', /see pickup requests/],
@@ -236,6 +238,29 @@ describe('the words of the conflicts', () => {
     ],
     // The recording of the recipient's agreement (contract 5.208.0): what each refusal means for the officer who recorded it.
     ['recordOrderTermsAgreement', 'stale', /decided or changed after you opened it/],
+    // The same record for a payer correction (contract 5.209.0), and what its approval asks of the checker.
+    ['recordPayerCorrectionAgreement', 'stale', /decided or changed after you opened it/],
+    ['recordPayerCorrectionAgreement', 'already_decided', /decided or changed after you opened it/],
+    [
+      'recordPayerCorrectionAgreement',
+      'agreement_not_needed',
+      /does not raise what the recipient pays, so there is no agreement to record/,
+    ],
+    [
+      'recordPayerCorrectionAgreement',
+      'agreement_recorded',
+      /An agreement is already recorded for this change\. Read it again to see it/,
+    ],
+    [
+      'approvePayerCorrection',
+      'vendor_consent_required',
+      /sender’s consent is needed before the sender’s share goes up, so nothing was changed\./,
+    ],
+    [
+      'approvePayerCorrection',
+      'recipient_agreement_required',
+      /recipient’s own agreement to the new amount is not recorded yet, so nothing was changed\. An officer who received it by phone or on WhatsApp records it on this page first/,
+    ],
     ['recordOrderTermsAgreement', 'already_decided', /decided or changed after you opened it/],
     [
       'recordOrderTermsAgreement',
@@ -269,6 +294,10 @@ describe('the words of the conflicts', () => {
   it('tells what a rise needs as what is missing and who records it, never as a record that changed', () => {
     for (const rule of ['vendor_consent_required', 'recipient_agreement_required']) {
       const text = problemOf(conflict(rule), { operation: 'decideOrderTermsChange' }).message;
+      const correction = problemOf(conflict(rule), { operation: 'approvePayerCorrection' }).message;
+      expect(correction, rule).toMatch(/so nothing was changed/);
+      expect(correction, rule).not.toMatch(/Reload|changed after you opened/);
+      expect(correction, rule).not.toMatch(/administrator|permission|role/i);
       expect(text, rule).toMatch(/so nothing was changed/);
       expect(text, rule).not.toMatch(/Reload|changed after you opened/);
       expect(text, rule).not.toMatch(/administrator|permission|role/i);

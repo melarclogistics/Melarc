@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { SystemClock } from '../../src/platform/auth/clock/system.clock.adapter.js';
 import { WORKER_RUNTIME_ROLE } from '../../src/platform/database/technical-roles.js';
@@ -16,6 +16,7 @@ import {
 } from './support/commitment-fixtures.js';
 import { arrangedDeliveryRun } from './support/delivery-runs.js';
 import { doorstepOrders } from './support/doorstep-orders.js';
+import { theDayStaysOpenFor } from './support/hub-clock.js';
 import { bundleThatApproves, loadArrangements } from './support/load-approvals.js';
 import { approvedLoad } from './support/load-receipts.js';
 import { manifestDays, type ManifestDays } from './support/manifest-days.js';
@@ -68,6 +69,17 @@ beforeAll(async () => {
 afterAll(async () => {
   await work.close();
   await routes.stop();
+});
+
+/**
+ * Every case of this file arranges a live day: a run of today with parcels the rider has confirmed, one of them moved to a later day. The hub's operating day ends at the minute its setting says (23:59), and from then to midnight it refuses what these cases do (an approval is expired, a release is
+ * `not_service_day`, a rider's call is `no_call`): the post-merge run on `main` of 22 December crossed 23:59 and three cases met a closed day where they arranged a run of the day (the nineteen of twenty among them) (review of PR #158, finding 0). A case that begins with less than its budget of the day left is
+ * **deferred, visibly and with its reason, and takes part again by itself from midnight**; every other case runs, and a case that begins in time and fails, fails. The dates a case arranges are the database's day of the
+ * moment it begins (the date cached in `beforeAll` can have crossed midnight). The budget is about ten times the slowest case of the file on the hosted runner (2.4 s, the run of twenty not yet measured: it is given twice): 30 seconds.
+ */
+const DAY_BUDGET_SECONDS = 30;
+beforeEach(async () => {
+  await theDayStaysOpenFor(routes.admin, days, { budgetSeconds: DAY_BUDGET_SECONDS });
 });
 
 const rows = <T extends object>(text: string, values: unknown[] = []) =>
@@ -168,6 +180,8 @@ describe('a revision of a parcel that stands on a draft', () => {
 
   // Break caught (A1's proof): a run of twenty held up, or approved with the parcel that moved, because one parcel's day changed.
   it('lets the other nineteen of a run of twenty be approved', async () => {
+    // Twenty parcels confirmed and approved: three times the budget of a case.
+    await theDayStaysOpenFor(routes.admin, days, { budgetSeconds: 3 * DAY_BUDGET_SECONDS });
     const ready = await confirmedRun(Array.from({ length: 20 }, () => parcel()));
     const [moved] = ready.orders as [string];
     await revised(moved, operatingAfter(days.today, 3));

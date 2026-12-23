@@ -541,6 +541,66 @@ describe('who pays after the price is fixed', () => {
     expect(parseCorrectionPage(load('corrections-list'))?.items.length).toBeGreaterThan(0);
   });
 
+  // Break caught (contract 5.209.0, the review of PR #158, finding 1): the facts a checker decides on, or what an approval rested on, dropped by the judge (a page that cannot say what is missing), or accepted where
+  // they cannot be (facts of a decided correction, evidence of one that waits, an agreement told with no amount).
+  it('reads the facts a correction is decided on and what its approval rested on, as the API tells them', () => {
+    const needs = parseCorrection(load('correction-read-needs-agreement'));
+    expect(needs?.decision_facts).toEqual({
+      recipient_agreement: { state: 'MISSING' },
+      vendor_consent: 'NOT_NEEDED',
+    });
+    const given = parseCorrection(load('correction-recorded'));
+    expect(given?.decision_facts?.recipient_agreement).toMatchObject({
+      state: 'GIVEN',
+      amount_due_minor: 3500,
+      recorded: { channel: 'PHONE_CALL' },
+    });
+    expect(parseCorrection(load('correction-read-needs-consent'))?.decision_facts).toEqual({
+      recipient_agreement: { state: 'NOT_NEEDED' },
+      vendor_consent: 'REQUIRED',
+    });
+    expect(parseCorrection(load('correction-decided-evidenced'))?.decision_evidence).toMatchObject({
+      recipient_agreement: { source: 'RECORDED', amount_due_minor: 3500, channel: 'PHONE_CALL' },
+      vendor_consent: null,
+    });
+    expect(parseCorrection(load('correction-decided-consented'))?.decision_evidence).toMatchObject({
+      recipient_agreement: null,
+      vendor_consent: { channel: 'WHATSAPP', given_by: 'Kwame, who runs the shop' },
+    });
+    // A correction decided before the evidence was kept has none, and is not made to look as if it had.
+    expect(parseCorrection(load('correction-decided'))?.decision_evidence).toBeUndefined();
+  });
+
+  it('refuses facts that contradict the state or themselves', () => {
+    const decidedWithFacts = copy(load('correction-decided')) as Record<string, unknown>;
+    decidedWithFacts.decision_facts = (
+      load('correction-read-needs-agreement') as Record<string, unknown>
+    ).decision_facts;
+    expect(parseCorrection(decidedWithFacts)).toBeUndefined();
+    const waitingWithEvidence = copy(load('correction-read-needs-agreement')) as Record<
+      string,
+      unknown
+    >;
+    waitingWithEvidence.decision_evidence = (
+      load('correction-decided-evidenced') as Record<string, unknown>
+    ).decision_evidence;
+    expect(parseCorrection(waitingWithEvidence)).toBeUndefined();
+    // An agreement that stands says what was agreed; one that does not stand says nothing of it.
+    const missingWithAmount = copy(load('correction-read-needs-agreement')) as {
+      decision_facts: { recipient_agreement: Record<string, unknown> };
+    };
+    missingWithAmount.decision_facts.recipient_agreement.amount_due = {
+      amount_minor: 3500,
+      currency: 'GHS',
+    };
+    expect(parseCorrection(missingWithAmount)).toBeUndefined();
+    const unknownState = copy(load('correction-read-needs-agreement')) as {
+      decision_facts: { recipient_agreement: Record<string, unknown> };
+    };
+    unknownState.decision_facts.recipient_agreement.state = 'SPOKEN_BY_RECEIVER';
+    expect(parseCorrection(unknownState)).toBeUndefined();
+  });
+
   // Break caught: an approval that carries no result (a decision that says nothing of what it did), or a correction not yet decided that says it was.
   it('refuses a correction that contradicts its state', () => {
     const noResult = copy(load('correction-decided')) as Record<string, unknown>;

@@ -25,6 +25,7 @@ import { decodePageToken, encodePageToken } from '../platform/http/page-token.js
 import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from '../platform/http/pagination.js';
 import { isIdempotencyKey } from '../platform/idempotency/idempotency-scope.js';
 import { primaryHubOfStaff } from '../platform/lookup/primary-hub.js';
+import { decisionEvidenceOf, type DecisionEvidence } from './decision-evidence.js';
 import { noticesOf, type OrderTermsNotice } from './order-change-notices.js';
 import { loadOrder, orderViewOf } from './order-view.js';
 import { orderEtagMatches, orderEtagOf } from './order-reads.service.js';
@@ -45,7 +46,82 @@ export interface PayerCorrectionRequestBody {
 export interface PayerCorrectionDecisionBody {
   readonly decision: 'APPROVE' | 'REJECT';
   readonly note?: string;
+  /** The Vendor's consent to a portion that grows: how it was given and by whom (recorded with the officer who decides). Asked only where the Vendor's own share rises. */
+  readonly vendor_consent?: {
+    readonly channel: 'PORTAL' | 'PHONE' | 'WHATSAPP' | 'SMS';
+    readonly given_by: string;
+  };
 }
+
+/** The channels an officer may record the recipient's agreement as received over (contract 5.209.0): a phone call and a message on WhatsApp, each as it was. */
+export type CorrectionAgreementChannel = 'PHONE_CALL' | 'WHATSAPP';
+
+/** What an officer says when recording the recipient's agreement to a correction (`OrderTermsAgreementRecord`, shared with a repricing's). */
+export interface PayerCorrectionAgreementBody {
+  readonly channel: CorrectionAgreementChannel;
+  readonly recipient_amount: { readonly amount_minor: number; readonly currency: 'GHS' };
+}
+
+/**
+ * What a checker decides a correction on, beside it (`PayerCorrection.decision_facts`, contract 5.209.0): told by the detail read of a correction that waits and by the answer of a record of an agreement, for the
+ * correction's own hubs, and by nothing else (not by a list, not by a decided correction). Never a number, a name or an address of the recipient.
+ */
+export interface CorrectionDecisionFacts {
+  readonly recipient_agreement: {
+    readonly state: 'NOT_NEEDED' | 'GIVEN' | 'PRICE_REFUSED' | 'MISSING';
+    readonly amount_due?: { readonly amount_minor: number; readonly currency: 'GHS' };
+    /** Present only where `GIVEN`: how it was received, who recorded it and when. */
+    readonly recorded?: {
+      readonly channel: CorrectionAgreementChannel;
+      readonly recorded_by: string;
+      readonly recorded_by_name: string | null;
+      readonly recorded_at: string;
+    };
+  };
+  /** `REQUIRED` where the approval raises the Vendor's own share: the decision then names who consented and over which channel. */
+  readonly vendor_consent: 'NOT_NEEDED' | 'REQUIRED';
+}
+
+interface CorrectionFactsRow {
+  readonly out_recipient_agreement: CorrectionDecisionFacts['recipient_agreement']['state'];
+  readonly out_agreed_amount_minor: number | string | null;
+  readonly out_agreed_channel: CorrectionAgreementChannel | null;
+  readonly out_recorded_by: string | null;
+  readonly out_recorded_at: string | Date | null;
+  readonly out_vendor_consent: CorrectionDecisionFacts['vendor_consent'];
+  /** The database's digest of what the facts tell and of the version of the recipient's facts in force: it goes into the `ETag`, and is never told. */
+  readonly out_digest: string;
+}
+
+const decisionFactsOf = (
+  row: CorrectionFactsRow,
+  names: ReadonlyMap<string, string>,
+): CorrectionDecisionFacts => ({
+  recipient_agreement: {
+    state: row.out_recipient_agreement,
+    ...(row.out_agreed_amount_minor === null
+      ? {}
+      : {
+          amount_due: {
+            amount_minor: Number(row.out_agreed_amount_minor),
+            currency: 'GHS' as const,
+          },
+        }),
+    ...(row.out_agreed_channel === null ||
+    row.out_recorded_by === null ||
+    row.out_recorded_at === null
+      ? {}
+      : {
+          recorded: {
+            channel: row.out_agreed_channel,
+            recorded_by: row.out_recorded_by,
+            recorded_by_name: names.get(row.out_recorded_by) ?? null,
+            recorded_at: isoOf(row.out_recorded_at),
+          },
+        }),
+  },
+  vendor_consent: row.out_vendor_consent,
+});
 
 export interface Allocation {
   readonly sender_minor: number;
@@ -83,6 +159,10 @@ export interface PayerCorrectionDetailView extends PayerCorrectionView {
   readonly approved_by_name: string | null;
   /** What became of the notice an approval wrote to the recipient whose portion it moved (Run K); empty before a decision, for a rejection and where the recipient's portion did not change. */
   readonly notices: readonly OrderTermsNotice[];
+  /** What a checker decides on beside the correction (contract 5.209.0): told by the detail read of a correction that waits, and by the answer of a record of an agreement; staff only. */
+  readonly decision_facts?: CorrectionDecisionFacts;
+  /** What an approval rested on, kept as it stood at the decision (contract 5.209.0; staff only): absent for a correction decided before it was kept, for a rejection and for one that waits. */
+  readonly decision_evidence?: DecisionEvidence;
 }
 
 export interface CorrectionAnswer {
@@ -125,6 +205,8 @@ interface CorrectionRow {
   readonly created_at: string | Date;
   readonly decided_at: string | Date | null;
   readonly version: number | string;
+  /** What the approval rested on, as the guard kept it (migration 0266); null for a correction decided before it was kept. */
+  readonly decision_evidence?: unknown;
 }
 
 /** A correction row joined to its order, for the detail: the order's code and locked price, and the sender's portion the proposal resolves to. */
@@ -159,7 +241,7 @@ const invalidQuery = (name: string, rule: string): ApiException =>
  * of that day: no other decision moves a price while a correction is open). A later repricing therefore leaves the history of a decision as it was decided (the final review of 28 November 2026, finding 4).
  */
 const DETAIL_COLUMNS = sql.raw(
-  `c.id, c.order_id, c.responsible_hub_id, c.state, c.requested_by, c.decided_by, c.previous_allocation, c.proposed, c.resulting_allocation, c.resulting_commercial_state, c.note, c.created_at, c.decided_at, c.version,
+  `c.id, c.order_id, c.responsible_hub_id, c.state, c.requested_by, c.decided_by, c.previous_allocation, c.proposed, c.resulting_allocation, c.resulting_commercial_state, c.note, c.created_at, c.decided_at, c.version, c.decision_evidence,
    c.created_at::text AS position_text, o.code AS order_code, o.locked_price_minor, CASE WHEN c.state = 'REQUESTED' THEN melarc.order_price_in_force(o.id) ELSE (c.previous_allocation ->> 'sender_minor')::integer + (c.previous_allocation ->> 'recipient_minor')::integer END AS price_in_force_minor, o.commercial_state AS order_commercial_state,
    CASE c.state WHEN 'APPROVED' THEN (c.resulting_allocation ->> 'sender_minor')::integer
      WHEN 'REQUESTED' THEN melarc.payer_portion(melarc.order_price_in_force(o.id), c.proposed)
@@ -167,7 +249,7 @@ const DETAIL_COLUMNS = sql.raw(
 );
 
 const CORRECTION_COLUMNS = sql.raw(
-  'id, order_id, responsible_hub_id, state, requested_by, decided_by, previous_allocation, proposed, resulting_allocation, resulting_commercial_state, note, created_at, decided_at, version',
+  'id, order_id, responsible_hub_id, state, requested_by, decided_by, previous_allocation, proposed, resulting_allocation, resulting_commercial_state, note, created_at, decided_at, version, decision_evidence',
 );
 
 /** The view of a correction: what the contract's `PayerCorrection` says, from the row. */
@@ -230,6 +312,7 @@ export function correctionDetailOf(
   notices: ReadonlyMap<string, readonly OrderTermsNotice[]> = new Map(),
 ): PayerCorrectionDetailView {
   const base = correctionViewOf(row);
+  const evidence = decisionEvidenceOf(row.decision_evidence, names);
   const sender = Number(row.proposed_sender_minor);
   const total = row.price_in_force_minor;
   return {
@@ -242,12 +325,22 @@ export function correctionDetailOf(
     requested_by_name: names.get(row.requested_by) ?? null,
     approved_by_name: row.decided_by === null ? null : (names.get(row.decided_by) ?? null),
     notices: notices.get(row.id) ?? [],
+    ...(evidence === null ? {} : { decision_evidence: evidence }),
   };
 }
 
-/** The `ETag` of a correction as it is read: the digest of its view and of its `version`. */
-export const correctionEtagOf = (row: CorrectionRow): string =>
-  orderEtagOf(correctionViewOf(row), Number(row.version));
+/**
+ * The `ETag` of a correction as it is read: the digest of its view and of its `version`, and, for a correction that waits for a decision, **of the facts it is decided on** (contract 5.209.0: the database's digest of the
+ * recipient's agreement, of the Vendor's consent the approval needs and of the version of the recipient's facts in force), so that a fact that moved between the read and the record or the decision makes it stale and the
+ * officer reads again.
+ */
+export const correctionEtagOf = (row: CorrectionRow, factsDigest = ''): string =>
+  orderEtagOf(
+    factsDigest === ''
+      ? correctionViewOf(row)
+      : { ...correctionViewOf(row), facts_digest: factsDigest },
+    Number(row.version),
+  );
 
 /**
  * The payer correction after the price froze (S1.39; `requestPayerCorrection` under `pricing.correction.create`, `approvePayerCorrection` under `pricing.correction.approve`; features/hub/itemization.md section 5.1
@@ -376,7 +469,12 @@ export class PayerCorrections {
       );
       const before = found.rows[0] as unknown as CorrectionRow | undefined;
       if (before === undefined) throw ApiException.of(ErrorCode.NotFound, 'Not found');
-      if (!orderEtagMatches(request.ifMatch, correctionEtagOf(before))) {
+      if (
+        !orderEtagMatches(
+          request.ifMatch,
+          correctionEtagOf(before, await this.#factsDigestOf(tx, before)),
+        )
+      ) {
         throw ApiException.of(
           ErrorCode.StateConflict,
           'The correction has changed since it was read',
@@ -400,7 +498,7 @@ export class PayerCorrections {
         // The database asks the decider's own bundle for the tier P that lets a Platform Admin decide the correction they asked for (`melarc.staff_holds_at_tier_p`, migration 0118, as 0032 does for a staff
         // identity): it believes no setting this service writes. The name above is the service's own answer, told before the database's.
         const result = await tx.execute(
-          sql`select * from melarc.decide_payer_correction(${correctionId}::uuid, ${decision}::text, ${Number(before.version)}::integer)`,
+          sql`select * from melarc.decide_payer_correction(${correctionId}::uuid, ${decision}::text, ${Number(before.version)}::integer, ${decision === 'APPROVE' && request.body.vendor_consent !== undefined ? JSON.stringify(request.body.vendor_consent) : null}::jsonb)`,
         );
         followed = result.rows[0] as unknown as ReconciliationRow;
       } catch (error) {
@@ -467,6 +565,115 @@ export class PayerCorrections {
       const answer = await this.#present(tx, correctionId);
       await this.#complete(handle, scope, 200, answer);
       return answer;
+    });
+  }
+
+  /**
+   * `recordPayerCorrectionAgreement` (contract 5.209.0, the independent review of PR #158, finding 1): an authorised officer who received the recipient's agreement to a correction that makes the recipient pay more
+   * records it, as it was received.
+   *
+   * - **For a correction that waits and whose approval raises the recipient's own share, for exactly that share.** The correction is judged first (a decided one takes none, a correction that raises nothing the
+   *   recipient pays asks for none), then the amount, then the database's guard, which holds the same for every writer. The correction's `ETag`, which covers the facts it is decided on, is the `If-Match`: the officer
+   *   records it against what they were shown, and a version of the recipient's facts that moved since is a stale read.
+   * - **Financial consent only.** No call, no attempt and no confirmation of the delivery is made. The record is read by the approval (`melarc.correction_agreement_standing`) and told to staff as
+   *   `decision_facts.recipient_agreement.recorded`; the officer who decides the correction is not the one who recorded it, unless a Platform Admin (the database holds that for every writer).
+   * - **A retry under its key is answered as the first**, and nothing is written twice. The answer is the correction as it now stands, with its facts.
+   */
+  async recordAgreement(
+    authorized: AuthorizedRequest,
+    correlationId: string,
+    correctionId: string,
+    request: {
+      readonly body: PayerCorrectionAgreementBody;
+      readonly ifMatch: string | undefined;
+      readonly idempotencyKey: string;
+      readonly fingerprint: string;
+    },
+  ): Promise<CorrectionAnswer> {
+    this.#requireStaff(authorized);
+    this.#requireKey(request.idempotencyKey);
+    const channel: string = request.body.channel;
+    if (channel !== 'PHONE_CALL' && channel !== 'WHATSAPP') throw invalid('/channel', 'enum');
+    const amount = request.body.recipient_amount;
+    if (!Number.isSafeInteger(amount.amount_minor) || amount.amount_minor < 0) {
+      throw invalid('/recipient_amount', 'amount');
+    }
+    const recorder = authorized.session.principalId.toLowerCase();
+    return this.#options.runner.mutate(authorized, correlationId, async (handle) => {
+      const tx = transactionOf(handle);
+      const scope = {
+        principalType: 'STAFF',
+        principalId: recorder,
+        operationId: 'recordPayerCorrectionAgreement',
+        key: request.idempotencyKey,
+      } as const;
+      const replay = await this.#begin(handle, scope, request.fingerprint);
+      if (replay !== undefined) return replay;
+
+      // The correction's lock and then the order's, before anything is read (the migration `0266` says why): a decision or another record that is being made is waited for, and everything below reads what it
+      // committed, so that the officer's `If-Match` is judged against the facts as they are and one agreement stands. A correction that is not there, or not of the officer's hubs, is not found.
+      const locked = (
+        await tx.execute(
+          sql`select melarc.lock_correction_for_agreement(${correctionId}::uuid) as locked`,
+        )
+      ).rows[0] as { locked?: boolean } | undefined;
+      if (locked?.locked !== true) throw ApiException.of(ErrorCode.NotFound, 'Not found');
+      const before = await this.#detailRow(tx, correctionId);
+      if (before === undefined) throw ApiException.of(ErrorCode.NotFound, 'Not found');
+      if (before.state !== 'REQUESTED') {
+        throw ApiException.of(ErrorCode.StateConflict, 'The correction is already decided', {
+          rule: 'already_decided',
+        });
+      }
+      if (
+        !orderEtagMatches(
+          request.ifMatch,
+          correctionEtagOf(before, await this.#factsDigestOf(tx, before)),
+        )
+      ) {
+        throw ApiException.of(
+          ErrorCode.StateConflict,
+          'The correction has changed since it was read',
+          { rule: 'stale' },
+        );
+      }
+      // What the approval would give the recipient, from the one calculation the decision makes: a share that does not rise asks for no agreement, and the amount is the one the officer told the recipient.
+      const detail = correctionDetailOf(before, new Map());
+      const proposedShare = detail.proposed_allocation.recipient_minor;
+      if (proposedShare <= detail.previous_allocation.recipient_minor) {
+        throw ApiException.of(
+          ErrorCode.StateConflict,
+          'This correction raises nothing the recipient pays, so no agreement is asked',
+          { rule: 'agreement_not_needed' },
+        );
+      }
+      if (amount.amount_minor !== proposedShare) throw invalid('/recipient_amount', 'amount');
+      try {
+        await tx.execute(
+          sql`select out_id from melarc.record_correction_agreement(${correctionId}::uuid, ${channel}::text, ${amount.amount_minor}::bigint)`,
+        );
+      } catch (error) {
+        throw this.#agreementRefusal(error) ?? error;
+      }
+      await this.#options.audit.write(handle, {
+        code: 'pricing.correction.agreement_recorded',
+        enhanced: true,
+        outcome: 'SUCCEEDED',
+        object: { type: 'Order', id: before.order_id },
+        responsibleHubId: before.responsible_hub_id,
+        relatedIds: { payer_correction_id: correctionId },
+        beforeAfter: {
+          agreement_recorded: { before: false, after: true },
+          recipient_minor: {
+            before: detail.previous_allocation.recipient_minor,
+            after: amount.amount_minor,
+          },
+        },
+        detail: { payer: 'RECIPIENT', channel },
+      });
+      const done = await this.#present(tx, correctionId);
+      await this.#complete(handle, scope, 201, done);
+      return done;
     });
   }
 
@@ -551,12 +758,7 @@ export class PayerCorrections {
       const found = await this.#detailRow(tx, correctionId);
       if (found === undefined) throw ApiException.of(ErrorCode.NotFound, 'Not found');
       await this.#noteForeignHubs(handle, authorized, [found], 'getPayerCorrection');
-      const names = await this.#namesOf(tx, [found]);
-      const notices = await noticesOf(tx, [found.id]);
-      return {
-        correction: correctionDetailOf(found, names, notices),
-        etag: correctionEtagOf(found),
-      };
+      return this.#answerOf(tx, found);
     });
   }
 
@@ -575,9 +777,41 @@ export class PayerCorrections {
   async #present(tx: ReturnType<typeof transactionOf>, id: string): Promise<CorrectionAnswer> {
     const row = await this.#detailRow(tx, id);
     if (row === undefined) throw new Error('A correction that was made could not be read');
+    return this.#answerOf(tx, row);
+  }
+
+  /**
+   * The correction in full with the `ETag` of the row as it stands: for a correction that waits, with the facts it is decided on (the detail read, the answer of the request and of a record of an agreement) and the
+   * `ETag` that covers them; for one that is decided, without (it is decided on nothing any more, and what it rested on is `decision_evidence`).
+   */
+  async #answerOf(tx: ReturnType<typeof transactionOf>, row: DetailRow): Promise<CorrectionAnswer> {
     const names = await this.#namesOf(tx, [row]);
     const notices = await noticesOf(tx, [row.id]);
-    return { correction: correctionDetailOf(row, names, notices), etag: correctionEtagOf(row) };
+    const view = correctionDetailOf(row, names, notices);
+    if (row.state !== 'REQUESTED') return { correction: view, etag: correctionEtagOf(row) };
+    const facts = await this.#factsOf(tx, row.id);
+    return {
+      correction:
+        facts === undefined ? view : { ...view, decision_facts: decisionFactsOf(facts, names) },
+      etag: correctionEtagOf(row, facts === undefined ? '' : facts.out_digest),
+    };
+  }
+
+  async #factsOf(
+    tx: ReturnType<typeof transactionOf>,
+    id: string,
+  ): Promise<CorrectionFactsRow | undefined> {
+    const found = await tx.execute(
+      sql`select out_recipient_agreement, out_agreed_amount_minor, out_agreed_channel, out_recorded_by, out_recorded_at, out_vendor_consent, out_digest
+            from melarc.payer_correction_decision_facts(${id}::uuid)`,
+    );
+    return found.rows[0] as unknown as CorrectionFactsRow | undefined;
+  }
+
+  /** The digest of the facts a correction that waits is decided on (the database's), which is part of its `ETag`; nothing for a correction that is decided. */
+  async #factsDigestOf(tx: ReturnType<typeof transactionOf>, row: CorrectionRow): Promise<string> {
+    if (row.state !== 'REQUESTED') return '';
+    return (await this.#factsOf(tx, row.id))?.out_digest ?? '';
   }
 
   async #namesOf(
@@ -718,6 +952,23 @@ export class PayerCorrections {
     });
   }
 
+  /** What the database refused of a record of an agreement: the amount is the body's, the rest is a state of the correction. */
+  #agreementRefusal(error: unknown): ApiException | undefined {
+    const rule = guardRuleIn(error);
+    switch (guardReasonIn(error)) {
+      case 'VALIDATION_FAILED':
+        return invalid('/recipient_amount', rule ?? 'invalid');
+      case 'STATE_CONFLICT':
+        return ApiException.of(
+          ErrorCode.StateConflict,
+          'The agreement cannot be recorded in this state',
+          rule === undefined ? undefined : { rule },
+        );
+      default:
+        return undefined;
+    }
+  }
+
   /** What the database refused, as the answer the contract names. */
   #refusal(error: unknown): ApiException | undefined {
     const rule = guardRuleIn(error);
@@ -731,7 +982,10 @@ export class PayerCorrections {
       case 'SELF_APPROVAL_FORBIDDEN':
         return ApiException.of(
           ErrorCode.SelfApprovalForbidden,
-          'The approver of a correction is not its requester',
+          rule === 'agreement_self_recorded'
+            ? 'The approver of a correction is not the officer who recorded the agreement it rests on'
+            : 'The approver of a correction is not its requester',
+          rule === undefined ? undefined : { rule },
         );
       case 'NOTIFICATION_FAILED':
         return ApiException.of(

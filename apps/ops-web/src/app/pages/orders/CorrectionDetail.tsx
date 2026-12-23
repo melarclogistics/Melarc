@@ -18,6 +18,7 @@ import type {
   AllocationView,
   CorrectionView,
   PayerChoiceView,
+  VendorConsentBody,
 } from '../../../platform/hub-orders/orders-shape';
 import {
   usePayerCorrection,
@@ -27,6 +28,16 @@ import { ORDERS_WORDS as WORDS } from '../../../platform/problem/orders-copy';
 import { formatInstant } from '../../../platform/time/format-time';
 import { ActDialog } from '../manifests/ManifestActDialogs';
 import { Cedis } from './Cedis';
+import {
+  AgreedLines,
+  ConsentFields,
+  consentProblemsOf,
+  EvidenceLines,
+  NO_CONSENT,
+  RecordCorrectionAgreement,
+  type ConsentEntry,
+  type ConsentErrors,
+} from './CorrectionAgreement';
 import { NoticeLines } from './NoticeLines';
 import { CORRECTION_STATE_MAP, GATE_WORDS, orderPath } from './orders-presentation';
 import './orders-pages.css';
@@ -58,9 +69,15 @@ function proposalText(proposed: PayerChoiceView): string {
   return base;
 }
 
+/**
+ * What a decision is, held with the command so that a retry after an outcome that is not known sends this request again, byte for byte: the version of the correction that was read travels with it, and so does the
+ * Vendor's consent, which belongs to exactly the correction that was read.
+ */
 interface DecisionCommand {
   readonly decision: 'APPROVE' | 'REJECT';
   readonly note?: string;
+  readonly version: string;
+  readonly consent?: VendorConsentBody;
 }
 
 /**
@@ -138,7 +155,13 @@ function Body({
   const correction: CorrectionView = record.correction;
   const [deciding, setDeciding] = useState<'APPROVE' | 'REJECT' | undefined>(undefined);
   const [note, setNote] = useState('');
+  // The sender's consent, entered by the officer who decides where the sender's own share goes up (contract 5.209.0): nothing is chosen and nothing is filled in. It is for the correction as it was read, and is gone when the page reads it again.
+  const [consent, setConsent] = useState<ConsentEntry>(NO_CONSENT);
+  const [consentErrors, setConsentErrors] = useState<ConsentErrors>({});
+  const [consentAsked, setConsentAsked] = useState(false);
   const waiting = correction.state === 'REQUESTED';
+  const needsConsent =
+    waiting && (correction.decision_facts?.vendor_consent === 'REQUIRED' || consentAsked);
   return (
     <>
       <DescriptionList
@@ -167,6 +190,9 @@ function Body({
                   value: GATE_WORDS[correction.proposed_commercial_state],
                 },
               ]),
+          ...(correction.decision_facts === undefined
+            ? []
+            : [{ label: K.agreed.title, value: <AgreedLines correction={correction} /> }]),
           { label: K.facts.notice, value: <NoticesTold correction={correction} /> },
           {
             label: K.facts.requestedBy,
@@ -196,8 +222,26 @@ function Body({
                   value: <Amounts allocation={correction.resulting_allocation} />,
                 },
               ]),
+          ...(correction.state === 'APPROVED'
+            ? [
+                {
+                  label: WORDS.corrections.evidence.title,
+                  value: <EvidenceLines evidence={correction.decision_evidence} decided />,
+                },
+              ]
+            : []),
         ]}
       />
+      {waiting ? (
+        <RecordCorrectionAgreement
+          correction={correction}
+          version={record.etag}
+          reload={reload}
+          onRecorded={() => {
+            void reload();
+          }}
+        />
+      ) : null}
       {waiting && !mayDecide ? <p className="orders-note">{K.mayNotDecide}</p> : null}
       {waiting && mayDecide ? (
         <div className="orders-saved__acts orders-saved__acts--after">
@@ -233,32 +277,73 @@ function Body({
           size="lg"
           operation="approvePayerCorrection"
           retryable
-          build={() => ({
-            decision: deciding,
-            ...(note.trim() === '' ? {} : { note: note.trim() }),
-          })}
+          // The request is built once, when the officer confirms, and is held as built. An approval that asks for the sender's consent is not sent without both its parts.
+          build={() => {
+            const asks = deciding === 'APPROVE' && needsConsent;
+            if (asks) {
+              const found = consentProblemsOf(consent);
+              if (found !== undefined) {
+                setConsentErrors(found);
+                return undefined;
+              }
+            }
+            return {
+              decision: deciding,
+              ...(note.trim() === '' ? {} : { note: note.trim() }),
+              version: record.etag,
+              ...(asks && consent.channel !== ''
+                ? { consent: { channel: consent.channel, given_by: consent.givenBy.trim() } }
+                : {}),
+            };
+          }}
           send={(command, key) =>
             decidePayerCorrection(
               client,
               correction.id,
               command.decision,
               command.note,
-              record.etag,
+              command.version,
               key,
+              command.consent,
             )
           }
           onDone={(done) => {
             setDeciding(undefined);
+            setConsent(NO_CONSENT);
+            setConsentErrors({});
             onDecided(done, deciding);
           }}
           onCancel={() => {
             setDeciding(undefined);
+            setConsentErrors({});
           }}
           onReload={() => {
             setDeciding(undefined);
+            setConsent(NO_CONSENT);
+            setConsentErrors({});
             return reload();
           }}
+          onRefused={(problem) => {
+            // The API says the sender's consent is needed: it is asked for from now on. The correction the officer holds is not the one in force: what was entered for it is cleared.
+            if (problem.rule === 'vendor_consent_required') setConsentAsked(true);
+            if (problem.rule === 'stale' || problem.rule === 'already_decided') {
+              setConsent(NO_CONSENT);
+              setConsentErrors({});
+            }
+          }}
         >
+          {deciding === 'APPROVE' && needsConsent && correction.proposed_allocation !== null ? (
+            <ConsentFields
+              before={correction.previous_allocation.sender_minor}
+              after={correction.proposed_allocation.sender_minor}
+              entry={consent}
+              errors={consentErrors}
+              onChange={(entry) => {
+                setConsentErrors({});
+                setConsent(entry);
+              }}
+            />
+          ) : null}
           <Field label={K.decide.noteLabel} help={K.decide.noteHelp}>
             <Textarea
               name="note"
